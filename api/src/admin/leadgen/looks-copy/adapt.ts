@@ -81,10 +81,13 @@ export const TABLE: {
     input: "input", "unit switch": "unit_switch", "input label": "field_label", "question label": "field_label",
     "info card": "info_card", "info card text": "info_card_text", "group box": "group_box", picture: "picture",
     "chart/scale/tab label": "chart_label", "chart drawing": "chart_drawing", "review card": "review_card", "review text": "review_text",
-    "progress row": "progress_row",
-    // the band's text keys reach the labels only for alignment and font (S2); the labels' colour, size, case, spacing and
-    // weight have no key yet (S2 stop-2), so they stay unmapped
-    "progress label": { "text.align": "progress_row", "text.font": "progress_row", "space.above": "progress_row" }, "header row": "header_row", "header text": "header_row",
+    "progress row": "progress_row", "progress track": "progress_track", "progress fill": "progress_fill",
+    // X34: alignment and font sit on the band (they pass down to the labels); colour, size, case and spacing on
+    // progress_label (picked = the active step); weight has no key (X35: the script keeps 700/500)
+    "progress label": {
+      "text.align": "progress_row", "text.font": "progress_row", "space.above": "progress_row",
+      "text.colour": "progress_label", "state.picked.text": "progress_label", "text.size": "progress_label", "text.case": "progress_label", "text.letter-spacing": "progress_label",
+    }, "header row": "header_row", "header text": "header_row",
     "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar",
   },
   props: {

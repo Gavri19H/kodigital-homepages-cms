@@ -138,7 +138,8 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     if (r.fs && x.fs) { const d = Math.abs(px(r.fs) - px(x.fs)); chk('text.size', r.fs, x.fs, d < 0.5 ? 'under 0.5 px' : emoji && d < 2 ? 'emoji under 2 px' : null); }
     if (r.fw && x.fw) chk('text.weight', r.fw, x.fw, emoji ? 'weight on a colour emoji (no effect)' : null);
     if (r.ff && x.ff) chk('text.font', r.ff.toLowerCase(), x.ff.toLowerCase(), emoji ? 'font on a colour emoji' : null);
-    if (r.c && x.c) chk('text.colour', r.c, x.c, emoji ? 'text colour on a colour emoji (does not repaint it)' : dE(r.c, x.c) < 2.3 ? 'colour difference below 2.3 dE' : null);
+    const plab = role.el === 'progress label'; // colours: the progress block below (active vs others)
+    if (r.c && x.c && !plab) chk('text.colour', r.c, x.c, emoji ? 'text colour on a colour emoji (does not repaint it)' : dE(r.c, x.c) < 2.3 ? 'colour difference below 2.3 dE' : null);
     if (r.ls && x.ls) { const a = r.ls === 'normal' ? 0 : px(r.ls), b = x.ls === 'normal' ? 0 : px(x.ls); chk('text.letter-spacing', r.ls, x.ls, Math.abs(a - b) < 0.1 ? 'normal vs 0 / under 0.1 px' : null); }
     if (r.lh && x.lh) { const a = r.lh === 'normal' ? px(r.fs) * 1.2 : px(r.lh), b = x.lh === 'normal' ? px(x.fs) * 1.2 : px(x.lh); chk('text.line-height', r.lh, x.lh, Math.abs(a - b) <= 1.5 ? 'under 1.5 px (normal = 1.2 x size)' : (r.box[3] < (a * 1.6) && x.box[3] < (b * 1.6) && Math.abs(r.box[3] - x.box[3]) <= 2) ? 'single line, same height' : null); }
     chk('text.case', r.tt || 'none', x.tt || 'none', null);
@@ -225,6 +226,52 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   const takenO = new Map<InvRow, InvRow>(), takenU = new Set<InvRow>();
   for (const c of cand) if (!takenO.has(c.z) && !takenU.has(c.y)) { takenO.set(c.z, c.y); takenU.add(c.y); }
   for (const [z, y] of takenO) units.push({ o: z, u: y, t: '(' + z.tag + ')' });
+  // Progress steps (X34): per step label, the thin bars just below it. Two bars: the wider is the track, the narrower
+  // the fill. One bar: a fill (a completed step is a full-width fill), unless its colour differs from the fill colour
+  // the card shows elsewhere (two bars, or a bar narrower than its label): then it is a track.
+  // A step with a fill is picked (active or completed): its label colour is the picked colour; the others' is text.colour.
+  const plabs = matched.filter(([, x]) => roleOf(x, iu.rows).el === 'progress label');
+  if (plabs.length) {
+    const steps = (inv: Inv, labs: InvRow[]) => {
+      const per = labs.map(l => ({ l, bars: inv.rows.filter(z => !z.pseudo && !z.t && z.bg && z.box[3] > 0 && z.box[3] <= 8 && z.box[2] >= 4
+        && z.box[1] >= l.box[1] + l.box[3] - 1 && z.box[1] <= l.box[1] + l.box[3] + 24
+        && z.box[0] < l.box[0] + l.box[2] && l.box[0] < z.box[0] + z.box[2]).sort((p, q) => q.box[2] - p.box[2]) }));
+      const fills = new Set(per.flatMap(({ l, bars }) => bars.length >= 2 ? [bars[bars.length - 1]!.bg] : bars.length === 1 && bars[0]!.box[2] < 0.9 * l.box[2] ? [bars[0]!.bg] : []));
+      return per.map(({ l, bars }) => {
+        if (bars.length >= 2) return { l, track: bars[0], fill: bars[bars.length - 1] };
+        const one = bars[0];
+        return one && fills.size && !fills.has(one.bg) ? { l, track: one, fill: undefined } : { l, track: undefined, fill: one };
+      });
+    };
+    const so = steps(io, plabs.map(([r]) => r)), su = steps(iu, plabs.map(([, x]) => x));
+    const T = { key: 'theme-progress › progress track', part: 'theme-progress', el: 'progress track' };
+    const Fi = { key: 'theme-progress › progress fill', part: 'theme-progress', el: 'progress fill' };
+    const Lb = { key: 'theme-progress › progress label', part: 'theme-progress', el: 'progress label' };
+    const bar = (st: typeof so) => st.find(q => q.track || q.fill);
+    const bo = bar(so), bu = bar(su), at = L(plabs[0]![1]);
+    if (bo) {
+      const tb = (q?: (typeof so)[number]) => q?.track ?? q?.fill; // thickness: the track, else the fill (no track drawn)
+      const thick = (q?: (typeof so)[number]) => (tb(q) ? tb(q)!.box[3] + 'px' : 'none');
+      add(T, 'box.fill', bo.track?.bg ?? 'none', bu?.track?.bg ?? 'none', 'progress track', null, at);
+      add(T, 'box.height', thick(bo), thick(bu), 'progress track', null, at);
+      if (bo.track) add(T, 'box.corners', bo.track.br || '0', bu?.track?.br || '0', 'progress track', null, at);
+      const gap = (q?: (typeof so)[number]) => (tb(q) ? Math.round(tb(q)!.box[1] - (q!.l.box[1] + q!.l.box[3])) + 'px' : 'none');
+      add(T, 'space.above', gap(bo), gap(bu), 'label to bar', null, at);
+      if (bo.fill) {
+        add(Fi, 'box.fill', bo.fill.bg!, bu?.fill?.bg ?? 'none', 'progress fill', null, at);
+        add(Fi, 'box.corners', bo.fill.br || '0', bu?.fill?.br || '0', 'progress fill', null, at);
+      }
+    }
+    // upcoming = a step without a fill whose label is not in the picked colour (a step just started has the picked
+    // colour and no bar yet)
+    const col = (st: typeof so, active: boolean) => {
+      const picked = st.find(q => !!q.fill)?.l.c;
+      return active ? picked : [...st].reverse().find(q => !q.fill && q.l.c !== picked)?.l.c;
+    };
+    const others = col(so, false), active = col(so, true);
+    if (others) add(Lb, 'text.colour', others, col(su, false) ?? 'none', 'other steps', null, at);
+    if (active) add(Lb, 'state.picked.text', active, col(su, true) ?? 'none', 'active step', 'picked', at);
+  }
   // Inner layout of a box that holds several endpoints (an answer card around its icon and words): children that
   // overlap vertically sit in a row (alignment from their tops / centres / bottoms, gap between them sideways); else a
   // stack. Never stored as negative vertical gaps between the children.

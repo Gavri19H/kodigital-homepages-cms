@@ -30,7 +30,10 @@
 //  24. (G1 r2, S0) Store the row's gap as the vertical gap (negative) or skip alignment -> test 15 red.
 //  25. (G1 r2, S0) Drop the frame band's "no box" row (our default band fill stays) -> test 15 red.
 //  26. (S0, X29 class) Store a bare band's fill as the colour behind it instead of clear #00000000 -> test 15 red.
-//  27. (X33, S2) Map every progress label text value onto the band (colour, size … that do not reach the labels) -> test 15 red.
+//  27. (X33, S2) Map every progress label text value onto the band (colour, size … that do not reach the labels) -> tests 15, 16 red.
+//  28. (X34) Read one full-width bar under a step as a track (a completed step's fill) -> test 16 red.
+//  29. (X34) Take the upcoming label colour from any step without a bar (a step just started) -> test 16 red.
+//  30. (X34) Map progress label colour/size/case/spacing onto the band instead of progress_label -> test 16 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -412,7 +415,7 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     const size = observePair({ n: "c01", key: "k", inv: inv(card) }, { n: "c01", key: "k", inv: inv(card) }, 390).find((x) => x.prop === "picture.size");
     expect(size && `${size.role} ${size.orig}`).toBe("part-choice › answer icon/picture 32x32");
   });
-  it("14. the layout inside one frame region is never a stored gap", () => {
+  it("14. the layout inside one frame region is never a stored gap, except the label-to-bar gap of the progress track (X34)", () => {
     const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
     const frame: InvRow[] = [
       { tag: "div", box: [68, 35, 94, 16], t: "Step One", anc: "lg-progress < lg-frame-region.lg-frame-progress" },
@@ -420,7 +423,7 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       { tag: "h1", box: [20, 103, 350, 30], t: "Question", da: "data-component-type=QuestionHeadline", anc: "lg-question-card" },
     ];
     const gaps = observePair({ n: "c01", key: "k", inv: inv(frame) }, { n: "c01", key: "k", inv: inv(frame) }, 390).filter((x) => x.prop === "space.above");
-    expect(gaps.map((x) => `${x.role} ${x.orig}`)).toEqual(["part-headline › headline (below progress row) 41px"]);
+    expect(gaps.map((x) => `${x.role} ${x.orig}`)).toEqual(["theme-progress › progress track 6px", "part-headline › headline (below progress row) 41px"]);
   });
   it("15. children side by side in one box are a row (centred, sideways gap); a frame band the original leaves bare stores no fill", () => {
     const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
@@ -462,6 +465,39 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ]);
     const v = toV1(propose(lab, allVisible), lab, { funnel: "f-demo", shape: { ...mini, values: { ...mini.values, "text.align": { enum: ["left", "center", "right", "justify"] } } } as LookShape });
     expect(v.theme["progress_row"]).toEqual({ "text.align": "center" });
-    expect(v.unmapped.map((u) => u.reason)).toContain('"progress label" text.colour has no key yet');
+  });
+  it("16. progress steps: one bar under a step is its fill (no track drawn); picked = steps with a fill; upcoming = the rest", () => {
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const lab = (x: number, t: string, c: string, ours: boolean): InvRow => ({ tag: ours ? "div" : "span", box: [x, 19, 95, 15], t, c, fs: "10px", ...(ours && { anc: "lg-progress < lg-frame-region.lg-frame-progress" }) });
+    const bar = (x: number, w: number, bg: string, ours: boolean): InvRow => ({ tag: "div", box: [x, 40, w, 5], bg, br: "99px", ...(ours && { anc: "lg-progress < lg-frame-region.lg-frame-progress" }) });
+    // original: step 1 completed (full-width fill), step 2 just started (picked colour, no bar yet), step 3 upcoming
+    const page = (ours: boolean) => inv([
+      lab(68, "Step One", "#0F1F3D", ours), lab(171, "Step Two", "#0F1F3D", ours), lab(275, "Step Three", "#7A90AB", ours),
+      bar(68, 95, "#DDE9F5", ours), ...(ours ? [] : [bar(171, 1, "#DDE9F5", ours)].filter(() => false)),
+      ...(ours ? [bar(171, 95, "#FFFFFF", ours), bar(171, 10, "#DDE9F5", ours), bar(275, 95, "#FFFFFF", ours)] : []),
+    ]);
+    const got = observePair({ n: "c01", key: "k", inv: page(false) }, { n: "c01", key: "k", inv: page(true) }, 390)
+      .filter((x) => /progress (track|fill|label)/.test(x.role) && ["box.fill", "box.height", "space.above", "text.colour", "state.picked.text", "box.corners"].includes(x.prop))
+      .map((x) => `${x.role.split(" › ")[1]} ${x.prop} ${x.orig}`);
+    expect(got).toEqual([
+      "progress track box.fill none", "progress track box.height 5px", "progress track space.above 6px",
+      "progress fill box.fill #DDE9F5", "progress fill box.corners 99px",
+      "progress label text.colour #7A90AB", "progress label state.picked.text #0F1F3D",
+    ]);
+    // last step just started (picked colour, no bar yet) and no step upcoming: no upcoming colour is measured
+    const last = (ours: boolean) => inv([lab(68, "Step One", "#0F1F3D", ours), lab(171, "Step Two", "#0F1F3D", ours), lab(275, "Step Three", "#0F1F3D", ours), bar(68, 95, "#DDE9F5", ours), bar(171, 95, "#DDE9F5", ours)]);
+    expect(observePair({ n: "c01", key: "k", inv: last(false) }, { n: "c01", key: "k", inv: last(true) }, 390)
+      .filter((x) => x.role.endsWith("progress label") && x.prop === "text.colour")).toEqual([]);
+    const rows = cards.flatMap((c) => [
+      row({ origCard: c, oursCard: c, role: "theme-progress › progress track", prop: "box.fill", orig: "none" }),
+      row({ origCard: c, oursCard: c, role: "theme-progress › progress fill", prop: "box.fill", orig: "#DDE9F5" }),
+      row({ origCard: c, oursCard: c, role: "theme-progress › progress label", prop: "text.colour", orig: "#7A90AB" }),
+      row({ origCard: c, oursCard: c, role: "theme-progress › progress label", prop: "state.picked.text", orig: "#0F1F3D" }),
+    ]);
+    const shape = { ...mini, values: { ...mini.values, "state.picked.text_colour": "colour" }, roles: [...mini.roles, { id: "progress_track" }, { id: "progress_fill" }, { id: "progress_label" }] } as LookShape;
+    const t = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape }).theme;
+    expect([t["progress_track"], t["progress_fill"], t["progress_label"]]).toEqual([
+      { "box.fill.colour": "#00000000" }, { "box.fill.colour": "#DDE9F5" }, { "text.colour": "#7A90AB", "state.picked.text_colour": "#0F1F3D" },
+    ]);
   });
 });
