@@ -11,12 +11,17 @@
 // describe("planted") runs every time: a lookCss copy that drops text.letter_spacing (the drawn sheet replaced by it
 // before loading) must turn the first element role's letter_spacing tests on the page red.
 // describe("planted X30") and describe("planted X32"): the side rules removed, and above_after limited to one row.
+// X34: the roles inside the progress row (track, fill, label) are measured on the classic bar with its label shown
+// (dyn-look-check7-pages.ts progressOf), and once more on the funnel's named steps in canvas and preview, titled
+// `<role> <place> <width> <key> (named steps)` (the page and Play leave named steps to the steps script, whose host
+// stays empty in check 7's pages). describe("planted X34"): a lookCss copy without progress_fill's rules turns every
+// progress_fill key on the page red; describe("X34 no fill"): a fill colour with alpha 0 draws as no fill.
 import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
-import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadResult, type Width } from "../scripts/dyn-look/check7";
+import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
 import { LOOK_SCOPE, ROLES, lookCss, type LookValue, type RoleDef } from "../src/public/leadgen/look/index";
-import { PLACES, drawPlace, saveLook, setup, teardown, type Place } from "./helpers/dyn-look-check7-pages";
+import { PLACES, drawPlace, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
 
 const TIMEOUT = 300_000;
 const hasBrowser = existsSync(chromium.executablePath());
@@ -36,22 +41,24 @@ for (const role of tested) {
 let browser: Promise<Browser> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 type Plant = (html: string, look: Record<string, LookValue>) => string;
+/** X34: the progress row's drawing (default: the role's, progressOf) and samples tried first (LoadInput.first). */
+type More = { progress?: Progress | null; first?: LoadInput["first"] };
 
 /** One page load for role × place × width, run one at a time (the saves share one fixture store). */
-function run(role: RoleDef, place: Place, width: Width, plant?: Plant): Promise<LoadResult> {
+function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: More = {}): Promise<LoadResult> {
   const next = queue.then(async () => {
     const page = await (await (browser ??= chromium.launch())).newPage({ viewport: VIEWPORTS[width] });
     try {
       // No network: every request the documents make is answered 404.
       await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
       return await checkLoad({
-        page, role,
+        page, role, first: more.first,
         async draw(look) {
           const h = await setup();
-          if (!look) return drawPlace(h, place, h.record, role.id);
+          if (!look) return drawPlace(h, place, h.record, role.id, more.progress);
           const record = await saveLook(h, role.id, look);
           if (typeof record === "string") throw new Error(record);
-          const html = await drawPlace(h, place, record, role.id);
+          const html = await drawPlace(h, place, record, role.id, more.progress);
           return plant ? plant(html, look) : html;
         },
       });
@@ -62,10 +69,10 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant): Promise<
 }
 
 const loads = new Map<string, Promise<LoadResult>>();
-const loadOf = (role: RoleDef, place: Place, width: Width) => {
-  const id = `${role.id} ${place} ${width}`;
+const loadOf = (role: RoleDef, place: Place, width: Width, progress?: Progress) => {
+  const id = `${role.id} ${place} ${width}${progress ? ` ${progress}` : ""}`;
   let pending = loads.get(id);
-  if (!pending) loads.set(id, pending = run(role, place, width));
+  if (!pending) loads.set(id, pending = run(role, place, width, undefined, { progress }));
   return pending;
 };
 
@@ -91,6 +98,22 @@ for (const role of tested) {
         test(`${role.id} ${place} ${width} ${key}`, async () => {
           const result = (await loadOf(role, place, width)).results.get(key);
           if (!result?.ok) throw new Error(`${role.id} ${place} ${width}: ${result?.message ?? "not measured"}`);
+        }, TIMEOUT);
+      }
+    }
+  }
+}
+
+// X34: the named steps, drawn on the server in canvas and preview, for the roles inside the progress row.
+const STEPS_PLACES: readonly Place[] = ["canvas", "preview"];
+for (const role of tested.filter(r => progressOf(r.id) === "bar")) {
+  const { keys } = phaseKeys(role);
+  for (const place of STEPS_PLACES) {
+    for (const width of WIDTHS) {
+      for (const key of keys) {
+        test(`${role.id} ${place} ${width} ${key} (named steps)`, async () => {
+          const result = (await loadOf(role, place, width, "steps")).results.get(key);
+          if (!result?.ok) throw new Error(`${role.id} ${place} ${width} (named steps): ${result?.message ?? "not measured"}`);
         }, TIMEOUT);
       }
     }
@@ -166,6 +189,50 @@ describe("planted X32", () => {
       expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
       const red = planted.results.get(KEY);
       expect(red?.ok, red?.message).toBe(false);
+    }, TIMEOUT);
+  }
+});
+
+// X34: the bar's fill is a role of its own inside the progress row. A page whose look sheet is a lookCss copy without
+// progress_fill's rules (the one writer given every role but progress_fill) must turn every progress_fill key red.
+describe("planted X34", () => {
+  const role = ROLES.find(r => r.id === "progress_fill");
+  for (const width of WIDTHS) {
+    test(`a lookCss copy without progress_fill's rules turns progress_fill page ${width} red`, async () => {
+      expect(role, "the progress_fill role").toBeDefined();
+      const h = await setup();
+      const { breakpoints } = h.today.design(h.variant.funnel_design_id as string | null);
+      const others = ROLES.filter(r => r.id !== role!.id);
+      let replaced = 0;
+      const plant: Plant = (html, look) => {
+        const sheet = lookCss(LOOK_SCOPE, { [role!.id]: look }, breakpoints);
+        if (!sheet || !html.includes(sheet)) return html;
+        replaced++;
+        return html.replace(sheet, lookCss(LOOK_SCOPE, { [role!.id]: look }, breakpoints, { roles: others }));
+      };
+      const [real, planted] = [await loadOf(role!, "page", width), await run(role!, "page", width, plant)];
+      expect(replaced, "the page carries the look sheet the writer draws (once per save)").toBeGreaterThan(0);
+      expect(real.results.get("box.fill.colour")?.ok, real.results.get("box.fill.colour")?.message).toBe(true);
+      const fill = planted.results.get("box.fill.colour");
+      expect(fill?.ok, fill?.message).toBe(false);
+      expect(fill?.message).toContain("background-color");
+      // Every key the real page draws turns red.
+      const drawn = [...real.results].filter(([, r]) => r.ok).map(([key]) => key);
+      expect(drawn.filter(key => planted.results.get(key)?.ok)).toEqual([]);
+    }, TIMEOUT);
+  }
+});
+
+// X34 (S2): a fill colour with alpha 0 (#00000000) draws as no fill. progress_fill, which every place draws with a
+// fill, saves it before the table's own samples (check7.ts colourRgb: alpha 00 → rgba(r, g, b, 0)).
+describe("X34 no fill", () => {
+  const role = ROLES.find(r => r.id === "progress_fill");
+  for (const place of PLACES) {
+    test(`progress_fill ${place} 390 box.fill.colour #00000000 draws no fill`, async () => {
+      expect(role, "the progress_fill role").toBeDefined();
+      const result = (await run(role!, place, 390, undefined, { first: { "box.fill.colour": ["#00000000"] } })).results.get("box.fill.colour");
+      expect(result?.ok, result?.message).toBe(true);
+      expect(result?.message).toContain('box.fill.colour = "#00000000": background-color is "rgba(0, 0, 0, 0)"');
     }, TIMEOUT);
   }
 });

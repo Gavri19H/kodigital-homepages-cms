@@ -34,10 +34,12 @@ export function progressFillColour(region: Element): string {
 
 function bar(parent: HTMLElement, height: string, fillColour = themeColor("line")) {
   const track = append(parent);
+  track.setAttribute("data-lg-progress-track", "");
   Object.assign(track.style, {
     width: "100%", height, borderRadius: "999px", overflow: "hidden", backgroundColor: themeColor("track"),
   });
   const fill = append(track);
+  fill.setAttribute("data-lg-progress-fill", "");
   Object.assign(fill.style, { height: "100%", borderRadius: "inherit", backgroundColor: fillColour });
   const update = (done: number, total: number, reduced: boolean) => {
     fill.style.transition = reduced ? "none" : "width .35s cubic-bezier(.4,0,.2,1)";
@@ -85,6 +87,7 @@ function sectionsProgress(
     cell.setAttribute("data-lg-dyn-seg", "");
     Object.assign(cell.style, { flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column", gap: "4px" });
     const label = append(cell);
+    label.setAttribute("data-lg-progress-label", "");
     Object.assign(label.style, {
       flexGrow: "1", overflowWrap: "anywhere", fontSize: "10px", textTransform: "uppercase",
       letterSpacing: ".5px", color: labels,
@@ -114,6 +117,7 @@ function sectionsProgress(
       const earlier = completed > 0 && (active < 0 || i < active);
       label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
       Object.assign(label.style, stepLabelColours(i === active || earlier, labels, colours));
+      if (i === active || earlier) label.setAttribute("data-lg-step-on", ""); else label.removeAttribute("data-lg-step-on");
       fill(filled, bySteps ? 1 : positions.length, reduced);
     });
     host.setAttribute("aria-label", segments[active]?.label.textContent || "Progress");

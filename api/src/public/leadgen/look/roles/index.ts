@@ -6,6 +6,9 @@ import { role as page } from "./page";
 import { role as column } from "./column";
 import { role as header_row } from "./header_row";
 import { role as progress_row } from "./progress_row";
+import { role as progress_track } from "./progress_track";
+import { role as progress_fill } from "./progress_fill";
+import { role as progress_label } from "./progress_label";
 import { role as pinned_bar } from "./pinned_bar";
 import { role as popup } from "./popup";
 import { role as footer_row } from "./footer_row";
@@ -42,7 +45,7 @@ export const ROLE_FILES: readonly RoleDef[] = [
   page,
   column,
   header_row,
-  progress_row,
+  progress_row, progress_track, progress_fill, progress_label,
   pinned_bar,
   popup,
   footer_row,

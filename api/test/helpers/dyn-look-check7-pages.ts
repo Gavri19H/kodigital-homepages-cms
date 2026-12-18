@@ -32,6 +32,17 @@ const THEMES_KEY = "lg-funnel-themes";
 
 export const PLACES = ["page", "canvas", "preview", "play"] as const;
 export type Place = (typeof PLACES)[number];
+/** X34: the two drawings of the bar and labels inside the progress row. "bar" = the classic bar with its step label
+ *  shown (drawn by the server in every place, designs/frame.ts renderProgressBar: .lg-progress-track,
+ *  .lg-progress-fill, the label [data-lg-progress-label]); "steps" = the fixture funnel's own named steps
+ *  ([data-lg-progress-*], [data-lg-step-on]), which canvas and preview draw on the server (progress-preview.ts) and
+ *  the page and Play leave to the steps script. */
+export const PROGRESS = ["bar", "steps"] as const;
+export type Progress = (typeof PROGRESS)[number];
+/** The drawing a role is measured on by default: the classic bar for the roles drawn inside the progress row, the
+ *  funnel's stored frame (null) for every other role. */
+export const progressOf = (role?: string): Progress | null =>
+  ROLES.find(r => r.id === role)?.elements.some(e => e.within === "progress_row") ? "bar" : null;
 
 type Obj = Record<string, unknown>;
 type Row = Record<string, string | number | null>;
@@ -41,6 +52,9 @@ const parse = (text: unknown): unknown => typeof text === "string" && text !== "
 export interface Check7Harness {
   db: SqliteDb; env: Env; store: Map<string, string>; themesJson: string; themeId: string;
   funnel: Row; variant: Row; input: ResolvedActivatedFunnel;
+  /** X34: per progress drawing, its frame config (put over the funnel's stored one while a place is drawn with it) and
+   *  the visitor page's input resolved with it. */
+  progress: Record<Progress, { frame: string; input: ResolvedActivatedFunnel }>;
   /** The funnel's sections in their order, and its largest (the fallback section of canvas, preview and Play). */
   sections: Row[]; section: Row;
   /** The canvas frame document a canvas re-render is painted into. */
@@ -186,8 +200,20 @@ async function playDocument(h: Check7Harness, screen: string): Promise<string> {
   } finally { await page.close(); }
 }
 
+/** X34: `draw` run with the frame of `progress` stored on the funnel (canvas, preview and Play read it at each draw),
+ *  the stored frame put back after; null draws the stored frame as it is. */
+async function withProgress<T>(h: Check7Harness, progress: Progress | null, draw: () => Promise<T>): Promise<T> {
+  if (progress === null) return draw();
+  const stored = (h.db.prepare("SELECT frame_config_json FROM leadgen_funnels WHERE id=?").get(h.funnel.id) as Row).frame_config_json;
+  h.db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(h.progress[progress].frame, h.funnel.id);
+  try { return await draw(); } finally { h.db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(stored, h.funnel.id); }
+}
+
 /** One section drawn in the canvas, the Preview pane (frame_context + match_live) or Play. */
-async function drawSection(h: Check7Harness, place: Exclude<Place, "page">, section: Row): Promise<string> {
+function drawSection(h: Check7Harness, place: Exclude<Place, "page">, section: Row, progress: Progress | null = null): Promise<string> {
+  return withProgress(h, progress, () => drawStored(h, place, section));
+}
+async function drawStored(h: Check7Harness, place: Exclude<Place, "page">, section: Row): Promise<string> {
   for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
   if (place === "canvas") {
     const body = canvasRequestBody(section, h.funnel, h.variant, Number(h.funnel.quote_id), h.themeId);
@@ -201,10 +227,10 @@ async function drawSection(h: Check7Harness, place: Exclude<Place, "page">, sect
 // whose drawing in that place has an element of the role right after an element of a look role (so
 // place.above_after.<role> can show there too, when the role offers it), else its first section with an element of the
 // role, else the largest.
-// Chosen once per role × place.
+// Chosen once per role × place (× progress drawing).
 const chosen = new Map<string, Promise<Row>>();
-function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: string): Promise<Row> {
-  const key = `${place} ${role}`;
+function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: string, progress: Progress | null = null): Promise<Row> {
+  const key = `${place} ${role} ${progress}`;
   let pending = chosen.get(key);
   if (!pending) chosen.set(key, pending = (async () => {
     const own = JSON.stringify(roleSelectors(role).join(","));
@@ -212,7 +238,7 @@ function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: strin
     const afterOffered = lookKeyOffered(role, "place.above_after.headline");
     let first: Row | undefined;
     for (const section of h.sections) {
-      const doc = JSON.stringify(await drawSection(h, place, section));
+      const doc = JSON.stringify(await drawSection(h, place, section, progress));
       const page = await (await (assembler ??= chromium.launch())).newPage();
       try {
         const found = await page.evaluate(`(() => {
@@ -229,13 +255,15 @@ function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: strin
 }
 
 /** `role`'s elements drawn in one place under the saved theme `record` (the stored themes are what the preview reads):
- *  the page is the funnel's visitor page; canvas, preview and Play draw the role's section (sectionFor). */
-export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string): Promise<string> {
+ *  the page is the funnel's visitor page; canvas, preview and Play draw the role's section (sectionFor). `progress`:
+ *  the progress row's drawing (X34; default progressOf(role)). */
+export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
+  progress: Progress | null = progressOf(role)): Promise<string> {
   if (place === "page") {
     for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
-    return h.today.page(h.input, record);
+    return h.today.page(progress === null ? h.input : h.progress[progress].input, record);
   }
-  return drawSection(h, place, role === undefined ? h.section : await sectionFor(h, place, role));
+  return drawSection(h, place, role === undefined ? h.section : await sectionFor(h, place, role, progress), progress);
 }
 
 let harness: Promise<Check7Harness> | undefined;
@@ -272,6 +300,13 @@ export function setup(): Promise<Check7Harness> {
     db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(JSON.stringify({ ...config,
       header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: "under_header" } }), picked.funnel.id);
     const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(picked.funnel.id) as Row;
+    // X34: the roles inside the progress row are drawn on this frame with Back in the header, so their bar opens the
+    // row right under the header row (Back beside it is no look role's element, and place.above_after needs one right
+    // before; no "not applicable"): "steps" keeps the funnel's named steps, "bar" turns on Progress "Bar" + "Show label".
+    const stored = parse(funnel.frame_config_json) as Obj;
+    const frameOf = (progress: Obj) => JSON.stringify({ ...stored, progress: { ...(stored.progress as Obj), ...progress },
+      back: { ...(stored.back as Obj), position: "in_header" } });
+    const frames: Record<Progress, string> = { bar: frameOf({ style: "bar", show_label: true }), steps: frameOf({}) };
     const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id=? ORDER BY status='active' DESC, id").get(funnel.id) as Row;
     const sections = db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections v JOIN leadgen_sections s ON s.id=v.section_id
       WHERE v.variant_id=? ORDER BY v.position, v.id`).all(variant.id) as Row[];
@@ -284,7 +319,13 @@ export function setup(): Promise<Check7Harness> {
     const design = today.design(variant.funnel_design_id as string | null);
     const canvasShell = studioCanvasFrameSrcdoc(parse(section.content_json) as Parameters<Renderer["canvas"]>[0], design,
       { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string });
-    return { db, env, store, themesJson, themeId, funnel, variant, sections, section, input, canvasShell,
+    const progress = {} as Check7Harness["progress"];
+    for (const p of PROGRESS) {
+      db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(frames[p], funnel.id);
+      progress[p] = { frame: frames[p], input: await today.resolve(env.DB, site, { ...funnel, frame_config_json: frames[p] }, variant) };
+    }
+    db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(funnel.frame_config_json, funnel.id);
+    return { db, env, store, themesJson, themeId, funnel, variant, sections, section, input, progress, canvasShell,
       today, admin: adminToday, record: (themes as Record<string, Obj>)[themeId]! };
   })();
 }

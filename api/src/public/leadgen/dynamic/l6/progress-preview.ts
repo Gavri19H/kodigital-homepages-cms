@@ -29,7 +29,7 @@ function bar(height: string, done: number, total: number, colours: PreviewColour
     height: "100%", "border-radius": "inherit", "background-color": colour("line", colours),
     width: `${total ? done / total * 100 : 0}%`,
   });
-  return `<div style="${escapeHtml(track)}"><div style="${escapeHtml(fill)}"></div></div>`;
+  return `<div data-lg-progress-track style="${escapeHtml(track)}"><div data-lg-progress-fill style="${escapeHtml(fill)}"></div></div>`;
 }
 
 function positionsOf(screens: readonly string[], ids: readonly string[]): number[] {
@@ -80,7 +80,7 @@ export function dynProgressPreview(
         "font-weight": i === active ? "700" : earlier ? "600" : "500", opacity: ink.opacity,
       });
       const cell = css({ flex: "1 1 0", "min-width": "0", display: "flex", "flex-direction": "column", gap: "4px" });
-      return `<div data-lg-dyn-seg style="${escapeHtml(cell)}"><div style="${escapeHtml(label)}">${escapeHtml(text)}</div>` +
+      return `<div data-lg-dyn-seg style="${escapeHtml(cell)}"><div data-lg-progress-label${i === active || earlier ? " data-lg-step-on" : ""} style="${escapeHtml(label)}">${escapeHtml(text)}</div>` +
         bar("5px", filled, bySteps ? 1 : positions.length, colours) + `</div>`;
     });
     attrs["aria-valuemax"] = String(bySteps ? segments.length : total);

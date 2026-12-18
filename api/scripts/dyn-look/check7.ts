@@ -43,6 +43,10 @@ export const AFTER_KEY = "place.above_after.<role>";
 const LATER = new Set(["box.corners.all", "place.below"]);
 // X29/X30 scope (S0): the roles with elements at G1 measure their spacing as visible gaps; S3–S5 add theirs here with
 // their roles (the drawing rule, lookSideCss, already covers every role).
+// X34: not the bar and its labels (progress_track, progress_fill, progress_label): their spacing is measured as the
+// stored property, because as visible gaps it measures the row's box, not the look: on the classic bar the margins at
+// the row's edges fold out of the row (the bar's space above and the label's space below measure 0 inside it) and the
+// fixed-height track clips its fill (the fill's space below measures 0).
 const GAP_ROLES = new Set(["headline", "column", "progress_row", "answer_card", "answer_text", "answer_picture"]);
 
 /** The keys of the phase for `role`: every shape value of PHASE_GROUPS (place.above_after.<role> once, as AFTER_KEY)
@@ -99,10 +103,12 @@ interface Check {
   want(v: LookValue, el: Measured, c: Context): string | undefined;
 }
 
-const HEX6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
-/** A stored colour as Chrome computes it: #RRGGBB → rgb(r, g, b); a theme colour role → the page's own colour for it. */
+const HEX6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})(00|ff)?$/i;
+/** A stored colour as Chrome computes it: #RRGGBB (or alpha FF) → rgb(r, g, b), alpha 00 → rgba(r, g, b, 0) (X34: it
+ *  draws nothing); a theme colour role → the page's own colour for it. */
 function colourRgb(v: LookValue | undefined, el: Measured): string {
   const hex = typeof v === "string" ? HEX6.exec(v) : null;
+  if (hex?.[4] === "00") return `rgba(${[hex[1], hex[2], hex[3]].map(h => parseInt(h!, 16)).join(", ")}, 0)`;
   if (hex) return `rgb(${[hex[1], hex[2], hex[3]].map(h => parseInt(h!, 16)).join(", ")})`;
   if (typeof v === "string" && Object.hasOwn(el.roles, v)) return el.roles[v] || `theme colour "${v}" (the place defines none)`;
   return `the colour ${JSON.stringify(v)}`;
@@ -436,6 +442,15 @@ function enterStateInPage(arg: { n: number; parts: string[] }): string | null {
   return `no class or attribute reaches "${arg.parts.join(", ")}"`;
 }
 
+/** In the page: whether one of the elements (data-check7 number) already matches one of its state selectors as drawn. */
+function inStateInPage(arg: { n: number; parts: string[] }[]): boolean {
+  const w = globalThis as unknown as DomWindow;
+  return arg.some(({ n, parts }) => {
+    const el = w.document.querySelector(`[data-check7="${n}"]`);
+    return !!el && parts.some(p => el.matches(p));
+  });
+}
+
 /** In the page: the centre of element `n` when a pointer there reaches it (scrolled into view), else null. */
 function pointInPage(n: number): { x: number; y: number } | null {
   const w = globalThis as unknown as DomWindow;
@@ -463,6 +478,9 @@ export interface LoadInput {
   /** The place's document: without a look (null), or after saving `look` for the role through the real handler. Throws a
    *  plain-English reason when the save is refused. */
   draw(look: Record<string, LookValue> | null): Promise<string>;
+  /** Samples tried before the table's own, per key (X34: a fill colour with alpha 0); the table's `want` still says
+   *  what they must draw. */
+  first?: Readonly<Record<string, readonly LookValue[]>>;
 }
 
 const SETTLE_MS = 3_000;
@@ -564,7 +582,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
  * One load: baseline, sample choice, save + redraw + measure (once per save round: the spacing keys apart, roundOf). Every phase
  * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
  */
-export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadResult> {
+export async function checkLoad({ page, role, draw, first }: LoadInput): Promise<LoadResult> {
   const { keys } = phaseKeys(role);
   const states = PHASE_STATES.filter(name => role.states?.[name]);
   const results = new Map<string, KeyResult>();
@@ -593,6 +611,14 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
   const baseCss = new Map(base.all.map(m => [`${m.n}${m.pseudo}`, m.css]));
   const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole ?? unseen}` : key;
   const valid = (key: string, v: LookValue) => validateLook({ [role.id]: { [stored(key)]: v } }, "theme").length === 0;
+  const candidates = (key: string, check: Check) => [...(first?.[key] ?? []), ...samplesOf(key, check)].filter(v => valid(key, v));
+  // X34: an element the place draws in a phase state (a named step already on) shows that state's values over the base
+  // ones, so there the state keys get a save of their own (as the keys LATER hides). Hover is a real pointer, never
+  // drawn in.
+  const drawnInState = await inPage(page, inStateInPage, states.filter(name => name !== "hover").flatMap(name => {
+    const patterns = statePatterns(role, name);
+    return base.all.map(m => ({ n: m.n, parts: patterns.get(m.sel.slice(0, m.sel.length - m.pseudo.length)) ?? [] }));
+  }));
 
   // Samples, per save: every key's first valid sample, then per key the valid sample that differs from the baseline on
   // the most elements it can show on (the first such). A key whose every sample equals the baseline proves nothing.
@@ -604,15 +630,17 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
   // the next element's place.above), the paddings (an element that draws nothing shows its padding in its gaps).
   const allAfter = afterRole !== null && base.all.every(m => m.after.includes(afterRole));
   const roundOf = (k: string): number => k === "place.above" && allAfter ? 4 : k === "place.above" || k === AFTER_KEY ? 1
-    : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3 : 0;
-  const rounds = [0, 1, 2, 3, 4].map(i => keys.filter(k => roundOf(k) === i));
+    : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3 : drawnInState && k.startsWith("state.") ? 5 : 0;
+  const rounds = [0, 1, 2, 3, 4, 5].map(i => keys.filter(k => roundOf(k) === i));
+  // A state's border shows only on a border that is drawn: the state save keeps the border style (measured again there).
+  if (rounds[5]!.some(k => /^state\.[a-z]+\.border_/.test(k)) && keys.includes("box.border.style")) rounds[5]!.push("box.border.style");
   const looks = rounds.map(round => {
     const look: Record<string, LookValue> = {};
     for (const key of round) {
       const check = checkOf(key);
       if (!check) { fail(key, "check7.ts has no expectation for this key"); continue; }
       if (key === AFTER_KEY && afterRole === null && unseen === null) { fail(key, `no element of a look role sits right before a ${role.id} element here, so it cannot show`); continue; }
-      const samples = samplesOf(key, check).filter(v => valid(key, v));
+      const samples = candidates(key, check);
       if (!samples.length) { fail(key, `validateLook refuses every sample (${check.samples.map(show).join(", ")})`); continue; }
       look[key] = samples[0]!;
     }
@@ -624,7 +652,7 @@ export async function checkLoad({ page, role, draw }: LoadInput): Promise<LoadRe
         const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss });
         return want !== undefined && want !== drawnOf(check, el.css);
       }).length;
-      const scored = samplesOf(key, check).filter(v => valid(key, v)).map(v => ({ v, n: score(v) }));
+      const scored = candidates(key, check).map(v => ({ v, n: score(v) }));
       const best = scored.reduce((a, b) => b.n > a.n ? b : a);
       look[key] = best.v;
       if (best.n === 0 && els.length) blind.set(key, drawnOf(check, els[0]!.css));

@@ -45,7 +45,7 @@
     "box.pad.left": {"px": [0, 400]},
     "text.font": "font",
     "text.size": {"px": [6, 200], "step": 0.5},
-    "text.weight": {"int": [100, 900], "step": 100},
+    "text.weight": {"int": [100, 900], "step": 100, "not_on": ["progress_label"]},
     "text.colour": "colour",
     "text.letter_spacing": {"num": [-10, 40], "unit": "px", "step": 0.1},
     "text.line_height": {"oneOf": [{"px": [6, 300]}, {"num": [0.5, 4], "unit": "x", "step": 0.01}], "stored": "\"<n>px\" or \"<n>x\" (string)"},
@@ -65,7 +65,7 @@
     "place.gap": {"px": [0, 400]},
     "place.layout": {"enum": ["stack", "row", "grid"]},
     "place.columns": {"int": [1, 6]},
-    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page) nor, until answer_tick has elements (S4 removes it, X21), on answer_picture, nor, until S5's header_row bundle (X27: header_row is only the CR-S2-4 region and nothing comes before the header), on header_row", "not_on": ["page", "answer_picture", "header_row"]}
+    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page) nor, until answer_tick has elements (S4 removes it, X21), on answer_picture, nor, until S5's header_row bundle (X27: header_row is only the CR-S2-4 region and nothing comes before the header), on header_row", "not_on": ["page", "answer_picture", "header_row", "progress_fill"]}
   },
   "states": {
     "names": ["picked", "hover", "pressed", "off", "wrong"],
@@ -98,7 +98,7 @@
   "curve": {"oneOf": [{"enum": ["linear", "ease", "ease-in", "ease-out", "ease-in-out"]}, {"cubicBezier": "array [x1,y1,x2,y2]; x1,x2 in [0,1]; y1,y2 in [-2,3]"}]},
   "count": {"box": 23, "text": 10, "size": 4, "place": 9, "states": 50, "motion": 10, "total": 106},
   "roles": [
-    {"id": "page", "owner": "S2"}, {"id": "column", "owner": "S2"}, {"id": "header_row", "owner": "S5"}, {"id": "progress_row", "owner": "S2"},
+    {"id": "page", "owner": "S2"}, {"id": "column", "owner": "S2"}, {"id": "header_row", "owner": "S5"}, {"id": "progress_row", "owner": "S2"}, {"id": "progress_track", "owner": "S2"}, {"id": "progress_fill", "owner": "S2"}, {"id": "progress_label", "owner": "S2"},
     {"id": "pinned_bar", "owner": "S5"}, {"id": "popup", "owner": "S5"}, {"id": "footer_row", "owner": "S5", "added": "M0 scout"},
     {"id": "headline", "owner": "S2"}, {"id": "sub_line", "owner": "S3"}, {"id": "body_text", "owner": "S3"}, {"id": "helper_text", "owner": "S3"},
     {"id": "legal_text", "owner": "S3"}, {"id": "highlight", "owner": "S3"}, {"id": "big_number", "owner": "S3"}, {"id": "field_label", "owner": "S3", "added": "M0 scout"},
@@ -109,8 +109,8 @@
     {"id": "group_box", "owner": "S4"}, {"id": "review_card", "owner": "S4"}, {"id": "review_text", "owner": "S4"},
     {"id": "picture", "owner": "S5"}, {"id": "divider", "owner": "S5", "added": "M0 scout"}
   ],
-  "roles_note": "35 roles; owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit.",
-  "g1_roles": ["page", "column", "progress_row", "headline", "answer_card", "answer_text", "answer_picture"],
+  "roles_note": "38 roles (X34: progress_track, progress_fill, progress_label added before G1); owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit.",
+  "g1_roles": ["page", "column", "progress_row", "progress_track", "progress_fill", "progress_label", "headline", "answer_card", "answer_text", "answer_picture"],
   "stored": {
     "saved_theme": "ThemeRecord.looks.<role>.<key>  (KV lg-funnel-themes; written by PATCH /api/admin/leadgen/themes/:id {looks})",
     "funnel_own": "leadgen_funnels.theme_json.looks.<role>.<key>  (beside theme_id, or inside an inline theme; written by PUT /api/admin/leadgen/funnels/:id/theme {looks}; D9/B3)",

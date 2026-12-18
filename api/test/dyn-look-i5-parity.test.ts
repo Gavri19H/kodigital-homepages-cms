@@ -26,7 +26,7 @@ const LOOK_KINDS = ["value", "preset", "state", "motion"];
 const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
 // X8 / CR-S5-1: theme-frame groups other than Background are S5's rows (S5-14), mapped by G2, not part of the G1 target.
 const G1_SKIP = /^theme-frame\/(?!background\/)/;
-const G1_ROLES: readonly string[] = ["page", "column", "progress_row", "headline", "answer_card", "answer_text", "answer_picture"];
+const G1_ROLES: readonly string[] = ["page", "column", "progress_row", "progress_track", "progress_fill", "progress_label", "headline", "answer_card", "answer_text", "answer_picture"];
 const FIXTURE = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-map-list.json"), "utf8")) as {
   base: string; count: number; controls: string[];
 };
