@@ -41,7 +41,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("explicit side_by_side draws s
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         for (const look of ["side_by_side", undefined]) {
-          const markup = renderComponent(yesNo(look && { choice_look: { look } }) as never, design);
+          const markup = renderComponent(yesNo(look ? { choice_look: { look } } : undefined) as never, design);
           await page.setContent(`<!doctype html><style>body{margin:0}${funnelChromeCss(design)}${css}</style><div data-funnel-design="default-funnel">${markup}</div>`);
           const [yes, no] = await page.locator(".lg-yesno > button").evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
           drawn[`${layout}/${width}/${look ?? "absent"}`] = yes.top === no.top && yes.left !== no.left ? "side" : "stacked";
