@@ -206,6 +206,8 @@ export function toV1(
     }
   }
 
+  bottomPadToGap(theme, src, obs, suffix);
+
   // Parts: one "different here" per located part; phone value = key, desktop value = key@desktop.
   const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
   const phoneW = widths[0];
@@ -288,4 +290,45 @@ export function toV1(
       unmapped: unmapped.reduce((n, u) => n + u.n, 0),
     },
   };
+}
+
+/** CONTRACT X30 (one owner per gap): where a role draws nothing on its bottom side at a width (no visible fill, no border,
+ *  no visible shadow), its bottom padding is invisible space and belongs to the gap below. Store its box.pad.bottom as 0
+ *  at that width. If the padded element is itself a gap endpoint (its own box, padding included, ends the measured gap),
+ *  add the padding to every place.above_after.<role> at that width; if it is a container (e.g. a progress row around its
+ *  labels), the measured gap already holds the padding. */
+export function bottomPadToGap(theme: Record<string, Record<string, LookValue>>, src: Map<string, string>, obs: Observation[], suffix: string): void {
+  const at = (role: string, k: string, desk: boolean): LookValue | undefined =>
+    desk ? theme[role]?.[k + suffix] ?? theme[role]?.[k] : theme[role]?.[k];
+  const clear = (v: LookValue | undefined) => v === undefined || (typeof v === "string" && /^#[0-9A-F]{6}00$/i.test(v));
+  const bg = (desk: boolean) => (desk ? at("column", "box.fill.colour", true) ?? at("page", "box.fill.colour", true) : at("page", "box.fill.colour", false));
+  const draws = (role: string, desk: boolean) => {
+    const fill = at(role, "box.fill.colour", desk);
+    const border = at(role, "box.border.style", desk) !== undefined && at(role, "box.border.style", desk) !== "none" && at(role, "box.border.width", desk) !== 0;
+    return (!clear(fill) && !same(fill, bg(desk))) || border || !clear(at(role, "box.shadow.colour", desk));
+  };
+  const ends = new Set(obs.map((x) => BELOW.exec(x.role)?.[1]).filter((x): x is string => !!x));
+  const PB = "box.pad.bottom";
+  for (const role of Object.keys(theme).sort(cmp)) {
+    const t = theme[role]!;
+    if (t[PB] === undefined && t[PB + suffix] === undefined) continue;
+    const moved = [false, true].map((desk) => (draws(role, desk) ? 0 : Number(at(role, PB, desk) ?? 0)));
+    const zero = [false, true].map((desk) => !draws(role, desk));
+    if (!zero[0] && !zero[1]) continue;
+    const was = [at(role, PB, false), at(role, PB, true)];
+    const next = [zero[0] ? 0 : was[0], zero[1] ? 0 : was[1]];
+    if (next[0] === undefined) delete t[PB]; else t[PB] = next[0];
+    if (next[1] === undefined || same(next[1], next[0])) delete t[PB + suffix]; else t[PB + suffix] = next[1];
+    const measured = src.get(`${role}.${PB}`);
+    if (!measured || !ends.has(elOf(measured))) continue;
+    const key = `place.above_after.${role}`;
+    for (const other of Object.keys(theme)) {
+      const o = theme[other]!;
+      const v = [at(other, key, false), at(other, key, true)];
+      if (v[0] === undefined && v[1] === undefined) continue;
+      const n = v.map((x, i) => (typeof x === "number" ? x + (moved[i] ?? 0) : x));
+      if (n[0] === undefined) delete o[key]; else o[key] = n[0];
+      if (n[1] === undefined || same(n[1], n[0])) delete o[key + suffix]; else o[key + suffix] = n[1];
+    }
+  }
 }

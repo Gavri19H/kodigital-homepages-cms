@@ -19,11 +19,13 @@
 //  11. (G1 r2) Stop copying a card's picked text colour to the words (answer_text) -> test 9 red.
 //  12. (G1 r2) Let a desktop rule of a smaller measured role set the key@desktop -> test 9 red.
 //  13. (G1 r2) Measure gaps between the icon and the words inside one answer card -> test 10 red.
+//  14. (X30) Keep the bottom padding of a role that draws nothing on its bottom side -> test 11 red.
+//  15. (X30) Skip adding an endpoint's own bottom padding to the gaps after it -> test 11 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
 import { describe, expect, it } from "vitest";
-import { toV1 } from "../src/admin/leadgen/looks-copy/adapt";
+import { bottomPadToGap, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
@@ -343,5 +345,28 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     const gaps = observePair({ n: "c01", key: "k", inv: orig }, { n: "c01", key: "k", inv: ours }, 390)
       .filter((x) => x.prop === "space.above").map((x) => `${x.role} ${x.orig}`);
     expect(gaps).toEqual(["part-choice › answer card (below headline) 20px", "part-choice › answer card (below answer card) 12px"]);
+  });
+  it("11. X30: bottom padding of a role that draws nothing at its bottom belongs to the gap below (stored 0)", () => {
+    const theme: Record<string, Record<string, string | number | boolean>> = {
+      page: { "box.fill.colour": "#FFFFFF", "box.fill.colour@desktop": "#EDF4FB" },
+      column: { "box.fill.colour@desktop": "#FFFFFF" },
+      // container around its labels; fill equals the column behind it -> invisible; gap below already holds the padding
+      bar: { "box.fill.colour@desktop": "#FFFFFF", "box.border.style@desktop": "none", "box.pad.bottom@desktop": 12 },
+      // a text that is itself a gap endpoint with a transparent padded box -> padding moves onto the gaps after it
+      note: { "box.fill.colour": "#00000000", "box.pad.bottom": 8 },
+      // draws a fill -> keeps its padding
+      card: { "box.fill.colour": "#0F1F3D", "box.pad.bottom": 16 },
+      title: { "place.above_after.bar": 52, "place.above_after.note": 20, "place.above_after.note@desktop": 30, "place.above_after.card": 10 },
+    };
+    const src = new Map([["bar.box.pad.bottom", "theme-x › bar row"], ["note.box.pad.bottom", "part-n › note"], ["card.box.pad.bottom", "part-c › card"]]);
+    const obs = [row({ role: "part-t › title (below note)", prop: "space.above" }), row({ role: "part-t › title (below bar label)", prop: "space.above" })];
+    bottomPadToGap(theme as never, src, obs, "@desktop");
+    expect(theme["bar"]).toEqual({ "box.fill.colour@desktop": "#FFFFFF", "box.border.style@desktop": "none", "box.pad.bottom": 0 });
+    expect(theme["note"]).toEqual({ "box.fill.colour": "#00000000", "box.pad.bottom": 0 });
+    expect(theme["card"]).toEqual({ "box.fill.colour": "#0F1F3D", "box.pad.bottom": 16 });
+    expect(theme["title"]).toEqual({ "place.above_after.bar": 52, "place.above_after.note": 28, "place.above_after.note@desktop": 38, "place.above_after.card": 10 });
+    // and toV1 runs it: a progress row measured with padding but no fill, border or shadow stores bottom padding 0
+    const rows = cards.flatMap((c) => [390, 1280].map((w) => row({ width: w, origCard: c, oursCard: c, role: "theme-progress › progress row", prop: "box.padding", orig: "14/20/12/20" })));
+    expect(toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini }).theme["progress_row"]).toEqual({ "box.pad.top": 14, "box.pad.right": 20, "box.pad.bottom": 0, "box.pad.left": 20 });
   });
 });
