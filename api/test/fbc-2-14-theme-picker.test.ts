@@ -12,6 +12,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const themes = [
@@ -106,6 +107,7 @@ describe.skipIf(!hasSqlite)("L2-14 saved-funnel previews", () => {
         footer: { enabled: true, show_on: "all", show_logo: true, trust_text: theme.name + " member services" },
       } });
       if (theme.counter) {
+        await markNewerEngine(db, funnel.public_id); // CR-S2-8: the header step counter (quote progress settings) is a newer-engine feature
         await request("PUT", "/dyn/l6/progress?quote=" + quote.public_id, {
           counter: { place: "header", side: "right", format: "step_words", hide_on: [] },
         });

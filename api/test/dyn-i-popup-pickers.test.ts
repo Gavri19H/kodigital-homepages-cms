@@ -15,6 +15,7 @@ import { resolveActivatedFunnelByVariant, resolvePagePlan } from "../src/public/
 import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const site = "popup-pickers";
 const quote = mintPublicId("quote");
@@ -161,6 +162,7 @@ function visitorDocument(html: string) {
 }
 
 it("opens an unplaced L7 manual-rule pop-up from the selected button, linked word and answer", async () => {
+  await markNewerEngine(sqlite, 1); // CR-S2-8: pop-up rules (quote pop-up settings) are a newer-engine feature
   const rule = { id: "terms", popup: terms, trigger: { kind: "manual" }, once: false, where: [] };
   expect(await call(sqlite, "PUT", "/api/admin/leadgen/dyn/l7/settings?quote=" + quote, { rules: [rule] }))
     .toMatchObject({ status: 200, json: { saved: true } });

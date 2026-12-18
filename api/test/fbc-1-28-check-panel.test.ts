@@ -10,6 +10,7 @@ import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } fr
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 import { addSite, createDb, env as makeEnv, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Quote = Id & { quote_name: string; funnels: (Id & { variants: Id[] })[] };
@@ -158,6 +159,7 @@ async function upload(width: number, padding = 0) {
 }
 
 it("shows a block for an oversized answer tile, the actual picture width warning and the first-screen weight warning", async () => {
+  await markNewerEngine(db, quote.funnels[0]!.public_id); // CR-S2-8: answer picture tile sizes (dyn answer_media) are a newer-engine feature
   const small = await upload(380), large = await upload(640, 401 * 1024);
   expect(large.size_bytes).toBeGreaterThan(400 * 1024);
   const gallery = await section("Pictures", { type: "Stack", question_id: "stack", children: [

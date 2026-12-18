@@ -187,6 +187,10 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   // the no-row default, or the stored bytes again, never writes (or purges).
   const current = await db.prepare(selectConnectors).bind(quote.id).first<{ json: string }>();
   if (current ? current.json === JSON.stringify(body) : !area.connectors.length && !area.plan.length) return c.json(area);
+  // Slice 3.1d: a save that would switch a funnel's engine is refused.
+  const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
+  const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: quote.id, area: "connectors", json }] });
+  if (refused) return c.json(refused, 409);
 
   // A copy shares its source's connector IDs and keys. Read the previous
   // membership, check the other quotes and replace this area in one D1 write.

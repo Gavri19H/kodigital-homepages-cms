@@ -15,6 +15,7 @@ import { mediaUrl } from "../src/public/view-models/media-url";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const owner = "quote-area:connectors";
 const accountEntry = "part-create-account";
@@ -231,6 +232,7 @@ async function accountEditor(initial = area(), usePublicId = false) {
   const created = await save(api + "/quotes", "POST", { quote_name: "Membership", activity: "quote_funnel", verticals: ["life"] });
   expect(created.status).toBe(201);
   const quote = await created.json() as { id: number; public_id: string };
+  await markNewerEngine(db); // CR-S2-8: the Funnel connections area (sign-up messages) is a newer-engine feature
   const path = api + "/dyn/l11/quotes/" + quote.public_id + "/connectors";
   expect((await save(path, "PUT", initial)).status).toBe(200);
   const requests: { url: string; method: string; tag: string | null; status: number; responseTag: string | null }[] = [];

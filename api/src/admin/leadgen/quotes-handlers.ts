@@ -1934,6 +1934,11 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
     }
   }
   status = storedQuoteStatus(status);
+  // Slice 3.1e: a default template draws every funnel of the quote that has no template of its own (nor its version);
+  // a change that would switch one's engine is refused.
+  const refused = defaultTemplateAction.kind === "none" ? null : await engineSwitchRefusal(c.env, { quoteDefaultTemplates: [{
+    quoteId: existing.id, templateId: defaultTemplateAction.kind === "set" ? defaultTemplateAction.frameTemplateId : null }] });
+  if (refused) return c.json(refused, 409);
 
   let templateWrite: D1PreparedStatement | undefined;
   if (defaultTemplateAction.kind === "set") {
@@ -3187,6 +3192,10 @@ async function createSharedPage(c: AdminContext): Promise<Response> {
     if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
     checkedVersions = check.versions;
   }
+  // Slice 3.1e: a new shared page that would switch a funnel's engine is refused (it is on all the quote's funnels).
+  const refused = await engineSwitchRefusal(c.env, { pages: [{ quoteId: quote.id,
+    plan: [{ slots: sectionItems.map(item => ({ candidateSectionIds: [item.section_id] })) }] }] });
+  if (refused) return c.json(refused, 409);
 
   const pagePublicId = mintPublicId("funnel_page");
   const statements: D1PreparedStatement[] = [
@@ -3264,6 +3273,10 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
     if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
     checkedVersions = check.versions;
   }
+  // Slice 3.1d: a placement save that would switch a funnel's engine is refused (the shared page is on all its funnels).
+  const refused = await engineSwitchRefusal(c.env, { pages: sectionsProvided || replaceSlots ? [{ quoteId: quote.id,
+    plan: [{ slots: sectionsProvided ? sectionItems.map(item => ({ candidateSectionIds: [item.section_id] })) : preparedSharedSlots }] }] : [] });
+  if (refused) return c.json(refused, 409);
 
   const statements: D1PreparedStatement[] = [];
   if (existing === null) {
@@ -3346,6 +3359,9 @@ export async function deleteSharedPageHandler(c: AdminContext): Promise<Response
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const existing = await readSharedPageRow(c.env.DB, quote.id);
   if (existing === null) return c.json({ error: "Not Found" }, 404);
+  // Slice 3.1e: removing the shared page is refused when it would switch a funnel's engine.
+  const refused = await engineSwitchRefusal(c.env, { pages: [{ quoteId: quote.id, plan: [] }] });
+  if (refused) return c.json(refused, 409);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE quote_id = ?").bind(quote.id),
     c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE quote_id = ?").bind(quote.id),
@@ -5016,6 +5032,16 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     ]);
     return c.json({ ...detail, activation_preflight: preflight });
   }
+  // Slice 3.1d: a save that would switch the funnel's engine is refused (a library placement has its own guard).
+  const refused = placement ? null : await engineSwitchRefusal(c.env, {
+    variants: [rowAfterSave(variant, { variant_label: variantLabel, traffic_allocation_bp: trafficBp, funnel_design_id: designId,
+      auction_id: auctionId, lander_enabled: landerEnabled, lander_headline: landerHeadline, lander_subheadline: landerSub,
+      lander_body_json: landerBody, lander_hero_media_url: landerHeroUrl, lander_cta_json: landerCta,
+      frame_template_id: frameTemplateId, frame_overrides_json: overridesProvided ? overridesJson : undefined })],
+    pages: pagesProvided || sectionsProvided ? [{ variantId: variant.id, plan: pagesProvided ? preparedPages
+      : sectionItems.map(item => ({ slots: [{ candidateSectionIds: [item.section_id] }] })) }] : [],
+  });
+  if (refused) return c.json(refused, 409);
 
   // --- one atomic replace-set batch -----------------------------------------
   // Rework M1: no is_control column. frame_template_id (Rework M5 A/B override)
@@ -5241,6 +5267,10 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   if (activeExisting.length > 0 && !canBootstrapArm) {
     return c.json({ error: SINGLE_ACTIVE_VARIANT_MESSAGE }, 409);
   }
+  // Slice 3.1e: the fork is a new active version drawn as its source is; with a running test it is an arm visitors get,
+  // so a source drawn with another engine is refused (a funnel with no active version has no page to switch).
+  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: source.funnel_id, copyOf: source.id }] });
+  if (refused) return c.json(refused, 409);
 
   // §4.3-10 "equal arms, Σbp=10000": bootstrapping the 2nd arm rebalances BOTH
   // now-active arms to an even split (always a 1→2 transition here — a 3rd+ is
@@ -5399,6 +5429,13 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
         { error: "Can't delete this variant: a funnel must have at least one active variant." },
         409,
       );
+    }
+    // Slice 3.1e: with no running test the page serves the first active version (resolver.ts
+    // getControlVariantForFunnel); deleting it serves the next one, refused when that one draws with another engine. A
+    // later active version is not served (a running test refuses above), and an archived one never is.
+    if (activeSiblings[0]?.id === variant.id) {
+      const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: variant.funnel_id, drop: variant.id }] });
+      if (refused) return c.json(refused, 409);
     }
   }
 

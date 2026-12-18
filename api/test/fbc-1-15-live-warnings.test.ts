@@ -11,6 +11,7 @@ import type { CatalogueControl, ScalarBinding } from "../src/admin/leadgen/inspe
 import { FUNNEL_TOKEN_ROLES } from "../src/public/leadgen/designs/theme";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Quote = Id & { quote_name: string; funnels: (Id & { variants: Id[] })[] };
@@ -162,6 +163,7 @@ describe("publish checks for existing live funnels", () => {
     const privateSection = await section("Private details");
     const extra = await request<{ variants: Id[] }>("POST", `quotes/${first.id}/funnels`, { funnel_name: "Alternative" }, 201);
     await request("PUT", "variants/" + extra.variants[0]!.id, { sections: [{ section_id: privateSection.id }] });
+    await markNewerEngine(sql); // CR-S2-8: both quotes' funnels get a pop-up rule, a newer-engine feature
     for (const quote of [first, second]) {
       await activate(quote, true);
       await request("PUT", "dyn/l7/settings?quote=" + quote.public_id, { rules: [{

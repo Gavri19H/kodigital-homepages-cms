@@ -6,6 +6,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument } from "./helpers/mini-dom";
 import { createDb, env } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const account: Connector = { id: crypto.randomUUID(), name: "Accounts", kind: "app_account",
   app_account: { base_url: "https://account.example" } };
@@ -36,6 +37,7 @@ async function openEditor() {
   const created = await request("POST", "/quotes", { quote_name: "Membership", activity: "quote_funnel", verticals: ["life"] });
   expect(created.status).toBe(201);
   const quote = await created.json() as { id: number; public_id: string };
+  await markNewerEngine(db); // CR-S2-8: the Funnel connections area (sign-up messages) is a newer-engine feature
   const path = "/dyn/l11/quotes/" + quote.public_id + "/connectors";
   const put = (settings: ConnectorsArea) => request("PUT", path, settings);
   expect((await put(area(register))).status).toBe(200);

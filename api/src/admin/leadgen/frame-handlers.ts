@@ -740,6 +740,10 @@ export async function updateFrameTemplateHandler(c: AdminContext): Promise<Respo
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const { name, frameJson, errors } = await validateTemplateInput(c.env.DB, body, existing);
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
+  // Slice 3.1d: a save that would switch the engine of a funnel drawn with this template is refused.
+  const refused = await engineSwitchRefusal(c.env, { templates: frameJson === null || frameJson === existing.frame_json ? []
+    : [{ id: existing.id, frameJson }] });
+  if (refused) return c.json(refused, 409);
   const update = c.env.DB.prepare(
     "UPDATE leadgen_frame_templates SET name = ?, frame_json = ?, updated_at = unixepoch() WHERE id = ?",
   ).bind(name, frameJson ?? existing.frame_json, existing.id);

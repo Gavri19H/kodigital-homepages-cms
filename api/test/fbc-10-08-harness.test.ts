@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAndSave, sqliteDumps, type Dump, type OpenSaveIO, type Report } from "../scripts/dyn-guard/open-and-save";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { addSite, call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const base = "/api/admin/leadgen";
 const site = "harness-site";
@@ -102,6 +103,7 @@ async function fixture(db: SqliteDb) {
     ["/dyn/l6/progress?quote=" + quote.public_id, { counter: { hide_on: [] } }],
     ["/dyn/l11/quotes/" + quote.public_id + "/connectors", { v: 1, connectors: [], plan: [] }],
   ];
+  await markNewerEngine(db, funnel.public_id); // CR-S2-8: the fixture's pop-up rule (quote pop-up settings) is a newer-engine feature
   for (const [path, body] of areas) await request("PUT", path, body);
   const publicUrl = "https://" + domain + "/lg/coverage";
   const page = async (url: string) => {

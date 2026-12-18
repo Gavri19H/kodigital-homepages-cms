@@ -5,6 +5,7 @@ import type { Env } from "../src/env";
 import { DEFAULT_OFFER_SETTINGS, type OfferDoc } from "../src/public/leadgen/dynamic/l8/model";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Funnel = Id & { variants: Id[] };
@@ -56,6 +57,7 @@ beforeEach(async () => {
   db = createDb();
   env = { ...sqliteEnv(db), LEADGEN_OFFER_TOKEN_KEY: "local-fixture-encryption-key" };
   quote = await save<Quote>("POST", "/quotes", { quote_name: "Paid membership", activity: "quote_funnel", verticals: ["life"] });
+  await markNewerEngine(db, quote.funnels[0]!.public_id); // CR-S2-8: Checkout parts and pop-ups are newer-engine features
   offer = await save<{ id: string }>("POST", "/dyn/l8/offers", {
     name: "Membership", status: "active", provider: "stripe", mode: "test", settings: DEFAULT_OFFER_SETTINGS,
     payment_settings: { identity: "app_account" }, price_lists: [], codes: { from_link: false, items: [] },

@@ -14,6 +14,7 @@ import { deadEnds, pagesOf, walkNodes, RULES as trapRules,
 import { backOnlyScreens, hiddenScreens, RULES as screenRules } from "../src/admin/leadgen/dynamic/check/screens";
 import { popupOpeners, popupsNeverOpen, RULES as popupRules } from "../src/admin/leadgen/dynamic/check/popups";
 import { buildEnv } from "./helpers/admin-test-kit";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 // Local node:sqlite / transactional D1 harness from leadgen-activation-preflight-r2.
 // Use the current migrations so the real section and quote-area writers both run.
@@ -80,6 +81,7 @@ beforeEach(async () => {
   quote = created;
   funnel = created.funnels[0]!;
   variant = funnel.variants[0]!;
+  await markNewerEngine(db, funnel.public_id); // CR-S2-8: the checked settings (Checkout, timing, after-answer actions, Flow and pop-up rules) are newer-engine features
 });
 afterEach(() => db.close());
 

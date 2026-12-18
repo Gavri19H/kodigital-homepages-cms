@@ -6,6 +6,7 @@ import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { quote_name: string; funnels: { variants: Entity[] }[] };
@@ -67,11 +68,13 @@ it("lists top-level and nested Checkouts from shared and variant pages, once per
   const example = { type: "TextBlock", question_id: "instructions", props: { text: "Checkout example", example: checkout(split) } };
   const other = await saveSection("Other checkout", [checkout(otherSplit), example]);
   expect(other.content_json.components[1]).toMatchObject(example);
+  await markNewerEngine(db); // CR-S2-8: Checkout parts are a newer-engine feature
   await save("POST", "/quotes/" + shared.public_id + "/shared-page", { sections: [{ section_id: top.id }] });
   await save("PUT", "/variants/" + variant.funnels[0]!.variants[0]!.public_id, { sections: [
     { section_id: nested.id, position: 0 }, { section_id: other.id, position: 1 },
   ] });
   const alternate = await save<{ variants: Entity[] }>("POST", "/quotes/" + variant.public_id + "/funnels", { funnel_name: "Alternate" });
+  await markNewerEngine(db); // CR-S2-8: the added funnel takes the same Checkout
   await save("PUT", "/variants/" + alternate.variants[0]!.public_id, { sections: [{ section_id: nested.id, position: 0 }] });
   db.prepare("PRAGMA query_only = ON").run();
   expect(await checkoutsUsingSplit(env(db).DB, split)).toEqual([
@@ -95,6 +98,7 @@ it("keeps unplaced library sections visible and lists each quote when a section 
   const doc = miniDocument(await page(db, editorPath));
   expect(doc.querySelector('[aria-labelledby="l8-checkouts-title"] li')?.textContent).toBe("Library checkout · Not placed in a quote");
   const quotes = [await saveQuote("First quote"), await saveQuote("Second quote")];
+  await markNewerEngine(db); // CR-S2-8 (3.1e): Checkout parts are a newer-engine feature (the shared page save is guarded)
   for (const quote of quotes) {
     await save("POST", "/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: section.id }] });
   }

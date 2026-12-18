@@ -8,6 +8,7 @@ import {
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
 import { loadSharedPages, loadVariantPages, resolveActivatedFunnel, sectionsFromPages } from "../src/public/leadgen/resolver";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 // Supply lane assets with identifiable bytes to verify script selection, order
 // and inline escaping even before any production lane ships a client pack.
@@ -82,6 +83,7 @@ describe("dynamic section storage and copy actions", () => {
   }
   async function quoteWithPages() {
     const quote = await json<Quote>("POST", "/quotes", { quote_name: "Original", activity: "quote_funnel", verticals: ["life"] }, 201);
+    await markNewerEngine(sqlite, quote.funnels[0]!.public_id); // CR-S2-8: pop-up screens with timing and lane settings (dyn) are newer-engine features
     const variant = quote.funnels[0]!.variants[0]!;
     const a = await section("First", authored);
     const b = await section("Second");
@@ -92,6 +94,7 @@ describe("dynamic section storage and copy actions", () => {
       { name: "Location", slots: [{ kind: "ruled", cases: [{ section_id: b.id, conditions }], default_section_id: a.id }] },
     ] });
     const other = await json<Funnel>("POST", `/quotes/${quote.id}/funnels`, { funnel_name: "Other funnel" }, 201);
+    await markNewerEngine(sqlite, other.public_id); // CR-S2-8: the second funnel places the same pop-up screen
     await json("PUT", `/variants/${other.variants[0]!.id}`, { pages: [{ slots: [{ kind: "fixed", section_id: a.id }] }] });
     const put = sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at) VALUES (?, ?, ?, ?)");
     put.run(quote.id, "variables", '{"items":[1]}', "2026-12-01");

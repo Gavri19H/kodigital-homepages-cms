@@ -7,6 +7,7 @@ import type { ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/mo
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Quote = { id: number; public_id: string };
 const connectorId = "00000000-0000-4000-8000-000000000040";
@@ -35,6 +36,7 @@ function request(method: string, path: string, body?: unknown, ifMatch?: string)
 async function createQuote(name: string): Promise<Quote> {
   const response = await request("POST", "/quotes", { quote_name: name, activity: "quote_funnel", verticals: ["life"] });
   expect(response.status).toBe(201);
+  await markNewerEngine(sql); // CR-S2-8: Funnel connections (event plans) are a newer-engine feature
   return response.json();
 }
 

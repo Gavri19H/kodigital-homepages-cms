@@ -9,6 +9,7 @@ import type { PopupRule, PopupTrigger } from "../src/public/leadgen/dynamic/l7/p
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { resolveFrameComposition, type LeadgenFrameSource } from "../src/public/leadgen/serve";
 import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Funnel = Id & { variants: Id[] };
@@ -31,6 +32,7 @@ beforeEach(async () => {
   }, 201);
   quote = created;
   variant = created.funnels[0]!.variants[0]!;
+  await markNewerEngine(db, created.funnels[0]!.public_id); // CR-S2-8: pop-up rules and timers are newer-engine features
 });
 afterEach(() => db.close());
 
@@ -147,6 +149,7 @@ it("counts a selected screen on the shared page or in any active funnel", async 
   await request("POST", "/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: intro.id }] }, 201);
   await place([previous]);
   const second = await request<Funnel>("POST", "/quotes/" + quote.public_id + "/funnels", { funnel_name: "Second funnel" }, 201);
+  await markNewerEngine(db, second.public_id); // CR-S2-8: the second funnel is under the same pop-up rules
   await place([other], second.variants[0]!);
   const exit = await popup("Exit offer");
   const welcome = await popup("Welcome details");

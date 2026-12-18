@@ -11,6 +11,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { loadVariantPages, sectionsFromPages } from "../src/public/leadgen/resolver";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: Array<{ variants: Entity[] }> };
@@ -156,6 +157,7 @@ beforeEach(async () => {
   env = { ...sqliteEnv(sql), LEADGEN_CONFIG_SIGNING_KEY: "copy-test-encryption-only" };
   ctx = ctxCapture().ctx;
   source = await request<Quote>("POST", "/quotes", { quote_name: "Original", activity: "quote_funnel", verticals: ["life"] }, 201);
+  await markNewerEngine(sql); // CR-S2-8: Funnel connections (the connectors area) are a newer-engine feature; the quote's one funnel is the only one
   const first = await createScreen("coverage", "coverage-choice");
   // This saved part ID is also a real section reference. The other two part IDs are stable across screen copies.
   const second = await createScreen("benefits", "benefits-choice", first.public_id);
@@ -264,6 +266,7 @@ it("rolls back a copy if the source connectors change before its batch, then cop
 
 it("keeps keys shared by legacy quotes until the last quote removes the connector", async () => {
   const copy = await request<Quote>("POST", "/quotes", { quote_name: "Legacy copy", activity: "quote_funnel", verticals: ["life"] }, 201);
+  await markNewerEngine(sql); // CR-S2-8: the second quote takes the same Funnel connections (both funnels are newer-engine)
   await request("PUT", areaPath(copy), settings);
   const remaining = {
     ...settings, connectors: [notices],
