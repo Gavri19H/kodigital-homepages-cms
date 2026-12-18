@@ -54,6 +54,20 @@ const GAP_ROLES = new Set(["headline", "column", "progress_row", "answer_card", 
 const drawsTick = (role: RoleDef) => role.elements.some(e => typeof e.tick === "string" && e.tick !== "");
 const tickSkipsPrinted = new Set<string>();
 
+/** The four places check 7 draws (test/helpers/dyn-look-check7-pages.ts PLACES) and the two where the roles inside
+ *  the progress row are measured once more on the named steps (dyn-look-check7.test.ts STEPS_PLACES). */
+const TICK_SKIP_PLACES = ["page", "canvas", "preview", "play"] as const;
+const TICK_SKIP_STEPS = ["canvas", "preview"] as const;
+/** S0: one line per skipped tick cell (role, key, place, width), named as the test would be. */
+function tickSkipLines(role: RoleDef, states: readonly StateName[]): string[] {
+  const why = "G2: tick draws nothing on this role (X21 not_on, S0 handoff)";
+  const steps = role.elements.some(e => e.within === "progress_row");
+  return states.flatMap(name => [
+    ...TICK_SKIP_PLACES.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} state.${name}.tick`)),
+    ...(steps ? TICK_SKIP_STEPS.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} state.${name}.tick (named steps)`)) : []),
+  ]).map(cell => `check7 skipped by design: ${cell}: ${why}`);
+}
+
 /** The keys of the phase for `role`: every shape value of PHASE_GROUPS (place.above_after.<role> once, as AFTER_KEY)
  *  and every state value of each PHASE_STATES state the role declares (state.<state>.tick only when the role draws a
  *  tick, X56); `skipped` = phase states it does not declare (nothing can reach them on this role, so they are not
@@ -67,7 +81,7 @@ export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[]
   const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`));
   if (states.length && !drawsTick(role) && !tickSkipsPrinted.has(role.id)) {
     tickSkipsPrinted.add(role.id);
-    console.log(`check7 skipped by design (${role.id} draws no tick): ${states.map(name => `state.${name}.tick`).join(", ")}`);
+    for (const line of tickSkipLines(role, states)) console.log(line);
   }
   return { keys: [...base, ...stateKeys], skipped: PHASE_STATES.filter(name => !role.states?.[name]) };
 }
