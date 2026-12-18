@@ -103,7 +103,7 @@ import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
 // on ADMIN_HOST, so a script-src from the studio srcdoc cannot load there.
 import {
   applyContainerRules, applyDynamicSectionRules, buildPublicConfig, hasPublicDynamicValue, parseSectionContinueVisibleWhen,
-  parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
+  parseSectionDesignOverrides, projectSectionComponents, toPublicComponent, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
@@ -2483,14 +2483,19 @@ function previewObject(raw: unknown): Record<string, unknown> | null {
 
 // A draft may use options on a layout container that disappears in the public
 // projection. Give the registry its usual component.dyn shape for pack lookup.
+// Fix round 1 (R-f, §6 rule 4): each part's option group is the one the public projection publishes for it
+// (toPublicComponent), so an empty or unknown group decides the engine as on the visitor page.
 function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionComponent[] {
-  return nodes.map(node => withoutOutlineName(node)).map(node => ({
-    type: node.type,
-    question_id: node.question_id,
-    props: {},
-    ...(node.props?.dyn !== undefined && { dyn: isRecord(node.props.dyn) ? node.props.dyn : {} }),
-    ...(Array.isArray(node.children) && { children: draftPackComponents(node.children) }),
-  }));
+  return nodes.map(node => withoutOutlineName(node)).map(node => {
+    const dyn = node.props?.dyn === undefined ? undefined : toPublicComponent(structuredClone(node)).dyn;
+    return {
+      type: node.type,
+      question_id: node.question_id,
+      props: {},
+      ...(dyn !== undefined && { dyn }),
+      ...(Array.isArray(node.children) && { children: draftPackComponents(node.children) }),
+    };
+  });
 }
 
 // R5-REV-B: dynamic parts paint with the theme's --lg-dyn-role-* colours (a Text soft box mixes Brand into

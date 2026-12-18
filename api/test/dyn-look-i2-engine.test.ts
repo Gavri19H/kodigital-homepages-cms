@@ -323,6 +323,17 @@ async function unchanged(step: string): Promise<string[]> {
   return found;
 }
 
+/** R-f: each place Play's client creates the dyn engine script without the server's engine answer (dyn_engine,
+ *  decideEngine) in the condition that guards it. */
+function playEngineAdds(source: string): string[] {
+  const lines = source.split("\n");
+  return lines.flatMap((line, i) => {
+    if (!/dynamicEngine\s*=\s*doc\.createElement\('script'\)/.test(line)) return [];
+    const guard = lines.slice(Math.max(0, i - 3), i).reverse().find(l => /\bif \(/.test(l)) ?? "";
+    return /dyn_engine/.test(guard) ? [] : [`play.ts:${i + 1}: ${line.trim()} (guard: ${guard.trim() || "none"})`];
+  });
+}
+
 // The look bag (`look` on a part, `looks` on a theme): { <role>: { <key>: value } }.
 const bag = (key: string, value: unknown) => ({ [ROLE]: { [key]: value } });
 
@@ -495,6 +506,54 @@ describe("behaviour (green today)", () => {
     }
     expect(found).toEqual([]);
   }, 300_000);
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // B2. Fix round 1 (R-f, CONTRACT §6 rule 4: the unsaved-draft check and how Play picks the engine go through the same
+  //     function): for the same stored data, every engine input answers as the visitor page does. Stored states: as
+  //     stored, and every part carrying an empty option group (props.dyn {}), which the public projection drops.
+  // -------------------------------------------------------------------------------------------------------------------
+  /** Engine inputs that answer differently from the visitor page for the funnel's current stored data. */
+  async function disagreeing(f: Funnel, step: string): Promise<string[]> {
+    const a = await answers(f);
+    const page = a["visitor page loads the dyn engine"];
+    const html = await (await leadgenPublicRouter.request(f.url, {}, environment)).text();
+    const variantId = /data-funnel-variant-id="([^"]+)"/.exec(html)?.[1];
+    // The request Play makes for a funnel (studio/play.ts selectedVariant → /variants/:id/preview).
+    const play = await adminCall("POST", "/variants/" + variantId + "/preview", { site_id: f.siteId, mode: "frame", play_header: true });
+    const inputs: Record<string, unknown> = {
+      "unsaved-draft check (section preview)": a["section preview (frame) is dynamic"],
+      "unsaved-draft check (runtime preview, any screen)": a["Play runs the dyn engine"],
+      "Play's engine answer (its variant preview reply, dyn_engine)": play.json.dyn_engine,
+    };
+    return Object.entries(inputs).filter(([, v]) => v !== page).map(([k, v]) => `${step} · ${f.kind}: ${k} = ${v}, visitor page = ${page}`);
+  }
+  const withEmptyOptions = (content: Row): Row => {
+    const visit = (nodes: unknown): unknown => Array.isArray(nodes) ? nodes.map(node => {
+      if (typeof node !== "object" || node === null) return node;
+      const part = { ...node as Component };
+      if (part.props?.dyn === undefined) part.props = { ...part.props, dyn: {} };
+      if (Array.isArray(part.children)) part.children = visit(part.children);
+      return part;
+    }) : nodes;
+    return { ...content, components: visit(content.components) };
+  };
+
+  it("R-f: the unsaved-draft check and Play answer as the visitor page, as stored and with empty option groups", async () => {
+    const found: string[] = [];
+    for (const f of picked) found.push(...await disagreeing(f, "as stored"));
+    for (const f of picked) storeContent(screens.get(f)!, row => JSON.stringify(withEmptyOptions(parse(row.content_json))));
+    for (const f of picked) found.push(...await disagreeing(f, "every part with props.dyn {}"));
+    restoreAll();
+    expect(found).toEqual([]);
+  }, 300_000);
+
+  it("R-f: Play's client adds the dyn engine only on the server's engine answer (scan of studio/play.ts)", () => {
+    const play = readFileSync(join(src, "admin/leadgen/studio/play.ts"), "utf8");
+    expect(playEngineAdds(play)).toEqual([]);
+    // planted: the same source with today's unconditional add.
+    const planted = play.replace(/if \(!dynamicEngine && [^)]*dyn_engine[^)]*\) \{/, "if (!dynamicEngine) {");
+    expect(playEngineAdds(planted).length).toBeGreaterThan(0);
+  });
 
   // -------------------------------------------------------------------------------------------------------------------
   // C. Planted

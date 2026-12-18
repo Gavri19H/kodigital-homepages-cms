@@ -310,6 +310,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("starts at the picked funnel's shared first screen, keeps the later draft and includes its real timed pop-up", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Play timings", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: timers, a reveal and a pop-up rule are newer-engine features
     const first = await saveSection("Welcome", { continue_timing: timer(5) });
     const current = await saveSection("Details", { continue_timing: timer(12), dyn: reveal(2) });
     const popup = await saveSection("Reminder", { display_mode: "popup" });
