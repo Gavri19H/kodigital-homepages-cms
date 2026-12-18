@@ -198,7 +198,9 @@ describe("look panel model", () => {
         }
       }
       const tab = (group: string) => model.tabs.find(t => t.group === group)!.keys.map(k => k.key);
-      const groupKeys = (group: string) => Object.keys(LOOK_SHAPE.values).filter(k => k.startsWith(group + ".") && !k.startsWith("place.above_after."));
+      // Keys the shape does not offer this role (not_on, e.g. text.weight on progress_label) are left out.
+      const groupKeys = (group: string) => Object.keys(LOOK_SHAPE.values)
+        .filter(k => k.startsWith(group + ".") && !k.startsWith("place.above_after.") && lookKeyOffered(role, k));
       for (const group of ["box", "text", "size"]) expect(tab(group)).toEqual(groupKeys(group));
       const after = KINDS.map(r => `place.above_after.${r}`).filter(k => lookKeyOffered(role, k));
       expect(tab("place")).toEqual([...groupKeys("place"), ...after]);
