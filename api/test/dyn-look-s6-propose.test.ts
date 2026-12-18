@@ -46,6 +46,11 @@
 //  43. (answer cards) Take measured values from the locate-only capture (a value changes) -> test 22 red.
 //  44. (answer cards) Let the locate-only capture overwrite a location a row already has, or complete a section with another section's part -> test 22 red.
 //  48. (answer cards) Skip rows that have a section but no part type (old captures without part-type marks) -> test 22 red.
+//  49. (answer types) Write the other question type's value into the theme (the owner overwritten) -> test 23 red.
+//  50. (answer types) Turn a loser of the SAME question type into part keys -> test 23 red.
+//  51. (answer types) Emit the type's keys on a card that is not listed -> test 23 red.
+//  52. (answer types) Give the type value to every card of the type, whatever it measured (a card's own value overwritten) -> test 23 red.
+//  53. (answer types) Leave a part's words on the theme's picked text colour when the part's card has its own -> test 23 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -609,5 +614,44 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     expect(toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini }).unmapped.map((u) => u.reason)).toEqual(["part not located"]);
     const v1 = toV1(propose(filled, allVisible), filled, { funnel: "f-demo", shape: mini });
     expect([v1.parts, v1.unmapped]).toEqual([[{ card: "c03", section: "s-3", partType: "part-demo", partIndex: 0, role: "answer_text", key: "text.colour", value: "#222222" }], []]);
+  });
+  it("23. a question type's own value becomes different-here on its parts", () => {
+    const at = (c: string) => ({ section: `s-${c}`, partType: "part-demo", partIndex: 0 });
+    const r = (c: string, role: string, orig: string) => row({ origCard: c, oursCard: c, role, el: role.split(" › ")[1], prop: "state.picked.fill", orig, state: "picked", ...at(c) });
+    const rows: Observation[] = [
+      // Type One covers more rows: it keeps the theme key
+      ...["c01", "c02", "c03", "c04"].map((c) => r(c, "part-one › answer card", "#0F1F3D")),
+      // Type Two: its own picked fill (c09 differs from its type: its own exception)
+      ...["c05", "c06", "c07"].map((c) => r(c, "part-two › answer card", "#F0F4F8")),
+      r("c09", "part-two › answer card", "#AAAAAA"),
+      // c12: one element of Type Two's value, one of its own
+      { ...r("c12", "part-two › answer card", "#F0F4F8"), item: "Answer A" },
+      { ...r("c12", "part-two › answer card", "#AAAAAA"), item: "Answer B" },
+      // the same type as the owner, another measured role on the same key: stays unmapped
+      ...["c10", "c11"].map((c) => r(c, "part-one › answer card+text", "#FFFFFF")),
+    ];
+    // picked words: Type One white (theme), Type Two dark
+    for (const c of ["c01", "c02", "c03", "c04"]) rows.push({ ...r(c, "part-one › answer card", "#FFFFFF"), prop: "state.picked.text" });
+    for (const c of ["c05", "c06", "c07"]) rows.push({ ...r(c, "part-two › answer card", "#0F1F3D"), prop: "state.picked.text" });
+    const cardsListed = ["c01", "c02", "c03", "c04", "c05", "c07", "c09", "c10", "c11", "c12"]; // c06 not listed
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini, cards: cardsListed });
+    expect(v1.theme["answer_card"]).toEqual({ "state.picked.fill": "#0F1F3D", "state.picked.text_colour": "#FFFFFF" });
+    expect(v1.parts.map((x) => `${x.card}${x.item ? ` ${x.item}` : ""} ${x.role} ${x.key} ${x.value}`)).toEqual([
+      "c05 answer_card state.picked.fill #F0F4F8",
+      "c05 answer_card state.picked.text_colour #0F1F3D",
+      "c05 answer_text state.picked.text_colour #0F1F3D",
+      "c07 answer_card state.picked.fill #F0F4F8",
+      "c07 answer_card state.picked.text_colour #0F1F3D",
+      "c07 answer_text state.picked.text_colour #0F1F3D",
+      "c09 answer_card state.picked.fill #AAAAAA",
+      "c12 answer_card state.picked.fill #F0F4F8",
+      "c12 Answer B answer_card state.picked.fill #AAAAAA",
+    ]);
+    expect(v1.unmapped.map((u) => `${u.role} ${u.value} ${u.reason}`)).toEqual([
+      "part-one › answer card+text #FFFFFF answer_card.state.picked.fill is set from another measurement (part-one › answer card state.picked.fill)",
+    ]);
+    // rules only: unchanged (the other type is listed as today)
+    const only = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini, rulesOnly: true });
+    expect(only.unmapped.map((u) => `${u.role} ${u.value}`)).toEqual(["part-one › answer card+text #FFFFFF", "part-two › answer card #F0F4F8", "part-two › answer card #0F1F3D"]);
   });
 });

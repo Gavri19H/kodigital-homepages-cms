@@ -210,6 +210,8 @@ export function toV1(
   // X45: a line-height rule covering under half its own rows (its role's values scatter) never owns a key shared with
   // one that agrees (ponytail: line height only; other keys keep "more rows wins" until G2 reviews what it would move)
   const agrees = (r: Rule) => (r.prop !== "text.line-height" || r.covered * 2 >= r.of ? 1 : 0);
+  const typeOf = (role: string) => role.split(" › ")[0];
+  const typed = new Map<Rule, { why: string; v1: string }>(); // rules of a question type that lost a shared key to another type
   const rules = [...p.rules].sort((a, b) => agrees(b) - agrees(a) || b.covered - a.covered || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
   for (const r of rules) {
     const c = good(r, "rule");
@@ -223,7 +225,13 @@ export function toV1(
       const owner = by.get(`${c.role}.${k}`);
       // (a band's "no box" and its measured box at another width are one element: not two owners)
       const presence = owner !== undefined && owner.startsWith(r.role + " ") && [owner.slice(r.role.length + 1), r.prop].includes("box.presence") && !(key in t);
-      if (owner !== undefined && owner !== `${r.role} ${r.prop}` && !presence) { if (!same(t[key] ?? t[k], v)) miss(r, "rule", `${c.role}.${k} is set from another measurement (${owner})`, c.role); }
+      if (owner !== undefined && owner !== `${r.role} ${r.prop}` && !presence) {
+        // X56: another question type keeps the theme key; this type's own value becomes "different here" on its parts
+        const why = `${c.role}.${k} is set from another measurement (${owner})`;
+        if (same(t[key] ?? t[k], v)) { /* the same value: nothing to store */ }
+        else if (!o.rulesOnly && typeOf(owner) !== typeOf(r.role)) typed.set(r, { why, v1: c.role });
+        else miss(r, "rule", why, c.role);
+      }
       else if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
       else { t[key] = v; src.set(`${c.role}.${k}`, r.role); by.set(`${c.role}.${k}`, `${r.role} ${r.prop}`); }
       // A card's picked/hover text colour is the colour of the words inside it: the words (answer_text) carry their
@@ -258,6 +266,24 @@ export function toV1(
   };
   const slots = new Map<string, Slot>();
   const exceptions = o.rulesOnly ? [] : p.exceptions.filter((e) => !o.cards || o.cards.includes(e.card));
+  // X56: a type rule joins as a card exception on each listed card where its rows measured its value; an element that
+  // measured another value keeps its own (element-level) exception, and a card whose own value differs never matches
+  const own = new Set<string>();
+  const fromType = new Map<Exception, Rule>();
+  for (const r of typed.keys())
+    for (const x of obs) {
+      const after = r.prop.startsWith(AFTER) ? r.prop.slice(AFTER.length) : null;
+      const propOk = after !== null ? x.prop === "space.above" && (BELOW.exec(x.role)?.[1] ?? "none") === after : x.prop === r.prop;
+      if (!propOk || x.role.replace(BELOW, "") !== r.role || x.orig !== r.value || (r.width === "desktop" && x.width !== deskW)) continue;
+      if (o.cards && !o.cards.includes(x.origCard)) continue;
+      const id = [x.origCard, x.width, r.role, r.prop].join("\u0000");
+      if (own.has(id)) continue;
+      own.add(id);
+      const e: Exception = { card: x.origCard, width: x.width, role: r.role, prop: r.prop, value: r.value };
+      exceptions.push(e);
+      fromType.set(e, r);
+    }
+  const unplaced = new Set<Rule>(); // a type value placed on no part stays listed as today
   exceptions.sort((a, b) => a.width - b.width || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.card, b.card) || cmp(a.item ?? "", b.item ?? ""));
   for (const e of exceptions) {
     const at = e.width === phoneW ? "phone" : e.width === deskW ? "desk" : null;
@@ -267,7 +293,12 @@ export function toV1(
     // ponytail: frame roles are theme-level in v1 (CONTRACT §22 X13); listed as named residuals for G2
     if (FRAME_ROLES.has(c.role)) { miss(e, "exception", "frame role is theme-level in v1 (CONTRACT §22 X13)", c.role); continue; }
     const locs = locate(e);
-    if (!locs.length) { miss(e, "exception", "part not located", c.role); continue; }
+    if (!locs.length) {
+      const r = fromType.get(e);
+      if (!r) miss(e, "exception", "part not located", c.role);
+      else if (!unplaced.has(r)) { unplaced.add(r); miss(r, "rule", typed.get(r)!.why, typed.get(r)!.v1); }
+      continue;
+    }
     for (const loc of locs)
       for (const [k, v] of c.pairs) {
         const key = c.desktop ? k + suffix : k;
@@ -287,12 +318,20 @@ export function toV1(
     return c && typeof c !== "string" ? c.pairs.find(([k]) => k === s.base.key)?.[1] : undefined;
   };
   const parts: PartLook[] = [];
+  const push = (x: PartLook) => {
+    parts.push(x);
+    // as in the theme: a card's state text colour is the colour of the words inside it, so the part's words get it too
+    if (x.role === "answer_card" && /^state\.\w+\.text_colour(@|$)/.test(x.key) && keepRole("answer_text")) {
+      const w = { ...x, role: "answer_text" };
+      if (!parts.some((y) => y.card === w.card && y.section === w.section && y.partType === w.partType && y.partIndex === w.partIndex && y.role === w.role && y.key === w.key && y.item === w.item)) parts.push(w);
+    }
+  };
   for (const s of slots.values()) {
     const { base, phone, desk } = s;
     const desktopOnly = base.key.endsWith(suffix);
     const d = desk ?? (phone !== undefined && deskW !== undefined && !desktopOnly ? deskTarget(s) : undefined);
-    if (phone !== undefined) parts.push({ ...base, value: phone });
-    if (d !== undefined && !same(d, phone)) parts.push({ ...base, key: desktopOnly ? base.key : base.key + suffix, value: d });
+    if (phone !== undefined) push({ ...base, value: phone });
+    if (d !== undefined && !same(d, phone)) push({ ...base, key: desktopOnly ? base.key : base.key + suffix, value: d });
   }
   parts.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex || cmp(a.role, b.role) || cmp(a.key, b.key) || cmp(a.item ?? "", b.item ?? ""));
 
