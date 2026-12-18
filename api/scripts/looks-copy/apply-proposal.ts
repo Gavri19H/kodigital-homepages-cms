@@ -61,6 +61,14 @@ function builderCurrent(ch: LookChange, body: unknown): unknown {
   return body;
 }
 
+/** A funnel theme with its own looks put back in (the save plan reads them at theme.looks). */
+function withLooks(theme: unknown, looks: unknown): unknown {
+  const t: Record<string, unknown> = { ...(isObj(theme) ? theme : {}) };
+  delete t['looks'];
+  if (isObj(looks) && Object.keys(looks).length) t['looks'] = looks;
+  return Object.keys(t).length ? t : null;
+}
+
 /** The target's state after the admin accepts `q` (for the dry run and the skip check; the real run reads replies). */
 function simulate(ch: LookChange, t: Target, q: Req): void {
   const body = isObj(q.body) ? q.body : {};
@@ -96,10 +104,12 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
   const read = async (ch: LookChange, undo: boolean): Promise<Target | undefined> => {
     const id = encodeURIComponent(ch.targetId);
     if (ch.scope === 'part') return getJson(`${LG}/sections/${id}`, undo);
-    const theme = await getJson(`${LG}/funnels/${id}/theme`, undo);
+    // The funnel's own looks come only with ?looks=1, as top-level `looks` (S2-R7: `theme` never carries them, M3b).
+    const theme = await getJson(`${LG}/funnels/${id}/theme?looks=1`, undo);
     const frame = theme && await getJson(`${LG}/funnels/${id}/frame`, undo);
     if (!theme || !frame) return undefined;
-    return { body: { theme: (theme.body as { theme?: unknown })?.theme ?? null, frame: (frame.body as { frame_config?: unknown })?.frame_config ?? null } };
+    const tb = theme.body as { theme?: unknown; looks?: unknown } | undefined;
+    return { body: { theme: withLooks(tb?.theme, tb?.looks), frame: (frame.body as { frame_config?: unknown })?.frame_config ?? null } };
   };
   /** Sends requests in order (If-Match on sections); `wrote` = how many were accepted before a refusal. */
   const send = async (ch: LookChange, t: Target, reqs: Req[], undo: boolean): Promise<{ ok: boolean; wrote: number }> => {
@@ -120,7 +130,12 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
       if (ch.scope === 'part') { if (next !== undefined) t.body = next; t.etag = r.headers.get('ETag') ?? t.etag; }
       else if (isObj(next)) {
         const f = t.body as { theme: unknown; frame: unknown };
-        if (q.url.endsWith('/frame')) f.frame = next['frame_config'] ?? null; else f.theme = next['theme'] ?? null;
+        if (q.url.endsWith('/frame')) f.frame = next['frame_config'] ?? null;
+        else {
+          // the reply's theme has no looks either: keep ours, with this request's looks merged in
+          const was = isObj(f.theme) ? f.theme['looks'] : undefined, sentLooks = isObj(q.body) ? q.body['looks'] : undefined;
+          f.theme = withLooks(next['theme'], next['looks'] ?? (sentLooks !== undefined ? mergeLooks(sentLooks, was, 'funnel', {}) : was));
+        }
       }
     }
     return { ok: true, wrote };

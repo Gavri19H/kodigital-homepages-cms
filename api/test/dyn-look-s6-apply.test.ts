@@ -5,6 +5,7 @@
 // Planted violation (must turn this file red):
 //   1. One value dropped on the way to the save (e.g. lookSaveBuilder leaves out the last key of a change)
 //      -> test 1 red (GET no longer returns the proposal's value).
+//   2. The funnel read leaves out ?looks=1 / body.looks (the snapshot then has no funnel looks) -> test 5 red.
 import { afterEach, describe, expect, it } from "vitest";
 import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-proposal";
 import { locatePart, planProposal } from "../src/admin/leadgen/looks-copy/save-plan";
@@ -136,5 +137,31 @@ describe("S6-a6b apply-proposal: one save plan, real save handlers", () => {
     expect(replayed).toBe(6);
     expect(storedState(copy)).toEqual(storedState(db));
     expect(storedState(copy)).not.toEqual(storedState(fresh()));
+  });
+  it("5. a refused funnel save puts the funnel's own looks back (read with ?looks=1, top-level looks)", async () => {
+    const db = fresh();
+    const own = { headline: { "text.size": 20 }, answer_card: { "box.corners.all": 8 } };
+    db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = 61").run(JSON.stringify({ looks: own }));
+    const base = routerFetch(db);
+    let themePuts = 0;
+    const m3b = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/theme") && (init?.method ?? "GET") === "GET") {
+        // S2 M3b: the plain read never shows looks; ?looks=1 adds them at the top level ({} when none)
+        const body = (await (await base(ADMIN + u.pathname, init)).json()) as { theme?: Record<string, unknown> | null };
+        const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = 61").get() as { theme_json: string | null };
+        const theme = body.theme ? { ...body.theme } : body.theme; if (theme) delete theme["looks"];
+        const looks = u.searchParams.get("looks") === "1" ? { looks: (row.theme_json ? JSON.parse(row.theme_json).looks : undefined) ?? {} } : {};
+        return new Response(JSON.stringify({ ...body, theme, ...looks }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u.pathname.endsWith("/theme") && init?.method === "PUT" && ++themePuts === 2) return new Response("{}", { status: 500 });
+      return base(url, init);
+    }) as typeof fetch;
+    const { res, log } = await run(db, { fetch: m3b });
+    expect(res.ok).toBe(false);
+    expect(log.filter((l) => l.read && String(l.path).includes("/theme")).every((l) => String(l.path).endsWith("?looks=1"))).toBe(true);
+    expect(log.some((l) => l.undo_failed)).toBe(false);
+    const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = 61").get() as { theme_json: string };
+    expect(JSON.parse(row.theme_json).looks).toEqual(own);
   });
 });
