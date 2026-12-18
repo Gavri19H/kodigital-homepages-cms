@@ -13,8 +13,10 @@ on:
 permissions:
   contents: read
 
+# Own push runs cancel the older run on the same branch. When another workflow calls this one
+# (deploy.yml's `tests` job), github.workflow is the caller's name: one group per run, never cancelled.
 concurrency:
-  group: tests-shards-${{ github.ref }}
+  group: ${{ github.workflow == 'Tests (shards)' && format('tests-shards-{0}', github.ref) || format('tests-shards-call-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
