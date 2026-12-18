@@ -267,6 +267,9 @@ describe("S8-8 server", () => {
     auctionId = made.meta.last_row_id;
   });
   afterEach(() => sqlite.close());
+  // X23: the date this suite runs at is fixed, so Date.now() inside the routes matches the `now` passed in.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(now); });
+  afterEach(() => { vi.useRealTimers(); });
 
   const settings: OfferDoc["settings"] = { ...DEFAULT_OFFER_SETTINGS, currency: { code: "USD", show: "visitor", rates: [
     { country: "JP", currency: "JPY", rate: 155, decimals: 0 }, { country: "GB", currency: "GBP", rate: 0.8, decimals: 2 },
