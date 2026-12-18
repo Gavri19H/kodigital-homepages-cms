@@ -22,6 +22,7 @@
 //    frame, a click selects a part inside it and a deletion re-renders inside the frame without that part.
 // Planted: a canvas without the frame wrapper is caught by B's checker, a canvas that lost the look sheet by C's, the
 // column drawn on both the slot and the card by C's once-count.
+import { existsSync } from "node:fs";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
@@ -37,6 +38,9 @@ import { ctxCapture, makeKvStub, settle } from "./helpers/leadgen-analytics-harn
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env as makeEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
+
+// No Chromium (CI shards install none): the browser cases skip, as test/dyn-look-s8-yesno.test.ts does.
+const itWithBrowser = it.skipIf(!existsSync(chromium.executablePath()));
 
 const FRAME_ROLES = ["page", "column", "progress_row"] as const;
 type FrameRole = (typeof FRAME_ROLES)[number];
@@ -307,7 +311,7 @@ describe("frame role files (draw-api §5 G1)", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("real: the editor draws the frame role elements (one newer-engine fixture funnel)", () => {
-  it("framed edit canvas, Preview pane, visitor page: every role, slot right after progress; frameless canvas: page + column (r6_table)", async () => {
+  itWithBrowser("framed edit canvas, Preview pane, visitor page: every role, slot right after progress; frameless canvas: page + column (r6_table)", async () => {
     const h = await setup();
     storeThemeLooks(h, null);
     const ed = await editor(h);
@@ -352,7 +356,7 @@ describe("real: the editor draws the frame role elements (one newer-engine fixtu
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("real: a theme look on each frame role draws as on the visitor page", () => {
-  it("framed edit canvas and Preview pane: every role; frameless canvas first paint: page and column; column once, at 390 and 1280", async () => {
+  itWithBrowser("framed edit canvas and Preview pane: every role; frameless canvas first paint: page and column; column once, at 390 and 1280", async () => {
     const h = await setup();
     const record = storeThemeLooks(h, LOOKS);
     try {
@@ -400,7 +404,7 @@ describe("real: a theme look on each frame role draws as on the visitor page", (
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("real: the editor page opened from the funnel", () => {
-  it("re-renders the canvas inside the funnel's frame on open, selects inside it and keeps the frame after an edit", async () => {
+  itWithBrowser("re-renders the canvas inside the funnel's frame on open, selects inside it and keeps the frame after an edit", async () => {
     const h = await setup();
     storeThemeLooks(h, null);
     const ed = await editor(h);
@@ -464,7 +468,7 @@ describe("real: the editor page opened from the funnel", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("planted", () => {
-  it("a canvas without the frame wrapper is caught (the frameless edit canvas; the framed canvas with its frame regions unwrapped)", async () => {
+  itWithBrowser("a canvas without the frame wrapper is caught (the frameless edit canvas; the framed canvas with its frame regions unwrapped)", async () => {
     const h = await setup();
     storeThemeLooks(h, null);
     const ed = await editor(h);
@@ -480,7 +484,7 @@ describe("planted", () => {
     } finally { await page.close(); }
   }, 300_000);
 
-  it("a canvas that lost its theme look sheet, or draws the column on the slot and the card, is caught", async () => {
+  itWithBrowser("a canvas that lost its theme look sheet, or draws the column on the slot and the card, is caught", async () => {
     const h = await setup();
     const record = storeThemeLooks(h, LOOKS);
     try {
