@@ -21,6 +21,11 @@ import { LOOK_SHAPE, ROLES, lookKeyOffered } from "../src/public/leadgen/look/in
 import type { Env } from "../src/env";
 import { createDb, env as sqliteEnv, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { validateLook } from "../src/public/leadgen/look/index";
+import { adminCall, b3Setup } from "./helpers/dyn-look-b3";
+import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
 
 const API = "/api/admin/leadgen";
 const ANSWERS = '[data-insp-entry="part-defaults"] [data-insp-tab="Answers"]';
@@ -419,4 +424,115 @@ describe.skipIf(!hasSqlite)("planted", () => {
     const planted = SCRIPT.replace(from, "start('theme', row.theme_json.theme_id)");
     expect(await quoteEditorProblems(planted)).toContain("the quote editor wrote the saved theme");
   });
+});
+
+// R-i (S2 spec-fix1d; CONTRACT §6 rule 2 "Each value is stored once."): the panel offers an element kind only if every
+// old control writing that kind's values is mapped ("look"), or is a "behaviour" row of a file R-b probes (I5's
+// G1_FILES, read from dyn-look-i5-parity.test.ts), or is hidden in the funnel's editor screens while a look for that
+// kind is stored at the funnel's scope. Rows: every row of every look/map/*.json (read at run time) whose role is the
+// kind, plus the empty-role rows of the named table (KIND_TABLE). Hidden: the quote editor (theme screens) and the Section Studio opened from that quote (part entries), as the
+// admin router serves them for a newer-engine funnel whose theme_json stores a look for every offered kind; a control
+// is shown when a node with its id is not hidden below its entry and tab (screen and tab switching are not hiding).
+const MAP_DIR = fileURLToPath(new URL("../src/public/leadgen/look/map/", import.meta.url));
+type ReadRow = { control: string; kind: string; role: string; file: string };
+const MAP_READ: ReadRow[] = readdirSync(MAP_DIR).filter(f => f.endsWith(".json") && !f.startsWith("_")).sort().flatMap(f =>
+  (JSON.parse(readFileSync(MAP_DIR + f, "utf8")) as Omit<ReadRow, "file">[]).map(r => ({ ...r, file: f.slice(0, -5) })));
+const R_B_FILES = JSON.parse(/const G1_FILES = (\[[^\]]*\])/.exec(readFileSync(fileURLToPath(
+  new URL("./dyn-look-i5-parity.test.ts", import.meta.url)), "utf8"))![1]!) as string[];
+// The named table (spec-fix1d R-i, S2-D3 stop-contradiction 23:18Z): map files whose rows write a kind's values while
+// their role field is empty (the role field never names page or header_row). Only empty-role rows are added; it is
+// checked against the map files at run time: a missing file, or an entry that matches no empty-role row, fails.
+// A role name that is no element kind (no ROLES entry) is linked the same way (lead, 23:30Z): to the kind whose values its
+// rows write, or to null with the reason it draws on no offered kind. Every such row must be linked: an unlinked one fails.
+const KIND_TABLE: { file?: string; role?: string; control?: RegExp; kind: string | null; why?: string }[] = [
+  { file: "theme-header", kind: "header_row" },
+  { file: "theme-fonts", kind: "headline" },
+  { file: "part-text", kind: "headline" },
+  // The page background group's own rows (not its content-area or back-button sub-groups).
+  { file: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
+  { role: "frame_background", control: /^theme-frame\/background\/(colour|style)$/, kind: "page" },
+  { role: "frame_background", control: /\/content-area\/width-on-desktop$/, kind: "column" },
+  { role: "answer_tick", kind: "answer_card", why: "the tick is drawn on the answer card (its picked state)" },
+  { role: "back_button", kind: null, why: "the back button is no offered kind's element" },
+  { role: "answer_list", kind: null, why: "the answer list's layout (per row, width, gap, list height, entrance) is no offered kind's element" },
+];
+const tableRows = (e: (typeof KIND_TABLE)[number]) => MAP_READ.filter(r => (e.role !== undefined ? r.role === e.role : r.file === e.file
+  && r.role === "") && (!e.control || e.control.test(r.control)));
+/** A kind's rows: those whose role is the kind, plus the empty-role rows the table links to it. */
+const rowsOf = (role: string) => [...MAP_READ.filter(r => r.role === role), ...KIND_TABLE.filter(e => e.kind === role).flatMap(tableRows)];
+
+/** One look value per kind that the funnel scope accepts (the first offered key that takes one of a few plain values). */
+function oneLook(role: string): Record<string, unknown> {
+  for (const { key } of lookPanelRole(role).tabs.flatMap(t => t.keys)) {
+    for (const v of [4, 1, 0, "accent", "upper", true]) if (!validateLook({ [role]: { [key]: v } }, "funnel").length) return { [key]: v };
+  }
+  throw new Error(`no funnel-scope look value for ${role}`);
+}
+function shownIn(doc: MiniDocument, control: string): boolean {
+  return doc.querySelectorAll(`[data-insp-control="${control}"]`).some(node => {
+    for (let n: MiniNode | null = node; n && !n.hasAttribute("data-insp-entry") && !n.hasAttribute("data-insp-tab"); n = n.parentNode) {
+      if (n.hasAttribute("hidden")) return false;
+    }
+    return true;
+  });
+}
+let editorDrawn: Promise<MiniDocument[]> | undefined;
+/** The funnel's editor pages, drawn after a look for every offered kind is stored in its theme_json. */
+function drawEditor(): Promise<MiniDocument[]> {
+  return editorDrawn ??= (async () => {
+    const h = await b3Setup();
+    h.reset();
+    const looks = Object.fromEntries(lookPanelKinds().map(k => [k.role, oneLook(k.role)]));
+    const put = await adminCall(h.env, "PUT", `/funnels/${encodeURIComponent(String(h.a.public_id))}/theme`, { looks });
+    if (put.status !== 200) throw new Error(`storing the looks: HTTP ${put.status} ${put.text}`);
+    expect(h.themeJson(h.a)?.["looks"]).toEqual(looks);
+    const draw = async (path: string) => {
+      const res = await admin.request(path, {}, h.env);
+      if (res.status !== 200) throw new Error(`GET ${path} → ${res.status}`);
+      return miniDocument(await res.text());
+    };
+    const quote = await draw(`/admin/leadgen/quotes/${Number(h.a.quote_id)}/edit`);
+    expect(quote.getElementById("lg-quote-editor")?.getAttribute("data-funnel-public-id")).toBe(String(h.a.public_id));
+    const section = h.db.prepare("SELECT public_id FROM leadgen_sections ORDER BY id LIMIT 1").get() as { public_id: string };
+    return [quote, await draw(`/admin/leadgen/sections/${section.public_id}/edit?quote_id=${Number(h.a.quote_id)}`)];
+  })();
+}
+/** A kind's rows by class, and the controls of the other rows that stay shown. */
+function kindReport(role: string, rows: ReadRow[], docs: MiniDocument[]) {
+  const look = rows.filter(r => r.kind === "look");
+  const behaviour = rows.filter(r => r.kind === "behaviour" && R_B_FILES.includes(r.file));
+  const other = rows.filter(r => !look.includes(r) && !behaviour.includes(r));
+  const drawn = other.filter(r => docs.some(d => d.querySelectorAll(`[data-insp-control="${r.control}"]`).length));
+  const failing = other.filter(r => docs.some(d => shownIn(d, r.control))).map(r => r.control);
+  return { line: `[R-i] ${role}: rows=${rows.length} look=${look.length} behaviour(R-b)=${behaviour.length} unmapped=${other.length} `
+    + `(drawn ${drawn.length}) failing=${failing.length}: ${failing.join(" ")}`, failing };
+}
+
+describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
+  it("the class: the offered kinds and the map rows read at run time", () => {
+    const rows = KINDS.flatMap(rowsOf);
+    console.log(`[R-i] kinds=${KINDS.length} map rows=${MAP_READ.length} rows of offered kinds=${rows.length} R-b files=${R_B_FILES.join(",")}`);
+    expect(R_B_FILES.length).toBeGreaterThan(0);
+    const files = new Set(readdirSync(MAP_DIR));
+    for (const e of KIND_TABLE) {
+      console.log(`[R-i] table ${e.role ?? e.file}${e.control ? ` ${e.control.source}` : ""} → ${e.kind ?? `none (${e.why})`}: ${tableRows(e).length} rows`);
+      if (e.file !== undefined) expect(files.has(`${e.file}.json`), `table file ${e.file}.json`).toBe(true);
+      if (e.kind !== null) expect(KINDS, `table kind ${e.kind}`).toContain(e.kind);
+      else expect(e.why, `table entry ${e.role ?? e.file} → none needs its reason`).toBeTruthy();
+      expect(tableRows(e).length, `stale table entry ${e.role ?? e.file} → ${e.kind}`).toBeGreaterThan(0);
+    }
+    // Every row whose role names no element kind is linked by the table (to a kind, or to none with its reason).
+    const known = new Set(ROLES.map(def => def.id));
+    const unlinked = MAP_READ.filter(r => r.role !== "" && !known.has(r.role) && !KIND_TABLE.some(e => tableRows(e).includes(r)));
+    expect(unlinked.map(r => `${r.file} ${r.control} (role ${r.role})`), "rows whose role is no element kind, not in the table").toEqual([]);
+    for (const role of KINDS) expect(rowsOf(role).length, role).toBeGreaterThan(0);
+  });
+
+  for (const role of KINDS) {
+    it(`${role}: every old control writing its values is a look row, an R-b behaviour row, or hidden while a look for it is stored`, async () => {
+      const report = kindReport(role, rowsOf(role), await drawEditor());
+      console.log(report.line);
+      expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual([]);
+    }, 120_000);
+  }
 });
