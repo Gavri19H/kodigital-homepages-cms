@@ -1,4 +1,4 @@
-import { DYN_READY_GLOBAL, GLOBAL_TEST_TOKEN } from "../../shared/actions";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { LinkCodes } from "../../shared/attribution";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { stripSecretAnswers } from "../../l12/client/progress";
@@ -11,11 +11,14 @@ export type OfferState = {
   /** Only an add-on picker owns a native radio group. */
   radioGroup?: string;
   onPick?: (key: string) => void;
+  source?: OfferSource;
   request?: Promise<OfferAnswer>;
   // Undefined while loading, null after a failed request.
   answer?: OfferAnswer | null;
   error?: { status: number; code: string };
   autoRetries?: number;
+  /** The set price country and currency the current request was made for ("country/currency"). */
+  price?: string;
 };
 declare const window: Window & {
   __LG_DYN__: LgDynRuntime;
@@ -66,7 +69,46 @@ function readJson<T>(key: string, local = false): T | undefined {
   } catch { /* Ignore damaged data. */ }
 }
 
+const PRICE_COUNTRY = "ready:price_country";
+const PRICE_CURRENCY = "ready:price_currency";
+const PRICE_PLAN = "ready:price_plan";
+let watchingCountry = false;
+
+const readySet = (ref: string): string | undefined => {
+  const value = typeof window === "object" ? window[DYN_READY_GLOBAL]?.[ref] : undefined;
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+};
+const setCode = (ref: string, pattern: RegExp): string | undefined => {
+  const code = readySet(ref)?.toUpperCase();
+  return code && pattern.test(code) ? code : undefined;
+};
+
+// "When picked, set" (l2/client/answer-sets.ts): a price country or currency shows prices in that currency.
+function priceSet(): { country?: string; currency?: string; key: string } {
+  const country = setCode(PRICE_COUNTRY, /^[A-Z]{2}$/);
+  const currency = setCode(PRICE_CURRENCY, /^[A-Z]{3}$/);
+  return { country, currency, key: `${country ?? ""}/${currency ?? ""}` };
+}
+
+function refreshForCountry(event: Event): void {
+  const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+  if (!ids || paymentInFlight()) return;
+  const priced = ids.includes(PRICE_COUNTRY) || ids.includes(PRICE_CURRENCY);
+  const { key } = priceSet();
+  for (const state of Object.values(offers)) {
+    if (!state.source || !state.request) continue;
+    if (priced && state.price !== key) notify(offerState(state.source));
+    // A set plan shows as picked until the visitor picks one.
+    else if (ids.includes(PRICE_PLAN) && choices[state.key] === undefined) notify(state);
+  }
+}
+
 export function initOfferPage(quoteId: string): void {
+  // DOM-free test hosts boot the offer page without a window.
+  if (!watchingCountry && typeof window === "object" && typeof window.addEventListener === "function") {
+    watchingCountry = true;
+    window.addEventListener(EVENT_DYN_VARS, refreshForCountry);
+  }
   if (quote === quoteId) return;
   quote = quoteId;
   testVisit = undefined;
@@ -115,7 +157,7 @@ export function reportReachedOffer(engine: LgDynEngineApi, offer: string): void 
 
 const notify = (state: OfferState): void => state.views.forEach(render => render());
 
-export const chosenPlan = (state: OfferState): string | undefined => choices[state.key];
+export const chosenPlan = (state: OfferState): string | undefined => choices[state.key] ?? readySet(PRICE_PLAN);
 
 export function choosePlan(state: OfferState, product: string): void {
   if (paymentInFlight()) return;
@@ -164,7 +206,7 @@ export function canRetryOffer(state?: OfferState): boolean {
     (status === 0 || status >= 500 || status === 408 || status === 429);
 }
 
-async function requestOffer(source: OfferSource): Promise<OfferAnswer> {
+async function requestOffer(source: OfferSource, { country, currency }: ReturnType<typeof priceSet>): Promise<OfferAnswer> {
   const link = readJson<LinkCodes>("lg_dyn_link_codes");
   const response = await fetch("/lg/dyn/l8/offer", {
     method: "POST",
@@ -172,6 +214,8 @@ async function requestOffer(source: OfferSource): Promise<OfferAnswer> {
     body: JSON.stringify({
       quote, source, visitor: visitorKey(), test: window[GLOBAL_TEST_TOKEN], force,
       codes: link && { discount: link.discount, referral: link.referral },
+      ...(country && { country }),
+      ...(currency && { currency }),
     }),
   });
   const answer: (OfferAnswer & { error?: string }) | null = await response.json().catch(error => {
@@ -188,15 +232,21 @@ async function requestOffer(source: OfferSource): Promise<OfferAnswer> {
 function offerState(source: OfferSource, retry = false): OfferState {
   const key = "auction" in source ? source.auction : source.offer;
   const state: OfferState = offers[key] ||= { key, views: new Map() };
-  if (!state.request || (retry && canRetryOffer(state))) {
+  state.source = source;
+  const price = priceSet();
+  if (!state.request || (state.price !== price.key && !paymentInFlight()) || (retry && canRetryOffer(state))) {
     state.answer = undefined;
     state.error = undefined;
-    const request = state.request = requestOffer(source);
+    state.price = price.key;
+    const request = state.request = requestOffer(source, price);
     request.then(answer => {
+      // A newer request (another price country or currency) supersedes this one.
+      if (state.request !== request) return;
       state.autoRetries = 0;
       state.answer = answer;
       notify(state);
     }, error => {
+      if (state.request !== request) return;
       state.error = error instanceof OfferError ? error : { status: 0, code: "network_error" };
       state.answer = null;
       const retries = state.autoRetries ?? 0;
