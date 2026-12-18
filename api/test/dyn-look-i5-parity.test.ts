@@ -25,6 +25,9 @@ const LOOK = "src/public/leadgen/look";
 const MAP_DIR = `${LOOK}/map`;
 const SHAPE = `${LOOK}/shape.v1.json`;
 const RULE_TESTS = join(API, "../../../interface/rule-tests.txt");
+// X57 (S0): the G1-file rows that stay unmapped for a §6 rule 2 conflict or a drawing v1 cannot match, by exact id
+// ("id | cause | what's missing", S0 installs it); a row is also resolved when its why names a v1 key the shape lacks.
+const G1_UNMAPPED = process.env.LOOKS_I5_G1_UNMAPPED ?? join(API, "../../../interface/i5-g1-unmapped.txt");
 const UNIVERSE_SIZE = 1703;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
@@ -47,18 +50,41 @@ export interface MapRow {
   why?: string;
   [field: string]: unknown;
 }
-export interface Parity { problems: string[]; listed: number; mapped: number }
+export interface Parity { problems: string[]; listed: number; mapped: number; unmappedG1?: { absentKey: number; listed: number; shortcut: number } }
+
+/** X57: ids of interface/i5-g1-unmapped.txt (each line `id | cause | what's missing`, all three filled). */
+export function readG1Unmapped(text: string): Set<string> {
+  const ids = new Set<string>();
+  for (const line of text.split("\n")) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    const [id, cause, missing] = line.split("|").map(part => part.trim());
+    if (id && cause && missing) ids.add(id);
+  }
+  return ids;
+}
+
+/** X57 (b): the keys a why names as "v1 key absent: k1, k2" when every one is absent from the shape (a "x.*" key: no
+ *  shape key under "x."); null when the why names none or one exists. */
+export function absentKeys(why: string | undefined, shapeKeys: ReadonlySet<string>): string[] | null {
+  const m = /\(v1 key absent: ([^)]+)\)/.exec(why ?? "");
+  if (!m) return null;
+  const keys = m[1]!.split(",").map(k => k.trim()).filter(Boolean);
+  const present = (k: string) => k.endsWith(".*") ? [...shapeKeys].some(s => s.startsWith(k.slice(0, -1))) : shapeKeys.has(k);
+  return keys.length && keys.every(k => !present(k)) ? keys : null;
+}
 
 const isMapped = (r: MapRow) =>
   r.kind === "look" ? (r.look?.length ?? 0) > 0 : (r.kind === "behaviour" || r.kind === "content") && !!r.why?.trim();
 
 export function checkParity(
   universe: readonly { control: string }[], rows: readonly MapRow[], shapeKeys: ReadonlySet<string>, phase: Phase,
+  g1Unmapped: ReadonlySet<string> = new Set(),
 ): Parity {
   const problems: string[] = [];
   const known = new Set(universe.map(u => u.control));
   const seen = new Map<string, number>();
   const mapped = new Set<string>();
+  const unmappedG1 = { absentKey: 0, listed: 0, shortcut: 0 };
   for (const r of rows) {
     const id = typeof r.control === "string" ? r.control : JSON.stringify(r.control);
     if (!known.has(id)) problems.push(`row with no universe control: ${id}`);
@@ -71,13 +97,19 @@ export function checkParity(
       for (const key of new Set(keys)) if (!shapeKeys.has(key)) problems.push(`look key not in shape: ${id} ${key}`);
     }
     if ((r.kind === "behaviour" || r.kind === "content") && !r.why?.trim()) problems.push(`${r.kind} row without why: ${id}`);
-    if (isMapped(r)) { if (known.has(id)) mapped.add(id); }
+    if (isMapped(r)) { if (known.has(id)) { mapped.add(id); if (g1Unmapped.has(id)) problems.push(`listed in i5-g1-unmapped but mapped: ${id}`); } }
+    // X57 (S0): at G1 an unmapped G1-file row is resolved by (b) a why naming v1 keys the shape lacks, a §6 rule 2
+    // shortcut (it writes existing mapped values), or (c)/(x) its exact id in interface/i5-g1-unmapped.txt.
+    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && absentKeys(r.why, shapeKeys)) unmappedG1.absentKey++;
+    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && /^§6 rule 2 shortcut\b/.test(r.why ?? "")) unmappedG1.shortcut++;
+    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && g1Unmapped.has(id)) unmappedG1.listed++;
     // X20: an unmapped row reserved for a role that lands after G1 (role set, not a G1 role) is outside the G1 target.
     else if (phase === "G2" || (G1_FILES.includes(r.entry ?? "") && !G1_SKIP.test(id) && !(typeof r.role === "string" && r.role !== "" && !G1_ROLES.includes(r.role)))) problems.push(`not mapped (${phase}): ${id}`);
   }
   for (const u of universe) if (!seen.has(u.control)) problems.push(`missing row: ${u.control}`);
   for (const [id, n] of seen) if (n > 1) problems.push(`duplicate row: ${id} (${n} rows)`);
-  return { problems, listed: seen.size, mapped: mapped.size };
+  // Only when some row was resolved this way, so results with none keep their exact shape.
+  return { problems, listed: seen.size, mapped: mapped.size, ...(unmappedG1.absentKey + unmappedG1.listed + unmappedG1.shortcut ? { unmappedG1 } : {}) };
 }
 
 /** Look-shape keys from shape.v1.json (sessions/S2.md skeleton): values (with <role> expanded over roles), the
@@ -142,8 +174,11 @@ describe("real mapping rows", () => {
   const result = (): Parity => {
     try {
       const { rows, shapeKeys } = loadLook();
-      const parity = checkParity(universe, rows, shapeKeys, phase);
+      const listedIds = existsSync(G1_UNMAPPED) ? readG1Unmapped(readFileSync(G1_UNMAPPED, "utf8")) : new Set<string>();
+      const parity = checkParity(universe, rows, shapeKeys, phase, listedIds);
       console.log(`parity_listed=${parity.listed} parity_mapped=${parity.mapped} phase=${phase}`);
+      console.log(`unmapped_g1_absent_key=${parity.unmappedG1?.absentKey ?? 0} unmapped_g1_listed=${parity.unmappedG1?.listed ?? 0} `
+        + `unmapped_g1_shortcut=${parity.unmappedG1?.shortcut ?? 0} (X57; list ${existsSync(G1_UNMAPPED) ? listedIds.size : "missing"})`);
       return parity;
     } catch (error) {
       console.log(`parity_listed=0 parity_mapped=0 phase=${phase}`);
@@ -170,6 +205,26 @@ describe("real mapping rows", () => {
     console.log(`strict_rows_with_kind=${MAP_ROWS.filter(r => r.kind).length} strict_mapped=${strict} `
       + `strict_rows_failing=${failing.size} strict_by_check=${JSON.stringify(byCheck)}`);
     expect(problems.map(p => `${p.check}: ${p.control} ${p.detail}`)).toEqual([]);
+  });
+});
+
+describe("X57: an unmapped G1-file row is resolved only by an absent v1 key, a shortcut or S0's exact list", () => {
+  const shapeKeys = new Set(["box.fill.colour", "state.picked.fill"]);
+  const choice = universe.find(u => u.entry === "part-choice")!;
+  const row = (why: string): MapRow => ({ control: choice.control, entry: "part-choice", kind: "", why });
+  const problems = (r: MapRow, listed: ReadonlySet<string> = new Set()) =>
+    checkParity([choice], [r], shapeKeys, "G1", listed).problems.filter(p => p.startsWith("not mapped (G1)"));
+  it("resolves a why naming absent keys, a shortcut and a listed id", () => {
+    expect(problems(row("X20: … (v1 key absent: place.offset_x, state.stuck.*)"))).toEqual([]);
+    expect(problems(row("§6 rule 2 shortcut (S0): writes the look rows' stored values"))).toEqual([]);
+    expect(problems(row("X20: theme-relative"), readG1Unmapped(`${choice.control} | theme scale | a token value type`))).toEqual([]);
+  });
+  it("planted: a why naming a key the shape has, a half-absent list, no reason, or a list line missing a field stays unmapped", () => {
+    expect(problems(row("X20: … (v1 key absent: box.fill.colour)"))).toHaveLength(1);
+    expect(problems(row("X20: … (v1 key absent: place.offset_x, box.fill.colour)"))).toHaveLength(1);
+    expect(problems(row("X20: … (v1 key absent: state.picked.*)"))).toHaveLength(1);
+    expect(problems(row("X20: a look the v1 shape cannot draw yet"))).toHaveLength(1);
+    expect(problems(row("X20: theme-relative"), readG1Unmapped(`${choice.control} | theme scale |`))).toHaveLength(1);
   });
 });
 
