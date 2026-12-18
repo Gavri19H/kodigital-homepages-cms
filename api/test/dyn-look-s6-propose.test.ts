@@ -59,6 +59,7 @@
 //  59. (answer cards r2) Store an emoji inside an answer button (lg-l2-media) on answer_picture again -> test 24 red.
 //  60. (answer cards r2) Leave a listed card's value to propose's exceptions only (a difference the old build hid stays on the theme value) -> test 25 red.
 //  61. (answer cards r2) Store an element's own value as a part key (the save step folds a part's elements into one value) -> test 23 red.
+//  62. (answer cards r2) Emit any proposal the apply tool's dry run refuses (an element's own value as a part key) -> test 26 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -68,6 +69,8 @@
 import { describe, expect, it } from "vitest";
 import { bottomPadToGap, TABLE, toV1 } from "../src/admin/leadgen/looks-copy/adapt";
 import { planProposal } from "../src/admin/leadgen/looks-copy/save-plan";
+import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-proposal";
+import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
@@ -746,5 +749,26 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     // a width that was not measured keeps what the page draws there
     expect(drawn("c08", 1280)).toBe("#FFFFFF");
     expect(v1.unmapped.map((u) => `${u.role} ${u.prop} ${u.value} ${u.reason}`)).toEqual(["part-a › answer card box.height 95px elements of one part differ: a part holds one value (the one most of them measured)"]);
+  });
+  it("26. every emitted proposal passes the apply tool's own dry run", async () => {
+    // the apply test's synthetic funnel: sections a, b, c, each with a headline part (QuestionHeadline #0)
+    const at = (section: string) => ({ section, partType: "QuestionHeadline", partIndex: 0 });
+    const size = (c: string, section: string, orig: string, item: string) =>
+      row({ origCard: c, oursCard: c, role: "part-headline › headline", el: "headline", prop: "text.size", orig, item, ...at(section) });
+    const rows: Observation[] = [
+      size("c02", SEC.b, "20px", "Line A"), size("c03", SEC.c, "20px", "Line A"),
+      // c01's headline part: its lines measured 24, 24 and 30 px; the part holds one value
+      size("c01", SEC.a, "24px", "Line A"), size("c01", SEC.a, "24px", "Line B"), size("c01", SEC.a, "30px", "Line C"),
+    ];
+    const shape: LookShape = { ...mini, roles: [...mini.roles, { id: "headline" }] };
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape, cards: ["c01", "c02", "c03"] });
+    const db = seed();
+    try {
+      const res = await applyProposal(v1, { funnelId: FUNNEL, admin: ADMIN, dryRun: true, build: lookSaveBuilder, fetch: routerFetch(db), log: () => {} });
+      expect(res.ok).toBe(true);
+      expect(res.skipped).toEqual([]);
+    } finally { db.close(); }
+    expect(v1.theme["headline"]).toEqual({ "text.size": 20 });
+    expect(v1.parts.map((x) => `${x.card}${x.item ? ` ${x.item}` : ""} ${x.role} ${x.key} ${x.value}`)).toEqual(["c01 headline text.size 24"]);
   });
 });
