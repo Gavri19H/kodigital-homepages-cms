@@ -193,13 +193,25 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
   return out;
 }
 
+const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame");
+
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
- *  field changed from `before` (the stored one). */
-export function frameLookEdits(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
-  return rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame").flatMap(row => {
-    const edit = editOf(row, isObj(before) ? before : {}, after, undefined, undefined, false);
+ *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`). */
+export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+  return frameRows(rows).flatMap(row => {
+    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, false);
     return edit ? [{ row, ...edit }] : [];
   });
+}
+
+/** S2-B4: the stored frame config as the editor is shown it with the funnel's own looks (the same object when none). */
+export function frameReadBack(frame: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  return readBack(frame, frameRows(rows), looks);
+}
+
+/** S2-B4: the saved frame config without the shown fields the save sent back unchanged (the same object when none). */
+export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  return withoutEchoes(isObj(before) ? before : {}, after, frameRows(rows), looks);
 }
 
 /** The funnel's theme_json and frame config with each frame edit written through its row: the new keys merged into

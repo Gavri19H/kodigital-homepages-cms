@@ -10,7 +10,9 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { oldFieldOf } from "../src/public/leadgen/look/project";
 import { validateLook } from "../src/public/leadgen/look/index";
-import { partLookEdits, partReadBack, partWithoutEchoes, shownField } from "../src/public/leadgen/look/write-through";
+import {
+  frameLookEdits, frameReadBack, frameWithoutEchoes, partLookEdits, partReadBack, partWithoutEchoes, shownField,
+} from "../src/public/leadgen/look/write-through";
 
 type Obj = Record<string, unknown>;
 const SAMPLES: unknown[] = [12, 400, "12px", "own_123456", "brand_primary"];
@@ -68,4 +70,19 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
     });
   }
 
+  for (const row of frameRows) {
+    it(`frame ${row.control}`, () => {
+      const look = newKeysOf(row, undefined, "funnel");
+      expect(look, `a valid stored value of ${row.control}`).toBeDefined();
+      const looks = { [row.role]: look };
+      const frame = { template: "standard", progress: { enabled: true } };
+      const stored = JSON.stringify(frame);
+      const view = frameReadBack(frame, looks);
+      expect(view).not.toBe(frame);
+      for (const [k, v] of Object.entries(oldFieldOf(row, view)?.look ?? {})) expect(v).toEqual((looks[row.role] as Obj)[k]);
+      expect(frameLookEdits(frame, view, looks)).toEqual([]);
+      expect(JSON.stringify(frameWithoutEchoes(frame, structuredClone(view), looks))).toBe(stored);
+      expect(JSON.stringify(frame)).toBe(stored);
+    });
+  }
 });
