@@ -161,6 +161,7 @@ import {
   winnerCardAccentVerdict,
   winningThemeId,
   withFunnelOwnValues,
+  withoutFunnelOwnValues,
   WCAG_AA_MIN_CONTRAST,
   WINNER_CARD_MIN_CONTRAST,
 } from "../../public/leadgen/designs/theme";
@@ -8299,7 +8300,8 @@ async function computeFunnelV25Problems(
         fix_url: fixQuote,
       });
     } else {
-      const validation = validateTheme(parsed);
+      // D9/B3: the funnel's own values beside theme_id passed the saved theme's own gate when saved.
+      const validation = validateTheme(withoutFunnelOwnValues(parsed));
       for (const p of validation.problems) {
         problems.push({
           ...p,

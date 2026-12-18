@@ -862,6 +862,13 @@ export function funnelOwnThemeValues(themeJson: unknown): Record<string, unknown
   return ownValuesOf(themeJson)?.own ?? null;
 }
 
+// D9/B3: a parsed theme_json as a theme check (validateTheme) reads it — without the funnel's own values beside
+// theme_id; the value itself when it holds none.
+export function withoutFunnelOwnValues<T>(value: T): T {
+  if (ownValuesOf(value) === null) return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => !OWN_VALUE_KEYS.has(key))) as T;
+}
+
 // D9/B3: the saved theme record a funnel draws with — its own values beside theme_id on top, merged the way a saved
 // theme's PATCH merges a body (themes-handlers.ts: each group key by key, a null clears it; each named dyn group
 // whole), so the funnel draws exactly as its saved theme would with the same edit, and no other funnel moves. Only on
@@ -3267,8 +3274,12 @@ export function validateTheme(raw: unknown): ThemeValidation {
   // shape from the legacy inline theme below — checked FIRST so a theme_id
   // value never falls through to the legacy per-key checks (which would
   // otherwise reject `theme_id` as an unrecognised top-level key).
+  // D9/B3: a funnel's own values beside theme_id are not theme_json settings
+  // here (a mix stays refused): the funnel PUT checks them with the saved
+  // theme's own gate, and every theme check reads the value without them
+  // (withoutFunnelOwnValues).
   if ("theme_id" in raw) {
-    if (!isThemeIdRef(raw)) {
+    if (!isThemeIdRef(raw) || Object.keys(raw).some(key => !THEME_REF_KEYS.has(key))) {
       push(
         "error",
         "theme.theme_id",

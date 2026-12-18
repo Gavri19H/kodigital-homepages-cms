@@ -34,7 +34,7 @@ import {
 } from "../../public/leadgen/designs/frames";
 import {
   editorThemeJson, funnelOwnThemeValues, isThemeIdRef, resolveTokens, THEME_OWN_VALUE_KEYS, themeJsonKind, validateTheme,
-  withFunnelOwnValues,
+  withFunnelOwnValues, withoutFunnelOwnValues,
 } from "../../public/leadgen/designs/theme";
 import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
@@ -314,7 +314,7 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   }
   // 14 §14.3: same validation/versioning rules as the frame PUT. The §9.3
   // custom-hex palette rows are WARNINGS — they persist with the save.
-  const validation = validateTheme(raw);
+  const validation = validateTheme(withoutFunnelOwnValues(raw));
   if (validation.theme === null) {
     return c.json({ error: "Validation failed", problems: validation.problems }, 400);
   }
@@ -453,7 +453,7 @@ async function putFunnelOwnDyn(
     else next["looks"] = looks;
   }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
-  const validation = validateTheme(next);
+  const validation = validateTheme(withoutFunnelOwnValues(next));
   if (validation.theme === null) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
   const serialized = Object.keys(next).length === 0 ? null : JSON.stringify(next);
   if ((funnel.theme_json ?? null) === serialized) {
