@@ -66,6 +66,8 @@
 //  66. (answer cards r3) Take a layered shadow's first layer instead of its visible one -> test 27 red.
 //  67. (answer cards r3) Emit a height key the save step refuses (the minimum height as text) -> test 27 red.
 //  68. (answer cards r3) Store a card's value that is written differently but draws the same as the theme -> test 27 red.
+//  69. (answer cards r3, S0) A save that clears a part's old style field with no equal look key ('no border' dropped)
+//      -> test 28's after-apply check names box.border.style (planted in the test through the save request).
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -79,10 +81,12 @@ import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-prop
 import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { propose, stableStringify } from "../src/admin/leadgen/looks-copy/propose";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
-import type { LookShape, Observation } from "../src/admin/leadgen/looks-copy/types";
+import type { LookShape, Observation, ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
 import { fillLocations, observePair } from "../scripts/looks-copy/observe";
 import { roleOf } from "../scripts/looks-copy/roles";
 import { ROLE_FILES } from "../src/public/leadgen/look/roles/index";
+import { effectiveLook, lookSources } from "../src/public/leadgen/look/index";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import type { Inv, InvRow } from "../scripts/looks-copy/types";
 
 function row(o: Partial<Observation>): Observation {
@@ -816,5 +820,62 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     // two layers that both draw stay listed
     const two = [m("c01", SEC.a, "box.shadow", "#000000@0.1 0px 1px 2px 0px, #000000@0.2 0px 4px 8px 0px")];
     expect(toV1(propose(two, allVisible), two, { funnel: FUNNEL, shape, rulesOnly: true }).unmapped.map((u) => u.reason)).toEqual(["inset, layered or cut-off shadow"]);
+  });
+  it("28. after a real apply on the seeded funnel, every part value resolves to the proposal's, and no old field is lost", async () => {
+    type Db = ReturnType<typeof seed>;
+    // a synthetic answer group whose part keeps old style fields: no border, 16 px corners, soft shadow, Large answer height
+    const node = {
+      type: "ButtonAnswerGroup", question_id: "q_pick", question_key: "pick", internal_field: "pick_f", answer_type: "enum", required: true,
+      choices: [{ label: "Answer A", value: "a", analytics_id: "pick_a" }, { label: "Answer B", value: "b", analytics_id: "pick_b" }],
+      design_overrides: { size: { height: "large" } },
+      props: { dyn: { choice_look: { no_border: true, corner_radius: 16, shadow: "soft" } } },
+    };
+    const sectionNode = (db: Db) => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.c) as { content_json: string }).content_json) as { components: Record<string, unknown>[] }).components[0]!;
+    const src = (db: Db) => {
+      const n = sectionNode(db);
+      const theme = JSON.parse((db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as { theme_json: string | null }).theme_json ?? "{}") as { looks?: never };
+      return { node: n["look"] as never, funnelTheme: theme.looks, old: { part: { node: n } }, rows: MAP_ROWS };
+    };
+    /** Keys the part resolved from its own level before the apply that the apply did not set on the part, yet now
+     *  resolve to something else (an old field cleared with no equal look key); and part keys not drawn as proposed. */
+    const lost = async (v1: ProposalV1, save: (body: string) => string = (b) => b) => {
+      const db = seed();
+      try {
+        db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: [node] }), SEC.c);
+        const before = effectiveLook("answer_card", src(db));
+        const from = lookSources("answer_card", src(db));
+        const base = routerFetch(db);
+        const fetch = ((url: string, init?: RequestInit) => base(url, init?.method === "PATCH" && typeof init.body === "string" ? { ...init, body: save(init.body) } : init)) as typeof base;
+        const res = await applyProposal(v1, { funnelId: FUNNEL, admin: ADMIN, dryRun: false, build: lookSaveBuilder, fetch, log: () => {} });
+        expect(res.ok).toBe(true);
+        const after = effectiveLook("answer_card", src(db));
+        const set = new Map(v1.parts.filter((x) => x.role === "answer_card").map((x) => [x.key, x.value]));
+        return [
+          ...[...set].filter(([k, v]) => JSON.stringify(after[k]) !== JSON.stringify(v)).map(([k]) => `not drawn ${k}`),
+          ...Object.keys(before).filter((k) => !set.has(k) && (from[k]?.level === "part" || from[k]?.from === "part") && JSON.stringify(after[k]) !== JSON.stringify(before[k])).map((k) => `lost ${k}`),
+        ];
+      } finally { db.close(); }
+    };
+    const at = { section: SEC.c, partType: "ButtonAnswerGroup", partIndex: 0 };
+    const m = (c: string, prop: string, orig: string) =>
+      row({ origCard: c, oursCard: c, role: "part-choice › answer card", el: "answer card", prop, orig, ...(c === "c01" ? at : { section: SEC.a, partType: "QuestionHeadline", partIndex: 0 }) });
+    const rows: Observation[] = [
+      ...["c02", "c03"].flatMap((c) => [m(c, "box.height", "68px"), m(c, "box.shadow", "none"), m(c, "box.corners", "16px")]),
+      m("c01", "box.height", "92px"), m("c01", "box.corners", "16px"),
+      m("c01", "box.shadow", "none 0px 0px 0px 0px, #000000@0.05 0px 1px 2px 0px"),
+    ];
+    const shape: LookShape = {
+      ...mini,
+      values: {
+        ...mini.values, "size.height": { oneOf: [{ px: [0, 2000] }, { enum: ["auto"] }], stored: '"<n>px" or "auto" (string)' }, "size.min_height": { px: [0, 2000] },
+        "box.corners.all": { px: [0, 999] },
+        "box.shadow.x": { px: [-100, 100] }, "box.shadow.y": { px: [-100, 100] }, "box.shadow.blur": { px: [0, 200] }, "box.shadow.spread": { px: [-100, 100] }, "box.shadow.colour": "colour",
+      },
+    };
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape, cards: ["c01", "c02", "c03"] });
+    expect(v1.parts.map((x) => `${x.card} ${x.key} ${x.value}`)).toContain("c01 size.min_height 92");
+    expect(await lost(v1)).toEqual([]);
+    // planted 69: a save that clears the part's "no border" with no equal look key -> named
+    expect(await lost(v1, (b) => b.replace(/"no_border":true,?/g, ""))).toEqual(["lost box.border.style"]);
   });
 });
