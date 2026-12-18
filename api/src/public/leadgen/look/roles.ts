@@ -28,6 +28,9 @@ export interface RoleElement {
   /** Only inside this container role's elements: written `:where(<container element>) <selector>` (the container
    *  adds no specificity). A shape role other than the role itself. */
   within?: RoleId;
+  /** X56: where a stored state.<state>.tick draws: this relative selector, written right after the element in that
+   *  state, names the element whose ::after shows the tick (its ::before is a Pill label's left end). */
+  tick?: string;
 }
 
 export interface RoleDef {

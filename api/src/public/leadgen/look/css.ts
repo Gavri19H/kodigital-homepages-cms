@@ -218,6 +218,18 @@ export const LOOK_CSS_TABLE: {
   },
 };
 
+// X56: state.<state>.tick drawn where a role element names its tick label (RoleElement.tick): "show" = the tick the
+// saved theme's card look draws (dynamic/l5/card-look.ts selectedCss), "hide" = none even when that field draws one,
+// "none" = nothing written (the field decides). The label is Plain (inline), Pill (grid) or Band (flex) per the theme,
+// which this sheet cannot see, so each declaration is the one a label needs and inert in the other two: the leading
+// space shows only inline (a block's line drops it; nowrap keeps the tick on the word, as the no-break space did), the
+// widths only on the Pill's grid ends, flex-basis content keeps the Band's tick its own width, and "hide" keeps the
+// Pill's 1em right end while a Band's empty end gives its .5rem gap back (float: out of a Plain label's line).
+const TICK_ALL: readonly Decl[] = [["white-space", "nowrap"], ["flex", "0 0 content"], ["text-align", "center"]];
+const TICK: Readonly<Record<string, { before: Decl[]; after: Decl[] }>> = {
+  show: { before: [["width", "1.75em"]], after: [["content", '" \\2713"'], ...TICK_ALL, ["width", "1.75em"], ["float", "none"], ["margin-inline-start", "0"]] },
+  hide: { before: [["width", "1em"]], after: [["content", '""'], ...TICK_ALL, ["width", "calc(1em + .5rem)"], ["float", "left"], ["margin-inline-start", "-.5rem"]] },
+};
 const BASE_ENTRIES = LOOK_CSS_TABLE.values.filter(e => !e.keys.includes(AFTER_KEY));
 const AFTER_ENTRY = LOOK_CSS_TABLE.values.find(e => e.keys.includes(AFTER_KEY))!;
 const STATE_ENTRIES = Object.entries(LOOK_CSS_TABLE.states);
@@ -281,7 +293,7 @@ function scoped(scope: string, sel: string): string {
 }
 /** One drawn element: its selector, its pseudo-element ("" for none) and, for a `within` element, one container
  *  element selector. */
-interface El { sel: string; pseudo: string; container?: string }
+interface El { sel: string; pseudo: string; container?: string; tick?: string }
 
 /** The role's elements drawn at this scope: "frame" / "page" elements only without a part scope; a `within` element
  *  once per element of its container role (none when the container has none; a pseudo-element holds nothing). */
@@ -289,7 +301,7 @@ function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, par
   return (def.elements ?? []).flatMap((e): El[] => {
     if (partScope && THEME_ONLY_PARTS.has(e.part)) return [];
     const pseudo = e.pseudo === "::before" || e.pseudo === "::after" ? e.pseudo : "";
-    if (e.within === undefined) return [{ sel: e.selector, pseudo }];
+    if (e.within === undefined) return [{ sel: e.selector, pseudo, ...(e.tick && { tick: e.tick }) }];
     return (registry.get(e.within)?.elements ?? []).filter(c => !c.pseudo)
       .map(c => ({ sel: e.selector, pseudo, container: c.selector }));
   });
@@ -474,6 +486,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }) : [];
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
+    const tick = c.has(`state.${name}.tick`) ? TICK[String(c.get(`state.${name}.tick`))] : undefined;
+    const labels = tick ? els.flatMap(el => el.tick ? parts.flatMap(p => stateForms(scope, el, p, partScope)).map(s => s + el.tick) : []) : [];
+    if (tick && labels.length) out.push(rule(labels.map(s => s + "::before"), tick.before) + rule(labels.map(s => s + "::after"), tick.after));
   }
   const motion = PHASES.flatMap(phase => MOTION_ENTRIES.flatMap(([value, css]): Decl[] => {
     const key = `motion.${phase}.${value}`;

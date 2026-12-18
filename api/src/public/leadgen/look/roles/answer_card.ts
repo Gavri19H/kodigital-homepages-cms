@@ -13,13 +13,16 @@ import type { RoleDef } from "../roles";
 const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
 const BUTTON = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
 const PLAN = "[data-l9-plan]";
+// X56: the picked tick of a picture answer is drawn after its label, as the saved theme's card look draws it
+// (dynamic/l5/card-look.ts selectedCss), on the picture-answer grid only.
+const PICTURE_LABEL = ':where([data-component-type="ImageCardAnswerGrid"] > *) > .lg-card-img + .lg-card-title';
 
 export const role: RoleDef = {
   id: "answer_card", label: "Answer card", owner: "S2",
   elements: [
     { part: "part-choice", selector: CARD },
     { part: "part-choice", selector: BUTTON },
-    { part: "part-picture-answers", selector: CARD },
+    { part: "part-picture-answers", selector: CARD, tick: PICTURE_LABEL },
     { part: "part-multi-select", selector: CARD },
     { part: "part-yes-no", selector: BUTTON },
     { part: "part-car", selector: BUTTON },
