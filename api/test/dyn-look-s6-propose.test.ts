@@ -18,9 +18,12 @@
 //  10. (G1 r2) Round text.size to whole pixels -> test 9 red.
 //  11. (G1 r2) Stop copying a card's picked text colour to the words (answer_text) -> test 9 red.
 //  12. (G1 r2) Let a desktop rule of a smaller measured role set the key@desktop -> test 9 red.
-//  13. (G1 r2) Measure gaps between the icon and the words inside one answer card -> test 10 red.
+//  13. (G1 r2) Measure gaps from each text instead of its own drawing box (a card around its icon and words) -> test 10 red.
 //  14. (X30) Keep the bottom padding of a role that draws nothing on its bottom side -> test 11 red.
-//  15. (X30) Skip adding an endpoint's own bottom padding to the gaps after it -> test 11 red.
+//  15. (X30) Measure a non-drawing text's gap from its box bottom instead of its content bottom -> test 11 red.
+//  16. (gaps) Take the previous element by top instead of the nearest one above that overlaps sideways -> test 12 red.
+//  17. (gaps) Leave pictures out of the endpoints -> test 12 red.
+//  18. (gaps) Drop the desktop column side padding -> test 12 red.
 //
 // a3b: an exception may name the element (`item`, falling back to `el`) when one card's elements
 // of a role need different values. c05's 9px row in test 2 now yields an element-level exception.
@@ -320,7 +323,7 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     const v1 = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini });
     expect(v1.theme["answer_text"]).toEqual({ "text.size": 14.5, "state.picked.text_colour": "#FFFFFF" });
     expect(v1.theme["answer_card"]).toEqual({ "box.fill.colour": "#FFFFFF", "state.picked.text_colour": "#FFFFFF" });
-    expect(v1.unmapped.map((u) => u.reason)).toContain("answer_card.box.fill.colour is set from another measured role (part-a › answer card)");
+    expect(v1.unmapped.map((u) => u.reason)).toContain("answer_card.box.fill.colour is set from another measurement (part-a › answer card box.fill)");
   });
 
   it("10. the icon and the words inside one answer card are placed by their card: gaps run card to card", () => {
@@ -329,7 +332,7 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     const ours = inv([
       r({ tag: "h1", box: [20, 100, 350, 30], t: "Question", da: "data-component-type=QuestionHeadline" }),
       ...[0, 1].flatMap((i) => [
-        r({ tag: "button", box: [20, 150 + i * 80, 350, 68], lc: "lg-card", anc: "data-component-type=IconCardAnswerGrid", bg: "#FFFFFF" }),
+        r({ tag: "button", box: [20, 150 + i * 80, 350, 68], lc: "lg-card", anc: "data-component-type=IconCardAnswerGrid", bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08" }),
         r({ tag: "span", box: [38, 168 + i * 80, 32, 32], lc: "lg-card-icon", anc: "lg-card data-component-type=IconCardAnswerGrid", t: i ? "🚶" : "💻" }),
         r({ tag: "b", box: [82, 173 + i * 80, 270, 22], anc: "lg-card data-component-type=IconCardAnswerGrid", t: i ? "Answer B" : "Answer A" }),
       ]),
@@ -337,7 +340,7 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     const orig = inv([
       r({ tag: "h1", box: [20, 100, 350, 30], t: "Question" }),
       ...[0, 1].flatMap((i) => [
-        r({ tag: "button", box: [20, 150 + i * 80, 350, 68], bg: "#FFFFFF" }),
+        r({ tag: "button", box: [20, 150 + i * 80, 350, 68], bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08" }),
         r({ tag: "span", box: [38, 168 + i * 80, 32, 32], t: i ? "🚶" : "💻" }),
         r({ tag: "b", box: [82, 173 + i * 80, 270, 22], t: i ? "Answer B" : "Answer A" }),
       ]),
@@ -358,15 +361,38 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
       card: { "box.fill.colour": "#0F1F3D", "box.pad.bottom": 16 },
       title: { "place.above_after.bar": 52, "place.above_after.note": 20, "place.above_after.note@desktop": 30, "place.above_after.card": 10 },
     };
-    const src = new Map([["bar.box.pad.bottom", "theme-x › bar row"], ["note.box.pad.bottom", "part-n › note"], ["card.box.pad.bottom", "part-c › card"]]);
-    const obs = [row({ role: "part-t › title (below note)", prop: "space.above" }), row({ role: "part-t › title (below bar label)", prop: "space.above" })];
-    bottomPadToGap(theme as never, src, obs, "@desktop");
+    bottomPadToGap(theme as never, "@desktop");
     expect(theme["bar"]).toEqual({ "box.fill.colour@desktop": "#FFFFFF", "box.border.style@desktop": "none", "box.pad.bottom": 0 });
     expect(theme["note"]).toEqual({ "box.fill.colour": "#00000000", "box.pad.bottom": 0 });
     expect(theme["card"]).toEqual({ "box.fill.colour": "#0F1F3D", "box.pad.bottom": 16 });
-    expect(theme["title"]).toEqual({ "place.above_after.bar": 52, "place.above_after.note": 28, "place.above_after.note@desktop": 38, "place.above_after.card": 10 });
+    // the gaps are already measured to hold that space (see below), so they stay as measured
+    expect(theme["title"]).toEqual({ "place.above_after.bar": 52, "place.above_after.note": 20, "place.above_after.note@desktop": 30, "place.above_after.card": 10 });
+    // observe: a plain text whose box has 8 px bottom padding and draws nothing ends at its content, so the gap holds the 8 px
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    const two = (pad: string) => inv([
+      { tag: "p", box: [20, 100, 350, 30], t: "A note", pad, da: "data-component-type=TextBlock" },
+      { tag: "h1", box: [20, 150, 350, 30], t: "Question", da: "data-component-type=QuestionHeadline" },
+    ]);
+    const gap = observePair({ n: "c01", key: "k", inv: two("0/0/8/0") }, { n: "c01", key: "k", inv: two("0/0/8/0") }, 390).find((x) => x.prop === "space.above");
+    expect(gap?.orig).toBe("28px");
     // and toV1 runs it: a progress row measured with padding but no fill, border or shadow stores bottom padding 0
     const rows = cards.flatMap((c) => [390, 1280].map((w) => row({ width: w, origCard: c, oursCard: c, role: "theme-progress › progress row", prop: "box.padding", orig: "14/20/12/20" })));
     expect(toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape: mini }).theme["progress_row"]).toEqual({ "box.pad.top": 14, "box.pad.right": 20, "box.pad.bottom": 0, "box.pad.left": 20 });
+  });
+  it("12. gaps run from the nearest element above that overlaps sideways; pictures count; desktop column side padding", () => {
+    const page = (w: number, rows: InvRow[]): Inv => ({ iw: w, ih: 800, sw: w, sh: 800, htmlBg: "#EDF4FB", bodyBg: "#EDF4FB", rows });
+    const rows = (dx: number): InvRow[] => [
+      { tag: "main", box: [dx, 0, 430, 800], bg: "#FFFFFF" },
+      { tag: "h1", box: [dx + 20, 40, 390, 30], t: "Question", da: "data-component-type=QuestionHeadline" },
+      { tag: "img", box: [dx + 20, 90, 120, 80], da: "data-component-type=ImageBlock" },
+      // two side-by-side texts below the picture: the right one is not below the left one
+      { tag: "p", box: [dx + 20, 190, 180, 20], t: "Left words", da: "data-component-type=TextBlock" },
+      { tag: "p", box: [dx + 230, 195, 160, 20], t: "Right words", da: "data-component-type=TextBlock" },
+    ];
+    const at = observePair({ n: "c01", key: "k", inv: page(1280, rows(425)) }, { n: "c01", key: "k", inv: page(1280, rows(425)) }, 1280);
+    expect(at.filter((x) => x.prop === "space.above").map((x) => `${x.el} < ${/\(below (.+)\)/.exec(x.role)?.[1]} ${x.orig}`)).toEqual([
+      "picture < headline 20px", "body text < picture 20px", "body text < headline 125px",
+    ]);
+    expect(at.find((x) => x.prop === "column.padding-x")?.orig).toBe("20/20");
   });
 });

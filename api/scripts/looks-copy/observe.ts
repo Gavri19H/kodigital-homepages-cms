@@ -171,34 +171,81 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     const ans = /(choice|multi|picture-answers|yes-no)/.test(brole.part); const pel = ans ? 'answer tick/circle' : 'decoration';
     add({ part: brole.part, el: pel, key: brole.part + ' › ' + pel }, 'pseudo.look', fp(io, bo), fp(iu, bu), el, null, L(bu));
   }
-  // An element inside an answer card is placed by its card: gaps are measured between cards (card box to card box),
-  // never between the icon and the words inside one card. Ours names its cards (part classes); the original does not,
-  // so its card is the largest box around the element that holds no element of another of our cards.
+  // Gaps (G1 round 2, agreed with S2; X30: the whole visible gap belongs to the lower element). Each endpoint is its own
+  // visible box: the largest drawing box around it that holds no other endpoint (an answer card around its icon and
+  // words, a button around its label), else the element's line box. A box draws when its fill differs from what is
+  // behind it, or it has a border or a visible shadow. Pictures and drawing boxes without text are endpoints too; they
+  // are paired by place and size; one only one page has is skipped. The gap runs
+  // from the nearest endpoint above that overlaps sideways (side-by-side elements get no gap).
   const inside = (o: Box, i: Box) => o[0] <= i[0] + 1 && o[1] <= i[1] + 1 && o[0] + o[2] >= i[0] + i[2] - 1 && o[1] + o[3] >= i[1] + i[3] - 1;
-  const boxed = (z: InvRow) => !z.pseudo && ((!!z.bg && !/^#[0-9A-F]{6}00$|transparent/i.test(z.bg)) || nb(z.b) !== 'none');
-  const largest = (rows: InvRow[]) => rows.reduce<InvRow | null>((b, z) => (!b || z.box[2] * z.box[3] > b.box[2] * b.box[3] ? z : b), null);
-  const cu = new Map(matched.map(([, x]) => [x, largest(iu.rows.filter((z) => boxed(z) && inside(z.box, x.box) && /^answer card/.test(roleOf(z, iu.rows).el)))] as const));
-  const cardO = (r: InvRow, x: InvRow): InvRow | null => {
-    const mine = cu.get(x);
-    if (!mine) return null;
-    const others = matched.filter(([, x2]) => cu.get(x2) !== mine).map(([r2]) => r2);
-    return largest(io.rows.filter((z) => boxed(z) && inside(z.box, r.box) && !others.some((r2) => inside(z.box, r2.box))));
+  const area = (z: InvRow) => z.box[2] * z.box[3];
+  const draws = (inv: Inv, z: InvRow) => {
+    if (z.pseudo) return false;
+    if (nb(z.b) !== 'none' || shAlpha(z.sh) >= 0.05 || !!z.bgi) return true;
+    if (!z.bg || /^#[0-9A-F]{6}00$|transparent/i.test(z.bg)) return false;
+    const behind = inv.rows.filter(y => y !== z && !y.pseudo && y.bg && !/^#[0-9A-F]{6}00$|transparent/i.test(y.bg) && area(y) > area(z) && inside(y.box, z.box))
+      .sort((p, q) => area(p) - area(q))[0];
+    return dE(z.bg, behind?.bg ?? pageBg(inv)) >= 2.3;
   };
-  const units: [InvRow, InvRow, string][] = [];
+  // own box: holds no other drawing box that holds an endpoint (so a card owns its icon and words, a grid or column
+  // owns nothing), and is not page-sized (taller than half the screen).
+  const own = (inv: Inv, leaf: InvRow, leaves: InvRow[]) => {
+    const boxes = inv.rows.filter(z => draws(inv, z) && leaves.some(o => inside(z.box, o.box)));
+    return boxes.filter(z => z !== leaf && inside(z.box, leaf.box) && z.box[3] <= inv.ih * 0.5 && !boxes.some(y => y !== z && area(y) < area(z) && inside(z.box, y.box) && !inside(y.box, leaf.box) && leaves.some(o => inside(y.box, o.box))))
+      .reduce<InvRow>((best, z) => (area(z) > area(best) ? z : best), leaf);
+  };
+  type Unit = { o: InvRow; u: InvRow | null; t: string };
+  const units: Unit[] = [];
+  const lo = matched.map(m => m[0]), lu = matched.map(m => m[1]);
   for (const [r, x] of matched) {
-    const co = cardO(r, x), cx = cu.get(x);
-    const u: [InvRow, InvRow, string] = co && cx ? [co, cx, r.t!] : [r, x, r.t!];
-    if (!units.some((v) => v[0] === u[0])) units.push(u);
+    const o = own(io, r, lo);
+    if (!units.some(v => v.o === o)) units.push({ o, u: own(iu, x, lu), t: r.t! });
   }
-  const ms = units.sort((a, b) => a[0].box[1] - b[0].box[1]); let pv: [InvRow, InvRow, string] | null = null;
-  for (const [r, x, t] of ms) {
-    if (pv) {
-      const go = r.box[1] - pv[0].box[1]; const bo0 = r.box[1] - (pv[0].box[1] + pv[0].box[3]), bu0 = x.box[1] - (pv[1].box[1] + pv[1].box[3]);
-      if (go >= 0) { const role0 = roleOf(x, iu.rows); add({ ...role0, key: role0.key + ' (below ' + roleOf(pv[1], iu.rows).el + ')' }, 'space.above', bo0 + 'px', bu0 + 'px', t.slice(0, 30), Math.abs(bo0 - bu0) > 2 ? null : 'within 2 px', L(x)); }
-    }
-    pv = [r, x, t];
+  // pictures and drawing boxes with no text, outside every text endpoint's box, outermost only
+  const bare = (inv: Inv, ends: InvRow[]) => {
+    const c = inv.rows.filter(z => !z.pseudo && !z.t && (draws(inv, z) || /^(img|svg|canvas|video)$/.test(z.tag)) && z.box[2] >= 2 && z.box[3] >= 2
+      && !ends.some(e => inside(z.box, e.box) || inside(e.box, z.box)));
+    return c.filter(z => !c.some(y => y !== z && area(y) > area(z) && inside(y.box, z.box))).sort((p, q) => p.box[1] - q.box[1] || p.box[0] - q.box[0]);
+  };
+  const bo = bare(io, units.map(v => v.o)), bu = bare(iu, units.map(v => v.u!));
+  // pair them by place and size: closest centre among boxes of similar size (each at most twice the other), one to one
+  const ctr = (z: InvRow) => [z.box[0] + z.box[2] / 2, z.box[1] + z.box[3] / 2];
+  const like = (p: InvRow, q: InvRow) => [2, 3].every(i => Math.max(p.box[i]!, 1) / Math.max(q.box[i]!, 1) <= 2 && Math.max(q.box[i]!, 1) / Math.max(p.box[i]!, 1) <= 2);
+  const cand = bo.flatMap(z => bu.filter(y => like(z, y)).map(y => ({ z, y, d: Math.hypot(ctr(z)[0]! - ctr(y)[0]!, ctr(z)[1]! - ctr(y)[1]!) })))
+    .filter(c => c.d <= io.iw * 0.25).sort((p, q) => p.d - q.d);
+  const takenO = new Map<InvRow, InvRow>(), takenU = new Set<InvRow>();
+  for (const c of cand) if (!takenO.has(c.z) && !takenU.has(c.y)) { takenO.set(c.z, c.y); takenU.add(c.y); }
+  for (const [z, y] of takenO) units.push({ o: z, u: y, t: '(' + z.tag + ')' });
+  // nearest endpoint above that both pages have (an element only one page has cannot name the gap's kind)
+  const above = (a: Unit) => units.filter(b => b !== a && b.u && b.o.box[1] + b.o.box[3] <= a.o.box[1] + 1 && b.o.box[0] < a.o.box[0] + a.o.box[2] && a.o.box[0] < b.o.box[0] + b.o.box[2])
+    .sort((p, q) => (q.o.box[1] + q.o.box[3]) - (p.o.box[1] + p.o.box[3]))[0];
+  const ms = units.filter(v => v.u).sort((p, q) => p.o.box[1] - q.o.box[1]);
+  for (const a of ms) {
+    const b = above(a);
+    if (!b || !b.u || !a.u) continue;
+    // X30: an upper endpoint that draws nothing (a plain text line box) ends at its content: its bottom padding is
+    // invisible space and belongs to the gap.
+    const bottom = (inv: Inv, z: InvRow) => z.box[1] + z.box[3] - (draws(inv, z) ? 0 : Number((z.pad || '0').split('/')[2] ?? 0) || 0);
+    const go = a.o.box[1] - bottom(io, b.o), gu = a.u.box[1] - bottom(iu, b.u);
+    const role0 = roleOf(a.u, iu.rows);
+    add({ ...role0, key: role0.key + ' (below ' + roleOf(b.u, iu.rows).el + ')' }, 'space.above', go + 'px', gu + 'px', a.t.slice(0, 30), Math.abs(go - gu) > 2 ? null : 'within 2 px', L(a.u));
   }
-  if (ms.length) { const [r, x, t] = ms[0]!; add(roleOf(x, iu.rows), 'space.first-top', r.box[1] + 'px', x.box[1] + 'px', t.slice(0, 30), Math.abs(r.box[1] - x.box[1]) > 2 ? null : 'within 2 px', L(x)); }
+  if (ms.length) { const { o: r, u: x, t } = ms[0]!; add(roleOf(x!, iu.rows), 'space.first-top', r.box[1] + 'px', x!.box[1] + 'px', t.slice(0, 30), Math.abs(r.box[1] - x!.box[1]) > 2 ? null : 'within 2 px', L(x)); }
+  // Desktop column side padding: column box to its leftmost / rightmost endpoints (right/left). Top and bottom are not
+  // padding: the frame rows sit at the column top and the column runs to the screen bottom.
+  if (W >= 700) {
+    const colRow = (inv: Inv) => inv.rows.filter(r => !r.pseudo && !r.t && (r.bg || r.sh || r.b) && r.box[2] >= 280 && r.box[2] <= inv.iw * 0.9 && r.box[3] >= inv.ih * 0.5).sort((a, b) => area(b) - area(a))[0];
+    const padOf = (c: InvRow | undefined, ends: InvRow[]) => {
+      const e = c ? ends.filter(z => inside(c.box, z.box)) : [];
+      if (!c || !e.length) return 'no column box';
+      const [x, , w] = c.box;
+      const left = Math.min(...e.map(z => z.box[0])), right = Math.max(...e.map(z => z.box[0] + z.box[2]));
+      return [x + w - right, left - x].map(n => Math.round(n)).join('/');
+    };
+    const po = padOf(colRow(io), ms.map(v => v.o)), pu = padOf(colRow(iu), ms.map(v => v.u!));
+    const near = po.split('/').length === 2 && pu.split('/').length === 2 && po.split('/').every((n, i) => Math.abs(+n - +pu.split('/')[i]!) <= 2);
+    add(PG, 'column.padding-x', po, pu, 'content column', near ? 'within 2 px' : null);
+  }
   const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
   const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>();
   for (const a of po) {

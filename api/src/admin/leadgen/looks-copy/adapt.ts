@@ -82,7 +82,7 @@ export const TABLE: {
     "info card": "info_card", "info card text": "info_card_text", "group box": "group_box", picture: "picture",
     "chart/scale/tab label": "chart_label", "chart drawing": "chart_drawing", "review card": "review_card", "review text": "review_text",
     "progress row": "progress_row", "progress label": "progress_row", "header row": "header_row", "header text": "header_row",
-    "page/column": { "page.bg": "page", "column.box": "column" }, "pinned rows": "pinned_bar",
+    "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar",
   },
   props: {
     // Text size keeps half pixels (shape step 0.5): 14.5px must not round to 15.
@@ -108,6 +108,8 @@ export const TABLE: {
     "space.above": { conv: pxKey("place.above") },
     "space.first-top": { conv: () => "distance from the page top, not a gap (follows from the gaps above it)" },
     "page.bg": { conv: colourKey("box.fill.colour") },
+    // Column box to its leftmost / rightmost endpoints ("right/left"), desktop only (the phone page has no column box).
+    "column.padding-x": { desktop: true, conv: (v) => { const n = v.split("/").map(Number); return n.length === 2 && n.every(Number.isFinite) ? [["box.pad.right", n[0]!], ["box.pad.left", n[1]!]] : "no column box"; } },
     "column.box": { desktop: true, conv: (v) => { const m = /^(\d+)px wide at x-?\d+ (\S+)/.exec(v); const c = m ? colour(m[2] ?? "") : null; return m ? [["size.max_width", Number(m[1])], ...(c ? ([["box.fill.colour", c]] as Pairs) : [])] : "no column box"; } },
     "state.picked.fill": { conv: colourKey("state.picked.fill") },
     "state.picked.border": { conv: (v) => { if (v === "none") return [["state.picked.border_width", 0]]; const b = border(v); return typeof b === "string" ? b : [["state.picked.border_colour", b.colour], ["state.picked.border_width", b.width]]; } },
@@ -187,6 +189,7 @@ export function toV1(
   // Two measured roles can land on one v1 key: the rule that covers more rows wins, the other goes to unmapped.
   const theme: Record<string, Record<string, LookValue>> = {};
   const src = new Map<string, string>(); // "<v1 role>.<key without @desktop>" -> measured role that set it first
+  const by = new Map<string, string>(); // same key -> "<measured role> <measured prop>" that owns it at every width
   const rules = [...p.rules].sort((a, b) => b.covered - a.covered || cmp(a.role, b.role) || cmp(a.prop, b.prop) || cmp(a.width, b.width));
   for (const r of rules) {
     const c = good(r, "rule");
@@ -196,17 +199,18 @@ export function toV1(
       const t = (theme[c.role] ??= {});
       // Two measured roles on one v1 key: the one covering more rows owns the key at every width, so a desktop-only
       // rule of the smaller role never overrides the bigger role's value on desktop.
-      const owner = src.get(`${c.role}.${k}`);
-      if (owner !== undefined && owner !== r.role) { if (!same(t[key] ?? t[k], v)) miss(r, "rule", `${c.role}.${k} is set from another measured role (${owner})`, c.role); }
+      // (owner = measured role + measured property: two measured kinds can name one key, e.g. place.above_after.progress_row)
+      const owner = by.get(`${c.role}.${k}`);
+      if (owner !== undefined && owner !== `${r.role} ${r.prop}`) { if (!same(t[key] ?? t[k], v)) miss(r, "rule", `${c.role}.${k} is set from another measurement (${owner})`, c.role); }
       else if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
-      else { t[key] = v; src.set(`${c.role}.${k}`, r.role); }
+      else { t[key] = v; src.set(`${c.role}.${k}`, r.role); by.set(`${c.role}.${k}`, `${r.role} ${r.prop}`); }
       // A card's picked/hover text colour is the colour of the words inside it: the words (answer_text) carry their
       // own colour, so they need the state colour too, or they keep their settled colour on the state fill.
       if (c.role === "answer_card" && /^state\.\w+\.text_colour$/.test(k)) (theme["answer_text"] ??= {})[key] ??= v;
     }
   }
 
-  bottomPadToGap(theme, src, obs, suffix);
+  bottomPadToGap(theme, suffix);
 
   // Parts: one "different here" per located part; phone value = key, desktop value = key@desktop.
   const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
@@ -294,10 +298,9 @@ export function toV1(
 
 /** CONTRACT X30 (one owner per gap): where a role draws nothing on its bottom side at a width (no visible fill, no border,
  *  no visible shadow), its bottom padding is invisible space and belongs to the gap below. Store its box.pad.bottom as 0
- *  at that width. If the padded element is itself a gap endpoint (its own box, padding included, ends the measured gap),
- *  add the padding to every place.above_after.<role> at that width; if it is a container (e.g. a progress row around its
- *  labels), the measured gap already holds the padding. */
-export function bottomPadToGap(theme: Record<string, Record<string, LookValue>>, src: Map<string, string>, obs: Observation[], suffix: string): void {
+ *  at that width. The measured gaps already hold that space: observe measures from the upper element's content bottom
+ *  when its box draws nothing, and a container's padding lies inside the gap from its last child. */
+export function bottomPadToGap(theme: Record<string, Record<string, LookValue>>, suffix: string): void {
   const at = (role: string, k: string, desk: boolean): LookValue | undefined =>
     desk ? theme[role]?.[k + suffix] ?? theme[role]?.[k] : theme[role]?.[k];
   const clear = (v: LookValue | undefined) => v === undefined || (typeof v === "string" && /^#[0-9A-F]{6}00$/i.test(v));
@@ -307,28 +310,15 @@ export function bottomPadToGap(theme: Record<string, Record<string, LookValue>>,
     const border = at(role, "box.border.style", desk) !== undefined && at(role, "box.border.style", desk) !== "none" && at(role, "box.border.width", desk) !== 0;
     return (!clear(fill) && !same(fill, bg(desk))) || border || !clear(at(role, "box.shadow.colour", desk));
   };
-  const ends = new Set(obs.map((x) => BELOW.exec(x.role)?.[1]).filter((x): x is string => !!x));
   const PB = "box.pad.bottom";
   for (const role of Object.keys(theme).sort(cmp)) {
     const t = theme[role]!;
     if (t[PB] === undefined && t[PB + suffix] === undefined) continue;
-    const moved = [false, true].map((desk) => (draws(role, desk) ? 0 : Number(at(role, PB, desk) ?? 0)));
     const zero = [false, true].map((desk) => !draws(role, desk));
     if (!zero[0] && !zero[1]) continue;
     const was = [at(role, PB, false), at(role, PB, true)];
     const next = [zero[0] ? 0 : was[0], zero[1] ? 0 : was[1]];
     if (next[0] === undefined) delete t[PB]; else t[PB] = next[0];
     if (next[1] === undefined || same(next[1], next[0])) delete t[PB + suffix]; else t[PB + suffix] = next[1];
-    const measured = src.get(`${role}.${PB}`);
-    if (!measured || !ends.has(elOf(measured))) continue;
-    const key = `place.above_after.${role}`;
-    for (const other of Object.keys(theme)) {
-      const o = theme[other]!;
-      const v = [at(other, key, false), at(other, key, true)];
-      if (v[0] === undefined && v[1] === undefined) continue;
-      const n = v.map((x, i) => (typeof x === "number" ? x + (moved[i] ?? 0) : x));
-      if (n[0] === undefined) delete o[key]; else o[key] = n[0];
-      if (n[1] === undefined || same(n[1], n[0])) delete o[key + suffix]; else o[key + suffix] = n[1];
-    }
   }
 }
