@@ -253,8 +253,23 @@ export class Records {
 /** The new keys of the row's role at the control's scope and the record holding its old fields (part node / frame). */
 export interface Stored { scope: "part" | "funnel"; look: Obj; record: Obj; type: string }
 
-/** Saves the part node `edit` returns through PATCH /sections/:id {content_json} (If-Match: the opened ETag); why not. */
+/** The planted cases and the part level's B (S2-B1b): the part node `edit` returns, written into the stored section row
+ *  itself (no editor, no admin handler, no look/save.ts), so a planted violation stays one whatever the product's save
+ *  path does; why not. */
 export async function savePart(h: Check7Harness, t: Target, edit: (node: Obj) => Obj | string): Promise<string | null> {
+  const row = h.db.prepare("SELECT content_json FROM leadgen_sections WHERE id=?").get(t.section.id) as Row | undefined;
+  if (!row) return "the section is not stored";
+  const content = contentOf(row.content_json);
+  const node = edit(structuredClone(nodeAt(content, t.path)));
+  if (typeof node === "string") return node;
+  putNode(content, t.path, node);
+  h.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE id=?").run(JSON.stringify(content), t.section.id);
+  return null;
+}
+
+/** The editor's part save: the node `edit` returns, through PATCH /sections/:id {content_json} (If-Match: the opened
+ *  ETag); why not. */
+async function editorSavePart(h: Check7Harness, t: Target, edit: (node: Obj) => Obj | string): Promise<string | null> {
   const pid = String(t.section.public_id);
   const opened = await call(h, "GET", `/sections/${encodeURIComponent(pid)}`);
   if (opened.status !== 200) return `the section could not be opened (${opened.status})`;
@@ -267,10 +282,10 @@ export async function savePart(h: Check7Harness, t: Target, edit: (node: Obj) =>
   return res.status === 200 ? null : `the part save was refused (${res.status} ${res.text.slice(0, 200)})`;
 }
 
-/** The editor's save of a control's record: a part through savePart, a frame row through the studio record's request
+/** The editor's save of a control's record: a part through editorSavePart, a frame row through the studio record's request
  *  (GET /funnels/:id/frame, then PUT /funnels/:id/frame {frame_config_json}); why not. */
 export async function saveControl(h: Check7Harness, t: Target, edit: (record: Obj) => Obj | string): Promise<string | null> {
-  if (t.scope === "part") return savePart(h, t, edit);
+  if (t.scope === "part") return editorSavePart(h, t, edit);
   const url = `/funnels/${encodeURIComponent(String(h.funnel.public_id))}/frame`;
   const opened = await call(h, "GET", url);
   if (opened.status !== 200) return `the frame could not be opened (${opened.status})`;
@@ -298,7 +313,7 @@ export function oldFieldWrite(node: Obj, binding: ScalarBinding, a: Choice): Obj
 }
 
 /** Plants B for the row's role at `level` (the saved theme through saveLook, the funnel's own through
- *  PUT /funnels/:id/theme {looks}, the part's node.look through the part save); why not. */
+ *  PUT /funnels/:id/theme {looks}, the part's node.look written into the section row by savePart); why not. */
 export async function plant(h: Check7Harness, level: Level, t: Target, role: string, b: LookValues): Promise<string | null> {
   if (level === "none") return null;
   if (level === "theme") { const r = await saveLook(h, role, b); return typeof r === "string" ? r : null; }
