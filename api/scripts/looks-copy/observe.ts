@@ -157,7 +157,17 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
       if (role.part.startsWith('theme-')) {
         const reg = iu.rows.filter(z => /data-frame-region=/.test(z.da || '') && z.box[0] <= x.box[0] && z.box[1] <= x.box[1] && z.box[0] + z.box[2] >= x.box[0] + x.box[2] && z.box[1] + z.box[3] >= x.box[1] + x.box[3])
           .sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0]; // the innermost region
-        add(reg ? roleOf(reg, iu.rows) : role, 'box.presence', 'no box', 'no box', el, null, L(x));
+        const rr = reg ? roleOf(reg, iu.rows) : role;
+        add(rr, 'box.presence', 'no box', 'no box', el, null, L(x));
+        // The band still has a place and padding when it draws nothing (a full-width band is no "box" above): the
+        // original's band = the smallest full-width row around the element, at most 120 px tall; ours = the region.
+        const band = io.rows.filter(z => !z.pseudo && z.box[2] >= 0.9 * io.iw && z.box[3] <= 120 && z.box[0] <= r.box[0] && z.box[1] <= r.box[1] && z.box[0] + z.box[2] >= r.box[0] + r.box[2] && z.box[1] + z.box[3] >= r.box[1] + r.box[3])
+          .sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0];
+        if (band && reg && !usedBox.has('band:' + rr.key)) {
+          usedBox.add('band:' + rr.key);
+          add(rr, 'box.padding', band.pad || '0', reg.pad || '0', el, null, L(x));
+          add(rr, 'band.top', band.box[1] + 'px', reg.box[1] + 'px', el, Math.abs(band.box[1] - reg.box[1]) > 2 ? null : 'within 2 px', L(x));
+        }
       }
       continue;
     }

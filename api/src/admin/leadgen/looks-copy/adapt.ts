@@ -112,6 +112,8 @@ export const TABLE: {
     "box.height": { conv: sizePx("size.height") },
     "picture.size": { conv: (v) => { const m = /^(\d+)x(\d+)$/.exec(v); return m ? [["size.width", `${m[1]}px`], ["size.height", `${m[2]}px`]] : "size not WxH"; } },
     "space.above": { conv: pxKey("place.above") },
+    // a frame band's distance from the page top (it is the first thing on the page): its place above
+    "band.top": { conv: pxKey("place.above") },
     "space.first-top": { conv: () => "distance from the page top, not a gap (follows from the gaps above it)" },
     "page.bg": { conv: colourKey("box.fill.colour") },
     // The original draws no box here: no fill, no border, no shadow (a frame band our frame would otherwise fill).
@@ -213,7 +215,9 @@ export function toV1(
       // rule of the smaller role never overrides the bigger role's value on desktop.
       // (owner = measured role + measured property: two measured kinds can name one key, e.g. place.above_after.progress_row)
       const owner = by.get(`${c.role}.${k}`);
-      if (owner !== undefined && owner !== `${r.role} ${r.prop}`) { if (!same(t[key] ?? t[k], v)) miss(r, "rule", `${c.role}.${k} is set from another measurement (${owner})`, c.role); }
+      // (a band's "no box" and its measured box at another width are one element: not two owners)
+      const presence = owner !== undefined && owner.startsWith(r.role + " ") && [owner.slice(r.role.length + 1), r.prop].includes("box.presence") && !(key in t);
+      if (owner !== undefined && owner !== `${r.role} ${r.prop}` && !presence) { if (!same(t[key] ?? t[k], v)) miss(r, "rule", `${c.role}.${k} is set from another measurement (${owner})`, c.role); }
       else if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
       else { t[key] = v; src.set(`${c.role}.${k}`, r.role); by.set(`${c.role}.${k}`, `${r.role} ${r.prop}`); }
       // A card's picked/hover text colour is the colour of the words inside it: the words (answer_text) carry their
