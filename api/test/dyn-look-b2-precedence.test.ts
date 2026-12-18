@@ -102,11 +102,13 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
 
   // S2 item 5, planted: a progress label colour stored only as a look (the old field empty, as a frame save on a
   // newer-engine funnel leaves it) still reaches the "dyn_sections" label drawer, which reads only the old field.
+  // The upcoming-steps colour is unmapped (X20, theme-progress.json "upcoming-steps"), so it stays in its old field.
   it("planted: progress label colours stored as looks still colour the dyn_sections step labels", () => {
     const authored = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_active: "own_0f1f3d",
       label_upcoming: "own_7a90ab" } };
     const through = writeFrameEdits("lgf_x", {}, authored, frameLookEdits({}, authored, undefined))!;
-    expect(through.frame).toEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections" } });
+    expect(through.frame).toEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections",
+      label_upcoming: "own_7a90ab" } });
     const stored = JSON.stringify(through.frame);
     expect(frameConfigWithLooks(stored, {})).toBe(stored);
     const drawn = (frame: unknown) => {
@@ -119,7 +121,7 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
       const colours = progressColours(/class="([^"]*\blg-frame-progress--[^"]*)"/.exec(html)?.[1] ?? "", "line");
       return [stepLabelColours(true, "currentColor", colours).color, stepLabelColours(false, "currentColor", colours)];
     };
-    expect(drawn(stored)).toEqual(["currentColor", { color: "currentColor", opacity: "0.6" }]);
+    expect(drawn(stored)).toEqual(["currentColor", { color: "#7a90ab", opacity: "1" }]);
     const filled = frameConfigWithLooks(stored, { funnel: through.theme.looks as never });
     expect(drawn(filled)).toEqual(["#0f1f3d", { color: "#7a90ab", opacity: "1" }]);
     expect(stored).toBe(JSON.stringify(through.frame));
