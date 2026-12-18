@@ -78,7 +78,7 @@ const SYN: Record<string, Partial<RoleDef>> = {
     states: { picked: '&.lg-selected, &[aria-checked="true"]', hover: "&:hover", pressed: "&:active",
       off: '&[aria-disabled="true"]', wrong: ".lg-quiz-done &.lg-wrong" },
   },
-  answer_text: { elements: [{ part: "part-choice", selector: TITLE }, { part: "part-choice", selector: BTN }] },
+  answer_text: { elements: [{ part: "part-choice", selector: TITLE }, { part: "part-choice", selector: BTN }], states: undefined },
   chart_label: { elements: [{ part: "part-bars-chart", selector: ".lg-chart-label" }] },
   chart_drawing: { elements: [{ part: "part-bars-chart", selector: ".lg-chart-bar" }] },
 };
@@ -430,11 +430,11 @@ describe("lookCss (L1)", () => {
   it("place.above_after.<role> is a sibling rule after the element's own place.above", () => {
     const sheet = css({ answer_card: { "place.above_after.headline": 24, "place.above": 10, "place.above_after.sub_line": 5 } });
     expect(sheet).toBe(R(`${SCOPE} ${CARD}`, "margin-top:10px") + R(`${SCOPE} ${BTN}`, "margin-top:10px") +
-      R(`${SCOPE} ${H1} + ${CARD}`, "margin-top:24px") + R(`${SCOPE} ${H1} + ${BTN}`, "margin-top:24px"));
+      R(`${SCOPE} ${CARD}:is(${H1} + *)`, "margin-top:24px") + R(`${SCOPE} ${BTN}:is(${H1} + *)`, "margin-top:24px"));
     expect(css({ headline: { "place.above_after.answer_card": -8 } })).toBe(
-      R(`${SCOPE} ${CARD} + ${H1}`, "margin-top:-8px") + R(`${SCOPE} ${BTN} + ${H1}`, "margin-top:-8px"));
+      R(`${SCOPE} ${H1}:is(${CARD} + *)`, "margin-top:-8px") + R(`${SCOPE} ${H1}:is(${BTN} + *)`, "margin-top:-8px"));
     expect(css({ headline: { "place.above_after.headline": 3 } }, { partScope: TAG })).toBe(
-      R(`${SCOPE} ${H1} + ${H1}${TAG},${SCOPE} ${TAG} ${H1} + ${H1}`, "margin-top:3px"));
+      R(`${SCOPE} ${H1}:is(${H1} + *)${TAG},${SCOPE} ${TAG} ${H1}:is(${H1} + *)`, "margin-top:3px"));
   });
 
   it("skips a value that fails validateLook and keeps the rest", () => {
@@ -489,7 +489,7 @@ describe("element model v1 (L1)", () => {
     expect(sheet).toBe(R(`${SCOPE} ${CHECK}::after`, "background-color:#111111;flex-direction:row") +
       `${SCOPE} ${CHECK}:not([hidden])::after{display:flex}` +
       R(`${SCOPE} ${BADGE}`, "background-color:#111111;flex-direction:row") + `${SCOPE} ${BADGE}:not([hidden]){display:flex}` +
-      R(`${SCOPE} ${H1} + ${CHECK}::after`, "margin-top:6px") + R(`${SCOPE} ${H1} + ${BADGE}`, "margin-top:6px") +
+      R(`${SCOPE} ${CHECK}:is(${H1} + *)::after`, "margin-top:6px") + R(`${SCOPE} ${BADGE}:is(${H1} + *)`, "margin-top:6px") +
       R(`${SCOPE} ${CHECK}.lg-on::after,${SCOPE} ${BADGE}.lg-on,${SCOPE} .lg-card.lg-selected ${BADGE}`, "background-color:#222222") +
       `${CONTAINER}${DESKTOP}{${R(`${SCOPE} ${CHECK}::after`, "background-color:#333333")}${R(`${SCOPE} ${BADGE}`, "background-color:#333333")}}`);
     expect(pseudoProblems(sheet)).toEqual([]);

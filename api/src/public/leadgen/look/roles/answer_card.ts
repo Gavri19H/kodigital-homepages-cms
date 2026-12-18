@@ -1,4 +1,34 @@
-// Look role "answer_card" (draw-api v1 §5). Stub: S2 fills its elements at M4 (G1 role). Example of a filled role: ./_template.ts.
+// Look role "answer_card" (draw-api v1 §5; §10 CR-S4-3): one answer the visitor picks — a card of a card grid, an
+// answer button of an answer group, a plan of the plan cards / checkout. Selectors verified in today's code
+// (components/presets.ts unless named): card grid `.lg-card-grid` :2185 / :2320 > `.lg-card[data-lg-choice]` :2139
+// (renderCardGrid: IconCardAnswerGrid :2238 → part-choice, ImageCardAnswerGrid :2246 → part-picture-answers, vehicle
+// logo/year cards :2733 / :2794 → part-car) and :2304 (MultiChoiceCardGroup → part-multi-select); answer group
+// `.lg-answer-group` :1900 / :1964 > `.lg-btn.lg-btn-answer[data-lg-choice]` :1859 (ButtonAnswerGroup → part-choice,
+// vehicle buttons :2725 / :2793 → part-car) and :1957 (TwoButtonYesNo → part-yes-no); plans `[data-l9-plan]`
+// (dynamic/l9/client/plans.ts:241, dynamic/l9/model.ts:716; Checkout → part-checkout, part-plan-cards). Entries per
+// type: dynamic/r6-m02/looks.ts:142 and :83. Picked: runtime/render.ts:21 + :132 (`.lg-selected`, aria-checked);
+// plans: plans.ts:154 + :243 (aria-checked, or aria-selected when shown as tabs).
 import type { RoleDef } from "../roles";
 
-export const role: RoleDef = { id: "answer_card", label: "Answer card", owner: "S2", elements: [] };
+const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
+const BUTTON = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
+const PLAN = "[data-l9-plan]";
+
+export const role: RoleDef = {
+  id: "answer_card", label: "Answer card", owner: "S2",
+  elements: [
+    { part: "part-choice", selector: CARD },
+    { part: "part-choice", selector: BUTTON },
+    { part: "part-picture-answers", selector: CARD },
+    { part: "part-multi-select", selector: CARD },
+    { part: "part-yes-no", selector: BUTTON },
+    { part: "part-car", selector: BUTTON },
+    { part: "part-car", selector: CARD },
+    { part: "part-plan-cards", selector: PLAN },
+    { part: "part-checkout", selector: PLAN },
+  ],
+  states: {
+    picked: '&.lg-selected, &[aria-checked="true"], &[aria-selected="true"]',
+    hover: "&:hover",
+  },
+};

@@ -286,10 +286,10 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
   const out = partScope ? [wrap(self(el, partScope)), `${partScope} ${wrap(self(el))}`] : [wrap(self(el))];
   return out.map(sel => scoped(scope, sel) + el.pseudo);
 }
-/** `el` right after an element `prev` (place.above_after): both inside the container of a `within` element. */
+/** `el` right after an element `prev` (place.above_after), written on the element itself (`<el>:is(<prev> + *)`): a
+ *  `<prev> + <el>` join never matches when either selector names its parent (`.lg-card-grid > .lg-card`). */
 const sibling = (scope: string, el: El, prev: string, partScope: string | undefined): string[] =>
-  el.container !== undefined ? forms(scope, { ...el, sel: `${prev} + ${el.sel}` }, partScope)
-    : forms(scope, el, partScope, s => `${prev} + ${s}`);
+  forms(scope, { ...el, sel: `${el.sel}:is(${prev} + *)` }, partScope);
 /** One part of a state pattern for `el`: with "&" the element in its place; without "&" a complete ancestor-state
  *  selector for the element it ends with (the tag on its first compound, or in front); [] for another element. */
 const stateForms = (scope: string, el: El, part: string, partScope: string | undefined): string[] =>
