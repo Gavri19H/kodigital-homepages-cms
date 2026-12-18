@@ -13,7 +13,7 @@
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { oldFieldOf } from "./project";
-import { lookSaveRequests, planLookSave, type LookSaveRequest } from "./save";
+import { lookSaveRequests, mergedLooks, planLookSave, type LookSaveRequest } from "./save";
 import type { LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -75,6 +75,37 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
     if (body && Object.keys(body).length === 1 && isObj(body.content_json)) out = body.content_json;
+  }
+  return out;
+}
+
+/** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
+ *  field changed from `before` (the stored one). */
+export function frameLookEdits(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+  return rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame").flatMap(row => {
+    const edit = editOf(row, isObj(before) ? before : {}, after);
+    return edit ? [{ row, ...edit }] : [];
+  });
+}
+
+/** The funnel's theme_json and frame config with each frame edit written through its row: the new keys merged into
+ *  theme_json.looks (beside theme_id or inside the funnel's own theme; no other key changes), the frame's old fields
+ *  cleared. undefined when no edit could be planned. */
+export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits: readonly LookEdit[],
+  rows: readonly MapRow[] = MAP_ROWS): { theme: Obj; frame: Obj } | undefined {
+  let out: { theme: Obj; frame: Obj } | undefined;
+  for (const { row, value } of edits) {
+    const current = out ?? { theme, frame };
+    const requests = planned(() => planLookSave({ scope: "funnel", targetId: funnelId, rows, current, control: { id: row.control, value } }));
+    const looks = requests?.[0]?.body as Obj | undefined;
+    // Only {looks} on the funnel's theme and the frame: a plan that clears a theme field keeps today's path (none today).
+    if (!looks || Object.keys(looks).length !== 1 || !isObj(looks.looks)) continue;
+    const cleared = requests!.find(r => r.url.endsWith("/frame"))?.body as Obj | undefined;
+    const merged = mergedLooks(current.theme.looks, looks.looks as Parameters<typeof mergedLooks>[1]);
+    const next: Obj = { ...current.theme };
+    if (merged) next.looks = merged;
+    else delete next.looks;
+    out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
   }
   return out;
 }
