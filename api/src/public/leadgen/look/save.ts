@@ -86,7 +86,7 @@ function parseObj(v: unknown): Obj {
 }
 
 /** The stored keys a look row writes: `look` and every option's keys, with "@desktop" on a desktop row. */
-function rowKeys(row: MapRow): string[] {
+export function rowKeys(row: MapRow): string[] {
   const keys = [...(row.look ?? []), ...Object.values(row.options ?? {}).flatMap(o => Object.keys(o))];
   return [...new Set(keys.map(k => row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k))];
 }

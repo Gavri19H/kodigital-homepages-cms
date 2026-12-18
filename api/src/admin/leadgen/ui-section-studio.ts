@@ -5326,6 +5326,8 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
         // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
         if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
+        // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
+        if (body.content_json !== undefined) { body.look_read_back = true; }
       }
       options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
