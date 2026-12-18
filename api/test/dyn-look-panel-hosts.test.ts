@@ -15,7 +15,7 @@ import { savedThemeProviderScript, screenHostScript } from "../src/admin/leadgen
 import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
 import { lookPanelKinds } from "../src/admin/leadgen/look-panel/model";
 import { lookPanelScript } from "../src/admin/leadgen/look-panel/panel";
-import { API, b3Setup, openQuoteEditor, type B3Harness, type Exchange } from "./helpers/dyn-look-b3";
+import { API, b3Setup, openQuoteEditor, type B3Harness, type Exchange, useDocument } from "./helpers/dyn-look-b3";
 import { ctxCapture, settle as settleAll } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniDocument } from "./helpers/mini-dom";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -43,6 +43,7 @@ async function themesPage(h: B3Harness): Promise<Page> {
   const source = html.slice(from, to + last.length);
   if (!source.includes(savedThemeProviderScript(h.themeId))) throw new Error(`the Themes page is not open on the saved theme ${h.themeId}`);
   const document = miniDocument(html.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/gi, ""));
+  useDocument(document); // as in a browser: the panel draws through its mount's ownerDocument
   const exchanges: Exchange[] = [];
   const pending: Promise<unknown>[] = [];
   async function call(url: string, init: RequestInit = {}) {

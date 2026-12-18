@@ -150,9 +150,10 @@ export function lookPanelScript(): string {
     if (started) return;
     // The Themes page lists the funnels that use the theme (ui-theme-manager.ts themePageFunnelsScript).
     if (Array.isArray(window.__LG_THEME_FUNNELS__)) {
-      if (!record || typeof record.id !== 'string') return;
+      var themeId = record && typeof record.id === 'string' ? record.id : window.__LG_THEME_ID__;
+      if (typeof themeId !== 'string') return;
       started = true;
-      start('theme', record.id);
+      start('theme', themeId);
       return;
     }
     if (typeof inspector.funnelContext !== 'function') return;

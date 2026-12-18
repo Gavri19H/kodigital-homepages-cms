@@ -221,6 +221,9 @@ function quoteEditorPage(h: B3Harness): Promise<{ html: string; scripts: string[
   })();
 }
 
+/** The document every node's ownerDocument returns, for a page this harness did not open (the R-j Themes page). */
+export function useDocument(document: MiniDocument): void { activeDocument = document; }
+
 /** Opens A's quote editor (see quoteEditorPage); fetch goes to the admin router. `plant` swaps scripts (planted case). */
 export async function openQuoteEditor(h: B3Harness, plant?: Plant): Promise<Editor> {
   const page = await quoteEditorPage(h);

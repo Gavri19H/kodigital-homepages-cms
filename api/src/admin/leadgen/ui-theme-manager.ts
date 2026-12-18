@@ -221,7 +221,9 @@ const EXPANDED_HEX = "#$1$1$2$2$3$3";
 function themePageFunnelsScript(themeId: string, usage: VariantThemeUsage[], first: string | undefined): string {
   const ids = [...new Set(usageForTheme(usage, themeId).map(u => u.funnelPublicId))];
   const ordered = first && ids.includes(first) ? [first, ...ids.filter(id => id !== first)] : ids;
-  return `window.__LG_THEME_FUNNELS__ = ${JSON.stringify(ordered).replace(/</g, "\\u003c")};`;
+  // Fix round 2 (fix1d R-j): the selected theme's id, so the look panel starts on this page (its screen record has none).
+  return `window.__LG_THEME_FUNNELS__ = ${JSON.stringify(ordered).replace(/</g, "\\u003c")};`
+    + `window.__LG_THEME_ID__ = ${JSON.stringify(themeId).replace(/</g, "\\u003c")};`;
 }
 
 function safeHex(value: string | undefined | null): string {
