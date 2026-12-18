@@ -117,14 +117,21 @@ describe("dyn-look-s3-map", () => {
   describe("read projection", () => {
     // Each option a control can store is read through its row to the look values the row names; absent stays absent.
     // ponytail: option values from the row itself (the I1 corpus is hashes only in this public repo).
-    const projectionProblems = async (rows: Row[]): Promise<string[]> => {
+    // binding owner → [level, record] of effectiveLook's `old` (look/project.ts OWNERS).
+    const OLD_AT: Record<string, [string, string]> = {
+      part: ["part", "node"], section: ["part", "section"], "funnel-theme": ["funnel", "theme"], frame: ["funnel", "frame"], theme: ["theme", "theme"],
+    };
+    const projectionProblems = async (rows: Row[], drop = false): Promise<string[]> => {
       const { effectiveLook } = await import("../src/public/leadgen/look/index");
       const out: string[] = [];
       for (const r of rows.filter(x => x.kind === "look" && x.binding?.path)) {
-        const absent = effectiveLook(r.role!, { node: {}, oldFields: { node: {} }, rows: [r] } as never);
+        const at = OLD_AT[r.binding!.owner ?? ""];
+        if (!at) continue; // not look storage (quote-area, offer…): S2's I3/I5 judge those rows
+        const old = (record: unknown) => ({ [at[0]]: { [at[1]]: record } });
+        const absent = effectiveLook(r.role!, { old: old({}), rows: [r] } as never);
         for (const k of r.look ?? []) if (k in absent) out.push(`${r.control}: absent old field gave ${k}`);
         for (const [stored, want] of Object.entries(r.options ?? {})) {
-          const got = effectiveLook(r.role!, { oldFields: { node: setPath(r.binding!.path!, stored) }, rows: [r] } as never);
+          const got = effectiveLook(r.role!, { old: old(setPath(r.binding!.path!, stored)), rows: [drop ? { ...r, options: {} } : r] } as never);
           for (const [k, v] of Object.entries(want)) if (got[k] !== v) out.push(`${r.control}=${stored}: ${k} ${String(got[k])} ≠ ${String(v)}`);
         }
       }
@@ -132,8 +139,9 @@ describe("dyn-look-s3-map", () => {
     };
     it("planted: a row whose projection drops a stored option is caught", async () => {
       const row: Row = { control: "p", entry: "part-text", kind: "look", look_kind: "preset", role: "body_text", look: ["text.size"],
-        binding: { path: "props.dyn.s3_planted_size" }, options: { big: { "text.size": 24 } } };
-      expect(await projectionProblems([row])).not.toEqual([]);
+        binding: { owner: "part", path: "props.dyn.s3_planted_size", valueMap: [] }, options: { big: { "text.size": 24 } } };
+      expect(await projectionProblems([row])).toEqual([]);
+      expect(await projectionProblems([row], true)).not.toEqual([]);
     });
     for (const entry of ENTRIES) it(entry, async () => expect(await projectionProblems(rowsOf(entry))).toEqual([]));
   });
@@ -144,11 +152,17 @@ describe("dyn-look-s3-map", () => {
       const out: string[] = [];
       for (const r of rows.filter(x => x.kind === "look")) {
         const values = Object.keys(r.options ?? {}).length ? Object.keys(r.options!) : [1];
+        const partScope = ["part", "section"].includes(r.binding?.owner ?? "part");
+        // older-engine fixture: no dyn / display_mode / continue_timing key anywhere (draw-api §4 `current` per scope)
+        const node = { type: "TextBlock", props: { text: "x" } };
+        const current = partScope
+          ? { section: { content_json: JSON.stringify({ components: [node] }) }, nodePath: [0], entry: r.entry }
+          : r.binding?.owner === "theme" ? { name: "fixture" } : { theme: {}, frame: {} };
+        const scope = partScope ? "part" : r.binding?.owner === "theme" ? "theme" : "funnel";
         for (const value of values) {
-          // older-engine fixture: a TextBlock with no dyn / display_mode / continue_timing key anywhere
-          const node = { type: "TextBlock", props: { text: "x" } };
-          const current = { section: { components: [node] }, node, nodePath: [0] }; // draw-api §4 part-scope current
-          const plan = planLookSave({ scope: "part", targetId: "s3-fixture", current, rows: [r], control: { id: r.control, value } } as never);
+          let plan;
+          try { plan = planLookSave({ scope, targetId: "s3-fixture", current, rows: [r], control: { id: r.control, value } } as never); }
+          catch { continue; } // a refused save writes nothing; save refusals are S2's I3
           for (const req of lookSaveRequests(plan)) if (hasEngineKey(req.body)) out.push(`${r.control}=${String(value)} writes an engine key`);
         }
       }

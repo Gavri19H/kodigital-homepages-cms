@@ -39,7 +39,7 @@ describe("dyn-look-s3-roles", () => {
     const bp = { desktopMin: "768px" };
     it("planted: one stored value changes the sheet", async () => {
       const { lookCss } = await import("../src/public/leadgen/look/index");
-      expect(lookCss("#lg-funnel-root", { body_text: { "text.size": 17 } }, bp)).not.toBe("");
+      expect(lookCss("#lg-funnel-root", { headline: { "text.size": 17 } }, bp)).not.toBe(""); // headline: S2's role, declared at G1
     });
     for (const role of Object.keys(DRAWN_BY).filter(r => r !== "headline")) it(role, async () => {
       const { lookCss, lookAttrs } = await import("../src/public/leadgen/look/index");
