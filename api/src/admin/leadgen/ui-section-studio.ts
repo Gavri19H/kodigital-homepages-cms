@@ -3949,7 +3949,30 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 // the page shell and appends the #lg-section-data blob it owns).
 // ---------------------------------------------------------------------------
 
-const studioModules: readonly StudioModule[] = [outline, addPart, libraryBox, preview, play];
+// CR-S6-1 / CR-S9-7 (draw-api §10): editor mounts other sessions fill. Each starts empty and writes nothing (no mount
+// element, css or script) until it has markup or a script, so every Studio page keeps its bytes until then. S6 fills
+// "different-here" (a part panel) and "copy-look" (a left panel) from admin/leadgen/looks-copy/; S9 fills "header-part"
+// (admin/leadgen/looks-header/slot-picker.ts), the part inspector's mount for header sections: written hidden, shown
+// only while a part is selected and the section's display_mode is "header".
+type LooksStudioModule = Omit<StudioModule, "key" | "region"> & {
+  key: "different-here" | "copy-look" | "header-part"; region: StudioModule["region"] | "inspector";
+};
+const emptyLooksModule = (key: LooksStudioModule["key"], region: LooksStudioModule["region"]): LooksStudioModule =>
+  ({ key, region, html: () => "", css: "", script: "" });
+const differentHereModule = emptyLooksModule("different-here", "inspector");
+const copyLookModule = emptyLooksModule("copy-look", "left");
+const headerPartModule = emptyLooksModule("header-part", "inspector");
+export const studioModules: readonly (StudioModule | LooksStudioModule)[] = [outline, addPart, libraryBox, preview, play,
+  differentHereModule, copyLookModule, headerPartModule];
+// Written only once header-part has a script: its mount shows while a part of a header section is selected.
+const HEADER_PART_GATE = `
+;
+  function showHeaderPart() {
+    var root = document.querySelector('[data-studio-module="header-part"]');
+    if (root) { root.hidden = !(selectedNode() && state.display_mode === 'header'); }
+  }
+  inspectorApi.studio.on('select', showHeaderPart);
+  inspectorApi.studio.on('change', showHeaderPart);`;
 // Every part panel, plus the section's own settings, opened when the section (not a part) is selected
 // (studio/outline.ts openSectionSettings). Section-level timing lives on the section (owner 12-08).
 // INT-M18 ruling: union (no duplicates) with int/scr's screen entries (screen-settings, section-settings, existing-funnels).
@@ -4001,7 +4024,7 @@ export function renderSectionStudio(
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
     ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, lazyWidgetsUrl ? { entries: STUDIO_INSPECTOR_ENTRIES, served: true } : { entries: STUDIO_INSPECTOR_ENTRIES }) || '<div data-insp-root></div>'}` : legacy;
-  const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).join("\n")}</style>` : "";
+  const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).filter(Boolean).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
   // configured (the exact no-op contract copy). Key state rides as a data
@@ -4025,7 +4048,10 @@ export function renderSectionStudio(
   // out-of-grid chrome (e.g. the strip's `.studio-hidden-show` link) is covered
   // too.
   if (inspector) {
-    const tool = (mod: StudioModule) => `<div data-studio-module-region="${mod.region}" data-studio-module="${mod.key}">${mod.html(inspector)}</div>`;
+    const tool = (mod: StudioModule | LooksStudioModule, hidden = false) =>
+      `<div data-studio-module-region="${mod.region}" data-studio-module="${mod.key}"${hidden ? " hidden" : ""}>${mod.html(inspector)}</div>`;
+    // CR-S6-1 / CR-S9-7: an empty looks module writes no mount.
+    const looksTool = (mod: LooksStudioModule, hidden = false) => mod.script || mod.html(inspector) ? tool(mod, hidden) : "";
     const themeHref = "/admin/leadgen/themes" + (view.public_id ? "?from=" + encodeURIComponent(view.public_id) : "");
     const canvas = renderStudioCanvas(view.content, design, {
       picture_branding: view.picture_branding ?? null, design_overrides: view.design_overrides,
@@ -4036,7 +4062,7 @@ export function renderSectionStudio(
 ${workspaceHeader(view, summary, inspector)}
 <div class="builder-grid">
   <aside class="studio-cell-library">
-    ${tool(outline)}
+    ${tool(outline)}${looksTool(copyLookModule)}
     <details data-part-palette><summary data-part-toggle>+ Add part</summary>${tool(addPart)}${tool(libraryBox)}</details>
     <div data-studio-library hidden><button type="button" data-add-component="QuestionGrid" data-add-starter="questions_one_screen"></button></div>
     <div class="builder-group">Funnel</div>
@@ -4048,7 +4074,7 @@ ${workspaceHeader(view, summary, inspector)}
     ${sectionFields(view, mapsKeyConfigured)}
     <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
     <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
-    ${inspectorHtml}
+    ${inspectorHtml}${looksTool(differentHereModule)}${looksTool(headerPartModule, true)}
   </aside>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -5576,7 +5602,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
     studioModulesByKey[key] = impl;
     if (studioBooted) { mountStudioModule(key); }
   };${live ? answerRowLocksScript : ""}
-  ${studioModules.map(mod => mod.script).join("\n;\n")}
+  ${studioModules.map(mod => mod.script).filter(Boolean).join("\n;\n")}${headerPartModule.script ? HEADER_PART_GATE : ""}
   ${STUDIO_SCREEN_ACTIONS_SCRIPT}
   ${checkPanelScript}
   ${workspaceScript}
@@ -15110,7 +15136,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     if (old.required !== undefined) { fresh.required = old.required; }
     if (old.conditional !== undefined) { fresh.conditional = old.conditional; }
     if (old.design_overrides !== undefined) { fresh.design_overrides = old.design_overrides; }
-    if (old.layout !== undefined) { fresh.layout = old.layout; }
+    if (old.layout !== undefined) { fresh.layout = old.layout; }${/* S2-3.9b: the full editor also keeps the question's look (node.look), and only that, across the swap. */
+      inspector ? "\n    if (old.look !== undefined) { fresh.look = old.look; }" : ""}
     if (old.choices && old.choices.length && typeMeta(nextType).choice === true) { fresh.choices = old.choices; }
     else if (typeMeta(nextType).choice !== true) { delete fresh.choices; }
     var oldProps = old.props || {};
