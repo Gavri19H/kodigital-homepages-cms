@@ -544,6 +544,16 @@ vi.mock("../src/public/leadgen/look/engine-guard", async importOriginal => {
       plant.guardOff ? Promise.resolve(null) : original.engineSwitchRefusal(...args),
   };
 });
+// Slice 3.1f (CR-S6-6) planted: the guard's keep-engine branch turned off. The guard then finds no look on any page (its
+// stripLooks answers "nothing to remove"); decideEngine keeps its own stripLooks, so no engine answer changes.
+const keepPlant = vi.hoisted(() => ({ off: false }));
+vi.mock("../src/public/leadgen/look/engine", async importOriginal => {
+  const original = await importOriginal<typeof import("../src/public/leadgen/look/engine")>();
+  return {
+    ...original,
+    stripLooks: (...args: Parameters<typeof original.stripLooks>) => keepPlant.off ? args[0] : original.stripLooks(...args),
+  };
+});
 
 describe("save paths", () => {
   type Engines = Record<string, string>;
@@ -1047,6 +1057,174 @@ describe("save paths", () => {
     }],
   );
 
+  // Slice 3.1f (S0 X26): the saved template DELETE, for a template used only as its quote's default (the in-use refusal
+  // counts only funnels' and versions' own templates); and the A/B test start / stop, left unguarded.
+  // Each active version's engine, read as the engine route reads the served one: the section preview framed by that
+  // version (resolveSectionPreviewFrame: its live config, saved theme, template and the marker), whose newer-engine page
+  // gets the touch-safe answer hover. Outside a running test only the first version is served, so its page is the only one.
+  async function versionEnginesNow(f: Funnel): Promise<string> {
+    const screen = firstScreen(f);
+    const out: string[] = [];
+    for (const version of db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label, id")
+      .all(f.id) as Row[]) {
+      for (const key of [...store.keys()]) if (key !== THEMES_KEY) store.delete(key);
+      const reply = await adminCall("POST", "/sections/preview", { viewport: "mobile", match_live: true, section_public_id: screen.public_id,
+        headline: screen.headline_text, content_json: parse(screen.content_json),
+        frame_context: { funnel_public_id: f.publicId, variant_public_id: version.public_id, site_id: f.siteId } });
+      out.push(version.variant_label + " " + (reply.status !== 200 ? `answered ${reply.status}`
+        : String(reply.json.preview?.css).includes("@media (hover:hover){") ? "newer" : "older"));
+    }
+    return out.join(", ");
+  }
+  const storeQuoteDefault = (f: Funnel, templateId: number) => db.prepare(
+    "INSERT OR REPLACE INTO leadgen_quote_default_template (quote_public_id, frame_template_id) VALUES (?, ?)").run(quoteOf(f).public_id, templateId);
+  // A saved copy of the first template (a built-in progress style), on no funnel or version.
+  function templateCopy(): number {
+    const publicId = "lgft_" + "I2DEFAULTCOPY".padEnd(26, "0");
+    db.prepare("INSERT INTO leadgen_frame_templates (public_id, name, frame_json) VALUES (?, ?, ?)")
+      .run(publicId, "I2 default copy", (db.prepare("SELECT frame_json FROM leadgen_frame_templates ORDER BY id LIMIT 1").get() as Row).frame_json);
+    return (db.prepare("SELECT id FROM leadgen_frame_templates WHERE public_id = ?").get(publicId) as Row).id;
+  }
+  flips.push(
+    ["frame template DELETE", "newer -> older (its quote's default template, with a lane progress style, deleted)", async () => {
+      drawnWithQuoteDefault(older);
+      const template = laneTemplate();
+      storeQuoteDefault(older, template);
+      return refusedDefault(older, "newer", () => adminCall("DELETE", "/frame-template-records/" + template));
+    }],
+  );
+  ordinary.push(
+    ["frame template DELETE (its quote's default template, with a built-in progress style, deleted as today)", async () => {
+      drawnWithQuoteDefault(older);
+      const template = templateCopy();
+      storeQuoteDefault(older, template);
+      const problems: string[] = [];
+      problems.push(...await accepted(async () => {
+        const reply = await adminCall("DELETE", "/frame-template-records/" + template);
+        if (JSON.stringify(reply.json) !== JSON.stringify({ ok: true, id: template, public_id: "lgft_" + "I2DEFAULTCOPY".padEnd(26, "0"),
+          deleted: true })) problems.push(`answered ${JSON.stringify(reply.json)}`);
+        return reply;
+      }));
+      if (db.prepare("SELECT id FROM leadgen_frame_templates WHERE id = ?").get(template)) problems.push("template still stored");
+      return problems;
+    }],
+    // S0 X26: unguarded. Start / stop choose between stored versions; no version's own engine inputs change.
+    ["A/B test start and stop (unguarded) on a funnel whose two active versions draw with different engines", async () => {
+      const problems: string[] = [];
+      const first = versionOf(older);
+      const second = versionCopy(older, "2FAB", "ZZ", "active", DYN_THEME);
+      for (const arm of [first, second]) setRow("leadgen_funnel_variants", arm.id, "traffic_allocation_bp", 5000);
+      const expected = `${first.variant_label} older, ZZ newer`;
+      const versions = await versionEnginesNow(older);
+      if (versions !== expected) problems.push(`set-up: versions are ${versions}`);
+      const test = await adminCall("POST", "/funnels/" + older.publicId + "/experiments", { name: "I2 A/B" });
+      if (test.status !== 201) problems.push(`create answered ${test.status}`);
+      for (const [step, status] of [["start", "running"], ["stop", "stopped"]] as const) {
+        const [versionsBefore, routeBefore] = [await versionEnginesNow(older), await routeEngine(older)];
+        const reply = await adminCall("POST", "/experiments/" + test.json.public_id + "/" + step, {});
+        if (reply.status < 200 || reply.status > 299 || reply.json.status !== status) {
+          problems.push(`${step} answered ${reply.status}: ${JSON.stringify(reply.json).slice(0, 300)}`);
+        }
+        const [versionsAfter, routeAfter] = [await versionEnginesNow(older), await routeEngine(older)];
+        if (versionsAfter !== versionsBefore) problems.push(`${step}: versions ${versionsBefore} -> ${versionsAfter}`);
+        if (routeAfter !== routeBefore) problems.push(`${step}: route ${routeBefore} -> ${routeAfter}`);
+        // While the test runs every active version is served: each arm's page draws as its version decides.
+        if (step === "start" && await armEngines(older) !== expected) problems.push(`running: arms are ${await armEngines(older)}`);
+      }
+      return problems;
+    }],
+  );
+
+  // Slice 3.1f addendum (CR-S6-6): a look save that moves a funnel's last old dyn fields into looks keeps the newer
+  // engine (the guard writes the engine marker first); every other switch is refused as before. S6's repro: a funnel
+  // whose only old dyn fields are two headings' title size (props.dyn title_appearance.size_px).
+  const TITLE_SIZES = [22, 26];
+  const oldTitleSize = (node: Row, i: number) => { node.props = { ...node.props, dyn: { title_appearance: { size_px: TITLE_SIZES[i] } } }; };
+  const lookTitleSize = (node: Row, i: number) => { node.look = { headline: { "text.size": TITLE_SIZES[i] } }; };
+  function headings(content: Row): Row[] {
+    const out: Row[] = [];
+    const visit = (nodes: unknown) => {
+      if (!Array.isArray(nodes)) return;
+      for (const node of nodes) {
+        if (typeof node !== "object" || node === null) continue;
+        if (node.type === "QuestionHeadline" || node.type === "Subheadline") out.push(node);
+        visit(node.children);
+      }
+    };
+    visit(content.components);
+    return out;
+  }
+  // The funnel's first screen with two headings, given its own stored copy in its versions' places (the fixture's screens
+  // are shared by several funnels); `content` gives the copy's stored content with each change made to both headings.
+  function titleScreen(f: Funnel): { section: Row; content: (...changes: ((node: Row, i: number) => void)[]) => string } {
+    const source = (db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections fvs JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
+      JOIN leadgen_sections s ON s.id = fvs.section_id WHERE v.funnel_id = ? AND v.status = 'active' ORDER BY fvs.page_id, fvs.slot_id, fvs.id`)
+      .all(f.id) as Row[]).find(row => headings(parse(row.content_json) ?? {}).length >= 2);
+    expect(source, "a screen with two headings").toBeTruthy();
+    const columns = (db.prepare("PRAGMA table_info(leadgen_sections)").all() as Row[]).map(column => column.name as string)
+      .filter(name => name !== "id" && name !== "public_id").join(", ");
+    const publicId = "lgs_" + "2F0WN5CREEN".padEnd(26, "0");
+    db.prepare(`INSERT INTO leadgen_sections (public_id, ${columns}) SELECT ?, ${columns} FROM leadgen_sections WHERE id = ?`).run(publicId, source!.id);
+    const section = sectionRow(publicId);
+    db.prepare(`UPDATE leadgen_funnel_variant_sections SET section_id = ? WHERE section_id = ?
+      AND variant_id IN (SELECT id FROM leadgen_funnel_variants WHERE funnel_id = ?)`).run(section.id, source!.id, f.id);
+    const base = parse(section.content_json) as Row;
+    return { section, content: (...changes) => {
+      const copy = structuredClone(base);
+      headings(copy).slice(0, 2).forEach((node, i) => changes.forEach(change => change(node, i)));
+      return JSON.stringify(copy);
+    } };
+  }
+  // The two headings given the old field, stored directly: the funnel now draws with the newer engine through them alone.
+  function oldTitleSizes(f: Funnel) {
+    const screen = titleScreen(f);
+    setRow("leadgen_sections", screen.section.id, "content_json", screen.content(oldTitleSize));
+    return screen;
+  }
+  const keptEngine = (f: Funnel) => parse(funnelRow(f).theme_json)?.engine === "dyn";
+  // The repro: 2xx, every engine unchanged (the older funnel stays on the newer one), the marker stored, the page drawn by
+  // the newer engine, and the headings stored with their looks and without the old field.
+  async function keptOnLookSave(f: Funnel, save: () => Promise<{ status: number; json: Row }>): Promise<string[]> {
+    const problems: string[] = [];
+    if (await engineOf(f) !== "newer") problems.push(`set-up: ${f.kind} funnel is ${await engineOf(f)}, not newer`);
+    if (keptEngine(f)) problems.push("set-up: the engine marker is already stored");
+    problems.push(...await accepted(save));
+    if (!keptEngine(f)) problems.push("no engine marker stored");
+    if (await pageEngine(f) !== "newer") problems.push("the page is not drawn by the newer engine");
+    if (await routeEngine(f) !== "newer") problems.push("the engine route does not answer dyn");
+    return problems;
+  }
+  const patchContent = (section: Row, content: string) => adminCall("PATCH", "/sections/" + section.public_id, { content_json: content });
+  ordinary.push(
+    ["sections PATCH moving a funnel's last old dyn fields (two headings' title size) into part looks: the newer engine kept", () => {
+      const { section, content } = oldTitleSizes(older);
+      return keptOnLookSave(older, async () => {
+        const reply = await patchContent(section, content(lookTitleSize));
+        const stored = headings(parse(sectionRow(section.public_id).content_json)).slice(0, 2);
+        if (stored.some(node => node.props?.dyn !== undefined || node.look === undefined)) {
+          return { status: 500, json: { stored: "the headings were not stored with looks and without the old field", reply: reply.json } };
+        }
+        return reply;
+      });
+    }],
+    ["sections PATCH taking a funnel's last old dyn fields off once its own looks are stored: the newer engine kept", async () => {
+      const { section, content } = oldTitleSizes(older);
+      const looks = await adminCall("PUT", "/funnels/" + older.publicId + "/theme", { looks: { headline: { "text.size": TITLE_SIZES[0] } } });
+      expect(looks.status, JSON.stringify(looks.json).slice(0, 300)).toBe(200);
+      return keptOnLookSave(older, () => patchContent(section, content()));
+    }],
+  );
+  flips.push(
+    ["sections PATCH", "newer -> older (a funnel's last old dyn fields taken off, no look in their place)", () => {
+      const { section, content } = oldTitleSizes(older);
+      return refused(older, "newer", () => patchContent(section, content()));
+    }],
+    ["sections PATCH", "older -> newer (a look save that also gives two headings the old title size)", () => {
+      const { section, content } = titleScreen(older);
+      return refused(older, "older", () => patchContent(section, content(lookTitleSize, oldTitleSize)));
+    }],
+  );
+
   beforeAll(async () => {
     vi.stubGlobal("fetch", () => { throw new Error("No external requests"); });
     freshDb();
@@ -1093,5 +1271,42 @@ describe("save paths", () => {
         expect(problems.some(problem => / -> /.test(problem))).toBe(true);
       }, 120_000);
     }
+    // Slice 3.1f addendum (CR-S6-6): the keep-engine branch turned off, S6's repro is refused as before.
+    it("sections PATCH moving a funnel's last old dyn fields into part looks, without the keep-engine branch: refused", async () => {
+      freshDb();
+      plant.guardOff = false;
+      keepPlant.off = true;
+      try {
+        const { section, content } = oldTitleSizes(older);
+        expect(await refused(older, "newer", () => patchContent(section, content(lookTitleSize)))).toEqual([]);
+        expect(keptEngine(older)).toBe(false);
+      } finally {
+        keepPlant.off = false;
+      }
+    }, 120_000);
   });
+
+  // Slice 3.1f addendum (CR-S6-6) item 4: GET /funnels/:id/theme?looks=1 carries the funnel's own looks beside `theme`
+  // (read-only, {} when none); `theme` stays the editor's view without them; the plain read (the quote editor page
+  // embeds it) has no `looks` field.
+  it("GET /funnels/:id/theme?looks=1: the funnel's own looks beside theme ({} when none), theme bytes unchanged", async () => {
+    plant.guardOff = false;
+    freshDb();
+    const plain = await adminCall("GET", "/funnels/" + older.publicId + "/theme");
+    expect(plain.status).toBe(200);
+    expect(Object.keys(plain.json)).not.toContain("looks");
+    const before = await adminCall("GET", "/funnels/" + older.publicId + "/theme?looks=1");
+    expect(before.status).toBe(200);
+    expect(parse(funnelRow(older).theme_json)?.looks).toBeUndefined();
+    expect(before.json.looks).toEqual({});
+    const saved = await adminCall("PUT", "/funnels/" + older.publicId + "/theme", { looks: bag("box.corners.all", 12) });
+    expect(saved.status, JSON.stringify(saved.json).slice(0, 300)).toBe(200);
+    const looks = parse(funnelRow(older).theme_json).looks;
+    expect(looks).toEqual(bag("box.corners.all", 12));
+    const after = await adminCall("GET", "/funnels/" + older.publicId + "/theme?looks=1");
+    expect(after.json.looks).toEqual(looks);
+    expect(Object.keys((await adminCall("GET", "/funnels/" + older.publicId + "/theme")).json)).not.toContain("looks");
+    expect(JSON.stringify(after.json.theme)).toBe(JSON.stringify(before.json.theme));
+    expect(JSON.stringify(after.json.theme ?? null)).not.toContain("looks");
+  }, 120_000);
 });
