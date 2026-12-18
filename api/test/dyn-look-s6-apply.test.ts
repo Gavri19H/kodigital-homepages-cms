@@ -92,7 +92,11 @@ describe("S6-a6b apply-proposal: one save plan, real save handlers", () => {
     expect(log.some((l) => l.undo_failed)).toBe(false);
     const after = storedState(db, { versions: false });
     expect(after.funnels).toEqual(before.funnels);
-    expect(after.sections[0]).toEqual(before.sections[0]); // old size field back too
+    // old size field back too: the save stores it in the headline's look (§6 rule 2 write-through; same value, same drawing)
+    const restored = JSON.parse(String(before.sections[0]!.content_json));
+    restored.components[0].props.dyn = {};
+    restored.components[0].look = { headline: { "text.size": 30 } };
+    expect({ ...after.sections[0], content_json: JSON.parse(String(after.sections[0]!.content_json)) }).toEqual({ ...before.sections[0], content_json: restored });
     expect(after.sections[2]).toEqual(before.sections[2]);
     expect(after.sections[1]).toEqual(concurrent); // only the other person's save
     // retry list: every change of the run, in plan order
