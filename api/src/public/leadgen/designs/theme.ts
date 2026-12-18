@@ -18,7 +18,9 @@
 
 import type { FunnelDesign } from "./registry";
 // Type only: look/shape.ts reads this module's font list when it loads.
-import type { Looks } from "../look/shape";
+// ponytail: look/shape.ts `Looks`, written out here: dynamic/*/client imports this file into the browser-only
+// tsconfig.runtime.json program, and look/shape reaches the Worker modules (dynamic/registry → handlers).
+type Looks = Record<string, Record<string, string | number | boolean | number[] | Record<string, unknown>>>;
 
 // ---------------------------------------------------------------------------
 // 03 §3.6 validation problem shape (shared by frame + theme validators; the
