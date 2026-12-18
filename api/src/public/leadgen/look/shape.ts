@@ -71,8 +71,9 @@ export const CUSTOM_STYLING_MAX = 20_000;
 /** `<` (closes the style element: </style>, <script>), @import or @font-face (with or without CSS comments between @
  *  and the word), the full-width ＠ and small ﹫, and any backslash (CSS escapes can spell either). Fix round 1 (R-g,
  *  D3/F11 no outside files): also url( and image-set( (the only CSS that loads a file by address) and src: (a font
- *  face's file list), in any case or spacing. */
-const UNSAFE_STYLING = /[<\\＠﹫]|@(?:\s|\/\*[\s\S]*?\*\/)*(?:import|font-face)|\b(?:url|image-set)\s*\(|\bsrc\s*:/i;
+ *  face's file list), in any case or spacing. Fix round 2 (fix1d R-g′): also src( and image(, the other CSS functions
+ *  that take a file address. */
+const UNSAFE_STYLING = /[<\\＠﹫]|@(?:\s|\/\*[\s\S]*?\*\/)*(?:import|font-face)|\b(?:url|image-set|src|image)\s*\(|\bsrc\s*:/i;
 
 const AFTER = "place.above_after.";
 const AFTER_SPEC = "place.above_after.<role>";

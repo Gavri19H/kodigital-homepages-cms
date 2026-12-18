@@ -198,6 +198,17 @@ for (const where of ["theme", "funnel"] as const) {
     TABLE.push({ group: "custom_styling", name: `custom_styling (${where}) accepts a name ${show(v)}`, input: { custom_styling: v, headline: {} }, where, valid: true });
   }
 }
+// Fix round 2 (fix1d R-g′, D3 "no outside files"): the URL-taking functions src( and image( are refused too, in any case
+// or spacing; names and properties that only contain the words are still accepted.
+for (const where of ["theme", "funnel"] as const) {
+  for (const v of [".x{background-image:src(\"a.png\")}", ".x{background-image:SRC (a.png)}", ".x{background-image:image(\"a.png\")}",
+    ".x{background-image:-webkit-Image ( 'a.png' )}"]) {
+    TABLE.push({ group: "custom_styling", name: `custom_styling (${where}) refuses an outside file ${show(v)}`, input: { custom_styling: v }, where, valid: false, path: "custom_styling" });
+  }
+  for (const v of [".x{background-image:none}", ".src-note{--image-gap:1px}", ".imagery{margin:0}"]) {
+    TABLE.push({ group: "custom_styling", name: `custom_styling (${where}) accepts a name ${show(v)}`, input: { custom_styling: v, headline: {} }, where, valid: true });
+  }
+}
 
 /** A miss = a case whose result differs from the table: a valid input with issues, or an invalid input without
  *  exactly one well-formed issue at its path. */
