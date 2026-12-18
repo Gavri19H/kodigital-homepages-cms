@@ -111,7 +111,8 @@ function sectionBody(node: Obj, extra: Obj = {}, at = "card"): Obj {
 }
 const CARD_CLEARED = {
   ...CARD,
-  props: { dyn: { card_look: { fill: "accent", pad_desktop: 18 }, choice_look: {}, shadow_px: 3, shadow_note: "n" }, choices: [] },
+  // 4.3b: the emptied option group choice_look is removed at part scope (the part validators refuse {}).
+  props: { dyn: { card_look: { fill: "accent", pad_desktop: 18 }, shadow_px: 3, shadow_note: "n" }, choices: [] },
   design_overrides: { weight: "bold" },
 };
 const CORNER_CLEARS = [
@@ -129,6 +130,8 @@ interface Case {
   requests?: LookSaveRequest[];
   /** Containers that must still be objects in request `[index]`'s body after the clear. */
   keep?: [number, string][];
+  /** 4.3b: part option groups the clear empties are removed from the request body. */
+  gone?: [number, string][];
 }
 
 const CASES: Case[] = [
@@ -171,7 +174,7 @@ const CASES: Case[] = [
     looks: { answer_card: { "box.corners.all": 8, "box.fill.colour": "surface_wash" } }, clear: CORNER_CLEARS,
     requests: [{ method: "PATCH", url: `${LG}/sections/s1`, body: sectionBody(
       { ...CARD_CLEARED, look: { answer_card: { "box.shadow.blur": 4, "box.corners.all": 8, "box.fill.colour": "surface_wash" } } }, { dyn: { popup_part: {} } }) }],
-    keep: [[0, "content_json.components.0.children.0.props.dyn.choice_look"], [0, "dyn.popup_part"]] },
+    keep: [[0, "dyn.popup_part"]], gone: [[0, "content_json.components.0.children.0.props.dyn.choice_look"]] },
   { name: "part preset chip = its option's keys, one role", input: onPart([0, 0], { role: "answer_card", changes: { "box.corners.all": 999, "box.fill.colour": "surface_wash" } }),
     looks: { answer_card: { "box.corners.all": 999, "box.fill.colour": "surface_wash" } }, clear: CORNER_CLEARS },
   { name: "part reset (null) removes the key and clears", input: onPart([0, 0], { role: "answer_card", changes: { "box.corners.all": null } }),
@@ -224,12 +227,12 @@ const CASES: Case[] = [
   { name: "clearing an engine key refused", input: onPart([0, 0], { role: "answer_card", changes: { "box.shadow.y": 2 } }), refused: /decides which page engine/ },
   { name: "nothing to save refused", input: theme({ role: "answer_card", changes: {} }), refused: /Nothing to save/ },
   // the two real headline rows
-  { name: "headline exact-size control (real row): last field under title_appearance → {} stays",
+  { name: "headline exact-size control (real row): last field under title_appearance → the group is removed, props.dyn stays {}",
     input: onPart([0, 1], { control: { id: "part-headline/style/exact-size", value: 24 } }, ALL_ROWS),
     looks: { headline: { "text.size": 24 } }, clear: ["part props.dyn.title_appearance.size_px"],
     requests: [{ method: "PATCH", url: `${LG}/sections/s1`, body: sectionBody(
-      { ...HEADLINE, props: { dyn: { title_appearance: {} } }, look: { headline: { "text.size": 24 } } }, {}, "headline") }],
-    keep: [[0, "content_json.components.0.children.1.props.dyn.title_appearance"]] },
+      { ...HEADLINE, props: { dyn: {} }, look: { headline: { "text.size": 24 } } }, {}, "headline") }],
+    keep: [[0, "content_json.components.0.children.1.props.dyn"]], gone: [[0, "content_json.components.0.children.1.props.dyn.title_appearance"]] },
   { name: "headline text-colour control (real row)", input: onPart([0, 1], { control: { id: "part-headline/style/text-colour", value: "brand_primary" } }, ALL_ROWS),
     looks: { headline: { "text.colour": "brand_primary" } }, clear: ["part design_overrides.featureColor"] },
   { name: "headline new-panel exact colour clears featureColor (real row)", input: onPart([0, 1], { role: "headline", changes: { "text.colour": "#112233" } }, ALL_ROWS),
@@ -329,6 +332,9 @@ function saveProblems(planner: Planner, requester: Requester, cases: readonly Ca
     for (const [i, path] of c.keep ?? []) {
       if (!isObj(at(requests[i]?.body, path))) out.push(`${c.name}: emptied container removed (${path})`);
     }
+    for (const [i, path] of c.gone ?? []) {
+      if (at(requests[i]?.body, path) !== undefined) out.push(`${c.name}: emptied option group kept (${path})`);
+    }
   }
   return out;
 }
@@ -364,6 +370,7 @@ describe("planted", () => {
       `part exact clears the old field (value, preset, valueMap path, clears, section): old field not cleared [${CORNER_CLEARS.join(", ")}]`,
       expect.stringMatching(/^part exact clears the old field .*: requests /),
       "part exact clears the old field (value, preset, valueMap path, clears, section): emptied container removed (dyn.popup_part)",
+      "part exact clears the old field (value, preset, valueMap path, clears, section): emptied option group kept (content_json.components.0.children.0.props.dyn.choice_look)",
     ]);
   });
 
@@ -417,7 +424,7 @@ describe("planted", () => {
 // ---- sqlite: the real handlers store the plan; the engine decision does not move ----
 
 describe("real handlers on sqlite (committed production-config fixture)", () => {
-  it("part and funnel saves store the plan, keep emptied containers and leave the engine unchanged", async () => {
+  it("part and funnel saves store the plan, keep emptied engine containers (props.dyn, dyn.<group>), drop emptied part option groups and leave the engine unchanged", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new Error("No external requests")));
     try {
       const db = createDb();
@@ -472,9 +479,49 @@ describe("real handlers on sqlite (committed production-config fixture)", () => 
       expect(partPlan.clear).toEqual([{ owner: "part", path: "props.dyn.title_appearance.size_px", control: "part-headline/style/exact-size" }]);
       for (const req of lookSaveRequests(partPlan)) expect(await send(req)).toEqual({ status: 200, text: "" });
       const saved = at(readSection().content_json, `components.${nodePath[0]}`) as Obj;
-      expect(at(saved, "props.dyn")).toEqual({ title_appearance: {} });
+      expect(at(saved, "props.dyn")).toEqual({});
       expect(saved.look).toEqual({ headline: { "text.size": 24 } });
       expect(await engine(f.public_id)).toBe(before);
+
+      // 4.3b — a choice part whose only answer-layout field is mapped: clearing it empties props.dyn.choice_look, which the
+      // part validator refuses as {} (l2/choice-look.ts:136), so the save removes the group; props.dyn stays.
+      let choice: { funnel: { id: number; public_id: string }; row: LeadgenSectionRow; i: number } | undefined;
+      for (const g of funnels) {
+        if (choice || await engine(g.public_id) !== true) continue;
+        const rows = db.prepare(`SELECT DISTINCT s.* FROM leadgen_sections s JOIN leadgen_funnel_variant_sections vs ON vs.section_id = s.id
+          JOIN leadgen_funnel_variants v ON v.id = vs.variant_id WHERE v.funnel_id = ? ORDER BY s.id`).all(g.id) as LeadgenSectionRow[];
+        for (const r of rows) {
+          const comps = (JSON.parse(r.content_json) as { components?: Obj[] }).components ?? [];
+          const i = comps.findIndex(n => lookEntryOf(PART_LOOK_TYPES, n) === "part-choice");
+          if (i >= 0) { choice = { funnel: g, row: r, i }; break; }
+        }
+      }
+      expect(choice, "a newer-engine funnel with a top-level choice part").toBeDefined();
+      const cc = JSON.parse(choice!.row.content_json) as { components: Obj[] };
+      const cn = cc.components[choice!.i]!;
+      const cprops = isObj(cn.props) ? cn.props : {};
+      cn.props = { ...cprops, dyn: { ...(isObj(cprops.dyn) ? cprops.dyn : {}), choice_look: { min_height: 60 } } };
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(cc), choice!.row.id);
+      const choiceBefore = await engine(choice!.funnel.public_id);
+      const readChoice = () => sectionRowToApi(db.prepare("SELECT * FROM leadgen_sections WHERE id = ?").get(choice!.row.id) as LeadgenSectionRow) as unknown as Obj;
+      const cs = readChoice();
+      const choicePlan = testPlanner({ scope: "part", targetId: choice!.row.public_id, rows: MAP_ROWS,
+        current: { section: cs, node: at(cs.content_json, `components.${choice!.i}`), nodePath: [choice!.i] },
+        control: { id: "part-choice/style/minimum-answer-height", value: 70 } });
+      expect(choicePlan.clear).toEqual([{ owner: "part", path: "props.dyn.choice_look.min_height", control: "part-choice/style/minimum-answer-height" }]);
+      const choiceReqs = lookSaveRequests(choicePlan);
+      // Planted: the old request (emptied group kept as {}) is refused by today's part validator.
+      const oldShape = JSON.parse(JSON.stringify(choiceReqs[0])) as LookSaveRequest;
+      ((at(oldShape.body, `content_json.components.${choice!.i}.props.dyn`)) as Obj).choice_look = {};
+      const refused = await send(oldShape);
+      expect(refused.status).toBe(400);
+      expect(refused.text).toContain("Choose at least one answer layout setting");
+      for (const req of choiceReqs) expect(await send(req)).toEqual({ status: 200, text: "" });
+      const savedChoice = at(readChoice().content_json, `components.${choice!.i}`) as Obj;
+      expect(at(savedChoice, "props.dyn.choice_look")).toBeUndefined();
+      expect(isObj(at(savedChoice, "props.dyn"))).toBe(true);
+      expect(savedChoice.look).toEqual({ answer_card: { "size.min_height": 70 } });
+      expect(await engine(choice!.funnel.public_id)).toBe(choiceBefore);
 
       // Funnel: an inline theme whose only dyn field is mapped (synthetic row, owner theme) → dyn.shape stays {}.
       db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = ?").run(JSON.stringify({ dyn: { shape: { radius_px: 12 } } }), f.id);

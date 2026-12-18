@@ -17,8 +17,9 @@
 // other owners are behaviour, never cleared. Only fields that hold a value are listed.
 // Engine safety (F2): the engine decision reads the presence of the keys dyn / display_mode / continue_timing and of
 // theme dyn group keys (registry.ts carriesDynamicKey, usesDynamic). Clearing removes only the leaf field: it never
-// deletes one of those keys and never deletes a container that becomes empty (an emptied props.dyn stays {}, an
-// emptied dyn.<group> stays {}). A path whose leaf is such a key is refused.
+// deletes one of those keys and never deletes props.dyn or a theme/funnel dyn.<group> that becomes empty (they stay {});
+// at part scope an emptied option group below props.dyn is removed (the part validators refuse {}, slice 4.3b).
+// A path whose leaf is such a key is refused.
 // Pure: no I/O; lookSaveRequests returns the requests, the caller sends them.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import type { MapRow } from "./map/index";
@@ -125,6 +126,20 @@ function removeLeaf(record: unknown, path: string): void {
   const segs = path.split(".");
   for (const parent of parentsOf(record, segs)) delete parent[segs.at(-1)!];
 }
+/** Part scope (4.3b): after a clear, an option group strictly below `props.dyn` (and any container between it and the
+ *  leaf) that the clear emptied is removed, because the part validators refuse an empty group (l2/choice-look.ts:136);
+ *  `props.dyn` itself stays, even as {} (engine safety). */
+function dropEmptiedGroups(node: unknown, path: string): void {
+  const segs = path.split(".");
+  if (segs[0] !== "props" || segs[1] !== "dyn") return;
+  for (let n = segs.length - 1; n >= 3; n--) {
+    const key = segs[n - 1]!;
+    for (const parent of parentsOf(node, segs.slice(0, n))) {
+      const v = parent[key];
+      if (isObj(v) && Object.keys(v).length === 0) delete parent[key];
+    }
+  }
+}
 /** A copy of `value` without the leaf at `segs`. */
 function without(value: unknown, segs: readonly string[]): unknown {
   const copy = clone(value);
@@ -211,7 +226,10 @@ const oldSource = (r: Records): OldFieldSource => ({ node: r.node, section: r.se
 /** A copy of the records with the cleared fields removed (leaf only). */
 function withoutCleared(scope: LookScope, records: Records, clear: readonly LookClear[]): Records {
   const next: Records = { ...records, node: clone(records.node), section: clone(records.section), theme: clone(records.theme), frame: clone(records.frame) };
-  for (const c of clear) removeLeaf(next[OWNERS[scope][c.owner]!], c.path);
+  for (const c of clear) {
+    removeLeaf(next[OWNERS[scope][c.owner]!], c.path);
+    if (scope === "part" && c.owner === "part") dropEmptiedGroups(next.node, c.path);
+  }
   return next;
 }
 
@@ -370,7 +388,7 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
   const content = clone(parseObj(section.content_json));
   const node = nodeAt(content, plan.nodePath ?? []);
   if (!node) throw new Error("The part to save was not found in its section. Reload the section and try again.");
-  for (const c of plan.clear) if (c.owner === "part") removeLeaf(node, c.path);
+  for (const c of plan.clear) if (c.owner === "part") { removeLeaf(node, c.path); dropEmptiedGroups(node, c.path); }
   const look = mergedLooks(node.look, plan.looks);
   if (look) node.look = look;
   else delete node.look;

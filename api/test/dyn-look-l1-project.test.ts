@@ -229,6 +229,14 @@ describe("planted", () => {
 // S2-lead ruling on 3.6a: one rule turns an old stored colour into a look colour, for reading (effectiveLook) and for
 // a control writing through its row (planLookSave): own_xxxxxx → #xxxxxx, #rgb → #rrggbb, nothing else.
 describe("oldToLook (old stored value → look value)", () => {
+  it("4.3b: a bare number becomes \"<n>px\" only for values stored as px text with no bare-number form", async () => {
+    const { oldToLook, lookSpecOf } = await import("../src/public/leadgen/look/project");
+    expect(oldToLook(320, lookSpecOf("size.width"))).toBe("320px");
+    expect(oldToLook(48, lookSpecOf("size.height"))).toBe("48px");
+    for (const same of ["320px", "50%", "auto", Number.NaN, null]) expect(oldToLook(same, lookSpecOf("size.width"))).toBe(same);
+    expect(oldToLook(1.4, lookSpecOf("text.line_height"))).toBe(1.4);   // a bare number there is a multiple, not px
+    expect(oldToLook(12, lookSpecOf("box.pad.top"))).toBe(12);          // stored as a number already
+  });
   it("colour rules: own_xxxxxx → #xxxxxx, #rgb → #rrggbb; everything else unchanged", async () => {
     const { oldToLook, lookSpecOf } = await import("../src/public/leadgen/look/project");
     const colour = lookSpecOf(FILL);

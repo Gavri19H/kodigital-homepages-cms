@@ -32,7 +32,7 @@ import {
   type FrameTemplateDef,
   type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
-import { isThemeIdRef, resolveTokens, themeJsonKind, validateTheme } from "../../public/leadgen/designs/theme";
+import { editorThemeJson, isThemeIdRef, resolveTokens, themeJsonKind, validateTheme } from "../../public/leadgen/designs/theme";
 import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { resolveEffectiveFrameOnly, resolveSavedFrameTemplateDefaultsFor } from "../../public/leadgen/resolver";
@@ -239,9 +239,11 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
 async function themeProjection(
   db: D1Database,
   funnel: LeadgenFunnelRow,
-  stored: Record<string, unknown> | null,
+  saved: Record<string, unknown> | null,
   cache: KVNamespace,
 ): Promise<Record<string, unknown>> {
+  // S2-R7: the editor's view of theme_json — no looks / engine marker; a looks-only value reads as no theme.
+  const stored = editorThemeJson(saved);
   const problems: Problem[] = [];
   let theme: ThemeJson | ThemeIdRef | null = null;
   if (stored !== null) {
@@ -1004,6 +1006,6 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
     changes: applied.changes,
     replaced_customisations: applied.replaced_customisations,
     confirmations: applied.confirmations,
-    funnel: updated,
+    funnel: updated && { ...updated, theme_json: editorThemeJson(updated.theme_json) }, // S2-R7: the editor's view
   });
 }

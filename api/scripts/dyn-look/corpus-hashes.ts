@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { previewRequestBody } from "../../src/admin/leadgen/studio/preview";
+import { editorThemeJson } from "../../src/public/leadgen/designs/theme";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
 import { baseSha, normalise, renderers, type Renderer } from "../../test/helpers/dyn-look-base";
@@ -101,7 +102,7 @@ const record = (value: unknown): Row | null => value && typeof value === "object
 // the version's frame override theme_id, else the funnel's {theme_id} reference; an inline theme has no record.
 function savedTheme(corpus: Corpus, funnel: Row, variant: Row): unknown {
   const override = record(json(variant.frame_overrides_json))?.theme_id;
-  const own = record(json(funnel.theme_json));
+  const own = record(editorThemeJson(json(funnel.theme_json))); // S2-R7: looks / engine beside theme_id keep the reference
   const id = typeof override === "string" && override.trim() !== "" ? override.trim()
     : own && Object.keys(own).length === 1 && typeof own.theme_id === "string" && own.theme_id.trim() !== "" ? own.theme_id : null;
   return id === null ? null : corpus.themes[id] ?? null;
