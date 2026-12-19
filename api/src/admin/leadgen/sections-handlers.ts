@@ -33,7 +33,7 @@ import {
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
 import { DYN_DIMMED_BUTTON_CSS, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
-import { LOOK_SCOPE, funnelLooksOf, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition } from "../../public/leadgen/serve";
@@ -115,6 +115,8 @@ import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } fro
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
+/** S2-T3d: the effective answer_card picked tick (funnel looks over saved theme looks), as serve.ts passes it. */
+const pickedTick = (saved?: Looks, funnel?: Looks): unknown => mergeThemeLooks(saved, funnel).answer_card?.["state.picked.tick"];
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
@@ -3089,7 +3091,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
       ...(drawing && { chart_answers: drawing.chartAnswers }),
-      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme) + previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine, dynPage ? { breakpoints: frame.design.breakpoints } : undefined, framePageDyn) +
+      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme,
+        pickedTick(((pickedThemeRecord ?? frame.themeRecord) as ThemeRecord | null)?.looks, frame.funnelLooks)) + previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine, dynPage ? { breakpoints: frame.design.breakpoints } : undefined, framePageDyn) +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
@@ -3133,7 +3136,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
       (inspector && rendered.includes('data-l2-wait="valid_answers"')
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
-      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes, pageEngine), unitDesign, sectionCtx.preview.theme) +
+      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes, pageEngine), unitDesign, sectionCtx.preview.theme,
+        inspector ? pickedTick((pickedThemeRecord as ThemeRecord | null)?.looks, pickedFunnelLooks) : undefined) +
       previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, pageEngine, inspector
         ? { saved: (pickedThemeRecord as ThemeRecord | null)?.looks, funnel: pickedFunnelLooks, breakpoints: unitDesign.breakpoints }
         : undefined) +
