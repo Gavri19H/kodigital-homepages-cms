@@ -12,7 +12,7 @@
 // selector, pseudo?, within?; a state pattern part is "&…" or a complete ancestor-state selector), read from
 // look/roles.ts. States: picked = the state's classes / attributes added to the element (or its ancestor) from the
 // role's pattern, hover = a real mouse hover; both measured after transitions settle. Pure Node + Playwright; no
-// network (the caller routes every request to 404).
+// network (the caller routes everything outside the local document and generated scripts to 404).
 import type { Page } from "playwright";
 import {
   lookKeyOffered,
@@ -21,6 +21,8 @@ import {
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
 import { endsWithSelector, splitSelectorList } from "../../src/public/leadgen/look/roles";
+import { DYN_PATH, runtimeScript } from "../../test/helpers/dyn-look-check7-charts";
+import { prepareSurface } from "../../test/helpers/dyn-look-check7-surfaces";
 import { visibleGapSource } from "./visible-gap";
 
 // --- phase -----------------------------------------------------------------------------------------------------------
@@ -592,10 +594,23 @@ const revertInPage = () => {
 };
 
 const GAP_DEFINE = visibleGapSource();
-async function load(page: Page, html: string): Promise<void> {
+const ORIGIN = "https://lg-check7.invalid";
+const documents = new WeakMap<Page, string>();
+export async function load(page: Page, html: string, role: string): Promise<void> {
+  if (!documents.has(page)) {
+    // Registered after run's catch-all. Unknown files still go to its 404 handler.
+    await page.route(url => url.href === ORIGIN + "/" || url.href.startsWith(ORIGIN + DYN_PATH), route => {
+      const url = route.request().url();
+      if (url === ORIGIN + "/") return route.fulfill({ contentType: "text/html", body: documents.get(page)! });
+      const js = runtimeScript(url.slice(ORIGIN.length));
+      return js === undefined ? route.fallback() : route.fulfill({ contentType: "text/javascript", body: js });
+    });
+  }
+  documents.set(page, html);
   await page.mouse.move(0, 0);
-  await page.setContent(html, { waitUntil: "load" });
+  await page.goto(ORIGIN + "/", { waitUntil: "load" });
   await page.evaluate(GAP_DEFINE);
+  await prepareSurface(page, role);
   await inPage(page, settleInPage, SETTLE_MS);
 }
 
@@ -687,7 +702,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     ticks: [...new Set(role.elements.flatMap(e => typeof e.tick === "string" && e.tick ? [e.tick] : []))],
   };
 
-  await load(page, await draw(null));
+  await load(page, await draw(null), role.id);
   const base = await measure(page, role, arg, states);
   if (!base.all.length) {
     for (const key of keys) fail(key, `no ${role.id} element is drawn in this place`);
@@ -755,7 +770,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     const toSave = Object.fromEntries(Object.entries(look).map(([key, v]) => [stored(key), v]));
     let drawn: Measures | string;
     try {
-      await load(page, await draw(toSave));
+      await load(page, await draw(toSave), role.id);
       drawn = await measure(page, role, arg, states);
     } catch (e) { drawn = (e as Error).message; }
     const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss };
