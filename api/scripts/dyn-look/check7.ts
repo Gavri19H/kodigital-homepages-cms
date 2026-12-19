@@ -78,9 +78,7 @@ export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[]
     lookKeyOffered(role.id, key === AFTER_KEY ? "place.above_after.headline" : key));
   const states = PHASE_STATES.filter(name => role.states?.[name]);
   const values = Object.keys(LOOK_SHAPE.states.values).filter(value => value !== "tick" || drawsTick(role));
-  // A state value not offered on this state (v2 only_on) or not drawn yet (T3b, shape V2_DRAWN) is not offered: the
-  // panel hides it and validateLook refuses it, as the value keys above.
-  const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`)).filter(key => lookKeyOffered(role.id, key));
+  const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`));
   if (states.length && !drawsTick(role) && !tickSkipsPrinted.has(role.id)) {
     tickSkipsPrinted.add(role.id);
     for (const line of tickSkipLines(role, states)) console.log(line);
