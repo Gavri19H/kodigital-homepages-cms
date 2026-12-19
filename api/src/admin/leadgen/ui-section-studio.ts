@@ -177,7 +177,9 @@ import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../p
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
 import { packsFor } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
-import { LOOK_SCOPE, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, effectiveLook, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
+import { markupRecord } from "../../public/leadgen/look/reader";
+import { partLookRows } from "../../public/leadgen/look/write-through";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import {
   FUNNEL_DESIGN_SCOPE_ATTR,
@@ -1263,6 +1265,7 @@ type StudioCanvasContext = Pick<StudioSectionView, "headline_text" | "subheadlin
 
 function studioCanvasRestingHtml(
   nodes: readonly LeadgenComponentNode[],
+  drawNodes: readonly LeadgenComponentNode[],
   design: FunnelDesign,
   ctx?: StudioCanvasContext,
 ): string {
@@ -1271,7 +1274,7 @@ function studioCanvasRestingHtml(
   const visible = new Set(
     dependencies.components.filter((cc) => cc.visible).map((cc) => cc.question_id),
   );
-  const rendered = renderSectionComponentsVisible(nodes, design, visible, ctx);
+  const rendered = renderSectionComponentsVisible(drawNodes, design, visible, ctx);
   return applyPreviewSimMarkup(rendered, nodes, design, {
     state: "selected",
     markSelection: true,
@@ -1308,14 +1311,41 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
   }));
 }
 function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: EffectiveTokens["roles"], looks: Looks | undefined,
-  breakpoints: LookBreakpoints, page?: CanvasPageEngine): string {
+  breakpoints: LookBreakpoints, page?: CanvasPageEngine): string | undefined {
+  // The decision now precedes the first component render, which normally registers the lanes.
+  ensureDynamicRegistered();
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
   // The first paint draws the stored section, which the page's live config already carries: the page's engine.
   return decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
     marker: page?.marker }) === "dyn"
     ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
       themeLookSheet(LOOK_SCOPE, { saved: looks }, breakpoints) + partLookSheet(LOOK_SCOPE, nodes, breakpoints)
-    : "";
+    : undefined;
+}
+
+// T-d2: only the drawing sees the inverse fields. Resolve each part against the same
+// merged theme, including its own old fields at part precedence.
+function canvasMarkupNodes(nodes: LeadgenComponentNode[], theme?: Looks): LeadgenComponentNode[] {
+  let copy: LeadgenComponentNode[] | undefined;
+  nodes.forEach((node, i) => {
+    let drawn = node;
+    if (node.look || theme) {
+      const rows = partLookRows(node);
+      const looks: Looks = {};
+      for (const { role } of rows) {
+        if (!looks[role] && (node.look?.[role] || theme?.[role])) {
+          looks[role] = effectiveLook(role, { node: node.look, old: { part: { node } }, savedTheme: theme, rows });
+        }
+      }
+      drawn = markupRecord(node, looks, rows);
+    }
+    if (Array.isArray(node.children)) {
+      const children = canvasMarkupNodes(node.children, theme);
+      if (children !== node.children) drawn = { ...drawn, children };
+    }
+    if (drawn !== node) (copy ??= nodes.slice())[i] = drawn;
+  });
+  return copy ?? nodes;
 }
 
 export function studioCanvasDocument(
@@ -1333,10 +1363,12 @@ export function studioCanvasDocument(
   // /sections/preview): plain /media/ pictures and the answer-media rules.
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
-  const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, canvasContext));
-  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic, theme?.design ?? design) +
-    (classic ? "" : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks, (theme?.design ?? design).breakpoints,
-      theme?.engine));
+  const dynCss = classic ? undefined : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks,
+    (theme?.design ?? design).breakpoints, theme?.engine);
+  const drawNodes = dynCss === undefined ? nodes : canvasMarkupNodes(nodes, theme?.looks);
+  const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, drawNodes, design, canvasContext));
+  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
+    answerMediaPreviewCss(drawNodes, classic, theme?.design ?? design) + (dynCss ?? "");
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`
