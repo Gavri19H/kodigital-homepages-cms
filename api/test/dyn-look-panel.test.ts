@@ -26,6 +26,10 @@ import { fileURLToPath } from "node:url";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { adminCall, b3Setup } from "./helpers/dyn-look-b3";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
+import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { affectedFunnels } from "../src/public/leadgen/look/engine-guard";
+import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
 
 const API = "/api/admin/leadgen";
 const ANSWERS = '[data-insp-entry="part-defaults"] [data-insp-tab="Answers"]';
@@ -392,6 +396,55 @@ describe.skipIf(!hasSqlite)("plan route", () => {
   });
 });
 
+describe.skipIf(!hasSqlite)("plan route: custom styling (CR-S9-16)", () => {
+  const CSS = ".lg-page h1{letter-spacing:1px}";
+  it("a read without a role carries the stored text (theme: its looks; funnel: its own theme_json looks), last", async () => {
+    const f = await setup({ newer: true, themeLooks: { custom_styling: CSS }, funnelLooks: { custom_styling: "b{c:d}" } });
+    const theme = await plan(f, { scope: "theme", targetId: f.themeId });
+    const themeText = await theme.text();
+    expect(theme.status).toBe(200);
+    expect(themeText.endsWith(`,"customStyling":${JSON.stringify(CSS)}}`)).toBe(true);
+    const funnel = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel }), "funnel read");
+    expect(funnel["customStyling"]).toBe("b{c:d}");
+    const bare = await setup({ newer: true });
+    expect((await json<Record<string, unknown>>(await plan(bare, { scope: "funnel", targetId: bare.funnel }), "bare"))["customStyling"]).toBe(null);
+  });
+
+  it("a plan without customStyling that names a role gives the same bytes as before: no customStyling anywhere", async () => {
+    const f = await setup({ newer: true, themeLooks: { custom_styling: CSS }, funnelLooks: { custom_styling: CSS } });
+    for (const body of [
+      { scope: "theme", targetId: f.themeId, role: "answer_card" },
+      { scope: "funnel", targetId: f.funnel, role: "answer_card" },
+      { scope: "funnel", targetId: f.funnel, role: "answer_card", changes: { "box.corners.all": 4 } },
+    ]) {
+      const text = await (await plan(f, body)).text();
+      expect(text, JSON.stringify(body)).not.toContain("customStyling");
+      expect(Object.keys(JSON.parse(text) as object).sort(), JSON.stringify(body)).toEqual(
+        ["engine", "model", ..."changes" in body ? ["requests"] : [], "role", "scope", "sources", "targetId", "values"]);
+    }
+  });
+
+  it("a save plans the scope's own write; null removes; bad text, a part, or an older-engine funnel is refused; nothing is written", async () => {
+    const f = await setup({ newer: true });
+    const themeBefore = await savedTheme(f);
+    const funnelBefore = storedFunnelTheme(f);
+    const saved = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel, customStyling: CSS }), "save");
+    expect(saved["requests"]).toEqual([{ method: "PUT", url: `${API}/funnels/${f.funnel}/theme`, body: { looks: { custom_styling: CSS } } }]);
+    expect(saved["customStyling"]).toBe(null);
+    const theme = await json<Record<string, unknown>>(await plan(f, { scope: "theme", targetId: f.themeId, customStyling: null }), "clear");
+    expect((theme["requests"] as { method: string }[]).map(r => r.method)).toEqual(["PATCH"]);
+    const status = async (body: unknown) => (await plan(f, body)).status;
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: 4 })).toBe(400);
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: "x".repeat(20_001) })).toBe(400);
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: CSS, role: "answer_card", changes: { "box.corners.all": 4 } })).toBe(400);
+    expect(await status({ scope: "part", targetId: "1", part: { partType: "Headline", partIndex: 0 }, customStyling: CSS })).toBe(400);
+    const older = await setup({ newer: false });
+    expect((await plan(older, { scope: "funnel", targetId: older.funnel, customStyling: CSS })).status).toBe(409);
+    expect(await savedTheme(f)).toEqual(themeBefore);
+    expect(storedFunnelTheme(f)).toEqual(funnelBefore);
+  });
+});
+
 describe("panel shell API (CR-S6-1)", () => {
   it("lookTabs draws a role from given values with grey values, reports each edit, and edits the desktop twin", () => {
     const doc = fakeDocument();
@@ -541,4 +594,259 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
       expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual([]);
     }, 120_000);
   }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// CR-S6-11: the plan route at part scope (targetId = section id, part = { partType, partIndex } in document order,
+// funnelId = the funnel the section is edited in). Over the fixture database (b3Setup): a newer-engine funnel that places
+// a section with a top-level headline part. The part keeps its own colour (node.look) and an old exact-size field at
+// part level; the funnel keeps its own headline size. values = the part's own; grey = what the funnel draws (the funnel
+// scope's values); sources name the part level for the part's own keys only; a change plans the section PATCH with the
+// section revision as If-Match; an older-engine funnel refuses changes; bad parts answer 400/404; nothing is written.
+type PartFx = {
+  h: Awaited<ReturnType<typeof b3Setup>>; funnel: string; classic: string; sectionId: string; sectionRowId: number;
+  partType: string; partIndex: number; nodePath: number[];
+};
+/** The node paths of every `type` node in the section's components, in document (pre-)order. */
+function pathsOfType(list: unknown, type: string, at: number[] = [], out: number[][] = []): number[][] {
+  if (!Array.isArray(list)) return out;
+  list.forEach((n, i) => {
+    if (n === null || typeof n !== "object") return;
+    const node = n as Record<string, unknown>;
+    if (node["type"] === type) out.push([...at, i]);
+    pathsOfType(node["children"], type, [...at, i], out);
+  });
+  return out;
+}
+let partFx: Promise<PartFx> | undefined;
+function partSetup(): Promise<PartFx> {
+  return partFx ??= (async () => {
+    const h = await b3Setup();
+    h.reset();
+    const dynOf = async (id: string) =>
+      (JSON.parse((await adminCall(h.env, "GET", `/funnels/${encodeURIComponent(id)}/engine`)).text) as { dyn_engine?: boolean }).dyn_engine;
+    const funnels = h.db.prepare("SELECT id, public_id FROM leadgen_funnels ORDER BY id").all() as { id: number; public_id: string }[];
+    let found: Omit<PartFx, "h" | "classic"> | undefined;
+    let classic: string | undefined;
+    for (const f of funnels) {
+      const dyn = await dynOf(f.public_id);
+      if (dyn === false) { classic ??= f.public_id; continue; }
+      if (found || dyn !== true) continue;
+      const rows = h.db.prepare(`SELECT DISTINCT s.id, s.public_id, s.content_json FROM leadgen_sections s
+        JOIN leadgen_funnel_variant_sections vs ON vs.section_id = s.id JOIN leadgen_funnel_variants v ON v.id = vs.variant_id
+        WHERE v.funnel_id = ? ORDER BY s.id`).all(f.id) as { id: number; public_id: string; content_json: string }[];
+      for (const row of rows) {
+        const comps = (JSON.parse(row.content_json) as { components?: Record<string, unknown>[] }).components ?? [];
+        const i = comps.findIndex(n => lookEntryOf(PART_LOOK_TYPES, n) === "part-headline");
+        if (i < 0) continue;
+        const partType = String(comps[i]!["type"]);
+        const partIndex = pathsOfType(comps, partType).findIndex(p => p.length === 1 && p[0] === i);
+        found = { funnel: f.public_id, sectionId: row.public_id, sectionRowId: row.id, partType, partIndex, nodePath: [i] };
+        break;
+      }
+    }
+    if (!found || classic === undefined) throw new Error("fixture: a newer-engine funnel with a headline part, and an older-engine funnel");
+    // The part's own values: a new key (colour) and an old field at part level (exact size 20, mapped to text.size).
+    const row = h.db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").get(found.sectionRowId) as { content_json: string };
+    const content = JSON.parse(row.content_json) as { components: Record<string, unknown>[] };
+    const node = content.components[found.nodePath[0]!]!;
+    const props = node["props"] !== null && typeof node["props"] === "object" ? node["props"] as Record<string, unknown> : {};
+    node["props"] = { ...props, dyn: { title_appearance: { size_px: 20 } } };
+    node["look"] = { headline: { "text.colour": "#112233" } };
+    h.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(content), found.sectionRowId);
+    // The funnel's own headline size (the grey value).
+    const put = await adminCall(h.env, "PUT", `/funnels/${encodeURIComponent(found.funnel)}/theme`, { looks: { headline: { "text.size": 30 } } });
+    if (put.status !== 200) throw new Error(`storing the funnel looks: HTTP ${put.status} ${put.text}`);
+    return { h, classic, ...found };
+  })();
+}
+/** Every stored row of every table and the KV store, as one text (row counts and bytes). */
+function storedState(h: PartFx["h"]): { counts: Record<string, number>; bytes: string } {
+  const tables = (h.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all() as { name: string }[]).map(t => t.name);
+  const rows = Object.fromEntries(tables.map(t => [t, h.db.prepare(`SELECT * FROM "${t}"`).all()]));
+  return {
+    counts: Object.fromEntries(tables.map(t => [t, (rows[t] as unknown[]).length])),
+    bytes: JSON.stringify({ rows, kv: [...h.store.entries()].sort() }),
+  };
+}
+const partBody = (fx: PartFx, extra: Record<string, unknown> = {}) =>
+  ({ scope: "part", targetId: fx.sectionId, part: { partType: fx.partType, partIndex: fx.partIndex }, funnelId: fx.funnel, ...extra });
+const planIn = async (fx: PartFx, body: unknown) => {
+  const res = await adminCall(fx.h.env, "POST", "/looks/plan", body);
+  return { status: res.status, body: JSON.parse(res.text) as Record<string, unknown> };
+};
+/** Run `body` with a new section holding one plain (older-engine) part, placed in both the older- and the newer-engine
+ *  funnel (one placement row on each funnel's first variant), then remove the rows and the section. */
+async function withSharedOlderSection(fx: PartFx, body: (shared: { sectionId: string; part: { partType: string; partIndex: number } }) => Promise<void>): Promise<void> {
+  const db = fx.h.db;
+  const cols = (db.prepare("PRAGMA table_info(leadgen_sections)").all() as { name: string }[]).map(c => c.name).filter(c => c !== "id");
+  const src = db.prepare("SELECT * FROM leadgen_sections WHERE id = ?").get(fx.sectionRowId) as Record<string, unknown>;
+  const publicId = `${String(src["public_id"]).slice(0, -1)}${String(src["public_id"]).endsWith("z") ? "y" : "z"}`;
+  const partType = "DropdownQuestion";
+  const values: Record<string, unknown> = { ...src, public_id: publicId, content_json: JSON.stringify({ components: [{ type: partType, question_id: "q_shared", props: {} }] }) };
+  const made = db.prepare(`INSERT INTO leadgen_sections (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map(c => values[c]));
+  const variantOf = (funnel: string) => (db.prepare(`SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE f.public_id = ? ORDER BY v.id LIMIT 1`).get(funnel) as { id: number }).id;
+  const place = db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (?, ?, 999)");
+  const rows = [place.run(variantOf(fx.classic), made.lastInsertRowid), place.run(variantOf(fx.funnel), made.lastInsertRowid)];
+  // The section is named by its row id (the route takes a row id or a public id).
+  try { await body({ sectionId: String(made.lastInsertRowid), part: { partType, partIndex: 0 } }); } finally {
+    for (const r of rows) db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE id = ?").run(r.lastInsertRowid);
+    db.prepare("DELETE FROM leadgen_sections WHERE id = ?").run(made.lastInsertRowid);
+  }
+}
+/** Run `body` with no placement of the section (every placement row taken out), then put them back as they were. */
+async function withoutPlacements(fx: PartFx, body: () => Promise<void>): Promise<void> {
+  const rows = fx.h.db.prepare("SELECT * FROM leadgen_funnel_variant_sections WHERE section_id = ?").all(fx.sectionRowId) as Record<string, unknown>[];
+  fx.h.db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE section_id = ?").run(fx.sectionRowId);
+  try { await body(); } finally {
+    for (const r of rows) {
+      const cols = Object.keys(r);
+      fx.h.db.prepare(`INSERT INTO leadgen_funnel_variant_sections (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+        .run(...cols.map(c => r[c]));
+    }
+  }
+}
+/** The grey rule: grey is what the funnel draws for the role (the funnel scope's values), never the part's own. */
+function greyProblems(grey: unknown, funnelValues: unknown): string[] {
+  const problems: string[] = [];
+  if (!isDeepStrictEqual(grey, funnelValues)) problems.push(`grey ${JSON.stringify(grey)} is not what the funnel draws ${JSON.stringify(funnelValues)}`);
+  const g = (grey ?? {}) as Record<string, unknown>;
+  if (g["text.size"] !== 30) problems.push(`grey text.size is ${JSON.stringify(g["text.size"])}, not the funnel's own 30`);
+  if (g["text.colour"] === "#112233") problems.push("grey shows the part's own colour");
+  return problems;
+}
+
+describe.skipIf(!hasSqlite)("plan route: part scope (CR-S6-11)", () => {
+  it("theme and funnel scopes answer as before (no grey, no part)", async () => {
+    const fx = await partSetup();
+    const funnel = await planIn(fx, { scope: "funnel", targetId: fx.funnel, role: "headline" });
+    expect(funnel.status).toBe(200);
+    expect(Object.keys(funnel.body).sort()).toEqual(["engine", "model", "role", "scope", "sources", "targetId", "values"]);
+    expect((funnel.body["values"] as Record<string, unknown>)["text.size"]).toBe(30);
+    const theme = await planIn(fx, { scope: "theme", targetId: fx.h.themeId, role: "headline" });
+    expect(theme.status).toBe(200);
+    expect(Object.keys(theme.body).sort()).toEqual(["engine", "model", "role", "scope", "sources", "targetId", "values"]);
+  }, 120_000);
+
+  it("values = the part's own keys and old fields; grey = what the funnel draws; sources name the part level for its own keys", async () => {
+    const fx = await partSetup();
+    const funnelValues = (await planIn(fx, { scope: "funnel", targetId: fx.funnel, role: "headline" })).body["values"];
+    const reply = await planIn(fx, partBody(fx, { role: "headline" }));
+    expect(reply.status).toBe(200);
+    expect(Object.keys(reply.body).sort()).toEqual(
+      ["engine", "funnelId", "grey", "model", "part", "role", "scope", "sources", "targetId", "values"]);
+    expect(reply.body).toMatchObject({ scope: "part", targetId: fx.sectionId, engine: "dyn", funnelId: fx.funnel, role: "headline",
+      part: { partType: fx.partType, partIndex: fx.partIndex }, model: lookPanelRole("headline") });
+    expect(reply.body["values"]).toEqual({ "text.colour": "#112233", "text.size": 20 });
+    expect(greyProblems(reply.body["grey"], funnelValues)).toEqual([]);
+    const sources = reply.body["sources"] as Record<string, { from: string; level?: string; control?: string }>;
+    expect(sources["text.colour"]).toEqual({ from: "part" });
+    expect(sources["text.size"]).toEqual({ from: "old", level: "part", control: "part-headline/style/exact-size" });
+    const values = reply.body["values"] as Record<string, unknown>;
+    const grey = reply.body["grey"] as Record<string, unknown>;
+    expect(Object.keys(sources).sort()).toEqual([...new Set([...Object.keys(values), ...Object.keys(grey)])].sort());
+    for (const [key, source] of Object.entries(sources)) {
+      expect(source.from === "part" || source.level === "part", key).toBe(Object.hasOwn(values, key));
+    }
+  }, 120_000);
+
+  it("changes plan the section PATCH with the section revision as If-Match; nothing is written", async () => {
+    const fx = await partSetup();
+    const before = storedState(fx.h);
+    const etag = (await admin.request(`${API}/sections/${fx.sectionId}`, {}, fx.h.env)).headers.get("ETag");
+    expect(etag).toBeTruthy();
+    const reply = await planIn(fx, partBody(fx, { role: "headline", changes: { "text.size": 24 } }));
+    expect(reply.status).toBe(200);
+    const requests = reply.body["requests"] as { method: string; url: string; body: Record<string, unknown>; headers?: Record<string, string> }[];
+    expect(requests.length).toBe(1);
+    expect(requests[0]).toMatchObject({ method: "PATCH", url: `${API}/sections/${fx.sectionId}`, headers: { "If-Match": etag } });
+    let node: unknown = requests[0]!.body["content_json"];
+    for (const i of fx.nodePath) node = ((node as Record<string, unknown>)[node === requests[0]!.body["content_json"] ? "components" : "children"] as unknown[])[i];
+    expect((node as Record<string, unknown>)["look"]).toEqual({ headline: { "text.colour": "#112233", "text.size": 24 } });
+    expect(((node as { props: { dyn: Record<string, unknown> } }).props.dyn)["title_appearance"] ?? {}).not.toHaveProperty("size_px");
+    const after = storedState(fx.h);
+    expect(after.counts).toEqual(before.counts);
+    expect(after.bytes === before.bytes).toBe(true);
+  }, 120_000);
+
+  it("changes follow the section save's rule: refused (409) unless at least one funnel uses the section and every one runs the newer engine", async () => {
+    const fx = await partSetup();
+    const before = storedState(fx.h);
+    const change = { role: "headline", changes: { "text.size": 24 } };
+    // A section of the older-engine funnel, also placed in the newer one: read from either funnel, changes refused from
+    // both (the section save writes no part look while any funnel using it runs the older engine).
+    await withSharedOlderSection(fx, async shared => {
+      const body = (extra: Record<string, unknown>) => ({ scope: "part", targetId: shared.sectionId, part: shared.part, ...extra });
+      const read = await planIn(fx, body({ role: "headline", funnelId: fx.classic }));
+      expect(read.status).toBe(200);
+      expect(read.body["engine"]).toBe("classic");
+      for (const funnelId of [fx.classic, fx.funnel]) {
+        const refused = await planIn(fx, body({ ...change, funnelId }));
+        expect(refused.status, funnelId).toBe(409);
+        expect(refused.body, funnelId).toEqual({ error: OLDER_ENGINE_REFUSAL });
+      }
+    });
+    // No funnel uses the section: read, changes refused (the save writes no part look there).
+    await withoutPlacements(fx, async () => {
+      const { funnelId: _f, ...unnamed } = partBody(fx, change);
+      const refused = await planIn(fx, unnamed);
+      expect(refused.status).toBe(409);
+      expect(refused.body).toEqual({ error: NO_FUNNEL_REFUSAL });
+    });
+    expect(storedState(fx.h).bytes === before.bytes).toBe(true);
+  }, 120_000);
+
+  it("a funnelId that does not use the section answers 400 (grey and engine come only from a funnel that places it)", async () => {
+    const fx = await partSetup();
+    const r = await planIn(fx, partBody(fx, { role: "headline", funnelId: fx.classic }));
+    expect(r.status).toBe(400);
+    expect(r.body["fields"]).toHaveProperty("funnelId");
+    expect(String(r.body["error"])).toMatch(/^[A-Z].*\.$/);
+  }, 120_000);
+
+  it("a bad part answers 400 or 404 in plain English; a funnel is named or found from the section; nothing is written", async () => {
+    const fx = await partSetup();
+    const before = storedState(fx.h);
+    const part = (p: unknown) => ({ ...partBody(fx, { role: "headline" }), part: p });
+    for (const p of [undefined, null, "Headline", { partType: fx.partType }, { partType: "", partIndex: 0 },
+      { partType: fx.partType, partIndex: -1 }, { partType: fx.partType, partIndex: 1.5 }, { partType: fx.partType, partIndex: "0" }]) {
+      const r = await planIn(fx, part(p));
+      expect(r.status, JSON.stringify(p)).toBe(400);
+      expect(r.body["fields"], JSON.stringify(p)).toHaveProperty("part");
+      expect(String(r.body["error"])).toMatch(/^[A-Z].*[.)]$/);
+    }
+    for (const p of [{ partType: fx.partType, partIndex: 999 }, { partType: "NoSuchPartType", partIndex: 0 }]) {
+      const r = await planIn(fx, part(p));
+      expect(r.status, JSON.stringify(p)).toBe(404);
+      expect(String(r.body["error"])).toMatch(/^This section has .* part/);
+    }
+    const noSection = await planIn(fx, { ...part({ partType: fx.partType, partIndex: 0 }), targetId: "lgs_00000000000000000000000000" });
+    expect(noSection.status).toBe(404);
+    const noFunnel = await planIn(fx, { ...partBody(fx, { role: "headline" }), funnelId: "lgf_00000000000000000000000000" });
+    expect(noFunnel.status).toBe(404);
+    expect((await planIn(fx, partBody(fx, { funnelId: 7 }))).status).toBe(400);
+    // No funnelId: the one funnel that places the section, else the editor must say which.
+    const placing = await affectedFunnels(fx.h.env.DB, { sections: [{ id: fx.sectionRowId } as LeadgenSectionRow] });
+    const { funnelId: _named, ...unnamed } = partBody(fx, { role: "headline" });
+    const found = await planIn(fx, unnamed);
+    if (placing.length === 1) {
+      expect(found.status).toBe(200);
+      expect(found.body["funnelId"]).toBe(fx.funnel);
+    } else {
+      expect(found.status).toBe(400);
+      expect(found.body["fields"]).toHaveProperty("funnelId");
+    }
+    expect(storedState(fx.h).bytes === before.bytes).toBe(true);
+  }, 120_000);
+
+  it("planted: a grey computed with the part's own level on top fails the grey rule", async () => {
+    const fx = await partSetup();
+    const funnelValues = (await planIn(fx, { scope: "funnel", targetId: fx.funnel, role: "headline" })).body["values"];
+    const reply = await planIn(fx, partBody(fx, { role: "headline" }));
+    // A copy of the grey computation that keeps the part level (part > funnel > theme per key = values over grey).
+    const plantedGrey = { ...(reply.body["grey"] as Record<string, unknown>), ...(reply.body["values"] as Record<string, unknown>) };
+    expect(greyProblems(plantedGrey, funnelValues).length).toBeGreaterThan(0);
+  }, 120_000);
 });

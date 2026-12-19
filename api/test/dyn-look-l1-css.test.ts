@@ -22,10 +22,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { THEME_RECORD_FONT_STACKS } from "../src/public/leadgen/designs/theme";
 import { stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
 import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
+import { __parkLookExtrasForTests } from "../src/public/leadgen/look/extras";
 import { V2_DRAWN, lookKeyUndrawn } from "../src/public/leadgen/look/shape";
 import { LOOK_SCOPE, lookSideCss } from "../src/public/leadgen/look/css";
 import {
@@ -199,6 +200,10 @@ const sortKeys = (v: unknown): unknown => v && typeof v === "object" && !Array.i
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+// CR-S9-17: these cases start from "nothing registered"; real lanes register extras when the dyn lanes load.
+let unpark = () => {};
+beforeEach(() => { unpark = __parkLookExtrasForTests(); });
+afterEach(() => unpark());
 describe("lookCss (L1)", () => {
   it("is empty when nothing is drawable, and never throws", () => {
     for (const looks of [{}, { custom_styling: "a{b:c}" }, { headline: {} }, { nope: { "text.size": 20 } }, null, undefined,
