@@ -1,7 +1,7 @@
 // Port of the mission measuring walker (walker2). Captures every card: frames, settled + full shots, full look
 // inventory, animations with timing, motion samples, network per card, first-load speed; v2: picks after a tap
 // (150 / 600 ms), hover at desktop width, invalid value first, after-CTA look.
-// usage: npx tsx scripts/looks-copy/runner/walk.ts <name> <width 390|1280> <url> [hints.json] --out <dir> [--hosts <file>]
+// usage: npx tsx scripts/looks-copy/runner/walker.ts <name> <width 390|1280> <url> [hints.json] --out <dir> [--hosts <file>]
 // env: GUARD=1 -> our live funnels: hard guard (tracking/API/sign-up aborted), STOP at an email field (never typed/sent);
 //               needs --hosts (the mission-side host/path lists), refuses to run without it
 //      EMAIL=<made-up address> -> type it on email cards (references only, owner-authorised)
@@ -287,7 +287,7 @@ function cli(argv: string[]): WalkOptions {
   const pos: string[] = []; let outDir = '', hosts = '';
   for (let i = 0; i < argv.length; i++) { const a = argv[i]!; if (a === '--out') outDir = argv[++i] || ''; else if (a === '--hosts') hosts = argv[++i] || ''; else pos.push(a); }
   const [name, w, url, hints] = pos;
-  if (!name || !w || !url || !outDir) { console.error('usage: walk.ts <name> <width> <url> [hints.json] --out <dir> [--hosts <file>]'); process.exit(2); }
+  if (!name || !w || !url || !outDir) { console.error('usage: walker.ts <name> <width> <url> [hints.json] --out <dir> [--hosts <file>]'); process.exit(2); }
   const guard = !!process.env.GUARD;
   if (guard && !hosts) { console.error('GUARD=1 needs --hosts <mission-side hosts file>; refusing to run'); process.exit(2); }
   return { name, width: +w, url, hints, out: outDir, guard, ...(process.env.MEDIA_DIR ? { mediaDir: process.env.MEDIA_DIR } : {}), email: process.env.EMAIL || '', max: +(process.env.MAX || 90), ...(hosts ? { hosts } : {}) };

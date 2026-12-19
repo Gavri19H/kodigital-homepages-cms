@@ -2,7 +2,7 @@
 // motion sampler, screen key. These run inside the page. They are kept as exact source strings (not TS
 // functions) because tsx compiles with keepNames, which would insert a helper the page does not have.
 // Never writes anything to the site.
-// Rig-sync verbatim check (run from api/ after any rig change; MISSION = the mission folder): every in-page string here, in walk.ts and in guard.ts
+// Rig-sync verbatim check (run from api/ after any rig change; MISSION = the mission folder): every in-page string here, in walker.ts and in guard.ts
 // (minus the stub's first two lines, which take the block pattern from the hosts file) must be a verbatim piece of the current rig files:
 // RIG=$MISSION/tools/measure node -e 'const fs=require("fs"),rig=["lib2","walker2","guard2","common"].map(f=>fs.readFileSync(process.env.RIG+"/"+f+".cjs","utf8")).join("\n");let ok=0;const bad=[];for(const f of fs.readdirSync("scripts/looks-copy/runner").filter(x=>/^(lib|guard|w[a-z]+)\.ts$/.test(x)).map(x=>x.slice(0,-3)))for(const[,b]of fs.readFileSync("scripts/looks-copy/runner/"+f+".ts","utf8").matchAll(/String\.raw`([^`]*)`/g)){const ls=f==="guard"?b.split("\n").slice(2).map(x=>x.trim()):[b];if(ls.every(l=>rig.includes(l)))ok++;else bad.push(f+": "+b.slice(0,50))}console.log("verbatim",ok,"not verbatim",bad.length,bad);process.exit(bad.length?1:0)'
 

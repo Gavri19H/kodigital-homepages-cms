@@ -1,4 +1,4 @@
-// Parity check between two capture folders (e.g. the mission walker and walk.ts on the same page).
+// Parity check between two capture folders (e.g. the mission walker and walker.ts on the same page).
 // usage: npx tsx scripts/looks-copy/runner/parity.ts <capA> <capB> [--cards 5] [--baseline <capA2>]
 // --baseline: a second capture made with the same walker as capA; an A-vs-B difference is ignored when the same path
 // (array indices written as []) also differs between capA and the baseline. The ignored count is printed per card.

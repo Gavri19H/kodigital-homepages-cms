@@ -11,8 +11,8 @@ export interface RunnerHosts {
   events_re: HostRe; stub_bad_re: HostRe;
   p0_track_re: HostRe; p0_account_re: HostRe; p0_ourpath_re: HostRe; p0_our_hosts_re: HostRe;
   payframe_re: HostRe;
-  local_host?: string; // only for TARGET=local (walk.ts)
-  cta_extra?: string[]; // a funnel's own button words, added to the CTA list (walk.ts)
+  local_host?: string; // only for TARGET=local (walker.ts)
+  cta_extra?: string[]; // a funnel's own button words, added to the CTA list (walker.ts)
 }
 export interface Blocked { method: string; url: string; bodyKeys?: unknown; layer?: string }
 
