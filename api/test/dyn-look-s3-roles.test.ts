@@ -14,6 +14,14 @@ export const DRAWN_BY: Record<string, string[]> = {
   big_number: ["part-highlight", "part-timer", "part-rating", "part-ring-loader"],
   chart_label: ["part-line-chart", "part-bars-chart", "part-scale", "part-cycle", "part-ring-loader", "part-plan-stages", "part-loading-steps"],
   chart_drawing: ["part-line-chart", "part-bars-chart", "part-scale", "part-cycle", "part-ring-loader"],
+  // addendum A1 (slice S3-16 scout at G1): every question part draws `.lg-label` (labelLine presets.ts:3668) and the
+  // auto error slot `p.lg-error` (autoErrorSlot :555); the ValidationError part (part-older) draws `p.lg-error` too.
+  field_label: ["part-address", "part-amount", "part-car", "part-choice", "part-contact", "part-date", "part-dropdown", "part-email",
+    "part-free-text", "part-multi-select", "part-name", "part-number", "part-phone", "part-picture-answers", "part-question-group",
+    "part-slider", "part-tick-box", "part-yes-no", "part-zip"],
+  error_text: ["part-address", "part-amount", "part-car", "part-choice", "part-contact", "part-date", "part-dropdown", "part-email",
+    "part-free-text", "part-multi-select", "part-name", "part-number", "part-phone", "part-picture-answers", "part-question-group",
+    "part-slider", "part-tick-box", "part-yes-no", "part-zip", "part-older"],
 };
 
 type Declared = { role: string; selector: string }[];
