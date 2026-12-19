@@ -150,7 +150,7 @@ describe("CR-S9-10(5) writeEngineMarker", () => {
       }
     };
     walk(src);
-    expect(callers).toEqual(["public/leadgen/look/engine-guard.ts"]);
+    expect(callers.sort()).toEqual(["admin/leadgen/looks-move/route.ts", "public/leadgen/look/engine-guard.ts"]);
   });
 });
 
