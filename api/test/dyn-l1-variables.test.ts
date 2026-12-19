@@ -10,6 +10,7 @@ import { registerL12Ready } from "../src/public/leadgen/dynamic/l12/ready";
 import * as invalidation from "../src/public/leadgen/invalidate";
 import { __resetDynamicRegistryForTests, dynReadyVariables, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const quoteId = 17;
 const endpoint = "/api/admin/leadgen/dyn/l1/variables";
@@ -218,6 +219,7 @@ it("reports an in-use sample by its question label for a text span and a rule us
 
 it("finds the quote's saved routing, eligibility, page-slot and auction rules", async () => {
   await variant();
+  await markNewerEngine(db); // S2 verdict (guard round): this save writes an engine input (the quote area makes the page newer-engine), so the funnel runs the newer engine
   const conditions = JSON.stringify({ groups: [expired] });
   await db.prepare("INSERT INTO leadgen_quote_routing_rules (public_id, quote_id, rule_name, conditions_json, conditions_hash) VALUES (?, ?, ?, ?, ?)")
     .bind(mintPublicId("quote_routing_rule"), quoteId, "Route walkers", conditions, "h").run();

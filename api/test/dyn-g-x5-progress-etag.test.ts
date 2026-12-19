@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const endpoint = "/api/admin/leadgen/dyn/l6/progress";
 const quoteId = mintPublicId("quote");
@@ -55,9 +56,10 @@ function seed(db: SqliteDb) {
 
 let sqlite: SqliteDb;
 let bindings: ReturnType<typeof env>;
-beforeEach(() => {
+beforeEach(async () => {
   sqlite = createDb();
   seed(sqlite);
+  await markNewerEngine(sqlite, 41); // S2 verdict (guard round): this save writes an engine input (the quote area makes the page newer-engine), so the funnel runs the newer engine
   bindings = env(sqlite);
 });
 afterEach(() => sqlite.close());
