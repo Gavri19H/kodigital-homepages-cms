@@ -57,7 +57,7 @@ function rowsOf(entry: string): Row[] {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
-const shape = (): Shape => JSON.parse(readFileSync(join(LOOK_DIR, "shape.v1.json"), "utf8"));
+const shape = (): Shape => JSON.parse(readFileSync(join(LOOK_DIR, "shape.v2.json"), "utf8"));
 
 // M3: where each binding owner's old field is held (project.ts / save.ts OWNERS): the StoredLooks.old level and the
 // OldFieldSource record the projector reads it from, and the save scope with the record planLookSave clears it in.
