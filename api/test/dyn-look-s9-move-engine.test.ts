@@ -187,9 +187,14 @@ describe.skipIf(!hasSqlite)("S9 §5 move case 1 · no look save switches an olde
         }
         expect(await engine(funnel), `${save.role}`).toBe(false);
       }
-      // A part save on the same funnel is planned but, like every look, never reaches the engine input.
-      expect(planLookSave({ scope: "part", targetId: sections[0]!, current: { type: next.type }, rows: [], ...save })).toBeTruthy();
     }
+    // A part save is planned too (draw-api §4 part form: current = { section, nodePath }) but, like every look, never
+    // reaches the engine input. A headline part, so the headline save is one this part draws.
+    const headlineSection = await call<Record<string, unknown>>("POST", "/sections", { section_name: "Older engine headline",
+      headline_text: "Headline", activity: "quote_funnel", vertical: "life", status: "active", continue_mode: "button",
+      content_json: { components: [{ type: "QuestionHeadline", question_id: "headline", props: { text: "Pick one" } }, next] } }, 201);
+    expect(planLookSave({ scope: "part", targetId: String(headlineSection.public_id),
+      current: { section: headlineSection, nodePath: [0] }, rows: [], ...SAVES[0]! })).toBeTruthy();
     expect(readEngineMarker(JSON.parse(String(funnelRows().find(row => row.public_id === funnel)!.theme_json)))).toBe(false);
   });
 });
@@ -240,7 +245,9 @@ describe.skipIf(!hasSqlite)("S9 §5 move case 4 · a confirmed move writes one m
     const moved = await quoteWith("Moved", ["Intro", "Details"]);
     const otherClassic = await quoteWith("Other classic", ["Intro"]);
     const otherDyn = await quoteWith("Other newer", ["Intro"]);
-    await call("PUT", `/funnels/${otherDyn.funnel}/theme`, { theme_json: { theme_id: await savedTheme("Newer", { toast: { corner: "square" } }) } });
+    // Newer-engine through the one allowed path (a save that switches the engine is refused by S2's engine guard).
+    expect((await move(otherDyn.funnel, { token: (await compare(otherDyn.funnel)).token })).status).toBe(200);
+    writes.length = 0; // that setup move is not the write under test
     const others = [otherClassic.funnel, otherDyn.funnel];
     const answersBefore = await Promise.all(others.map(engine));
     expect(answersBefore).toEqual([false, true]);
