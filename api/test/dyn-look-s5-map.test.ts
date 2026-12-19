@@ -323,7 +323,9 @@ function saveFixture(r: MapRow, value: unknown): Record<string, unknown> | null 
   setPath(record, r.binding?.path ?? "", value);
   const current = at[0] === "theme" ? record
     : at[0] === "funnel" ? { theme: {}, frame: {}, [at[1]]: record }
-    : { section: {}, node: {}, nodePath: [0], [at[1]]: record };
+    // draw-api §4: part → { section, nodePath }; the node is read at nodePath in section.content_json.components.
+    : at[1] === "section" ? { section: { ...record, content_json: { components: [{}] } }, nodePath: [0] }
+    : { section: { content_json: { components: [record] } }, nodePath: [0] };
   return { scope: at[0], targetId: "s5-fixture", current, control: { id: r.control, value } };
 }
 
