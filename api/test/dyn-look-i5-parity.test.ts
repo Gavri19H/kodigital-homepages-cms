@@ -13,15 +13,16 @@ import { describe, expect, it } from "vitest";
 import { mapBinding, mapUniverse } from "../scripts/dyn-look/map-list";
 import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
 import { MAP_ROWS, type MapRow as LookRow } from "../src/public/leadgen/look/map/index";
-import { effectiveLook, lookSpecOf, oldFieldOf, oldToLook, type OldFieldSource } from "../src/public/leadgen/look/project";
+import { effectiveLook, lookSources, lookSpecOf, oldFieldOf, type OldFieldSource } from "../src/public/leadgen/look/project";
+import { planLookSave } from "../src/public/leadgen/look/save";
 import { shownField } from "../src/public/leadgen/look/write-through";
 import {
   LOOK_ROLES, lookKeyOffered, lookSpecOn, parseLookKey, validateLook, type LookScope, type LookShape, type LookSpec,
 } from "../src/public/leadgen/look/shape";
 import { afterAll } from "vitest";
-import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
+import { LOOK_CSS_TABLE, lookCss } from "../src/public/leadgen/look/css";
 import { LOOK_SCOPE, roleSelectors } from "../src/public/leadgen/look/index";
-import { LOOK_SHAPE, type LookValue } from "../src/public/leadgen/look/shape";
+import { LOOK_SHAPE, type Looks, type LookValue } from "../src/public/leadgen/look/shape";
 import type { ProbeResult } from "./helpers/dyn-look-behaviour-probe";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
@@ -50,8 +51,11 @@ export interface MapRow {
   entry?: string;
   kind?: string;
   look_kind?: string;
+  role?: string;
   look?: readonly string[];
   options?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  factor?: number;
+  companions?: Readonly<Record<string, LookValue>>;
   why?: string;
   [field: string]: unknown;
 }
@@ -81,6 +85,14 @@ export function absentKeys(why: string | undefined, shapeKeys: ReadonlySet<strin
 const isMapped = (r: MapRow) =>
   r.kind === "look" ? (r.look?.length ?? 0) > 0 : (r.kind === "behaviour" || r.kind === "content") && !!r.why?.trim();
 
+// Read the declarations themselves. The projector filters invalid destinations, which I5 must report.
+function declaredCompanions(row: Pick<MapRow, "role" | "companions">) {
+  return Object.entries(row.companions ?? {}).map(([name, value]) => {
+    const split = name.indexOf(":");
+    return { role: split < 0 ? row.role ?? "" : name.slice(0, split), key: name.slice(split + 1), value };
+  });
+}
+
 export function checkParity(
   universe: readonly { control: string }[], rows: readonly MapRow[], shapeKeys: ReadonlySet<string>, phase: Phase,
   g1Unmapped: ReadonlySet<string> = new Set(),
@@ -99,10 +111,11 @@ export function checkParity(
     if (r.kind === "look") {
       if (!r.look_kind || !LOOK_KINDS.includes(r.look_kind)) problems.push(`look row without look_kind: ${id}`);
       const keys = [...(r.look ?? []), ...Object.values(r.options ?? {}).flatMap(o => Object.keys(o))];
-      for (const key of new Set(keys)) {
+      const primary = [...new Set(keys)].map(key => ({ role: r.role, key }));
+      for (const { role, key } of [...primary, ...declaredCompanions(r)]) {
         if (!shapeKeys.has(key)) problems.push(`look key not in shape: ${id} ${key}`);
-        else if (typeof r.role === "string" && (!LOOK_ROLES.includes(r.role) || !lookKeyOffered(r.role, key))) {
-          problems.push(`look key not offered on ${r.role}: ${id} ${key}`);
+        else if (typeof role === "string" && (!LOOK_ROLES.includes(role) || !lookKeyOffered(role, key))) {
+          problems.push(`look key not offered on ${role}: ${id} ${key}`);
         }
       }
     }
@@ -313,6 +326,8 @@ describe("planted", () => {
 //                  (the valid ones; options-valid reports the rest) or the value in each `look` key: a valid look value
 //                  X64: without a primary path, each owned or option path must exist in the inspector binding and
 //                  round-trip through the projector and editor to the same path and stored value
+//                  X64 factors and companions: exact units, source ownership and all destinations in projection,
+//                  save, motion CSS and read-back, including rows with a primary path
 //   why            a behaviour/content row says why
 // A row with an empty kind is listed, not mapped: checkParity reports it for the phase target.
 
@@ -332,10 +347,7 @@ const OWNER_AT: Readonly<Record<string, readonly [LookScope, keyof OldFieldSourc
 };
 const DESKTOP = "@desktop";
 const textOf = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
-const sameValues = (a: Record<string, unknown>, b: Record<string, unknown>) => {
-  const sorted = (o: Record<string, unknown>) => JSON.stringify(Object.entries(o).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0));
-  return sorted(a) === sorted(b);
-};
+const storedKey = (row: LookRow, key: string) => row.desktop && !key.endsWith(DESKTOP) ? key + DESKTOP : key;
 
 /** A valid sample of a shape value: mid-range number on its step, 2nd enum member, the `stored` string form. */
 function sampleOf(spec: LookSpec | undefined, role?: string): unknown {
@@ -393,6 +405,90 @@ function storageProblems(row: LookRow): string[] {
   return out;
 }
 
+/** Use the old control's representation for a shape sample. An explicit option already names its stored value. */
+function controlSample(row: LookRow): unknown {
+  const key = row.look[0]!;
+  const sample = sampleOf(lookSpecOf(key), row.role);
+  if (typeof sample === "string" && /^#[0-9a-f]{6}$/i.test(sample)) return "own_" + sample.slice(1);
+  const value = /^size\.(width|height)$/.test(parseLookKey(key)!.base) ? parseFloat(String(sample)) : sample;
+  return row.factor !== undefined && typeof value === "number" ? value / row.factor : value;
+}
+
+/** Independent of oldToLook. Named seconds fields establish the unit even if a wrong factor inverts perfectly. */
+function expectedDirect(row: LookRow, path: string, key: string, stored: unknown): unknown {
+  const base = parseLookKey(key)!.base;
+  const ms = base.startsWith("motion.") && base.endsWith("_ms");
+  const factor = ms && /(^|[._])(seconds|s)$/.test(path) ? 1000
+    : ms && /(^|[._])(milliseconds|ms)$/.test(path) ? 1 : row.factor;
+  let value = stored;
+  if (factor !== undefined) {
+    if (typeof stored !== "number") return undefined;
+    const spec = lookSpecOf(key);
+    const product = stored * factor;
+    const scaled = typeof spec === "object" && spec.int ? Math.round(product) : product;
+    if (!Number.isFinite(scaled) || scaled / factor !== stored) return undefined;
+    value = scaled;
+  }
+  if (typeof value === "number" && /^size\.(width|height)$/.test(base)) return `${value}px`;
+  if (typeof value === "string" && /^own_[0-9a-f]{6}$/i.test(value)) return "#" + value.slice(4);
+  if (typeof value === "string" && /^#[0-9a-f]{3}$/i.test(value)) return "#" + [...value.slice(1)].map(c => c + c).join("");
+  return value;
+}
+
+/** Save the actual populated source. Editing any destination directly must also clear that field once,
+ *  keep its other values and leave the already converted units alone. */
+function saveProblem(row: LookRow, scope: LookScope, source: Partial<Record<keyof OldFieldSource, Record<string, unknown>>>,
+  path: string, stored: unknown, expected: Looks): string | undefined {
+  const current = scope === "part"
+    ? { entry: row.entry, nodePath: [0], section: { ...source.section, content_json: { components: [source.node ?? {}] } } }
+    : scope === "theme" ? source.theme : source;
+  const input = { scope, current, rows: [row], targetId: "i5" };
+  const clear = [{ owner: row.binding.owner, path, control: row.control }];
+  try {
+    const plan = planLookSave({ ...input, control: { id: row.control, value: stored } });
+    if (plan.scope !== scope || plan.role !== row.role || !isDeepStrictEqual(plan.clear, clear) || !isDeepStrictEqual(plan.looks, expected)) {
+      return `save at ${plan.scope} gives ${JSON.stringify(plan.looks)}, clears ${JSON.stringify(plan.clear)}, `
+        + `want ${JSON.stringify(expected)} at ${scope} clearing ${JSON.stringify(clear)}`;
+    }
+    const saved = plan.looks as Looks;
+    const empty = { type: source.node?.type };
+    const shown = shownField(row, empty, saved);
+    if (!isDeepStrictEqual(shown, { path, stored, look: expected[row.role] })) return `did not round-trip (shown ${JSON.stringify(shown)})`;
+    for (const { role, key } of declaredCompanions(row)) {
+      const partial = { ...saved[role] };
+      delete partial[storedKey(row, key)];
+      if (shownField(row, empty, { ...saved, [role]: partial })) return `read back without ${role}:${key}`;
+    }
+    const level = scope === "part" ? "node" : scope === "theme" ? "savedTheme" : "funnelTheme";
+    const src = { rows: [row], old: { [scope]: source }, [level]: saved };
+    for (const [role, changes] of Object.entries(expected)) {
+      const owners = Object.fromEntries(Object.keys(changes).map(k => [k, { from: scope }]));
+      if (!isDeepStrictEqual(effectiveLook(role, src), changes) || !isDeepStrictEqual(lookSources(role, src), owners)) {
+        return `stored keys at ${scope} did not take precedence on ${role}`;
+      }
+      const direct = planLookSave({ ...input, role, changes });
+      if (direct.scope !== scope || direct.role !== role || !isDeepStrictEqual(direct.clear, clear) || !isDeepStrictEqual(direct.looks, expected)) {
+        return `direct edit of ${role} gives ${JSON.stringify(direct.looks)}, clears ${JSON.stringify(direct.clear)}`;
+      }
+      for (const [key, value] of Object.entries(changes)) {
+        const info = parseLookKey(key)!;
+        if (!info.phase || !info.base.endsWith("_ms")) continue;
+        const declaration = `--lg-look-motion-${info.phase}-${info.base.split(".")[2]}:${value}ms!important`;
+        // Isolate this destination so another role or breakpoint cannot supply the declaration.
+        const css = lookCss(LOOK_SCOPE, { [role]: { [key]: saved[role]![key]! } }, { desktopMin: "900px", mobileMax: "899px" },
+          scope === "part" ? { partScope: "[data-lg-look]" } : {});
+        const drawn = css.match(/--lg-look-motion-[\w-]+:[^;}]+/g) ?? [];
+        if (!isDeepStrictEqual(drawn, [declaration]) || info.desktop !== css.includes("@container lg-page (min-width:")
+          || !!info.phone !== css.includes("@container lg-page (max-width:")) {
+          return `${role} ${key} drew ${JSON.stringify(drawn)}, want ${declaration}`;
+        }
+      }
+    }
+  } catch (error) {
+    return `save or read-back failed: ${error}`;
+  }
+}
+
 /** write-through: each sample of the row's control, written into a synthetic record and projected by effectiveLook. */
 function writeThrough(row: LookRow, scope: LookScope): string[] {
   const b = row.binding;
@@ -401,48 +497,77 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
   const out = b.path ? [] : storageProblems(row);
   if (out.length) return out;
   const preset = row.look_kind === "preset";
-  const desk = (k: string) => row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k;
+  const exact = !b.path || row.factor !== undefined || row.companions !== undefined;
+  if (row.factor !== undefined && (!Number.isFinite(row.factor) || row.factor === 0)) return ["factor must be finite and nonzero"];
   // A path listed in both owns and valueMap takes only its option values. Probe every other home separately.
   const homes = b.path ? [b.path] : (b.owns ?? []).filter(p => !b.valueMap.some(e => e.path === p));
-  const samples: { stored: unknown; path: string }[] = [];
+  const samples: { stored: unknown; path: string; type?: string }[] = [];
   const values: unknown[] = [];
   for (const { path, stored } of b.valueMap) {
     if (b.path && stored === undefined) continue;
     if (path) samples.push({ path, stored });
     else values.push(stored);
   }
-  if (values.length && !homes.length) return ["a stored option has no path"];
-  if (!b.valueMap.length || (!b.path && homes.length && !values.length)) {
-    if (preset) values.push(...Object.keys(row.options).filter(k => !b.valueMap.some(e => textOf(e.stored) === k)));
-    else if (row.look.length) values.push(sampleOf(lookSpecOf(row.look[0]!), row.role));
+  const needsSample = !b.valueMap.length || (!b.path && homes.length && !values.length);
+  if (exact || (preset && needsSample)) {
+    values.push(...Object.keys(row.options).filter(k => !b.valueMap.some(e => textOf(e.stored) === k)));
   }
+  if (needsSample && !preset && row.look.length) values.push(controlSample(row));
+  if (values.length && !homes.length) return ["a stored option has no path"];
   for (const path of homes) {
     if (!b.path && !values.length) out.push(`no sample for ${b.owner}:${path}`);
     for (const stored of values) samples.push({ path, stored });
   }
-  for (const { stored, path } of samples) {
+  if (exact && b.owner === "part") for (const [type, path] of Object.entries(b.typePaths ?? {})) {
+    for (const stored of values) samples.push({ path, stored, type });
+  }
+  if (exact && !samples.length && !out.length) return ["no stored value to round-trip"];
+  for (const { stored, path, type } of samples) {
     if (path.split(".").includes("$row")) { out.push(`${b.owner}:${path} walks list rows ($row), so effectiveLook reads no old value`); continue; }
     const option = Object.hasOwn(row.options, textOf(stored)) ? row.options[textOf(stored)] : undefined;
     if (!option && preset) {
-      if (!b.path) out.push(`no preset to round-trip ${JSON.stringify(stored)} at ${b.owner}:${path}`);
+      if (exact) out.push(`no preset to round-trip ${JSON.stringify(stored)} at ${b.owner}:${path}`);
       continue; // options-cover reports the missing option
     }
     const want: Record<string, unknown> = {};
     if (option) {
-      for (const [k, v] of Object.entries(option)) if (!validateLook({ [row.role]: { [k]: v } }, scope).length) want[desk(k)] = v;
+      for (const [k, v] of Object.entries(option)) if (!validateLook({ [row.role]: { [k]: v } }, scope).length) want[storedKey(row, k)] = v;
     } else {
-      for (const k of row.look) want[desk(k)] = oldToLook(stored, lookSpecOf(k));
+      for (const k of row.look) want[storedKey(row, k)] = expectedDirect(row, path, k, stored);
     }
-    const record: Record<string, unknown> = {};
+    const label = `stored ${JSON.stringify(stored)} at ${b.owner}:${path}`;
+    if (Object.values(want).includes(undefined)) {
+      out.push(`${label} has no exact conversion to ${row.look.join(", ")}`);
+      continue;
+    }
+    const expected: Record<string, Record<string, unknown>> = { [row.role]: want };
+    if (Object.keys(want).length) for (const { role, key, value } of declaredCompanions(row)) {
+      const dest: Record<string, unknown> = expected[role] ??= {};
+      const k = storedKey(row, key);
+      if (!Object.hasOwn(dest, k)) dest[k] = value;
+    }
+    const record: Record<string, unknown> = type ? { type } : {};
     setAt(record, path, stored);
-    const got = effectiveLook(row.role, { old: { [at[0]]: { [at[1]]: record } }, rows: [row] });
-    if (!sameValues(got, want)) out.push(`stored ${JSON.stringify(stored)} at ${b.owner}:${path} gives ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
-    else if (!b.path) {
-      const field = oldFieldOf(row, record);
-      const shown = shownField(row, {}, { [row.role]: got });
-      if (!isDeepStrictEqual(field, { stored, look: want }) || !isDeepStrictEqual(shown, { path, stored, look: want })) {
-        out.push(`stored ${JSON.stringify(stored)} at ${b.owner}:${path} did not round-trip (read ${JSON.stringify(field)}, shown ${JSON.stringify(shown)})`);
+    const source = { [at[1]]: record };
+    const src = { old: { [scope]: source }, rows: [row] };
+    const before = out.length;
+    for (const role of row.companions ? LOOK_ROLES : [row.role]) {
+      const values = expected[role] ?? {};
+      const got = effectiveLook(role, src);
+      if (!isDeepStrictEqual(got, values)) {
+        out.push(`${label}${role === row.role ? "" : " on " + role} gives ${JSON.stringify(got)}, want ${JSON.stringify(values)}`);
+      } else if (exact && expected[role]) {
+        const owner = { from: "old", level: scope, control: row.control };
+        const sources = Object.fromEntries(Object.keys(values).map(k => [k, owner]));
+        if (!isDeepStrictEqual(lookSources(role, src), sources)) out.push(`${label} lost ownership of ${role}`);
       }
+    }
+    if (!exact || out.length !== before) continue;
+    const field = oldFieldOf(row, record);
+    if (!isDeepStrictEqual(field, { stored, look: want })) out.push(`${label} did not round-trip (read ${JSON.stringify(field)})`);
+    else {
+      const problem = saveProblem(row, scope, source, path, stored, expected as Looks);
+      if (problem) out.push(`${label} ${problem}`);
     }
   }
   return out;
@@ -466,15 +591,20 @@ export function strictProblems(row: LookRow): StrictProblem[] {
   const keys = [...new Set([...(row.look ?? []), ...options.flatMap(([, o]) => Object.keys(o))])];
   if (!keys.length) add("key-parse", "the row writes no look key");
   let canProject = keys.length > 0;
-  for (const key of keys) {
+  if (row.companions !== undefined && (!row.companions || typeof row.companions !== "object" || Array.isArray(row.companions))) {
+    canProject = false;
+    add("options-valid", "companions must map destination keys to constants");
+  }
+  const companions = declaredCompanions(row);
+  for (const { role, key } of [...keys.map(key => ({ role: row.role, key })), ...companions]) {
     const info = parseLookKey(key);
     if (!info) { canProject = false; add("key-parse", `"${key}" is not a look key`); }
     else if (groups && !groups.includes(info.group)) add("key-group", `"${key}" is a ${info.group} key; look_kind ${row.look_kind} takes ${groups.join("/")}`);
-    if (info && roleOk && !lookKeyOffered(row.role, key)) {
+    if (info && roleOk && (!LOOK_ROLES.includes(role) || !lookKeyOffered(role, key))) {
       canProject = false;
-      add("role", `"${key}" is not offered on "${row.role}"`);
+      add("role", `"${key}" is not offered on "${role}"`);
     }
-    if (row.desktop && parseLookKey(key.endsWith(DESKTOP) ? key : key + DESKTOP)?.desktop !== true) add("desktop", `"${key}" does not take "${DESKTOP}"`);
+    if (row.desktop && parseLookKey(storedKey(row, key))?.desktop !== true) add("desktop", `"${key}" does not take "${DESKTOP}"`);
   }
   const b = row.binding;
   const scope = OWNER_AT[b?.owner ?? ""]?.[0] ?? "theme";
@@ -487,6 +617,13 @@ export function strictProblems(row: LookRow): StrictProblem[] {
     for (const [name, values] of options) {
       const issues = validateLook({ [row.role]: values }, scope);
       if (issues.length) add("options-valid", `option ${JSON.stringify(name)} at ${scope} scope: ${issues.map(i => i.message).join(" ")}`);
+    }
+  }
+  for (const { role, key, value } of companions) {
+    const issues = validateLook({ [role]: { [storedKey(row, key)]: value } }, scope);
+    if (issues.length) {
+      canProject = false;
+      add("options-valid", `companion ${role}:${key} at ${scope} scope: ${issues.map(i => i.message).join(" ")}`);
     }
   }
   if (roleOk && groups && canProject) for (const p of writeThrough(row, scope)) add("write-through", p);
@@ -671,6 +808,54 @@ describe("planted", () => {
         expect.objectContaining({ check: "write-through", detail: expect.stringContaining(missing) }),
       ]);
     }
+  });
+
+  const duration = "motion.count.duration_ms";
+  const seconds = "props.dyn.count_up.seconds";
+  const timed: LookRow = {
+    ...count, control: "part-headline/animation/count-up-time", look: [duration], factor: 1000,
+    binding: { ...count.binding, owns: [seconds] },
+  };
+
+  it("X64: seconds round-trip through stored and drawn milliseconds, leaving explicit options in look units", () => {
+    expect(strictProblems(timed)).toEqual([]);
+    const valueMap = [{ option: "Zero", stored: 0 }, { option: "Fraction", stored: 1.001 }, { option: "Short", stored: 2 }];
+    expect(strictProblems({ ...timed, desktop: true, binding: { ...timed.binding, valueMap },
+      options: { "2": { [duration]: 625 } } })).toEqual([]);
+    // The scalar path has a different owner. Only the delay is in seconds, the companion is already in ms.
+    expect(strictProblems({
+      ...timed, control: "planted/animation/delay", entry: "theme-progress", role: "progress_row",
+      look: ["motion.in.delay_ms@phone"], companions: { "progress_fill:motion.in.duration_ms@phone": 250 },
+      binding: { kind: "scalar", owner: "frame", path: "progress.delay_s", valueMap: [] },
+    })).toEqual([]);
+  });
+
+  it("X64: a reversible wrong unit and a lossy fraction both fail strict write-through", () => {
+    const binding = { ...timed.binding, valueMap: [{ option: "Two", stored: 2 }] };
+    const row = { ...timed, binding };
+    // Both 2 and 2000 are valid whole milliseconds. A matching inverse alone would accept the wrong unit.
+    expect(planted(row, { ...row, factor: 1 })).toEqual(["write-through"]);
+    expect(checksOf({ ...timed, binding: { ...binding, valueMap: [...binding.valueMap, { option: "Inexact", stored: 1.2345 }] } }))
+      .toEqual(["write-through"]);
+  });
+
+  const paired: LookRow = {
+    ...preset, role: "answer_text", desktop: true,
+    companions: { "box.pad.top": 0, "answer_text:box.corners.all": 8,
+      "answer_card:place.variant": "list", "answer_picture:box.visible@desktop": false },
+  };
+
+  it("X64: every preset path saves its local and cross-role desktop constants once, with the option taking precedence", () => {
+    expect(keyProblems(paired)).toEqual([]);
+    expect(strictProblems(paired)).toEqual([]);
+  });
+
+  it("X64: an invalid companion cannot disappear behind a valid primary or another destination", () => {
+    const wrong = { ...paired, companions: { ...paired.companions, "progress_label:text.weight": 700 } };
+    expect(keyProblems(wrong)).toEqual([`look key not offered on progress_label: ${paired.control} text.weight`]);
+    expect(planted(paired, wrong)).toContain("role");
+    expect(checksOf({ ...paired, companions: { ...paired.companions, "answer_card:place.variant": "label" } }))
+      .toContain("options-valid");
   });
 
   it("strict: a behaviour row with an empty why → why", () => {
