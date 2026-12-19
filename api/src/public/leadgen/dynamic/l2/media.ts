@@ -542,10 +542,12 @@ function classicChoiceLookCss(): string {
 export function answerMediaPreviewCss(
   nodes: unknown, classic = false, theme?: import("../../designs/theme").EffectiveFunnelDesign,
   themeDyn?: import("../../designs/theme-dyn").ThemeDyn,
+  // S2-T3d: the effective answer_card state.picked.tick look value, as serve.ts dynamicPageCss passes it.
+  tick?: unknown,
 ): string {
   const tiles = usesAnswerMedia(nodes, true);
   return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles, classic) : "") +
     (!classic && usesLayoutFit(nodes) ? layoutFitCss : "") +
     (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn));
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn, tick));
 }

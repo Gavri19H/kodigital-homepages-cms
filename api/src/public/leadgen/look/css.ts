@@ -498,17 +498,25 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
 }
 
 /** One role's rules for one pass (base or desktop), appended to `out`. */
+/** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
+const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, c: Ctx): void {
   const els = drawnElements(def, registry, partScope);
   if (!els.length) return;
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  // S2-T3u: an answer's title is a span, inline where its card or button is a block, and a width draws nothing on an
+  // inline span: a stored px or % width also makes the title inline-block (a flex or grid item ignores it). The titles
+  // only: answer_text's plain answer button (the button itself) keeps its own flex layout.
+  const titleDecls = def.id === "answer_text" && c.has("size.width") && /^[\d.]+(?:px|%)$/.test(String(c.get("size.width")))
+    ? [...baseDecls, ["display", "inline-block"] as const] : baseDecls;
   if (baseDecls.length) for (const el of els) {
-    const above = el.list === undefined ? undefined : baseDecls.find(([p]) => p === "margin-top");
-    if (!above) { out.push(rule(forms(scope, el, partScope), baseDecls)); continue; }
+    const decls = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
+    const above = el.list === undefined ? undefined : decls.find(([p]) => p === "margin-top");
+    if (!above) { out.push(rule(forms(scope, el, partScope), decls)); continue; }
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
     // rows); the item keeps none, so an after value drawn on the container replaces it instead of adding to it.
-    out.push(rule(forms(scope, el, partScope), baseDecls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
+    out.push(rule(forms(scope, el, partScope), decls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
     out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", above[1]]]));
   }
   for (const before of LOOK_ROLES) {
