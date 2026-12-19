@@ -213,7 +213,16 @@ const CASES: Case[] = [
   // U3: the route adds an active version only to a funnel with none; this funnel's theme draws the new one with the newer engine.
   ["POST /funnels/:id/variants", "no page", () => { run("UPDATE leadgen_funnel_variants SET status = 'archived' WHERE funnel_id = ?", older.id);
     setRow("leadgen_funnels", older.id, "theme_json", JSON.stringify({ theme_id: DYN_THEME }));
+    // G2 (S2-T3w): the last archived version keeps its own plain theme, so it still draws with the classic engine (the
+    // baseline); the new blank version has no theme of its own and would take the funnel's newer-engine one.
+    run("UPDATE leadgen_funnel_variants SET frame_overrides_json = ? WHERE funnel_id = ?", JSON.stringify({ theme_id: PLAIN_THEME }), older.id);
     return w.call("POST", "/funnels/" + fid() + "/variants", {}); }],
+  // G2 (S2-T3w): a theme or frame edit on a funnel with no active version is decided on its last archived version.
+  ["PUT /funnels/:id/theme", "no page", () => { run("UPDATE leadgen_funnel_variants SET status = 'archived' WHERE funnel_id = ?", older.id);
+    return w.call("PUT", "/funnels/" + fid() + "/theme", { theme_json: { theme_id: DYN_THEME } }); }],
+  ["PUT /funnels/:id/frame", "no page", () => { run("UPDATE leadgen_funnel_variants SET status = 'archived' WHERE funnel_id = ?", older.id);
+    return w.call("PUT", "/funnels/" + fid() + "/frame", { frame_config_json:
+      { ...parse(one("SELECT frame_config_json FROM leadgen_funnels WHERE id = ?", older.id).frame_config_json), progress: { style: "dyn_sections" } } }); }],
   ["PUT /variants/:id (pages)", "older", async () => { const s = await librarySection(NEWER_SECTION);
     return w.call("PUT", "/variants/" + version().public_id, { pages: [...boardPages(), { name: null, slots: [{ kind: "fixed", section_id: s }] }] }); }],
   ["PUT /variants/:id", "older", () => { framedByTemplates();
@@ -297,5 +306,15 @@ describe("R-h (b) every guarded route refuses an engine switch on a served funne
   it.each(CASES)("%s (%s before): 409 with the guard's refusal, nothing stored", async (route, from, save) => {
     const problems = await check(from, save);
     expect(problems, route).toEqual([]);
+  }, 120_000);
+
+  // Planted (G2, S2-T3w): a baseline taken from the edited theme instead of the archived version's own. Here the archived
+  // version has no theme of its own, so its engine IS the edited theme's: the decision lets the new version through, and
+  // the check must report it.
+  it("planted: a baseline taken from the edited theme does not refuse, and the check reports it", async () => {
+    const problems = await check("no page", () => { run("UPDATE leadgen_funnel_variants SET status = 'archived' WHERE funnel_id = ?", older.id);
+      setRow("leadgen_funnels", older.id, "theme_json", JSON.stringify({ theme_id: DYN_THEME }));
+      return w.call("POST", "/funnels/" + fid() + "/variants", {}); });
+    expect(problems[0]).toMatch(/^answered 201, not 409/);
   }, 120_000);
 });
