@@ -14,7 +14,7 @@ const API_ROOT = path.resolve(TEST_DIR, "..");
 const LOOK_DIR = path.join(API_ROOT, "src/public/leadgen/look");
 // Worktree = $MISSION/wt/S5, so $MISSION/interface is four levels up from api/test.
 const INTERFACE_DIR = process.env.LOOKS_INTERFACE ?? path.resolve(TEST_DIR, "../../../../interface");
-const SHAPE_FILE = path.join(INTERFACE_DIR, "look-shape.v1.json");
+const SHAPE_FILE = path.join(LOOK_DIR, "shape.v2.json");
 
 const PART_COUNTS: Record<string, number> = {
   "part-picture": 26, "part-group": 24, "part-popup": 16, "part-beforeafter": 28, "part-divider": 15,
