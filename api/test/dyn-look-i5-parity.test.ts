@@ -24,10 +24,10 @@ const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = "src/public/leadgen/look";
 const MAP_DIR = `${LOOK}/map`;
 const SHAPE = `${LOOK}/shape.v1.json`;
-const RULE_TESTS = join(API, "../../../interface/rule-tests.txt");
+const RULE_TESTS = join(API, LOOK, "rule-tests.txt");
 // X57 (S0): the G1-file rows that stay unmapped for a §6 rule 2 conflict or a drawing v1 cannot match, by exact id
 // ("id | cause | what's missing", S0 installs it); a row is also resolved when its why names a v1 key the shape lacks.
-const G1_UNMAPPED = process.env.LOOKS_I5_G1_UNMAPPED ?? join(API, "../../../interface/i5-g1-unmapped.txt");
+const G1_UNMAPPED = process.env.LOOKS_I5_G1_UNMAPPED ?? join(API, LOOK, "i5-g1-unmapped.txt");
 const UNIVERSE_SIZE = 1703;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];

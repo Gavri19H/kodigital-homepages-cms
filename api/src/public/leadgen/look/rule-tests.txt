@@ -1,0 +1,25 @@
+# LOOKS rule tests (S2; format: tools/gate.sh steps 6/6b/8). Paths relative to api/.
+# Published 2026-12-17 after bundle 1 merged (looks/int 536c9eab); M3 core (2026-12-18) adds I2-I5, the rest of L1,
+# the extension-point names (draw-api §10, frozen at G1) and check 7. A file is listed only from the merge where it is
+# fully green on looks/int.
+# interface/look-shape.v1.json changes only together with the S2 bundle that changes the repo copy (L1 shape checks they match).
+test/dyn-look-i1-identity.test.ts I1
+test/dyn-look-l1-shape.test.ts
+test/dyn-look-l1-roles.test.ts
+test/dyn-look-l1-map.test.ts
+test/dyn-look-base-smoke.test.ts
+test/dyn-look-preview-smoke.test.ts
+test/dyn-look-i2-engine.test.ts
+test/dyn-look-i3-one-owner.test.ts
+test/dyn-look-i4-four-places.test.ts
+test/dyn-look-i5-parity.test.ts
+test/dyn-look-l1-css.test.ts
+test/dyn-look-l1-offered.test.ts
+test/dyn-look-l1-project.test.ts
+test/dyn-look-l1-save.test.ts
+test/dyn-look-l1-typepaths.test.ts
+test/dyn-look-l1-engine.test.ts
+test/dyn-look-l1-engine-admin.test.ts
+test/dyn-look-l1-security.test.ts
+test/dyn-look-extension-points.test.ts
+check7: env LOOKS_CHECK7_ROLES={ROLES} nice -n 19 npx vitest run test/dyn-look-check7.test.ts
