@@ -1,6 +1,8 @@
 // S9 F11 custom styling box (D3: "theme only, hidden by default, styles only (no scripts,
 // no outside files), applied inside the funnel page only, newer engine only").
 // The sanitizer is an allowlist: anything it does not understand is refused.
+import { existsSync } from "node:fs";
+import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sanitizeCustomCss } from "../src/public/leadgen/dynamic/looks-css/sanitize";
 import { customStylingExtra } from "../src/public/leadgen/dynamic/looks-css";
@@ -19,6 +21,8 @@ import { renderers } from "./helpers/dyn-look-base";
 import { adminRenderers } from "./helpers/dyn-look-preview";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
+
+const hasBrowser = existsSync(chromium.executablePath());
 
 // ponytail: strips the progress-row markers S2 added after BASE under ruling X34 (data only, no visual change);
 // CR-S9-12 asks S2's helper to own this "approved since BASE" list for every session.
@@ -274,7 +278,7 @@ afterAll(async () => {
 });
 
 describe("S9 §5 custom styling case 6 · theme looks unset → page bytes identical to base in all four places", () => {
-  it("draws page, canvas, Play and preview byte-identical to base at 390 and 1280, both engines", async () => {
+  (hasBrowser ? it : it.skip)("draws page, canvas, Play and preview byte-identical to base at 390 and 1280, both engines", async () => {
     for (const engine of ["dyn", "classic"] as const) {
       const fixture = lookFixture({ engine });
       const [drawToday, drawBase] = engine === "dyn" ? [drawFourPlaces, drawAtBase] : [drawOlderFourPlaces, drawOlderAtBase];
@@ -287,7 +291,7 @@ describe("S9 §5 custom styling case 6 · theme looks unset → page bytes ident
 });
 
 describe("S9 §5 custom styling case 7 · set on an older-engine funnel → engine unchanged, CSS not drawn", () => {
-  it("keeps decideEngine at classic and draws none of the box in any of the four places", async () => {
+  (hasBrowser ? it : it.skip)("keeps decideEngine at classic and draws none of the box in any of the four places", async () => {
     const plain = lookFixture({ engine: "classic" });
     const styled = withStyling("classic");
     expect(engineOf(plain)).toBe("classic");
@@ -357,7 +361,7 @@ describe("S9 §5 custom styling case 8 · stored at looks.custom_styling, never 
 });
 
 describe("S9 §5 custom styling case 9 · set on a newer-engine funnel → drawn in all four places", () => {
-  it("writes the same scoped CSS string in page, canvas, Play and preview at 390 and 1280", async () => {
+  (hasBrowser ? it : it.skip)("writes the same scoped CSS string in page, canvas, Play and preview at 390 and 1280", async () => {
     expect(customStylingExtra.key).toBe("custom_styling");
     expect(customStylingExtra.validate(PROBE)).toEqual([]);
     const scoped = customStylingExtra.css(PROBE, SCOPE);
