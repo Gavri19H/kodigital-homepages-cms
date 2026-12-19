@@ -165,6 +165,9 @@ async function differing(list: Read[], left: string | null, right: string | null
 const F1 = null;
 const F2 = () => JSON.stringify({ looks: LOOKS });
 const F3 = () => JSON.stringify({ theme_id: themeId });
+// CR-S2-22 (S0 2026-12-19): F4 also stores the engine marker, which R-h′ lets the canvas follow (the marker's own effect is
+// I2's job); F4 is compared with F3e, the same marker without looks, so only the looks differ.
+const F3e = () => JSON.stringify({ theme_id: themeId, engine: "dyn" });
 const F4 = () => JSON.stringify({ theme_id: themeId, looks: LOOKS, engine: "dyn" });
 const F5 = JSON.stringify({ version: 1, palette: PALETTE });
 const F6 = JSON.stringify({ version: 1, palette: PALETTE, looks: LOOKS });
@@ -260,8 +263,8 @@ describe("every editor read and save: a funnel's looks never change what the edi
   });
 
   it("F4 = {theme_id, looks, engine} reads exactly like F3 = {theme_id}", async () => {
-    expect(await differing(reads(), F3(), F4())).toEqual([]);
-    expect(await differing(writes({ theme_id: themeId }), F3(), F4())).toEqual([]);
+    expect(await differing(reads(), F3e(), F4())).toEqual([]);
+    expect(await differing(writes({ theme_id: themeId }), F3e(), F4())).toEqual([]);
   });
 
   it("F6 = {own palette, looks} reads exactly like F5 = {own palette} (real lint and readable findings)", async () => {
@@ -299,7 +302,7 @@ describe("planted", () => {
 
   it("an endpoint that sends theme_json without the helper is caught (F2 vs F1, F4 vs F3)", async () => {
     expect(await differing([...reads(), rawRecord], F1, F2())).toEqual([rawRecord.name]);
-    expect(await differing([...reads(), rawRecord], F3(), F4())).toEqual([rawRecord.name]);
+    expect(await differing([...reads(), rawRecord], F3e(), F4())).toEqual([rawRecord.name]);
   });
 
   it("a lint that reads theme_json without the helper is caught (F2 vs F1)", async () => {
