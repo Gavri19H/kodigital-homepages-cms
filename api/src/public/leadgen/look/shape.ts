@@ -1,26 +1,28 @@
 // The look shape in code (draw-api v1 §2, §4): the 106 look values every role uses, key parsing and validateLook.
 // Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language" — a role
 // is a designless element; these values are the design language a theme, a funnel or a part stores for it.
-// shape.v1.json is a byte copy of interface/look-shape.v1.json. Pure: no I/O; runs in the Worker and in tests.
+// shape.v2.json is a byte copy of interface/look-shape.v2.json (v1 + additions only, CR-S2-24); shape.v1.json stays as
+// the v1 record the v1 tests enumerate. Pure: no I/O; runs in the Worker and in tests.
 import type { DynIssue } from "../dynamic/registry";
 import { THEME_RECORD_FONT_NAMES } from "../designs/theme";
-import shapeJson from "./shape.v1.json";
+import shapeJson from "./shape.v2.json";
 
 export type RoleId = string;
-/** A shape key, optionally + "@desktop". */
+/** A shape key, optionally + "@desktop" or "@phone". */
 export type LookKey = string;
 export type LookValue = string | number | boolean | number[] | Record<string, unknown>;
 export type LookValues = Record<LookKey, LookValue>;
 export type Looks = Record<RoleId, LookValues>;
-export type StateName = "picked" | "hover" | "pressed" | "off" | "wrong";
-export type MotionPhase = "in" | "out";
+export type StateName = "picked" | "hover" | "pressed" | "off" | "wrong" | "stuck" | "upcoming" | "no_step";
+export type MotionPhase = "in" | "out" | "loop" | "count";
 export type LookGroup = "box" | "text" | "size" | "place" | "state" | "motion";
 /** Where a look is stored: the saved theme, the funnel's own theme record, or a part (section component node). */
 export type LookScope = "theme" | "funnel" | "part";
 
 type Range = readonly [number, number];
 /** One value rule of the shape (`values`, `states.values`, `motion.values`, `curve`). */
-export type LookSpec = "colour" | "font" | "bool" | "curve" | {
+/** v2: "space_step" / "radius_step" = a step name of the theme's spacing / corner scale (drawn by lookCss only). */
+export type LookSpec = "colour" | "font" | "bool" | "curve" | "space_step" | "radius_step" | {
   enum?: readonly string[];
   px?: Range;
   int?: Range;
@@ -35,12 +37,21 @@ export type LookSpec = "colour" | "font" | "bool" | "curve" | {
   note?: string;
   /** Roles this value is not offered on (X17: place.above_after on page): validateLook rejects it there, the panel hides it. */
   not_on?: readonly string[];
+  /** v2: the allowed values per role; the value is offered only on the listed roles. */
+  enum_per_role?: Readonly<Record<string, readonly string[]>>;
+  /** v2: a state value offered only on these state names / a motion value only on these phases. */
+  only_on?: readonly string[];
+  only_on_phase?: readonly string[];
+  reader?: string;
+  /** v2: set on a v1 key whose oneOf adds v2 forms after its v1 form (oneOf[0] is the v1 form). */
+  v2?: string;
 };
 
 export interface LookShape {
   version: number;
   colour_roles: readonly string[];
   desktop: { suffix: string };
+  phone: { suffix: string };
   values: Readonly<Record<string, LookSpec>>;
   states: { names: readonly string[]; values: Readonly<Record<string, LookSpec>> };
   motion: { phases: readonly string[]; values: Readonly<Record<string, LookSpec>> };
@@ -53,9 +64,11 @@ export interface LookShape {
 
 export interface LookKeyInfo {
   group: LookGroup;
-  /** The key without "@desktop". */
+  /** The key without "@desktop" / "@phone". */
   base: string;
   desktop: boolean;
+  /** Set (true) only on a "@phone" key, so v1 keys parse exactly as before. */
+  phone?: true;
   state?: StateName;
   phase?: MotionPhase;
   afterRole?: RoleId;
@@ -79,6 +92,8 @@ const AFTER = "place.above_after.";
 const AFTER_SPEC = "place.above_after.<role>";
 const BOX_GROUPS = new Set<string>(["box", "text", "size", "place"]);
 const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+export const SPACE_STEPS: readonly string[] = ["xs", "sm", "md", "lg", "xl", "xxl"];
+export const RADIUS_STEPS: readonly string[] = ["sm", "md", "lg", "xl", "full"];
 const NUMBER_TEXT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const FONTS: ReadonlySet<string> = new Set(THEME_RECORD_FONT_NAMES);
 
@@ -133,6 +148,7 @@ export function lookValidator(shape: LookShape): {
   const roles: ReadonlySet<string> = new Set(shape.roles.map(r => r.id));
   const colours: ReadonlySet<string> = new Set(shape.colour_roles);
   const suffix = shape.desktop.suffix;
+  const phoneSuffix = shape.phone.suffix;
   const values = new Map(Object.entries(shape.values));
   const states: ReadonlySet<string> = new Set(shape.states.names);
   const stateValues = new Map(Object.entries(shape.states.values));
@@ -142,18 +158,26 @@ export function lookValidator(shape: LookShape): {
   function resolve(key: unknown): Resolved | null {
     if (typeof key !== "string") return null;
     const desktop = key.endsWith(suffix);
-    const base = desktop ? key.slice(0, -suffix.length) : key;
+    const phone = !desktop && key.endsWith(phoneSuffix);
+    const base = desktop ? key.slice(0, -suffix.length) : phone ? key.slice(0, -phoneSuffix.length) : key;
     const at = (info: Omit<LookKeyInfo, "base" | "desktop">, spec: LookSpec | undefined, label: string): Resolved | null =>
-      spec === undefined ? null : { info: { ...info, base, desktop }, spec, label: desktop ? `${label} on desktop` : label };
+      spec === undefined ? null : {
+        info: { ...info, base, desktop, ...(phone && { phone: true as const }) }, spec,
+        label: desktop ? `${label} on desktop` : phone ? `${label} on phones` : label,
+      };
+    const limited = (spec: LookSpec | undefined, field: "only_on" | "only_on_phase", name: string) =>
+      typeof spec === "object" && spec[field] !== undefined && !spec[field]!.includes(name);
     const parts = base.split(".");
     const [group, name, value] = parts;
     if (group === "state") {
       if (parts.length !== 3 || !states.has(name!) || !stateValues.has(value!)) return null;
+      if (limited(stateValues.get(value!), "only_on", name!)) return null;
       const label = `${own(STATE_LABELS, name!) ?? capital(words(name!))} ${own(STATE_VALUE_LABELS, value!) ?? words(value!)}`;
       return at({ group, state: name as StateName }, stateValues.get(value!), label);
     }
     if (group === "motion") {
       if (parts.length !== 3 || !phases.has(name!) || !motionValues.has(value!)) return null;
+      if (limited(motionValues.get(value!), "only_on_phase", name!)) return null;
       const label = `${own(PHASE_LABELS, name!) ?? capital(words(name!))} ${own(MOTION_VALUE_LABELS, value!) ?? words(value!)}`;
       return at({ group, phase: name as MotionPhase }, motionValues.get(value!), label);
     }
@@ -189,6 +213,8 @@ export function lookValidator(shape: LookShape): {
       if (spec === "font") return typeof v === "string" && FONTS.has(v);
       if (spec === "bool") return typeof v === "boolean";
       if (spec === "curve") return ok(shape.curve, v);
+      if (spec === "space_step") return typeof v === "string" && SPACE_STEPS.includes(v);
+      if (spec === "radius_step") return typeof v === "string" && RADIUS_STEPS.includes(v);
       return false;
     }
     if (spec.enum) return typeof v === "string" && spec.enum.includes(v);
@@ -214,6 +240,8 @@ export function lookValidator(shape: LookShape): {
       if (spec === "font") return `one of these fonts: ${either([...FONTS])}`;
       if (spec === "bool") return "true or false";
       if (spec === "curve") return describe(shape.curve);
+      if (spec === "space_step") return `a theme spacing step (${either(SPACE_STEPS.map(e => `"${e}"`))})`;
+      if (spec === "radius_step") return `a theme corner step (${either(RADIUS_STEPS.map(e => `"${e}"`))})`;
       return "a valid value";
     }
     const steps = spec.step === undefined ? "" : ` in steps of ${spec.step}`;
@@ -284,7 +312,8 @@ export function lookValidator(shape: LookShape): {
         const path = `${role}.${key}`;
         const hit = resolve(key);
         if (!hit) { add(path, `"${key}" is not a known look setting.`); continue; }
-        if (typeof hit.spec === "object" && hit.spec.not_on?.includes(role)) {
+        const spec = lookSpecOn(hit.spec, role);
+        if (spec === null) {
           add(path, `${hit.label} is not offered on the ${words(role)}.`);
           continue;
         }
@@ -292,7 +321,7 @@ export function lookValidator(shape: LookShape): {
           add(path, `${hit.label} is empty. Leave it out to use the default.`);
           continue;
         }
-        const problem = valueProblem(hit.spec, value, hit.label);
+        const problem = valueProblem(spec, value, hit.label);
         if (problem) add(path, problem);
       }
     }
@@ -300,6 +329,15 @@ export function lookValidator(shape: LookShape): {
   }
 
   return { resolve, validate };
+}
+
+/** The rule of `spec` on `role`: null when it is not offered there (`not_on`; v2 `enum_per_role` without the role). */
+export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {
+  if (typeof spec !== "object") return spec;
+  if (spec.not_on?.includes(role)) return null;
+  if (spec.enum_per_role === undefined) return spec;
+  const values = Object.hasOwn(spec.enum_per_role, role) ? spec.enum_per_role[role] : undefined;
+  return values === undefined ? null : { enum: values };
 }
 
 const SHIPPED = lookValidator(LOOK_SHAPE);
@@ -311,12 +349,12 @@ export function parseLookKey(key: string): LookKeyInfo | null {
 }
 
 /** Look values per role: the shape's `values` (place.above_after.<role> counted once) + every state × state value +
- *  every motion phase × motion value (= count.total, 106). */
+ *  every motion phase × motion value, less the v2 pairs a value's only_on / only_on_phase leaves out (= count.total). */
 export function lookKeyCount(): number {
   const s = LOOK_SHAPE;
-  return Object.keys(s.values).length
-    + s.states.names.length * Object.keys(s.states.values).length
-    + s.motion.phases.length * Object.keys(s.motion.values).length;
+  const pairs = (names: readonly string[], values: Readonly<Record<string, LookSpec>>, field: "only_on" | "only_on_phase") =>
+    names.reduce((n, name) => n + Object.values(values).filter(v => typeof v !== "object" || v[field]?.includes(name) !== false).length, 0);
+  return Object.keys(s.values).length + pairs(s.states.names, s.states.values, "only_on") + pairs(s.motion.phases, s.motion.values, "only_on_phase");
 }
 
 /** Shape and range check of stored looks `{ [role]: { [key]: value } }` at a scope. Unknown role or key, a wrong
@@ -325,7 +363,7 @@ export function lookKeyCount(): number {
 /** Whether `key` is offered on `role` (a known key not excluded by its `not_on`); the panel and check 7 skip the rest. */
 export function lookKeyOffered(role: string, key: string): boolean {
   const spec = SHIPPED.resolve(key)?.spec;
-  return spec !== undefined && !(typeof spec === "object" && spec.not_on?.includes(role));
+  return spec !== undefined && lookSpecOn(spec, role) !== null;
 }
 
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {

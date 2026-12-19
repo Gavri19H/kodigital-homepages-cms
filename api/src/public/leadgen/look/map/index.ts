@@ -9,7 +9,8 @@
 //
 // The import list below was generated once from the universe. A NEW ENTRY FILE (a catalogue entry added after G1)
 // needs one import line here and its name in FILES — dyn-look-l1-map fails until it is added.
-import type { LookKey, LookValues, RoleId } from "../shape";
+import { companionTargets, rowLookKey, rowRoles } from "../project";
+import type { LookKey, LookValue, LookValues, RoleId } from "../shape";
 import partButton from "./part-button.json";
 import partChoice from "./part-choice.json";
 import partPictureAnswers from "./part-picture-answers.json";
@@ -108,7 +109,7 @@ export interface MapBinding {
   typePaths?: Readonly<Record<string, string>>;
 }
 
-/** One mapping row = look-shape.v1.json `mapping_row` (11 fields). */
+/** One mapping row = look-shape.v2.json `mapping_row`. */
 export interface MapRow {
   control: string;
   entry: string;
@@ -120,6 +121,10 @@ export interface MapRow {
   /** preset rows: option key → the look values its chip writes. The key is the STORED value of the old field (the
    *  valueMap `stored`; its JSON text for a non-string), never the editor label (the valueMap `option`). */
   options: Readonly<Record<string, LookValues>>;
+  /** X64: constants written with the primary value. A bare key belongs to this role, "<role>:<key>" to that role. */
+  companions?: Readonly<Record<string, LookValue>>;
+  /** X64: multiply an old number by this factor for the look unit. Options already use look units. */
+  factor?: number;
   /** true: the row's keys carry "@desktop". */
   desktop: boolean;
   /** behaviour/content rows only. */
@@ -142,12 +147,12 @@ const FILES: readonly (readonly unknown[])[] = [
 /** Every mapping row, entry files in catalogue order. */
 export const MAP_ROWS: readonly MapRow[] = FILES.flat() as MapRow[];
 
-const DESKTOP = "@desktop";
-
-/** The stored keys a look row writes: `look` and every option's keys, with "@desktop" on a desktop row. */
+/** One index entry per destination, including options and companions that share a key. */
 function rowKeys(r: MapRow): string[] {
-  const keys = new Set([...r.look, ...Object.values(r.options).flatMap(o => Object.keys(o))]);
-  return [...keys].map(k => r.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k);
+  const primary = [...r.look, ...Object.values(r.options).flatMap(o => Object.keys(o))];
+  const keys = new Set(primary.map(k => `${r.role} ${rowLookKey(r, k)}`));
+  for (const { role, key } of companionTargets(r)) keys.add(`${role} ${key}`);
+  return [...keys];
 }
 
 function group(keysOf: (r: MapRow) => readonly string[]): ReadonlyMap<string, readonly MapRow[]> {
@@ -162,8 +167,8 @@ function group(keysOf: (r: MapRow) => readonly string[]): ReadonlyMap<string, re
 
 const isLook = (r: MapRow) => r.kind === "look" && r.role !== "";
 const BY_ENTRY = group(r => [r.entry]);
-const BY_ROLE = group(r => isLook(r) ? [r.role] : []);
-const BY_KEY = group(r => isLook(r) ? rowKeys(r).map(k => `${r.role} ${k}`) : []);
+const BY_ROLE = group(r => isLook(r) ? rowRoles(r) : []);
+const BY_KEY = group(r => isLook(r) ? rowKeys(r) : []);
 const NONE: readonly MapRow[] = [];
 
 /** The rows of one catalogue entry (= map/<entry>.json), in catalogue order. */

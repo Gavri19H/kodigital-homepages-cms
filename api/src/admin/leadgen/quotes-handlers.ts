@@ -28,14 +28,14 @@
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
-import { funnelLooksOf, type Looks } from "../../public/leadgen/look/index";
-import { frameConfigWithLooks } from "../../public/leadgen/look/precedence";
+import { funnelLooksOf } from "../../public/leadgen/look/index";
+import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
-import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
+import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
 // through (parity by construction — the admin structure panel and the live
@@ -146,7 +146,7 @@ import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 // parity by construction, never a fork), and the activation preflight adopts
 // the 03 §3.6 problems[] projection over the frozen frame/theme validators.
 import {
-  renderVariantSectionsHtml, resolveFrameComposition,
+  dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition,
 } from "../../public/leadgen/serve";
 import {
   renderLegacyShell,
@@ -191,7 +191,7 @@ import type {
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
 import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
-import { dynRoleVarsCss, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
+import { dynRoleVarsCss, funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
@@ -6034,10 +6034,11 @@ export interface ComposedVariantPreviewInput {
   funnel: LeadgenFunnelRow;
   variant: LeadgenFunnelVariantRow;
   sections: LeadgenSectionRow[]; // ordered (variant section order)
+  header?: ResolvedActivatedFunnel["header"];
   siteBranding?: SiteBranding | null;
   progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
   // R6-INT3: the quote's saved dyn as the live config carries it (readPreviewQuoteDyn); absent = none saved.
-  quoteDyn?: Record<string, unknown>;
+  quoteDyn?: LeadgenPublicConfig["dyn"];
   // --- v2.5 13 §13.4 additive (Phase B) --------------------------------------
   mode?: "frame" | "section" | "all";
   visibleIndex?: number; // mode:"section" — the ordered index shown (default 0)
@@ -6242,10 +6243,7 @@ export function renderComposedVariantPreview(
   // Phase-A contract: a mode-less call still reports "no composed frame".
   if (plainComposition === null && input.mode === undefined) return null;
 
-  const resolvedSections: ResolvedFunnelSection[] = input.sections.map((section, index) => ({
-    position: index,
-    section,
-  }));
+  const resolved = buildPreviewResolved(input.quote, input.funnel, input.variant, input.sections);
   const effectiveDesign = plainComposition === null ? design : plainComposition.effectiveTokens.design;
   const scope = `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`;
   const chromeCss =
@@ -6254,29 +6252,43 @@ export function renderComposedVariantPreview(
       : funnelChromeCss(plainComposition.effectiveTokens.design, scope, { frameRegions: true });
   // The same §15.4 config echo the legacy preview carries — over the EFFECTIVE
   // design tokens on the frame path, exactly like the served shell (09 §9.2).
-  const config: LeadgenPublicConfig = buildPublicConfig(
-    buildPreviewResolved(input.quote, input.funnel, input.variant, input.sections),
-    effectiveDesign as FunnelDesign,
-  );
+  const config = buildPublicConfig(resolved, effectiveDesign);
   // R6-INT3: serve.ts renderFunnelShell's dyn-page check — the live config carries the quote's saved dyn as
   // config.dyn — over the winning theme and the frame's progress packs; a dyn page serves the touch-safe answer
   // hover (W2-D). The echoed config keeps its bytes.
   const framePacks = registeredFrameProgressStyle(plainComposition?.frame.progress?.style)?.packs ?? [];
-  const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
-  const dynamicPage = decideEngine({ config: liveConfig, themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length,
+  const page = { themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!plainComposition?.frame.header.enabled };
+  const looks = { saved: input.themeRecord?.looks, funnel: funnelLooksOf(frameSource.theme_json) };
+  if (input.header) {
+    looks.funnel = funnelLooksWithOldFields(looks.funnel, looks.saved, frameSource.theme_json, frameSource.frame_config_json);
+  }
+  const header = input.header && sectionsWithOldLooks({ sections: input.header }, looks).sections;
+  // The visitor projection removes the header setting (including empty dyn parents)
+  // and publishes only the detached parts on a page already using the newer engine.
+  const liveConfig = input.quoteDyn?.quote?.header !== undefined
+    ? buildPublicConfig({ ...resolved, dyn: input.quoteDyn, header }, effectiveDesign, undefined, null, page)
+    : input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
+  const dynamicPage = decideEngine({ config: liveConfig.header ? { ...liveConfig, header: undefined } : liveConfig,
+    themeDyn: page.themeDyn, framePacks: page.framePacks,
     marker: readEngineMarker(input.funnel.theme_json) }) === "dyn";
   // S2 item 5 (serve.ts renderFunnelShell): on a dyn page the frame draws each frame look control's stored value through
   // its old field too, in memory (look/precedence.ts frameConfigWithLooks; progress look fields only, so the progress
   // style, packs and design tokens above stay as they are). Nothing stored in looks: the same composition.
-  const shownFrame = dynamicPage ? frameConfigWithLooks(frameSource.frame_config_json, {
-    saved: (input.themeRecord as { looks?: Looks } | null | undefined)?.looks, funnel: funnelLooksOf(frameSource.theme_json) })
-    : frameSource.frame_config_json;
+  const shownFrame = dynamicPage ? frameConfigWithLooks(frameSource.frame_config_json, looks) : frameSource.frame_config_json;
   const composition = shownFrame === frameSource.frame_config_json ? plainComposition
     : resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame as string }, design, input.themeRecord ?? null);
+  let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
+  if (dynamicPage && composition?.frame.header.enabled && header?.[0] && liveConfig.header) {
+    config.header = liveConfig.header;
+    headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding);
+  }
   // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
   const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
+  const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
-    (frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign) : "") +
+    (hasHeaderParts && composition ? dynamicPageCss(liveConfig, input.themeRecord ?? null, composition.effectiveTokens.roles,
+      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
+      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign) : "") +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 
@@ -6299,6 +6311,7 @@ export function renderComposedVariantPreview(
       frame: composition.frame,
       siteBranding: input.siteBranding ?? null,
       progressCounter: input.progressCounter,
+      headerSlots,
       headerScreen: headerScreenFor(liveConfig, input.mode === "frame" ? undefined : input.sections[step - 1]?.public_id),
       // Round-4 P5b (10B admin leg, conductor-granted): the no-logo hint
       // (frame.ts renderNoLogoHint, [data-admin-preview-hint="1"]) is gated
@@ -6333,7 +6346,7 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    const customHeader = frame && (framePacks.length || frame.header.brand_name_mode || frame.header.row_height_px ||
+    const customHeader = frame && (hasHeaderParts || framePacks.length || frame.header.brand_name_mode || frame.header.row_height_px ||
       counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
       frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||
       counter?.total || counter?.start_offset !== undefined || screens.some(s => s.logo_align || s.counter_number || s.back_button === "arrow_only"));
@@ -6359,7 +6372,7 @@ export function renderComposedVariantPreview(
   // Shell), so "runtime, quote preview, and section-in-frame preview share
   // identical resolution" holds for the §7 field-size tier as well.
   const allSectionsHtml = renderVariantSectionsHtml(
-    resolvedSections,
+    resolved.sections,
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
@@ -6711,6 +6724,7 @@ async function composedVariantPreviewResponse(
     { sample: true },
   );
   const quoteDyn = await readPreviewQuoteDyn(c.env.DB, { quoteId: owner.quote.id, funnelId: owner.funnel.id, variantId: variant.id });
+  const header = await loadPreviewHeader(c.env.DB, quoteDyn, sections);
   // M02: the composed preview draws the funnel's part looks (in-memory rows only).
   applyQuotePartLooks(sections.map(section => ({ section })), quoteDyn);
   const progressCounter = previewProgressCounter(quoteDyn);
@@ -6719,6 +6733,7 @@ async function composedVariantPreviewResponse(
     funnel: owner.funnel,
     variant,
     sections,
+    header,
     siteBranding,
     progressCounter,
     quoteDyn,
