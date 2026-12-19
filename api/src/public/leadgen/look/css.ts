@@ -31,7 +31,7 @@ import { THEME_RECORD_FONT_STACKS, isThemeRecordFontName } from "../designs/them
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
-  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, STATE_NAMES, parseLookKey, validateLook,
+  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
@@ -64,7 +64,20 @@ const DESKTOP_MIN = /^\d+(?:\.\d+)?(?:px|em|rem)$/;
 const AFTER = "place.above_after.";
 const AFTER_KEY = "place.above_after.<role>";
 
-const px = (v: LookValue | undefined) => `${Number(v ?? 0)}px`;
+const px = (v: LookValue | undefined) => typeof v === "string" && v.startsWith("var(--lg-") ? v : `${Number(v ?? 0)}px`;
+// v2 rule T-n (CR-S2-24 condition 2): a theme step name is drawn here only, as the theme's own variable
+// (var(--lg-space-<step>) / var(--lg-radius-<step>), shape "space_step" / "radius_step"), picked by the key's own rule:
+// the two scales share names (sm, md, lg, xl). No reader, panel or role file ever gets the resolved value.
+const STEP_KIND: ReadonlyMap<string, { kind: "space" | "radius"; steps: readonly string[] }> = new Map(
+  Object.entries(LOOK_SHAPE.values).flatMap(([key, spec]): [string, { kind: "space" | "radius"; steps: readonly string[] }][] => {
+    const alts = typeof spec === "object" ? spec.oneOf ?? [] : [];
+    return alts.includes("space_step") ? [[key, { kind: "space" as const, steps: SPACE_STEPS }]]
+      : alts.includes("radius_step") ? [[key, { kind: "radius" as const, steps: RADIUS_STEPS }]] : [];
+  }));
+const stepped = (key: string, v: LookValue): LookValue => {
+  const step = STEP_KIND.get(key);
+  return step && typeof v === "string" && step.steps.includes(v) ? `var(--lg-${step.kind}-${v})` : v;
+};
 /** Colour: a theme colour role → var(--lg-dyn-role-<role>) and an own_RRGGBB pick → #RRGGBB (designs/colour.ts
  *  funnelColourCss), a hex colour as given. */
 const colour = (v: LookValue | undefined, missing = "currentColor") =>
@@ -429,7 +442,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     const phones = new Map<string, LookValue>();
     for (const [key, value] of Object.entries(values)) {
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
-      if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, value);
+      if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
     write(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
