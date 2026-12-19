@@ -2,9 +2,9 @@
 // (the universe, scripts/dyn-look/map-list.ts) has exactly one mapping row in look/map/*.json. A row's kind is
 // look|behaviour|content; a look row carries look_kind value|preset|state|motion and points at look-shape keys; a
 // behaviour/content row says why. A row with an empty kind is listed but not mapped yet.
-// Phase target (env LOOKS_PHASE, else the `phase:` line of $MISSION/interface/rule-tests.txt, else G1):
+// Phase target (env LOOKS_PHASE, else the `phase:` line of look/rule-tests.txt, else G1):
 //   G1 = every universe control listed + every row of the four G1 mapping files mapped; G2 = every row mapped.
-// The real `it`s fail with "look module missing" until the look core (shape.v1.json, map/) exists.
+// Mapped keys use shape.v2.json. Only the historical X57 absence claims use shape.v1.json.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,9 @@ import { mapUniverse } from "../scripts/dyn-look/map-list";
 import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
 import { MAP_ROWS, type MapRow as LookRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook, lookSpecOf, oldToLook, type OldFieldSource } from "../src/public/leadgen/look/project";
-import { LOOK_ROLES, parseLookKey, validateLook, type LookScope, type LookSpec } from "../src/public/leadgen/look/shape";
+import {
+  LOOK_ROLES, lookKeyOffered, lookSpecOn, parseLookKey, validateLook, type LookScope, type LookShape, type LookSpec,
+} from "../src/public/leadgen/look/shape";
 import { afterAll } from "vitest";
 import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
 import { LOOK_SCOPE, roleSelectors } from "../src/public/leadgen/look/index";
@@ -23,7 +25,8 @@ import type { ProbeResult } from "./helpers/dyn-look-behaviour-probe";
 const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = "src/public/leadgen/look";
 const MAP_DIR = `${LOOK}/map`;
-const SHAPE = `${LOOK}/shape.v1.json`;
+const SHAPE = `${LOOK}/shape.v2.json`;
+const X57_V1_KEYS: ReadonlySet<string> = shapeKeysOf(JSON.parse(readFileSync(join(API, LOOK, "shape.v1.json"), "utf8")));
 const RULE_TESTS = join(API, LOOK, "rule-tests.txt");
 // X57 (S0): the G1-file rows that stay unmapped for a §6 rule 2 conflict or a drawing v1 cannot match, by exact id
 // ("id | cause | what's missing", S0 installs it); a row is also resolved when its why names a v1 key the shape lacks.
@@ -94,13 +97,18 @@ export function checkParity(
     if (r.kind === "look") {
       if (!r.look_kind || !LOOK_KINDS.includes(r.look_kind)) problems.push(`look row without look_kind: ${id}`);
       const keys = [...(r.look ?? []), ...Object.values(r.options ?? {}).flatMap(o => Object.keys(o))];
-      for (const key of new Set(keys)) if (!shapeKeys.has(key)) problems.push(`look key not in shape: ${id} ${key}`);
+      for (const key of new Set(keys)) {
+        if (!shapeKeys.has(key)) problems.push(`look key not in shape: ${id} ${key}`);
+        else if (typeof r.role === "string" && (!LOOK_ROLES.includes(r.role) || !lookKeyOffered(r.role, key))) {
+          problems.push(`look key not offered on ${r.role}: ${id} ${key}`);
+        }
+      }
     }
     if ((r.kind === "behaviour" || r.kind === "content") && !r.why?.trim()) problems.push(`${r.kind} row without why: ${id}`);
     if (isMapped(r)) { if (known.has(id)) { mapped.add(id); if (g1Unmapped.has(id)) problems.push(`listed in i5-g1-unmapped but mapped: ${id}`); } }
     // X57 (S0): at G1 an unmapped G1-file row is resolved by (b) a why naming v1 keys the shape lacks, a §6 rule 2
     // shortcut (it writes existing mapped values), or (c)/(x) its exact id in interface/i5-g1-unmapped.txt.
-    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && absentKeys(r.why, shapeKeys)) unmappedG1.absentKey++;
+    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && absentKeys(r.why, X57_V1_KEYS)) unmappedG1.absentKey++;
     else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && /^§6 rule 2 shortcut\b/.test(r.why ?? "")) unmappedG1.shortcut++;
     else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && g1Unmapped.has(id)) unmappedG1.listed++;
     // X20: an unmapped row reserved for a role that lands after G1 (role set, not a G1 role) is outside the G1 target.
@@ -112,19 +120,25 @@ export function checkParity(
   return { problems, listed: seen.size, mapped: mapped.size, ...(unmappedG1.absentKey + unmappedG1.listed + unmappedG1.shortcut ? { unmappedG1 } : {}) };
 }
 
-/** Look-shape keys from shape.v1.json (sessions/S2.md skeleton): values (with <role> expanded over roles), the
- *  state.<name>.<value> and motion.<phase>.<value> keys, and each key's desktop twin. A flat file = its own keys. */
-function shapeKeysOf(shape: Record<string, any>): Set<string> {
+/** Enumerate each version's own roles, legal state and motion pairs, and responsive suffixes. */
+function shapeKeysOf(shape: Partial<LookShape>): Set<string> {
   const base: string[] = [];
   if (!shape.values) base.push(...Object.keys(shape));
   for (const k of Object.keys(shape.values ?? {})) {
     if (k.includes("<role>")) base.push(...(shape.roles ?? []).map((role: string | { id: string }) => k.replace("<role>", typeof role === "string" ? role : role.id)));
     else base.push(k);
   }
-  for (const n of shape.states?.names ?? []) for (const v of Object.keys(shape.states.values ?? {})) base.push(`state.${n}.${v}`);
-  for (const p of shape.motion?.phases ?? []) for (const v of Object.keys(shape.motion.values ?? {})) base.push(`motion.${p}.${v}`);
-  const suffix = shape.desktop?.suffix ?? "@desktop";
-  return new Set(base.flatMap(k => [k, k + suffix]));
+  if (shape.states) for (const name of shape.states.names) for (const [key, spec] of Object.entries(shape.states.values)) {
+    if (typeof spec === "object" && spec.only_on?.includes(name) === false) continue;
+    base.push(`state.${name}.${key}`);
+  }
+  if (shape.motion) for (const phase of shape.motion.phases) for (const [key, spec] of Object.entries(shape.motion.values)) {
+    if (typeof spec === "object" && spec.only_on_phase?.includes(phase) === false) continue;
+    base.push(`motion.${phase}.${key}`);
+  }
+  const suffixes = ["", shape.desktop?.suffix ?? "@desktop"];
+  if (shape.phone) suffixes.push(shape.phone.suffix);
+  return new Set(base.flatMap(k => suffixes.map(suffix => k + suffix)));
 }
 
 function readPhase(): Phase {
@@ -261,18 +275,33 @@ describe("planted", () => {
     expect(parity.problems).toEqual([`duplicate row: ${target} (2 rows)`]);
     expect(parity.listed).toBe(UNIVERSE_SIZE);
   });
+
+  it("X57: v2 additions still count as absent in v1 at G1, but one remaining unmapped row fails G2", () => {
+    const current = loadLook().shapeKeys;
+    const rows = full();
+    const deferred = rows[at(rows)]!;
+    deferred.kind = "";
+    deferred.why = "X20: (v1 key absent: place.offset_x, state.stuck.*, text.size@phone)";
+    expect(checkParity(universe, rows, current, "G1")).toEqual({
+      problems: [], listed: UNIVERSE_SIZE, mapped: UNIVERSE_SIZE - 1, unmappedG1: { absentKey: 1, listed: 0, shortcut: 0 },
+    });
+    expect(checkParity(universe, rows, current, "G2")).toEqual({
+      problems: [`not mapped (G2): ${target}`], listed: UNIVERSE_SIZE, mapped: UNIVERSE_SIZE - 1,
+    });
+    deferred.why = "X20: (v1 key absent: place.offset_x, place.above_after.headline@desktop)";
+    expect(checkParity(universe, rows, current, "G1").problems).toEqual([`not mapped (G1): ${target}`]);
+  });
 });
 
 // ---- S2-R2R3 (interface review F8, F1, m): "mapped" is strict ----
 // A row with a kind counts as mapped only if every check below holds; each failure is named by its check:
 //   kind           kind is look|behaviour|content
-//   role           a look row's role is a shape role
+//   role           a look row's role is a shape role offering every declared and option key
 //   look_kind      a look row's look_kind is value|preset|state|motion
 //   key-parse      every `look` and option key parses (parseLookKey); a look row writes at least one key
 //   key-group      every key is in the group its look_kind allows: value/preset → box/text/size/place, state → state.*,
 //                  motion → motion.*
-//   desktop        a desktop row's keys take "@desktop" (shape v1: every key K may be stored as K@desktop, so today it
-//                  fails only together with key-parse)
+//   desktop        a desktop row's keys take "@desktop" (a phone key cannot also take a desktop suffix)
 //   options-cover  a preset row's options cover every stored value of its binding (valueMap[].stored, JSON text for
 //                  non-strings) and the binding's absentOption when it has one
 //   options-valid  each option's values pass validateLook({ [role]: values }, <scope of the row's owner>)
@@ -305,7 +334,8 @@ const sameValues = (a: Record<string, unknown>, b: Record<string, unknown>) => {
 };
 
 /** A valid sample of a shape value: mid-range number on its step, 2nd enum member, the `stored` string form. */
-function sampleOf(spec: LookSpec | undefined): unknown {
+function sampleOf(spec: LookSpec | undefined, role?: string): unknown {
+  if (spec && role) spec = lookSpecOn(spec, role) ?? undefined;
   if (spec === "colour") return "#336699";
   if (spec === "font") return THEME_RECORD_FONT_NAMES[1] ?? THEME_RECORD_FONT_NAMES[0];
   if (spec === "bool") return true;
@@ -347,7 +377,7 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
   const samples: { stored: unknown; path: string }[] = b.valueMap.length
     ? b.valueMap.filter(e => e.stored !== undefined).map(e => ({ stored: e.stored, path: e.path || b.path }))
     : preset ? Object.keys(row.options).map(stored => ({ stored, path: b.path }))
-    : row.look.length ? [{ stored: sampleOf(lookSpecOf(row.look[0]!)), path: b.path }] : [];
+    : row.look.length ? [{ stored: sampleOf(lookSpecOf(row.look[0]!), row.role), path: b.path }] : [];
   const out: string[] = [];
   for (const { stored, path } of samples) {
     if (path.split(".").includes("$row")) { out.push(`${b.owner}:${path} walks list rows ($row), so effectiveLook reads no old value`); continue; }
@@ -384,11 +414,15 @@ export function strictProblems(row: LookRow): StrictProblem[] {
   const options = Object.entries(row.options ?? {});
   const keys = [...new Set([...(row.look ?? []), ...options.flatMap(([, o]) => Object.keys(o))])];
   if (!keys.length) add("key-parse", "the row writes no look key");
-  let parsed = keys.length > 0;
+  let canProject = keys.length > 0;
   for (const key of keys) {
     const info = parseLookKey(key);
-    if (!info) { parsed = false; add("key-parse", `"${key}" is not a look key`); }
+    if (!info) { canProject = false; add("key-parse", `"${key}" is not a look key`); }
     else if (groups && !groups.includes(info.group)) add("key-group", `"${key}" is a ${info.group} key; look_kind ${row.look_kind} takes ${groups.join("/")}`);
+    if (info && roleOk && !lookKeyOffered(row.role, key)) {
+      canProject = false;
+      add("role", `"${key}" is not offered on "${row.role}"`);
+    }
     if (row.desktop && parseLookKey(key.endsWith(DESKTOP) ? key : key + DESKTOP)?.desktop !== true) add("desktop", `"${key}" does not take "${DESKTOP}"`);
   }
   const b = row.binding;
@@ -404,7 +438,7 @@ export function strictProblems(row: LookRow): StrictProblem[] {
       if (issues.length) add("options-valid", `option ${JSON.stringify(name)} at ${scope} scope: ${issues.map(i => i.message).join(" ")}`);
     }
   }
-  if (roleOk && groups && parsed) for (const p of writeThrough(row, scope)) add("write-through", p);
+  if (roleOk && groups && canProject) for (const p of writeThrough(row, scope)) add("write-through", p);
   return out;
 }
 
@@ -429,6 +463,50 @@ describe("planted", () => {
     expect(strictProblems(good)).toEqual([]);
     return checksOf(bad);
   };
+
+  const keyProblems = (row: LookRow) => checkParity([row], [{ ...row }], loadLook().shapeKeys, "G2").problems;
+
+  it("v2: mapped values, expanded roles, states and motion accept both responsive suffixes", () => {
+    const { shapeKeys } = loadLook();
+    // The shape counts place.above_after.<role> once. Each expansion has base, phone and desktop keys.
+    expect(shapeKeys.size).toBe((LOOK_SHAPE.count.total! - 1 + LOOK_ROLES.length) * 3);
+    expect([...shapeKeys].filter(key => !parseLookKey(key))).toEqual([]);
+    for (const [role, look_kind, base] of [
+      ["slot", "value", "place.offset_x"], ["answer_card", "value", "place.above_after.answer_list"],
+      ["progress_row", "state", "state.no_step.visible"], ["big_number", "motion", "motion.count.from"],
+    ] as const) for (const suffix of ["", "@phone", "@desktop"]) {
+      const key = base + suffix;
+      const row = { ...value, role, look_kind, look: [key] };
+      expect(keyProblems(row), key).toEqual([]);
+      expect(strictProblems(row), key).toEqual([]);
+    }
+  });
+
+  it("v2: illegal state/value and phase/value pairs stay out of the key set, including option keys", () => {
+    const state: LookRow = { ...value, look_kind: "state", look: ["state.hover.marker@phone"] };
+    const motion: LookRow = { ...value, look_kind: "motion", look: ["motion.loop.effect"], options: { run: { "motion.loop.type@desktop": "fade" } } };
+    expect(keyProblems(state)).toEqual([`look key not in shape: ${state.control} state.hover.marker@phone`]);
+    expect(keyProblems(motion)).toEqual([`look key not in shape: ${motion.control} motion.loop.type@desktop`]);
+    expect(checksOf(state)).toEqual(["key-parse"]);
+    expect(checksOf(motion)).toEqual(["key-parse", "options-valid"]);
+  });
+
+  it("v2: mapped keys must be offered on the role and enum values must belong to that role", () => {
+    const variant = { ...value, role: "progress_label", look: ["place.variant@phone"] };
+    expect(strictProblems(variant)).toEqual([]);
+    expect(checksOf({ ...variant, role: "headline" })).toEqual(["role"]);
+    const badOption = { ...variant, options: { show: { "place.variant@phone": "list" } } };
+    expect(checksOf(badOption)).toEqual(["options-valid"]);
+    const optionOnly = { ...value, role: "progress_label", options: { bold: { "text.weight": 700 } } };
+    expect(keyProblems(optionOnly)).toEqual([`look key not offered on progress_label: ${value.control} text.weight`]);
+    expect(checksOf(optionOnly)).toEqual(["role", "options-valid"]);
+    // The valid preset options never write these declared keys, so write-through alone cannot catch them.
+    for (const [role, key] of [["headline", "place.variant"], ["progress_label", "text.weight@desktop"]] as const) {
+      const bad = { ...preset, role, look: [key] };
+      expect(keyProblems(bad)).toEqual([`look key not offered on ${role}: ${bad.control} ${key}`]);
+      expect(checksOf(bad)).toEqual(["role"]);
+    }
+  });
 
   it("strict: the good rows (value, preset with a JSON-text option and a C6 path, behaviour, desktop) pass", () => {
     for (const row of [value, preset, behaviour, { ...value, desktop: true }, { ...value, look_kind: "state", look: ["state.picked.fill"] }]) {
