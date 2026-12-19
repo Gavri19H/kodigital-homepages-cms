@@ -79,6 +79,7 @@
 //  78. (answer cards r4, B5') Pair left-over pictures by total count instead of kind by kind -> test 30 red.
 //  79. (X61 c) Measure the picked look only on the box around the words, not on the answer card's own box -> test 31 red.
 //  80. (X61 c) Store nothing for a picked look with no transform (so another type's scale becomes the theme's) -> test 31 red.
+//  81. (X61 d) Leave a part's old field that beats a theme key in place (no part key with the theme value) -> test 32 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -1036,5 +1037,29 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ]);
     expect(v1.unmapped).toEqual([]);
     expect(await afterApply(v1, group, "answer_card")).toEqual([]);
+  });
+  it("32. where a part's old field beats a theme key, the part stores the theme value (S2's own resolution)", async () => {
+    const shape = { ...r4shape, values: { ...r4shape.values, "box.shadow.x": { px: [-100, 100] }, "box.shadow.y": { px: [-100, 100] }, "box.shadow.blur": { px: [0, 200] }, "box.shadow.spread": { px: [-100, 100] }, "box.shadow.colour": "colour" } } as unknown as LookShape;
+    const card = "part-choice › answer card";
+    const m = (c: string, prop: string, orig: string, state?: string) =>
+      row({ origCard: c, oursCard: c, role: card, el: "answer card", prop, orig, ...(state ? { state } : {}), ...(c === "c01" ? atC : elsewhere) });
+    // three cards draw the same card look as the original: it is the theme's
+    const rows: Observation[] = ["c01", "c02", "c03"].flatMap((c) => [
+      m(c, "box.border", "2/2/2/2 solid #0F1F3D@0.08"), m(c, "box.shadow", "#0F1F3D@0.07 0px 2px 12px 0px"), m(c, "state.picked.border", "2/2/2/2 solid #0F1F3D", "picked"),
+    ]);
+    // c01's stored part still holds two old choices (a border colour and a soft shadow); c02's part holds none
+    const old = { ...group, design_overrides: { border_color: "neutral" }, props: { dyn: { choice_look: { shadow: "soft" } } } };
+    const content = { [SEC.c]: { components: [old] }, [SEC.a]: { components: [group] } };
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape, cards: ["c01", "c02", "c03"], content });
+    expect(v1.theme["answer_card"]).toMatchObject({ "box.border.colour": "#0F1F3D14", "box.shadow.colour": "#0F1F3D12", "box.shadow.blur": 12 });
+    expect(v1.parts.map((x) => `${x.card} ${x.section === SEC.c ? "c" : "?"} ${x.key} ${x.value}`)).toEqual([
+      // only the keys the old choices draw differently (x, y and spread of the soft shadow already equal the theme's);
+      // the part's own border also takes the theme's picked border with it (B2)
+      "c01 c box.border.colour #0F1F3D14", "c01 c box.shadow.blur 12", "c01 c box.shadow.colour #0F1F3D12",
+      "c01 c state.picked.border_colour #0F1F3D", "c01 c state.picked.border_width 2",
+    ]);
+    // without the stored content nothing changes (the rule reads only what the part stores)
+    expect(toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape, cards: ["c01", "c02", "c03"] }).parts).toEqual([]);
+    expect(await afterApply(v1, old, "answer_card")).toEqual([]);
   });
 });

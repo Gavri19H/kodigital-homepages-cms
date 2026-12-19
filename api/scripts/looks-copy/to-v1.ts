@@ -1,7 +1,7 @@
 // Measured looks -> a look-shape v1 proposal file (theme keys per role + "different here" part keys), validated
 // against the shape before it is written. Runs observe -> propose -> toV1 -> validateProposalV1 on frozen captures.
 // usage: npx tsx scripts/looks-copy/to-v1.ts --sources <sources.json> --shape <look-shape.v1.json> --out <file>
-//        [--roles a,b,c] [--cards 005,006] [--rules-only]
+//        [--roles a,b,c] [--cards 005,006] [--rules-only] [--content <sections.json: section id -> stored content_json>]
 // sources.json = {"funnel": <label>, "sources": [{"ours", "orig", "width", "minOurs"?, "locate"?}], "results": <results.json>}
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ function main(argv: string[]) {
   const arg = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const list = (s?: string) => s ? s.split(',').map(x => x.trim()).filter(Boolean) : undefined;
   const srcPath = arg('--sources'), shapePath = arg('--shape'), out = arg('--out');
-  if (!srcPath || !shapePath || !out) { console.error('usage: to-v1.ts --sources <sources.json> --shape <look-shape.v1.json> --out <file> [--roles a,b] [--cards 005,006] [--rules-only]'); process.exit(2); }
+  if (!srcPath || !shapePath || !out) { console.error('usage: to-v1.ts --sources <sources.json> --shape <look-shape.v1.json> --out <file> [--roles a,b] [--cards 005,006] [--rules-only] [--content <file>]'); process.exit(2); }
   const cfg = JSON.parse(readFileSync(srcPath, 'utf8')) as Sources;
   const shape = JSON.parse(readFileSync(shapePath, 'utf8')) as LookShape;
 
@@ -64,7 +64,8 @@ function main(argv: string[]) {
     // (S2: only a non-default value is stored; "auto" is what every page draws already)
     if (f.body?.webkit && f.body.webkit !== 'auto') facts.push({ role: 'page', key, value: f.body.webkit, source: cfg.facts });
   }
-  const v1 = toV1(proposal, rows, { funnel: cfg.funnel, shape, roles: list(arg('--roles')), cards: list(arg('--cards')), rulesOnly: argv.includes('--rules-only'), facts });
+  const v1 = toV1(proposal, rows, { funnel: cfg.funnel, shape, roles: list(arg('--roles')), cards: list(arg('--cards')), rulesOnly: argv.includes('--rules-only'), facts,
+    ...(arg('--content') && { content: JSON.parse(readFileSync(arg('--content')!, 'utf8')) as Record<string, unknown> }) });
   s2Check(v1);
   const issues = validateProposalV1(v1, shape);
   if (issues.length) { console.error(`${issues.length} issue(s):\n` + issues.join('\n')); process.exit(1); }

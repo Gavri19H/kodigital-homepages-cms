@@ -2,6 +2,10 @@
 // Every measurement-to-v1 mapping lives in TABLE below. Anything it cannot convert lands in `unmapped`, with a reason.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { lookIssue } from "./proposal-schema";
+import { lookSources, effectiveLook } from "../../../public/leadgen/look/index";
+import type { RoleId, StoredLooks } from "../../../public/leadgen/look/index";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { locatePart } from "./save-plan";
 import type { Exception, LookShape, LookValue, Observation, PartLook, Proposal, ProposalV1, Rule, Unmapped } from "./types";
 
 type Pairs = [string, LookValue][];
@@ -196,7 +200,7 @@ export interface PageFact { role: string; key: string; value: LookValue; source:
 export function toV1(
   p: Proposal,
   obs: Observation[],
-  o: { funnel: string; shape: LookShape; roles?: string[]; cards?: string[]; rulesOnly?: boolean; facts?: PageFact[] },
+  o: { funnel: string; shape: LookShape; roles?: string[]; cards?: string[]; rulesOnly?: boolean; facts?: PageFact[]; content?: Record<string, unknown> },
 ): ProposalV1 {
   const { shape } = o;
   const suffix = shape.desktop.suffix;
@@ -402,6 +406,41 @@ export function toV1(
     const d = desk ?? (phone !== undefined && deskW !== undefined && !desktopOnly ? deskTarget(s) : undefined);
     if (phone !== undefined) push({ ...base, value: phone });
     if (d !== undefined && !same(d, phone)) push({ ...base, key: desktopOnly ? base.key : base.key + suffix, value: d });
+  }
+  // X61 (d): a part's old field is the part saying "different here" (§6 rule 3, read through the mapping, A11). Where it
+  // resolves (S2's lookSources) to another value than a theme key of this proposal, the measured card drew the theme's
+  // value, so the part stores it (the save clears the old field). Only located, listed cards; only with their content.
+  if (o.content && !o.rulesOnly) {
+    const lo = (v: unknown) => typeof v === "string" ? v.toUpperCase() : JSON.stringify(v);
+    // the v1 roles measured on each located part (a part is checked only for a role measured on it)
+    const measured = new Map<string, Set<string>>();
+    const at = (x: Observation) => [x.origCard, x.section, x.partType, x.partIndex].join("\u0000");
+    for (const x of obs) {
+      if (!x.section || !x.partType || x.partIndex === undefined || (o.cards && !o.cards.includes(x.origCard))) continue;
+      const c = convert(x.role, x.prop, String(x.orig ?? ""), shape); if (typeof c === "string") continue;
+      if (!measured.has(at(x))) measured.set(at(x), new Set()); measured.get(at(x))!.add(c.role);
+    }
+    const seenPart = new Set<string>();
+    for (const x of obs) {
+      if (!measured.has(at(x))) continue;
+      const pk = at(x); if (seenPart.has(pk)) continue; seenPart.add(pk);
+      const section = x.section!, partType = x.partType!, partIndex = x.partIndex!;
+      const sec = o.content[section]; const hit = sec ? locatePart({ content_json: sec }, partType, partIndex) : undefined; if (!hit) continue;
+      const node = hit.node as Record<string, unknown>;
+      for (const [role, keys] of Object.entries(theme)) {
+        if (!keepRole(role) || !measured.get(pk)!.has(role)) continue;
+        const src = { node: node["look"], old: { part: { node } }, rows: MAP_ROWS } as unknown as StoredLooks;
+        const from = lookSources(role as RoleId, src), got = effectiveLook(role as RoleId, src);
+        for (const [k, w] of Object.entries(from)) {
+          if (w.from !== "old" || w.level !== "part") continue;
+          for (const key of [k, k + suffix]) {
+            const v = keys[key]; if (v === undefined || lo(v) === lo(got[k])) continue;
+            if (!parts.some((y) => y.section === section && y.partType === partType && y.partIndex === partIndex && y.role === role && y.key === key))
+              parts.push({ card: x.origCard, section, partType, partIndex, role, key, value: v });
+          }
+        }
+      }
+    }
   }
   // r4 B2: any part rule beats a theme rule (S2 css.ts), so a part that stores a base key also stores the theme's state
   // twin of it (its own measured state value is already a part key when it differs)
