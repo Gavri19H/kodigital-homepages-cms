@@ -93,7 +93,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (scope === "part") return bad("customStyling", "Custom styling is kept on a theme or a funnel, not on a part.");
     if (changes !== undefined) return bad("customStyling", "Save custom styling on its own, without look changes.");
     if (customStyling !== null && (typeof customStyling !== "string" || customStyling.length > CUSTOM_STYLING_MAX)) {
-      return bad("customStyling", "customStyling must be text of at most 20000 characters, or null to remove it.");
+      return bad("customStyling", `customStyling must be text of at most ${CUSTOM_STYLING_MAX} characters, or null to remove it.`);
     }
   }
   if (changes !== undefined) {
