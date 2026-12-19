@@ -67,3 +67,11 @@ export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   }
   return issues;
 }
+
+/** Tests only (CR-S9-17): takes every registered extra out and returns the function that puts them back, so a test
+ *  about lookCss with nothing registered does not see the extras real lanes register. */
+export function __parkLookExtrasForTests(): () => void {
+  const sheet = [...registry.sheet], role = [...registry.role];
+  registry.sheet.clear(); registry.role.clear();
+  return () => { for (const e of sheet) registry.sheet.add(e); for (const e of role) registry.role.add(e); };
+}

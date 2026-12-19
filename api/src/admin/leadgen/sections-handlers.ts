@@ -1559,8 +1559,8 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
 }
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
- *  reading: the served version, decideEngine). */
-async function sectionOnNewerEngine(c: AdminContext, section: LeadgenSectionRow): Promise<boolean> {
+ *  reading: the served version, decideEngine). The look plan route (part scope) refuses changes by the same rule. */
+export async function sectionOnNewerEngine(c: AdminContext, section: LeadgenSectionRow): Promise<boolean> {
   const ids = await affectedFunnels(c.env.DB, { sections: [section] });
   if (!ids.length) return false;
   const engines = await funnelEngines(c.env.DB, c.env, ids);

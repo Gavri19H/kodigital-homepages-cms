@@ -11,7 +11,7 @@
 // output sits at its place in the look sheet of all four places — page and canvas by renderers().today, preview and
 // Play by adminRenderers().today, drawn as I4 draws them — and the real saves refuse a sheet extra's issues.
 // Planted: a lookCss copy that skips the role extra is caught by the role-extra check.
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { previewRequestBody } from "../src/admin/leadgen/studio/preview";
 import type { CanvasTheme } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
@@ -22,6 +22,7 @@ import {
   type LookRoleExtra, type LookSheetExtra, type LookValues, type Looks,
 } from "../src/public/leadgen/look/index";
 import { validateLook as validateShape } from "../src/public/leadgen/look/shape";
+import { __parkLookExtrasForTests } from "../src/public/leadgen/look/extras";
 import { setup, teardown, type Check7Harness } from "./helpers/dyn-look-check7-pages";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 
@@ -71,6 +72,11 @@ function roleExtra(calls: { values: LookValues; selectors: string[] }[] = [], ro
 const removers: (() => void)[] = [];
 const use = (remove: () => void) => { removers.push(remove); };
 afterEach(() => { while (removers.length) removers.pop()!(); });
+// CR-S9-17: these cases start from "nothing registered"; real lanes register extras when the dyn lanes load.
+let unpark = () => {};
+beforeEach(() => { unpark = __parkLookExtrasForTests(); });
+afterEach(() => unpark());
+
 
 /** CR-S9-8 checker: with a headline role extra registered, `write` must give the unregistered sheet with the extra's
  *  output right after the headline's base-pass rules, called with the headline's values and base-rule selectors — at

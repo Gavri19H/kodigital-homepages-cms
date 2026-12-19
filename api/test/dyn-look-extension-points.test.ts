@@ -64,7 +64,8 @@ describe("CR-S9-1 lanes", () => {
     expect(calls).toEqual(S9_LANES);
   });
 
-  it("as stubs they add no registry entry (every registry reads the same as without them)", () => {
+  it("S9 lanes add only entries tagged with their own lane (every other registry entry reads the same as without them)", () => {
+    const dropS9 = (reg: Record<string, string[]>) => Object.fromEntries(Object.entries(reg).map(([k, entries]) => [k, entries.filter(entry => !S9_LANES.some(lane => entry.includes(`"lane":"${lane}"`)))]));
     registry.__resetDynamicRegistryForTests();
     ensureDynamicRegistered();
     const withStubs = registered();
@@ -72,10 +73,7 @@ describe("CR-S9-1 lanes", () => {
     for (const stub of stubs) vi.spyOn(stub, "register").mockImplementation(() => {});
     registry.__resetDynamicRegistryForTests();
     ensureDynamicRegistered();
-    expect(withStubs).toEqual(registered());
-    for (const entries of Object.values(withStubs) as string[][]) {
-      expect(entries.filter(entry => S9_LANES.some(lane => entry.includes(`"lane":"${lane}"`)))).toEqual([]);
-    }
+    expect(dropS9(withStubs as Record<string, string[]>)).toEqual(dropS9(registered() as Record<string, string[]>));
   });
 });
 
