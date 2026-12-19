@@ -4,7 +4,16 @@ export type ProgressSegment = { label: string; screens: string[]; spans?: Record
 
 export type ProgressSettings = {
   fill?: { fills: "screens_passed" | "steps_passed" };
-  sections?: { segments: ProgressSegment[]; hide_on: string[]; hide_unmapped: boolean; count_current?: boolean };
+  sections?: {
+    segments: ProgressSegment[];
+    hide_on: string[];
+    hide_unmapped: boolean;
+    count_current?: boolean;
+    look?: "continuous" | "segments";
+    gap_px?: number;
+    corner_px?: number;
+    label?: "each" | "centred";
+  };
   counter?: {
     hide_on: string[];
     // No named steps. Older Counter + bar settings used hide_on for the whole row.
