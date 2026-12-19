@@ -394,7 +394,7 @@ export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   if (!isObj(v)) return issues;
   const flagged = new Set(issues.map(issue => issue.path));
   for (const [role, settings] of Object.entries(v)) {
-    if (!isObj(settings)) continue;
+    if (!isObj(settings) || flagged.has(role)) continue;
     for (const key of Object.keys(settings)) {
       const path = `${role}.${key}`;
       if (flagged.has(path) || lookKeyUndrawn(key) === null) continue;
