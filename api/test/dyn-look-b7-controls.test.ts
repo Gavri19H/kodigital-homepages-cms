@@ -18,9 +18,11 @@
 // desktop at 390 passes when it draws as before the edit (the value is for desktop only). A save the product refuses
 // (the engine guard's 409) stores nothing: it passes when nothing is stored and nothing drawn changes, and is reported
 // as refused. Titles `<control> <funnel> <engine> <place> <width>`.
-// S0 X58: the cells named in KNOWN (Width on desktop in Play, Funnel A, 1280; Corners on Funnel A classic in page, preview
-// and Play; G2) pass while they fail as named and fail
+// S0 X58: the cells named in KNOWN (Width on desktop in Play, Funnel A, 1280; G2) pass while they fail as named and fail
 // once they draw what they save; any other failing cell fails.
+// G2 (S2-T3v): a classic page, the preview and Play draw no saved button corners, so the Studio does not offer Corners on a
+// classic funnel: those cells check that the control is hidden there (cornersShown), and describe("G2: Corners") checks it
+// is still offered on the newer engine. The canvas cells still measure the drawing (a stored value is still drawn there).
 // describe("planted"): a measurement judged against a value the control did not save, and a page whose drawing of the
 // element is overridden after the save, must each be flagged.
 // Evidence: env LOOKS_B7_EVIDENCE=<file> writes the rows of state/S2/evidence/b7.json (each also printed as b7_row);
@@ -46,6 +48,11 @@ import { todayAdminRenderer } from "./helpers/dyn-look-preview";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env as makeEnv } from "./helpers/x06-a2-sqlite";
+import { createContext, Script } from "node:vm";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
+import admin from "../src/admin/router";
+import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 const TIMEOUT = 600_000;
 const THEMES_KEY = "lg-funnel-themes";
@@ -456,14 +463,61 @@ const CAUSES: Record<string, string> = {
 /** S0 X58: named known failures, by `<case key> <funnel> <engine> <place> <width>`, with the reason. Such a cell passes
  *  while it still fails as named, and fails once it draws what it saves (then it leaves this list). */
 const G2_PLAY_WIDTH = "G2: Play draws no frame slot for non-card frames (quotes-handlers.ts:6261, play.ts:844); S5 frame_background row";
-const G2_CLASSIC_CORNERS = "G2: a classic page draws no saved button corners (presets.ts:4732: only with picture_branding or a theme "
-  + "button radius), and preview/Play match the page; hide or guard Corners on classic funnels, then the canvas matches (S0 2026-12-18)";
 const KNOWN: Record<string, string> = {
   "frame-width Funnel A classic play 1280": G2_PLAY_WIDTH,
   "frame-width Funnel A newer play 1280": G2_PLAY_WIDTH,
-  ...Object.fromEntries(["page", "preview", "play"].flatMap(place => [390, 1280].map(width =>
-    [`button-corners Funnel A classic ${place} ${width}`, G2_CLASSIC_CORNERS]))),
 };
+
+// --- G2 (S2-T3v): Button › Corners is offered only where the page draws it -------------------------------------------------
+
+const CORNERS = "part-button/style/corners";
+/** Places where a classic page draws no saved button corners (presets.ts:4732), so Corners is not offered there. */
+const cornersHidden = (c: Case, run: Run, place: Place) => c.key === "button-corners" && run.engine === "classic" && place !== "canvas";
+const shown = new Map<string, Promise<{ shown: boolean; engineCalls: number }>>();
+/** Whether the Studio inspector, opened on the run's Button part (mini-dom, as test/z4-editor-load-failures.test.ts) with
+ *  the admin router answering on the run's database, still offers Corners after its engine check. `ignoreFlag` (planted):
+ *  the bootstrap's classic-hidden flag is turned off first. */
+function cornersShown(run: Run, ignoreFlag = false): Promise<{ shown: boolean; engineCalls: number }> {
+  const key = `${run.id} ${ignoreFlag}`;
+  let pending = shown.get(key);
+  if (!pending) shown.set(key, pending = (async () => {
+    const x = await harnessOf(run);
+    const t = targetOf(x, CASES.find(k => k.key === "button-corners")!);
+    const node = t.path.reduce<Obj>((at, i, k) => ((k === 0 ? (parse(t.section.content_json) as Obj).components : at.children) as Obj[])[i]!, {});
+    let html = renderInspectorV2({ quoteId: Number(x.h.funnel.quote_id), sectionPublicId: String(t.section.public_id), live: true },
+      { entries: ["part-button"] });
+    if (ignoreFlag) html = html.split('"classicHidden":true').join('"classicHidden":false');
+    const document = miniDocument(html);
+    const engineCalls: string[] = [];
+    const fetch = (url: string, init: RequestInit = {}) => {
+      if (/\/funnels\/[^/]+\/engine$/.test(url)) engineCalls.push(url);
+      return admin.request(url, init, x.h.env);
+    };
+    const location = { search: "?funnel=" + String(x.h.funnel.public_id) };
+    const window = { location, confirm: () => true } as unknown as { __LG_INSPECTOR__: { populate(e: string, n: unknown): void } };
+    const quiet = { error() {}, warn() {}, log() {}, info() {} };
+    // The C-37 note goes just before the first hidden row (mini-dom has no insertBefore).
+    const had = Object.hasOwn(MiniNode.prototype, "insertBefore");
+    if (!had) Object.defineProperty(MiniNode.prototype, "insertBefore", { configurable: true, value(this: MiniNode, child: MiniNode, ref: MiniNode) {
+      this.appendChild(child);
+      this.childNodes.pop();
+      this.childNodes.splice(this.childNodes.indexOf(ref), 0, child);
+      return child;
+    } });
+    try {
+      const context = createContext({ document, window, location, URLSearchParams, fetch, console: quiet });
+      new Script(inspectorClientScript()).runInContext(context);
+      new Script(studioRecordsScript()).runInContext(context);
+      window.__LG_INSPECTOR__.populate("part-button", node);
+      await vi.waitFor(() => { if (!engineCalls.length) throw new Error("no engine check"); }, { timeout: 5000 }).catch(() => undefined);
+      for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+      const row = document.querySelector(`[data-insp-control="${CORNERS}"]`) as MiniNode | null;
+      if (!row) throw new Error(`the Button panel has no ${CORNERS} row`);
+      return { shown: !row.hasAttribute("data-insp-engine-only"), engineCalls: engineCalls.length };
+    } finally { if (!had) Reflect.deleteProperty(MiniNode.prototype, "insertBefore"); }
+  })());
+  return pending;
+}
 
 function verdictOf(o: Outcome, cell: Cell): string {
   // Record ids in the product's reply are replaced (no production ids in the evidence).
@@ -504,6 +558,11 @@ describe("R-e: the four B7 controls draw what they save (classic and newer engin
       for (const place of PLACES) {
         for (const width of WIDTHS) {
           test(`${c.label} ${run.funnel} ${run.engine} ${place} ${width}`, async () => {
+            if (cornersHidden(c, run, place)) {
+              const { shown, engineCalls } = await cornersShown(run);
+              expect(shown, `${c.label} is still offered on ${run.funnel} ${run.engine} (engine checks: ${engineCalls})`).toBe(false);
+              return;
+            }
             const o = await jobOf(run, c);
             const cell = o.cells.find(k => k.place === place && k.width === width)!;
             const known = KNOWN[`${c.key} ${run.funnel} ${run.engine} ${place} ${width}`];
@@ -559,4 +618,21 @@ describe("planted", () => {
       expect(red[0]).toContain(`draws "${other}"`);
     }, TIMEOUT);
   }
+});
+
+describe("G2: Corners", () => {
+  for (const run of RUNS) {
+    const hidden = run.engine === "classic";
+    test(`Button › Corners ${run.funnel} ${run.engine}: ${hidden ? "not offered" : "still offered"} in the Studio`, async () => {
+      const { shown, engineCalls } = await cornersShown(run);
+      expect(engineCalls, "the Studio asks the engine once").toBe(1);
+      expect(shown).toBe(!hidden);
+    }, TIMEOUT);
+  }
+  // Planted: the same check on a rows list whose classic-hidden flag is ignored offers Corners on the classic funnel, so
+  // the assertion above would fail.
+  test("planted: with the flag ignored, Corners is offered on the classic funnel", async () => {
+    const { shown } = await cornersShown(RUNS.find(r => r.engine === "classic")!, true);
+    expect(shown).toBe(true);
+  }, TIMEOUT);
 });
