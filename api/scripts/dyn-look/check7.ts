@@ -308,7 +308,7 @@ interface DomWindow {
 
 interface MeasureArg {
   scope: string;
-  elements: { selector: string; pseudo: string; container?: string }[];
+  elements: { selector: string; pseudo: string; container?: string; list?: string }[];
   roles: { role: string; selectors: string[] }[];
   props: string[];
   colourRoles: string[];
@@ -354,8 +354,17 @@ function measureInPage(arg: MeasureArg): Measured[] {
     }
     return false;
   };
+  // R-k (look/css.ts, RoleElement.list): an item of a row-based container sharing its row (one top) with the items
+  // before it is drawn below what the row's first item is drawn below; its gap is the container's.
+  const lists = arg.elements.flatMap(e => e.list ? [e.list] : []).join(",");
+  const listed = (e: DomEl) => !!lists && !!e.parentElement?.matches(lists);
   const drawnAbove = (el: DomEl): string[] => {
     let a = el;
+    if (listed(el) && el.getClientRects().length) {
+      const top = el.getBoundingClientRect().top;
+      for (let q = el.previousElementSibling; q && q.getClientRects().length && Math.abs(q.getBoundingClientRect().top - top) < 1;
+        q = q.previousElementSibling) a = q;
+    }
     for (let u = 0; a.matches(`:nth-child(1 of ${o.shown})`); u++) {
       const w = a.parentElement;
       if (!w || u >= o.climb || isBox(w)) return [];
@@ -404,7 +413,11 @@ function measureInPage(arg: MeasureArg): Measured[] {
       // No drawn neighbour (or not a column for padding): the stored value is the property itself.
       const isPad = real.startsWith("padding-");
       const got = pseudo || (isPad && !arg.columns.some(s => el.matches(s))) ? null : gapped.get(el)?.[real] ?? null;
-      css[p] = got === null ? cs.getPropertyValue(real).trim() : `${Math.round(got) || 0}px`;
+      // R-k: a listed item with no measured gap (not on screen) shows its container's: margin-top above the first
+      // item, row-gap above any later one.
+      const box = got === null && real === "margin-top" && !pseudo && listed(el) ? w.getComputedStyle(el.parentElement!) : null;
+      css[p] = got !== null ? `${Math.round(got) || 0}px`
+        : box ? box.getPropertyValue(el.matches(`:nth-child(1 of ${o.shown})`) ? "margin-top" : "row-gap").trim() : cs.getPropertyValue(real).trim();
     }
     const roles: Record<string, string> = {};
     for (const r of arg.colourRoles) roles[r] = toRgb(own.getPropertyValue(`--lg-dyn-role-${r}`).trim());
@@ -531,9 +544,9 @@ const show = (v: LookValue | undefined) => JSON.stringify(v);
 /** The role's elements as the page queries them: element selector, pseudo-element, and one entry per container
  *  element for a `within` element (draw-api §5). */
 function roleElements(role: RoleDef): MeasureArg["elements"] {
-  return role.elements.flatMap(e => {
+  return role.elements.flatMap((e): MeasureArg["elements"] => {
     const pseudo = e.pseudo ?? "";
-    if (e.within === undefined) return [{ selector: e.selector, pseudo }];
+    if (e.within === undefined) return [{ selector: e.selector, pseudo, ...(e.list && !e.pseudo && { list: e.list }) }];
     return (roleById(e.within)?.elements ?? []).filter(c => !c.pseudo).map(c => ({ selector: e.selector, pseudo, container: c.selector }));
   });
 }
