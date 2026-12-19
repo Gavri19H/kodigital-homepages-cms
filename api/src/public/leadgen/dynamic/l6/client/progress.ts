@@ -110,6 +110,8 @@ function sectionsProgress(
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
     hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped));
+    if (active < 0 && !allAssignmentsMissing) region.setAttribute("data-lg-no-step", "");
+    else region.removeAttribute("data-lg-no-step");
     if (position < 0) return;
 
     if (centred) {
