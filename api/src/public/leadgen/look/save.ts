@@ -205,7 +205,7 @@ function controlChanges(row: MapRow, value: unknown): LookChanges {
   const option = row.options && Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   if (option) return Object.fromEntries(Object.entries(option).map(([k, v]) => [desk(k), v]));
   if (row.look_kind === "preset") throw new Error(`"${key}" is not one of the choices of this control (${row.control}).`);
-  return Object.fromEntries((row.look ?? []).map(k => [desk(k), oldToLook(value, lookSpecOf(k)) as LookValue]));
+  return Object.fromEntries((row.look ?? []).map(k => [desk(k), oldToLook(value, lookSpecOf(k), row.factor) as LookValue]));
 }
 
 /** Every old field to clear at `scope` for rows of `role` that write one of `changed` (present fields only). */

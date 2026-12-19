@@ -21,7 +21,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, oldFieldOf } from "./project";
 import { lookSaveRequests, mergedLooks, planLookSave, rowKeys, type LookSaveRequest } from "./save";
-import type { LookValues } from "./shape";
+import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -85,15 +85,25 @@ export function shownField(row: MapRow, record: Obj, looks: unknown): { path: st
   }
   const first = row.look[0];
   const v = first === undefined ? undefined : values[row.desktop && !first.endsWith("@desktop") ? `${first}@desktop` : first];
-  if (typeof v === "string" && /^-?\d+(\.\d+)?px$/.test(v)) trial(parseFloat(v));
+  // Only direct numbers need the inverse. The options above already name their stored values.
+  const numberTrial = (n: number) => {
+    const stored = row.factor === undefined ? n : n / row.factor;
+    if (Number.isFinite(stored)) trial(stored);
+  };
+  if (typeof v === "string" && /^-?\d+(\.\d+)?px$/.test(v)) numberTrial(parseFloat(v));
   if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) trial(`own_${v.slice(1)}`);
-  if (v !== undefined) trial(v);
+  if (typeof v === "number") numberTrial(v);
+  else if (v !== undefined) trial(v);
   for (const t of tries) {
     const segs = t.path.split(".");
     if (segs.includes("$row") || at(record, segs) != null) continue;
     const field = oldFieldOf(row, setPath({ type: record.type }, t.path, t.stored));
     if (!field || field.stored !== t.stored) continue;
     const { look } = field;
+    if (row.factor !== undefined) {
+      const scope = b.owner === "part" || b.owner === "section" ? "part" : b.owner === "theme" ? "theme" : "funnel";
+      if (validateLook({ [row.role]: look }, scope).length) continue;
+    }
     if (Object.keys(look).length && Object.entries(look).every(([k, x]) => Object.hasOwn(values, k) && JSON.stringify(values[k]) === JSON.stringify(x))) {
       return { ...t, look };
     }

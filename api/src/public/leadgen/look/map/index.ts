@@ -108,7 +108,7 @@ export interface MapBinding {
   typePaths?: Readonly<Record<string, string>>;
 }
 
-/** One mapping row = look-shape.v1.json `mapping_row` (11 fields). */
+/** One mapping row = look-shape.v2.json `mapping_row`. */
 export interface MapRow {
   control: string;
   entry: string;
@@ -120,6 +120,8 @@ export interface MapRow {
   /** preset rows: option key → the look values its chip writes. The key is the STORED value of the old field (the
    *  valueMap `stored`; its JSON text for a non-string), never the editor label (the valueMap `option`). */
   options: Readonly<Record<string, LookValues>>;
+  /** X64: multiply an old number by this factor for the look unit. Options already use look units. */
+  factor?: number;
   /** true: the row's keys carry "@desktop". */
   desktop: boolean;
   /** behaviour/content rows only. */

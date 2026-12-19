@@ -3,7 +3,7 @@
 // define the design language" — a role's look is read from the part, the funnel's own theme and the saved theme.
 // Precedence per (role, key): part > funnel's own > saved theme > design default (absent = not in the result). At each
 // level the new key (node.look / theme_json.looks / ThemeRecord.looks) wins over that level's old fields, read through
-// the mapping rows. Nothing is converted or stored (CONTRACT §6 rule 2): old fields stay where they are.
+// the mapping rows. Projection is in memory only (CONTRACT §6 rule 2): old fields stay where they are.
 //
 // DECISION: a row's `options` keys are the STORED value of the old field (what is in the data, e.g. "sharp"), not the
 // editor label ("Square"). A non-string stored value is keyed by its JSON text (true → "true", 12 → "12").
@@ -12,7 +12,7 @@
 //   Read the type-specific or ordinary binding path, or the owned paths of a pathless widget (X64).
 //   An option's own path (C6) counts only when it holds that exact stored value. Absent / null / `$row` = no value.
 //   preset row: applies options[<stored value>] (look key → look value); no such option = nothing.
-//   value, state and motion rows: options[<stored value>] when present, else the stored value into each `look` key.
+//   value, state and motion rows: options[<stored value>] when present, else convert the old value for each `look` key.
 //   `desktop: true` rows write "<key>@desktop". Within one level a later row (catalogue order) wins over an earlier
 //   one: exact controls follow the presets they refine (theme.ts: shape.radius_px ?? corners preset).
 // Every value (new key or projected) is checked with validateLook at its level; a failing value is dropped (never
@@ -71,10 +71,18 @@ export function lookSpecOf(key: LookKey): LookSpec | undefined {
   return LOOK_SHAPE.values[info.afterRole ? "place.above_after.<role>" : info.base];
 }
 
-/** An old field's stored value as a look value of `spec` (S2-lead ruling on 3.6a): for a colour rule a custom pick
- *  own_xxxxxx is #xxxxxx and a short #rgb is #rrggbb; nothing else changes. The one rule for reading old fields
- *  (effectiveLook) and for an existing control writing through its row (planLookSave). */
-export function oldToLook(value: unknown, spec: LookSpec | undefined): unknown {
+/** Convert a direct old value for both projection and control saves. Explicit options already use look units.
+ *  For a colour rule, own_xxxxxx becomes #xxxxxx and a short #rgb becomes #rrggbb (S2-lead ruling on 3.6a).
+ *  An inexact unit conversion returns undefined so validation rejects it without resetting the key. */
+export function oldToLook(value: unknown, spec: LookSpec | undefined, factor?: number): unknown {
+  if (factor !== undefined) {
+    if (typeof value !== "number" || !Number.isFinite(factor) || factor === 0) return undefined;
+    const product = value * factor;
+    // 1.001 * 1000 falls just below 1001. Accept a whole unit only if it recovers the exact old number.
+    const scaled = typeof spec === "object" && spec.int ? Math.round(product) : product;
+    if (!Number.isFinite(scaled) || scaled / factor !== value) return undefined;
+    value = scaled;
+  }
   // A value stored as "<n>px" text with no bare-number form (size.width, size.height): an old number is that many px.
   const alts = typeof spec === "object" ? spec.oneOf ?? [] : [];
   const pxText = typeof spec === "object" && !!spec.stored?.includes('"<n>px"')
@@ -130,7 +138,7 @@ function project(row: MapRow, stored: unknown): [LookKey, unknown][] {
   const key = optionKey(stored);
   const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   const pairs: [LookKey, unknown][] = option ? Object.entries(option)
-    : row.look_kind === "preset" ? [] : row.look.map(k => [k, oldToLook(stored, lookSpecOf(k))]);
+    : row.look_kind === "preset" ? [] : row.look.map(k => [k, oldToLook(stored, lookSpecOf(k), row.factor)]);
   return pairs.map(([k, v]) => [row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k, v]);
 }
 
