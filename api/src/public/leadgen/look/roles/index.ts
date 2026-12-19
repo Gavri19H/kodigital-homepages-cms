@@ -1,4 +1,4 @@
-// Every look role file, in look-shape order (shape.v1.json `roles`; container roles before their child roles).
+// Every look role file in shape.v2.json order, with container roles before their child roles.
 // A new role = its shape entry + its file here (one import line + one list entry); look/roles.ts checks the list
 // against the shape at load. _template.ts is an example only and is not imported.
 import type { RoleDef } from "../roles";
@@ -36,6 +36,8 @@ import { role as button_text } from "./button_text";
 import { role as input } from "./input";
 import { role as unit_switch } from "./unit_switch";
 import { role as slider } from "./slider";
+import { role as slider_fill } from "./slider_fill";
+import { role as slider_handle } from "./slider_handle";
 import { role as info_card } from "./info_card";
 import { role as info_card_text } from "./info_card_text";
 import { role as group_box } from "./group_box";
@@ -77,6 +79,8 @@ export const ROLE_FILES: readonly RoleDef[] = [
   input,
   unit_switch,
   slider,
+  slider_fill,
+  slider_handle,
   info_card,
   info_card_text,
   group_box,
