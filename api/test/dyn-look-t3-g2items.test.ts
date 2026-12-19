@@ -36,8 +36,10 @@ const FIXTURES: Fixture[] = [
     html: `<div class="lg-answer-group" data-btn-layout="card" style="display:grid;grid-template-columns:1fr;gap:8px">` +
       `<button class="lg-btn lg-btn-answer lg-tscard" data-lg-choice="a" style="display:block">${BUTTON_TITLE}</button></div>` },
 ];
-const PLAIN = `<div class="lg-answer-group" style="display:grid;grid-template-columns:1fr;gap:8px">` +
-  `<button class="lg-btn lg-btn-answer" data-lg-choice="a" style="display:inline-flex;align-items:center;justify-content:center">Option</button></div>`;
+// The design draws .lg-btn inline-flex from its own scoped sheet (designs/default-funnel/styles.ts btnBase), not inline.
+const PLAIN = '<style>[data-funnel-design] .lg-btn{display:inline-flex;align-items:center;justify-content:center}</style>' +
+  `<div data-funnel-design="d"><div class="lg-answer-group" style="display:grid;grid-template-columns:1fr;gap:8px">` +
+  `<button class="lg-btn lg-btn-answer" data-lg-choice="a">Option</button></div></div>`;
 const STYLE = "<style>body{margin:0;width:400px} button{box-sizing:border-box;padding:6px;margin:0;border:0;font:16px/20px sans-serif}</style>";
 const sheetOf = (looks: Record<string, Record<string, string>>) => themeLookSheet(SCOPE, { saved: looks as unknown as Looks }, BP);
 
