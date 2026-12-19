@@ -208,15 +208,19 @@ describe("look panel model", () => {
         .filter(k => k.startsWith(group + ".") && !k.startsWith("place.above_after.") && lookKeyOffered(role, k));
       for (const group of ["box", "text", "size"]) expect(tab(group)).toEqual(groupKeys(group));
       const after = KINDS.map(r => `place.above_after.${r}`).filter(k => lookKeyOffered(role, k));
-      expect(tab("place")).toEqual([...groupKeys("place"), ...after]);
+      // In shape order, the place.above_after.<role> entry expanded where it stands (v2 adds place keys after it).
+      expect(tab("place")).toEqual(Object.keys(LOOK_SHAPE.values).filter(k => k.startsWith("place."))
+        .flatMap(k => k.startsWith("place.above_after.") ? after : lookKeyOffered(role, k) ? [k] : []));
       const declared = Object.keys(ROLES.find(def => def.id === role)!.states ?? {});
       expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
-      expect(tab("state")).toHaveLength(declared.length * Object.keys(LOOK_SHAPE.states.values).length);
-      expect(tab("motion")).toHaveLength(2 * 5);
+      expect(tab("state")).toHaveLength(declared.flatMap(n => Object.keys(LOOK_SHAPE.states.values).map(v => `state.${n}.${v}`))
+        .filter(k => lookKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on)
+      expect(tab("motion")).toHaveLength(17); // v2: in 7, out 5, loop 2, count 3 (only_on_phase)
     }
-    // place.above_after is not offered on answer_picture (shape not_on): hidden there, shown on answer_card.
+    // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
     const place = (role: string) => lookPanelRole(role).tabs.find(t => t.group === "place")!.keys.map(k => k.key);
-    expect(place("answer_picture").some(k => k.startsWith("place.above_after."))).toBe(false);
+    expect(place("page").some(k => k.startsWith("place.above_after."))).toBe(false);
+    expect(place("answer_picture").some(k => k.startsWith("place.above_after."))).toBe(true);
     expect(place("answer_card")).toContain("place.above_after.headline");
     expect(lookPanelRole("answer_card").states).toEqual(["picked", "hover"]);
     expect(lookPanelRole("headline").tabs.find(t => t.group === "state")!.keys).toEqual([]);
@@ -258,7 +262,7 @@ describe.skipIf(!hasSqlite)("look panel in the editor pages", () => {
     expect(new Set(states.map(k => k.split(".")[1]))).toEqual(new Set(["picked", "hover"]));
     expect(having(one(card, "data-look-tab", "place"), "data-look-key").some(n => n.getAttribute("data-look-key") === "place.above_after.headline")).toBe(true);
     const picture = await openKind(p, "answer_picture");
-    expect(having(picture, "data-look-key").some(n => n.getAttribute("data-look-key")!.startsWith("place.above_after."))).toBe(false);
+    expect(having(picture, "data-look-key").some(n => n.getAttribute("data-look-key")!.startsWith("place.above_after."))).toBe(true); // CR-S4-8
     expect(numberInput(card, "box.corners.all").value).toBe("8");
   });
 
@@ -371,7 +375,7 @@ describe.skipIf(!hasSqlite)("plan route", () => {
     expect(await status({ scope: "theme" })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, role: "no_such_role" })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_card", changes: { "box.nope": 1 } })).toBe(400);
-    expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_picture", changes: { "place.above_after.headline": 4 } })).toBe(400);
+    expect(await status({ scope: "theme", targetId: f.themeId, role: "page", changes: { "place.above_after.headline": 4 } })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, changes: { "box.corners.all": 4 } })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_card", changes: { "box.corners.all": "big" } })).toBe(400);
     expect(await status({ scope: "theme", targetId: "no-such-theme" })).toBe(404);

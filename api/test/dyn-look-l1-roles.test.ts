@@ -1,7 +1,7 @@
 // L1 (S2-2.2): the role registry. Owner: "the sections are, in the CMS logic, a designless card, and the theme define
 // the design language". One file per role (look/roles/<role>.ts) says where a designless element is drawn; the
 // registry (look/roles.ts) lists them in look-shape order and answers declareElements(partType) for the drawing code.
-// Checks: the 38 roles = the shape's roles in the same order (shape.v1.json read here, not through the module); every
+// Checks: the 42 roles = the shape's roles in the same order (shape.v2.json read here, not through the module); every
 // role file's id equals its file name and roles/index.ts lists every file; owners match the shape; the five frame roles
 // of draw-api §5 carry frame: true; declareElements over a fake registry resolves "&" per element and filters by part.
 // `planted`: registries with a duplicate id, a role missing from the shape list, a shape role without a file and an
@@ -18,7 +18,7 @@ import { roleRegistry } from "../src/public/leadgen/look/roles";
 const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = join(API, "src/public/leadgen/look");
 const ROLES_DIR = join(LOOK, "roles");
-const RAW = JSON.parse(readFileSync(join(LOOK, "shape.v1.json"), "utf8")) as {
+const RAW = JSON.parse(readFileSync(join(LOOK, "shape.v2.json"), "utf8")) as {
   roles: { id: string; owner: string }[];
 };
 const SHAPE_IDS = RAW.roles.map(r => r.id);
@@ -28,8 +28,8 @@ const NOT_ROLE_FILES = new Set(["index.ts", "_template.ts"]);
 const def = (id: string, more: Partial<RoleDef> = {}): RoleDef => ({ id, label: id, owner: "S2", elements: [], ...more });
 
 describe("role registry (L1)", () => {
-  it("has the 38 shape roles, in shape order", () => {
-    expect(SHAPE_IDS).toHaveLength(38);
+  it("has the 42 shape roles (v2), in shape order", () => {
+    expect(SHAPE_IDS).toHaveLength(42);
     expect(ROLES.map(r => r.id)).toEqual(SHAPE_IDS);
     expect([...LOOK_ROLES]).toEqual(SHAPE_IDS);
   });
