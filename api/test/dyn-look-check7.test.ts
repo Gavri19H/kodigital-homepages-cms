@@ -11,6 +11,7 @@
 // describe("planted") runs every time: a lookCss copy that drops text.letter_spacing (the drawn sheet replaced by it
 // before loading) must turn the first element role's letter_spacing tests on the page red.
 // describe("planted X30") and describe("planted X32"): the side rules removed, and above_after limited to one row.
+// describe("planted R-k"): a listed card's row-gap off the stored value, and a row's second card drawn lower.
 // X34: the roles inside the progress row (track, fill, label) are measured on the classic bar with its label shown
 // (dyn-look-check7-pages.ts progressOf), and once more on the funnel's named steps in canvas and preview, titled
 // `<role> <place> <width> <key> (named steps)` (the page and Play leave named steps to the steps script, whose host
@@ -191,6 +192,39 @@ describe("planted X32", () => {
       expect(red?.ok, red?.message).toBe(false);
     }, TIMEOUT);
   }
+});
+
+// R-k (S0 G1 card 004, fix1e): check 7 measures a listed answer card by its row and its container (check7.ts). Two
+// canvases at 390 (two-column rows) must turn answer_card place.above_after red: (a) the container's row-gap differs from
+// the stored value; (b) the second card of each row sits lower than the first (the split rows R-k removed).
+describe("planted R-k", () => {
+  const role = ROLES.find(r => r.id === "answer_card");
+  const KEY = "place.above_after.<role>";
+  const width = WIDTHS[0];
+  const after = (look: Record<string, LookValue>) => Object.entries(look).find(([k]) => k.startsWith("place.above_after."))?.[1];
+  test(`(a) a row-gap other than the stored value turns answer_card canvas ${width} ${KEY} red`, async () => {
+    expect(role, "the answer_card role").toBeDefined();
+    let changed = 0;
+    const plant: Plant = (html, look) => {
+      const v = after(look);
+      return typeof v === "number" ? html.replaceAll(`row-gap:${v}px!important`, () => { changed++; return `row-gap:${v + 6}px!important`; }) : html;
+    };
+    const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+    expect(changed, "the canvas draws the stored value as a row-gap").toBeGreaterThan(0);
+    expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
+    const red = planted.results.get(KEY);
+    console.log(`planted R-k (a) red: ${red?.message}`);
+    expect(red?.ok, red?.message).toBe(false);
+  }, TIMEOUT);
+  test(`(b) the second card of a row drawn lower turns answer_card canvas ${width} ${KEY} red`, async () => {
+    expect(role, "the answer_card role").toBeDefined();
+    const plant: Plant = html => `${html}<style>${LOOK_SCOPE} .lg-card-grid > .lg-card[data-lg-choice]:nth-child(2n){margin-top:9px!important}</style>`;
+    const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+    expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
+    const red = planted.results.get(KEY);
+    console.log(`planted R-k (b) red: ${red?.message}`);
+    expect(red?.ok, red?.message).toBe(false);
+  }, TIMEOUT);
 });
 
 // X34: the bar's fill is a role of its own inside the progress row. A page whose look sheet is a lookCss copy without
