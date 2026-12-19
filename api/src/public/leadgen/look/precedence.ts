@@ -6,7 +6,7 @@
 // (project.ts lookSources / effectiveLook: rows in order, a later control wins, invalid values skipped). Nothing is
 // added when no other level stores the key: the same object back, bytes unchanged. Pure.
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { effectiveLook, lookSources, type StoredLooks } from "./project";
+import { effectiveLook, lookSources, rowRoles, type StoredLooks } from "./project";
 import type { Looks, LookScope, LookValues } from "./shape";
 import { mergeThemeLooks } from "./css";
 import { partLookRows, shownField } from "./write-through";
@@ -20,7 +20,7 @@ const stores = (looks: Looks | undefined, role: string, key: string) => isObj(lo
 function liftOldFields(own: Looks | undefined, level: LookScope, others: readonly (Looks | undefined)[],
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
   let out = own;
-  for (const role of new Set(rows.map(r => r.role))) {
+  for (const role of new Set(rows.flatMap(rowRoles))) {
     if (!others.some(o => isObj(o?.[role]))) continue;
     const full: StoredLooks = { ...src, rows };
     const sources = lookSources(role, full);
