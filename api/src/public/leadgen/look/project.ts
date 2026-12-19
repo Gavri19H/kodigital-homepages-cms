@@ -9,8 +9,8 @@
 // editor label ("Square"). A non-string stored value is keyed by its JSON text (true → "true", 12 → "12").
 //
 // Old field → look value, per `kind: "look"` row of the role whose binding owner the level holds (OWNERS):
-//   stored value = the value at binding.path; when absent, a valueMap entry kept at its own `path` (C6) whose value
-//   there equals its `stored`. Absent / null / an empty binding path / a `$row` path = no old value.
+//   Read the type-specific or ordinary binding path, or the owned paths of a pathless widget (X64).
+//   An option's own path (C6) counts only when it holds that exact stored value. Absent / null / `$row` = no value.
 //   preset row: applies options[<stored value>] (look key → look value); no such option = nothing.
 //   value, state and motion rows: options[<stored value>] when present, else the stored value into each `look` key.
 //   `desktop: true` rows write "<key>@desktop". Within one level a later row (catalogue order) wins over an earlier
@@ -99,18 +99,28 @@ function readPath(record: unknown, path: string): unknown {
   return at ?? undefined;
 }
 
+/** Paths that accept the control's value directly. An option path listed in owns still requires
+ *  its option's value. On an ordinary binding, owns is used only for clearing. */
+export function bindingHomes(row: MapRow, record?: unknown): readonly string[] {
+  const b = row.binding;
+  if (!b) return [];
+  const type = b.owner === "part" && isObj(record) && typeof record.type === "string" ? record.type : "";
+  const home = (type && b.typePaths && Object.hasOwn(b.typePaths, type) && b.typePaths[type]) || b.path;
+  return home ? [home] : (b.owns ?? []).filter(p => p && !b.valueMap.some(e => e.path === p));
+}
+
 /** The old field's stored value for `row` in `record`, or undefined. */
-function storedValue(row: MapRow, record: unknown): unknown {
-  // A part type listed in typePaths stores the value at its own path (ScalarBinding.typePaths, WC-4).
-  const type = row.binding?.owner === "part" && isObj(record) && typeof record["type"] === "string" ? record["type"] : "";
-  const path = (type && row.binding.typePaths?.[type]) || (row.binding?.path ?? "");
-  if (!path) return undefined;
-  const at = readPath(record, path);
-  if (at !== undefined) return at;
-  for (const e of row.binding.valueMap) {
-    if (!e.path || e.stored === undefined) continue;
-    const there = readPath(record, e.path);
-    if (there !== undefined && optionKey(there) === optionKey(e.stored)) return e.stored;
+function storedValue(row: MapRow, record: unknown, level?: LookScope): unknown {
+  const dynOnly = level === "funnel" && row.binding?.owner === "theme";
+  const read = (path: string) => dynOnly && !path.startsWith("dyn.") ? undefined : readPath(record, path);
+  for (const path of bindingHomes(row, record)) {
+    const at = read(path);
+    if (at !== undefined) return at;
+  }
+  for (const e of row.binding?.valueMap ?? []) {
+    if (!e.path || e.stored == null) continue;
+    const there = read(e.path);
+    if (there !== undefined && JSON.stringify(there) === JSON.stringify(e.stored)) return there;
   }
   return undefined;
 }
@@ -148,10 +158,10 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]!;
       const field = OWNERS[level][row.binding?.owner ?? ""];
-      if (!field || (level === "funnel" && row.binding.owner === "theme" && !row.binding.path.startsWith("dyn."))) continue;
+      if (!field) continue;
       const record = old[field];
       if (record === undefined || record === null) continue;
-      const stored = storedValue(row, record);
+      const stored = storedValue(row, record, level);
       if (stored === undefined) continue;
       for (const [key, value] of project(row, stored)) offer(key, value, level, { from: "old", level, control: row.control });
     }
