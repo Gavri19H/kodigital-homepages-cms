@@ -42,6 +42,12 @@ const SHAPE = `${LOOK}/shape.v2.json`; // v2 (CR-S2-24): check 7 phase keys incl
 const LG = "/api/admin/leadgen";
 const THEMES_KEY = "lg-funnel-themes";
 const BUDGET_MS = 240_000;
+// S0 2026-12-19 (I3 within budget at G2): the test roles are split over I3_SHARDS files, each its own BUDGET_MS; this
+// file is part 1, dyn-look-i3-one-owner-<k>.test.ts set part k and import this file. Every role runs in exactly one part
+// (role index % I3_SHARDS); LOOKS_I3_ROLES still names the roles, split the same way.
+export const I3_SHARDS = 5;
+const I3_PART = Number(process.env.LOOKS_I3_PART_SET ?? "1");
+delete process.env.LOOKS_I3_PART_SET; // read once: a later file in the same worker is part 1 again
 
 type Obj = Record<string, unknown>;
 export type Scope = "theme" | "funnel" | "part";
@@ -207,7 +213,8 @@ function loadLook(): Promise<Loaded> {
     const rows = readdirSync(join(API, MAP_DIR)).filter(f => f.endsWith(".json") && !f.startsWith("_")).sort()
       .flatMap(f => JSON.parse(readFileSync(join(API, MAP_DIR, f), "utf8")) as MapRow[]);
     const env = process.env.LOOKS_I3_ROLES?.split(",").map(r => r.trim()).filter(Boolean);
-    return { look, shape, rows, roles: env?.length ? env : shape.g1_roles as string[] };
+    const all = env?.length ? env : shape.g1_roles as string[];
+    return { look, shape, rows, roles: all.filter((_, i) => i % I3_SHARDS === I3_PART - 1) };
   })();
 }
 
@@ -234,13 +241,16 @@ function sample(spec: unknown): unknown {
   }
   throw new Error(`no sample for ${JSON.stringify(spec)}`);
 }
-function exactValue(shape: Obj, key: string): unknown {
+function exactValue(shape: Obj, key: string, role?: string): unknown {
   const base = key.replace(/@desktop$/, "");
   const [group, , value] = base.split(".");
   const of = (o: unknown) => (isObj(o) && isObj(o.values) ? o.values : {}) as Obj;
   if (group === "state") return sample(of(shape.states)[value ?? ""]);
   if (group === "motion") return sample(of(shape.motion)[value ?? ""]);
-  return sample(of(shape)[base.startsWith("place.above_after.") ? "place.above_after.<role>" : base]);
+  const spec = of(shape)[base.startsWith("place.above_after.") ? "place.above_after.<role>" : base];
+  // v2 enum_per_role (place.variant): this role's own choices.
+  const perRole = isObj(spec) && isObj(spec.enum_per_role) && role !== undefined ? spec.enum_per_role[role] : undefined;
+  return sample(Array.isArray(perRole) ? { enum: perRole } : spec);
 }
 
 interface Part { sectionId: number; publicId: string; nodePath: number[]; entry: string }
@@ -387,7 +397,7 @@ function casesFor(h: Harness, l: Loaded, role: string, problems: string[]): Case
   const out: Case[] = [];
   for (const key of [...new Set([...roleRows.flatMap(rowKeys), ...phaseLookKeys(role)])].sort()) {
     let value: unknown;
-    try { value = exactValue(l.shape, key); } catch (e) { problems.push(`${role} ${key}: ${(e as Error).message}`); continue; }
+    try { value = exactValue(l.shape, key, role); } catch (e) { problems.push(`${role} ${key}: ${(e as Error).message}`); continue; }
     const presetRow = roleRows.find(r => r.look_kind === "preset" && Object.values(r.options ?? {}).some(o => key in o));
     const preset = presetRow && Object.values(presetRow.options!).find(o => key in o) as Obj;
     for (const scope of SCOPES) {
@@ -478,6 +488,13 @@ function seedOwned(h: Harness, l: Loaded, c: Case): Seed[] {
 }
 
 afterAll(() => { vi.unstubAllGlobals(); });
+
+describe("parts (S0 2026-12-19)", () => {
+  it("every role runs in one part: parts 2 to I3_SHARDS each have their file, and no other part file exists", () => {
+    const parts = readdirSync(join(API, "test")).filter(f => /^dyn-look-i3-one-owner-\d+\.test\.ts$/.test(f)).sort();
+    expect(parts).toEqual(Array.from({ length: I3_SHARDS - 1 }, (_, i) => `dyn-look-i3-one-owner-${i + 2}.test.ts`).sort());
+  });
+});
 
 describe("real save plans on the fixture", () => {
   it("every test role has a reachable key and a scope to test", async () => {
