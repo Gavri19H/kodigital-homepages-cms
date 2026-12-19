@@ -41,7 +41,8 @@ export interface LookCssOptions {
   /** The role registry; default the shipped one (look/roles/index.ts). Tests pass synthetic roles. */
   roles?: readonly RoleDef[];
 }
-export interface LookBreakpoints { desktopMin: string }
+/** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
+export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
 
 export type LookCssDecl = readonly [property: string, value: string];
 type Decl = LookCssDecl;
@@ -417,6 +418,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
   const where = opts.partScope ? "part" : "theme";
   const mobile: string[] = [];
   const desktop: string[] = [];
+  const phone: string[] = [];
   for (const role of LOOK_ROLES) {
     const values = Object.hasOwn(looks, role) ? looks[role] : undefined;
     const def = registry.get(role);
@@ -424,24 +426,35 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     const bad = new Set(validateLook({ [role]: values }, where).map(issue => issue.path));
     const base = new Map<string, LookValue>();
     const twins = new Map<string, LookValue>();
+    const phones = new Map<string, LookValue>();
     for (const [key, value] of Object.entries(values)) {
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
-      if (info) (info.desktop ? twins : base).set(info.base, value);
+      if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, value);
     }
     write(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
       { role, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
+    if (phones.size) {
+      write(phone, scope, def, registry, opts.partScope,
+        { role, has: k => phones.has(k), get: k => phones.has(k) ? phones.get(k) : base.get(k) });
+    }
     const roleExtras = extras ? lookRoleExtras(role) : [];
     if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, registry, opts.partScope, values, bad));
   }
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
   const min = breakpoints?.desktopMin;
-  if (!desktop.length || typeof min !== "string" || !DESKTOP_MIN.test(min)) return mobile.join("") + sheetExtras;
+  const max = breakpoints?.mobileMax;
+  // v2 @phone: built like the desktop block, at the page column's mobileMax; "" when no @phone key is drawn.
+  const phoneBlock = phone.length && typeof max === "string" && DESKTOP_MIN.test(max)
+    ? `@container lg-page (max-width: ${max}){${phone.join("")}}` : "";
+  const drawDesktop = desktop.length > 0 && typeof min === "string" && DESKTOP_MIN.test(min);
+  if (!drawDesktop && !phoneBlock) return mobile.join("") + sheetExtras;
   // The desktop block needs an lg-page container: the body around the scope root becomes one (only when a desktop key
   // is drawn), so the root itself (the page role) can answer the query too. Checked in Chromium 147: a container keeps
   // position:fixed (pinned bars, pop-ups) on the viewport and is no containing block for absolute children.
   const container = scope ? rule([`body:has(${scope})`], [["container", "lg-page / inline-size"]]) : "";
-  return `${mobile.join("")}${container}@container lg-page (min-width: ${min}){${desktop.join("")}}${sheetExtras}`;
+  const desktopBlock = drawDesktop ? `@container lg-page (min-width: ${min}){${desktop.join("")}}` : "";
+  return `${mobile.join("")}${container}${desktopBlock}${phoneBlock}${sheetExtras}`;
 }
 
 /** An extra's CSS; "" when it throws or gives no string (lookCss never throws). */

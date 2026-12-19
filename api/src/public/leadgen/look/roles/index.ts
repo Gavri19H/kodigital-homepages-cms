@@ -12,6 +12,8 @@ import { role as progress_label } from "./progress_label";
 import { role as pinned_bar } from "./pinned_bar";
 import { role as popup } from "./popup";
 import { role as footer_row } from "./footer_row";
+import { role as frame_background } from "./frame_background";
+import { role as back_button } from "./back_button";
 import { role as headline } from "./headline";
 import { role as sub_line } from "./sub_line";
 import { role as body_text } from "./body_text";
@@ -23,6 +25,7 @@ import { role as field_label } from "./field_label";
 import { role as error_text } from "./error_text";
 import { role as chart_label } from "./chart_label";
 import { role as chart_drawing } from "./chart_drawing";
+import { role as answer_list } from "./answer_list";
 import { role as answer_card } from "./answer_card";
 import { role as answer_text } from "./answer_text";
 import { role as answer_picture } from "./answer_picture";
@@ -40,6 +43,7 @@ import { role as review_card } from "./review_card";
 import { role as review_text } from "./review_text";
 import { role as picture } from "./picture";
 import { role as divider } from "./divider";
+import { role as slot } from "./slot";
 
 export const ROLE_FILES: readonly RoleDef[] = [
   page,
@@ -49,6 +53,8 @@ export const ROLE_FILES: readonly RoleDef[] = [
   pinned_bar,
   popup,
   footer_row,
+  frame_background,
+  back_button,
   headline,
   sub_line,
   body_text,
@@ -60,6 +66,7 @@ export const ROLE_FILES: readonly RoleDef[] = [
   error_text,
   chart_label,
   chart_drawing,
+  answer_list,
   answer_card,
   answer_text,
   answer_picture,
@@ -77,4 +84,5 @@ export const ROLE_FILES: readonly RoleDef[] = [
   review_text,
   picture,
   divider,
+  slot,
 ];
