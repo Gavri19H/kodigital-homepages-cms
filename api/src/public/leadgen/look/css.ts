@@ -53,6 +53,8 @@ export type LookCssDecl = readonly [property: string, value: string];
 type Decl = LookCssDecl;
 export interface LookCssContext {
   role: RoleId;
+  /** Phone writers can reset a base value even when this pass has no stored twins. */
+  phone?: true;
   /** The key is stored in this pass (base keys, or the @desktop / @phone twins without their suffix). */
   has(key: string): boolean;
   /** In either responsive pass a key without a twin falls back to its base value so a rule that rewrites a whole
@@ -454,9 +456,9 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     write(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
       { role, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
-    if (phones.size) {
+    if (phones.size || (base.size && breakpoints?.mobileMax)) {
       write(phone, scope, def, registry, opts.partScope,
-        { role, has: k => phones.has(k), get: k => phones.has(k) ? phones.get(k) : base.get(k) });
+        { role, phone: true, has: k => phones.has(k), get: k => phones.has(k) ? phones.get(k) : base.get(k) });
     }
     const roleExtras = extras ? lookRoleExtras(role) : [];
     if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, registry, opts.partScope, values, bad));
@@ -464,7 +466,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
   const min = breakpoints?.desktopMin;
   const max = breakpoints?.mobileMax;
-  // v2 @phone: built like the desktop block, at the page column's mobileMax; "" when no @phone key is drawn.
+  // v2 @phone: built like the desktop block at mobileMax, only for phone declarations (including resets).
   const phoneBlock = phone.length && typeof max === "string" && DESKTOP_MIN.test(max)
     ? `@container lg-page (max-width: ${max}){${phone.join("")}}` : "";
   const drawDesktop = desktop.length > 0 && typeof min === "string" && DESKTOP_MIN.test(min);
