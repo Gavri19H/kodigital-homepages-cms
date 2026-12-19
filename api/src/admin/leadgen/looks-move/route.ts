@@ -13,6 +13,14 @@ import { compareToken } from "./token";
 
 type Ctx = Context<{ Bindings: Env }>;
 
+// CR-S9-14 (S0): after a move the router purges the funnel's live pages (publicChange; no database write), so live and
+// preview switch engines at the same time (§6 rule 1).
+declare module "hono" {
+  interface ContextVariableMap {
+    looksMoveSavedQuoteId?: number;
+  }
+}
+
 const STALE_COMPARE_MESSAGE = "The funnel changed since the comparison. Compare again.";
 
 interface FunnelRef { id: number; quote_id: number }
@@ -69,10 +77,12 @@ async function moveHandler(c: Ctx): Promise<Response> {
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   if ((await servedState(c.env.DB, funnel)).token !== token) return c.json({ error: STALE_COMPARE_MESSAGE }, 409);
   await writeEngineMarker(c.env.DB, String(funnel.id));
+  c.set("looksMoveSavedQuoteId", funnel.quote_id);
   return c.json({ engine: "dyn" });
 }
 
 export const looksMoveRoutes: DynAdminRoute[] = [
   { lane: "looks-move", method: "GET", path: "looks-move/:funnelId/compare", handler: compareHandler },
-  { lane: "looks-move", method: "POST", path: "looks-move/:funnelId", handler: moveHandler },
+  { lane: "looks-move", method: "POST", path: "looks-move/:funnelId", handler: moveHandler,
+    publicChange: { quoteId: async c => c.get("looksMoveSavedQuoteId") ?? null } },
 ];
