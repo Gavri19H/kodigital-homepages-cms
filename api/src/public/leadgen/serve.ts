@@ -1024,7 +1024,7 @@ export async function resolveThemeRecordFor(env: Env, source: LeadgenFrameSource
 // overrides; plus the frame's §11.5 continue placement fields when a frame is
 // configured). EXPORTED: the admin composed-variant preview (quotes-handlers
 // renderComposedVariantPreview) renders its slot content through THIS function
-// — preview and runtime section markup can never drift (13 §13.5 leg 1).
+// — only the newer-engine visitor shell asks for stored part positions.
 // v3.1 §7/§12 (ADDITIVE 4th param, adversarial review MAJOR-1): the
 // composition's resolved theme_controls (EffectiveTokens.theme_controls) —
 // undefined for a legacy/NULL-theme funnel (byte-identical). Threaded into
@@ -1047,6 +1047,7 @@ export function renderVariantSectionsHtml(
   themeControls?: ThemeRecordControls,
   vehicle?: VehicleRenderData | null,
   pictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
+  dynamicVisitor = false,
 ): string {
   const presetDesign = design as FunnelDesign;
   return sections
@@ -1075,6 +1076,7 @@ export function renderVariantSectionsHtml(
       const renderNodes =
         frame === null ? nodes : nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       const ctx: LeadgenSectionRenderCtx = {
+        ...(dynamicVisitor && { dynamicVisitor, storedComponents: nodes }),
         ...(pictureBranding !== undefined && { picture_branding: pictureBranding }),
         headline_text: rs.section.headline_text,
         subheadline_text: rs.section.subheadline_text ?? null,
@@ -1345,6 +1347,7 @@ function renderFunnelShell(
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     vehicle,
     pictureEnabled ? resolved.site_branding ?? null : undefined,
+    dynamicPage,
   );
 
   // (b) the SAME LeadgenPublicConfig JSON /lg/config serves, baked in-request
