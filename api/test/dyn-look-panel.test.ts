@@ -504,6 +504,7 @@ const KIND_TABLE: { file?: string; role?: string; control?: RegExp; kind: string
   // The page background group's own rows (not its content-area or back-button sub-groups).
   { file: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
   { role: "frame_background", control: /^theme-frame\/background\/(colour|style)$/, kind: "page" },
+  { role: "frame_background", control: /^screen-settings\/look\/background$/, kind: null, why: "a per-screen background is no offered kind's element until frame_background lands" },
   { role: "frame_background", control: /\/content-area\/width-on-desktop$/, kind: "column" },
   { role: "answer_tick", kind: "answer_card", why: "the tick is drawn on the answer card (its picked state)" },
   { role: "back_button", kind: null, why: "the back button is no offered kind's element" },
