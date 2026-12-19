@@ -21,6 +21,11 @@ import {
 } from "../src/public/leadgen/look/shape";
 import { afterAll } from "vitest";
 import { LOOK_CSS_TABLE, lookCss } from "../src/public/leadgen/look/css";
+import type { LookCssContext, LookCssDecl } from "../src/public/leadgen/look/css";
+import { write as writeBox } from "../src/public/leadgen/look/css-v2/box";
+import { write as writeMotion } from "../src/public/leadgen/look/css-v2/motion";
+import { write as writePlacement } from "../src/public/leadgen/look/css-v2/placement";
+import { write as writeStates } from "../src/public/leadgen/look/css-v2/states";
 import { LOOK_SCOPE, roleSelectors } from "../src/public/leadgen/look/index";
 import { LOOK_SHAPE, type Looks, type LookValue } from "../src/public/leadgen/look/shape";
 import type { ProbeResult } from "./helpers/dyn-look-behaviour-probe";
@@ -929,8 +934,8 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
 // G1 map files may change anything a look-shape value draws. Per behaviour row, each option value the row carries is
 // written through its binding into the check-7 harness's newer-engine fixture funnel, the visitor page is redrawn, and
 // in Chromium the computed styles of every element the part type draws (look/roles/*.ts declareElements) are compared
-// with the page drawn without the write, on the shape's property list: the properties look/css.ts LOOK_CSS_TABLE
-// writes, as Chromium longhands (test/helpers/dyn-look-behaviour-probe.ts). Any change = the row is visual and must be
+// with the page drawn without the write, using the Chromium longhands of LOOK_CSS_TABLE and the v2 writers
+// (test/helpers/dyn-look-behaviour-probe.ts). Any change = the row is visual and must be
 // `look` (X20: `look` + unmapped when no role element draws it yet). A row the probe cannot write is printed as not
 // probed, with why. Chromium runs under the browser lock (tools/heavy.sh run); no Chromium → these cases skip.
 const RB_FILES: readonly string[] = ["part-choice", "part-headline", "theme-frame", "theme-progress", "screen-settings"];
@@ -945,14 +950,18 @@ const RB_STICK_EXCEPTION = "theme-progress/look/stays-on-top-while-scrolling";
 // behaviour". Its changes are still printed; it is the second and last named exception.
 const RB_TRACK_EXCEPTION = "theme-progress/look/track-same-colour-as-chart-colours-track";
 
-/** The look writer's declarations: every LOOK_CSS_TABLE value entry written for every role with each enum member
- *  (each alternative of a oneOf) of each of its keys, else a shape sample, so every branch writes; then every state
- *  value and every motion value. Their properties (Chromium longhands) are the shape's property list. */
-export function lookWriterDeclarations(): (readonly [string, string])[] {
-  const out = new Map<string, readonly [string, string]>();
-  const add = (decls: readonly (readonly [string, string])[]) => { for (const d of decls) out.set(d.join("\u0000"), d); };
+function writerContext(role: string, values: Record<string, LookValue>): LookCssContext {
+  return { role, has: key => Object.hasOwn(values, key), get: key => values[key] };
+}
+
+/** Collect the v1 table and the parallel v2 writers' declarations before Chromium expands their properties.
+ *  Exercise the helpers with every offered enum, boolean and oneOf alternative, otherwise a shape sample. */
+export function lookWriterDeclarations(): LookCssDecl[] {
+  const out = new Map<string, LookCssDecl>();
+  const add = (decls: readonly LookCssDecl[]) => { for (const d of decls) out.set(d.join("\u0000"), d); };
   const keyOf = (key: string) => key.replace("<role>", LOOK_ROLES[0]!);
-  const valuesOf = (spec: LookSpec | undefined): unknown[] => typeof spec === "object" && spec.enum ? [...spec.enum]
+  const valuesOf = (spec: LookSpec | undefined): unknown[] => spec === "bool" ? [true, false]
+    : typeof spec === "object" && spec.enum ? [...spec.enum]
     : typeof spec === "object" && spec.oneOf ? spec.oneOf.flatMap(valuesOf) : [sampleOf(spec)];
   for (const entry of LOOK_CSS_TABLE.values) {
     for (const role of LOOK_ROLES) for (const key of entry.keys) for (const v of valuesOf(lookSpecOf(keyOf(key)))) {
@@ -963,13 +972,105 @@ export function lookWriterDeclarations(): (readonly [string, string])[] {
   for (const [name, write] of Object.entries(LOOK_CSS_TABLE.states)) {
     for (const v of valuesOf(LOOK_SHAPE.states.values[name])) add(write(v as LookValue));
   }
+  // Preserve the full table sweep, including the properties it already checks on loop and count.
   for (const phase of LOOK_SHAPE.motion.phases) {
     for (const [name, css] of Object.entries(LOOK_CSS_TABLE.motion)) {
       add([[`--lg-look-motion-${phase}-${name}`, css(sampleOf(LOOK_SHAPE.motion.values[name]) as LookValue)]]);
     }
   }
+
+  // The helpers see unsuffixed keys. lookSpecOf rejects illegal state/phase pairs before we sample them.
+  for (const key of shapeKeysOf(LOOK_SHAPE)) {
+    if (key.includes("@")) continue;
+    const spec = lookSpecOf(key);
+    if (!spec || (typeof spec === "object" && spec.reader === "markup")) continue;
+    const { state, phase } = parseLookKey(key)!;
+    for (const role of LOOK_ROLES) {
+      const offered = lookSpecOn(spec, role);
+      if (!offered) continue;
+      for (const value of valuesOf(offered)) {
+        if (value === undefined) continue;
+        const values = { [key]: value as LookValue };
+        const c = writerContext(role, values);
+        if (state) add(writeStates(c, state));
+        else if (phase) add(writeMotion(c, phase));
+        else {
+          add(writeBox(c));
+          add(writePlacement(c));
+          // Border suppression depends on a stored style. Bleed depends on order and explicit padding.
+          if (key === "box.border.sides") add(writeBox(writerContext(role, { ...values, "box.border.style": "solid" })));
+          if (key === "place.order") add(writePlacement(writerContext(role, { ...values, "place.bleed": true })));
+          if (key === "place.bleed") for (const edge of ["left", "right"]) {
+            add(writePlacement(writerContext(role, { ...values, [`box.pad.${edge}`]: 0 })));
+          }
+        }
+      }
+    }
+  }
   return [...out.values()];
 }
+
+describe("I5 look writer inventory", () => {
+  // Exercise the helpers directly from the shape fields, independently of the inventory's expanded keys.
+  const samples = (role: string, key: string, spec: LookSpec): readonly LookValue[] => {
+    if (!lookKeyOffered(role, key) || (typeof spec === "object" && spec.reader === "markup")) return [];
+    if (typeof spec === "object" && spec.enum) return spec.enum;
+    if (spec === "bool" || (typeof spec === "object" && spec.oneOf?.includes("bool"))) return [true, false];
+    return [sampleOf(spec, role) as LookValue];
+  };
+
+  // Compare pairs before Chromium expands shorthands. Two enum members can set the same property differently.
+  const missing = (inventory: LookCssDecl[], expected: LookCssDecl[]) => {
+    const actual = new Set(inventory.map(d => d.join("\u0000")));
+    return [...new Set(expected.filter(d => !actual.has(d.join("\u0000"))).map(([property]) => property))].sort();
+  };
+
+  it("covers the box and placement writers on every offered role, including conditional edges and layers", () => {
+    const expected: LookCssDecl[] = [];
+    for (const role of LOOK_ROLES) {
+      const draw = (values: Record<string, LookValue>) => {
+        const c = writerContext(role, values);
+        for (const write of [writeBox, writePlacement]) expected.push(...write(c));
+      };
+      for (const [key, spec] of Object.entries(LOOK_SHAPE.values)) {
+        for (const value of samples(role, key, spec)) draw({ [key]: value });
+      }
+      for (const sides of ["top", "bottom"]) draw({ "box.border.sides": sides, "box.border.style": "dashed" });
+      for (const order of ["before", "after"]) draw({ "place.bleed": true, "place.order": order });
+      for (const edge of ["left", "right"]) draw({ "place.bleed": true, [`box.pad.${edge}`]: 8 });
+    }
+    expect(missing(lookWriterDeclarations(), expected)).toEqual([]);
+  });
+
+  it("covers legal state and motion declarations, including every phase's own enum options", () => {
+    const expected: LookCssDecl[] = [];
+    const { states, motion } = LOOK_SHAPE;
+    const motionProperties = new Set(motion.phases.flatMap(phase =>
+      Object.keys(LOOK_CSS_TABLE.motion).map(field => `--lg-look-motion-${phase}-${field}`)));
+    for (const [group, names, fields, write] of [
+      ["state", states.names, states.values, writeStates],
+      ["motion", motion.phases, motion.values, writeMotion],
+    ] as const) {
+      for (const name of names) for (const [field, spec] of Object.entries(fields)) {
+        const key = `${group}.${name}.${field}`;
+        for (const role of LOOK_ROLES) for (const value of samples(role, key, spec)) {
+          if (group === "motion") motionProperties.add(`--lg-look-motion-${name}-${field}`);
+          expected.push(...write(writerContext(role, { [key]: value }), name));
+        }
+      }
+    }
+    const inventory = lookWriterDeclarations();
+    expect(missing(inventory, expected)).toEqual([]);
+    expect(new Set(inventory.map(([p]) => p).filter(p => p.startsWith("--lg-look-motion-")))).toEqual(motionProperties);
+  });
+
+  it("planted: dropping a placement property reports exactly the missing property", () => {
+    const expected = writePlacement(writerContext("headline", { "place.self": "stretch" }));
+    const inventory = lookWriterDeclarations();
+    expect(missing(inventory, expected)).toEqual([]);
+    expect(missing(inventory.filter(([p]) => p !== "justify-self"), expected)).toEqual(["justify-self"]);
+  });
+});
 
 /** One line per flagged row: "<control> changes <property> (<before> → <after>) [<option> at <width>, <element>]"
  *  for the first property it changed, then the others it changed. */
