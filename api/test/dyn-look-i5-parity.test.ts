@@ -8,11 +8,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
-import { mapUniverse } from "../scripts/dyn-look/map-list";
+import { mapBinding, mapUniverse } from "../scripts/dyn-look/map-list";
 import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
 import { MAP_ROWS, type MapRow as LookRow } from "../src/public/leadgen/look/map/index";
-import { effectiveLook, lookSpecOf, oldToLook, type OldFieldSource } from "../src/public/leadgen/look/project";
+import { effectiveLook, lookSpecOf, oldFieldOf, oldToLook, type OldFieldSource } from "../src/public/leadgen/look/project";
+import { shownField } from "../src/public/leadgen/look/write-through";
 import {
   LOOK_ROLES, lookKeyOffered, lookSpecOn, parseLookKey, validateLook, type LookScope, type LookShape, type LookSpec,
 } from "../src/public/leadgen/look/shape";
@@ -309,6 +311,8 @@ describe("planted", () => {
 //                  shape sample of its first key) written through the binding (its path, or the entry's own C6 path)
 //                  into a synthetic record at the row's owner and projected by effectiveLook gives the option's values
 //                  (the valid ones; options-valid reports the rest) or the value in each `look` key: a valid look value
+//                  X64: without a primary path, each owned or option path must exist in the inspector binding and
+//                  round-trip through the projector and editor to the same path and stored value
 //   why            a behaviour/content row says why
 // A row with an empty kind is listed, not mapped: checkParity reports it for the phase target.
 
@@ -366,23 +370,63 @@ function setAt(record: Record<string, unknown>, path: string, value: unknown): v
   at[segs.at(-1)!] = value;
 }
 
+/** X64: check every declared destination against the inspector before setAt can create any fields. */
+function storageProblems(row: LookRow): string[] {
+  const b = row.binding;
+  const paths = new Set([...(b.owns ?? []), ...b.valueMap.flatMap(e => e.path === undefined ? [] : [e.path])]);
+  if (!paths.size) return ["the binding has no primary, owned or option path"];
+  const control = universe.find(u => u.control === row.control && u.entry === row.entry);
+  const inspector = mapBinding(control?.binding ?? null);
+  const out: string[] = [];
+  for (const path of paths) {
+    const explicit = b.valueMap.filter(e => e.path === path);
+    const options = explicit.length ? explicit : b.valueMap.filter(e => e.path === undefined);
+    // An inspector option can override the control's primary path for just that stored value.
+    const supported = options.length && inspector.valueMap.length
+      ? options.every(option => inspector.valueMap.some(e =>
+        (e.path || inspector.path) === path && isDeepStrictEqual(e.stored, option.stored)))
+      : inspector.path === path || inspector.owns?.includes(path);
+    if (!path || inspector.owner !== b.owner || !supported) {
+      out.push(`the inspector binding does not store this control at ${b.owner}:${path}`);
+    }
+  }
+  return out;
+}
+
 /** write-through: each sample of the row's control, written into a synthetic record and projected by effectiveLook. */
 function writeThrough(row: LookRow, scope: LookScope): string[] {
   const b = row.binding;
   const at = OWNER_AT[b?.owner ?? ""];
   if (!at) return [`owner "${b?.owner ?? ""}" is not a level effectiveLook reads (${Object.keys(OWNER_AT).join(", ")})`];
-  if (!b.path) return [`the binding has no path (${b.kind || "no"} binding), so effectiveLook reads no old value`];
+  const out = b.path ? [] : storageProblems(row);
+  if (out.length) return out;
   const preset = row.look_kind === "preset";
   const desk = (k: string) => row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k;
-  const samples: { stored: unknown; path: string }[] = b.valueMap.length
-    ? b.valueMap.filter(e => e.stored !== undefined).map(e => ({ stored: e.stored, path: e.path || b.path }))
-    : preset ? Object.keys(row.options).map(stored => ({ stored, path: b.path }))
-    : row.look.length ? [{ stored: sampleOf(lookSpecOf(row.look[0]!), row.role), path: b.path }] : [];
-  const out: string[] = [];
+  // A path listed in both owns and valueMap takes only its option values. Probe every other home separately.
+  const homes = b.path ? [b.path] : (b.owns ?? []).filter(p => !b.valueMap.some(e => e.path === p));
+  const samples: { stored: unknown; path: string }[] = [];
+  const values: unknown[] = [];
+  for (const { path, stored } of b.valueMap) {
+    if (b.path && stored === undefined) continue;
+    if (path) samples.push({ path, stored });
+    else values.push(stored);
+  }
+  if (values.length && !homes.length) return ["a stored option has no path"];
+  if (!b.valueMap.length || (!b.path && homes.length && !values.length)) {
+    if (preset) values.push(...Object.keys(row.options).filter(k => !b.valueMap.some(e => textOf(e.stored) === k)));
+    else if (row.look.length) values.push(sampleOf(lookSpecOf(row.look[0]!), row.role));
+  }
+  for (const path of homes) {
+    if (!b.path && !values.length) out.push(`no sample for ${b.owner}:${path}`);
+    for (const stored of values) samples.push({ path, stored });
+  }
   for (const { stored, path } of samples) {
     if (path.split(".").includes("$row")) { out.push(`${b.owner}:${path} walks list rows ($row), so effectiveLook reads no old value`); continue; }
     const option = Object.hasOwn(row.options, textOf(stored)) ? row.options[textOf(stored)] : undefined;
-    if (!option && preset) continue; // options-cover reports it
+    if (!option && preset) {
+      if (!b.path) out.push(`no preset to round-trip ${JSON.stringify(stored)} at ${b.owner}:${path}`);
+      continue; // options-cover reports the missing option
+    }
     const want: Record<string, unknown> = {};
     if (option) {
       for (const [k, v] of Object.entries(option)) if (!validateLook({ [row.role]: { [k]: v } }, scope).length) want[desk(k)] = v;
@@ -393,6 +437,13 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
     setAt(record, path, stored);
     const got = effectiveLook(row.role, { old: { [at[0]]: { [at[1]]: record } }, rows: [row] });
     if (!sameValues(got, want)) out.push(`stored ${JSON.stringify(stored)} at ${b.owner}:${path} gives ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+    else if (!b.path) {
+      const field = oldFieldOf(row, record);
+      const shown = shownField(row, {}, { [row.role]: got });
+      if (!isDeepStrictEqual(field, { stored, look: want }) || !isDeepStrictEqual(shown, { path, stored, look: want })) {
+        out.push(`stored ${JSON.stringify(stored)} at ${b.owner}:${path} did not round-trip (read ${JSON.stringify(field)}, shown ${JSON.stringify(shown)})`);
+      }
+    }
   }
   return out;
 }
@@ -560,6 +611,66 @@ describe("planted", () => {
   it("strict: a look row whose owner effectiveLook never reads, or with no path → write-through", () => {
     expect(planted(value, { ...value, binding: { ...value.binding, owner: "quote-area:flow" } })).toEqual(["write-through"]);
     expect(planted(value, { ...value, binding: { kind: "widget", owner: "part", path: "", valueMap: [], owns: ["design_overrides.size"] } })).toEqual(["write-through"]);
+  });
+
+  const from = "props.dyn.count_up.from";
+  const missing = "props.dyn.count_up.unstored";
+  const count: LookRow = {
+    ...value, control: "part-headline/animation/count-up-from", entry: "part-headline", role: "headline",
+    look_kind: "motion", look: ["motion.count.from"],
+    binding: { kind: "widget", owner: "part", path: "", owns: [from], valueMap: [] },
+  };
+
+  it("X64: a widget round-trips zero through its owned path and still needs a path", () => {
+    expect(strictProblems(count)).toEqual([]);
+    expect(checksOf({ ...count, binding: { ...count.binding, owns: [] } })).toEqual(["write-through"]);
+  });
+
+  it("X64: each option must return its own stored value on the real option path", () => {
+    const path = "dyn.shape.corners";
+    const row: LookRow = {
+      ...preset, control: "part-defaults/shapes/corners", entry: "part-defaults",
+      binding: { kind: "scalar", owner: "theme", path: "", valueMap: [
+        { option: "Square", stored: "square", path }, { option: "Rounded", stored: "rounded", path },
+      ] },
+      options: { square: { "box.corners.all": 0 }, rounded: { "box.corners.all": 12 } },
+    };
+    expect(strictProblems(row)).toEqual([]);
+    expect(strictProblems({ ...row, binding: { ...row.binding, owns: [path] } })).toEqual([]);
+    // The inspector stores exact radii here, but never the named corner options.
+    const wrong = "dyn.shape.radius_px";
+    const valueMap = row.binding.valueMap.map(e => e.stored === "rounded" ? { ...e, path: wrong } : e);
+    expect(strictProblems({ ...row, binding: { ...row.binding, valueMap } })).toEqual([
+      expect.objectContaining({ check: "write-through", detail: expect.stringContaining(wrong) }),
+    ]);
+    // Both options still project, but only the first can be recovered from the shared look.
+    const ambiguous = { ...row, options: { ...row.options, rounded: row.options.square! } };
+    expect(strictProblems(ambiguous)).toEqual([
+      expect.objectContaining({ check: "write-through", detail: expect.stringContaining("rounded") }),
+    ]);
+  });
+
+  it("X64: an invented owned path or a path owned by another control fails write-through", () => {
+    for (const path of [missing, "props.dyn.count_up.in_turn"]) {
+      expect(strictProblems({ ...count, binding: { ...count.binding, owns: [path] } })).toEqual([
+        expect.objectContaining({ check: "write-through", detail: expect.stringContaining(path) }),
+      ]);
+    }
+  });
+
+  it("X64: a working path cannot hide an unsupported owned or option path", () => {
+    const zero = { option: "Zero", stored: 0, path: from };
+    const one = { option: "One", stored: 1, path: missing };
+    expect(strictProblems({ ...count, binding: { ...count.binding, owns: [], valueMap: [zero] } })).toEqual([]);
+    for (const binding of [
+      { ...count.binding, owns: [from, missing] }, { ...count.binding, owns: [missing, from] },
+      { ...count.binding, valueMap: [one] }, { ...count.binding, owns: [missing], valueMap: [zero] },
+      { ...count.binding, owns: [], valueMap: [zero, one] }, { ...count.binding, owns: [], valueMap: [one, zero] },
+    ]) {
+      expect(strictProblems({ ...count, binding })).toEqual([
+        expect.objectContaining({ check: "write-through", detail: expect.stringContaining(missing) }),
+      ]);
+    }
   });
 
   it("strict: a behaviour row with an empty why → why", () => {
