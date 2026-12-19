@@ -3484,6 +3484,13 @@ async function createVariantUnderFunnel(
   const label = trimmedString(body["variant_label"]) ?? String.fromCharCode(65 + existing.length); // A, B, C…
   const designId = trimmedString(body["funnel_design_id"]) ?? "default";
   const variantPublicId = mintPublicId("funnel_variant");
+  // G2 (S2-T3w, R-h): the new blank version must draw with the engine of the funnel's last archived version.
+  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: funnel.id, blank: {
+    id: 0, public_id: variantPublicId, funnel_id: funnel.id, ab_test_id: null, variant_label: label, traffic_allocation_bp: 10000,
+    funnel_design_id: designId, auction_id: null, lander_enabled: 0, lander_headline: null, lander_subheadline: null,
+    lander_body_json: null, lander_hero_media_id: null, lander_hero_media_url: null, lander_cta_json: null, content_version: 1,
+    status: "active", created_at: 0, frame_overrides_json: null, frame_template_id: null } }] });
+  if (refused) return c.json(refused, 409);
   await c.env.DB.prepare(
     `INSERT INTO leadgen_funnel_variants
        (public_id, funnel_id, variant_label, traffic_allocation_bp, funnel_design_id, status)
