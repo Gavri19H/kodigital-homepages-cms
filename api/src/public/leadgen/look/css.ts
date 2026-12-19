@@ -477,7 +477,14 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const els = drawnElements(def, registry, partScope);
   if (!els.length) return;
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
-  if (baseDecls.length) for (const el of els) out.push(rule(forms(scope, el, partScope), baseDecls));
+  if (baseDecls.length) for (const el of els) {
+    const above = el.list === undefined ? undefined : baseDecls.find(([p]) => p === "margin-top");
+    if (!above) { out.push(rule(forms(scope, el, partScope), baseDecls)); continue; }
+    // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
+    // rows); the item keeps none, so an after value drawn on the container replaces it instead of adding to it.
+    out.push(rule(forms(scope, el, partScope), baseDecls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
+    out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", above[1]]]));
+  }
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
     const s = c.has(key) ? afterScope(before, registry) : null;
@@ -486,10 +493,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const targets = afterTargets(els, before, def.id).flatMap(el => inScope(scope, el, partScope));
     if (targets.length) out.push(`${s.at}{${rule(targets, decls)}}`);
     // R-k: between two items of one row-based container the gap is the container's row-gap (rows, or a one-column
-    // list's items), never a margin on an item (which would push the later items of a row down).
+    // list's items), never a margin on an item (which would push the later items of a row down). In an @scope like
+    // every X32 rule (`:scope` outranks place.above's row-gap, and a browser without @scope keeps the gap it has).
     if (before === def.id) {
-      const lists = els.filter(el => el.list !== undefined).flatMap(el => forms(scope, asList(el), partScope));
-      if (lists.length) out.push(rule(lists, decls.map(([p, v]) => [p === "margin-top" ? "row-gap" : p, v] as const)));
+      const lists = els.filter(el => el.list !== undefined).flatMap(el => inScope(scope, asList(el), partScope));
+      if (lists.length) out.push(`@scope (:root){${rule(lists, decls.map(([p, v]) => [p === "margin-top" ? "row-gap" : p, v] as const))}}`);
     }
   }
   for (const name of STATE_NAMES) {

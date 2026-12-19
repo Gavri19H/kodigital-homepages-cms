@@ -99,6 +99,17 @@ describe.skipIf(!hasBrowser)("R-k the gap between answer cards spaces rows, neve
     const looks = { answer_card: { "place.above_after.answer_card": 12, "place.above_after.headline": 20 } };
     expect(problems(fixture, await boxes(fixture, sheetOf(looks)), 12, 20)).toEqual([]);
   }, 60_000);
+  // place.above (17) spaces the rows too, and each after value wins over it where it applies (check 7 saves them together).
+  const WITH_ABOVE: [string, Record<string, number>, number, number][] = [
+    ["place.above = 17", {}, 17, 17],
+    ["place.above = 17 and place.above_after.headline = 20", { "place.above_after.headline": 20 }, 17, 20],
+    ["place.above = 17 and both after values", { "place.above_after.answer_card": 12, "place.above_after.headline": 20 }, 12, 20],
+  ];
+  it.each(FIXTURES.flatMap(f => WITH_ABOVE.map(([what, after, gap, head]) => ({ ...f, what, after, gap, head }))))(
+    "$name: $what", async ({ what: _what, after, gap, head, ...fixture }) => {
+      const looks = { answer_card: { "place.above": 17, ...after } };
+      expect(problems(fixture, await boxes(fixture, sheetOf(looks)), gap, head)).toEqual([]);
+    }, 60_000);
   it("planted: the item margin drawn back splits a two-column row again", async () => {
     const fixture = FIXTURES[0]!;
     const planted = sheetOf({ answer_card: { "place.above_after.answer_card": 12 } }) +
