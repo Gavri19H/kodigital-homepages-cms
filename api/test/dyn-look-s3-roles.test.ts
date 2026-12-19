@@ -94,4 +94,23 @@ describe("dyn-look-s3-roles", () => {
       if (part !== "part-number") expect(declareElements(part).map(element => element.selector), part).not.toContain(suffix);
     }
   });
+
+  it("chart_label targets each generated caption and annotation only on the parts that draw it", async () => {
+    const { declareElements, ROLES } = await import("../src/public/leadgen/look/index");
+    const writers: Record<string, string[]> = {
+      "data-lg-dyn-message": DRAWN_BY.chart_drawing!,
+      "data-lg-ring-caption": ["part-ring-loader"],
+      "data-lg-dyn-line-running": ["part-line-chart"],
+      "data-lg-dyn-line-callout": ["part-line-chart"],
+    };
+    const parts = new Set([...DRAWN_BY.chart_label!, ...ROLES.flatMap(role => role.elements.map(element => element.part))]);
+    for (const part of parts) {
+      const elements = declareElements(part);
+      for (const [attribute, drawnBy] of Object.entries(writers)) {
+        const matches = elements.filter(element => element.selector.includes(`[${attribute}]`));
+        expect(matches.map(element => [element.role, element.selector]), `${part} ${attribute}`)
+          .toEqual(drawnBy.includes(part) ? [["chart_label", `div[${attribute}]`]] : []);
+      }
+    }
+  });
 });
