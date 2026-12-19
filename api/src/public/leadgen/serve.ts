@@ -92,7 +92,7 @@ import { timerBarCss } from "./dynamic/l3/timer-bar";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor } from "./dynamic/registry";
 import { decideEngine, readEngineMarker } from "./look/engine";
-import { LOOK_SCOPE, funnelLooksOf, partLookSheet, themeLookSheet, type Looks } from "./look/index";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { flattenComponents } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
@@ -1190,9 +1190,11 @@ export function dynamicPageCss(
   // (empty for every page that stores none, so those bytes stay as they are).
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
   const breakpoints = (design ?? getFunnelDesign()).breakpoints;
+  // S2-T3d: the picked card colours follow the effective look tick (funnel look first, then the saved theme's).
+  const tick = mergeThemeLooks(looks?.saved, looks?.funnel).answer_card?.["state.picked.tick"];
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
-    photoCardCss(dyn?.card_look) + config.sections.map(section => answerCardCss(section.components, design, section.section_public_id, dyn)).join("") +
+    photoCardCss(dyn?.card_look, tick) + config.sections.map(section => answerCardCss(section.components, design, section.section_public_id, dyn, tick)).join("") +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
