@@ -10,13 +10,13 @@
 // table below (key → computed properties → the value the sample must show), written by hand from the shape's meaning
 // and NEVER derived from look/css.ts, so a writer bug cannot agree with itself. Element model: draw-api §5 (part,
 // selector, pseudo?, within?; a state pattern part is "&…" or a complete ancestor-state selector), read from
-// look/roles.ts. States: picked = the state's classes / attributes added to the element (or its ancestor) from the
-// role's pattern, hover = a real mouse hover; both measured after transitions settle. Pure Node + Playwright; no
+// look/roles.ts. Hover uses a real mouse. Other declared states use the role's pattern to add classes or attributes
+// to the element or its ancestor. All are measured after transitions settle. Pure Node + Playwright; no
 // network (the caller routes every request to 404).
 import type { Page } from "playwright";
 import {
   lookKeyOffered,
-  LOOK_SCOPE, LOOK_SHAPE, ROLES, roleById, validateLook,
+  LOOK_SCOPE, LOOK_SHAPE, ROLES, STATE_NAMES, roleById, validateLook,
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
@@ -25,11 +25,9 @@ import { visibleGapSource } from "./visible-gap";
 
 // --- phase -----------------------------------------------------------------------------------------------------------
 
-/** The shape groups check 7 covers now (S2.md: at M3 and G1 = box, text, size, place + the picked and hover states).
- *  The other states join at the M5 merge, motion at M6, the @desktop twins at M7 (they are added here then; the test
- *  count check7_total only grows). */
+/** Ordinary groups in shape.values. States and motion expand separately from the shape's names and phases. */
 export const PHASE_GROUPS: readonly string[] = ["box", "text", "size", "place"];
-export const PHASE_STATES: readonly StateName[] = ["picked", "hover"];
+export const PHASE_STATES: readonly StateName[] = STATE_NAMES;
 export const WIDTHS = [390, 1280] as const;
 export type Width = (typeof WIDTHS)[number];
 export const VIEWPORTS: Readonly<Record<Width, { width: number; height: number }>> = {
@@ -60,30 +58,37 @@ const TICK_SKIP_PLACES = ["page", "canvas", "preview", "play"] as const;
 const TICK_SKIP_STEPS = ["canvas", "preview"] as const;
 /** S0: one line per skipped tick cell (role, key, place, width), named as the test would be. */
 function tickSkipLines(role: RoleDef, states: readonly StateName[]): string[] {
-  const why = "G2: tick draws nothing on this role (X21 not_on, S0 handoff)";
   const steps = role.elements.some(e => e.within === "progress_row");
-  return states.flatMap(name => [
-    ...TICK_SKIP_PLACES.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} state.${name}.tick`)),
-    ...(steps ? TICK_SKIP_STEPS.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} state.${name}.tick (named steps)`)) : []),
-  ]).map(cell => `check7 skipped by design: ${cell}: ${why}`);
+  return states.flatMap(name => {
+    const key = `state.${name}.tick`;
+    const why = lookKeyOffered(role.id, key) ? "X56: this role has no tick selector"
+      : "G2: tick draws nothing on this role (X21 not_on, S0 handoff)";
+    return [
+      ...TICK_SKIP_PLACES.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} ${key}`)),
+      ...(steps ? TICK_SKIP_STEPS.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} ${key} (named steps)`)) : []),
+    ].map(cell => `check7 skipped by design: ${cell}: ${why}`);
+  });
 }
 
-/** The keys of the phase for `role`: every shape value of PHASE_GROUPS (place.above_after.<role> once, as AFTER_KEY)
- *  and every state value of each PHASE_STATES state the role declares (state.<state>.tick only when the role draws a
- *  tick, X56); `skipped` = phase states it does not declare (nothing can reach them on this role, so they are not
- *  tests). */
+/** Every offered ordinary key (AFTER_KEY once), declared state value and motion pair. Only undeclared states
+ *  are skipped. Missing expectations and missing drawing rules must surface as failures in checkLoad. */
 export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[] } {
   // A value not offered on this role (shape `not_on`, X17) is no look-shape value of it: the panel hides it.
   const base = Object.keys(LOOK_SHAPE.values).filter(key => PHASE_GROUPS.includes(key.split(".")[0]!) &&
     lookKeyOffered(role.id, key === AFTER_KEY ? "place.above_after.headline" : key));
   const states = PHASE_STATES.filter(name => role.states?.[name]);
   const values = Object.keys(LOOK_SHAPE.states.values).filter(value => value !== "tick" || drawsTick(role));
-  const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`));
-  if (states.length && !drawsTick(role) && !tickSkipsPrinted.has(role.id)) {
+  const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`))
+    .filter(key => lookKeyOffered(role.id, key));
+  const motionValues = Object.keys(LOOK_SHAPE.motion.values);
+  const motionKeys = LOOK_SHAPE.motion.phases.flatMap(phase => motionValues.map(value => `motion.${phase}.${value}`))
+    .filter(key => lookKeyOffered(role.id, key));
+  const skippedTicks = states.filter(name => !stateKeys.includes(`state.${name}.tick`));
+  if (skippedTicks.length && !tickSkipsPrinted.has(role.id)) {
     tickSkipsPrinted.add(role.id);
-    for (const line of tickSkipLines(role, states)) console.log(line);
+    for (const line of tickSkipLines(role, skippedTicks)) console.log(line);
   }
-  return { keys: [...base, ...stateKeys], skipped: PHASE_STATES.filter(name => !role.states?.[name]) };
+  return { keys: [...base, ...stateKeys, ...motionKeys], skipped: PHASE_STATES.filter(name => !role.states?.[name]) };
 }
 
 // --- expectations (independent of look/css.ts) -----------------------------------------------------------------------
@@ -234,8 +239,8 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     : undefined),
 };
 
-/** State values (shape `states.values`) → what the element shows in that state. Each state starts at a different
- *  sample (samplesOf), so a value written under the wrong state does not pass by chance. */
+/** State values (shape `states.values`) → what the element shows in that state. samplesOf rotates the candidates
+ *  by state to help detect values written under the wrong state. */
 export const STATE_EXPECT: Readonly<Record<string, Check>> = {
   fill: one("background-color", ["#7B3F61", "#3F617B"], (v, el) => colourRgb(v, el)),
   border_colour: { props: border("color"), samples: ["#9C6644", "#44669C"], want: (v, el) => four(colourRgb(v, el)) },
@@ -257,14 +262,15 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
   curve: one("transition-timing-function", ["ease-in", "linear"], v => Array.isArray(v) ? `cubic-bezier(${v.join(", ")})` : String(v)),
 };
 
+const STATE_KEY = /^state\.([a-z_]+)\.([a-z_]+)$/;
 /** The expectation of a phase key; undefined when the table has none (the key's test then fails and says so). */
 export function checkOf(key: string): Check | undefined {
-  const state = /^state\.([a-z]+)\.([a-z_]+)$/.exec(key);
+  const state = STATE_KEY.exec(key);
   return state ? STATE_EXPECT[state[2]!] : EXPECT[key];
 }
 /** The candidate samples of a phase key in order: a state key's list rotated by the state's place in PHASE_STATES. */
 function samplesOf(key: string, check: Check): readonly LookValue[] {
-  const state = PHASE_STATES.indexOf(/^state\.([a-z]+)\./.exec(key)?.[1] as StateName);
+  const state = PHASE_STATES.indexOf(STATE_KEY.exec(key)?.[1] as StateName);
   const at = state > 0 ? state % check.samples.length : 0;
   return [...check.samples.slice(at), ...check.samples.slice(0, at)];
 }
@@ -661,7 +667,7 @@ function compare(role: string, saved: string, check: Check, v: LookValue, els: r
 
 /** The elements a key is measured on: every element, or for a state key the one element put in that state. */
 function elementsFor(key: string, m: Measures): Measured[] | string {
-  const state = /^state\.([a-z]+)\./.exec(key)?.[1] as StateName | undefined;
+  const state = STATE_KEY.exec(key)?.[1] as StateName | undefined;
   if (!state) return m.all;
   const el = m.state.get(state) ?? "not measured";
   return typeof el === "string" ? el : [el];
@@ -672,8 +678,8 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
  * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
  */
 export async function checkLoad({ page, role, draw, first }: LoadInput): Promise<LoadResult> {
-  const { keys } = phaseKeys(role);
-  const states = PHASE_STATES.filter(name => role.states?.[name]);
+  const { keys, skipped } = phaseKeys(role);
+  const states = PHASE_STATES.filter(name => !skipped.includes(name));
   const results = new Map<string, KeyResult>();
   const fail = (key: string, message: string) => results.set(key, { ok: false, message });
   const arg: MeasureArg = {
@@ -723,7 +729,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3 : drawnInState && k.startsWith("state.") ? 5 : 0;
   const rounds = [0, 1, 2, 3, 4, 5].map(i => keys.filter(k => roundOf(k) === i));
   // A state's border shows only on a border that is drawn: the state save keeps the border style (measured again there).
-  if (rounds[5]!.some(k => /^state\.[a-z]+\.border_/.test(k)) && keys.includes("box.border.style")) rounds[5]!.push("box.border.style");
+  if (rounds[5]!.some(k => STATE_KEY.exec(k)?.[2]?.startsWith("border_")) && keys.includes("box.border.style")) rounds[5]!.push("box.border.style");
   const looks = rounds.map(round => {
     const look: Record<string, LookValue> = {};
     for (const key of round) {
