@@ -19,7 +19,7 @@ import sharp from 'sharp';
 import { stableStringify } from '../../src/admin/leadgen/looks-copy/propose';
 import { locatePart } from '../../src/admin/leadgen/looks-copy/save-plan';
 import type { LookShape, ProposalV1 } from '../../src/admin/leadgen/looks-copy/types';
-import { locateAll, observePair } from './observe';
+import { locateAll, markedPath, observePair } from './observe';
 import { pairCards } from './pair';
 import { pdiff } from './runner/pdiff';
 import { buildProposalV1 } from './to-v1';
@@ -71,36 +71,90 @@ function storedCount(sectionContent: unknown, partType: string): number {
 }
 
 interface Mismatch { what: 'part key' | 'part count'; section: string; partType: string; partIndex?: number; width?: number; stored?: number; located?: number; indexes?: number[]; partKeys?: number; reason: string }
-function partOrder(v1: ProposalV1, content: Record<string, unknown>, ours: { width: number; cap: Cap }[]): { checked: number; partKeys: number; partCounts: number; mismatches: Mismatch[] } {
+type Positions = { indexes: Set<number>; marked: boolean; reason?: string };
+export function partOrder(v1: Pick<ProposalV1, 'parts'>, content: Record<string, unknown> | undefined, ours: { width: number; cap: Cap }[]) {
   const mismatches: Mismatch[] = [];
+  const measured = new Set<string>();
+  const key = (section: string, type: string, index: number) => JSON.stringify([section, type, index]);
   let partKeys = 0, partCounts = 0;
-  for (const pt of v1.parts) {
-    partKeys++;
-    const sec = content[pt.section];
-    if (sec === undefined) mismatches.push({ what: 'part key', section: pt.section, partType: pt.partType, partIndex: pt.partIndex, reason: 'section not in the stored content' });
-    else if (!locatePart({ content_json: sec }, pt.partType, pt.partIndex)) mismatches.push({ what: 'part key', section: pt.section, partType: pt.partType, partIndex: pt.partIndex, reason: `stored content has no ${pt.partType} number ${pt.partIndex} (0-based)` });
-  }
   for (const { width, cap } of ours) {
-    const page = new Map<string, Map<string, Set<number>>>(); // section -> part type -> part indexes located on the page
+    const page = new Map<string, Map<string, Positions>>();
+    const unmarkedPicks = new Set<string>();
+    const positions = (section: string, type: string, marked: boolean) => {
+      const types = page.get(section) ?? page.set(section, new Map()).get(section)!;
+      const pos = types.get(type) ?? types.set(type, { indexes: new Set(), marked }).get(type)!;
+      if (pos.marked !== marked) pos.reason = 'mixed stored markers and DOM positions';
+      return pos;
+    };
     for (const c of cap.cards) {
       const inv = c.inv || c.inv400; if (!inv) continue;
-      for (const l of locateAll(inv).values()) {
-        if (!l.section || !l.partType || l.partIndex === undefined) continue;
-        const s = page.get(l.section) ?? page.set(l.section, new Map()).get(l.section)!;
-        (s.get(l.partType) ?? s.set(l.partType, new Set()).get(l.partType)!).add(l.partIndex);
+      const pick = c.picks?.[0];
+      const picked = pick?.inv || pick?.inv150;
+      const settled = locateAll(inv);
+      for (const rows of [inv.rows, picked?.rows, ...(c.hover ?? []).map(h => h.hov)]) {
+        if (!rows) continue;
+        // DOM order restarts on each capture. Descendants can repeat a root while it is open.
+        const last = new Map<Positions, number>();
+        let open = new Set<string>();
+        for (const row of rows) {
+          if (row.pseudo) continue;
+          const path = markedPath(row), loc = path.at(-1) ?? settled.get(row);
+          if (loc?.section && loc.partType && loc.partIndex !== undefined) {
+            measured.add(key(loc.section, loc.partType, loc.partIndex));
+            if (!path.length) positions(loc.section, loc.partType, false).indexes.add(loc.partIndex);
+          }
+          if (!path.length) {
+            open.clear();
+            if (picked && rows === picked.rows) {
+              const l = locateAll(picked).get(row);
+              if (l?.section && l.partType) unmarkedPicks.add(JSON.stringify([l.section, l.partType]));
+            }
+            continue;
+          }
+          const current = new Set<string>();
+          let parent: number[] | undefined;
+          for (const { section, partType, partIndex, own } of path) {
+            const pos = positions(section, partType, true);
+            if (partIndex === undefined) { pos.reason = 'missing or inconsistent stored part marker or section'; continue; }
+            pos.indexes.add(partIndex);
+            const id = key(section, partType, partIndex);
+            if (current.has(id) || ((own || !open.has(id)) && partIndex <= (last.get(pos) ?? -1)))
+              pos.reason = 'duplicate or out-of-order stored part marker';
+            current.add(id);
+            if (!open.has(id)) last.set(pos, partIndex);
+            if (!content) continue;
+            const hit = locatePart({ content_json: content[section] }, partType, partIndex);
+            if (!hit) pos.reason = 'marked position not in the stored content';
+            else if (parent && (parent.length >= hit.nodePath.length || parent.some((v, i) => v !== hit.nodePath[i])))
+              pos.reason = 'marked ancestor does not contain this stored part';
+            parent = hit?.nodePath;
+          }
+          open = current;
+        }
       }
     }
-    for (const [section, types] of [...page].sort((x, y) => x[0].localeCompare(y[0]))) for (const [partType, idx] of [...types].sort((x, y) => x[0].localeCompare(y[0]))) {
+    for (const [section, types] of [...page].sort((x, y) => x[0].localeCompare(y[0]))) for (const [partType, pos] of [...types].sort((x, y) => x[0].localeCompare(y[0]))) {
       partCounts++;
-      // located = highest located index + 1: the page index counts every part of the type before it in DOM order, so a
-      // wrapper part with no element row of its own (seen only as an ancestor) is still counted
-      const indexes = [...idx].sort((x, y) => x - y), located = indexes[indexes.length - 1]! + 1;
+      // Historical captures count through the last DOM position, including ancestor-only wrappers.
+      const indexes = [...pos.indexes].sort((x, y) => x - y), located = pos.marked ? indexes.length : indexes.at(-1)! + 1;
       const keys = v1.parts.filter(p => p.section === section && p.partType === partType).length;
-      if (!(section in content)) { mismatches.push({ what: 'part count', section, partType, width, located, indexes, partKeys: keys, reason: 'section on the page is not in the stored content' }); continue; }
-      const stored = storedCount(content[section], partType);
-      if (stored !== located) mismatches.push({ what: 'part count', section, partType, width, stored, located, indexes, partKeys: keys,
-        reason: `stored ${stored} ${partType} part(s), ${located} located on the page: page positions count only the parts drawn on this walk, so part keys here may name another stored part` });
+      const stored = content && section in content ? storedCount(content[section], partType) : undefined;
+      let reason = pos.reason;
+      if (pos.marked && unmarkedPicks.has(JSON.stringify([section, partType]))) reason = 'unmarked pick for a marked part';
+      if (content && !(section in content)) reason = 'section on the page is not in the stored content';
+      else if (content && !pos.marked && stored !== located)
+        reason = `stored ${stored} ${partType} part(s), ${located} located on the page: page positions count only the parts drawn on this walk, so part keys here may name another stored part`;
+      if (reason) mismatches.push({ what: 'part count', section, partType, width, stored, located, indexes, partKeys: keys, reason });
     }
+  }
+  for (const { section, partType, partIndex } of v1.parts) {
+    partKeys++;
+    const sec = content?.[section];
+    let reason;
+    if (content && sec === undefined) reason = 'section not in the stored content';
+    else if (content && !locatePart({ content_json: sec }, partType, partIndex)) reason = `stored content has no ${partType} number ${partIndex} (0-based)`;
+    else if (!measured.has(key(section, partType, partIndex))) reason = 'part key has no measured position';
+    if (reason) mismatches.push({ what: 'part key', section, partType, partIndex, reason });
   }
   return { checked: partKeys + partCounts, partKeys, partCounts, mismatches };
 }
@@ -129,7 +183,8 @@ async function propose(a: Args, capDir: string): Promise<void> {
   const content = a.content ? JSON.parse(readFileSync(a.content, 'utf8')) as Record<string, unknown> : undefined;
   const { proposal, v1, issues } = buildProposalV1(rows, { funnel, shape, visible: r => r.orig !== r.ours, ...(content && { content }) });
   if (issues.length) { console.error(`${issues.length} issue(s); proposal.json not written:\n` + issues.join('\n')); process.exit(1); }
-  const po = content ? partOrder(v1, content, ours) : { checked: 0, note: 'no content given' };
+  const order = partOrder(v1, content, ours);
+  const po = content || order.mismatches.length ? order : { checked: 0, note: 'no content given' };
   writeFileSync(join(a.out, 'part-order.json'), JSON.stringify(po, null, 1) + '\n');
   if ('mismatches' in po && po.mismatches.length) {
     console.error(`part order: ${po.mismatches.length} mismatch(es) of ${po.checked} checked; proposal.json not written:\n` + po.mismatches.map(m => JSON.stringify(m)).join('\n'));
