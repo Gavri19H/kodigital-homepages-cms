@@ -496,6 +496,7 @@ const MAP_READ: ReadRow[] = readdirSync(MAP_DIR).filter(f => f.endsWith(".json")
   (JSON.parse(readFileSync(MAP_DIR + f, "utf8")) as Omit<ReadRow, "file">[]).map(r => ({ ...r, file: f.slice(0, -5) })));
 const R_B_FILES = JSON.parse(/const G1_FILES = (\[[^\]]*\])/.exec(readFileSync(fileURLToPath(
   new URL("./dyn-look-i5-parity.test.ts", import.meta.url)), "utf8"))![1]!) as string[];
+const BODY_TEXT_SIZE = /^theme-fonts\/sizes\/body-text-size(?:-exact)?$/;
 // The named table (spec-fix1d R-i, S2-D3 stop-contradiction 23:18Z): map files whose rows write a kind's values while
 // their role field is empty (the role field never names page or header_row). Only empty-role rows are added; it is
 // checked against the map files at run time: a missing file, or an entry that matches no empty-role row, fails.
@@ -504,6 +505,14 @@ const R_B_FILES = JSON.parse(/const G1_FILES = (\[[^\]]*\])/.exec(readFileSync(f
 const KIND_TABLE: { file?: string; role?: string; control?: RegExp; kind: string | null; why?: string }[] = [
   { file: "theme-header", kind: "header_row" },
   { file: "theme-fonts", kind: "headline" },
+  // Both global sizes use scaleFontSizes (designs/theme.ts). Audit the tokens written by funnelChromeCss.
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "sub_line" }, // subheadline.fontSize before the 15px override
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "field_label" }, // subheadline.fontSize on both label selectors
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "helper_text" }, // validation.errorFontSize
+  // primaryButton.fontSize on .lg-btn covers answer buttons and a pinned Continue button.
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_card" },
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_text" }, // also iconCard.titleFontSize on both title spans
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "pinned_bar" },
   { file: "part-text", kind: "headline" },
   // The page background group's own rows (not its content-area or back-button sub-groups).
   { file: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
@@ -584,6 +593,18 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
     const unlinked = MAP_READ.filter(r => r.role !== "" && !known.has(r.role) && !KIND_TABLE.some(e => tableRows(e).includes(r)));
     expect(unlinked.map(r => `${r.file} ${r.control} (role ${r.role})`), "rows whose role is no element kind, not in the table").toEqual([]);
     for (const role of KINDS) expect(rowsOf(role).length, role).toBeGreaterThan(0);
+  });
+
+  it("the class: each kind using a scaled font-size token receives both global size rows", () => {
+    const roles = ["headline", "sub_line", "helper_text", "field_label", "answer_card", "answer_text", "pinned_bar"];
+    for (const [control, path] of [
+      ["theme-fonts/sizes/body-text-size", "typography.size"],
+      ["theme-fonts/sizes/body-text-size-exact", "typography.base_px"],
+    ] as const) {
+      const row = MAP_READ.find(r => r.control === control);
+      expect(row, control).toMatchObject({ file: "theme-fonts", role: "", binding: { path } });
+      for (const role of roles) expect(rowsOf(role), `${role} ${control}`).toContain(row);
+    }
   });
 
   for (const role of KINDS) {
