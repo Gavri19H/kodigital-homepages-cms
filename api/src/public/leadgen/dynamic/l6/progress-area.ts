@@ -39,7 +39,8 @@ function readScreens(value: unknown, path: string, issues: Issue[]): string[] {
 }
 
 function readSections(value: unknown, issues: Issue[]): ProgressSettings["sections"] {
-  if (!checkRecord(value, "sections", ["segments", "hide_on", "hide_unmapped", "count_current"], "the section settings", issues)) {
+  const keys = ["segments", "hide_on", "hide_unmapped", "count_current", "look", "gap_px", "corner_px", "label"];
+  if (!checkRecord(value, "sections", keys, "the section settings", issues)) {
     return undefined;
   }
   const segments: ProgressSegment[] = [];
@@ -79,10 +80,21 @@ function readSections(value: unknown, issues: Issue[]): ProgressSettings["sectio
   if (value.count_current !== undefined && typeof value.count_current !== "boolean") {
     issues.push(issue("sections.count_current", "Choose whether to count the current screen as done."));
   }
-  return {
+  const sections: NonNullable<ProgressSettings["sections"]> = {
     segments, hide_on: readScreens(value.hide_on, "sections.hide_on", issues),
     hide_unmapped: value.hide_unmapped === true, count_current: value.count_current === true,
   };
+  if (value.look === "continuous" || value.look === "segments") sections.look = value.look;
+  else if (value.look !== undefined) issues.push(issue("sections.look", "Choose Continuous or Segments."));
+  if (value.label === "each" || value.label === "centred") sections.label = value.label;
+  else if (value.label !== undefined) issues.push(issue("sections.label", "Choose a label for each step or one centred label."));
+  for (const key of ["gap_px", "corner_px"] as const) {
+    const px = value[key];
+    if (px === undefined) continue;
+    if (typeof px === "number" && px >= 0 && px <= 24) sections[key] = px;
+    else issues.push(issue(`sections.${key}`, "Enter a size between 0 and 24 pixels."));
+  }
+  return sections;
 }
 
 function readCounter(value: unknown, issues: Issue[]): ProgressSettings["counter"] {

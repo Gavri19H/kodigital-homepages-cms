@@ -25,8 +25,9 @@
 
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
+import { projectHeaderArea, type HeaderArea } from "./dynamic/header-area/model";
 import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
-import { decideEngine } from "./look/engine";
+import { decideEngine, readEngineMarker, type EngineInput } from "./look/engine";
 import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
@@ -174,6 +175,8 @@ export interface LeadgenPublicConfig {
   traffic_allocation_bp: number;
   assignment_reason: LeadgenAssignmentReason;
   sections: PublicSectionConfig[];
+  // Frame parts have no screen index and never enter the section order or its hash.
+  header?: HeaderArea & { components: PublicSectionComponent[] };
   dyn?: { quote?: Record<string, unknown>; ready?: string[]; [k: string]: unknown };
   // F18 Vehicle database: present ONLY when the page was rendered with the
   // live vehicle list (a "Vehicle database" question + a readable snapshot).
@@ -1049,6 +1052,7 @@ export function buildPublicConfig(
   // F18: the live snapshot the page's vehicle questions were rendered with
   // (VehicleRenderData.snapshot) — null/absent ⇒ no `vehicle` key at all.
   vehicleSnapshot?: string | null,
+  page?: Pick<EngineInput, "themeDyn" | "framePacks"> & { headerEnabled: boolean },
 ): LeadgenPublicConfig {
   ensureDynamicRegistered();
   // G4: brand the two ids through prefix-validating constructors — a variant id
@@ -1058,7 +1062,7 @@ export function buildPublicConfig(
   const quote_id = toQuoteId(resolved.quote.public_id);
 
   const sectionRows = [...resolved.sections, ...(resolved.popups ?? [])];
-  const sections: PublicSectionConfig[] = sectionRows.map((rs, index) => {
+  const projectSection = (rs: ResolvedFunnelSection, index: number): PublicSectionConfig => {
     // §8.5: flatten-then-project. For flat legacy content the walk is the
     // identity, so the projected shape is byte-identical to pre-§8.5; for
     // nested content the config lists every LEAF (questions/chrome/affordances
@@ -1105,7 +1109,8 @@ export function buildPublicConfig(
       dynSectionFields().find(field => field.key === key)?.project(value));
     if (fields !== undefined) config.dyn = fields;
     return config;
-  });
+  };
+  const sections = sectionRows.map(projectSection);
 
   const config: LeadgenPublicConfig = {
     quote_id,
@@ -1130,7 +1135,15 @@ export function buildPublicConfig(
   if (typeof vehicleSnapshot === "string" && vehicleSnapshot !== "") {
     config.vehicle = { snapshot: vehicleSnapshot, base: VEHICLE_API_BASE };
   }
-  if (resolved.dyn && Object.keys(resolved.dyn).length > 0) config.dyn = resolved.dyn;
+  // A header is only available on an already dynamic page. Even an empty dyn
+  // object selects that engine, so leave no empty parent behind on a classic page.
+  let dyn = resolved.dyn;
+  if (dyn?.quote?.header !== undefined) {
+    const { header: _header, ...quote } = dyn.quote;
+    dyn = { ...dyn, quote };
+    if (!Object.keys(quote).length) delete dyn.quote;
+  }
+  if (dyn && Object.keys(dyn).length > 0) config.dyn = dyn;
   if (resolved.funnel.show_prior_answers === 1) config.dyn = { ...config.dyn, prior_answers: true }; // #14: only when the funnel's setting is on
   // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
   // so a ruled layout (published above with no public option) is dropped again.
@@ -1143,6 +1156,15 @@ export function buildPublicConfig(
   } else {
     projectScreenReportNames(config, sectionRows);
     applyDynamicSectionRules(sections, config.dyn);
+  }
+  const row = page?.headerEnabled === false ? undefined : resolved.header?.[0];
+  const area = row && projectHeaderArea(resolved.dyn?.quote?.header);
+  if (row && area && area.section === row.section.public_id &&
+      (dynamic || decideEngine({ config, themeDyn: page?.themeDyn, framePacks: page?.framePacks,
+        marker: readEngineMarker(resolved.funnel.theme_json) }) === "dyn")) {
+    const header = projectSection(row, row.position);
+    applyDynamicSectionRules([header]);
+    config.header = { ...area, components: header.components };
   }
   return config;
 }

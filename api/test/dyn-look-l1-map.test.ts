@@ -218,3 +218,26 @@ describe("planted", () => {
     expect(problems).toEqual(widgets.map(u => `widget row without owns: ${u.entry}.json ${u.control}`));
   });
 });
+
+// X64 (v2.1) conditions (S0 2026-12-19): a look row may read through its binding's owns paths (no path), multiply by a
+// `factor`, and carry `companions`, once the reader (look/project.ts, look/save.ts) and I5 resolve and round-trip them
+// strictly. Until that reader lands, no look row may use these forms: a row using one is red here, never read halfway.
+const X64_FORMS = (r: MapRow): string[] => {
+  const row = r as unknown as { factor?: unknown; companions?: unknown; binding?: { path?: string; owns?: unknown[] } };
+  return [
+    ...(row.factor !== undefined ? ["factor"] : []),
+    ...(row.companions !== undefined ? ["companions"] : []),
+    ...(!row.binding?.path && (row.binding?.owns?.length ?? 0) > 0 ? ["owns paths with no binding path"] : []),
+  ].map(form => `${r.control}: ${form} (X64 reader not landed)`);
+};
+describe("X64 forms wait for their reader", () => {
+  it("no look row carries factor, companions, or owns paths with no binding path", () => {
+    expect(MAP_ROWS.filter(r => r.kind === "look").flatMap(X64_FORMS)).toEqual([]);
+  });
+  it("planted: a row with each form is reported", () => {
+    const row = { ...MAP_ROWS.find(r => r.kind === "look")!, factor: 1000, companions: { "size.min_height": 0 } } as MapRow;
+    const owns = { ...row, binding: { ...row.binding, path: "", owns: ["design_overrides.x"] } } as MapRow;
+    expect(X64_FORMS(row)).toHaveLength(2);
+    expect(X64_FORMS(owns)).toEqual(expect.arrayContaining([expect.stringContaining("owns paths with no binding path")]));
+  });
+});

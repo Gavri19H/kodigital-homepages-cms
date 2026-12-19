@@ -19,12 +19,16 @@ import {
 import { LOOK_SHAPE, lookValidator, type LookShape } from "../src/public/leadgen/look/shape";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
-const SHAPE_FILE = join(API, "src/public/leadgen/look/shape.v1.json");
-const INTERFACE_FILE = join(API, "../../../interface/look-shape.v1.json");
+const SHAPE_FILE = join(API, "src/public/leadgen/look/shape.v2.json");
+const INTERFACE_FILE = join(API, "../../../interface/look-shape.v2.json");
+// v1 stays in the repo as the frozen record (v2 = v1 + additions, CR-S2-24).
+const SHAPE_FILE_V1 = join(API, "src/public/leadgen/look/shape.v1.json");
+const INTERFACE_FILE_V1 = join(API, "../../../interface/look-shape.v1.json");
 
 type Obj = Record<string, unknown>;
 type Spec = string | Obj;
 interface RawShape {
+  phone: { suffix: string };
   colour_roles: string[];
   values: Record<string, Spec>;
   states: { names: string[]; values: Record<string, Spec> };
@@ -62,7 +66,19 @@ function rangeSamples(lo: number, hi: number, whole: boolean, step?: number): { 
   return { good, bad };
 }
 
+const SPACE = ["xs", "sm", "md", "lg", "xl", "xxl"];
+const RADIUS = ["sm", "md", "lg", "xl", "full"];
+/** v2: a bad sample of one oneOf form that another form accepts (a plain number in range) is not bad. */
+function acceptsNumber(spec: Spec, v: unknown, stored: boolean): boolean {
+  if (!isObj(spec) || stored || typeof v !== "number") return false;
+  const r = (spec.px ?? spec.int ?? spec.num) as [number, number] | undefined;
+  const whole = !!spec.int || (!!spec.px && spec.step === undefined);
+  return !!r && v >= r[0] && v <= r[1] && (!whole || Number.isInteger(v));
+}
+
 function samples(spec: Spec, stored = false): Samples {
+  if (spec === "space_step") return { good: SPACE, bad: ["huge", "MD", " md", "s"] };
+  if (spec === "radius_step") return { good: RADIUS, bad: ["round", "FULL", " sm", "xs"] };
   if (spec === "colour") return { good: COLOUR_GOOD, bad: COLOUR_BAD };
   if (spec === "font") return { good: [...THEME_RECORD_FONT_NAMES], bad: ["Arial", "inter", "Inter ", "", 1, null] };
   if (spec === "bool") return { good: [true, false], bad: ["true", 1, 0, "yes"] };
@@ -83,8 +99,10 @@ function samples(spec: Spec, stored = false): Samples {
     return { good: good.map(s), bad: [...bad.map(s), r[0], String(r[0]), `${r[0]} ${suffix}`, ...upper, `+${r[0]}${suffix}`, `.5${suffix}`] };
   }
   if (Array.isArray(spec.oneOf)) {
-    const alts = (spec.oneOf as Spec[]).map(a => samples(a, stored || typeof spec.stored === "string"));
-    return { good: alts.flatMap(a => a.good), bad: alts.flatMap(a => a.bad) };
+    const forms = spec.oneOf as Spec[];
+    const st = stored || typeof spec.stored === "string";
+    const alts = forms.map(a => samples(a, st));
+    return { good: alts.flatMap(a => a.good), bad: alts.flatMap(a => a.bad).filter(b => !forms.some(f => acceptsNumber(f, b, st))) };
   }
   if (isObj(spec.object)) {
     const fields = spec.object as Record<string, Spec>;
@@ -106,6 +124,9 @@ function samples(spec: Spec, stored = false): Samples {
 // ---- the 107 keys, enumerated from the raw shape ----
 
 interface ShapeKey { key: string; spec: Spec; group: string; state?: string; phase?: string; afterRole?: string }
+/** v2: a state value offered only on some states, a motion value only on some phases. */
+const limited = (spec: Spec, field: "only_on" | "only_on_phase", name: string) =>
+  isObj(spec) && Array.isArray(spec[field]) && !(spec[field] as string[]).includes(name);
 function shapeKeys(afterRole: string): ShapeKey[] {
   const out: ShapeKey[] = [];
   for (const [k, spec] of Object.entries(RAW.values)) {
@@ -113,10 +134,10 @@ function shapeKeys(afterRole: string): ShapeKey[] {
     out.push({ key: k.replace("<role>", afterRole), spec, group: k.split(".")[0]!, ...(after && { afterRole }) });
   }
   for (const state of RAW.states.names) {
-    for (const [v, spec] of Object.entries(RAW.states.values)) out.push({ key: `state.${state}.${v}`, spec, group: "state", state });
+    for (const [v, spec] of Object.entries(RAW.states.values)) if (!limited(spec, "only_on", state)) out.push({ key: `state.${state}.${v}`, spec, group: "state", state });
   }
   for (const phase of RAW.motion.phases) {
-    for (const [v, spec] of Object.entries(RAW.motion.values)) out.push({ key: `motion.${phase}.${v}`, spec, group: "motion", phase });
+    for (const [v, spec] of Object.entries(RAW.motion.values)) if (!limited(spec, "only_on_phase", phase)) out.push({ key: `motion.${phase}.${v}`, spec, group: "motion", phase });
   }
   return out;
 }
@@ -129,8 +150,13 @@ const TABLE: Case[] = [];
 const one = (role: string, key: string, value: unknown) => ({ [role]: { [key]: value } });
 const show = (v: unknown) => JSON.stringify(v) ?? String(v);
 
-KEYS.forEach(({ key, spec }, i) => {
-  const role = ROLE_IDS[i % ROLE_IDS.length]!; // every role carries some keys
+KEYS.forEach(({ key, spec: raw }, i) => {
+  // Every role carries some keys; v2: a key goes to a role it is offered on (not_on, enum_per_role).
+  const perRole = isObj(raw) && isObj(raw.enum_per_role) ? raw.enum_per_role as Record<string, string[]> : undefined;
+  const notOn = isObj(raw) && Array.isArray(raw.not_on) ? raw.not_on as string[] : [];
+  const offered = ROLE_IDS.filter(r => !notOn.includes(r) && (!perRole || Object.hasOwn(perRole, r)));
+  const role = offered[i % offered.length]!;
+  const spec: Spec = perRole ? { enum: perRole[role]! } : raw;
   const { good, bad } = samples(spec);
   const group = key;
   for (const v of good) TABLE.push({ group, name: `${key} accepts ${show(v)}`, input: one(role, key, v), where: "theme", valid: true });
@@ -139,6 +165,12 @@ KEYS.forEach(({ key, spec }, i) => {
   // Desktop twin: same rule; the key carries "@desktop".
   TABLE.push({ group, name: `${key}@desktop accepts ${show(good[0])}`, input: one(role, `${key}@desktop`, good[0]), where: "part", valid: true });
   TABLE.push({ group, name: `${key}@desktop rejects ${show(bad[0])}`, input: one(role, `${key}@desktop`, bad[0]), where: "part", valid: false, path: `${role}.${key}@desktop` });
+  // v2 phone twin: same rule; the key carries "@phone".
+  TABLE.push({ group, name: `${key}@phone accepts ${show(good[0])}`, input: one(role, `${key}@phone`, good[0]), where: "funnel", valid: true });
+  TABLE.push({ group, name: `${key}@phone rejects ${show(bad[0])}`, input: one(role, `${key}@phone`, bad[0]), where: "theme", valid: false, path: `${role}.${key}@phone` });
+  // v2 enum_per_role: refused on a role it does not list.
+  const other = perRole && ROLE_IDS.find(r => !Object.hasOwn(perRole, r));
+  if (other) TABLE.push({ group, name: `${key} is not offered on ${other}`, input: one(other, key, good[0]), where: "theme", valid: false, path: `${other}.${key}` });
 });
 
 // above_after: every known role is a key; an unknown one is not.
@@ -152,7 +184,10 @@ const UNKNOWN_KEYS = ["box.nope", "box", "box.fill", "box.fill.colour.x", "text.
   "motion.mid.type", "motion.in", "motion.in.nope", "motion.in.type.x", "place.above_after", "place.above_after.",
   "place.above_after.<role>", "place.above_after.nope", "place.above_after.headline.x", "place.above_after.Headline",
   "text.size@mobile", "text.size@desktop@desktop", "text.size@Desktop", "@desktop", "", "custom_styling", "dyn",
-  "display_mode", "continue_timing", "constructor", "toString", "hasOwnProperty", "states.picked.fill"];
+  "display_mode", "continue_timing", "constructor", "toString", "hasOwnProperty", "states.picked.fill",
+  // v2: a value outside its only_on / only_on_phase, and doubled or crossed suffixes.
+  "state.hover.marker", "state.picked.pad_y", "state.hover.visible", "motion.loop.type", "motion.in.effect",
+  "motion.count.curve", "motion.out.start", "text.size@phone@phone", "text.size@desktop@phone", "text.size@phone@desktop", "@phone"];
 for (const key of UNKNOWN_KEYS) {
   TABLE.push({ group: "unknown keys", name: `unknown key ${show(key)}`, input: one("headline", key, 1), where: "theme", valid: false, path: `headline.${key}` });
 }
@@ -227,26 +262,48 @@ const misses = (cases: readonly Case[], validate: (v: unknown, where: LookScope)
 // ---- tests ----
 
 describe("shape file and constants", () => {
-  it.skipIf(!existsSync(INTERFACE_FILE))("shape.v1.json is a byte copy of interface/look-shape.v1.json", () => {
+  it.skipIf(!existsSync(INTERFACE_FILE))("shape.v2.json is a byte copy of interface/look-shape.v2.json", () => {
     expect(readFileSync(SHAPE_FILE).equals(readFileSync(INTERFACE_FILE))).toBe(true);
+  });
+
+  it.skipIf(!existsSync(INTERFACE_FILE_V1))("shape.v1.json is a byte copy of interface/look-shape.v1.json", () => {
+    expect(readFileSync(SHAPE_FILE_V1).equals(readFileSync(INTERFACE_FILE_V1))).toBe(true);
+  });
+
+  it("v2 = v1 + additions: every v1 key, role and state name is still in v2, and every v1 rule is unchanged or widened by oneOf", () => {
+    const v1 = JSON.parse(readFileSync(SHAPE_FILE_V1, "utf8")) as RawShape;
+    for (const [k, spec] of Object.entries(v1.values)) {
+      const now = RAW.values[k];
+      expect(now, k).toBeDefined();
+      const same = JSON.stringify(now) === JSON.stringify(spec);
+      const widened = isObj(now) && Array.isArray(now.oneOf) && JSON.stringify((now.oneOf as Spec[])[0]) === JSON.stringify(spec);
+      const notOnNarrowed = isObj(now) && isObj(spec) && Array.isArray(spec.not_on)
+        && (now.not_on as string[]).every(r => (spec.not_on as string[]).includes(r)); // CR-S4-8: not_on only shrinks
+      const rangeWidened = isObj(now) && isObj(spec) && ["px", "int", "num"].some(u => Array.isArray(spec[u]) && Array.isArray(now[u])
+        && (now[u] as number[])[0]! <= (spec[u] as number[])[0]! && (now[u] as number[])[1]! >= (spec[u] as number[])[1]!);
+      expect(same || widened || notOnNarrowed || rangeWidened, k).toBe(true);
+    }
+    for (const r of v1.roles) expect(ROLE_IDS, r.id).toContain(r.id);
+    for (const n of v1.states.names) expect(RAW.states.names).toContain(n);
+    for (const p of v1.motion.phases) expect(RAW.motion.phases).toContain(p);
   });
 
   it("roles, G1 roles, state names and colour roles come from the shape", () => {
     expect(LOOK_ROLES).toEqual(ROLE_IDS);
-    expect(LOOK_ROLES).toHaveLength(38);
+    expect(LOOK_ROLES).toHaveLength(44);
     expect(new Set(LOOK_ROLES).size).toBe(LOOK_ROLES.length);
     expect(G1_ROLES).toEqual(RAW.g1_roles);
     for (const r of G1_ROLES) expect(LOOK_ROLES).toContain(r);
-    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong"]);
+    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step"]);
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 107 per role (R7: + text.smoothing): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 163 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(107);
-    expect(lookKeyCount()).toBe(107);
-    expect(RAW.count.total).toBe(107);
+    expect(KEYS).toHaveLength(163);
+    expect(lookKeyCount()).toBe(163);
+    expect(RAW.count.total).toBe(163);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;
@@ -264,6 +321,7 @@ describe("parseLookKey", () => {
       };
       expect(parseLookKey(k.key), k.key).toEqual(want);
       expect(parseLookKey(`${k.key}@desktop`), `${k.key}@desktop`).toEqual({ ...want, desktop: true });
+      expect(parseLookKey(`${k.key}@phone`), `${k.key}@phone`).toEqual({ ...want, phone: true });
     }
   });
 
@@ -291,7 +349,7 @@ describe("validateLook table", () => {
 
   it("issue format: path <role>.<key>, code invalid_look, plain-English message", () => {
     expect(validateLook({ answer_card: { "box.corners.all": 1000 } }, "part")).toEqual([
-      { path: "answer_card.box.corners.all", code: "invalid_look", message: "Corners must be a whole number from 0 to 999." },
+      { path: "answer_card.box.corners.all", code: "invalid_look", message: "Corners must be a whole number from 0 to 999, or a theme corner step (\"sm\", \"md\", \"lg\", \"xl\" or \"full\")." },
     ]);
     expect(validateLook({ headline: { "text.weight": 150 } }, "theme")[0]?.message).toBe("Text weight must be a whole number from 100 to 900 in steps of 100.");
     expect(validateLook({ headline: { "text.size@desktop": "18px" } }, "theme")[0]?.message).toBe("Text size on desktop must be a number from 6 to 200 in steps of 0.5.");
@@ -360,6 +418,6 @@ describe("text.size half pixels", () => {
     for (const ok of [6, 6.5, 18.5, 199.5, 200]) expect(validateLook({ headline: { "text.size": ok } }, "part")).toEqual([]);
     for (const bad of [5.5, 18.25, 200.5, "18.5px"]) expect(validateLook({ headline: { "text.size": bad } }, "part")).toHaveLength(1);
     expect(validateLook({ headline: { "text.size": 18.25 } }, "theme")[0]?.message).toBe("Text size must be a number from 6 to 200 in steps of 0.5.");
-    expect(validateLook({ headline: { "box.pad.top": 4.5 } }, "theme")[0]?.message).toBe("Top padding must be a whole number from 0 to 400.");
+    expect(validateLook({ headline: { "box.pad.top": 4.5 } }, "theme")[0]?.message).toBe("Top padding must be a whole number from 0 to 400, or a theme spacing step (\"xs\", \"sm\", \"md\", \"lg\", \"xl\" or \"xxl\").");
   });
 });

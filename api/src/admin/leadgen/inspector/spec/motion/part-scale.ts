@@ -25,6 +25,19 @@ function valueRef(id: string, path: string): WidgetBinding {
 // dynamic/l6/visual-model.ts:399 stores the title used for the accessible name in dynamic/l6/visual-def.ts:31.
 const title = { ...visual, key: "existing:props.title", path: "props.title", absentOption: "" };
 const scaleParent = { path: "props.scale", value: defaultVisualProps("scale").scale };
+const track = entry + "/style/track";
+// Blocks without geometry retain the original zone drawing. Clearing the count restores it.
+const blocks = { path: "props.scale.blocks", value: { count: 10, gap_px: 2, corner_px: 2 } };
+function blockField(field: keyof typeof blocks.value): ScalarBinding {
+  const path = blocks.path + "." + field;
+  return {
+    ...visual, key: "existing:" + path, path, parent: [scaleParent, blocks],
+    showIf: { control: track, equals: ["Blocks"] },
+    ...(field === "count"
+      ? { number: { min: 2, max: 20, step: 1 }, absentOption: "", clears: { "": [blocks.path] } }
+      : { number: { min: 0, max: 24 }, absentOption: String(blocks.value[field]) }),
+  };
+}
 
 function scaleChoice(key: string, absentOption: string, options: Record<string, string>): ScalarBinding {
   return {
@@ -95,9 +108,15 @@ export const part: EntrySpecPart = {
       ["props.scale.numbers_under_zone", scaleParent.path], { path: "props.scale.numbers_under_zone", fallback: true, parent: scaleParent }),
     [entry + "/content/message-for-the-visitor-s-zone"]: chartWidget(entry + "/content/message-for-the-visitor-s-zone", "zone-messages",
       ["props.scale.zone_messages", scaleParent.path], { path: "props.scale.zone_messages", parent: scaleParent }),
-    [entry + "/style/track"]: scaleChoice("K7a-41", "Smooth colours", {
-      "Smooth colours": "smooth", Blocks: "blocks", "One colour": "one_colour",
-    }),
+    [track]: {
+      ...scaleChoice("K7a-41", "Smooth colours", {
+        "Smooth colours": "smooth", Blocks: "blocks", "One colour": "one_colour",
+      }),
+      clears: { "Smooth colours": [blocks.path], "One colour": [blocks.path] },
+    },
+    [entry + "/style/segment-count"]: blockField("count"),
+    [entry + "/style/segment-gap"]: blockField("gap_px"),
+    [entry + "/style/segment-corners"]: blockField("corner_px"),
     [entry + "/style/marker"]: scaleChoice("K7a-73", "Dot and bubble", {
       "Dot and bubble": "dot_bubble", Pin: "pin", Line: "line",
     }),

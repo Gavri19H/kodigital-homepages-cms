@@ -1,4 +1,5 @@
 import { conditionMet } from "../../../runtime/dependencies";
+import { mountHeaderParts } from "../../header-area/client";
 import { ACTION_CLOSE_POPUP, ACTION_OPEN_POPUP } from "../../shared/actions";
 import { closeFromAction, isOpen, open, popupHooks } from "./popup";
 import type { createTriggers, L7Runtime } from "./triggers";
@@ -20,6 +21,7 @@ runtime.register("l7", {
   boot(engine) {
     triggers?.dispose();
     popupHooks.boot!(engine);
+    mountHeaderParts(runtime, engine.config);
     triggers = runtime.createL7Triggers?.(engine, { open, isOpen, conditionMet });
   },
   answer(key, value) {

@@ -19,7 +19,7 @@ export type PopupTrigger =
   | { kind: "manual" };
 
 // T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
-export const popupShapes = ["sheet", "card", "toast", "sheet_card", "full"] as const;
+export const popupShapes = ["sheet", "card", "toast", "sheet_card", "full", "side_drawer"] as const;
 export type PopupShape = typeof popupShapes[number];
 
 // The four paired theme panels keep their matching text role. Custom panels
@@ -187,7 +187,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("once", "invalid_once", "Choose Once per visitor, Once per screen visit, or Every time.");
   }
   if (rule.shape !== undefined && !isPopupShape(rule.shape)) {
-    report("shape", "invalid_shape", "Choose Theme default, Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.");
+    report("shape", "invalid_shape", "Choose Theme default, Card over dimmed page, Sheet from bottom, Side drawer, Full screen, Sheet on phones, card on desktop, or Small toast.");
   }
   if (rule.panel !== undefined && !popupPanels.includes(rule.panel as PopupPanel) && !ownColourHex(rule.panel)) {
     report("panel", "invalid_panel", "Choose Card colour, Page background, Text, Button, or Button text for the panel colour.");

@@ -32,11 +32,11 @@ export function progressFillColour(region: Element): string {
   return progressColours(region.className || "", line).line ?? line;
 }
 
-function bar(parent: HTMLElement, height: string, fillColour = themeColor("line")) {
+function bar(parent: HTMLElement, height: string, fillColour = themeColor("line"), cornerPx = 999) {
   const track = append(parent);
   track.setAttribute("data-lg-progress-track", "");
   Object.assign(track.style, {
-    width: "100%", height, borderRadius: "999px", overflow: "hidden", backgroundColor: themeColor("track"),
+    width: "100%", height, borderRadius: `${cornerPx}px`, overflow: "hidden", backgroundColor: themeColor("track"),
   });
   const fill = append(track);
   fill.setAttribute("data-lg-progress-fill", "");
@@ -80,20 +80,27 @@ function sectionsProgress(
   const line = themeColor("line");
   const colours = progressColours(region.className || "", line);
   const labels = themeColor("labels");
-  const row = append(host);
-  Object.assign(row.style, { display: "flex", gap: "8px" });
-  const segments = settings.segments.map(segment => {
-    const cell = append(row);
-    cell.setAttribute("data-lg-dyn-seg", "");
-    Object.assign(cell.style, { flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column", gap: "4px" });
-    const label = append(cell);
+  const look = settings.look === "segments" ? settings : undefined;
+  function makeLabel(parent: HTMLElement) {
+    const label = append(parent);
     label.setAttribute("data-lg-progress-label", "");
     Object.assign(label.style, {
       flexGrow: "1", overflowWrap: "anywhere", fontSize: "10px", textTransform: "uppercase",
       letterSpacing: ".5px", color: labels,
     });
+    return label;
+  }
+  const centred = look?.label === "centred" ? makeLabel(host) : undefined;
+  if (centred) Object.assign(centred.style, { textAlign: "center", marginBottom: "4px" });
+  const row = append(host);
+  Object.assign(row.style, { display: "flex", gap: `${look?.gap_px ?? 8}px` });
+  const segments = settings.segments.map(segment => {
+    const cell = append(row);
+    cell.setAttribute("data-lg-dyn-seg", "");
+    Object.assign(cell.style, { flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column", gap: "4px" });
+    const label = centred ?? makeLabel(cell);
     const positions = screenPositions(screens, segment.screens);
-    return { positions, segment, label, fill: bar(cell, "5px", colours.line ?? line) };
+    return { positions, segment, label, fill: bar(cell, "5px", colours.line ?? line, look?.corner_px) };
   });
   const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
   // If every saved screen ID has disappeared, keep the named steps visible at zero.
@@ -103,22 +110,32 @@ function sectionsProgress(
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
     hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped));
+    if (active < 0 && !allAssignmentsMissing) region.setAttribute("data-lg-no-step", "");
+    else region.removeAttribute("data-lg-no-step");
     if (position < 0) return;
 
+    if (centred) {
+      centred.hidden = active < 0;
+      if (active < 0) {
+        centred.textContent = "";
+        centred.removeAttribute("data-lg-step-on");
+      }
+    }
     const end = position + (settings.count_current ? 1 : 0);
     let done = 0;
     segments.forEach(({ positions, segment, label, fill }, i) => {
-      const raw = segment.label;
-      const text = segment.spans ? window.__LG_DYN__.l6Text.fill(raw, segment.spans, window.__LG_DYN__, config) : raw;
-      if (label.textContent !== text) label.textContent = text;
       const completed = positions.filter(p => p < end).length;
       const filled = bySteps ? Number(stepPassed(positions, end)) : completed;
       done += filled;
+      fill(filled, bySteps ? 1 : positions.length, reduced);
+      if (centred && i !== active) return;
+      const raw = segment.label;
+      const text = segment.spans ? window.__LG_DYN__.l6Text.fill(raw, segment.spans, window.__LG_DYN__, config) : raw;
+      if (label.textContent !== text) label.textContent = text;
       const earlier = completed > 0 && (active < 0 || i < active);
       label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
       Object.assign(label.style, stepLabelColours(i === active || earlier, labels, colours));
       if (i === active || earlier) label.setAttribute("data-lg-step-on", ""); else label.removeAttribute("data-lg-step-on");
-      fill(filled, bySteps ? 1 : positions.length, reduced);
     });
     host.setAttribute("aria-label", segments[active]?.label.textContent || "Progress");
     host.setAttribute("aria-valuenow", String(done));

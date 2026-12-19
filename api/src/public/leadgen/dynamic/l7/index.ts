@@ -23,8 +23,8 @@ export function register(): void {
   registerDynCloneStep(popupsCloneStep);
   registerDynSectionField({
     lane: "l7", key: "display_mode", packs: ["l7"],
-    validate: value => value === "screen" || value === "popup" ? [] : [
-      { path: "", code: "invalid_display_mode", message: 'Choose "screen" or "popup" for the display mode.' },
+    validate: value => value === "screen" || value === "popup" || value === "header" ? [] : [
+      { path: "", code: "invalid_display_mode", message: 'Choose "screen", "popup" or "header" for the display mode.' },
     ],
     project: value => value,
   });

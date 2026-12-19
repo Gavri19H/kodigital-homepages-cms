@@ -270,6 +270,7 @@ export interface ResolvedActivatedFunnel {
   variant: LeadgenFunnelVariantRow; // variant.public_id is the lgn_ funnel_variant_id (the ASSIGNED variant)
   sections: ResolvedFunnelSection[]; // ordered by position ASC
   popups?: ResolvedFunnelSection[]; // Active pop-ups attached outside the page plan.
+  header?: ResolvedFunnelSection[]; // The quote's active header, outside the page plan.
   // Round-4 P3a (D-3): the variant's ordered pages -> ordered slots -> ALL
   // candidate sections (session-independent; see the module-header note
   // above `ResolvedFunnelSection`). Optional in the TYPE only (the
@@ -2016,13 +2017,27 @@ async function resolvedBundle(
     saved_template_defaults: savedTemplateDefaults,
     routing_rules: routingRules,
   };
-  const { dyn, popupIds } = await resolveQuoteDyn(db, quoteSettingsJson,
+  const { dyn, popupIds, headerId } = await resolveQuoteDyn(db, quoteSettingsJson,
     { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id });
   if (dyn !== undefined) {
     resolved.dyn = dyn;
     // M02: every part of a kind draws its funnel look where the part sets none (quote area part_looks).
     applyQuotePartLooks(resolved.sections, dyn);
     for (const page of resolved.pages ?? []) for (const slot of page.slots) applyQuotePartLooks(slot.candidates, dyn);
+  }
+
+  if (headerId !== undefined && !resolved.sections.some(({ section }) => section.public_id === headerId)) {
+    try {
+      const section = await db.prepare(`SELECT s.* FROM leadgen_sections s
+        WHERE s.public_id = ? AND s.display_mode = 'header' AND s.status = 'active'`)
+        .bind(headerId).first<LeadgenSectionRow>();
+      if (section) {
+        resolved.header = [{ position: 0, section: omitUnsetDynamicSectionColumns(section) }];
+        applyQuotePartLooks(resolved.header, dyn);
+      }
+    } catch {
+      // A failed header lookup must leave the screens and pop-ups available.
+    }
   }
 
   if (popupIds.size === 0 || resolved.sections.length === 0) return resolved;
@@ -2052,7 +2067,7 @@ export async function resolveQuoteDyn(
   db: D1Database,
   quoteSettingsJson: string | null | undefined,
   ids: { quoteId: number; funnelId: number; variantId: number },
-): Promise<{ dyn: Record<string, unknown> | undefined; popupIds: Set<string> }> {
+): Promise<{ dyn: Record<string, unknown> | undefined; popupIds: Set<string>; headerId?: string }> {
   const ctx = { db, ...ids };
   ensureDynamicRegistered();
   const areas = dynQuoteAreas();
@@ -2063,13 +2078,19 @@ export async function resolveQuoteDyn(
   // SQLite encoded the map. Each authored value still goes through its own safe parser.
   const stored: Record<string, string> | undefined = quoteSettingsJson == null ? undefined : JSON.parse(quoteSettingsJson);
   const quoteFields: [string, unknown][] = [];
+  let headerId: string | undefined;
   for (const def of areas) {
     const value = parseDynamicJson(stored?.[def.area]);
     if (value === undefined) continue;
     const projected = def.project(value);
     if (!hasPublicDynamicValue(projected)) continue;
     quoteFields.push([def.area, projected]);
-    for (const id of def.sections?.(projected) ?? []) popupIds.add(id);
+    const sectionIds = def.sections?.(projected) ?? [];
+    if (def.area === "header") {
+      headerId = sectionIds[0];
+    } else {
+      for (const id of sectionIds) popupIds.add(id);
+    }
   }
   const fields: [string, unknown][] = [];
   if (quoteFields.length > 0) fields.push(["quote", Object.fromEntries(quoteFields)]);
@@ -2079,7 +2100,8 @@ export async function resolveQuoteDyn(
       if (hasPublicDynamicValue(value)) fields.push([key, value]);
     }
   }
-  return { dyn: fields.length > 0 ? Object.fromEntries(fields) : undefined, popupIds };
+  const dyn = fields.length > 0 ? Object.fromEntries(fields) : undefined;
+  return headerId === undefined ? { dyn, popupIds } : { dyn, popupIds, headerId };
 }
 
 // Only the winning rule can name the served funnel. A feed-only winner or a
