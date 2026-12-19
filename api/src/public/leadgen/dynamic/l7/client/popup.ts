@@ -4,7 +4,7 @@ import { clearFieldErrors, setFieldError } from "../../../runtime/render";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import { groupSubfields, validateSection } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
-import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupsSettings, type PopupSheet } from "../popups-model";
+import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupsSettings, type PopupShape, type PopupSheet } from "../popups-model";
 import { isSheetDuration } from "../sheet-settings";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -34,7 +34,7 @@ interface Popup {
   placeholder: Comment;
   host: HTMLElement;
   closeTarget: HTMLElement;
-  sheetExitMs?: number;
+  exit?: { durationMs?: number; delayMs: number; backdropMs: number };
   closeButton?: HTMLButtonElement;
   tapOutsideCloses: boolean;
   focus: Element | null;
@@ -85,6 +85,11 @@ const reducedMotion = "(prefers-reduced-motion: reduce)";
 const styles = `
 .lg-dyn-popup-host {
   position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; pointer-events:none;
+  /* The panel has its own motion. Stop the page's custom properties from reaching it by inheritance. */
+  --lg-look-motion-in-type:initial; --lg-look-motion-in-distance:initial; --lg-look-motion-in-curve:initial;
+  --lg-look-motion-in-duration_ms:initial; --lg-look-motion-in-delay_ms:initial;
+  --lg-look-motion-out-type:initial; --lg-look-motion-out-distance:initial; --lg-look-motion-out-curve:initial;
+  --lg-look-motion-out-duration_ms:initial; --lg-look-motion-out-delay_ms:initial;
 }
 .lg-dyn-popup-host[hidden] { display:none; }
 .lg-dyn-popup-backdrop { position:absolute; inset:0; pointer-events:auto; }
@@ -102,7 +107,7 @@ const styles = `
   width:100%; max-width:560px; max-height:100%; animation:lg-dyn-l7-sheet-in var(--lg-dyn-motion-ms, 350ms) cubic-bezier(.22,1,.36,1);
 }
 .lg-dyn-popup--side_drawer { justify-content:flex-end; overflow:clip; }
-.lg-dyn-popup--side_drawer:dir(rtl) { --lg-dyn-drawer-from:-100%; }
+.lg-dyn-popup--side_drawer:dir(rtl) { --lg-dyn-drawer-from:-100%; --lg-dyn-drawer-sign:-1; }
 .lg-dyn-popup--side_drawer > [data-lg-section] {
   height:100%; max-height:none; animation:lg-dyn-l7-drawer-in var(--lg-dyn-motion-ms, 350ms) cubic-bezier(.22,1,.36,1);
 }
@@ -123,11 +128,13 @@ const styles = `
 }
 .lg-dyn-popup-closing { animation:lg-dyn-l7-out var(--lg-dyn-motion-ms, ${closeMs}ms) ease-in both; pointer-events:auto; }
 .lg-dyn-popup-closing > [data-lg-section], .lg-dyn-popup-closing > .lg-dyn-popup-backdrop { pointer-events:none; }
-@keyframes lg-dyn-l7-sheet-out { to { transform:translateY(100%); } }
+@keyframes lg-dyn-l7-sheet-out { to { transform:translateY(var(--lg-dyn-sheet-from, 100%)); } }
 @keyframes lg-dyn-l7-shade-in { from { opacity:0; } }
-@keyframes lg-dyn-l7-sheet-in { from { transform:translateY(100%); } }
+@keyframes lg-dyn-l7-sheet-in { from { transform:translateY(var(--lg-dyn-sheet-from, 100%)); } }
 @keyframes lg-dyn-l7-drawer-in { from { transform:translateX(var(--lg-dyn-drawer-from, 100%)); } }
+@keyframes lg-dyn-l7-drawer-out { to { transform:translateX(var(--lg-dyn-drawer-from, 100%)); } }
 @keyframes lg-dyn-l7-card-in { from { opacity:0; transform:scale(.96); } }
+@keyframes lg-dyn-l7-card-out { to { opacity:0; transform:scale(.96); } }
 @keyframes lg-dyn-l7-out { to { opacity:0; } }
 @media ${reducedMotion} {
   .lg-dyn-popup-host, .lg-dyn-popup-host > [data-lg-section] { animation:none; }
@@ -158,7 +165,7 @@ function dialog(level: number): HTMLElement {
     if (select && active?.host === host && isOpen()) submit(active, select, select.value);
   });
   host.addEventListener("animationend", event => {
-    if (active?.sheetExitMs === undefined && event.target === active?.closeTarget && event.animationName === "lg-dyn-l7-out") finishClose();
+    if (!active?.exit && event.target === active?.closeTarget && event.animationName === "lg-dyn-l7-out") finishClose();
   });
   return host;
 }
@@ -211,22 +218,64 @@ function panelStyle(popup: Popup, declarations: string, media?: string): void {
   popup.host.appendChild(style);
 }
 
+// CR-S5-6: the look selector matches the panel only after it moves into the dialog.
+// Keep distances and curves in CSS. The close timer also needs the two times in ms.
+function lookMotion(style: CSSStyleDeclaration, phase: "in" | "out", drawer: boolean) {
+  const prefix = `--lg-look-motion-${phase}-`;
+  const read = (key: string) => style.getPropertyValue(prefix + key).trim();
+  const type = read("type"), distance = read("distance"), curve = read("curve");
+  const duration = read("duration_ms"), delay = read("delay_ms");
+  if (!type && !distance && !curve && !duration && !delay) return;
+  if (type === "none") return { name: "none", durationMs: 0, delayMs: 0, css: "" };
+  let name: string | undefined;
+  let css = "";
+  if (type === "fade") name = phase === "in" ? "lg-dyn-l7-shade-in" : "lg-dyn-l7-out";
+  else if (type === "scale") name = `lg-dyn-l7-card-${phase}`;
+  else if (type === "slide" || distance) {
+    name = `lg-dyn-l7-${drawer ? "drawer" : "sheet"}-${phase}`;
+    if (distance) css += drawer
+      ? `--lg-dyn-drawer-from:calc(var(--lg-dyn-drawer-sign,1) * var(${prefix}distance));`
+      : `--lg-dyn-sheet-from:var(${prefix}distance);`;
+  }
+  const delayMs = delay ? parseFloat(delay) : 0;
+  if (curve) css += `animation-timing-function:var(${prefix}curve)!important;`;
+  if (delay) css += `animation-delay:${delayMs}ms!important;animation-fill-mode:both!important;`;
+  return { name, durationMs: duration ? parseFloat(duration) : undefined, delayMs, css };
+}
+
 // The host is reused, but its children (including these rules) are removed on
-// close. Scope them to the specific sheet so stacked dialogs stay independent.
-function sheetMotion(popup: Popup, sheet: PopupSheet): void {
+// close. Scope them to the specific panel so stacked dialogs stay independent.
+function popupMotion(popup: Popup, shape: PopupShape, sheet: PopupSheet): void {
+  const computed = window.getComputedStyle?.(popup.el);
+  const enter = computed && lookMotion(computed, "in", shape === "side_drawer");
+  const leave = computed && lookMotion(computed, "out", shape === "side_drawer");
   const { backdrop_ms, enter_ms, exit_ms } = sheet;
-  if (backdrop_ms === undefined && enter_ms === undefined && exit_ms === undefined) return;
+  if (!enter && !leave && backdrop_ms === undefined && enter_ms === undefined && exit_ms === undefined) return;
   const section = `[data-lg-section-id="${CSS.escape(popup.section.section_public_id)}"]`;
-  const host = `.lg-dyn-popup-host.lg-dyn-popup--sheet:has(> ${section})`;
+  const host = `.lg-dyn-popup-host.lg-dyn-popup--${shape}:has(> ${section})`;
   const opened = host + "[data-lg-dyn-popup-open]";
   const closing = host + ".lg-dyn-popup-closing";
   let css = "";
-  if (enter_ms !== undefined) css += `${opened} > ${section}{animation-duration:${enter_ms}ms}`;
+  if (enter) {
+    // When only the host fades out, keep the panel's name stable so its entrance cannot replay.
+    const target = !leave && exit_ms === undefined && popup.closeTarget === popup.host ? host : opened;
+    const ms = enter.durationMs ?? enter_ms;
+    css += `${target} > ${section}{${enter.css}` +
+      (enter.name ? `animation-name:${enter.name}!important;` : "") +
+      (ms !== undefined ? `animation-duration:${ms}ms!important;` : "") + "}";
+  } else if (enter_ms !== undefined) css += `${opened} > ${section}{animation-duration:${enter_ms}ms}`;
   if (backdrop_ms !== undefined) css += `${opened} > .lg-dyn-popup-backdrop{animation:lg-dyn-l7-shade-in ${backdrop_ms}ms ease-out}`;
-  if (exit_ms !== undefined) {
-    css += `${closing}{animation:none}${closing} > ${section}{animation:lg-dyn-l7-sheet-out ${exit_ms}ms ease-in both}` +
-      `${closing} > .lg-dyn-popup-backdrop{animation:lg-dyn-l7-out ${backdrop_ms ?? exit_ms}ms ease-in both}`;
-    popup.sheetExitMs = Math.max(exit_ms, backdrop_ms ?? 0);
+  if (leave || exit_ms !== undefined) {
+    const durationMs = leave?.durationMs ?? exit_ms;
+    const delayMs = leave?.delayMs ?? 0;
+    const time = durationMs === undefined ? `var(--lg-dyn-popups-takes,var(--lg-dyn-motion-ms,${closeMs}ms))` : `${durationMs}ms`;
+    const name = leave?.name ?? (exit_ms === undefined ? "lg-dyn-l7-out" : "lg-dyn-l7-sheet-out");
+    const fade = backdrop_ms !== undefined ? `${backdrop_ms}ms` : delayMs ? `${time} ${delayMs}ms` : time;
+    const animation = `${name} ${time} ease-in both` + (leave ? `!important;${leave.css}` : "");
+    css += `${closing}{animation:none}${closing} > ${section}{animation:${animation}}` +
+      `${closing} > .lg-dyn-popup-backdrop{animation:lg-dyn-l7-out ${fade} ease-in both}`;
+    popup.closeTarget = popup.el;
+    popup.exit = { durationMs, delayMs, backdropMs: backdrop_ms ?? 0 };
   }
   const style = document.createElement("style");
   style.textContent = "@media (prefers-reduced-motion:no-preference){" + css + "}";
@@ -304,7 +353,6 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   host.setAttribute("data-lg-dyn-popup-open", "");
   host.setAttribute("aria-label", section.headline || "Pop-up");
   host.hidden = false;
-  if (shape === "sheet") sheetMotion(popup, { ...settings.sheet, ...section.dyn?.popup_sheet });
   if (shape !== "toast") {
     const backdrop = document.createElement("div");
     backdrop.className = "lg-dyn-popup-backdrop";
@@ -326,6 +374,8 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     }
     popup.closeButton = el.appendChild(x);
   }
+  host.appendChild(el);
+  popupMotion(popup, shape, shape === "sheet" ? { ...settings.sheet, ...section.dyn?.popup_sheet } : {});
   const space = "var(--lg-space-md, 1rem)";
   if (shape === "full") {
     const top = showClose ? "max(44px, 2.75rem)" : space;
@@ -337,7 +387,6 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     if (shape === "toast" && showClose) panelStyle(popup, "padding-inline:2.75rem; min-block-size:max(44px, 2.75rem)");
     if (settings.widthDesktop) panelStyle(popup, "width:var(--lg-dyn-popups-width-desktop); max-width:100%", desktop);
   }
-  host.appendChild(el);
   el.style.borderRadius = shape === "sheet" ? `${settings.corner} ${settings.corner} 0 0` : settings.corner;
   if (shape === "full") el.style.borderRadius = "0";
   el.style.boxShadow = settings.shadow;
@@ -534,14 +583,12 @@ export function close(reason: string): void {
   if (reason === "screen" || reason === "replaced" || window.matchMedia?.(reducedMotion).matches) {
     finishClose();
   } else if (starting) {
-    if (popup.sheetExitMs !== undefined) {
-      if (!popup.sheetExitMs) finishClose();
-      else popup.timer = window.setTimeout(finishClose, popup.sheetExitMs);
-      return;
-    }
     // CSSOM serializes the resolved animation duration in seconds.
-    const seconds = parseFloat(getComputedStyle(popup.closeTarget).animationDuration);
-    popup.timer = window.setTimeout(finishClose, Number.isFinite(seconds) ? seconds * 1000 : closeMs);
+    const duration = popup.exit?.durationMs ?? parseFloat(getComputedStyle(popup.closeTarget).animationDuration) * 1000;
+    const panelMs = (Number.isFinite(duration) ? duration : closeMs) + (popup.exit?.delayMs ?? 0);
+    const ms = Math.max(panelMs, popup.exit?.backdropMs ?? 0);
+    if (popup.exit && !ms) finishClose();
+    else popup.timer = window.setTimeout(finishClose, ms);
   }
 }
 
