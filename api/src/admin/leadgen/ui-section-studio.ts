@@ -1285,7 +1285,17 @@ function studioCanvasRestingHtml(
 // saved Text soft box is drawn on the first paint too. A unit with no dynamic setting keeps its bytes.
 // draw-api v1 §8: `looks` = the funnel's theme looks, already merged (mergeThemeLooks: the saved theme's overlaid by the
 // funnel's own); drawn after that block with the parts' own looks. No looks → the canvas keeps its bytes.
-export type CanvasTheme = Pick<EffectiveTokens, "design" | "roles"> & { looks?: Looks };
+// R-h′ (§6 rule 4): `engine` = the page's own engine inputs (serve.ts renderFunnelShell: its live config, the theme's dyn
+// groups, the frame's progress packs, the funnel's marker) when the editor is opened in a funnel. Absent (a section
+// opened without one) → the canvas decides from the section alone, as before. With no saved theme to preview, the
+// theme carries the engine alone (no design or roles: the canvas keeps the default design's).
+export type CanvasTheme = Partial<Pick<EffectiveTokens, "design" | "roles">> & { looks?: Looks; engine?: CanvasPageEngine };
+export interface CanvasPageEngine {
+  config?: EngineInput["config"] | null;
+  themeDyn?: Record<string, unknown> | null;
+  framePacks: number;
+  marker?: boolean;
+}
 function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[] {
   return nodes.map(node => ({
     type: node.type,
@@ -1297,10 +1307,12 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
     ...(Array.isArray(node.children) && { children: canvasPackComponents(node.children as LeadgenComponentNode[]) }),
   }));
 }
-function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: CanvasTheme["roles"], looks: Looks | undefined,
-  breakpoints: LookBreakpoints): string {
+function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: EffectiveTokens["roles"], looks: Looks | undefined,
+  breakpoints: LookBreakpoints, page?: CanvasPageEngine): string {
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
-  return decideEngine({ config }) === "dyn"
+  // The first paint draws the stored section, which the page's live config already carries: the page's engine.
+  return decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
+    marker: page?.marker }) === "dyn"
     ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
       themeLookSheet(LOOK_SCOPE, { saved: looks }, breakpoints) + partLookSheet(LOOK_SCOPE, nodes, breakpoints)
     : "";
@@ -1323,7 +1335,8 @@ export function studioCanvasDocument(
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, canvasContext));
   const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic, theme?.design ?? design) +
-    (classic ? "" : canvasDynRoleCss(nodes, (theme ?? resolveTokens(design)).roles, theme?.looks, (theme?.design ?? design).breakpoints));
+    (classic ? "" : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks, (theme?.design ?? design).breakpoints,
+      theme?.engine));
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`
@@ -4022,7 +4035,7 @@ export function renderSectionStudio(
   const legacy = renderStudioInspector(design, view.public_id, !!inspector);
   // CR-S8-4 (draw-api §10): a design-dependent absent label is resolved with the design the canvas draws with. With no
   // Preview theme that is `design` (getFunnelDesign(null)), the engine's own default, so the options stay as they were.
-  const inspectorOptions: InspectorDesignOptions = { entries: STUDIO_INSPECTOR_ENTRIES, ...(canvasTheme && { design: canvasTheme.design }) };
+  const inspectorOptions: InspectorDesignOptions = { entries: STUDIO_INSPECTOR_ENTRIES, ...(canvasTheme?.design && { design: canvasTheme.design }) };
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.

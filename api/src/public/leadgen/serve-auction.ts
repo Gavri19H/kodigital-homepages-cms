@@ -337,7 +337,19 @@ async function prepareDynamicCards(env: Env, resolved: ResolvedActivatedFunnel):
   try {
     if (!resolved.dyn || !Object.keys(resolved.dyn).length) {
       const config = buildPublicConfig(resolved, getFunnelDesign(resolved.variant.funnel_design_id), {});
-      if (decideEngine({ config }) !== "dyn" && decideEngine({ config, themeDyn: (await resolveThemeRecordFor(env, frameSourceOf(resolved)))?.dyn }) !== "dyn") return null;
+      // R-h′ (§6 rule 4): the visitor page's own inputs, as serve.ts renderFunnelShell decides: the funnel's marker, then
+      // (only when the config and marker leave it classic) the winning theme's dyn groups and the frame's progress packs,
+      // from the bundle's saved template (no new read). Inputs only add "dyn", so the cheap first check is safe.
+      const [{ readEngineMarker }, { resolveFrameComposition }, { registeredFrameProgressStyle }] = await Promise.all([
+        import("./look/engine"), import("./serve"), import("./designs/frames")]);
+      const marker = readEngineMarker(resolved.funnel.theme_json);
+      if (decideEngine({ config, themeDyn: null, framePacks: 0, marker }) !== "dyn") {
+        const themeRecord = await resolveThemeRecordFor(env, frameSourceOf(resolved));
+        const composition = resolveFrameComposition(frameSourceOf(resolved, resolved.saved_template_defaults ?? null),
+          getFunnelDesign(resolved.variant.funnel_design_id), themeRecord);
+        const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+        if (decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length, marker }) !== "dyn") return null;
+      }
     }
     return true;
   } catch {

@@ -64,6 +64,7 @@ import {
   SECTION_STUDIO_STYLES,
   renderSectionStudio,
   type CanvasTheme,
+  type CanvasPageEngine,
   seededNewSectionContent,
   type StudioMappingSummary as MappingSummary,
   type StudioSectionView,
@@ -89,6 +90,8 @@ import { idSelector, parseJsonColumn } from "./offers-handlers";
 import { resolveTokens, winningThemeId } from "../../public/leadgen/designs/theme";
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
+import { decideEngine } from "../../public/leadgen/look/engine";
+import { funnelPageEngine } from "./sections-handlers";
 import { picturePreviewBranding } from "./picture-preview-branding";
 import { flattenComponents } from "../../public/leadgen/components/content-schema";
 
@@ -588,6 +591,20 @@ async function studioCanvasTheme(cache: KVNamespace, themeId: string): Promise<C
   return { design: tokens.design, roles: tokens.roles, ...(record.looks && { looks: record.looks }) };
 }
 
+// R-h′ (§6 rule 4): the engine inputs of the page the Studio is opened from, for the canvas's first paint: the quote's
+// live funnels, each over its served version (funnelPageEngine, the read funnelRunsDynEngine makes), when they all
+// draw with the same engine. No quote, no funnel, or funnels that disagree → none: the section alone decides, as before.
+async function studioCanvasEngine(db: D1Database, cache: KVNamespace, quoteId: number): Promise<CanvasPageEngine | undefined> {
+  if (quoteId <= 0) return undefined;
+  const { results } = await db.prepare("SELECT public_id FROM leadgen_funnels WHERE quote_id = ? AND status != 'archived' ORDER BY id")
+    .bind(quoteId).all<{ public_id: string }>();
+  const pages = await Promise.all((results ?? []).map(row => funnelPageEngine(db, cache, row.public_id)));
+  const engines = new Set(pages.map(page => page === null ? "none" : !page.config ? "dyn"
+    : decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker })));
+  const [first] = pages;
+  return engines.size === 1 && !engines.has("none") && first ? first : undefined;
+}
+
 // R5-H: the new editor opened straight from the Sections list has no quote link. A section that only one funnel
 // uses names that funnel's quote, so the show-when picker offers its checkout facts (Exit discount claimed, Coupon
 // applied). Sections shared by several quotes, or used by none, keep zero. The classic editor never reads this.
@@ -671,7 +688,10 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
     lazyWidgets: true,
   } : undefined;
   // R5-REV-D: the canvas's first paint draws that theme, as its re-render (theme_id) does.
-  const canvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);
+  const savedCanvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);
+  // R-h′: and decides its engine as the visitor page does (with no saved theme, the theme carries the engine alone).
+  const canvasEngine = inspectorEnabled ? await studioCanvasEngine(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined) : undefined;
+  const canvasTheme: CanvasTheme | undefined = canvasEngine === undefined ? savedCanvasTheme : { ...savedCanvasTheme, engine: canvasEngine };
   // §7.4 "Normal designers see NO ids": the top bar carries the status badge
   // only — the public id lives on the Advanced surfaces (inspector Advanced
   // tab / debug drawer), never in normal-mode chrome.

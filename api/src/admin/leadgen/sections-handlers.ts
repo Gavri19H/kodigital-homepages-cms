@@ -2521,9 +2521,22 @@ function previewLiveConfig(
   }, design);
 }
 
+/** R-h′ (§6 rule 4): the engine inputs of the page a preview is opened in, as serve.ts renderFunnelShell decides (its
+ *  live config, the theme drawn, the frame's progress packs, the funnel's marker), plus the preview override. A
+ *  standalone section preview (no funnel frame, no theme_from page) has none: it decides from the section alone, as
+ *  before. */
+interface PreviewPageEngine {
+  liveConfig?: LeadgenPublicConfig | null;
+  themeDyn?: Record<string, unknown> | null;
+  framePacks: number;
+  marker?: boolean;
+  previewOverride?: Engine;
+}
+
 // The unsaved draft of the edited section, as the public config would carry it once saved (config-dto.ts
 // section projection: dyn parts, section dyn fields, continue timing, pop-up mode). A preview engine override wins.
-function draftUsesDynamic(body: Record<string, unknown>, nodes: LeadgenComponentNode[], previewOverride?: Engine): boolean {
+// R-h′: decided with the page's own inputs (none for a standalone preview).
+function draftUsesDynamic(body: Record<string, unknown>, nodes: LeadgenComponentNode[], page: PreviewPageEngine): boolean {
   const draftDyn = previewObject(body.dyn ?? body.dyn_json);
   const timing = previewObject(body.continue_timing ?? body.continue_timing_json);
   const dyn: Record<string, unknown> = {};
@@ -2538,7 +2551,8 @@ function draftUsesDynamic(body: Record<string, unknown>, nodes: LeadgenComponent
     ...(hasPublicDynamicValue(timing) && { continue_timing: timing }),
     ...(body["display_mode"] === "popup" && { display_mode: "popup" }),
   };
-  return decideEngine({ config: { sections: [section] } as unknown as LeadgenPublicConfig, previewOverride }) === "dyn";
+  return decideEngine({ config: { sections: [section] } as unknown as LeadgenPublicConfig, themeDyn: page.themeDyn,
+    framePacks: page.framePacks, marker: page.marker, previewOverride: page.previewOverride }) === "dyn";
 }
 function previewObject(raw: unknown): Record<string, unknown> | null {
   return typeof raw === "string" ? parseObjectColumn(raw) : isRecord(raw) ? raw : null;
@@ -2567,15 +2581,23 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // dynamic setting keeps its stylesheet bytes.
 // draw-api §8 (S2-3.5): `looks` adds the look sheets under the shared scope root — the theme looks given, then the
 // draft parts' own looks (the edits not saved yet). Newer engine only; absent ⇒ unchanged bytes.
+// R-h′: the page's engine, over its screens and inputs with the draft's parts beside them, so a newer-engine page draws
+// an unsaved part look; usesDynamic only adds up, so a classic page (and a standalone preview) decides as the draft
+// parts alone did. `visitorSheet`: this css already carries the newer-engine visitor page's own dyn sheet (serve.ts
+// dynamicPageCss: its role colours inside dynThemeCss, its packs' rules, its looks), so the preview adds what that sheet
+// draws for the parts, over the draft's: their packs' rules (in the inspector) and their look sheet.
 function previewDynRoleCss(
-  nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector = false, previewOverride?: Engine,
-  looks?: { saved?: Looks; funnel?: Looks; breakpoints: LookBreakpoints },
+  nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector: boolean, page: PreviewPageEngine,
+  looks?: { saved?: Looks; funnel?: Looks; breakpoints: LookBreakpoints }, visitorSheet = false,
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
-  return decideEngine({ config, previewOverride }) === "dyn"
-    ? dynRoleVarsCss(roles) + (inspector ? dynamicPartCss(packsFor(config).first) : "") +
-      (looks ? themeLookSheet(LOOK_SCOPE, looks, looks.breakpoints) + partLookSheet(LOOK_SCOPE, nodes, looks.breakpoints) : "")
-    : "";
+  const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
+  return decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
+    previewOverride: page.previewOverride }) !== "dyn" ? ""
+    : visitorSheet ? (inspector ? dynamicPartCss(packsFor(config).first) : "") +
+      (looks ? partLookSheet(LOOK_SCOPE, nodes, looks.breakpoints) : "")
+    : dynRoleVarsCss(roles) + (inspector ? dynamicPartCss(packsFor(config).first) : "") +
+      (looks ? themeLookSheet(LOOK_SCOPE, looks, looks.breakpoints) + partLookSheet(LOOK_SCOPE, nodes, looks.breakpoints) : "");
 }
 
 async function previewRuntimeScripts(
@@ -2584,7 +2606,8 @@ async function previewRuntimeScripts(
   // C-34/C-37: the saved theme's groups with the funnel's own under them choose packs; only themeDyn makes it dynamic.
   packDyn: Record<string, unknown> | null | undefined = themeDyn,
   // draw-api §7: the theming funnel's engine marker and the preview engine override (draws only, never stored).
-  engine: { marker?: boolean; previewOverride?: Engine } = {},
+  // R-h′: and its frame's progress packs (0 with no theming funnel).
+  engine: { framePacks?: number; marker?: boolean; previewOverride?: Engine } = {},
 ): Promise<string> {
   const draftConfig = { ...config, sections: [{
     ...config.sections[0]!,
@@ -2593,7 +2616,9 @@ async function previewRuntimeScripts(
   }] };
   const inlineJs = (js: string) => js.replace(/<\/script/gi, "<\\/script");
   // P15 A1: a saved theme's dyn groups make a visitor page dynamic and choose packs (serve.ts packsFor(config, dyn)).
-  if (decideEngine({ config, themeDyn, ...engine }) !== "dyn" && decideEngine({ config: draftConfig, themeDyn, ...engine }) !== "dyn") {
+  const { framePacks = 0, marker, previewOverride } = engine;
+  if (decideEngine({ config, themeDyn, framePacks, marker, previewOverride }) !== "dyn" &&
+    decideEngine({ config: draftConfig, themeDyn, framePacks, marker, previewOverride }) !== "dyn") {
     return `<script data-lg-runtime-version="${LEADGEN_TEMPLATE_VERSION}">${inlineJs(LEADGEN_RUNTIME_JS)}</script>`;
   }
   const [{ LG_DYN_ENGINE_JS }, { LG_DYN_PACKS }] = await Promise.all([
@@ -2844,9 +2869,19 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // part precedence where the saved theme or the funnel's own looks store the same key (look/precedence.ts; in memory
   // only, looks never pick the engine). Else, or nothing stored there, the same nodes.
   const framePacks = registeredFrameProgressStyle(frame?.composition?.frame.progress?.style)?.packs ?? [];
-  const dynPage = frame !== null && (decideEngine({ config: frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig),
+  // R-h′: the page this preview is opened in (the Preview pane's frame, or Play's theme_from page) and its engine
+  // inputs, for the draft check and the look sheet; a standalone section preview has none (today's rule).
+  const pageFrame = frame ?? themeFrame;
+  const pageEngine: PreviewPageEngine = pageFrame === null ? { framePacks: 0, previewOverride } : {
+    liveConfig: pageFrame.liveConfig, themeDyn: (pickedThemeRecord ?? pageFrame.themeRecord)?.dyn,
+    framePacks: (registeredFrameProgressStyle(pageFrame.composition?.frame.progress?.style)?.packs ?? []).length,
+    marker: pageFrame.engineMarker, previewOverride,
+  };
+  // The stored page's own engine (its visitor page loads the dyn sheet), then the page with the unsaved draft.
+  const framePageDyn = frame !== null && decideEngine({ config: frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig),
     themeDyn: (pickedThemeRecord ?? frame.themeRecord)?.dyn, framePacks: framePacks.length, marker: frame.engineMarker,
-    previewOverride }) === "dyn" || draftUsesDynamic(body, nodes, previewOverride));
+    previewOverride }) === "dyn";
+  const dynPage = frame !== null && (framePageDyn || draftUsesDynamic(body, nodes, pageEngine));
   if (dynPage || (frame === null && inspector)) {
     nodes = nodesWithOldLooks(nodes, { saved: ((pickedThemeRecord ?? frame?.themeRecord) as ThemeRecord | null | undefined)?.looks,
       funnel: frame?.funnelLooks ?? pickedFunnelLooks });
@@ -2874,7 +2909,6 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // context the funnel's visitor page draws them in (serve.ts pictureEnabled = its dyn-page check), decided before
   // the parts are drawn — the same check the frame preview runs below, without the unsaved draft's own parts. A
   // classic page keeps today's drawing; the canvas (picture_editor) keeps its own rule above.
-  const pageFrame = frame ?? themeFrame;
   if (pageFrame !== null && body["picture_editor"] !== true && decideEngine({
     config: pageFrame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig),
     themeDyn: (pickedThemeRecord ?? pageFrame.themeRecord)?.dyn, marker: pageFrame.engineMarker, previewOverride,
@@ -3055,7 +3089,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
       ...(drawing && { chart_answers: drawing.chartAnswers }),
-      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme) + previewDynRoleCss(nodes, canvasRoles, inspector, previewOverride, dynPage ? { breakpoints: frame.design.breakpoints } : undefined) +
+      css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme) + previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine, dynPage ? { breakpoints: frame.design.breakpoints } : undefined, framePageDyn) +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
@@ -3099,8 +3133,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
       (inspector && rendered.includes('data-l2-wait="valid_answers"')
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
-      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes, previewOverride), unitDesign, sectionCtx.preview.theme) +
-      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, previewOverride, inspector
+      answerMediaPreviewCss(nodes, !inspector && !draftUsesDynamic(body, nodes, pageEngine), unitDesign, sectionCtx.preview.theme) +
+      previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, pageEngine, inspector
         ? { saved: (pickedThemeRecord as ThemeRecord | null)?.looks, funnel: pickedFunnelLooks, breakpoints: unitDesign.breakpoints }
         : undefined) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
@@ -3198,7 +3232,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
     const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, pickedThemeRecord?.dyn,
-      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn), { marker: themeEngineMarker, previewOverride });
+      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
@@ -4181,6 +4215,18 @@ export const INSPECTOR_WIDGETS_CACHE_CONTROL = "private, max-age=31536000, immut
 // has no live page to keep, so it edits as a dyn-engine funnel. The editor hides the settings only the dyn engine
 // draws on a classic funnel.
 export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<boolean | null> {
+  const page = await funnelPageEngine(db, cache, funnelPublicId);
+  if (page === null) return null;
+  if (!page.config) return true;
+  return decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) === "dyn";
+}
+
+/** The visitor page's own engine inputs (serve.ts renderFunnelShell's): its live config, the winning saved theme's dyn
+ *  groups, the frame's progress packs and the funnel's marker; null when the funnel is not found. R-h′: the editor's
+ *  canvas first paint decides with them (ui-sections.ts). */
+export async function funnelPageEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<{
+  config: LeadgenPublicConfig | null; themeDyn?: Record<string, unknown> | null; framePacks: number; marker?: boolean;
+} | null> {
   // Slice 3.1e: decided over the version the page serves (resolver.ts getControlVariantForFunnel), so that version's
   // own theme_id, frame_template_id and design count as they do on the page.
   const funnel = await db.prepare("SELECT id FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(funnelPublicId)
@@ -4190,10 +4236,8 @@ export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, fu
     { funnel_public_id: funnelPublicId, ...(served !== null && { variant_public_id: served.public_id }) }, null, cache);
   if (result.kind !== "ok") return null;
   const frame = result.frame;
-  if (!frame.liveConfig) return true;
   const framePacks = registeredFrameProgressStyle(frame.composition?.frame.progress?.style)?.packs ?? [];
-  return decideEngine({ config: frame.liveConfig, themeDyn: frame.themeRecord?.dyn, framePacks: framePacks.length,
-    marker: frame.engineMarker }) === "dyn";
+  return { config: frame.liveConfig ?? null, themeDyn: frame.themeRecord?.dyn, framePacks: framePacks.length, marker: frame.engineMarker };
 }
 
 export async function funnelEngineHandler(c: AdminContext): Promise<Response> {

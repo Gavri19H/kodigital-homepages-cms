@@ -5857,21 +5857,23 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // branded funnel_id≠funnel_variant_id constructors on the preview path.
   const config: LeadgenPublicConfig = buildPublicConfig(resolved, design);
 
-  const classic = decideEngine({ config }) !== "dyn";
-  let previewDesign: EffectiveFunnelDesign = design;
-  if (!classic) {
-    const { frame_config_json, theme_json } = owner.funnel;
-    const { frame_overrides_json } = variant;
-    const themeId = winningThemeId(parseJsonColumn(theme_json ?? null), parseJsonColumn(frame_overrides_json ?? null));
-    // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
-    const themeRecord = withFunnelOwnValues(themeId === null ? null : await getThemeRecord(c.env.CACHE, themeId), theme_json);
-    const saved_template_defaults = await loadSavedFrameTemplateDefaults(
-      c.env.DB, variant.frame_template_id ?? owner.funnel.frame_template_id, owner.quote.public_id,
-    );
-    previewDesign = resolveFrameComposition(
-      { frame_config_json, theme_json, frame_overrides_json, saved_template_defaults }, design, themeRecord,
-    )?.effectiveTokens.design ?? design;
-  }
+  // R-h′ (§6 rule 4): the version's engine with the page's own inputs, as serve.ts renderFunnelShell decides it: the
+  // winning saved theme's dyn groups, the frame's progress packs and the funnel's marker. The theme and frame reads are
+  // the ones the newer-engine branch made; a classic page decides as before and keeps the base design.
+  const { frame_config_json, theme_json } = owner.funnel;
+  const { frame_overrides_json } = variant;
+  const themeId = winningThemeId(parseJsonColumn(theme_json ?? null), parseJsonColumn(frame_overrides_json ?? null));
+  // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
+  const themeRecord = withFunnelOwnValues(themeId === null ? null : await getThemeRecord(c.env.CACHE, themeId), theme_json);
+  const saved_template_defaults = await loadSavedFrameTemplateDefaults(
+    c.env.DB, variant.frame_template_id ?? owner.funnel.frame_template_id, owner.quote.public_id,
+  );
+  const composition = resolveFrameComposition(
+    { frame_config_json, theme_json, frame_overrides_json, saved_template_defaults }, design, themeRecord);
+  const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+  const classic = decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length,
+    marker: readEngineMarker(theme_json) }) !== "dyn";
+  const previewDesign: EffectiveFunnelDesign = classic ? design : composition?.effectiveTokens.design ?? design;
 
   const maxPosition = auctionEntryPosition(resolved.sections.map((s) => ({ position: s.position })));
   // F18: Vehicle database questions preview the real list (Year / Model with
