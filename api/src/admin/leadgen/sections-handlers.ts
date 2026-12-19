@@ -115,8 +115,6 @@ import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } fro
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
-/** S2-T3d: the effective answer_card picked tick (funnel looks over saved theme looks), as serve.ts passes it. */
-const pickedTick = (saved?: Looks, funnel?: Looks): unknown => mergeThemeLooks(saved, funnel).answer_card?.["state.picked.tick"];
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
@@ -173,6 +171,9 @@ import type {
   LeadgenSectionRow,
   LeadgenSectionStatus,
 } from "./db-types";
+
+/** S2-T3d: the effective answer_card picked tick (funnel looks over saved theme looks), as serve.ts passes it. */
+const pickedTick = (saved?: Looks, funnel?: Looks): unknown => mergeThemeLooks(saved, funnel).answer_card?.["state.picked.tick"];
 
 // ---------------------------------------------------------------------------
 // small local helpers
