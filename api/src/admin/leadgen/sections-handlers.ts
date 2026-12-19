@@ -24,6 +24,7 @@ import {
   hasFieldMapsConfig,
   leadgenAddressZipAnswerField,
   mapsJobsFor,
+  renderComponent,
   renderSectionComponents,
   renderSectionComponentsVisible,
   type LeadgenSectionRenderCtx,
@@ -48,6 +49,7 @@ import { picturePreviewBranding } from "./picture-preview-branding";
 // below (resolveFrameComposition's own inputs) to find a footer's picked
 // legal-links leg before resolveSiteBranding runs.
 import { dedupeSharedFirstPage, getBundleQuote, getControlVariantForFunnel, loadSharedPages, loadVariantPages, resolveEffectiveFrameOnly, resolveQuoteDyn, sectionsFromPages, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "../../public/leadgen/resolver";
 import { footerLegalPagePicks, parseSavedFrameTemplateDefaults, registeredFrameProgressStyle } from "../../public/leadgen/designs/frames";
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
@@ -105,16 +107,18 @@ import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
 // on ADMIN_HOST, so a script-src from the studio srcdoc cannot load there.
 import {
   applyContainerRules, applyDynamicSectionRules, buildPublicConfig, hasPublicDynamicValue, parseSectionContinueVisibleWhen,
-  parseSectionDesignOverrides, projectSectionComponents, toPublicComponent, type LeadgenPublicConfig, type PublicSectionComponent,
+  parseSectionComponents, parseSectionDesignOverrides, projectSectionComponents, sectionDynPartId, toPublicComponent,
+  type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { headerDisplayModeIssues, validateHeaderArea } from "../../public/leadgen/dynamic/header-area/model";
-import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
+import { headerDisplayModeIssues, projectHeaderArea, validateHeaderArea, type HeaderArea } from "../../public/leadgen/dynamic/header-area/model";
+import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/render";
+import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
-import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../../public/leadgen/look/precedence";
+import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
@@ -2177,6 +2181,8 @@ interface SectionPreviewFrame {
   funnelDyn?: ThemeDyn;
   funnelLooks?: Looks;
   liveConfig?: LeadgenPublicConfig | null;
+  // The header is projected separately, after the page's engine has been chosen.
+  headerSource?: ResolvedActivatedFunnel;
   // draw-api §7: the funnel's stored engine marker (theme_json.engine = "dyn"; readEngineMarker), an engine input.
   engineMarker?: boolean;
   // null = NULL/invalid stored frame → the legacy-shell fork.
@@ -2480,7 +2486,8 @@ async function resolveSectionPreviewFrame(
   // S2-B2: the frame's old fields at funnel precedence where the saved theme stores the key (look/precedence.ts).
   const funnelLooks = funnelLooksWithOldFields(funnelLooksOf(effectiveThemeJson), naturalThemeRecord?.looks, effectiveThemeJson,
     funnel.frame_config_json);
-  const liveConfig = live === null ? null : previewLiveConfig(live, (composition?.effectiveTokens.design ?? design) as FunnelDesign);
+  const resolved = live && previewLiveBundle(live);
+  const liveConfig = resolved && buildPublicConfig(resolved, composition?.effectiveTokens.design ?? design);
   // S2 item 5 (serve.ts renderFunnelShell): on a newer-engine funnel the frame draws each frame look control's stored
   // value through its old field too, in memory (look/precedence.ts frameConfigWithLooks; progress look fields only).
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
@@ -2504,6 +2511,7 @@ async function resolveSectionPreviewFrame(
       funnelDyn: funnelOwnDyn(effectiveThemeJson),
       funnelLooks,
       liveConfig,
+      headerSource: resolved?.dyn?.quote?.header ? resolved : undefined,
       engineMarker: readEngineMarker(funnel.theme_json),
       composition,
       design,
@@ -2538,17 +2546,53 @@ async function loadPreviewLivePage(db: D1Database, funnel: LeadgenFunnelRow, var
   }
 }
 
-function previewLiveConfig(
-  live: NonNullable<Awaited<ReturnType<typeof loadPreviewLivePage>>>, design: FunnelDesign,
-): LeadgenPublicConfig | null {
+function previewLiveBundle(live: NonNullable<Awaited<ReturnType<typeof loadPreviewLivePage>>>): ResolvedActivatedFunnel | null {
   const { quote, funnel, served, dyn, pages } = live;
   if (served === null) return null;
-  return buildPublicConfig({
+  return {
     site_quote: { id: 0, site_id: "preview", quote_id: quote.id, enabled: 0, slug: null,
       settings_overrides_json: null, created_at: 0, updated_at: 0 },
     quote, funnel, variant: served, sections: sectionsFromPages(pages), pages, ga4_measurement_id: null,
     assignment: singleControlAssignmentDims(served), ...(dyn !== undefined && { dyn }),
-  }, design);
+  };
+}
+
+// Both preview routes can render without a site activation. Match resolvedBundle's
+// active, off-page header lookup against the quote settings already read for the preview.
+export async function loadPreviewHeader(
+  db: D1Database, dyn: LeadgenPublicConfig["dyn"], sections: readonly LeadgenSectionRow[],
+): Promise<ResolvedFunnelSection[] | undefined> {
+  const area = dyn?.quote?.header === undefined ? undefined : projectHeaderArea(dyn.quote.header);
+  if (!area || sections.some(section => section.public_id === area.section)) return;
+  const section = await db.prepare(`SELECT * FROM leadgen_sections
+    WHERE public_id = ? AND display_mode = 'header' AND status = 'active'`)
+    .bind(area.section).first<LeadgenSectionRow>().catch(() => null);
+  if (!section) return;
+  const header = [{ position: 0, section }];
+  applyQuotePartLooks(header, dyn);
+  return header;
+}
+
+// As in renderFunnelShell, slots follow top-level parts. Nested parts share
+// the section's answer claims and positional ids, even across different slots.
+export function renderPreviewHeader(
+  section: LeadgenSectionRow, slots: HeaderArea["slots"], tokens: EffectiveTokens, branding?: SiteBranding | null,
+) {
+  const nodes = parseSectionComponents(section.content_json);
+  const partId = sectionDynPartId(nodes);
+  const answerKeyClaims = collectAnswerKeyClaims(nodes);
+  const ctx: LeadgenSectionRenderCtx = {
+    headline_text: section.headline_text,
+    subheadline_text: section.subheadline_text ?? null,
+    design_overrides: parseSectionDesignOverrides(section.design_overrides_json),
+    theme_controls: tokens.theme_controls,
+    picture_branding: branding ?? null,
+  };
+  const parts = nodes.map(node => renderComponent(node, tokens.design as FunnelDesign, 1, {
+    ctx, suppressContinue: false, deferContinue: false, continueSeen: false, deferredContinue: undefined,
+    errorBoundFields: new Set(), answerKeyClaims,
+  }, partId));
+  return renderHeaderSlots(parts, slots);
 }
 
 /** R-h′ (§6 rule 4): the engine inputs of the page a preview is opened in, as serve.ts renderFunnelShell decides (its
@@ -2794,6 +2838,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // and composes inside renderQuoteFrame. Absent → frame stays null and the
   // unit-only path runs byte-identically (regression-pinned).
   let frame: SectionPreviewFrame | null = null;
+  let header: ResolvedFunnelSection[] | undefined;
+  let editingHeader = false;
   if (body["frame_context"] !== undefined && body["frame_context"] !== null) {
     const resolvedFrame = await resolveSectionPreviewFrame(
       c.env.DB,
@@ -2806,16 +2852,21 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    if (frame.headerSource) {
+      header = await loadPreviewHeader(c.env.DB, frame.headerSource.dyn, frame.headerSource.sections.map(row => row.section));
+      // The canvas sends the edited id even when it omits display_mode.
+      editingHeader = typeof body.section_public_id === "string" && body.section_public_id === header?.[0]?.section.public_id
+        && body.display_mode !== "popup";
+    }
     // 13 §13.1 bullet 4 / §11.5: a composed frame owns the Continue placement —
     // thread the section_slot fields exactly like renderVariantSectionsHtml.
     if (frame.composition !== null) {
       sectionCtx.custom_sticky_row = customStickyRow(frame.composition.frame);
       sectionCtx.continue_placement = frame.composition.frame.section_slot.continue_placement;
       sectionCtx.continue_style_role = frame.composition.frame.section_slot.continue_style_role;
-      if (body["match_live"] === true) {
+      if (body["match_live"] === true && !editingHeader) {
         // The live parser preserves positional dynamic part IDs before the
         // top-level frame-scope filter in serve.ts:1059–1060.
-        const { parseSectionComponents } = await import("../../public/leadgen/config-dto");
         const nodes = parseSectionComponents(typeof rawContent === "string" ? rawContent : JSON.stringify(content));
         content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       }
@@ -2911,11 +2962,35 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const framePageDyn = frame !== null && decideEngine({ config: frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig),
     themeDyn: (pickedThemeRecord ?? frame.themeRecord)?.dyn, framePacks: framePacks.length, marker: frame.engineMarker,
     previewOverride }) === "dyn";
-  const dynPage = frame !== null && (framePageDyn || draftUsesDynamic(body, nodes, pageEngine));
-  if (dynPage || (frame === null && inspector)) {
-    nodes = nodesWithOldLooks(nodes, { saved: ((pickedThemeRecord ?? frame?.themeRecord) as ThemeRecord | null | undefined)?.looks,
-      funnel: frame?.funnelLooks ?? pickedFunnelLooks });
+  // A header's parts never participate in the page's engine decision.
+  const headerDraft = editingHeader || body.display_mode === "header";
+  const dynPage = frame !== null && (framePageDyn || (!headerDraft && draftUsesDynamic(body, nodes, pageEngine)));
+  const looks = { saved: ((pickedThemeRecord ?? frame?.themeRecord) as ThemeRecord | null | undefined)?.looks,
+    funnel: frame?.funnelLooks ?? pickedFunnelLooks };
+  if (dynPage || (frame === null && inspector)) nodes = nodesWithOldLooks(nodes, looks);
+  let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
+  let projectedHeader: LeadgenPublicConfig["header"];
+  if (framePageDyn && frame?.composition?.frame.header.enabled && frame.headerSource && header?.[0]) {
+    const tokens = themeTokens ?? frame.composition.effectiveTokens;
+    const drawn = editingHeader ? header : sectionsWithOldLooks({ sections: header }, looks).sections;
+    const section = drawn[0]!.section;
+    if (editingHeader) {
+      // Substitute the unsaved parts and bound text in this request's detached row only.
+      section.content_json = JSON.stringify({ components: nodes });
+      if (typeof ctxHeadlineRaw === "string") section.headline_text = ctxHeadlineRaw;
+      if ("subheadline" in body || "subheadline_text" in body) section.subheadline_text = sectionCtx.subheadline_text ?? null;
+      if ("design_overrides" in body || "design_overrides_json" in body) {
+        section.design_overrides_json = sectionCtx.design_overrides ? JSON.stringify(sectionCtx.design_overrides) : null;
+      }
+    }
+    projectedHeader = buildPublicConfig({ ...frame.headerSource, header: drawn }, tokens.design, undefined, null,
+      { themeDyn: pageEngine.themeDyn, framePacks: framePacks.length, headerEnabled: true }).header;
+    if (projectedHeader) {
+      const { slots } = projectedHeader;
+      headerSlots = withPlainMediaUrls(() => renderPreviewHeader(section, slots, tokens, frame.branding));
+    }
   }
+  const draftInHeader = editingHeader && !!projectedHeader;
   // F18: the Studio canvas shows the real vehicle list — every make for a
   // Make question; for Year / Model a sample make (Toyota). Reads nothing when
   // the Section has no Vehicle database question; null when the list can't be
@@ -2961,7 +3036,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     dependencies = evaluateDependencies(nodes, normalized.answers);
   }
   // Play still reports sample dependencies to the inspector, including blocking questions.
-  if (dependencies !== null && !interactivePlay) {
+  if (draftInHeader) {
+    rendered = "";
+    componentCount = nodes.length;
+  } else if (dependencies !== null && !interactivePlay) {
     const shown = new Set(
       dependencies.components.filter((cc) => cc.visible).map((cc) => cc.question_id),
     );
@@ -3037,7 +3115,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       const colour = rule?.panel ?? (screen?.background === "role" && screen.background_role);
       if (colour) panel = ` style="background-color:${funnelColourCss(colour, "var(--lg-card)")}"`;
     }
-    const sectionsHtml =
+    const sectionsHtml = draftInHeader ? "" :
       `<section data-lg-section data-lg-section-id="${escapeHtml(sectionPublicId)}"` +
       ` data-lg-index="0" data-screen-label="${escapeHtml(screenLabel)}"${panel}>` +
       rendered +
@@ -3065,7 +3143,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
             effectiveTokens: themeTokens ?? composition.effectiveTokens,
             frame: composition.frame,
             siteBranding: frame.branding,
-            progressCounter: frame.progressCounter, headerScreen,
+            progressCounter: frame.progressCounter, headerScreen, headerSlots,
             // Rework §8.8 (follow-up round, conductor-granted): this whole
             // endpoint (POST /api/admin/leadgen/sections/preview) is ONLY
             // ever reached from admin-side code (the Section Studio canvas,
@@ -3109,18 +3187,20 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // P15 A1: the canvas draws the same #lg-dyn-theme sheet a visitor's dynamic page loads (serve.ts dynamicPageCss):
     // saved-theme toast, motion, button corners, Stays for and link colour. A classic page gets nothing new.
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
-    const dynSheet = dynPage ? dynamicPageCss(liveConfig, (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
+    const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...liveConfig, header: projectedHeader } : liveConfig,
+      (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
       canvasRoles, framePacks, dynFrameCss(frame.composition?.frame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign,
-      { saved: ((pickedThemeRecord ?? frame.themeRecord) as ThemeRecord | null)?.looks, funnel: frame.funnelLooks }) : "";
+      frame.funnelDyn, renderDesign, looks) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: css + answerMediaPreviewCss(nodes, !dynPage, renderDesign, sectionCtx.preview.theme,
-        pickedTick(((pickedThemeRecord ?? frame.themeRecord) as ThemeRecord | null)?.looks, frame.funnelLooks)) + previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine, dynPage ? { breakpoints: frame.design.breakpoints } : undefined, framePageDyn) +
+        pickedTick(looks.saved, looks.funnel)) +
+        (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
+          dynPage ? { breakpoints: frame.design.breakpoints } : undefined, framePageDyn)) +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
