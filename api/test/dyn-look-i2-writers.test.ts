@@ -274,13 +274,6 @@ async function check(from: Case[1], save: Case[2]): Promise<string[]> {
   return problems;
 }
 
-// Named known failures (S0 2026-12-18 U3 ruling "b", on the G2 list): route (before) → name and reason.
-const KNOWN: Record<string, string> = {
-  "POST /funnels/:id/variants (no page)": "theme edit on a funnel with no active version, then a new version → engine must equal the "
-    + "last served engine (G2: the guard keeps nothing for a funnel with no active version, so the theme edit is allowed and the "
-    + "new version draws with what the stored inputs now decide)",
-};
-
 describe("R-h (b) every guarded route refuses an engine switch on a served funnel", () => {
   beforeAll(async () => {
     w = world();
@@ -303,10 +296,6 @@ describe("R-h (b) every guarded route refuses an engine switch on a served funne
 
   it.each(CASES)("%s (%s before): 409 with the guard's refusal, nothing stored", async (route, from, save) => {
     const problems = await check(from, save);
-    const known = KNOWN[`${route} (${from})`];
-    if (known === undefined) { expect(problems).toEqual([]); return; }
-    // A named known failure (S0 G2 list): it fails today and prints why; once it passes, its KNOWN entry goes.
-    console.info(`R-h known failure: ${known}: ${problems.join("; ")}`);
-    expect(problems, `known failure now passes, drop it from KNOWN: ${known}`).not.toEqual([]);
+    expect(problems, route).toEqual([]);
   }, 120_000);
 });
