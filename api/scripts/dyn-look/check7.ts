@@ -4,9 +4,8 @@
 // One browser page per role × place × width; the caller opens it and supplies `draw` (save through the real admin
 // handler + redraw the place; test/dyn-look-check7.test.ts). In that page: the place drawn WITHOUT the look is loaded
 // and measured first (the baseline); per key a sample is chosen that validateLook accepts and that differs from the
-// baseline; one look holding every sample is saved, the place is redrawn, loaded into the same page and every element
-// of the role is measured (computed style); box.corners.all, which the four corners hide when stored beside it, is
-// saved alone right after (a second save in the same page). Each key is compared with the INDEPENDENT expectations
+// baseline. Samples that can show together are saved together. After each save the place is redrawn, loaded into the
+// same page and every element of the role is measured. Each key is compared with the INDEPENDENT expectations
 // table below (key → computed properties → the value the sample must show), written by hand from the shape's meaning
 // and NEVER derived from look/css.ts, so a writer bug cannot agree with itself. Element model: draw-api §5 (part,
 // selector, pseudo?, within?; a state pattern part is "&…" or a complete ancestor-state selector), read from
@@ -15,7 +14,7 @@
 // network (the caller routes every request to 404).
 import type { Page } from "playwright";
 import {
-  lookKeyOffered,
+  lookKeyOffered, parseLookKey,
   LOOK_SCOPE, LOOK_SHAPE, ROLES, STATE_NAMES, roleById, validateLook,
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
@@ -96,6 +95,8 @@ export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[]
 type Css = Readonly<Record<string, string>>;
 /** One drawn element of the role, as measured in the page. */
 export interface Measured {
+  /** Check 7 measures the same property on different kinds of elements (e.g. a button or a card). */
+  role?: string;
   /** The role element selector it was found by, + its pseudo-element. */
   sel: string;
   /** The element's number in this page (data-check7). */
@@ -127,7 +128,7 @@ interface Check {
   /** Candidate samples, in order; the first valid one that differs from the baseline is saved. */
   samples: readonly LookValue[];
   /** What the element shows for the key; default: the props' values joined by a space. */
-  drawn?(css: Css): string;
+  drawn?(css: Css, el?: Measured, v?: LookValue): string;
   /** What the element must show for the saved sample (with the look's other samples), or undefined when the key
    *  cannot show on this element (e.g. place.above on an element that follows the place.above_after role). */
   want(v: LookValue, el: Measured, c: Context): string | undefined;
@@ -169,6 +170,32 @@ const columnCount = (css: Css) => {
 };
 const one = (prop: string, samples: readonly LookValue[], want: Check["want"]): Check => ({ props: [prop], samples, want });
 const pxOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => px(v));
+const baseline = (el: Measured, c: Context) => c.base?.get(`${el.n}${el.pseudo}`);
+const pixels = (value: string | undefined) => value && /^-?\d+(?:\.\d+)?px$/.test(value) ? parseFloat(value) : undefined;
+
+// A side selection needs a visible border even on an unbordered element. These are inputs to that save only.
+const SIDE_BORDER = { "box.border.width": 3, "box.border.style": "solid", "box.border.colour": "#276591" };
+const visibility: Check = {
+  props: ["display"], samples: [false, true],
+  drawn: (css, el) => {
+    if (!css.display) return "";
+    const shown = css.display !== "none";
+    if (el && el.visible !== shown) return `${css.display} ${el.visible ? "with" : "without"} a layout box`;
+    return shown ? "visible" : "none";
+  },
+  want: (v, el) => el.selfHidden ? undefined : v ? "visible" : "none",
+};
+// Both offsets are saved together. Score and check each coordinate separately so a change on one axis cannot
+// hide a dropped value on the other. CSSOM omits a trailing zero.
+const offset = (axis: 0 | 1, samples: number[]): Check => ({
+  props: ["translate"], samples, want: v => px(v),
+  drawn: css => {
+    const pair = css.translate?.split(/\s+/);
+    if (!pair || pair.length > 2 || !pair[0] || pair[0] === "none") return css.translate ?? "";
+    return pair[axis] ?? "0px";
+  },
+});
+const layered = (v: LookValue | undefined) => v === "above" || v === "behind";
 
 /** Base keys (shape `values`) → what the element shows. Samples are distinct across keys that share a property. */
 export const EXPECT: Readonly<Record<string, Check>> = {
@@ -183,6 +210,19 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "box.border.width": { props: border("width"), samples: [2, 4], want: (v, _el, c) => four(noBorder(c) ? "0px" : px(v)) },
   "box.border.colour": { props: border("color"), samples: ["#B5179E", "#0B7A75"], want: (v, el) => four(colourRgb(v, el)) },
   "box.border.style": { props: border("style"), samples: ["dashed", "dotted"], want: v => four(String(v)) },
+  "box.border.sides": {
+    props: [...border("width"), ...border("style"), ...border("color")], samples: ["top", "bottom"],
+    drawn: css => SIDES.map(side => {
+      const width = css[`border-${side}-width`];
+      return width === "0px" ? width : `${width} ${css[`border-${side}-style`]} ${css[`border-${side}-color`]}`;
+    }).join(" "),
+    want: (v, el, c) => {
+      const b = { ...SIDE_BORDER, ...c.look };
+      const line = `${px(b["box.border.width"])} ${b["box.border.style"]} ${colourRgb(b["box.border.colour"], el)}`;
+      return SIDES.map(side => v === "all" || side === v ? line : "0px").join(" ");
+    },
+  },
+  "box.visible": visibility,
   // A corner stored beside it wins on that corner.
   "box.corners.all": { props: CORNERS.map(([, prop]) => prop), samples: [11, 23],
     want: (v, _el, c) => CORNERS.map(([key]) => px(c.look[key] ?? v)).join(" ") },
@@ -203,6 +243,10 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "box.pad.left": pxOf("--x29-pad-left", [11, 3]),
   "text.font": { props: ["font-family"], samples: ["Fraunces", "Roboto Mono", "Lexend"], drawn: firstFamily, want: v => String(v) },
   "text.size": pxOf("font-size", [19.5, 27]),
+  "text.scale": one("font-size", [1.25, 0.8], (v, el, c) => {
+    const size = pixels(baseline(el, c)?.["font-size"]);
+    return size === undefined ? undefined : px(Number((size * Number(v)).toPrecision(6)));
+  }),
   "text.weight": one("font-weight", [300, 500], v => String(v)),
   // The one key saved as a theme colour role (expected: the role's colour as the page defines it).
   "text.colour": one("color", ["accent", "brand_secondary", "success", "error"], (v, el) => colourRgb(v, el)),
@@ -220,6 +264,8 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "size.height": one("height", ["97px", "83px"], v => String(v)),
   "size.min_height": pxOf("min-height", [47, 53]),
   "size.max_width": pxOf("max-width", [613, 587]),
+  "size.box_sizing": one("box-sizing", ["content", "border"], v => `${v}-box`),
+  "size.basis": pxOf("flex-basis", [73, 61]),
   // X29/X30: a stored space is the measured visible gap (visible-gap.ts), not the margin that draws it: lookSideCss
   // zeroes our built-in spacing on that side, so the gap is the stored value.
   "place.above": one("--x29-above", [17, 29], (v, el, c) => c.afterRole !== null && el.after.includes(c.afterRole) ? undefined : px(v)),
@@ -227,6 +273,42 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "place.left": pxOf("margin-left", [4, 2]),
   "place.right": pxOf("margin-right", [6, 3]),
   "place.align": one("align-items", ["end", "center"], v => String(v)),
+  "place.offset_x": offset(0, [14, -9]),
+  "place.offset_y": offset(1, [-11, 7]),
+  "place.self": { props: ["justify-self", "align-self"], samples: ["end", "center"], want: v => `${v} ${v}` },
+  "place.content_align": {
+    props: ["justify-content", "align-items", "text-align", "flex-direction"], samples: ["right", "left", "center"],
+    drawn: (css, el) => {
+      const card = el?.role ? el.role.endsWith("_card") && !el.sel.includes(".lg-btn") : css["flex-direction"]?.startsWith("column");
+      return `${css[card ? "align-items" : "justify-content"]} ${css["text-align"]}`;
+    },
+    want: v => `${v === "left" ? "flex-start" : v === "right" ? "flex-end" : "center"} ${v}`,
+  },
+  "place.bleed": {
+    props: ["width", "padding-left", "padding-right", "margin-left", "margin-right", "min-width"],
+    samples: [true, false],
+    drawn: (css, el, v) => {
+      const margins = `${css["margin-left"]} ${css["margin-right"]}`;
+      if (v === false) return margins;
+      return el?.role === "answer_picture" ? `${margins} ${css["min-width"]}`
+        : `${css.width} ${css["padding-left"]} ${css["padding-right"]}`;
+    },
+    want: (v, el, c) => {
+      if (v === false) return "0px 0px";
+      const base = baseline(el, c);
+      if (el.role === "answer_picture") {
+        const inset = pixels(base?.["--check7-media-inset"]);
+        return inset === undefined ? undefined : `${px(-inset)} ${px(-inset)} calc(100% + ${px(2 * inset)})`;
+      }
+      const width = base?.["--check7-inline-size"];
+      return width ? `${width} 0px 0px` : undefined;
+    },
+  },
+  "place.order": {
+    props: ["order", "position", "z-index"], samples: ["before", "after", "behind", "above"],
+    drawn: (css, _el, v) => layered(v) ? `${css.position} ${css["z-index"]}` : css.order ?? "",
+    want: v => `${layered(v) ? "relative " : ""}${v === "before" || v === "behind" ? -1 : 1}`,
+  },
   "place.gap": { props: ["row-gap", "column-gap"], samples: [13, 19], want: v => `${px(v)} ${px(v)}` },
   "place.layout": { props: ["display", "flex-direction"], samples: ["grid", "row", "stack"],
     drawn: css => /flex$/.test(css.display ?? "") ? `flex ${css["flex-direction"]}` : css.display ?? "",
@@ -260,13 +342,19 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
     want: (v, el) => !el.css[TICK_PROP] ? undefined : v === "show" ? "✓ drawn" : v === "hide" ? "no tick" : undefined },
   time_ms: one("transition-duration", [120, 160], v => `${Number(v) / 1000}s`),
   curve: one("transition-timing-function", ["ease-in", "linear"], v => Array.isArray(v) ? `cubic-bezier(${v.join(", ")})` : String(v)),
+  above: pxOf("margin-top", [23, 37]),
+  min_height: { props: ["min-height", "align-content", "box-sizing"], samples: [67, 79],
+    want: v => `${px(v)} center border-box` },
+  pad_y: { props: ["padding-top", "padding-bottom"], samples: [12, 16], want: v => `${px(v)} ${px(v)}` },
+  visible: visibility,
 };
 
 const STATE_KEY = /^state\.([a-z_]+)\.([a-z_]+)$/;
 /** The expectation of a phase key; undefined when the table has none (the key's test then fails and says so). */
 export function checkOf(key: string): Check | undefined {
   const state = STATE_KEY.exec(key);
-  return state ? STATE_EXPECT[state[2]!] : EXPECT[key];
+  if (!state) return EXPECT[key];
+  return parseLookKey(key) ? STATE_EXPECT[state[2]!] : undefined;
 }
 /** The candidate samples of a phase key in order: a state key's list rotated by the state's place in PHASE_STATES. */
 function samplesOf(key: string, check: Check): readonly LookValue[] {
@@ -274,7 +362,8 @@ function samplesOf(key: string, check: Check): readonly LookValue[] {
   const at = state > 0 ? state % check.samples.length : 0;
   return [...check.samples.slice(at), ...check.samples.slice(0, at)];
 }
-const drawnOf = (check: Check, css: Css) => check.drawn ? check.drawn(css) : check.props.map(p => css[p] ?? "").join(" ");
+const drawnOf = (check: Check, el: Measured, v: LookValue) =>
+  check.drawn ? check.drawn(el.css, el, v) : check.props.map(p => el.css[p] ?? "").join(" ");
 
 // --- the page (code that runs in the browser; the api tsconfig has no DOM types, so the few used are named here) -------
 
@@ -286,7 +375,7 @@ interface DomEl {
   readonly children: ArrayLike<DomEl>;
   readonly parentElement: DomEl | null;
   hidden: boolean;
-  readonly style: { display: string; color: string };
+  readonly style: { display: string; color: string; width: string };
   readonly classList: { add(name: string): void; remove(name: string): void; contains(name: string): boolean };
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
@@ -298,6 +387,7 @@ interface DomEl {
   remove(): void;
 }
 interface DomWindow {
+  innerWidth: number;
   document: {
     body: DomEl;
     querySelectorAll(selector: string): Iterable<DomEl> & { length: number };
@@ -313,6 +403,7 @@ interface DomWindow {
 }
 
 interface MeasureArg {
+  role: string;
   scope: string;
   elements: { selector: string; pseudo: string; container?: string; list?: string }[];
   roles: { role: string; selectors: string[] }[];
@@ -345,6 +436,19 @@ function measureInPage(arg: MeasureArg): Measured[] {
       rgb.set(value, probe.style.color ? w.getComputedStyle(probe).getPropertyValue("color") : "");
     }
     return rgb.get(value)!;
+  };
+  // Bleed spans the nearest inline-size container's content box (the viewport if there isn't one).
+  const inlineSize = (el: DomEl) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const style = w.getComputedStyle(p);
+      if (!/\bsize\b/.test(style.getPropertyValue("container-type"))) continue;
+      const width = style.getPropertyValue("width");
+      if (style.getPropertyValue("box-sizing") !== "border-box" || !width.endsWith("px")) return width;
+      const edges = ["padding-left", "padding-right", "border-left-width", "border-right-width"];
+      const inset = edges.reduce((sum, prop) => sum + parseFloat(style.getPropertyValue(prop)), 0);
+      return `${Number((parseFloat(width) - inset).toPrecision(6))}px`;
+    }
+    return `${w.innerWidth}px`;
   };
   // X32 (look/css.ts afterScope, mirrored): the block `el` opens (itself, or the wrapper it is the first shown
   // descendant of, CLIMB levels at most, never inside a box), the shown element right before that block (past one
@@ -409,6 +513,18 @@ function measureInPage(arg: MeasureArg): Measured[] {
     const own = w.getComputedStyle(el);
     const css: Record<string, string> = {};
     for (const p of arg.props) {
+      if (p === "--check7-inline-size") {
+        css[p] = inlineSize(el);
+        continue;
+      }
+      if (p === "--check7-media-inset") {
+        // Media exposes its side padding in px. Resolve the theme fallback (often rem) in the same document.
+        const inset = cs.getPropertyValue("--lg-l2-side-pad").trim() || cs.getPropertyValue("--lg-space-md").trim();
+        probe.style.display = "block";
+        probe.style.width = inset;
+        css[p] = inset ? w.getComputedStyle(probe).getPropertyValue("width") : "";
+        continue;
+      }
       if (p === "--check7-tick") {
         const label = arg.ticks.map(t => doc.querySelector(`[data-check7="${n}"]${t}`)).find(l => l !== null) ?? null;
         css[p] = label ? w.getComputedStyle(label, "::after").getPropertyValue("content").trim() || "none" : "";
@@ -430,7 +546,8 @@ function measureInPage(arg: MeasureArg): Measured[] {
     const after = drawnAbove(el);
     const prev = el.previousElementSibling;
     const sib = prev ? arg.roles.find(r => r.selectors.some(s => prev.matches(s)))?.role ?? null : null;
-    out.push({ sel: sel + pseudo, n, pseudo, visible: el.getClientRects().length > 0,
+    out.push({ role: arg.role, sel: sel + pseudo, n, pseudo,
+      visible: el.getClientRects().length > 0 && (!pseudo || cs.getPropertyValue("display") !== "none"),
       selfHidden: el.hidden || el.style.display === "none", after, sib, css, roles });
   };
   for (const e of arg.elements) {
@@ -618,6 +735,17 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
     // later screen, with that screen shown as the visitor reaches it.
     const ticked = (m: Measured) => m.css[TICK_PROP] ? 0 : 1;
     const shown = all.filter(m => m.visible).sort((a, b) => ticked(a) - ticked(b));
+    // A page already in no_step can lose its only row to the very setting being checked. Use the reading
+    // before state entry only if that hidden row actually matches the declared selector.
+    if (name === "no_step" && !shown.length) {
+      for (const el of all) {
+        const parts = patterns.get(el.sel.slice(0, el.sel.length - el.pseudo.length)) ?? [];
+        if (!el.selfHidden && parts.length && await inPage(page, inStateInPage, [{ n: el.n, parts }])) {
+          found = el;
+          break;
+        }
+      }
+    }
     const later = arg.ticks.length && !shown.some(m => ticked(m) === 0) ? all.filter(m => !m.visible && ticked(m) === 0).slice(0, 1) : [];
     for (const el of [...later, ...shown]) {
       const screen = later.includes(el) && await inPage(page, showScreenInPage, el.n);
@@ -654,7 +782,7 @@ function compare(role: string, saved: string, check: Check, v: LookValue, els: r
   const what = check.props.join(" / ");
   const rows = els.flatMap(el => {
     const want = check.want(v, el, c);
-    return want === undefined ? [] : [{ el, want, drawn: drawnOf(check, el.css) }];
+    return want === undefined ? [] : [{ el, want, drawn: drawnOf(check, el, v) }];
   });
   if (!rows.length) return { ok: false, message: `saved ${saved}, but no ${role} element here can show it` };
   const bad = rows.filter(r => r.drawn !== r.want);
@@ -683,7 +811,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   const results = new Map<string, KeyResult>();
   const fail = (key: string, message: string) => results.set(key, { ok: false, message });
   const arg: MeasureArg = {
-    scope: LOOK_SCOPE, elements: roleElements(role),
+    role: role.id, scope: LOOK_SCOPE, elements: roleElements(role),
     roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements.filter(e => !e.pseudo).map(e => e.selector) })),
     props: [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))],
     colourRoles: [...LOOK_SHAPE.colour_roles],
@@ -694,7 +822,8 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   };
 
   await load(page, await draw(null));
-  const base = await measure(page, role, arg, states);
+  const bleedReference = role.id === "answer_picture" ? "--check7-media-inset" : "--check7-inline-size";
+  const base = await measure(page, role, { ...arg, props: [...arg.props, bleedReference] }, states);
   if (!base.all.length) {
     for (const key of keys) fail(key, `no ${role.id} element is drawn in this place`);
     return { results, elements: 0 };
@@ -725,9 +854,24 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   // layout (which move what is around them) and from each other: place.above (+ above_after), place.below (it meets
   // the next element's place.above), the paddings (an element that draws nothing shows its padding in its gaps).
   const allAfter = afterRole !== null && base.all.every(m => m.after.includes(afterRole));
-  const roundOf = (k: string): number => k === "place.above" && allAfter ? 4 : k === "place.above" || k === AFTER_KEY ? 1
-    : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3 : drawnInState && k.startsWith("state.") ? 5 : 0;
-  const rounds = [0, 1, 2, 3, 4, 5].map(i => keys.filter(k => roundOf(k) === i));
+  // Size beats scale, flex basis can resize a box, and the content alignment owns both a flex axis and text-align.
+  // Keep them away from the ordinary sizes, layout, alignment and full borders. Bleed changes width and insets,
+  // pinned spacing includes box sizing, and either visibility value can remove the whole box.
+  const separate = [
+    ["box.border.sides", "text.scale", "size.box_sizing", "size.basis", "place.offset_x", "place.offset_y",
+      "place.self", "place.content_align", "place.order"],
+    ["place.bleed"],
+    ["state.stuck.above", "state.stuck.min_height", "state.stuck.pad_y"],
+    ["box.visible"],
+    ["state.no_step.visible"],
+  ];
+  const roundOf = (k: string): number => {
+    const extra = separate.findIndex(round => round.includes(k));
+    if (extra >= 0) return 6 + extra;
+    return k === "place.above" && allAfter ? 4 : k === "place.above" || k === AFTER_KEY ? 1
+      : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3 : drawnInState && k.startsWith("state.") ? 5 : 0;
+  };
+  const rounds = Array.from({ length: 6 + separate.length }, (_, i) => keys.filter(k => roundOf(k) === i));
   // A state's border shows only on a border that is drawn: the state save keeps the border style (measured again there).
   if (rounds[5]!.some(k => STATE_KEY.exec(k)?.[2]?.startsWith("border_")) && keys.includes("box.border.style")) rounds[5]!.push("box.border.style");
   const looks = rounds.map(round => {
@@ -746,12 +890,12 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
       if (typeof els === "string") continue;
       const score = (v: LookValue) => els.filter(el => {
         const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss });
-        return want !== undefined && want !== drawnOf(check, el.css);
+        return want !== undefined && want !== drawnOf(check, el, v);
       }).length;
       const scored = candidates(key, check).map(v => ({ v, n: score(v) }));
       const best = scored.reduce((a, b) => b.n > a.n ? b : a);
       look[key] = best.v;
-      if (best.n === 0 && els.length) blind.set(key, drawnOf(check, els[0]!.css));
+      if (best.n === 0 && els.length) blind.set(key, drawnOf(check, els[0]!, best.v));
     }
     return look;
   });
@@ -759,10 +903,14 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   for (const look of looks) {
     if (!Object.keys(look).length) continue;
     const toSave = Object.fromEntries(Object.entries(look).map(([key, v]) => [stored(key), v]));
+    if ("box.border.sides" in look) Object.assign(toSave, SIDE_BORDER);
+    // Base offsets deliberately reset at the phone breakpoint. Exercise the same coordinates at either width.
+    for (const key of ["place.offset_x", "place.offset_y"]) if (key in look) toSave[key + LOOK_SHAPE.phone.suffix] = look[key]!;
     let drawn: Measures | string;
     try {
       await load(page, await draw(toSave));
-      drawn = await measure(page, role, arg, states);
+      const savedStates = states.filter(name => Object.keys(look).some(key => key.startsWith(`state.${name}.`)));
+      drawn = await measure(page, role, arg, savedStates);
     } catch (e) { drawn = (e as Error).message; }
     const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss };
     for (const [key, v] of Object.entries(look)) {
