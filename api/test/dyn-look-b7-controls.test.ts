@@ -474,18 +474,22 @@ const CORNERS = "part-button/style/corners";
 /** Places where a classic page draws no saved button corners (presets.ts:4732), so Corners is not offered there. */
 const cornersHidden = (c: Case, run: Run, place: Place) => c.key === "button-corners" && run.engine === "classic" && place !== "canvas";
 const shown = new Map<string, Promise<{ shown: boolean; engineCalls: number }>>();
-/** Whether the Studio inspector, opened on the run's Button part (mini-dom, as test/z4-editor-load-failures.test.ts) with
- *  the admin router answering on the run's database, still offers Corners after its engine check. `ignoreFlag` (planted):
- *  the bootstrap's classic-hidden flag is turned off first. */
+/** Whether the Studio inspector (mini-dom, as test/z4-editor-load-failures.test.ts), with the admin router answering on
+ *  the run's database, still offers Corners after its engine check. The Studio asks the engine when a theme row's record
+ *  is first read (studio-records.ts checkEngine, FULL-INT3) and opening a Button asks nothing
+ *  (test/inspector-engine-ext-funnel-look.test.ts), so the run's Choice part is opened first, then its Button part.
+ *  `ignoreFlag` (planted): the bootstrap's classic-hidden flag is turned off first. */
 function cornersShown(run: Run, ignoreFlag = false): Promise<{ shown: boolean; engineCalls: number }> {
   const key = `${run.id} ${ignoreFlag}`;
   let pending = shown.get(key);
   if (!pending) shown.set(key, pending = (async () => {
     const x = await harnessOf(run);
     const t = targetOf(x, CASES.find(k => k.key === "button-corners")!);
-    const node = t.path.reduce<Obj>((at, i, k) => ((k === 0 ? (parse(t.section.content_json) as Obj).components : at.children) as Obj[])[i]!, {});
+    const choice = targetOf(x, CASES.find(k => k.key === "choice-text")!);
+    const nodeOf = (at: Target) =>
+      at.path.reduce<Obj>((n, i, k) => ((k === 0 ? (parse(at.section.content_json) as Obj).components : n.children) as Obj[])[i]!, {});
     let html = renderInspectorV2({ quoteId: Number(x.h.funnel.quote_id), sectionPublicId: String(t.section.public_id), live: true },
-      { entries: ["part-button"] });
+      { entries: ["part-choice", "part-button"] });
     if (ignoreFlag) html = html.split('"classicHidden":true').join('"classicHidden":false');
     const document = miniDocument(html);
     const engineCalls: string[] = [];
@@ -508,7 +512,8 @@ function cornersShown(run: Run, ignoreFlag = false): Promise<{ shown: boolean; e
       const context = createContext({ document, window, location, URLSearchParams, fetch, console: quiet });
       new Script(inspectorClientScript()).runInContext(context);
       new Script(studioRecordsScript()).runInContext(context);
-      window.__LG_INSPECTOR__.populate("part-button", node);
+      window.__LG_INSPECTOR__.populate("part-choice", nodeOf(choice));
+      window.__LG_INSPECTOR__.populate("part-button", nodeOf(t));
       await vi.waitFor(() => { if (!engineCalls.length) throw new Error("no engine check"); }, { timeout: 5000 }).catch(() => undefined);
       for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
       const row = document.querySelector(`[data-insp-control="${CORNERS}"]`) as MiniNode | null;
