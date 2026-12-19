@@ -8,8 +8,8 @@
 // wraps around both pictures (theme Shapes rounds it, designs/theme-dyn.ts partShapeCss), and both pictures (the right
 // one copies the left's class, in a slider and side by side). Story: the slide's picture (dynamic/story/render.ts),
 // not the logo shown on a photo slide. No states: a picture is never picked or hovered.
-// CR-S5-3: none of the built-in `#lg-funnel-root …!important` rules (default-funnel/styles.ts, l9,
-// dyn-legacy.generated.ts) targets these elements.
+// CR-S5-3: none of the built-in `#lg-funnel-root …!important` rules targets the part elements above.
+// The frame header logo can sit inside a <picture>. Its max-height rules live in default-funnel/styles.ts.
 import type { RoleDef } from "../roles";
 
 export const role: RoleDef = {
@@ -21,5 +21,6 @@ export const role: RoleDef = {
     { part: "part-beforeafter", selector: "[data-lg-compare]" },
     { part: "part-beforeafter", selector: ".lg-image-block-img" },
     { part: "part-story", selector: "[data-lg-story-slide] > img:not([data-lg-story-logo])" },
+    { part: "frame", selector: ".lg-frame-header img.lg-logo-img" },
   ],
 };
