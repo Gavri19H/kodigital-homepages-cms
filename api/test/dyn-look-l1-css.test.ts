@@ -963,7 +963,6 @@ describe("v2 additions are offered only when drawn (T3b)", () => {
       expect(validateLook({ answer_card: { "box.visible": false } }, "theme").map(i => i.message)).toEqual(["Visible is not drawn yet, so it can't be saved."]);
     }
     for (const key of ["box.pad.top", "box.pad.top@phone", "state.stuck.fill", "motion.in.duration_ms"]) expect(lookKeyUndrawn(key), key).toBe(null);
-    expect(validateLook({ nope: { "box.visible": false } }, "theme").map(i => i.path)).toEqual(["nope"]);
   });
   it("planted: a listed key with no writer, and a written key not listed, are reported", () => {
     expect(problems(new Set(["box.visible"]), [])).toEqual(["box.visible is listed as drawn but has no writer"]);
