@@ -6,7 +6,6 @@
 import type { DynIssue } from "../dynamic/registry";
 import { THEME_RECORD_FONT_NAMES } from "../designs/theme";
 import shapeJson from "./shape.v2.json";
-import shapeV1Json from "./shape.v1.json";
 
 export type RoleId = string;
 /** A shape key, optionally + "@desktop" or "@phone". */
@@ -362,44 +361,11 @@ export function lookKeyCount(): number {
  *  value and a null value (not storable: the save layer turns null into removal) are issues; an empty role object is
  *  allowed. `custom_styling` (text, at most 20000 characters) is allowed for a theme or a funnel, never on a part. */
 /** Whether `key` is offered on `role` (a known key not excluded by its `not_on`); the panel and check 7 skip the rest. */
-// S0 2026-12-19 (T3b): a v2 addition is offered only once lookCss draws it, so nothing can be saved that does not draw
-// (check 7 measures every offered key). V2_DRAWN names the drawn additions: a value key ("box.visible"), a state value
-// ("state.*.visible"), a motion value ("motion.*.effect") or a motion phase ("motion.loop"). A slice that writes one
-// adds it here; dyn-look-l1-css checks this list against LOOK_CSS_TABLE both ways. New state names draw through the
-// generic state rules and @phone / the step forms through lookCss, so they are never held back.
-export const V2_DRAWN: ReadonlySet<string> = new Set<string>([]);
-const V1 = shapeV1Json as unknown as LookShape;
-
-/** The v2 addition `key` uses that lookCss does not draw yet (its V2_DRAWN id), or null. */
-export function lookKeyUndrawn(key: string): string | null {
-  const info = parseLookKey(key);
-  if (!info) return null;
-  const [, name = "", value = ""] = info.base.split(".");
-  const held = (id: string, inV1: boolean) => !inV1 && !V2_DRAWN.has(id) ? id : null;
-  if (info.group === "state") return held(`state.*.${value}`, Object.hasOwn(V1.states.values, value));
-  if (info.group === "motion") {
-    return held(`motion.${name}`, (V1.motion.phases as readonly string[]).includes(name))
-      ?? held(`motion.*.${value}`, Object.hasOwn(V1.motion.values, value));
-  }
-  return held(info.base, Object.hasOwn(V1.values, info.afterRole ? "place.above_after.<role>" : info.base));
-}
-
 export function lookKeyOffered(role: string, key: string): boolean {
   const spec = SHIPPED.resolve(key)?.spec;
-  return spec !== undefined && lookSpecOn(spec, role) !== null && lookKeyUndrawn(key) === null;
+  return spec !== undefined && lookSpecOn(spec, role) !== null;
 }
 
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
-  const issues = SHIPPED.validate(v, where);
-  if (!isObj(v)) return issues;
-  const flagged = new Set(issues.map(issue => issue.path));
-  for (const [role, settings] of Object.entries(v)) {
-    if (!isObj(settings)) continue;
-    for (const key of Object.keys(settings)) {
-      const path = `${role}.${key}`;
-      if (flagged.has(path) || lookKeyUndrawn(key) === null) continue;
-      issues.push({ path, code: "invalid_look", message: `${SHIPPED.resolve(key)?.label ?? key} is not drawn yet, so it can't be saved.` });
-    }
-  }
-  return issues;
+  return SHIPPED.validate(v, where);
 }

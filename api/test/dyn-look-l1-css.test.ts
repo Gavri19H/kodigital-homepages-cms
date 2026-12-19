@@ -27,7 +27,6 @@ import { THEME_RECORD_FONT_STACKS } from "../src/public/leadgen/designs/theme";
 import { stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
 import { LOOK_CSS_TABLE } from "../src/public/leadgen/look/css";
 import { __parkLookExtrasForTests } from "../src/public/leadgen/look/extras";
-import { V2_DRAWN, lookKeyUndrawn } from "../src/public/leadgen/look/shape";
 import { LOOK_SCOPE, lookSideCss } from "../src/public/leadgen/look/css";
 import {
   ROLES, funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet, validateLook,
@@ -939,33 +938,4 @@ describe.skipIf(!hasBrowser)("X32: place.above_after follows the drawn order (Ch
     expect(limited).not.toBe(sheet);
     expect((await margins(limited)).opens).toBe("10px");
   }, 60_000);
-});
-
-// S0 2026-12-19 (T3b): a v2 addition is offered only once lookCss draws it. V2_DRAWN (look/shape.ts) must name exactly
-// the v2 value keys, state values and motion values that have a writer in LOOK_CSS_TABLE; a motion phase is held until
-// a slice writes it (none today). Planted: a drawn list that names a key with no writer, or misses one with a writer.
-describe("v2 additions are offered only when drawn (T3b)", () => {
-  const v1 = JSON.parse(readFileSync(join(fileURLToPath(new URL("../src/public/leadgen/look/", import.meta.url)), "shape.v1.json"), "utf8")) as
-    { values: Record<string, unknown>; states: { values: Record<string, unknown> }; motion: { values: Record<string, unknown> } };
-  const written = (): string[] => [
-    ...LOOK_CSS_TABLE.values.flatMap(e => e.keys).filter(k => !Object.hasOwn(v1.values, k)),
-    ...Object.keys(LOOK_CSS_TABLE.states).filter(k => !Object.hasOwn(v1.states.values, k)).map(k => `state.*.${k}`),
-    ...Object.keys(LOOK_CSS_TABLE.motion).filter(k => !Object.hasOwn(v1.motion.values, k)).map(k => `motion.*.${k}`),
-  ].sort();
-  const problems = (drawn: ReadonlySet<string>, writers: readonly string[]) => [
-    ...[...drawn].filter(id => !writers.includes(id)).map(id => `${id} is listed as drawn but has no writer`),
-    ...writers.filter(id => !drawn.has(id)).map(id => `${id} has a writer but is not listed as drawn`),
-  ];
-  it("V2_DRAWN equals the v2 additions LOOK_CSS_TABLE writes; an undrawn addition is refused and not offered", () => {
-    expect(problems(V2_DRAWN, written())).toEqual([]);
-    expect(lookKeyUndrawn("box.visible")).toBe(V2_DRAWN.has("box.visible") ? null : "box.visible");
-    if (!V2_DRAWN.has("box.visible")) {
-      expect(validateLook({ answer_card: { "box.visible": false } }, "theme").map(i => i.message)).toEqual(["Visible is not drawn yet, so it can't be saved."]);
-    }
-    for (const key of ["box.pad.top", "box.pad.top@phone", "state.stuck.fill", "motion.in.duration_ms"]) expect(lookKeyUndrawn(key), key).toBe(null);
-  });
-  it("planted: a listed key with no writer, and a written key not listed, are reported", () => {
-    expect(problems(new Set(["box.visible"]), [])).toEqual(["box.visible is listed as drawn but has no writer"]);
-    expect(problems(new Set(), ["text.scale"])).toEqual(["text.scale has a writer but is not listed as drawn"]);
-  });
 });

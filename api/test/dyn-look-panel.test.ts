@@ -219,9 +219,7 @@ describe("look panel model", () => {
       expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
       expect(tab("state")).toHaveLength(declared.flatMap(n => Object.keys(LOOK_SHAPE.states.values).map(v => `state.${n}.${v}`))
         .filter(k => lookKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on)
-      // v2: a motion value is offered on some phases only (only_on_phase), and a v2 addition only once drawn (T3b).
-      expect(tab("motion")).toHaveLength(LOOK_SHAPE.motion.phases.flatMap(p => Object.keys(LOOK_SHAPE.motion.values)
-        .map(v => `motion.${p}.${v}`)).filter(k => lookKeyOffered(role, k)).length);
+      expect(tab("motion")).toHaveLength(17); // v2: in 7, out 5, loop 2, count 3 (only_on_phase)
     }
     // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
     const place = (role: string) => lookPanelRole(role).tabs.find(t => t.group === "place")!.keys.map(k => k.key);
