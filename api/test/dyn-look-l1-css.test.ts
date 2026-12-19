@@ -1,8 +1,8 @@
 // L1 (S2-3.4): lookCss, the only CSS writer for look values, and lookAttrs, the part-scope tag. Owner: "the sections
 // are, in the CMS logic, a designless card, and the theme define the design language" — a role is a designless
 // element; lookCss turns the design language stored for it into rules aimed at its elements, the same in all four
-// drawing places. Pure table tests over synthetic role elements (the shipped role files are stubs with no elements
-// today): empty → ""; every value kind; every one of the 107 shape keys (enumerated from shape.v1.json read here) has a
+// drawing places. Pure table tests over synthetic role elements (only roles declared in SYN have elements):
+// empty → ""; every value kind; every one of the 107 shape keys (enumerated from shape.v1.json read here) has a
 // writer that changes the sheet; shape order (container before child); state rules (a state equal to the base is still
 // written; each part of a comma-list pattern carries the root); one trailing @container desktop block after the
 // `body:has(<scope>){container:lg-page / inline-size}` rule (so the page root answers it too); the part-scope
@@ -48,6 +48,7 @@ beforeAll(async () => { i4 = await import("./dyn-look-i4-four-places.test"); }, 
 const ROOT = "#lg-funnel-root";
 /** The shared scope root every place passes (S2 lead review m3/F4). */
 const SCOPE = ":is(#lg-funnel-root,.lg-preview)";
+const SHIPPED = structuredClone(ROLES);
 /** The shipped role files with every element removed: a role with no elements draws nothing. */
 const STUBS = ROLES.map(def => ({ ...def, elements: [] }));
 const BP = { desktopMin: "640px" };
@@ -77,7 +78,7 @@ const AT = (before: string) => {
 };
 const IN = (sel: string) => `${sel}:is(:scope,:scope *)`;
 
-// Synthetic elements and states (draw-api §5 G1 selectors; the shipped files are stubs).
+// Synthetic elements and states (draw-api §5 G1 selectors).
 const SYN: Record<string, Partial<RoleDef>> = {
   page: { elements: [{ part: "page", selector: ROOT }] },
   body_text: { elements: [{ part: "part-text", selector: ".lg-text" }] },
@@ -98,7 +99,7 @@ const SYN: Record<string, Partial<RoleDef>> = {
   chart_label: { elements: [{ part: "part-bars-chart", selector: ".lg-chart-label" }] },
   chart_drawing: { elements: [{ part: "part-bars-chart", selector: ".lg-chart-bar" }] },
 };
-const roles: RoleDef[] = ROLES.map(r => ({ ...r, ...SYN[r.id] }));
+const roles: RoleDef[] = STUBS.map(r => ({ ...r, ...SYN[r.id] }));
 const css = (looks: unknown, opts: LookCssOptions = {}, scope = SCOPE) =>
   lookCss(scope, looks as Looks, BP, { roles, ...opts });
 const L = (v: unknown) => v as Looks;
@@ -204,6 +205,17 @@ let unpark = () => {};
 beforeEach(() => { unpark = __parkLookExtrasForTests(); });
 afterEach(() => unpark());
 describe("lookCss (L1)", () => {
+  it("keeps roles outside SYN empty and leaves the shipped registry intact", () => {
+    for (const { id } of SHIPPED) {
+      if (Object.hasOwn(SYN, id)) continue;
+      const look = L({ [id]: { "text.size": 20 } });
+      expect(roles.find(r => r.id === id)?.elements, id).toEqual([]);
+      expect(css(look), id).toBe("");
+      expect(lookAttrs({ look }, { roles }), id).toEqual({});
+    }
+    expect(ROLES).toEqual(SHIPPED);
+  });
+
   it("is empty when nothing is drawable, and never throws", () => {
     for (const looks of [{}, { custom_styling: "a{b:c}" }, { headline: {} }, { nope: { "text.size": 20 } }, null, undefined,
       42, "x", [], { headline: null }, { headline: [] }, { headline: "x" }]) {
