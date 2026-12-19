@@ -390,6 +390,55 @@ describe.skipIf(!hasSqlite)("plan route", () => {
   });
 });
 
+describe.skipIf(!hasSqlite)("plan route: custom styling (CR-S9-16)", () => {
+  const CSS = ".lg-page h1{letter-spacing:1px}";
+  it("a read without a role carries the stored text (theme: its looks; funnel: its own theme_json looks), last", async () => {
+    const f = await setup({ newer: true, themeLooks: { custom_styling: CSS }, funnelLooks: { custom_styling: "b{c:d}" } });
+    const theme = await plan(f, { scope: "theme", targetId: f.themeId });
+    const themeText = await theme.text();
+    expect(theme.status).toBe(200);
+    expect(themeText.endsWith(`,"customStyling":${JSON.stringify(CSS)}}`)).toBe(true);
+    const funnel = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel }), "funnel read");
+    expect(funnel["customStyling"]).toBe("b{c:d}");
+    const bare = await setup({ newer: true });
+    expect((await json<Record<string, unknown>>(await plan(bare, { scope: "funnel", targetId: bare.funnel }), "bare"))["customStyling"]).toBe(null);
+  });
+
+  it("a plan without customStyling that names a role gives the same bytes as before: no customStyling anywhere", async () => {
+    const f = await setup({ newer: true, themeLooks: { custom_styling: CSS }, funnelLooks: { custom_styling: CSS } });
+    for (const body of [
+      { scope: "theme", targetId: f.themeId, role: "answer_card" },
+      { scope: "funnel", targetId: f.funnel, role: "answer_card" },
+      { scope: "funnel", targetId: f.funnel, role: "answer_card", changes: { "box.corners.all": 4 } },
+    ]) {
+      const text = await (await plan(f, body)).text();
+      expect(text, JSON.stringify(body)).not.toContain("customStyling");
+      expect(Object.keys(JSON.parse(text) as object).sort(), JSON.stringify(body)).toEqual(
+        ["engine", "model", ..."changes" in body ? ["requests"] : [], "role", "scope", "sources", "targetId", "values"]);
+    }
+  });
+
+  it("a save plans the scope's own write; null removes; bad text, a part, or an older-engine funnel is refused; nothing is written", async () => {
+    const f = await setup({ newer: true });
+    const themeBefore = await savedTheme(f);
+    const funnelBefore = storedFunnelTheme(f);
+    const saved = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel, customStyling: CSS }), "save");
+    expect(saved["requests"]).toEqual([{ method: "PUT", url: `${API}/funnels/${f.funnel}/theme`, body: { looks: { custom_styling: CSS } } }]);
+    expect(saved["customStyling"]).toBe(null);
+    const theme = await json<Record<string, unknown>>(await plan(f, { scope: "theme", targetId: f.themeId, customStyling: null }), "clear");
+    expect((theme["requests"] as { method: string }[]).map(r => r.method)).toEqual(["PATCH"]);
+    const status = async (body: unknown) => (await plan(f, body)).status;
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: 4 })).toBe(400);
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: "x".repeat(20_001) })).toBe(400);
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: CSS, role: "answer_card", changes: { "box.corners.all": 4 } })).toBe(400);
+    expect(await status({ scope: "part", targetId: "1", part: { partType: "Headline", partIndex: 0 }, customStyling: CSS })).toBe(400);
+    const older = await setup({ newer: false });
+    expect((await plan(older, { scope: "funnel", targetId: older.funnel, customStyling: CSS })).status).toBe(409);
+    expect(await savedTheme(f)).toEqual(themeBefore);
+    expect(storedFunnelTheme(f)).toEqual(funnelBefore);
+  });
+});
+
 describe("panel shell API (CR-S6-1)", () => {
   it("lookTabs draws a role from given values with grey values, reports each edit, and edits the desktop twin", () => {
     const doc = fakeDocument();

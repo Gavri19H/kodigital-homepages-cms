@@ -1,6 +1,6 @@
 // POST /api/admin/leadgen/looks/plan — the look panel's one server call (S2 lead decision on 3.6b, Option A).
 // Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language".
-// Body { scope: "theme" | "funnel" | "part", targetId, part?, funnelId?, role?, changes? }. The route WRITES NOTHING: it
+// Body { scope: "theme" | "funnel" | "part", targetId, part?, funnelId?, role?, changes?, customStyling? }. The route WRITES NOTHING: it
 // reads the stored record itself — the saved theme from KV (scope "theme"); the funnel's stored theme_json (looks
 // included) and frame_config_json with its saved theme (scope "funnel", D9/B3: the funnel's own looks beside theme_id);
 // or (scope "part", CR-S6-11) the section (targetId) and its part `part: { partType, partIndex }` (the partIndex-th
@@ -16,7 +16,7 @@ import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
 import { affectedFunnels } from "../../../public/leadgen/look/engine-guard";
 import {
-  LOOK_ROLES, effectiveLook, lookKeyOffered, lookSaveRequests, lookSources, parseLookKey, planLookSave,
+  CUSTOM_STYLING, CUSTOM_STYLING_MAX, LOOK_ROLES, effectiveLook, lookKeyOffered, lookSaveRequests, lookSources, parseLookKey, planLookSave,
   type LookChanges, type LookScope, type Looks, type StoredLooks,
 } from "../../../public/leadgen/look/index";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -66,7 +66,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const bad = (field: string, message: string) => c.json({ error: message, fields: { [field]: message } }, 400);
-  const { scope, targetId, role, changes, part, funnelId } = body;
+  const { scope, targetId, role, changes, part, funnelId, customStyling } = body;
   if (scope !== "theme" && scope !== "funnel" && scope !== "part") {
     return bad("scope", 'scope must be "theme" (a saved theme), "funnel" (a funnel\'s own looks) or "part" (one part of a section).');
   }
@@ -87,6 +87,14 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   }
   if (role !== undefined && (typeof role !== "string" || !LOOK_ROLES.includes(role))) {
     return bad("role", `"${String(role)}" is not a page element that has a look.`);
+  }
+  // CR-S9-16: the custom styling text of a theme or a funnel, saved on its own (no role, no changes).
+  if (customStyling !== undefined) {
+    if (scope === "part") return bad("customStyling", "Custom styling is kept on a theme or a funnel, not on a part.");
+    if (changes !== undefined) return bad("customStyling", "Save custom styling on its own, without look changes.");
+    if (customStyling !== null && (typeof customStyling !== "string" || customStyling.length > CUSTOM_STYLING_MAX)) {
+      return bad("customStyling", "customStyling must be text of at most 20000 characters, or null to remove it.");
+    }
   }
   if (changes !== undefined) {
     if (typeof role !== "string") return bad("role", "Say which page element the changes are for (role).");
@@ -172,6 +180,21 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
     }
+  }
+  if (scope !== "part" && (role === undefined || customStyling !== undefined)) {
+    // CR-S9-16: the stored text, last in the reply, on a read without a role (the custom styling box's load) or a
+    // custom styling save; a reply that names a role is byte-identical to before. A theme's looks, or the funnel's OWN
+    // theme_json looks (the record the save writes), never the saved theme's under it.
+    const stored = looksOf(scope === "theme" ? current : (current as Obj)["theme"])?.[CUSTOM_STYLING];
+    if (customStyling !== undefined) {
+      if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
+      try {
+        reply["requests"] = lookSaveRequests(planLookSave({ scope, targetId: id, current, rows: MAP_ROWS, customStyling: customStyling as string | null }));
+      } catch (error) {
+        return c.json({ error: (error as Error).message }, 400);
+      }
+    }
+    reply["customStyling"] = typeof stored === "string" ? stored : null;
   }
   return c.json(reply);
 }
