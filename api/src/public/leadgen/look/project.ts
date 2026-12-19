@@ -133,17 +133,49 @@ function storedValue(row: MapRow, record: unknown, level?: LookScope): unknown {
   return undefined;
 }
 
-/** The look values an old field's stored value means through its row. */
-function project(row: MapRow, stored: unknown): [LookKey, unknown][] {
+/** The stored key of a primary value, option or companion. */
+export function rowLookKey(row: MapRow, key: LookKey): LookKey {
+  return row.desktop && !key.endsWith(DESKTOP) ? key + DESKTOP : key;
+}
+
+/** X64: resolve the qualifier before checking the constant against its destination.
+ *  The catalogue has no scope. Ordinary role settings have the same shape at all three levels. */
+export function companionTargets(row: MapRow, level: LookScope = "part"): { role: RoleId; key: LookKey; value: LookValue }[] {
+  if (!row.companions) return [];
+  const targets = [];
+  for (const [name, value] of Object.entries(row.companions)) {
+    const colon = name.indexOf(":");
+    const role = colon < 0 ? row.role : name.slice(0, colon);
+    const key = rowLookKey(row, name.slice(colon + 1));
+    if (!validateLook({ [role]: { [key]: value } }, level).length) targets.push({ role, key, value });
+  }
+  return targets;
+}
+
+/** Each role a row can supply, once, even when several constants share a destination. */
+export function rowRoles(row: MapRow): RoleId[] {
+  return row.companions ? [...new Set([row.role, ...companionTargets(row).map(t => t.role)])] : [row.role];
+}
+
+/** The values for one destination of a stored old field. Constants need a valid primary
+ *  value and never replace a key the primary projection already supplies. */
+function project(row: MapRow, stored: unknown, role = row.role, level: LookScope = "part"): [LookKey, unknown][] {
   const key = optionKey(stored);
   const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   const pairs: [LookKey, unknown][] = option ? Object.entries(option)
     : row.look_kind === "preset" ? [] : row.look.map(k => [k, oldToLook(stored, lookSpecOf(k), row.factor)]);
-  return pairs.map(([k, v]) => [row.desktop && !k.endsWith(DESKTOP) ? k + DESKTOP : k, v]);
+  const primary: [LookKey, unknown][] = pairs.map(([k, v]) => [rowLookKey(row, k), v]);
+  const out = role === row.role ? primary : [];
+  if (row.companions && primary.some(([k, v]) => !validateLook({ [row.role]: { [k]: v } }, level).length)) {
+    for (const target of companionTargets(row, level)) {
+      if (target.role === role && !out.some(([k]) => k === target.key)) out.push([target.key, target.value]);
+    }
+  }
+  return out;
 }
 
 /** S2-B3/B4: `row`'s old field in `record` as this file reads it: the stored value (a valueMap entry's `stored` when it
- *  is kept at its own path) and the look values it means; undefined when the record holds none. */
+ *  is kept at its own path) and the look values for row.role; undefined when the record holds none. */
 export function oldFieldOf(row: MapRow, record: unknown): { stored: unknown; look: LookValues } | undefined {
   const stored = storedValue(row, record);
   return stored === undefined ? undefined : { stored, look: Object.fromEntries(project(row, stored)) as LookValues };
@@ -156,7 +188,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     if (out.has(key) || validateLook({ [role]: { [key]: value } }, level).length) return;
     out.set(key, { value: value as LookValue, source });
   };
-  const rows = src.rows.filter(r => r.kind === "look" && r.role === role);
+  const rows = src.rows.filter(r => r.kind === "look" && (r.role === role || (r.companions && rowRoles(r).includes(role))));
   for (const level of LEVELS) {
     const looks = NEW[level](src);
     const own = looks && Object.hasOwn(looks, role) ? looks[role] : undefined;
@@ -171,7 +203,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       if (record === undefined || record === null) continue;
       const stored = storedValue(row, record, level);
       if (stored === undefined) continue;
-      for (const [key, value] of project(row, stored)) offer(key, value, level, { from: "old", level, control: row.control });
+      for (const [key, value] of project(row, stored, role, level)) offer(key, value, level, { from: "old", level, control: row.control });
     }
   }
   return out;
