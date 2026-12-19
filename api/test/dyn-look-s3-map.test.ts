@@ -101,7 +101,11 @@ describe("dyn-look-s3-map", () => {
       expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(406);
       expect(THEMES.reduce((n, e) => n + listed(e).length, 0)).toBe(20);
     });
-    for (const entry of ENTRIES) it(entry, () => expect(parityProblems(rowsOf(entry), listed(entry))).toEqual([]));
+    // X57: ids in interface/i5-g1-unmapped.txt may stay kind-less until S0 empties that list at G2.
+    const g1Open = new Set(readFileSync(process.env.LOOKS_I5_G1_UNMAPPED ?? fileURLToPath(new URL("../../../../interface/i5-g1-unmapped.txt", import.meta.url)), "utf8")
+      .split("\n").filter(l => l && !l.startsWith("#")).map(l => l.split(" | ")[0]!.trim()));
+    for (const entry of ENTRIES) it(entry, () => expect(parityProblems(rowsOf(entry), listed(entry))
+      .filter(p => !g1Open.has(p.replace(/^row without kind: /, "")))).toEqual([]));
   });
 
   describe("every look row targets a key in look-shape.v1.json", () => {
