@@ -41,9 +41,8 @@ const MAP_DIR = `${LOOK}/map`;
 const SHAPE = `${LOOK}/shape.v2.json`; // v2 (CR-S2-24): check 7 phase keys include the v2 keys
 const LG = "/api/admin/leadgen";
 const THEMES_KEY = "lg-funnel-themes";
-const BUDGET_MS = 240_000;
-// S0 2026-12-19 (I3 within budget at G2): the test roles are split over I3_SHARDS files, each its own BUDGET_MS; this
-// file is part 1, dyn-look-i3-one-owner-<k>.test.ts set part k and import this file. Every role runs in exactly one part
+const SETUP_MS = 60_000;
+// This file is part 1. Parts 2–5 set their part number and import this suite. Every role runs in exactly one part
 // (role index % I3_SHARDS); LOOKS_I3_ROLES still names the roles, split the same way.
 export const I3_SHARDS = 5;
 const I3_PART = Number(process.env.LOOKS_I3_PART_SET ?? "1");
@@ -278,10 +277,8 @@ function nodeAt(content: unknown, nodePath: number[]): Obj {
 }
 
 let harness: Promise<Harness> | undefined;
-let started = 0; // the runtime budget counts from the first setup
 function setup(l: Loaded): Promise<Harness> {
   return harness ??= (async () => {
-    started = Date.now();
     vi.stubGlobal("fetch", () => Promise.reject(new Error("No external requests")));
     const db = createDb();
     (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
@@ -428,6 +425,29 @@ function orders<T>(items: readonly T[]): T[][] {
   return items.length <= 1 ? [[...items]] : items.flatMap((x, i) => orders([...items.slice(0, i), ...items.slice(i + 1)]).map(rest => [x, ...rest]));
 }
 
+function shardPlan(inventory: readonly { cases: { permutations: Op[][] }[] }[]) {
+  const expected = { cases: 0, orders: 0, ops: 0 };
+  for (const { cases } of inventory) {
+    expected.cases += cases.length;
+    for (const { permutations } of cases) {
+      expected.orders += permutations.length;
+      for (const order of permutations) expected.ops += order.length;
+    }
+  }
+  // CI took 239,579 ms for 4,332 operations (~55 ms each). Allow over twice that time, plus a unit
+  // per case and per restore/seed. Leave Vitest time to report a guard failure and the counts.
+  const budgetMs = SETUP_MS + 120 * (expected.cases + expected.orders + expected.ops);
+  return { expected, budgetMs, timeoutMs: budgetMs + 60_000 };
+}
+
+function stopMatrix(elapsedMs: number, budgetMs: number, ordersRun: number, problems: string[]): boolean {
+  if (elapsedMs > budgetMs || problems.length > 200) {
+    problems.push(`stopped after ${ordersRun} orders (${Math.round(elapsedMs)} ms of ${budgetMs} ms, ${problems.length} problems)`);
+    return true;
+  }
+  return false;
+}
+
 async function apply(h: Harness, l: Loaded, c: Case, op: Op): Promise<string[]> {
   const where = `${c.scope} ${c.role} ${c.key} after ${op}`;
   const stored = readStored(h, c.scope, c.role);
@@ -496,42 +516,72 @@ describe("parts (S0 2026-12-19)", () => {
   });
 });
 
-describe("real save plans on the fixture", () => {
-  it("every test role has a reachable key and a scope to test", async () => {
-    const l = await loadLook();
-    const h = await setup(l);
-    const empty = l.roles.filter(role => casesFor(h, l, role, []).length === 0);
+describe("real save plans on the fixture", async () => {
+  // Vitest needs the timeout at registration. Generate once, before starting the matrix clock.
+  const l = await loadLook();
+  const h = await setup(l);
+  const generationProblems: string[] = [];
+  const inventory = l.roles.map(role => ({
+    role,
+    cases: casesFor(h, l, role, generationProblems).map(c => ({ ...c, permutations: orders(c.ops) })),
+  }));
+  const { expected, budgetMs, timeoutMs } = shardPlan(inventory);
+
+  it("every test role has a reachable key and a scope to test", () => {
+    const empty = inventory.filter(r => !r.cases.length).map(r => r.role);
     console.log(`i3_roles=${l.roles.length} i3_roles_with_parts=${h.parts.size} i3_theme_records=${Object.keys(themes).length}`);
     expect(empty).toEqual([]);
-  }, 60_000);
+  }, SETUP_MS);
+
+  it("scales with cases and permutations so the last role runs past the former cutoff", () => {
+    const simple = { permutations: orders<Op>(["exact", "reset"]) };
+    const full = { permutations: orders<Op>(["preset", "exact", "control", "reset"]) };
+    expect(shardPlan([{ cases: [full] }]).budgetMs).toBeGreaterThan(shardPlan([{ cases: [simple] }]).budgetMs);
+
+    // At 56 ms/op, 45 four-operation cases alone cost 241,920 ms. A short role override can leave a part empty.
+    const tail = inventory.length ? inventory : [{ role: "last", cases: [simple] }];
+    const expanded = [{ role: "first", cases: Array.from({ length: 45 }, () => full) }, ...tail];
+    const larger = shardPlan(expanded);
+    expect(larger.budgetMs).toBeGreaterThan(budgetMs);
+    expect(larger.timeoutMs).toBeGreaterThan(timeoutMs);
+    expect(larger.timeoutMs).toBeGreaterThan(larger.budgetMs);
+
+    const completedRoles = (limitMs: number) => {
+      const completed: string[] = [];
+      const problems: string[] = [];
+      let elapsed = 0, count = 0;
+      for (const { role, cases } of expanded) {
+        for (const { permutations } of cases) for (const order of permutations) {
+          if (stopMatrix(elapsed, limitMs, count, problems)) return completed;
+          elapsed += order.length * 56;
+          count++;
+        }
+        completed.push(role);
+      }
+      return completed;
+    };
+    expect(completedRoles(240_000)).toEqual([]);
+    expect(completedRoles(larger.budgetMs)).toEqual(expanded.map(r => r.role));
+  });
 
   it("role × key × scope × order of (preset chip, exact value, old control, reset) leaves one stored location", async () => {
-    const t0 = Date.now();
+    const started = performance.now();
     const n = { cases: 0, orders: 0, ops: 0, planted: 0 };
-    const problems: string[] = [];
+    const problems = [...generationProblems];
     const perRole = new Map<string, number>(); // S2-R2R3: cases run per test role (0 = the role was tested vacuously)
     const partPerRole = new Map<string, number>(); // S2-R3b: part-scope cases run per test role
     const seeded: Record<SeedKind, number> = { path: 0, owns: 0, clears: 0, "clears-record": 0, typePaths: 0 };
-    let roles: readonly string[] = [];
+    const roles = l.roles;
     let tickSkipped = 0;
     try {
-      const l = await loadLook();
-      roles = l.roles;
-      const h = await setup(l);
-      outer: for (const role of l.roles) {
+      outer: for (const { role, cases } of inventory) {
         for (const name of droppedTickCases(h, l, role)) {
           tickSkipped++;
           console.log(`i3 skipped by design: ${name}: G2: tick draws nothing on this role (X21 not_on, S0 handoff)`);
         }
-        for (const c of casesFor(h, l, role, problems)) {
-          n.cases++;
-          perRole.set(role, (perRole.get(role) ?? 0) + 1);
-          if (c.scope === "part") partPerRole.set(role, (partPerRole.get(role) ?? 0) + 1);
-          for (const order of orders(c.ops)) {
-            if (Date.now() - started > BUDGET_MS || problems.length > 200) {
-              problems.push(`stopped after ${n.orders} orders (${Date.now() - started} ms incl. setup, ${problems.length} problems)`);
-              break outer;
-            }
+        for (const c of cases) {
+          for (const order of c.permutations) {
+            if (stopMatrix(performance.now() - started, budgetMs, n.orders, problems)) break outer;
             n.orders++;
             n.planted += restore(h, l, c.scope, c.role, c.key);
             const seeds = seedOwned(h, l, c);
@@ -544,17 +594,22 @@ describe("real save plans on the fixture", () => {
               if (found.length) break;
             }
           }
+          n.cases++;
+          perRole.set(role, (perRole.get(role) ?? 0) + 1);
+          if (c.scope === "part") partPerRole.set(role, (partPerRole.get(role) ?? 0) + 1);
         }
       }
     } finally {
-      console.log(`i3_cases=${n.cases} i3_orders=${n.orders} i3_ops=${n.ops} i3_old_planted=${n.planted} i3_problems=${problems.length} i3_ms=${Date.now() - t0}`);
+      console.log(`i3_cases=${n.cases} i3_orders=${n.orders} i3_ops=${n.ops} i3_old_planted=${n.planted} i3_problems=${problems.length} i3_ms=${Math.round(performance.now() - started)}`
+        + ` i3_part=${I3_PART} i3_budget_ms=${budgetMs} i3_timeout_ms=${timeoutMs}`);
       console.log(`i3_cases_per_role=${JSON.stringify(Object.fromEntries(roles.map(r => [r, perRole.get(r) ?? 0])))} i3_seeded=${JSON.stringify(seeded)}`);
       console.log(`i3_part_cases_per_role=${JSON.stringify(Object.fromEntries(roles.map(r => [r, partPerRole.get(r) ?? 0])))}`);
       console.log(`i3_tick_skipped_by_design=${tickSkipped}`);
     }
     expect(roles.filter(role => !perRole.get(role)), "test roles that ran 0 cases").toEqual([]);
     expect({ count: problems.length, first: problems.slice(0, 40) }).toEqual({ count: 0, first: [] });
-  }, 300_000);
+    expect(n).toMatchObject(expected);
+  }, timeoutMs);
 });
 
 describe("planted", () => {
