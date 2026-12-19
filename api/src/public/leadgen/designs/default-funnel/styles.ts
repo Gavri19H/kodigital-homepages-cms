@@ -655,15 +655,6 @@ export function frameBackExtrasRules(
         "flex-shrink": "0",
       }),
       rule(`${scope} .lg-frame-back--round_icon .lg-back span[aria-hidden]`, { display: "none" }),
-      rule(`${scope} .lg-frame-back--round_icon .lg-back::before`, {
-        content: '""',
-        width: "8px",
-        height: "8px",
-        "border-left": "2px solid currentColor",
-        "border-bottom": "2px solid currentColor",
-        transform: "rotate(45deg)",
-        "margin-left": "3px",
-      }),
     );
   }
   return out;
