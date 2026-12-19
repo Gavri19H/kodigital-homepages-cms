@@ -46,6 +46,9 @@ export const role: RoleDef = {
     { part: "part-plan-stages", selector: 'div.lg-plan-tabs > button[role="tab"]' },
     { part: "part-loading-steps", selector: "span[data-lg-step-label]" },
     { part: "part-loading-steps", selector: "span[data-lg-step-status]" },
+    // CR-S3-3 (S2 answer): the chart host too, where css.ts writes --lg-dyn-visuals-labels for the drawers to read.
+    ...(["line", "bars", "scale", "cycle", "ring"] as const).map(kind =>
+      ({ part: `part-${kind === "ring" ? "ring-loader" : kind === "line" || kind === "bars" ? `${kind}-chart` : kind}`, selector: `div.lg-dyn-visual--${kind}` })),
   ],
   states: {
     picked: '&[aria-selected="true"]',

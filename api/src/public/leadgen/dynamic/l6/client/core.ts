@@ -121,7 +121,9 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
   // per draw: a ranked list item can set or change it after this part rendered.
   const own = root.style.getPropertyValue(override);
   const line = () => (own || getComputedStyle(root).getPropertyValue(override)).trim();
-  const theme = getComputedStyle(document.documentElement);
+  // CR-S3-3: tokens are read on the chart's own root, so a look's chart colours written on the chart host reach the
+  // drawers; with nothing stored they inherit from :root as before.
+  const theme = getComputedStyle(root);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const option = comp.dyn?.count_up;
   const spans = comp.dyn?.vars?.spans ?? {};
