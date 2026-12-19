@@ -2,7 +2,7 @@
 // designless card, and the theme define the design language" — each existing control is a row saying which look value
 // it means. Checks: every universe control (scripts/dyn-look/map-list.ts, 1,703) has exactly one row, in the file named
 // after its entry (look/map/<entry>.json); the loader (look/map/index.ts) and a direct read of map/*.json give the same
-// rows; every row has exactly the 11 fields of look-shape `mapping_row`; the lookups; the `_template.json` example rows.
+// rows; every row has the 11 required fields of `mapping_row` and only supported X64 additions; the lookups and template.
 // `planted`: rows built from the universe with one planted fault (a row in two files, a missing field, a row in the
 // wrong file) must be reported by the checker.
 // Binding (S2-R1, review F1/F6): each row's binding has the fields of look-shape `mapping_row`.binding, each of its
@@ -11,18 +11,20 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { blankRow, mapUniverse } from "../scripts/dyn-look/map-list";
 import { MAP_ROWS, rowsFor, rowsForKey, rowsForRole, type MapRow } from "../src/public/leadgen/look/map/index";
+import { companionTargets, rowLookKey } from "../src/public/leadgen/look/project";
 import { G1_ROLES, LOOK_ROLES, parseLookKey, validateLook } from "../src/public/leadgen/look/shape";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const MAP_DIR = join(API, "src/public/leadgen/look/map");
-const SHAPE = JSON.parse(readFileSync(join(API, "src/public/leadgen/look/shape.v1.json"), "utf8")) as {
+const SHAPE = JSON.parse(readFileSync(join(API, "src/public/leadgen/look/shape.v2.json"), "utf8")) as {
   mapping_row: Record<string, unknown>;
 };
 const UNIVERSE_SIZE = 1703;
-const FIELDS = Object.keys(SHAPE.mapping_row);
+const FIELDS = Object.keys(SHAPE.mapping_row).filter(k => !k.endsWith("?") && k !== "binding_paths_v2");
+const OPTIONAL = ["factor", "companions"].filter(k => Object.hasOwn(SHAPE.mapping_row, `${k}?`));
 const TYPES: Record<string, "string" | "object" | "array" | "boolean"> = {
   control: "string", entry: "string", binding: "object", kind: "string", look_kind: "string", role: "string",
   look: "array", options: "object", desktop: "boolean", why: "string", owner: "string",
@@ -51,15 +53,18 @@ function readFiles(): Files {
   return files;
 }
 
-/** Exactly the 11 mapping_row fields, each of its type. */
+/** Check the required fields separately so an optional field can never stand in for a missing one. */
 function fieldProblems(where: string, r: Row): string[] {
   const problems: string[] = [];
   const keys = Object.keys(r).sort();
-  if (keys.join(",") !== [...FIELDS].sort().join(",")) problems.push(`fields not the ${FIELDS.length} of mapping_row: ${where} ${idOf(r)} (${keys.join(",")})`);
+  if (FIELDS.some(k => !Object.hasOwn(r, k)) || keys.some(k => !FIELDS.includes(k) && !OPTIONAL.includes(k))) {
+    problems.push(`fields not the ${FIELDS.length} of mapping_row: ${where} ${idOf(r)} (${keys.join(",")})`);
+  }
   for (const [field, type] of Object.entries(TYPES)) {
-    if (field in r && typeOf(r[field]) !== type) problems.push(`field ${field} not ${type}: ${where} ${idOf(r)}`);
+    if (Object.hasOwn(r, field) && typeOf(r[field]) !== type) problems.push(`field ${field} not ${type}: ${where} ${idOf(r)}`);
   }
   if (typeOf(r.binding) === "object") problems.push(...bindingProblems(where, r));
+  if (!problems.length) problems.push(...X64_FORMS(r as unknown as MapRow));
   return problems;
 }
 
@@ -115,6 +120,10 @@ function checkFiles(universe: readonly { control: string; entry: string }[], fil
 
 const universe = mapUniverse();
 const entries = [...new Set(universe.map(u => u.entry))];
+
+// Load I5 after collection so this suite can use its strict reader checks without collecting its tests.
+let i5: typeof import("./dyn-look-i5-parity.test");
+beforeAll(async () => { i5 = await import("./dyn-look-i5-parity.test"); }, 120_000);
 
 describe("real mapping files", () => {
   it(`every universe control has exactly one row, in map/<entry>.json (${UNIVERSE_SIZE})`, () => {
@@ -219,17 +228,45 @@ describe("planted", () => {
   });
 });
 
-// X64 (v2.1) conditions (S0 2026-12-19): a look row may read through its binding's owns paths (no path), multiply by a
-// `factor`, and carry `companions`, once the reader (look/project.ts, look/save.ts) and I5 resolve and round-trip them
-// strictly. Until that reader lands, no look row may use these forms: a row using one is red here, never read halfway.
+// I5 checks each path against the inspector and exercises projection, save and inverse read-back.
+// A successful round trip cannot prove an addition the reader never uses.
 const X64_FORMS = (r: MapRow): string[] => {
-  const row = r as unknown as { factor?: unknown; companions?: unknown; binding?: { path?: string; owns?: unknown[] } };
-  return [
-    ...(row.factor !== undefined ? ["factor"] : []),
-    ...(row.companions !== undefined ? ["companions"] : []),
-    ...(!row.binding?.path && (row.binding?.owns?.length ?? 0) > 0 ? ["owns paths with no binding path"] : []),
-  ].map(form => `${r.control}: ${form} (X64 reader not landed)`);
+  const factor = Object.hasOwn(r, "factor");
+  const companions = Object.hasOwn(r, "companions");
+  const pathless = r.kind === "look" && r.binding?.path === "";
+  if (!factor && !companions && !pathless) return [];
+  if (r.kind !== "look") return [`${r.control}: factor and companions require a look row`];
+
+  const problems: string[] = [];
+  if (factor && (!Number.isFinite(r.factor) || r.factor === 0)) problems.push(`${r.control}: factor must be finite and nonzero`);
+  if (companions && typeOf(r.companions) !== "object") problems.push(`${r.control}: companions must be an object`);
+  if (!isStrings(r.look)) problems.push(`${r.control}: look must contain only keys`);
+  if (!isRecordOf(r.options, v => typeOf(v) === "object")) problems.push(`${r.control}: options must map to look values`);
+  if (problems.length) return problems;
+
+  const strict = i5.strictProblems(r);
+  for (const { check, detail } of strict) {
+    const paths = pathless && r.binding.owns?.length && check === "write-through" ? "owns paths with no binding path: " : "";
+    problems.push(`${r.control}: ${paths}${check}: ${detail}`);
+  }
+
+  // Only direct values can be scaled. Explicit options already use look units.
+  const direct = r.look_kind !== "preset" && r.look.length > 0;
+  if (factor && !direct) problems.push(`${r.control}: factor requires a direct value`);
+  if (companions && !strict.length) {
+    // An option can override a companion, but the constants must contribute to at least one write.
+    const primary = Object.values(r.options).map(values => Object.keys(values));
+    if (direct) primary.push([...r.look]);
+    const targets = companionTargets(r);
+    const contributes = primary.some(keys => {
+      const written = new Set(keys.map(k => rowLookKey(r, k)));
+      return written.size > 0 && targets.some(t => t.role !== r.role || !written.has(t.key));
+    });
+    if (!contributes) problems.push(`${r.control}: companions add no destination to any primary value`);
+  }
+  return problems;
 };
+
 describe("X64 forms wait for their reader", () => {
   it("no look row carries factor, companions, or owns paths with no binding path", () => {
     expect(MAP_ROWS.filter(r => r.kind === "look").flatMap(X64_FORMS)).toEqual([]);
@@ -239,5 +276,64 @@ describe("X64 forms wait for their reader", () => {
     const owns = { ...row, binding: { ...row.binding, path: "", owns: ["design_overrides.x"] } } as MapRow;
     expect(X64_FORMS(row)).toHaveLength(2);
     expect(X64_FORMS(owns)).toEqual(expect.arrayContaining([expect.stringContaining("owns paths with no binding path")]));
+  });
+});
+
+describe("X64 mapping rows", () => {
+  const timed: MapRow = {
+    ...MAP_ROWS.find(r => r.control === "part-headline/animation/count-up-time")!,
+    kind: "look", look_kind: "motion", look: ["motion.count.duration_ms"], why: "",
+    factor: 1000, companions: { "motion.count.from": 0 },
+  };
+  const check = (row: unknown) => checkFiles([timed], { [timed.entry]: [row] });
+
+  it("accepts owned and per-option paths, factors and local or qualified companions through strict I5", () => {
+    const border = MAP_ROWS.find(r => r.control === "part-choice/style/border")!;
+    const valueMap = border.binding.valueMap.map(e => ({ ...e, path: e.path ?? border.binding.path }));
+    const byOption = { ...border, binding: { ...border.binding, path: "", valueMap }, companions: { "answer_text:box.pad.top": 0 } };
+    const { companions, ...scaled } = timed;
+    for (const row of [scaled, timed, byOption]) {
+      expect(i5.strictProblems(row)).toEqual([]);
+      expect(checkFiles([row], { [row.entry]: [row] })).toEqual([]);
+      expect(X64_FORMS(row)).toEqual([]);
+    }
+  });
+
+  it("optional fields cannot replace a required field or change its type", () => {
+    const { why, ...missing } = timed;
+    expect(check(missing)).toEqual([expect.stringContaining("fields not the 11 of mapping_row")]);
+    expect(check({ ...timed, desktop: 1 })).toEqual([expect.stringContaining("field desktop not boolean")]);
+    expect(check({ ...timed, binding: { ...timed.binding, owns: [1] } })).toEqual([expect.stringContaining("binding.owns not string[]")]);
+  });
+
+  it("rejects malformed optional fields, unknown fields and shape metadata", () => {
+    expect(check({ ...timed, kind: "behaviour" })).toEqual([expect.stringContaining("require a look row")]);
+    for (const factor of ["1000", null, 0, Infinity, NaN]) {
+      expect(check({ ...timed, factor })).toEqual([expect.stringContaining("factor must be finite and nonzero")]);
+    }
+    expect(check({ ...timed, factor: 1 })).toContainEqual(expect.stringContaining("write-through:"));
+    for (const companions of [null, []]) {
+      expect(check({ ...timed, companions })).toEqual([expect.stringContaining("companions must be an object")]);
+    }
+    for (const companions of [{ "motion.count.from": "0" }, { ...timed.companions, "unknown:motion.count.from": 0 }]) {
+      expect(check({ ...timed, companions })).toContainEqual(expect.stringContaining("options-valid: companion "));
+    }
+    for (const key of ["factor?", "companions?", "binding_paths_v2", "extra"]) {
+      expect(check({ ...timed, [key]: true })).toEqual([expect.stringContaining("fields not the 11 of mapping_row")]);
+    }
+    expect(check({ ...timed, binding: { ...timed.binding, factor: 1000 } })).toEqual([expect.stringContaining("binding field not in mapping_row")]);
+  });
+
+  it("a supported path cannot cover for an owned or option path belonging to another control", () => {
+    const path = "props.dyn.count_up.from";
+    const binding = timed.binding;
+    for (const bad of [
+      { ...binding, owns: [...binding.owns!, path] },
+      { ...binding, valueMap: [{ option: "One", stored: 1, path }] },
+    ]) {
+      expect(check({ ...timed, binding: bad })).toEqual([expect.stringContaining(path)]);
+    }
+    const { factor, companions, ...bare } = timed;
+    expect(check({ ...bare, binding: { ...binding, owns: [] } })).toEqual([expect.stringContaining("no primary, owned or option path")]);
   });
 });
