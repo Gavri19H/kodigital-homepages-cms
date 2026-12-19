@@ -108,6 +108,7 @@ import {
   parseSectionDesignOverrides, projectSectionComponents, toPublicComponent, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { headerDisplayModeIssues, validateHeaderArea } from "../../public/leadgen/dynamic/header-area/model";
 import { applyPartLooksToNodes, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
@@ -876,13 +877,17 @@ function parseDynamicSectionFields(
       errors[path] = errors[path] ? `${errors[path]} ${issue.message}` : issue.message;
     }
   }
-  if (body.display_mode !== undefined) {
-    if (body.display_mode === "popup" || body.display_mode === "screen") {
-      columns.display_mode = body.display_mode === "screen" ? null : "popup";
-    } else {
+  const mode = body.display_mode;
+  if (mode !== undefined) {
+    const field = dynSectionFields().find(def => def.key === "display_mode");
+    if (field) addIssues("display_mode", field.validate(mode));
+    else if (mode !== "popup" && mode !== "screen") {
       errors.display_mode = 'Choose "screen" or "popup" for the display mode.';
     }
+    if (!errors.display_mode && typeof mode === "string") columns.display_mode = mode === "screen" ? null : mode;
   }
+  // The quote owns the assignment. A library save can check its shape without selecting a funnel.
+  if (body.header !== undefined) addIssues("header", validateHeaderArea(body.header));
   if (body.continue_timing !== undefined) {
     const timing = body.continue_timing;
     if (timing === null || isRecord(timing)) {
@@ -908,6 +913,10 @@ function parseDynamicSectionFields(
       errors.dyn = "Dynamic section settings must be an object.";
     } else {
       for (const [key, value] of Object.entries(body.dyn)) {
+        if (key === "display_mode" && value === "header") {
+          errors["dyn.display_mode"] = "Save the header as the section’s display mode.";
+          continue;
+        }
         if (key === "continue_timing" && hasButtonTimingFields(value)) {
           errors["dyn.continue_timing"] = "Save these button settings in the section’s continue timing.";
           continue;
@@ -1513,6 +1522,7 @@ async function prepareSectionPatch(c: AdminContext) {
     design_overrides_json: existing.design_overrides_json,
     address_validation_enabled: existing.address_validation_enabled,
     status: existing.status,
+    header: body.header,
     // answer_maps default to the stored derived rows re-expressed as authored
     // edges, so a scalar-only PATCH preserves the mapping graph.
     answer_maps: body["answer_maps"] ?? stored.answerMaps.map(storedAnswerMapAsInput),
@@ -1530,6 +1540,23 @@ async function prepareSectionPatch(c: AdminContext) {
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  const mode = prepared.value.display_mode === undefined ? existing.display_mode : prepared.value.display_mode;
+  if (mode === "header") {
+    // A header can be referenced by a quote outside the page order. Read only stored inputs
+    // for every placement, so the proposed section cannot qualify itself for the newer engine.
+    const placed = await affectedFunnels(c.env.DB, { sections: [existing] });
+    const attached = await c.env.DB.prepare(`SELECT id FROM leadgen_funnels WHERE quote_id IN (
+      ${sectionSettingsQuoteIdsSql("?1")} AND area = 'header')`).bind(existing.id).all<{ id: number }>();
+    const ids = [...new Set([...placed, ...attached.results.map(row => row.id)])];
+    const engines = await funnelEngines(c.env.DB, c.env, ids);
+    if (engines.size !== ids.length) {
+      return c.json({ error: "Could not determine the engine for every funnel using this section." }, 409);
+    }
+    for (const engine of engines.values()) {
+      const [issue] = headerDisplayModeIssues(engine);
+      if (issue) return c.json({ error: issue.message, fields: { [issue.path]: issue.message } }, 409);
+    }
+  }
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
   return { existing, body, stored, merged, prepared, guardParts };
