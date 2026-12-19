@@ -22,7 +22,7 @@ const paletteDefaults = {
 export type VisualToken = keyof typeof paletteDefaults;
 type ChartOptions = BarChartOptions & VisualChartOptions;
 
-export function themeColor(token: VisualToken, theme = getComputedStyle(document.documentElement)): string {
+export function themeColor(token: VisualToken, theme: Pick<CSSStyleDeclaration, "getPropertyValue"> = getComputedStyle(document.documentElement)): string {
   const name = theme.getPropertyValue(`--lg-dyn-visuals-${token}`).trim() || paletteDefaults[token];
   if (name === "text") return "currentColor";
   return name.startsWith("#") ? name : `var(--lg-${name})`;
@@ -121,9 +121,10 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
   // per draw: a ranked list item can set or change it after this part rendered.
   const own = root.style.getPropertyValue(override);
   const line = () => (own || getComputedStyle(root).getPropertyValue(override)).trim();
-  // CR-S3-3: tokens are read on the chart's own root, so a look's chart colours written on the chart host reach the
-  // drawers; with nothing stored they inherit from :root as before.
-  const theme = getComputedStyle(root);
+  // CR-S3-3: tokens are read on the chart's own root first, so a look's chart colours written on the chart host reach
+  // the drawers; with nothing stored there the page root's values are read as before.
+  const chartStyle = getComputedStyle(root), pageStyle = getComputedStyle(document.documentElement);
+  const theme = { getPropertyValue: (name: string) => chartStyle.getPropertyValue(name).trim() || pageStyle.getPropertyValue(name) };
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const option = comp.dyn?.count_up;
   const spans = comp.dyn?.vars?.spans ?? {};
