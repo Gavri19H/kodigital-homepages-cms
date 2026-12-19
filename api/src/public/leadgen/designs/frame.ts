@@ -809,6 +809,10 @@ function brandingMarkUrl(branding: SiteBranding | null): string | null {
   return cssSafeMarkUrl(branding.logo_url);
 }
 
+const BACK_ROUND_CHEVRON_SVG =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M11 4L6 9L11 14" ' +
+  'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 // 11 §11.2 back — one affordance per frame_config.back; the BackButton preset
 // emits the engine's [data-lg-back] hook. Initial visibility is engine-owned
 // (setBackVisible hides it while back_stack is empty ⇒ hidden on the first
@@ -838,7 +842,8 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
   // Round icons already hide the original label via CSS. Only omit its
   // markup when the operator explicitly cleared it, retaining an accessible name.
   const round = back.style === "round_icon" && !back.label.trim() && registeredFrameProgressStyle(progress.style);
-  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
+  let btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
+  if (back.style === "round_icon") btn = btn.replace(/<\/button>$/, `${BACK_ROUND_CHEVRON_SVG}</button>`);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }
