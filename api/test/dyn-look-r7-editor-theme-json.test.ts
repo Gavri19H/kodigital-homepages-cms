@@ -8,6 +8,7 @@
 // Real admin router on sqlite (every migration), one quote → one funnel → one version → one placed section. Only the
 // funnel's stored theme_json is switched between the values (nothing else changes), so the editor endpoints, pages,
 // publish lints and readable findings compare byte for byte. Test data only: no production record content.
+import { lookHeldControls } from "../src/admin/leadgen/look-panel/model";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
@@ -69,10 +70,10 @@ function reads(): Read[] {
       read: async () => (await body("GET", `/quotes/${q}/activation`)).replace(/"computed_at":\d+/g, '"computed_at":0') },
     { name: "readable findings (GET /dyn/check/section/:id?scope=quotes)",
       read: () => body("GET", `/dyn/check/section/${encodeURIComponent(section.public_id)}?scope=quotes`) },
-    { name: "quote editor page", read: () => body("GET", `/admin/leadgen/quotes/${q}/edit`) },
+    { name: "quote editor page", read: async () => unholdLooks(await body("GET", `/admin/leadgen/quotes/${q}/edit`)) },
     { name: "themes manager page", read: () => body("GET", `/admin/leadgen/themes?tab=this-funnel&funnel=${f}`) },
     { name: "Studio page opened from the quote",
-      read: () => body("GET", `/admin/leadgen/sections/${encodeURIComponent(section.public_id)}/edit?quote_id=${q}`) },
+      read: async () => unholdLooks(await body("GET", `/admin/leadgen/sections/${encodeURIComponent(section.public_id)}/edit?quote_id=${q}`)) },
   ];
 }
 
@@ -102,6 +103,48 @@ function writes(save: unknown): Read[] {
     { name: "PUT /funnels/:id/theme (the editor's theme)", read: () => kept("PUT", `/funnels/${f}/theme`, { theme_json: save }) },
     { name: "POST /funnels/:id/apply-template", read: () => kept("POST", `/funnels/${f}/apply-template`, { template_id: null }) },
   ];
+}
+
+// Fix round 2 (fix1d R-i, S0 conflict ruling): with a look stored, the editor pages hide the old controls the look holds
+// (inspector/engine.ts holdLookControls: each in <div data-insp-look-held hidden>, one note per entry). The two pages are
+// compared with ONLY that hiding undone, parsed as it is written; heldUndone counts the wrappers removed, so the
+// R-i case below proves the hiding happened and is the only change. Every other read stays exact.
+let heldUndone = 0;
+function unholdLooks(html: string): string {
+  const OPEN = "<div data-insp-look-held hidden>";
+  let out = html.replace(/<p class="form-help" data-insp-look-held-note>[^<]*<\/p>/g, "");
+  for (let at = out.indexOf(OPEN); at >= 0; at = out.indexOf(OPEN, at)) {
+    const tokens = /<script\b[\s\S]*?<\/script>|<div\b|<\/div>/g;
+    tokens.lastIndex = at + 4;
+    let depth = 1;
+    let token = tokens.exec(out);
+    for (; token && depth; token = depth ? tokens.exec(out) : token) {
+      if (token[0] === "<div") depth++;
+      else if (token[0] === "</div>") depth--;
+    }
+    if (!token) throw new Error("an unclosed look-held wrapper");
+    out = out.slice(0, at) + out.slice(at + OPEN.length, token.index) + out.slice(token.index + 6);
+    heldUndone++;
+  }
+  return out;
+}
+
+/** The outermost control elements of `held` in a page (a held control inside another held one is wrapped with it). */
+function outermostHeld(html: string, held: ReadonlyMap<string, unknown>): number {
+  const spans: [number, number][] = [];
+  for (const open of html.matchAll(/<div [^>]*?data-insp-control="([^"]+)"/g)) {
+    const start = open.index!;
+    if (!held.has(open[1]!) || spans.some(([from, to]) => start > from && start < to)) continue;
+    const tokens = /<script\b[\s\S]*?<\/script>|<div\b|<\/div>/g;
+    tokens.lastIndex = start + 4;
+    let depth = 1;
+    for (let token = tokens.exec(html); token && depth; token = tokens.exec(html)) {
+      if (token[0] === "<div") depth++;
+      else if (token[0] === "</div>") depth--;
+      if (!depth) spans.push([start, tokens.lastIndex]);
+    }
+  }
+  return spans.length;
 }
 
 async function bodiesAt(list: Read[], themeJson: string | null): Promise<Map<string, string>> {
@@ -188,6 +231,27 @@ describe("every editor read and save: a funnel's looks never change what the edi
     expect(reads().map(r => r.name).filter(name => !seen.has(name))).toEqual([]);
     const saves = writes({ version: 1, palette: PALETTE });
     expect(await differing(saves, F1, F5)).toEqual(saves.map(r => r.name));
+  });
+
+  it("R-i: with a stored look the editor pages hide the held controls, and F1 hides none (the one change undone above)", async () => {
+    heldUndone = 0;
+    await bodiesAt(reads(), F1);
+    expect(heldUndone, "F1 (no look) hides nothing").toBe(0);
+    await bodiesAt(reads(), F2());
+    expect(heldUndone, "F2 (looks) hides the old controls its looks hold").toBeGreaterThan(0);
+    // S0 condition: per page, F2's wrappers = the controls R-i holds for F2's stored kinds that F1's page draws
+    // (outermost only, as the hiding wraps them), so the undo can never strip more than the hiding wrote.
+    const held = lookHeldControls(Object.keys(LOOKS));
+    const q = encodeURIComponent(quote.public_id);
+    for (const path of [`/admin/leadgen/quotes/${q}/edit`, `/admin/leadgen/sections/${encodeURIComponent(section.public_id)}/edit?quote_id=${q}`]) {
+      store(F1);
+      const plain = await body("GET", path);
+      store(F2());
+      const hidden = await body("GET", path);
+      const wrappers = hidden.split("<div data-insp-look-held hidden>").length - 1;
+      expect(wrappers, path).toBe(outermostHeld(plain, held));
+    }
+    store(F1);
   });
 
   it("F2 = {looks} reads exactly like F1 = NULL", async () => {
