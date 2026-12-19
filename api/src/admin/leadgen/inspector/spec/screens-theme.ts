@@ -146,6 +146,15 @@ const ownTagline = extras + "own-tagline";
 const hideUnmapped = style + "hide-on-screens-that-are-in-no-step";
 const stepNames = style + "step-names-named-steps";
 const countCurrent = style + "count-the-current-screen-as-done";
+const sectionPresentation = [
+  { id: style + "step-look", key: "look", options: ["", "continuous", "segments"] },
+  { id: style + "segment-gap", key: "gap_px" },
+  { id: style + "segment-corners", key: "corner_px" },
+  { id: style + "step-labels", key: "label", options: ["", "each", "centred"] },
+];
+// The catalogue ships separately. Only claim controls present in this build.
+const progressRows = CATALOGUE.find(entry => entry.id === "theme-progress")!.controls;
+const sectionControls = sectionPresentation.filter(row => progressRows.some(control => control.id === row.id));
 const track = look + "track-same-colour-as-chart-colours-track";
 
 function choices(options: Record<string, string>): NonNullable<ScalarBinding["valueMap"]> {
@@ -542,7 +551,8 @@ const headerProgressBindings: Record<string, Binding> = {
   },
   [hideUnmapped]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "theme_progress_sections" }, owner: "quote-area:progress",
-    covers: [hideUnmapped, countCurrent], owns: ["sections.hide_unmapped", "sections.count_current"],
+    covers: [hideUnmapped, countCurrent, ...sectionControls.map(row => row.id)],
+    owns: ["sections.hide_unmapped", "sections.count_current", ...sectionPresentation.map(row => "sections." + row.key)],
   },
   [look + "colour"]: frameField("progress.color_role", { colour: "theme-role" }),
   [look + "active-and-completed-steps"]: frameField("progress.label_active", {
@@ -2645,7 +2655,27 @@ function headerProgressClientScript(): string {
       stepNote.className = 'form-help';
       stepNote.textContent = 'Add a progress step first.';
       hide.parentNode.appendChild(stepNote);
-      var savedSections;
+      var savedSections, presentation = ${jsonForScriptTag(sectionControls)};
+      function showSegmentOptions(look) {
+        presentation.forEach(function (row) {
+          if (row.key !== 'look') row.field.hidden = look !== 'segments';
+        });
+      }
+      presentation.forEach(function (row) {
+        row.field = field(row.id);
+        if (row.options) {
+          row.group = row.field.querySelector('[role="group"]');
+          choose(row.group, row.options, ${jsonForScriptTag(hideUnmapped)}, function (value) {
+            row.value = value;
+            chips(row.group, row.options, value);
+            if (row.key === 'look') showSegmentOptions(value);
+          });
+        } else {
+          row.input = row.field.querySelector('input');
+          row.input.min = '0';
+          row.input.max = '24';
+        }
+      });
       registry.group('theme_progress_sections', {
         populate: function (record) {
           savedSections = record.sections;
@@ -2654,6 +2684,17 @@ function headerProgressClientScript(): string {
           hide.checked = ready && savedSections.hide_unmapped === true;
           count.checked = ready && savedSections.count_current === true;
           stepNote.hidden = ready;
+          presentation.forEach(function (row) {
+            var value = ready ? savedSections[row.key] : undefined;
+            if (row.options) {
+              row.value = value || '';
+              chips(row.group, row.options, row.value, !ready);
+            } else {
+              row.input.disabled = !ready;
+              row.input.value = value === undefined ? '' : String(value);
+            }
+          });
+          showSegmentOptions(ready && savedSections.look);
         },
         collect: function (record) {
           if (!record.sections || !savedSections || hide.disabled) return;
@@ -2661,6 +2702,16 @@ function headerProgressClientScript(): string {
             ? savedSections.hide_unmapped : hide.checked);
           put(record.sections, 'count_current', count.checked === (savedSections.count_current === true)
             ? savedSections.count_current : count.checked);
+          presentation.forEach(function (row) {
+            var value = row.options ? row.value : row.input.value;
+            if (!row.options && value !== '') {
+              value = Number(value);
+              if (!(value >= 0 && value <= 24)) {
+                throw new Error(row.input.getAttribute('aria-label') + ' must be between 0 and 24 pixels.');
+              }
+            }
+            put(record.sections, row.key, value === '' ? undefined : value);
+          });
         }
       });
     }
