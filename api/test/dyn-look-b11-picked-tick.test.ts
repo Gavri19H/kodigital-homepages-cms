@@ -14,6 +14,7 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { LOOK_SCOPE, ROLES, lookCss, type RoleDef } from "../src/public/leadgen/look/index";
+import { photoCardCss } from "../src/public/leadgen/dynamic/l2/answer-cards";
 import { PLACES, drawPlace, setup, teardown, type Check7Harness, type Place } from "./helpers/dyn-look-check7-pages";
 
 const TIMEOUT = 300_000;
@@ -240,6 +241,25 @@ describe("planted", () => {
       const red = await measure(html.replace(real, planted), width);
       expect(red.found).toBe(true);
       expect(red.tick, "only the custom property: no tick drawn, flagged").toBe(false);
+    }, TIMEOUT);
+  }
+  // S2-T3d: a card rule that ignores the look tick (photoCardCss given only the theme field) draws the picked Band
+  // card as the field off, so the Band colour case above flags it.
+  for (const width of WIDTHS) {
+    test(`a Band card rule that ignores the look tick is flagged (page ${width})`, async () => {
+      const h = await setup();
+      const on = { label: "band", selected_tick: true }, off = { label: "band", selected_tick: false };
+      const real = photoCardCss(off, "show");
+      const planted = photoCardCss(off);
+      expect(real, "the look tick draws the Band card rule").toContain("border-color:transparent");
+      expect(planted, "the copy that ignores the tick draws none").toBe("");
+      const html = await draw(h, "page", { card: off, theme: "show" });
+      expect(html.split(real).length - 1, "the page carries the card rule the writer draws").toBe(1);
+      const fieldOn = bandCard(await measure(await draw(h, "page", { card: on }), width));
+      expect(bandCard(await measure(html, width))).toEqual(fieldOn);
+      const red = await measure(html.replace(real, planted), width);
+      expect(red.found).toBe(true);
+      expect(bandCard(red), "the card rule ignores the look tick: flagged").not.toEqual(fieldOn);
     }, TIMEOUT);
   }
 });
