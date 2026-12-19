@@ -31,6 +31,10 @@ export interface RoleElement {
   /** X56: where a stored state.<state>.tick draws: this relative selector, written right after the element in that
    *  state, names the element whose ::after shows the tick (its ::before is a Pill label's left end). */
   tick?: string;
+  /** R-k (fix1e): the row-based container (grid, or flex in any direction or wrap) whose direct children are this
+   *  element. place.above_after.<this role> is then drawn as that container's row-gap, and place.above_after.<another
+   *  role> on the container, never on one item: items of a row keep one top. Absent: drawn on the element (block flow). */
+  list?: string;
 }
 
 export interface RoleDef {

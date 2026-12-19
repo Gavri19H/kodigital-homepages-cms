@@ -13,6 +13,12 @@ import type { RoleDef } from "../roles";
 const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
 const BUTTON = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
 const PLAN = "[data-l9-plan]";
+// R-k (fix1e): the row-based containers the cards sit in (designs/default-funnel/styles.ts `.lg-card-grid` and
+// `.lg-answer-group`: display grid; r6-p02/multi-css.ts: the stacked flex column; l9/plan-css.ts `.l9-plans`: flex wrap,
+// and the editor preview's plans row, l9/model.ts), so the gap between cards spaces rows, never cards of one row.
+const CARD_LIST = ".lg-card-grid";
+const BUTTON_LIST = ".lg-answer-group";
+const PLAN_LIST = ".l9-plans";
 // X56: the picked tick of a picture answer is drawn after its label, as the saved theme's card look draws it
 // (dynamic/l5/card-look.ts selectedCss), on the picture-answer grid only.
 const PICTURE_LABEL = ':where([data-component-type="ImageCardAnswerGrid"] > *) > .lg-card-img + .lg-card-title';
@@ -20,15 +26,15 @@ const PICTURE_LABEL = ':where([data-component-type="ImageCardAnswerGrid"] > *) >
 export const role: RoleDef = {
   id: "answer_card", label: "Answer card", owner: "S2",
   elements: [
-    { part: "part-choice", selector: CARD },
-    { part: "part-choice", selector: BUTTON },
-    { part: "part-picture-answers", selector: CARD, tick: PICTURE_LABEL },
-    { part: "part-multi-select", selector: CARD },
-    { part: "part-yes-no", selector: BUTTON },
-    { part: "part-car", selector: BUTTON },
-    { part: "part-car", selector: CARD },
-    { part: "part-plan-cards", selector: PLAN },
-    { part: "part-checkout", selector: PLAN },
+    { part: "part-choice", selector: CARD, list: CARD_LIST },
+    { part: "part-choice", selector: BUTTON, list: BUTTON_LIST },
+    { part: "part-picture-answers", selector: CARD, tick: PICTURE_LABEL, list: CARD_LIST },
+    { part: "part-multi-select", selector: CARD, list: CARD_LIST },
+    { part: "part-yes-no", selector: BUTTON, list: BUTTON_LIST },
+    { part: "part-car", selector: BUTTON, list: BUTTON_LIST },
+    { part: "part-car", selector: CARD, list: CARD_LIST },
+    { part: "part-plan-cards", selector: PLAN, list: PLAN_LIST },
+    { part: "part-checkout", selector: PLAN, list: PLAN_LIST },
   ],
   states: {
     picked: '&.lg-selected, &[aria-checked="true"], &[aria-selected="true"]',

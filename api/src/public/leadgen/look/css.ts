@@ -293,7 +293,13 @@ function scoped(scope: string, sel: string): string {
 }
 /** One drawn element: its selector, its pseudo-element ("" for none) and, for a `within` element, one container
  *  element selector. */
-interface El { sel: string; pseudo: string; container?: string; tick?: string }
+interface El { sel: string; pseudo: string; container?: string; tick?: string; list?: string }
+/** R-k: a listed element as its row-based container (`<list>:has(> <the element's own compound>)`). */
+const asList = (el: El): El => ({ sel: `${el.list}:has(> ${el.sel.slice(lastCompoundStart(el.sel))})`, pseudo: "" });
+/** R-k: the elements an above_after.<before> value is drawn on: listed elements as their container (after another role)
+ *  or none (after their own role: the container's row-gap draws it, roleRules); the others as they are. */
+const afterTargets = (els: readonly El[], before: string, role: string): El[] =>
+  els.flatMap(el => el.list === undefined ? [el] : before === role ? [] : [asList(el)]);
 
 /** The role's elements drawn at this scope: "frame" / "page" elements only without a part scope; a `within` element
  *  once per element of its container role (none when the container has none; a pseudo-element holds nothing). */
@@ -301,7 +307,7 @@ function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, par
   return (def.elements ?? []).flatMap((e): El[] => {
     if (partScope && THEME_ONLY_PARTS.has(e.part)) return [];
     const pseudo = e.pseudo === "::before" || e.pseudo === "::after" ? e.pseudo : "";
-    if (e.within === undefined) return [{ sel: e.selector, pseudo, ...(e.tick && { tick: e.tick }) }];
+    if (e.within === undefined) return [{ sel: e.selector, pseudo, ...(e.tick && { tick: e.tick }), ...(e.list && !pseudo && { list: e.list }) }];
     return (registry.get(e.within)?.elements ?? []).filter(c => !c.pseudo)
       .map(c => ({ sel: e.selector, pseudo, container: c.selector }));
   });
@@ -475,8 +481,16 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
     const s = c.has(key) ? afterScope(before, registry) : null;
-    const body = s ? rule(els.flatMap(el => inScope(scope, el, partScope)), AFTER_ENTRY.write({ ...c, get: () => c.get(key) })) : "";
-    if (body) out.push(`${s!.at}{${body}}`);
+    if (!s) continue;
+    const decls = AFTER_ENTRY.write({ ...c, get: () => c.get(key) });
+    const targets = afterTargets(els, before, def.id).flatMap(el => inScope(scope, el, partScope));
+    if (targets.length) out.push(`${s.at}{${rule(targets, decls)}}`);
+    // R-k: between two items of one row-based container the gap is the container's row-gap (rows, or a one-column
+    // list's items), never a margin on an item (which would push the later items of a row down).
+    if (before === def.id) {
+      const lists = els.filter(el => el.list !== undefined).flatMap(el => forms(scope, asList(el), partScope));
+      if (lists.length) out.push(rule(lists, decls.map(([p, v]) => [p === "margin-top" ? "row-gap" : p, v] as const)));
+    }
   }
   for (const name of STATE_NAMES) {
     const parts = splitSelectorList(def.states?.[name] ?? "");
@@ -595,7 +609,10 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // to this element; this element's own inner space when it draws nothing.
   for (const r of afterRoles) {
     const s = afterScope(r, registry);
-    if (!s) continue;
+    // R-k: listed elements as their container (after another role) or not at all (after their own role).
+    const targets = afterTargets(els, r, def.id);
+    if (!s || !targets.length) continue;
+    const me = `:is(${[...new Set(targets.flatMap(el => forms("", el, partScope)))].join(",")})`;
     // From the element before the block to this element (a relative selector: inside :has, so no :has in it).
     const chain = (skips: typeof SKIPS) => skips.flatMap(([skip, then]) => [0, ...levels].filter(u => u || !then)
       .map(u => `+ ${skip}${u ? `*${open}${then} ${path(u, FIRST)}` : me}`));
