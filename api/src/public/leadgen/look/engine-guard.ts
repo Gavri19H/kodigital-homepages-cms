@@ -55,8 +55,9 @@ export interface EngineChange {
   quoteDefaultTemplates?: readonly { quoteId: number; templateId: number | null }[];
   /** Slice 3.1e: a version added to or deleted from a funnel's active versions: `copyOf`, a new version drawn exactly as
    *  stored version `copyOf` is (a fork clones its pages, overrides, template, design and version-level dyn); `drop`, an
-   *  active version deleted. */
-  served?: readonly { funnelId: number; copyOf?: number; drop?: number }[];
+   *  active version deleted. G2 (S2-T3w): `blank`, a new version stored as this row with no pages of its own
+   *  (createVariantUnderFunnel). */
+  served?: readonly { funnelId: number; copyOf?: number; drop?: number; blank?: LeadgenFunnelVariantRow }[];
 }
 
 /** Per page, per slot, the ids of the sections it places. */
@@ -145,7 +146,7 @@ export async function affectedFunnels(db: D1Database, change: EngineChange): Pro
 export async function funnelEngines(
   db: D1Database, env: { CACHE: KVNamespace }, funnelIds: readonly number[], change: EngineChange = {},
 ): Promise<Map<string, Engine>> {
-  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [change]);
+  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [change], undefined, false);
   return new Map([...engines!].map(([id, list]) => [id, list[0] ?? "dyn"]));
 }
 
@@ -191,15 +192,20 @@ interface FunnelInputs {
   settings: string | null | undefined;
   shared: ResolvedFunnelPage[];
   versions: { variant: LeadgenFunnelVariantRow; own: ResolvedFunnelPage[]; dyn: Record<string, unknown> | undefined }[];
+  /** G2 (S2-T3w, R-h): the funnel has no active version, and `versions` holds only its last archived version, read as
+   *  the engine its next version must keep. It is never served. */
+  baseline?: true;
 }
 
 // Each funnel is read once; every change is decided over the same reads. `keep` (slice 3.1f): the funnels whose page
-// after the last change carries a look, public id → id (decide).
+// after the last change carries a look, public id → id (decide). `baseline` (G2): a funnel with no active version is
+// decided on its last archived version (loadFunnel), so a theme or frame edit cannot switch the engine its next version gets.
 async function versionEngines(
   db: D1Database, cache: KVNamespace, funnelIds: readonly number[], changes: readonly EngineChange[], keep?: Map<string, number>,
+  baseline = true,
 ): Promise<Map<string, Engine[]>[]> {
   const stored = storedReads(db, cache);
-  const loaded = (await Promise.all(funnelIds.map(id => loadFunnel(db, id))))
+  const loaded = (await Promise.all(funnelIds.map(id => loadFunnel(db, id, baseline))))
     .filter((inputs): inputs is FunnelInputs => inputs !== null);
   // A funnel whose page cannot be built (its public config throws, e.g. a malformed public id) is not served, so it has
   // no engine to keep: it is left out of the comparison and the save goes ahead as today.
@@ -210,7 +216,7 @@ async function versionEngines(
     decided[index] ? [[inputs.funnel.public_id, decided[index]![at]!] as const] : [])));
 }
 
-async function loadFunnel(db: D1Database, funnelId: number): Promise<FunnelInputs | null> {
+async function loadFunnel(db: D1Database, funnelId: number, baseline = true): Promise<FunnelInputs | null> {
   // An older schema without the page or dyn tables has no engine inputs to compare (sections-handlers.ts
   // loadPreviewLivePage reads it as no live page).
   return optional(async () => {
@@ -225,9 +231,16 @@ async function loadFunnel(db: D1Database, funnelId: number): Promise<FunnelInput
     ]);
     if (bundle === null) return null;
     const { quote_settings_json: settings, ...quote } = bundle;
+    // G2 (S2-T3w): no active version → the last archived one, as the baseline only (never served).
+    let rows = variants.results ?? [];
+    const archived = rows.length === 0 && baseline
+      ? await db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'archived' ORDER BY id DESC LIMIT 1")
+        .bind(funnel.id).first<LeadgenFunnelVariantRow>()
+      : null;
+    if (archived !== null) rows = [archived];
     const [shared, versions] = await Promise.all([
       loadSharedPages(db, quote.id).catch(() => []),
-      Promise.all((variants.results ?? []).map(async variant => {
+      Promise.all(rows.map(async variant => {
         const [own, { dyn }] = await Promise.all([
           loadVariantPages(db, variant.id),
           resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id }),
@@ -235,14 +248,15 @@ async function loadFunnel(db: D1Database, funnelId: number): Promise<FunnelInput
         return { variant, own, dyn };
       })),
     ]);
-    return { funnel, quote, settings, shared, versions };
+    return { funnel, quote, settings, shared, versions, ...(archived !== null && { baseline: true as const }) };
   }, null);
 }
 
 // Slice 3.1e: a version added (fork) or deleted. The page serves the first active version, or each active version
 // during an A/B test (resolver.ts loadFunnelEntryVariants), so the funnel keeps its engine when the engines of its
 // active versions, in order and each once, stay the same: a new arm draws as the funnel does, and a deleted first
-// version's successor draws as it did. A funnel with no active version has no page (404), so it has nothing to keep.
+// version's successor draws as it did. G2 (S2-T3w): a funnel with no active version has no page (404); its next version
+// keeps the engine of its last archived version (the baseline), and one with no version at all has nothing to keep.
 async function servedVersionsRefusal(
   env: { DB: D1Database; CACHE: KVNamespace }, funnelIds: readonly number[], change: EngineChange,
 ): Promise<EngineRefusal | null> {
@@ -254,8 +268,11 @@ async function servedVersionsRefusal(
     const edits = (change.served ?? []).filter(edit => edit.funnelId === inputs.funnel.id);
     const copies = await Promise.all(edits.flatMap(edit => edit.copyOf === undefined ? [] : [edit.copyOf])
       .map(id => loadVersion(env.DB, inputs, id)));
-    const served = [...inputs.versions.filter(version => !edits.some(edit => edit.drop === version.variant.id)),
-      ...copies.filter((copy): copy is FunnelInputs["versions"][number] => copy !== null)];
+    const blanks = await Promise.all(edits.flatMap(edit => edit.blank === undefined ? [] : [edit.blank]).map(async variant =>
+      ({ variant, own: [], dyn: (await resolveQuoteDyn(env.DB, inputs.settings,
+        { quoteId: inputs.quote.id, funnelId: inputs.funnel.id, variantId: variant.id })).dyn })));
+    const kept = inputs.baseline ? [] : inputs.versions.filter(version => !edits.some(edit => edit.drop === version.variant.id));
+    const served = [...kept, ...copies.filter((copy): copy is FunnelInputs["versions"][number] => copy !== null), ...blanks];
     // A funnel whose page cannot be built is not served: left out, as versionEngines leaves it out.
     const engines = await Promise.all([
       Promise.all(inputs.versions.map(version => decide(inputs, version, {}, stored))),
