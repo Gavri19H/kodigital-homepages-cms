@@ -46,7 +46,7 @@ interface MapRow {
   owner?: string;
 }
 type Looks = Record<string, Record<string, unknown>>;
-type EffectiveLookFn = (role: string, src: { savedTheme?: Looks; funnelTheme?: Looks; node?: Looks; oldFields?: unknown; rows: MapRow[] }) => Record<string, unknown>;
+type EffectiveLookFn = (role: string, src: { savedTheme?: Looks; funnelTheme?: Looks; node?: Looks; old?: Record<string, Record<string, unknown>>; rows: MapRow[] }) => Record<string, unknown>;
 interface SaveRequest { method: string; url: string; body: unknown }
 interface LookCore {
   effectiveLook: EffectiveLookFn;
@@ -206,7 +206,7 @@ function shapeProblems(entry: string, rows: MapRow[], shape: Shape): string[] {
 
 // ---------- checker 3: read projection (old field → effective look) ----------
 function rowKeys(r: MapRow): string[] {
-  // Assumed: a row with desktop:true reads into the @desktop twin unless its look key already names it (G1: confirm).
+  // Assumed: a row with desktop:true reads into the @desktop twin unless its look key already names it (draw-api §4: "A desktop:true row's keys carry @desktop").
   return (r.look ?? []).map((k) => (r.desktop === true && !k.endsWith("@desktop") ? `${k}@desktop` : k));
 }
 
@@ -252,14 +252,18 @@ function sampleValue(r: MapRow, shape: Shape): unknown {
   const key = (r.look ?? [])[0] ?? "";
   return sampleForSpec(specFor(shape, key), key);
 }
-
-// G1: align with OldFieldSource — draw-api §4 names the type but not its shape. Assumed here: one object per binding
 // owner ("part" | "section" | "theme" | "funnel-theme" | "frame" …) holding the old fields at binding.path.
-function oldFieldsFor(r: MapRow, value: unknown): Record<string, unknown> {
-  const owner = r.binding?.owner ?? "part";
+// Binding owner → (level, record) exactly as look/project.ts OWNERS reads them (draw-api §4, frozen at G1).
+const OLD_AT: Readonly<Record<string, readonly [string, string]>> = {
+  part: ["part", "node"], section: ["part", "section"],
+  "funnel-theme": ["funnel", "theme"], frame: ["funnel", "frame"], theme: ["theme", "theme"],
+};
+function oldFieldsFor(r: MapRow, value: unknown): Record<string, Record<string, unknown>> {
+  const at = OLD_AT[r.binding?.owner ?? "part"];
+  if (!at) return {}; // quote-area:*, offer, …: not look storage
   const record: Record<string, unknown> = {};
   if (value !== undefined && r.binding?.path) setPath(record, r.binding.path, value);
-  return { [owner]: record };
+  return { [at[0]]: { [at[1]]: record } };
 }
 
 function readProjectionProblems(entry: string, checkRows: MapRow[], effRows: MapRow[], eff: EffectiveLookFn, shape: Shape): string[] {
@@ -267,9 +271,9 @@ function readProjectionProblems(entry: string, checkRows: MapRow[], effRows: Map
   for (const r of checkRows) {
     if (!isLook(r) || r.look_kind !== "value" || !r.binding?.path || !r.role) continue;
     const at = `${entry} ${r.control} (${r.binding.path})`;
-    const withValue = eff(r.role, { oldFields: oldFieldsFor(r, sampleValue(r, shape)), rows: effRows });
+    const withValue = eff(r.role, { old: oldFieldsFor(r, sampleValue(r, shape)), rows: effRows });
     for (const k of rowKeys(r)) if (!(k in (withValue ?? {}))) problems.push(`${at}: old field set but effectiveLook(${r.role}) has no "${k}"`);
-    const absent = eff(r.role, { oldFields: oldFieldsFor(r, undefined), rows: effRows });
+    const absent = eff(r.role, { old: oldFieldsFor(r, undefined), rows: effRows });
     for (const k of rowKeys(r)) if (k in (absent ?? {})) problems.push(`${at}: old field absent but effectiveLook(${r.role}) has "${k}" (absent must stay absent)`);
   }
   return problems;
@@ -306,18 +310,18 @@ function engineBodyProblems(where: string, body: unknown, current: unknown): str
   return problems;
 }
 
-// G1: align with planLookSave's `current` (draw-api §4 does not say how the engine is seen). Assumed: the newer engine
-// is a record that already holds the dyn field plus the funnel marker theme_json.engine = "dyn"; the older engine is a
-// record with neither. scope comes from the binding owner.
-function saveFixture(r: MapRow, engine: "older" | "newer", value: unknown): Record<string, unknown> {
-  const owner = r.binding?.owner ?? "part";
-  const scope = owner === "theme" ? "theme" : owner === "funnel-theme" || owner === "frame" ? "funnel" : "part";
-  const current: Record<string, unknown> = {};
-  if (engine === "newer") {
-    setPath(current, r.binding?.path ?? "", value);
-    current.theme_json = { engine: "dyn" };
-  }
-  return { scope, targetId: "s5-fixture", current, control: { id: r.control, value } };
+// `current` per scope as draw-api §4 (frozen): part → { section, node, nodePath }, funnel → { theme, frame }, theme → the
+// ThemeRecord. planLookSave does not choose the engine: on older-engine funnels the editor never calls it (draw-api §4),
+// so only the newer-engine plan is checked here.
+function saveFixture(r: MapRow, value: unknown): Record<string, unknown> | null {
+  const at = OLD_AT[r.binding?.owner ?? "part"];
+  if (!at) return null;
+  const record: Record<string, unknown> = {};
+  setPath(record, r.binding?.path ?? "", value);
+  const current = at[0] === "theme" ? record
+    : at[0] === "funnel" ? { theme: {}, frame: {}, [at[1]]: record }
+    : { section: {}, node: {}, nodePath: [0], [at[1]]: record };
+  return { scope: at[0], targetId: "s5-fixture", current, control: { id: r.control, value } };
 }
 
 function engineSaveProblems(entry: string, rows: MapRow[], core: LookCore, shape: Shape): string[] {
@@ -326,13 +330,8 @@ function engineSaveProblems(entry: string, rows: MapRow[], core: LookCore, shape
     if (!isLook(r) || !r.binding?.path || !hasEngineSegment(r.binding.path)) continue;
     const at = `${entry} ${r.control} (${r.binding.path})`;
     const value = sampleValue(r, shape);
-    const older = saveFixture(r, "older", value);
-    const olderPlan = core.planLookSave({ ...older, rows });
-    if (olderPlan) {
-      const reqs = core.lookSaveRequests(olderPlan);
-      if (reqs.length > 0) problems.push(`${at}: older engine got ${reqs.length} look save request(s); must keep today's write path`);
-    }
-    const newer = saveFixture(r, "newer", value);
+    const newer = saveFixture(r, value);
+    if (!newer) continue;
     const newerPlan = core.planLookSave({ ...newer, rows });
     if (newerPlan) {
       for (const [i, req] of core.lookSaveRequests(newerPlan).entries()) {
@@ -348,8 +347,8 @@ const stubEffectiveLook: EffectiveLookFn = (role, src) => {
   const out: Record<string, unknown> = {};
   for (const r of src.rows) {
     if (r.role !== role || !isLook(r) || r.look_kind !== "value" || !r.binding?.path) continue;
-    const owner = r.binding.owner ?? "part";
-    const v = getPath((src.oldFields as Record<string, unknown> | undefined)?.[owner], r.binding.path);
+    const at = OLD_AT[r.binding.owner ?? "part"];
+    const v = at ? getPath(src.old?.[at[0]]?.[at[1]], r.binding.path) : undefined;
     if (v !== undefined) for (const k of rowKeys(r)) out[k] = v;
   }
   return out;
