@@ -13,13 +13,16 @@ import { isDeepStrictEqual } from "node:util";
 import { chromium, type Browser } from "playwright";
 import { vi } from "vitest";
 import { snapshotToSql } from "../../scripts/dyn-guard/seed-sql";
+import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
 import { previewRequestBody } from "../../src/admin/leadgen/studio/preview";
-import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
+import { componentSeedTemplates, studioCanvasFrameSrcdoc, studioTypeMeta } from "../../src/admin/leadgen/ui-section-studio";
 import admin from "../../src/admin/router";
+import { validateSectionContent } from "../../src/public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../src/public/leadgen/components/registry";
 import { ROLES, lookKeyOffered, roleSelectors } from "../../src/public/leadgen/look/index";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
+import { MEDIA_PENDING_REF } from "../../src/public/view-models/media-url";
 import themes from "../fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 import { todayRenderer, type Renderer } from "./dyn-look-base";
 import { todayAdminRenderer, type AdminRenderer } from "./dyn-look-preview";
@@ -49,9 +52,19 @@ type Row = Record<string, string | number | null>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const parse = (text: unknown): unknown => typeof text === "string" && text !== "" ? JSON.parse(text) : null;
 
+/** A funnel the pages draw: its version, its sections in order and its largest, the visitor page's input and the canvas
+ *  frame document of its largest section. */
+export interface Stage {
+  funnel: Row; variant: Row; sections: Row[]; section: Row; input: ResolvedActivatedFunnel; canvasShell: string;
+}
+
 export interface Check7Harness {
   db: SqliteDb; env: Env; store: Map<string, string>; themesJson: string; themeId: string;
   funnel: Row; variant: Row; input: ResolvedActivatedFunnel;
+  /** CR-S3-5 / CR-S4-9 / CR-S5-9: a second funnel on the same saved theme holding every part type the Studio adds, used
+   *  for a role × place only where the fixture funnel draws none of the role's elements. Absent (a harness built
+   *  elsewhere, e.g. dyn-look-b7-controls): the fixture funnel draws every role. */
+  everyPart?: Stage;
   /** X34: per progress drawing, its frame config (put over the funnel's stored one while a place is drawn with it) and
    *  the visitor page's input resolved with it. */
   progress: Record<Progress, { frame: string; input: ResolvedActivatedFunnel }>;
@@ -186,10 +199,10 @@ const ASSEMBLE = `(({ events, header, layout }) => {
   return "<!doctype html>" + doc.documentElement.outerHTML;
 })`;
 let assembler: Promise<Browser> | undefined;
-async function playDocument(h: Check7Harness, screen: string): Promise<string> {
+async function playDocument(h: Check7Harness, stage: Stage, screen: string): Promise<string> {
   const events = (JSON.parse(screen) as { preview?: { events_html?: unknown } }).preview?.events_html;
   if (typeof events !== "string") throw new Error("Play's screen reply has no runtime document");
-  const res = await adminCall(h.env, "POST", `/variants/${encodeURIComponent(String(h.variant.public_id))}/preview`,
+  const res = await adminCall(h.env, "POST", `/variants/${encodeURIComponent(String(stage.variant.public_id))}/preview`,
     { mode: "frame", play_header: true });
   if (res.status !== 200) throw new Error(`Play's frame reply ${res.status} ${res.text.slice(0, 160)}`);
   const reply = JSON.parse(res.text) as { preview: Obj; play_header?: unknown; play_frame?: boolean };
@@ -209,61 +222,156 @@ async function withProgress<T>(h: Check7Harness, progress: Progress | null, draw
   try { return await draw(); } finally { h.db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(stored, h.funnel.id); }
 }
 
-/** One section drawn in the canvas, the Preview pane (frame_context + match_live) or Play. */
-function drawSection(h: Check7Harness, place: Exclude<Place, "page">, section: Row, progress: Progress | null = null): Promise<string> {
-  return withProgress(h, progress, () => drawStored(h, place, section));
+/** One section of `stage` drawn in the canvas, the Preview pane (frame_context + match_live) or Play. */
+function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row, progress: Progress | null = null): Promise<string> {
+  return withProgress(h, progress, () => drawStored(h, stage, place, section));
 }
-async function drawStored(h: Check7Harness, place: Exclude<Place, "page">, section: Row): Promise<string> {
+async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row): Promise<string> {
   for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
+  const { funnel, variant } = stage;
   if (place === "canvas") {
-    const body = canvasRequestBody(section, h.funnel, h.variant, Number(h.funnel.quote_id), h.themeId);
-    return canvasDocument(h.canvasShell, await h.admin.preview(h.env.DB, h.env, body));
+    const body = canvasRequestBody(section, funnel, variant, Number(funnel.quote_id), h.themeId);
+    return canvasDocument(stage.canvasShell, await h.admin.preview(h.env.DB, h.env, body));
   }
-  if (place === "play") return playDocument(h, await h.admin.play(h.env.DB, h.env, playBody(section, h.funnel, h.variant)));
-  return replyDocument(await h.admin.preview(h.env.DB, h.env, playBody(section, h.funnel, h.variant, true)));
+  if (place === "play") return playDocument(h, stage, await h.admin.play(h.env.DB, h.env, playBody(section, funnel, variant)));
+  return replyDocument(await h.admin.preview(h.env.DB, h.env, playBody(section, funnel, variant, true)));
 }
 
-// The section a role is measured on in canvas, preview and Play (these draw one section): the funnel's first section
+/** How many elements of `role` a document draws, and whether one sits right after an element of a look role. */
+async function roleIn(doc: string, role: string): Promise<{ n: number; after: boolean }> {
+  const own = JSON.stringify(roleSelectors(role).join(","));
+  const others = JSON.stringify(ROLES.flatMap(r => r.elements.filter(e => !e.pseudo).map(e => e.selector)));
+  const page = await (await (assembler ??= chromium.launch())).newPage();
+  try {
+    return await page.evaluate(`(() => {
+      const els = Array.from(new DOMParser().parseFromString(${JSON.stringify(doc)}, "text/html").querySelectorAll(${own}));
+      return { n: els.length, after: els.some(el => { const prev = el.previousElementSibling;
+        return !!prev && ${others}.some(s => prev.matches(s)); }) }; })()`) as { n: number; after: boolean };
+  } finally { await page.close(); }
+}
+
+// The section a role is measured on in canvas, preview and Play (these draw one section): the stage's first section
 // whose drawing in that place has an element of the role right after an element of a look role (so
 // place.above_after.<role> can show there too, when the role offers it), else its first section with an element of the
-// role, else the largest.
-// Chosen once per role × place (× progress drawing).
-const chosen = new Map<string, Promise<Row>>();
-function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: string, progress: Progress | null = null): Promise<Row> {
-  const key = `${place} ${role} ${progress}`;
+// role; null when no section draws one.
+// Chosen once per stage × role × place (× progress drawing).
+const chosen = new Map<string, Promise<Row | null>>();
+function sectionFor(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, role: string, progress: Progress | null = null): Promise<Row | null> {
+  const key = `${stage.funnel.public_id} ${place} ${role} ${progress}`;
   let pending = chosen.get(key);
   if (!pending) chosen.set(key, pending = (async () => {
-    const own = JSON.stringify(roleSelectors(role).join(","));
-    const others = JSON.stringify(ROLES.flatMap(r => r.elements.filter(e => !e.pseudo).map(e => e.selector)));
     const afterOffered = lookKeyOffered(role, "place.above_after.headline");
-    let first: Row | undefined;
-    for (const section of h.sections) {
-      const doc = JSON.stringify(await drawSection(h, place, section, progress));
-      const page = await (await (assembler ??= chromium.launch())).newPage();
-      try {
-        const found = await page.evaluate(`(() => {
-          const els = Array.from(new DOMParser().parseFromString(${doc}, "text/html").querySelectorAll(${own}));
-          return { n: els.length, after: els.some(el => { const prev = el.previousElementSibling;
-            return !!prev && ${others}.some(s => prev.matches(s)); }) }; })()`) as { n: number; after: boolean };
-        if (found.after || (found.n > 0 && !afterOffered)) return section;
-        if (found.n > 0) first ??= section;
-      } finally { await page.close(); }
+    let first: Row | null = null;
+    for (const section of stage.sections) {
+      const found = await roleIn(await drawSection(h, stage, place, section, progress), role);
+      if (found.after || (found.n > 0 && !afterOffered)) return section;
+      if (found.n > 0) first ??= section;
     }
-    return first ?? h.section;
+    return first;
   })());
   return pending;
 }
 
+// CR-S3-5 / CR-S4-9 / CR-S5-9: a role × place is drawn on the fixture funnel when it draws an element of the role there
+// (so every role it already draws is measured as before), else on the every-part funnel. The progress row's own
+// drawings (X34) are the fixture funnel's.
+const pageStage = new Map<string, Promise<Stage>>();
+function stageOfPage(h: Check7Harness, role: string): Promise<Stage> {
+  let pending = pageStage.get(role);
+  if (!pending) pageStage.set(role, pending = (async () => {
+    for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
+    return !h.everyPart || (await roleIn(await h.today.page(h.input, h.record), role)).n > 0 ? fixtureStage(h) : h.everyPart;
+  })());
+  return pending;
+}
+const fixtureStage = (h: Check7Harness): Stage =>
+  ({ funnel: h.funnel, variant: h.variant, sections: h.sections, section: h.section, input: h.input, canvasShell: h.canvasShell });
+
 /** `role`'s elements drawn in one place under the saved theme `record` (the stored themes are what the preview reads):
- *  the page is the funnel's visitor page; canvas, preview and Play draw the role's section (sectionFor). `progress`:
- *  the progress row's drawing (X34; default progressOf(role)). */
+ *  the page is the funnel's visitor page; canvas, preview and Play draw the role's section (sectionFor), on the fixture
+ *  funnel or, where it draws none of the role's elements, on the every-part funnel. `progress`: the progress row's
+ *  drawing (X34; default progressOf(role)). */
 export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
   progress: Progress | null = progressOf(role)): Promise<string> {
   if (place === "page") {
+    const stage = role === undefined || progress !== null ? fixtureStage(h) : await stageOfPage(h, role);
     for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
-    return h.today.page(progress === null ? h.input : h.progress[progress].input, record);
+    return h.today.page(progress === null ? stage.input : h.progress[progress].input, record);
   }
-  return drawSection(h, place, role === undefined ? h.section : await sectionFor(h, place, role, progress), progress);
+  const fixture = fixtureStage(h);
+  if (role === undefined) return drawSection(h, fixture, place, h.section, progress);
+  const own = await sectionFor(h, fixture, place, role, progress);
+  if (own || progress !== null || !h.everyPart) return drawSection(h, fixture, place, own ?? h.section, progress);
+  const every = await sectionFor(h, h.everyPart, place, role);
+  return drawSection(h, h.everyPart, place, every ?? h.everyPart.section);
+}
+
+// --- the every-part funnel (CR-S3-5, CR-S4-9, CR-S5-9) ------------------------------------------------------------
+// Neutral test values only: names and ids below are made up here, the parts are the Studio's own new-part seeds.
+const EVERY_PART = { funnel: "lgf_check7_every_part", variant: "lgv_check7_every_part", section: "lgs_check7_every_part" };
+
+/** Every part type the Studio adds (studio/add-part.ts storedParts), each as the Studio adds it (ui-section-studio.ts
+ *  makeNode + addComponentAt: the type's seed, its required field, two sample choices, default texts and numbers,
+ *  child parts, then the tile's own props), in one section's content. `without`: part ids left out (planted cases). */
+export function everyPartContent(without: readonly string[] = []): { components: Obj[] } {
+  const seeds = componentSeedTemplates() as Record<string, Obj>, meta = studioTypeMeta() as Record<string, { required?: Obj }>;
+  let n = 0;
+  const node = (type: string): Obj => {
+    const id = `q_check7_${++n}`;
+    if (type === "QuestionHeadline") return { type, question_id: id, bind: "section_headline" };
+    if (type === "Subheadline") return { type, question_id: id, bind: "section_subheadline" };
+    const out: Obj = { ...structuredClone(seeds[type] ?? {}), type, question_id: id };
+    const req = meta[type]?.required ?? {};
+    const props = (): Obj => (out.props ??= {}) as Obj;
+    if (req.internal_field) out.internal_field = `field_check7_${n}`;
+    if (req.choices) {
+      if (!(Array.isArray(out.choices) && out.choices.length >= 2)) {
+        out.choices = [1, 2].map(i => ({ label: `Option ${i}`, value: `option_${i}`, analytics_id: `option_${i}`,
+          ...(req.choice_icon ? { icon: "\u2605" } : {}), ...(req.choice_image ? { imageMediaId: MEDIA_PENDING_REF, image_alt: `Option ${i}` } : {}) }));
+      }
+    } else if (Array.isArray(out.choices) && out.choices.length === 0) delete out.choices;
+    for (const k of (req.text_props as string[] | undefined) ?? []) {
+      if (typeof props()[k] !== "string" || !(props()[k] as string).trim()) {
+        props()[k] = k === "html" || k === "panelHtml" ? `Copy for ${type}` : k === "logoMediaId" ? MEDIA_PENDING_REF : `New ${type} text`;
+      }
+    }
+    for (const k of (req.numeric_props as string[] | undefined) ?? []) if (typeof props()[k] !== "number") props()[k] = k === "max" ? 100 : 0;
+    if (type === "TextBlock") {
+      if (typeof props().role !== "string" || !(props().role as string).trim()) props().role = "heading";
+      if (typeof props().text !== "string" || !(props().text as string).trim()) props().text = "New text";
+    }
+    return out;
+  };
+  const components = Object.entries(ADD_PART_TYPES).filter(([id]) => !without.includes(id)).map(([, part]) => {
+    const out = node(part.type);
+    if (part.childTypes?.length) out.children = part.childTypes.map(node);
+    if (part.defaultProps) Object.assign((out.props ??= {}) as Obj, structuredClone(part.defaultProps));
+    return out;
+  });
+  return { components };
+}
+
+/** Adds the every-part funnel next to the fixture funnel: the same quote, saved theme and frame (footer shown on every
+ *  screen), one version, one section holding everyPartContent(). */
+function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, section: Row, content = everyPartContent()): { funnel: Row; variant: Row; section: Row } {
+  const problems = validateSectionContent(content).errors;
+  if (problems.length) throw new Error(`the every-part section is not one the Studio saves: ${JSON.stringify(problems.slice(0, 3))}`);
+  const insert = (table: string, row: Record<string, unknown>): Row => {
+    const { id: _id, ...cols } = row;
+    const keys = Object.keys(cols);
+    const { lastInsertRowid } = db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
+      .run(...keys.map(k => cols[k])) as { lastInsertRowid: number | bigint };
+    return db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(Number(lastInsertRowid)) as Row;
+  };
+  const frame = parse(funnel.frame_config_json) as Obj;
+  const f = insert("leadgen_funnels", { ...funnel, public_id: EVERY_PART.funnel, funnel_name: "Check 7 every part",
+    frame_config_json: JSON.stringify({ ...frame, footer: { ...(frame.footer as Obj), enabled: true, show_on: "always" } }) });
+  const v = insert("leadgen_funnel_variants", { ...variant, public_id: EVERY_PART.variant, funnel_id: f.id, status: "active", ab_test_id: null });
+  const s = insert("leadgen_sections", { ...section, public_id: EVERY_PART.section, section_name: "Check 7 every part",
+    headline_text: "Sample headline", subheadline_text: "Sample subheadline", image_json: null, content_json: JSON.stringify(content),
+    content_html: null, continue_mode: "button", design_overrides_json: null, display_mode: null, continue_timing_json: null, dyn_json: null });
+  insert("leadgen_funnel_variant_sections", { variant_id: v.id, quote_id: null, section_id: s.id, position: 0, page_id: null, slot_id: null });
+  return { funnel: f, variant: v, section: s };
 }
 
 let harness: Promise<Check7Harness> | undefined;
@@ -326,7 +434,16 @@ export function setup(): Promise<Check7Harness> {
       progress[p] = { frame: frames[p], input: await today.resolve(env.DB, site, { ...funnel, frame_config_json: frames[p] }, variant) };
     }
     db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(funnel.frame_config_json, funnel.id);
-    return { db, env, store, themesJson, themeId, funnel, variant, sections, section, input, progress, canvasShell,
+    const every = addEveryPart(db, funnel, variant, section);
+    const everyEngine = await adminCall(env, "GET", `/funnels/${encodeURIComponent(EVERY_PART.funnel)}/engine`);
+    if (everyEngine.status !== 200 || (JSON.parse(everyEngine.text) as { dyn_engine?: boolean }).dyn_engine !== true) {
+      throw new Error(`the every-part funnel is not on the newer engine (${everyEngine.status} ${everyEngine.text.slice(0, 160)})`);
+    }
+    const everyPart: Stage = { ...every, sections: [every.section], input: await today.resolve(env.DB, site, every.funnel, every.variant),
+      canvasShell: studioCanvasFrameSrcdoc(parse(every.section.content_json) as Parameters<Renderer["canvas"]>[0],
+        today.design(every.variant.funnel_design_id as string | null),
+        { headline_text: every.section.headline_text as string, subheadline_text: every.section.subheadline_text as string }) };
+    return { db, env, store, themesJson, themeId, funnel, variant, sections, section, input, progress, canvasShell, everyPart,
       today, admin: adminToday, record: (themes as Record<string, Obj>)[themeId]! };
   })();
 }
