@@ -7,9 +7,13 @@
 // Drawing matches the Studio preview (studio/preview.ts): the same request body builder, the reply's css + html put
 // into a srcdoc iframe with sandbox="allow-same-origin" and no scripts. No per-card picture difference is shown: the
 // operator copy tool (`npm run looks:copy`) is a stub in this tree and writes no per-funnel file the editor can read.
+// S9-m3: once both frames of a card have loaded, the card says "Identical" or lists its differences element by element
+// (compare-diff.ts). A card whose frames do not load within LOOKS_MOVE_COMPARE_TIMEOUT_MS says it could not be
+// compared and, like a card that failed to draw, keeps the move button hidden.
 // Browser code, embedded into the panel notice (panel.ts) as a function expression; text goes in with textContent only.
 import { embedFn } from "../embed-fn";
 import { previewRequestBody } from "../studio/preview";
+import { LOOKS_MOVE_COMPARE_FAILED, LOOKS_MOVE_COMPARE_TIMEOUT_MS, LOOKS_MOVE_IDENTICAL, looksMoveDiffScript } from "./compare-diff";
 
 export const LOOKS_MOVE_OLDER_LABEL = "Older engine";
 export const LOOKS_MOVE_NEWER_LABEL = "Newer engine";
@@ -22,6 +26,7 @@ export const LOOKS_MOVE_RELOAD = "Reload the page to change looks";
 export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId, onMoved) {
   var api = '/api/admin/leadgen';
   var buildBody = ${embedFn(previewRequestBody)};
+  var diffDocs = ${looksMoveDiffScript};
   var id = String(funnelId == null ? '' : funnelId);
   var older = ${JSON.stringify(LOOKS_MOVE_OLDER_LABEL)}, newer = ${JSON.stringify(LOOKS_MOVE_NEWER_LABEL)};
   var run = (host.__lgCompareRun || 0) + 1;
@@ -71,9 +76,11 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
       frames[pair[0]] = frame;
     });
     var note = el('p', { role: 'status', style: 'margin:4px 0 0' });
+    var diff = el('div', { 'data-lg-looks-compare-diff': '', style: 'margin:4px 0 0' });
     node.appendChild(row);
     node.appendChild(note);
-    return { node: node, frames: frames, note: note };
+    node.appendChild(diff);
+    return { node: node, frames: frames, note: note, diff: diff };
   }
   function previewBody(sectionId, section) {
     var body = buildBody({ content: section.content_json, viewport: 'mobile', designOverrides: section.design_overrides_json,
@@ -93,7 +100,19 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     if (section.display_mode === 'popup') body.display_mode = 'popup';
     return body;
   }
+  // Resolves with the frame's document on the first load after its srcdoc is set.
+  function loaded(frame) {
+    return new Promise(function (resolve) {
+      frame.addEventListener('load', function onLoad() {
+        frame.removeEventListener('load', onLoad);
+        resolve(frame.contentDocument);
+      });
+    });
+  }
+  // Draws both frames; resolves with { done } once both are drawn, done being the card's compare (rejected if it
+  // cannot be compared). The promise is wrapped so the draw does not wait for the compare.
   function drawCard(sectionId, row) {
+    var docs = {};
     return request('GET', '/sections/' + encodeURIComponent(sectionId)).then(function (reply) {
       if (!reply.ok || !reply.body) throw new Error(failText(reply, 'This card could not be read'));
       var body = previewBody(sectionId, reply.body);
@@ -102,11 +121,45 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
           var preview = drawn.body && drawn.body.preview;
           if (!drawn.ok || !preview || typeof preview.html !== 'string') throw new Error(failText(drawn, 'This card could not be drawn'));
           if (!current()) return;
+          docs[engine] = loaded(row.frames[engine]);
           row.frames[engine].setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8">' +
             '<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;overflow-wrap:anywhere}</style><style>' +
             (preview.css || '') + '</style></head><body>' + preview.html + '</body></html>');
         });
       }));
+    }).then(function () {
+      if (!current()) return null;
+      return { done: compareCard(row, docs) };
+    });
+  }
+  function compareCard(row, docs) {
+    var failed = ${JSON.stringify(LOOKS_MOVE_COMPARE_FAILED)};
+    row.diff.textContent = 'Comparing…';
+    var timer;
+    var timeout = new Promise(function (resolve, reject) {
+      timer = setTimeout(function () { reject(new Error(failed)); }, ${LOOKS_MOVE_COMPARE_TIMEOUT_MS});
+    });
+    return Promise.race([Promise.all([docs.classic, docs.dyn]), timeout]).then(function (pair) {
+      clearTimeout(timer);
+      if (!current()) return;
+      if (!pair[0] || !pair[1]) throw new Error(failed);
+      var result;
+      try { result = diffDocs(pair[0], pair[1]); } catch (e) { throw new Error(failed); }
+      row.diff.textContent = '';
+      if (result.identical) {
+        row.diff.appendChild(el('p', { 'data-lg-looks-compare-identical': '', style: 'margin:0;font-weight:600' },
+          ${JSON.stringify(LOOKS_MOVE_IDENTICAL)}));
+        return;
+      }
+      var list = el('ul', { 'data-lg-looks-compare-differences': '', style: 'margin:0;padding-left:20px;font-size:13px' });
+      result.lines.forEach(function (line) { list.appendChild(el('li', {}, line)); });
+      row.diff.appendChild(list);
+    }, function (error) {
+      clearTimeout(timer);
+      throw error;
+    }).catch(function (error) {
+      if (current()) row.diff.textContent = failed;
+      throw error;
     });
   }
   function confirmStep(area, shownToken) {
@@ -149,23 +202,31 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     if (!reply.ok || !body || typeof body.token !== 'string' || !Array.isArray(body.cards)) {
       throw new Error(failText(reply, 'The comparison could not be loaded'));
     }
-    var cards = body.cards, failed = 0, chain = Promise.resolve();
+    var cards = body.cards, failed = 0, uncompared = 0, compares = [], chain = Promise.resolve();
     status.textContent = 'Drawing ' + cards.length + ' card' + (cards.length === 1 ? '' : 's') + ' in both engines…';
     cards.forEach(function (card, index) {
       var row = cardRow(card, index);
       cardsBox.appendChild(row.node);
       chain = chain.then(function () {
         if (!current()) return;
-        return drawCard(card.section_public_id, row).catch(function (error) {
+        return drawCard(card.section_public_id, row).then(function (compared) {
+          // The next card is drawn while this one loads and compares; the move waits for every comparison.
+          if (compared) compares.push(compared.done.catch(function () { uncompared++; }));
+        }, function (error) {
           failed++;
           row.note.textContent = (error && error.message) || 'This card could not be drawn.';
         });
       });
     });
-    return chain.then(function () {
+    return chain.then(function () { return Promise.all(compares); }).then(function () {
       if (!current()) return;
       if (failed) {
         status.textContent = failed + ' of ' + cards.length + ' cards could not be drawn, so the funnel cannot be moved yet.';
+        againButton(area);
+        return;
+      }
+      if (uncompared) {
+        status.textContent = uncompared + ' of ' + cards.length + ' cards could not be compared, so the funnel cannot be moved yet.';
         againButton(area);
         return;
       }
