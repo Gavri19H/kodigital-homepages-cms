@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { adminCall, b3Setup } from "./helpers/dyn-look-b3";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
-import { OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
+import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { affectedFunnels } from "../src/public/leadgen/look/engine-guard";
 import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
@@ -621,6 +621,38 @@ const planIn = async (fx: PartFx, body: unknown) => {
   const res = await adminCall(fx.h.env, "POST", "/looks/plan", body);
   return { status: res.status, body: JSON.parse(res.text) as Record<string, unknown> };
 };
+/** Run `body` with a new section holding one plain (older-engine) part, placed in both the older- and the newer-engine
+ *  funnel (one placement row on each funnel's first variant), then remove the rows and the section. */
+async function withSharedOlderSection(fx: PartFx, body: (shared: { sectionId: string; part: { partType: string; partIndex: number } }) => Promise<void>): Promise<void> {
+  const db = fx.h.db;
+  const cols = (db.prepare("PRAGMA table_info(leadgen_sections)").all() as { name: string }[]).map(c => c.name).filter(c => c !== "id");
+  const src = db.prepare("SELECT * FROM leadgen_sections WHERE id = ?").get(fx.sectionRowId) as Record<string, unknown>;
+  const publicId = `${String(src["public_id"]).slice(0, -1)}${String(src["public_id"]).endsWith("z") ? "y" : "z"}`;
+  const partType = "DropdownQuestion";
+  const values: Record<string, unknown> = { ...src, public_id: publicId, content_json: JSON.stringify({ components: [{ type: partType, question_id: "q_shared", props: {} }] }) };
+  const made = db.prepare(`INSERT INTO leadgen_sections (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map(c => values[c]));
+  const variantOf = (funnel: string) => (db.prepare(`SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE f.public_id = ? ORDER BY v.id LIMIT 1`).get(funnel) as { id: number }).id;
+  const place = db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (?, ?, 999)");
+  const rows = [place.run(variantOf(fx.classic), made.lastInsertRowid), place.run(variantOf(fx.funnel), made.lastInsertRowid)];
+  // The section is named by its row id (the route takes a row id or a public id).
+  try { await body({ sectionId: String(made.lastInsertRowid), part: { partType, partIndex: 0 } }); } finally {
+    for (const r of rows) db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE id = ?").run(r.lastInsertRowid);
+    db.prepare("DELETE FROM leadgen_sections WHERE id = ?").run(made.lastInsertRowid);
+  }
+}
+/** Run `body` with no placement of the section (every placement row taken out), then put them back as they were. */
+async function withoutPlacements(fx: PartFx, body: () => Promise<void>): Promise<void> {
+  const rows = fx.h.db.prepare("SELECT * FROM leadgen_funnel_variant_sections WHERE section_id = ?").all(fx.sectionRowId) as Record<string, unknown>[];
+  fx.h.db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE section_id = ?").run(fx.sectionRowId);
+  try { await body(); } finally {
+    for (const r of rows) {
+      const cols = Object.keys(r);
+      fx.h.db.prepare(`INSERT INTO leadgen_funnel_variant_sections (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+        .run(...cols.map(c => r[c]));
+    }
+  }
+}
 /** The grey rule: grey is what the funnel draws for the role (the funnel scope's values), never the part's own. */
 function greyProblems(grey: unknown, funnelValues: unknown): string[] {
   const problems: string[] = [];
@@ -684,16 +716,39 @@ describe.skipIf(!hasSqlite)("plan route: part scope (CR-S6-11)", () => {
     expect(after.bytes === before.bytes).toBe(true);
   }, 120_000);
 
-  it("an older-engine funnel: the part is read, its changes are refused (409)", async () => {
+  it("changes follow the section save's rule: refused (409) unless at least one funnel uses the section and every one runs the newer engine", async () => {
     const fx = await partSetup();
     const before = storedState(fx.h);
-    const read = await planIn(fx, partBody(fx, { role: "headline", funnelId: fx.classic }));
-    expect(read.status).toBe(200);
-    expect(read.body["engine"]).toBe("classic");
-    const refused = await planIn(fx, partBody(fx, { role: "headline", funnelId: fx.classic, changes: { "text.size": 24 } }));
-    expect(refused.status).toBe(409);
-    expect(refused.body).toEqual({ error: OLDER_ENGINE_REFUSAL });
+    const change = { role: "headline", changes: { "text.size": 24 } };
+    // A section of the older-engine funnel, also placed in the newer one: read from either funnel, changes refused from
+    // both (the section save writes no part look while any funnel using it runs the older engine).
+    await withSharedOlderSection(fx, async shared => {
+      const body = (extra: Record<string, unknown>) => ({ scope: "part", targetId: shared.sectionId, part: shared.part, ...extra });
+      const read = await planIn(fx, body({ role: "headline", funnelId: fx.classic }));
+      expect(read.status).toBe(200);
+      expect(read.body["engine"]).toBe("classic");
+      for (const funnelId of [fx.classic, fx.funnel]) {
+        const refused = await planIn(fx, body({ ...change, funnelId }));
+        expect(refused.status, funnelId).toBe(409);
+        expect(refused.body, funnelId).toEqual({ error: OLDER_ENGINE_REFUSAL });
+      }
+    });
+    // No funnel uses the section: read, changes refused (the save writes no part look there).
+    await withoutPlacements(fx, async () => {
+      const { funnelId: _f, ...unnamed } = partBody(fx, change);
+      const refused = await planIn(fx, unnamed);
+      expect(refused.status).toBe(409);
+      expect(refused.body).toEqual({ error: NO_FUNNEL_REFUSAL });
+    });
     expect(storedState(fx.h).bytes === before.bytes).toBe(true);
+  }, 120_000);
+
+  it("a funnelId that does not use the section answers 400 (grey and engine come only from a funnel that places it)", async () => {
+    const fx = await partSetup();
+    const r = await planIn(fx, partBody(fx, { role: "headline", funnelId: fx.classic }));
+    expect(r.status).toBe(400);
+    expect(r.body["fields"]).toHaveProperty("funnelId");
+    expect(String(r.body["error"])).toMatch(/^[A-Z].*\.$/);
   }, 120_000);
 
   it("a bad part answers 400 or 404 in plain English; a funnel is named or found from the section; nothing is written", async () => {

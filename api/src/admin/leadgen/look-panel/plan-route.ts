@@ -24,7 +24,7 @@ import { locatePart } from "../looks-copy/save-plan";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
-import { funnelRunsDynEngine, resolveSectionRow, sectionRowToApi } from "../sections-handlers";
+import { funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
 import { lookPanelRole } from "./model";
 
 type Obj = Record<string, unknown>;
@@ -36,9 +36,11 @@ const TARGET: Readonly<Record<LookScope, string>> = { theme: "saved theme", funn
 
 /** Plain-English refusal of an edit on an older-engine funnel (the panel shows the same words, panel.ts). */
 export const OLDER_ENGINE_REFUSAL = "This funnel runs on the older page engine, which does not draw looks, so its looks can't be changed here.";
+/** Part scope: no funnel uses the section, so the section save writes no part look (sectionOnNewerEngine). */
+export const NO_FUNNEL_REFUSAL = "No funnel uses this section yet, so the looks of its parts can't be changed here.";
 
 /** A funnel's stored looks as the funnel scope reads them; null when the funnel is not found. */
-async function readFunnel(c: AdminContext, idParam: string): Promise<{ id: string; engine: Engine; current: Obj; src: StoredLooks } | null> {
+async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: number; id: string; engine: Engine; current: Obj; src: StoredLooks } | null> {
   const funnel = await resolveFunnelRow(c.env.DB, idParam);
   if (funnel === null) return null;
   const id = funnel.public_id;
@@ -52,7 +54,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ id: strin
   // D9/B3: the saved theme with the funnel's own values beside theme_id on top (what this funnel draws).
   const saved = withFunnelOwnValues(savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId), theme);
   return {
-    id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
+    rowId: funnel.id, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
       old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: MAP_ROWS,
@@ -124,15 +126,26 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (!at) {
       return c.json({ error: `This section has no "${partType}" part number ${partIndex} (parts of one type are counted from 0, in page order).` }, 404);
     }
-    // The funnel the part is edited in: the one named, else the one funnel that places the section.
+    // The funnel the part is edited in: the one named (it must use the section), else the one funnel that places it.
+    const placing = await affectedFunnels(c.env.DB, { sections: [row] });
     let funnelRef = typeof funnelId === "string" ? funnelId.trim() : null;
     if (funnelRef === null) {
-      const placing = await affectedFunnels(c.env.DB, { sections: [row] });
       if (placing.length > 1) return bad("funnelId", "This section is used by more than one funnel: say which funnel it is edited in (funnelId).");
       if (placing.length === 1) funnelRef = String(placing[0]);
     }
     const funnel = funnelRef === null ? null : await readFunnel(c, funnelRef);
-    if (funnelRef !== null && funnel === null) return c.json({ error: "Not Found" }, 404);
+    if (funnelRef !== null && funnel === null) {
+      return c.json({ error: funnelId === undefined ? "The funnel that uses this section could not be read." : "Not Found" }, 404);
+    }
+    if (funnel !== null && !placing.includes(funnel.rowId)) {
+      return bad("funnelId", "This funnel does not use this section: name a funnel the section is placed in (funnelId).");
+    }
+    // The section save writes a part's look only when at least one funnel uses the section and every one of them runs
+    // the newer engine (sectionOnNewerEngine): changes are refused by that same rule, never by one funnel's engine.
+    if (changes !== undefined) {
+      if (placing.length === 0) return c.json({ error: NO_FUNNEL_REFUSAL }, 409);
+      if (!(await sectionOnNewerEngine(c, row))) return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
+    }
     engine = funnel?.engine ?? null;
     grey = funnel?.src ?? { rows: MAP_ROWS };
     const partOld = { node: at.node, section };
