@@ -19,8 +19,8 @@
 // control. Pure: no I/O.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, oldFieldOf } from "./project";
-import { lookSaveRequests, mergedLooks, planLookSave, rowKeys, type LookSaveRequest } from "./save";
+import { bindingHomes, oldFieldOf, rowLookKey, rowRoles } from "./project";
+import { lookSaveRequests, mergedLooks, planLookSave, rowKeys, withCompanions, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -58,7 +58,7 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): Map
   return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part") : [];
 }
 
-/** S2-B4: what `row`'s control shows in `record` (holding none of its old fields) for the role's new keys at the
+/** S2-B4: what `row`'s control shows in `record` (holding none of its old fields) for all its destinations at the
  *  control's scope (`looks`): the stored value (a preset's option, else the value itself, a "<n>px" text as n, a #RRGGBB
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
@@ -66,6 +66,7 @@ export function shownField(row: MapRow, record: Obj, looks: unknown): { path: st
   const values = roleLooks(looks, row.role);
   if (!values || oldFieldOf(row, record)) return undefined;
   const b = row.binding;
+  const scope = b.owner === "part" || b.owner === "section" ? "part" : b.owner === "theme" ? "theme" : "funnel";
   const homes = bindingHomes(row, record);
   // With several possible destinations, only an option can identify which field to show.
   const home = homes.length === 1 ? homes[0] : undefined;
@@ -84,7 +85,7 @@ export function shownField(row: MapRow, record: Obj, looks: unknown): { path: st
     if (e.path && !Object.hasOwn(row.options, optionKey(e.stored))) trial(e.stored, e.path);
   }
   const first = row.look[0];
-  const v = first === undefined ? undefined : values[row.desktop && !first.endsWith("@desktop") ? `${first}@desktop` : first];
+  const v = first === undefined ? undefined : values[rowLookKey(row, first)];
   // Only direct numbers need the inverse. The options above already name their stored values.
   const numberTrial = (n: number) => {
     const stored = row.factor === undefined ? n : n / row.factor;
@@ -100,13 +101,13 @@ export function shownField(row: MapRow, record: Obj, looks: unknown): { path: st
     const field = oldFieldOf(row, setPath({ type: record.type }, t.path, t.stored));
     if (!field || field.stored !== t.stored) continue;
     const { look } = field;
-    if (row.factor !== undefined) {
-      const scope = b.owner === "part" || b.owner === "section" ? "part" : b.owner === "theme" ? "theme" : "funnel";
-      if (validateLook({ [row.role]: look }, scope).length) continue;
-    }
-    if (Object.keys(look).length && Object.entries(look).every(([k, x]) => Object.hasOwn(values, k) && JSON.stringify(values[k]) === JSON.stringify(x))) {
-      return { ...t, look };
-    }
+    if (!Object.keys(look).length) continue;
+    const expected = withCompanions(row, look, scope);
+    if ((row.factor !== undefined || row.companions) && validateLook(expected, scope).length) continue;
+    if (Object.entries(expected).every(([role, keys]) => {
+      const stored = roleLooks(looks, role);
+      return stored && Object.entries(keys).every(([k, x]) => Object.hasOwn(stored, k) && JSON.stringify(stored[k]) === JSON.stringify(x));
+    })) return { ...t, look };
   }
   return undefined;
 }
@@ -148,8 +149,10 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
   const was = own ?? (stored && shownField(row, stored, looks));
   const next = oldFieldOf(row, now);
   if (next) return same(next.look, was?.look) ? null : { value: next.stored };
-  const kept = rowKeys(row).every(k => JSON.stringify(roleLooks(looks, row.role)?.[k]) === JSON.stringify(roleLooks(nowLooks, row.role)?.[k]));
-  return resets && was && !own && kept ? { value: null } : null;
+  if (!resets || !was || own) return null;
+  const kept = rowRoles(row).every(role => rowKeys(row, role).every(k =>
+    JSON.stringify(roleLooks(looks, role)?.[k]) === JSON.stringify(roleLooks(nowLooks, role)?.[k])));
+  return kept ? { value: null } : null;
 }
 
 const byQuestion = (content: unknown) => {
@@ -240,23 +243,26 @@ export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, 
   return withoutEchoes(isObj(before) ? before : {}, after, frameRows(rows), looks);
 }
 
-/** The funnel's theme_json and frame config with each frame edit written through its row: the new keys merged into
- *  theme_json.looks (beside theme_id or inside the funnel's own theme; no other key changes), the frame's old fields
- *  cleared. undefined when no edit could be planned. */
+/** The funnel's theme_json and frame config with each frame edit written through its row. A companion may also
+ *  clear a field on the funnel's own theme. undefined when no edit could be planned. */
 export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits: readonly LookEdit[],
   rows: readonly MapRow[] = MAP_ROWS): { theme: Obj; frame: Obj } | undefined {
   let out: { theme: Obj; frame: Obj } | undefined;
   for (const { row, value } of edits) {
     const current = out ?? { theme, frame };
     const requests = planned(() => planLookSave({ scope: "funnel", targetId: funnelId, rows, current, control: { id: row.control, value } }));
-    const looks = requests?.[0]?.body as Obj | undefined;
-    // Only {looks} on the funnel's theme and the frame: a plan that clears a theme field keeps today's path (none today).
-    if (!looks || Object.keys(looks).length !== 1 || !isObj(looks.looks)) continue;
+    const body = requests?.[0]?.body as Obj | undefined;
+    if (!body) continue;
     const cleared = requests!.find(r => r.url.endsWith("/frame"))?.body as Obj | undefined;
-    const merged = mergedLooks(current.theme.looks, looks.looks as Parameters<typeof mergedLooks>[1]);
-    const next: Obj = { ...current.theme };
-    if (merged) next.looks = merged;
-    else delete next.looks;
+    let next: Obj;
+    if (isObj(body.theme_json)) next = body.theme_json;
+    else if (isObj(body.looks)) {
+      next = { ...current.theme };
+      if (isObj(body.dyn)) next.dyn = { ...(isObj(next.dyn) ? next.dyn : {}), ...body.dyn };
+      const merged = mergedLooks(current.theme.looks, body.looks as Parameters<typeof mergedLooks>[1]);
+      if (merged) next.looks = merged;
+      else delete next.looks;
+    } else continue;
     out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
   }
   return out;
