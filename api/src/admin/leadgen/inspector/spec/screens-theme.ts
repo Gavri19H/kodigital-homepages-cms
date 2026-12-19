@@ -239,6 +239,7 @@ const themeDetailBindings: Record<string, Binding> = {
   [popupTab + "shape"]: savedKey("K7b-30", { valueMap: choices({
     "Card over dimmed page": "card", "Sheet from bottom": "sheet", "Full screen": "full",
     "Sheet on phones, card on desktop": "sheet_card", "Small toast": "toast",
+    "Side drawer": "side_drawer",
   }) }),
   [popupTab + "corners"]: savedField("dyn.popups.corner", {
     absentOption: "Funnel default", valueMap: choices({ Square: "none", Small: "small", Medium: "medium", Large: "large" }),
