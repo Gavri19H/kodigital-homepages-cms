@@ -8,7 +8,7 @@
 //    the drawn boxes must match, and every computed difference is printed with its numbers (b11_diff lines).
 // 2. The four precedence cases in page, canvas, preview and Play at 390 and 1280.
 // 3. Planted: a drawing that writes only the custom property (--lg-look-tick) is flagged (no ✓ drawn).
-// 4. Known differences (G2, KNOWN): Band's picked card colours follow the theme field, asserted as named and printed.
+// 4. Band's picked card colours (G2): the look tick draws them as the theme field does, (a) and (b) as in 1.
 // Neutral values only.
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
@@ -174,29 +174,27 @@ describe("label style proof: the look draws as the theme field (visitor page)", 
   }
 });
 
-// S0: "if one can't draw the same, say so, don't hide it". Named known differences (G2): today's drawing is asserted
-// as named and printed (b11_known); a case fails once the two draw the same, so the name cannot go stale.
-const G2_BAND_CARD = "G2: Band's picked card colours follow the theme field (answer-cards.ts card rule cannot read the look tick)";
-const KNOWN: Readonly<Record<string, { reason: string; show: Record<string, string>; field: Record<string, string> }>> = {
-  ...Object.fromEntries(WIDTHS.map(width => [`band ${width} picked card colours`, { reason: G2_BAND_CARD,
-    show: { "background-color": "rgb(237, 244, 251)", "border-top-color": "rgb(15, 31, 61)" },
-    field: { "background-color": "rgb(255, 255, 255)", "border-top-color": "rgba(0, 0, 0, 0)" } }])),
-};
-describe("known differences (G2)", () => {
+// S2-T3d (G2): Band's picked card colours follow the look tick as they follow the theme field: (a) look show with the
+// field off = the field on; (b) look hide with the field on = the field off. Printed as b11_band lines.
+const BAND_CARD = ["background-color", "border-top-color", "box-shadow"];
+const bandCard = (d: Drawn) => Object.fromEntries(BAND_CARD.map(p => [p, d.cardCss[p]]));
+describe("band picked card colours follow the look tick (G2)", () => {
   for (const width of WIDTHS) {
-    const name = `band ${width} picked card colours`;
-    test(`${name}: look show with the field off vs the field on (${KNOWN[name]!.reason})`, async () => {
-      const known = KNOWN[name]!;
+    test(`band ${width} picked card colours: (a) show with the field off = the field on; (b) hide with the field on = the field off`, async () => {
       const h = await setup();
-      const fieldOn = await measure(await draw(h, "page", { card: { label: "band", selected_tick: true } }), width);
-      const showOff = await measure(await draw(h, "page", { card: { label: "band", selected_tick: false }, theme: "show" }), width);
-      const pick = (d: Drawn) => Object.fromEntries(Object.keys(known.show).map(p => [p, d.cardCss[p]]));
-      const [show, field] = [pick(showOff), pick(fieldOn)];
-      if (JSON.stringify(show) === JSON.stringify(field)) {
-        throw new Error(`${name}: a named known difference now draws the same (${JSON.stringify(show)}); take it out of KNOWN (${known.reason})`);
-      }
-      console.log(`b11_known ${name}: look show, field off ${JSON.stringify(show)} vs field on ${JSON.stringify(field)}: ${known.reason}`);
-      expect({ show, field }, known.reason).toEqual({ show: known.show, field: known.field });
+      const on = { label: "band", selected_tick: true }, off = { label: "band", selected_tick: false };
+      const [fieldOn, showOff, fieldOff, hideOn] = [
+        await measure(await draw(h, "page", { card: on }), width),
+        await measure(await draw(h, "page", { card: off, theme: "show" }), width),
+        await measure(await draw(h, "page", { card: off }), width),
+        await measure(await draw(h, "page", { card: on, theme: "hide" }), width),
+      ];
+      for (const d of [fieldOn, showOff, fieldOff, hideOn]) expect(d.found, "a picture-answer card is drawn").toBe(true);
+      console.log(`b11_band ${width} (a) field on ${JSON.stringify(bandCard(fieldOn))} | show ${JSON.stringify(bandCard(showOff))}`);
+      console.log(`b11_band ${width} (b) field off ${JSON.stringify(bandCard(fieldOff))} | hide ${JSON.stringify(bandCard(hideOn))}`);
+      expect(bandCard(fieldOn), "the field on and off draw different picked card colours").not.toEqual(bandCard(fieldOff));
+      expect(bandCard(showOff), "(a) the same picked card colours").toEqual(bandCard(fieldOn));
+      expect(bandCard(hideOn), "(b) the same picked card colours").toEqual(bandCard(fieldOff));
     }, TIMEOUT);
   }
 });
