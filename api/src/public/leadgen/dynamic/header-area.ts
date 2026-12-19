@@ -1,5 +1,6 @@
+import { getHeaderSettingsRoute, putHeaderSettingsRoute } from "../../../admin/leadgen/looks-header/settings";
 import { projectHeaderArea, validateHeaderArea, type HeaderArea } from "./header-area/model";
-import { registerDynQuoteArea } from "./registry";
+import { registerDynAdminRoute, registerDynQuoteArea } from "./registry";
 
 export function register(): void {
   registerDynQuoteArea({
@@ -10,4 +11,6 @@ export function register(): void {
       return projected ? [projected.section] : [];
     },
   });
+  registerDynAdminRoute(getHeaderSettingsRoute);
+  registerDynAdminRoute(putHeaderSettingsRoute);
 }
