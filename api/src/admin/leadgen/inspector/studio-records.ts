@@ -1064,6 +1064,8 @@ export function studioRecordsScript(): string {
     var bindings = boot ? JSON.parse(boot.textContent).bindings || {} : {};
     var mark = 'data-insp-engine-only';
     function dynOnly(binding) {
+      // G2 (S2-T3v): a row whose saved value the classic engine never draws (e.g. Button › Corners).
+      if (binding && binding.classicHidden === true) return true;
       if (!binding || binding.owner !== 'theme') return false;
       var paths = [binding.path, binding.config && binding.config.groupKey].concat(binding.owns || []);
       return paths.some(function (path) { return typeof path === 'string' && path.indexOf('dyn.') === 0; });
