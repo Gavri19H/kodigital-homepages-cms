@@ -65,9 +65,12 @@ const has = (...subs: string[]) => (s: string): boolean => subs.every((x) => s.i
 
 const EXPECTED: Record<(typeof S5_ROLES)[number], Expect[]> = {
   header_row: [
+    // band, the header box (.lg-header carries its own background, padding, shadow) and the extras strip: today's header
+    // colour paints all three (designs/frame.ts renderHeaderBackgroundStyle).
     { where: { part: "frame" }, desc: "band .lg-frame-header", sample: ".lg-frame-region.lg-frame-header",
-      match: (s) => s.includes(".lg-frame-header") && !s.includes(".lg-header-inner") },
-    { where: { part: "frame" }, desc: "row .lg-header-inner", sample: ".lg-frame-header > .lg-header > .lg-header-inner", match: has(".lg-header-inner") },
+      match: (s) => s.includes(".lg-frame-header") && !/\.lg-header(?![-\w])/.test(s) && !s.includes("-extras") },
+    { where: { part: "frame" }, desc: "box .lg-header", sample: ".lg-frame-header > .lg-header", match: (s) => /\.lg-header(?![-\w])/.test(s) },
+    { where: { part: "frame" }, desc: "extras .lg-frame-header-extras", sample: ".lg-frame-header > .lg-frame-header-extras", match: has(".lg-frame-header-extras") },
   ],
   pinned_bar: [
     { where: { part: "part-sticky" }, desc: "[data-lg-stick] group", sample: ".lg-stack[data-lg-stick]", match: has("[data-lg-stick") },
@@ -203,9 +206,9 @@ describe("dyn-look-s5-roles", () => {
         expect(declaredProblems(r, EXPECTED[r], syntheticDeclare(r, i)).length, r).toBeGreaterThan(0);
       }
     });
-    it("planted: the band selector alone does not satisfy the header row element", () => {
+    it("planted: band + the inner logo row (not the header box) does not satisfy the header row", () => {
       const role = syntheticRole("header_row");
-      role.elements = [{ part: "frame", selector: ".lg-frame-region.lg-frame-header" }];
+      role.elements = [{ part: "frame", selector: ".lg-frame-region.lg-frame-header" }, { part: "frame", selector: ".lg-frame-header > .lg-header > .lg-header-inner" }];
       expect(roleElementProblems("header_row", EXPECTED.header_row, role).length).toBeGreaterThan(0);
     });
   });
