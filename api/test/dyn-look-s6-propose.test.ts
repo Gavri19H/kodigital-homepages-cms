@@ -77,6 +77,8 @@
 //  76. (answer cards r4, B6) Store a slide measured in 0 ms (a jump) as an entrance -> test 30 red.
 //  77. (answer cards r4, B6) Store a slide the whole list shares (a block shift) as an entrance -> test 30 red.
 //  78. (answer cards r4, B5') Pair left-over pictures by total count instead of kind by kind -> test 30 red.
+//  79. (X61 c) Measure the picked look only on the box around the words, not on the answer card's own box -> test 31 red.
+//  80. (X61 c) Store nothing for a picked look with no transform (so another type's scale becomes the theme's) -> test 31 red.
 //  45. (answer cards) Fill a location from a locate row of another original card (match by role and item only) -> test 22 red.
 //  46. (answer cards) Key the lookup by our card number instead of the original's (numbering shifts) -> test 22 red.
 //  47. (answer cards) Key the lookup by the role (a capture without part-type marks names the part differently) -> test 22 red.
@@ -1001,5 +1003,38 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     ]);
     expect(v1.unmapped.map((u) => `${u.prop} ${u.reason}`)).toEqual(["motion.enter moved in one jump (a layout change), not an entrance"]);
     expect(await afterApply({ ...v1, parts: v1.parts.filter((x) => x.role === "answer_card") }, group, "answer_card")).toEqual([]);
+  });
+  it("31. the picked look is measured on each answer card's own box, also where its words sit in an inner band", async () => {
+    const inv = (rows: InvRow[]): Inv => ({ iw: 390, ih: 800, sw: 390, sh: 800, htmlBg: "#fff", bodyBg: "#fff", rows });
+    // a picture tile (card + label band); picked, the original keeps a white card with a blue border, its shadow and a 2 % scale
+    const tile = (card: Partial<InvRow>, band: string): InvRow[] => ([
+      { tag: "button", box: [20, 150, 169, 180], lc: "lg-card", anc: "grid", bg: "#FFFFFF", b: "2/2/2/2 solid #0F1F3D@0.08", br: "22px", sh: "#0F1F3D@0.07 0px 2px 12px 0px", ...card },
+      { tag: "div", box: [22, 289, 165, 39], lc: "lg-card-title", anc: "lg-card < grid", bg: band, t: "Answer A" },
+    ] as InvRow[]).map((r) => ({ ...r, anc: r.anc + " data-component-type=ImageCardAnswerGrid" }));
+    const cap = (picked: Partial<InvRow>, band: string) => ({ n: "c01", key: "k", inv: inv(tile({}, "#0F1F3D")), picks: [{ what: "click Answer A", inv: inv(tile(picked, band)) }] });
+    const obs = observePair(
+      cap({ b: "2/2/2/2 solid #369FFF", tf: "matrix(1.02, 0, 0, 1.02, 0, 0)" }, "#369FFF") as never,
+      cap({ bg: "#0F1F3D", b: "2/2/2/2 solid #0F1F3D", sh: undefined }, "#369FFF") as never, 390,
+    ).filter((x) => /^state\.picked\.(fill|border|shadow|tf)$/.test(x.prop));
+    expect(obs.map((x) => `${x.role} ${x.prop} ${x.orig} | ${x.ours}`)).toEqual([
+      "part-picture-answers › answer text state.picked.fill #369FFF | #369FFF", "part-picture-answers › answer text state.picked.border none | none",
+      "part-picture-answers › answer text state.picked.shadow none | none", "part-picture-answers › answer text state.picked.tf  | ",
+      "part-picture-answers › answer card state.picked.fill #FFFFFF | #0F1F3D", "part-picture-answers › answer card state.picked.border 2/2/2/2 solid #369FFF | 2/2/2/2 solid #0F1F3D",
+      "part-picture-answers › answer card state.picked.shadow #0F1F3D@0.07 0px 2px 12px 0px | none", "part-picture-answers › answer card state.picked.tf matrix(1.02, 0, 0, 1.02, 0, 0) | ",
+    ]);
+    // the measured rows of three cards: c01 keeps its own picked look, the theme's picked look is the others'
+    const card = "part-choice › answer card";
+    const m = (c: string, prop: string, orig: string) => row({ origCard: c, oursCard: c, role: card, el: "answer card", prop, orig, state: "picked", ...(c === "c01" ? atC : elsewhere) });
+    const rows: Observation[] = [
+      ...["c02", "c03"].flatMap((c) => [m(c, "state.picked.fill", "#0F1F3D"), m(c, "state.picked.border", "2/2/2/2 solid #0F1F3D"), m(c, "state.picked.tf", "")]),
+      m("c01", "state.picked.fill", "#FFFFFF"), m("c01", "state.picked.border", "2/2/2/2 solid #369FFF"), m("c01", "state.picked.tf", "matrix(1.02, 0, 0, 1.02, 0, 0)"),
+    ];
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape: r4shape, cards: ["c01", "c02", "c03"] });
+    expect(v1.theme["answer_card"]?.["state.picked.scale"]).toBe(1);
+    expect(v1.parts.map((x) => `${x.card} ${x.role} ${x.key} ${x.value}`)).toEqual([
+      "c01 answer_card state.picked.border_colour #369FFF", "c01 answer_card state.picked.border_width 2", "c01 answer_card state.picked.fill #FFFFFF", "c01 answer_card state.picked.scale 1.02",
+    ]);
+    expect(v1.unmapped).toEqual([]);
+    expect(await afterApply(v1, group, "answer_card")).toEqual([]);
   });
 });

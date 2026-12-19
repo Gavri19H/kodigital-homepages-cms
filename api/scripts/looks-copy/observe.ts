@@ -203,8 +203,6 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     bchk('box.shadow', ns(bo.sh), ns(bu.sh), shAlpha(bo.sh) < 0.05 && shAlpha(bu.sh) < 0.05 ? 'both shadows invisible (alpha < 0.05)' : null);
     bchk('box.padding', bo.pad || '0', bu.pad || '0', null);
     // r4 B4: an answer card whose words sit in an inner box (a label band) is measured for its own box too
-    const around = (rows: InvRow[], b: InvRow) => rows.filter(z => z !== b && !z.pseudo && decorated(z) && z.box[3] < 400 && z.box[0] <= b.box[0] + 1 && z.box[1] <= b.box[1] + 1
-      && z.box[0] + z.box[2] >= b.box[0] + b.box[2] - 1 && z.box[1] + z.box[3] >= b.box[1] + b.box[3] - 1 && z.box[2] * z.box[3] > b.box[2] * b.box[3]).sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0];
     const co = around(io.rows, bo), cu = around(iu.rows, bu), crole = cu && roleOf(cu, iu.rows);
     if (co && cu && crole && /^answer card/.test(crole.el) && !/^answer card/.test(brole.el) && !usedBox.has('box:' + co.box.join() + cu.box.join())) {
       usedBox.add('box:' + co.box.join() + cu.box.join());
@@ -444,6 +442,9 @@ function lookAt(inv: Inv, text: string, W: number) {
   const ps = b ? inv.rows.filter(z => z.pseudo && z.box.join() === b.box.join()).map(z => `${z.tag.split(':').pop()} ${z.bg || ''} ${nb(z.b) !== 'none' ? z.b : ''} ${z.t ? '"' + z.t + '"' : ''}`.replace(/\s+/g, ' ').trim()).join(' + ') : '';
   return { text: r.c, weight: r.fw, fill: b ? (b.bg || 'none') + (b.bgi ? ' ' + b.bgi.slice(0, 40) : '') : 'no box', border: b ? nb(b.b) : 'none', shadow: b ? ns(b.sh) : 'none', tf: b && b.tf || '', marks: ps || 'none', row: r, boxRow: b };
 }
+/** r4 B4 / X61: the smallest decorated box around b (its answer card when b is an inner band). */
+const around = (rows: InvRow[], b: InvRow) => rows.filter(z => z !== b && !z.pseudo && decorated(z) && z.box[3] < 400 && z.box[0] <= b.box[0] + 1 && z.box[1] <= b.box[1] + 1
+  && z.box[0] + z.box[2] >= b.box[0] + b.box[2] - 1 && z.box[1] + z.box[3] >= b.box[1] + b.box[3] - 1 && z.box[2] * z.box[3] > b.box[2] * b.box[3]).sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0];
 const esc = (s: string) => s.replace(/[.*+?()[\]{}|^$\\]/g, '\\$&');
 function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add: (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null, at?: Loc) => void) {
   const pk = (c: CaptureCard) => {
@@ -458,6 +459,13 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add
     const pinv = (u.picks![0]!.inv || u.picks![0]!.inv150)!;
     const role = roleOf(pu.after.boxRow || pu.after.row, pinv.rows); const at = locIn(pinv, pu.after.boxRow || pu.after.row);
     for (const k of LOOKKEYS) add(role, 'state.picked.' + k, po.after[k], pu.after[k], po.t.slice(0, 30), 'picked', (k === 'fill' || k === 'text') && dE(po.after[k], pu.after[k]) < 2.3 ? 'colour difference below 2.3 dE' : null, at);
+    // X61 (c): where the words sit in an inner band, the answer card's own box is measured picked too
+    const oinv = (o.picks![0]!.inv || o.picks![0]!.inv150)!, bo = po.after.boxRow, bu = pu.after.boxRow;
+    const co = bo && around(oinv.rows, bo), cu = bu && around(pinv.rows, bu), crole = cu && roleOf(cu, pinv.rows);
+    if (co && cu && crole && /^answer card/.test(crole.el) && !/^answer card/.test(role.el)) {
+      const CK: [string, (z: InvRow) => string][] = [['fill', z => z.bg || 'none'], ['border', z => nb(z.b)], ['shadow', z => ns(z.sh)], ['tf', z => z.tf || '']];
+      for (const [k, f] of CK) add(crole, 'state.picked.' + k, f(co), f(cu), po.t.slice(0, 30), 'picked', k === 'fill' && dE(f(co), f(cu)) < 2.3 ? 'colour difference below 2.3 dE' : null, locIn(pinv, cu));
+    }
   }
   const big = (rows: InvRow[]) => rows.filter(z => !z.pseudo).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
   const HK: [string, (z: InvRow) => string][] = [['fill', z => z.bg || 'none'], ['border', z => nb(z.b)], ['shadow', z => ns(z.sh)], ['text', z => z.c || ''], ['tf', z => z.tf || ''], ['op', z => String(z.op)]];

@@ -140,8 +140,9 @@ export const TABLE: {
     "state.picked.border": { conv: (v) => { if (v === "none") return [["state.picked.border_width", 0]]; const b = border(v); return typeof b === "string" ? b : [["state.picked.border_colour", b.colour], ["state.picked.border_width", b.width]]; } },
     "state.picked.shadow": { conv: (v) => { if (v === "none") return [["state.picked.shadow", "none"]]; const s = shadow(v); return typeof s === "string" ? s : [["state.picked.shadow", s]]; } },
     "state.picked.text": { conv: colourKey("state.picked.text_colour") },
-    // r4 B3: a picked transform that is a pure scale; no transform stores nothing
-    "state.picked.tf": { conv: (v) => { if (v === "" || v === "none") return []; const m = /^matrix\(([\d.]+), 0, 0, ([\d.]+), 0, 0\)$/.exec(v); return m && m[1] === m[2] ? [["state.picked.scale", Number(m[1])]] : "transform other than a scale"; } },
+    // r4 B3: a picked transform that is a pure scale. X61: no transform is scale 1 (stored, so one card type's scale never
+    // becomes the theme's for cards that measured none)
+    "state.picked.tf": { conv: (v) => { if (v === "" || v === "none") return [["state.picked.scale", 1]]; const m = /^matrix\(([\d.]+), 0, 0, ([\d.]+), 0, 0\)$/.exec(v); return m && m[1] === m[2] ? [["state.picked.scale", Number(m[1])]] : "transform other than a scale"; } },
     "motion.enter": { conv: motionIn },
   },
 };
