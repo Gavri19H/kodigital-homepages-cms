@@ -16,7 +16,7 @@ import type { DynIssue } from "../src/public/leadgen/dynamic/registry";
 import {
   G1_ROLES, LOOK_ROLES, STATE_NAMES, lookKeyCount, parseLookKey, validateLook, type LookScope,
 } from "../src/public/leadgen/look/index";
-import { LOOK_SHAPE, lookValidator, type LookShape } from "../src/public/leadgen/look/shape";
+import { LOOK_SHAPE, lookKeyUndrawn, lookValidator, type LookShape } from "../src/public/leadgen/look/shape";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const SHAPE_FILE = join(API, "src/public/leadgen/look/shape.v2.json");
@@ -344,7 +344,10 @@ describe("validateLook table", () => {
   const groups = new Map<string, Case[]>();
   for (const c of TABLE) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
   for (const [group, cases] of groups) {
-    it(`${group} (${cases.length} cases)`, () => { expect(misses(cases, validateLook)).toEqual([]); });
+    // T3b: a v2 addition not drawn yet is refused by validateLook ("not drawn yet", dyn-look-l1-css); its value rules
+    // are checked here through the shape's own validator.
+    const rules = lookKeyUndrawn(group) === null ? validateLook : lookValidator(LOOK_SHAPE).validate;
+    it(`${group} (${cases.length} cases)`, () => { expect(misses(cases, rules)).toEqual([]); });
   }
 
   it("issue format: path <role>.<key>, code invalid_look, plain-English message", () => {
@@ -395,7 +398,9 @@ describe("planted", () => {
   }
 
   it("a validator that skips range checks is caught by the table (≥ 1 miss)", () => {
-    expect(misses(TABLE, validateLook)).toEqual([]);
+    // T3b: keys held back as not drawn yet are checked through the shape's own rules, as in the table above.
+    const held = (c: Case) => lookKeyUndrawn(c.group) !== null;
+    expect([...misses(TABLE.filter(c => !held(c)), validateLook), ...misses(TABLE.filter(held), lookValidator(LOOK_SHAPE).validate)]).toEqual([]);
     const found = misses(TABLE, lookValidator(widened()).validate);
     console.log(`l1_planted_range_misses=${found.length}`);
     expect(found.length).toBeGreaterThanOrEqual(1);
