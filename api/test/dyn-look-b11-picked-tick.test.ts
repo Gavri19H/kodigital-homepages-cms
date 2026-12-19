@@ -200,6 +200,28 @@ describe("band picked card colours follow the look tick (G2)", () => {
   }
 });
 
+// S2-T3d: the same Band rule in the other three places (canvas, preview, Play), so no place keeps the theme field.
+describe("band picked card colours follow the look tick in every other place (G2)", () => {
+  for (const place of PLACES.filter(p => p !== "page")) {
+    for (const width of WIDTHS) {
+      test(`band ${place} ${width}: show with the field off = the field on; hide with the field on = the field off`, async () => {
+        const h = await setup();
+        const on = { label: "band", selected_tick: true }, off = { label: "band", selected_tick: false };
+        const [fieldOn, showOff, fieldOff, hideOn] = [
+          await measure(await draw(h, place, { card: on }), width),
+          await measure(await draw(h, place, { card: off, theme: "show" }), width),
+          await measure(await draw(h, place, { card: off }), width),
+          await measure(await draw(h, place, { card: on, theme: "hide" }), width),
+        ];
+        for (const d of [fieldOn, showOff, fieldOff, hideOn]) expect(d.found, `a picture-answer card is drawn in ${place}`).toBe(true);
+        expect(bandCard(fieldOn), "the field on and off draw different picked card colours").not.toEqual(bandCard(fieldOff));
+        expect(bandCard(showOff), "show = the field on").toEqual(bandCard(fieldOn));
+        expect(bandCard(hideOn), "hide = the field off").toEqual(bandCard(fieldOff));
+      }, TIMEOUT);
+    }
+  }
+});
+
 const CASES: readonly { name: string; c: Case; tick: boolean }[] = [
   { name: "(i) theme field on, no look", c: { card: { selected_tick: true } }, tick: true },
   { name: "(ii) part look hide over the theme field on", c: { card: { selected_tick: true }, part: "hide" }, tick: false },
