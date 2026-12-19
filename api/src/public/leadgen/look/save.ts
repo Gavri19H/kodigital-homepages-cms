@@ -23,7 +23,7 @@
 // Pure: no I/O; lookSaveRequests returns the requests, the caller sends them.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import type { MapRow } from "./map/index";
-import { effectiveLook, lookSpecOf, oldToLook, type OldFieldSource } from "./project";
+import { bindingHomes, effectiveLook, lookSpecOf, oldToLook, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
 import { CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type Looks, type RoleId } from "./shape";
 
@@ -92,11 +92,17 @@ export function rowKeys(row: MapRow): string[] {
 }
 
 /** True when the scope keeps the row's old field (owner "theme" inside a funnel's theme_json: its dyn.* only). */
-function held(row: MapRow, scope: LookScope): boolean {
-  const owner = row.binding?.owner ?? "";
-  if (!Object.hasOwn(OWNERS[scope], owner)) return false;
-  const path = row.binding?.path ?? "";
-  return !(scope === "funnel" && owner === "theme" && path !== "" && !path.startsWith("dyn."));
+function held(row: MapRow, scope: LookScope, value?: unknown): boolean {
+  const b = row.binding;
+  if (!b || !Object.hasOwn(OWNERS[scope], b.owner)) return false;
+  if (scope !== "funnel" || b.owner !== "theme") return true;
+  // An edit targets its own option. A reset or a clear can cover every path held here.
+  if (value != null) {
+    const option = b.valueMap.find(e => e.path && JSON.stringify(e.stored) === JSON.stringify(value));
+    if (option?.path) return option.path.startsWith("dyn.");
+  }
+  return bindingHomes(row).some(p => p.startsWith("dyn."))
+    || (value == null && b.valueMap.some(v => v.stored != null && v.path?.startsWith("dyn.")));
 }
 
 /** The old-field paths of a row at `scope`: binding.path, valueMap entry paths, owns and clears; on a part whose type is
@@ -266,7 +272,7 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
       if (row.kind !== "look" || !row.role) {
         throw new Error(`This control (${row.control}) does not set a look value; it keeps its own save.`);
       }
-      if (!held(row, scope)) {
+      if (!held(row, scope, input.control.value)) {
         const owner = row.binding?.owner ?? "";
         throw new Error(`This control's setting is kept on the ${PLACE[owner] ?? (owner || "nowhere")}, not on the ${scope}; save it there.`);
       }
