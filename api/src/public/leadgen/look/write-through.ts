@@ -19,7 +19,7 @@
 // control. Pure: no I/O.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { oldFieldOf } from "./project";
+import { bindingHomes, oldFieldOf } from "./project";
 import { lookSaveRequests, mergedLooks, planLookSave, rowKeys, type LookSaveRequest } from "./save";
 import type { LookValues } from "./shape";
 
@@ -66,19 +66,35 @@ export function shownField(row: MapRow, record: Obj, looks: unknown): { path: st
   const values = roleLooks(looks, row.role);
   if (!values || oldFieldOf(row, record)) return undefined;
   const b = row.binding;
-  const type = typeof record.type === "string" ? record.type : "";
-  const home = (b.owner === "part" && type && b.typePaths?.[type]) || b.path;
-  const tries: { path: string; stored: unknown }[] = Object.entries(row.options ?? {}).filter(([, o]) => Object.keys(o).length)
-    .map(([key]) => { const e = b.valueMap.find(v => optionKey(v.stored) === key); return { path: e?.path || home, stored: e ? e.stored : key }; });
+  const homes = bindingHomes(row, record);
+  // With several possible destinations, only an option can identify which field to show.
+  const home = homes.length === 1 ? homes[0] : undefined;
+  const tries: { path: string; stored: unknown }[] = [];
+  const trial = (stored: unknown, path = home) => {
+    if (path && stored != null) tries.push({ path, stored });
+  };
+  for (const [key, option] of Object.entries(row.options)) {
+    if (!Object.keys(option).length) continue;
+    const entries = b.valueMap.filter(e => optionKey(e.stored) === key);
+    if (!entries.length) trial(key);
+    for (const e of entries) trial(e.stored, e.path || home);
+  }
+  // A value row can store an option at its own path without a preset in row.options.
+  for (const e of b.valueMap) {
+    if (e.path && !Object.hasOwn(row.options, optionKey(e.stored))) trial(e.stored, e.path);
+  }
   const first = row.look[0];
   const v = first === undefined ? undefined : values[row.desktop && !first.endsWith("@desktop") ? `${first}@desktop` : first];
-  if (typeof v === "string" && /^-?\d+(\.\d+)?px$/.test(v)) tries.push({ path: home, stored: parseFloat(v) });
-  if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) tries.push({ path: home, stored: `own_${v.slice(1)}` });
-  if (v !== undefined) tries.push({ path: home, stored: v });
+  if (typeof v === "string" && /^-?\d+(\.\d+)?px$/.test(v)) trial(parseFloat(v));
+  if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) trial(`own_${v.slice(1)}`);
+  if (v !== undefined) trial(v);
   for (const t of tries) {
-    if (!t.path || t.path.split(".").includes("$row")) continue;
-    const look = oldFieldOf(row, setPath({ type: record.type }, t.path, t.stored))?.look;
-    if (look && Object.keys(look).length && Object.entries(look).every(([k, x]) => JSON.stringify(values[k]) === JSON.stringify(x))) {
+    const segs = t.path.split(".");
+    if (segs.includes("$row") || at(record, segs) != null) continue;
+    const field = oldFieldOf(row, setPath({ type: record.type }, t.path, t.stored));
+    if (!field || field.stored !== t.stored) continue;
+    const { look } = field;
+    if (Object.keys(look).length && Object.entries(look).every(([k, x]) => Object.hasOwn(values, k) && JSON.stringify(values[k]) === JSON.stringify(x))) {
       return { ...t, look };
     }
   }

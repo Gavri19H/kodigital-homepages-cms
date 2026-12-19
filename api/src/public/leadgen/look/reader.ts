@@ -1,0 +1,61 @@
+import type { MapRow } from "./map/index";
+import { bindingHomes, lookSpecOf, oldFieldOf } from "./project";
+import { validateLook, type Looks } from "./shape";
+import { shownField } from "./write-through";
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function isMarkup(key: string): boolean {
+  const spec = lookSpecOf(key);
+  return typeof spec === "object" && spec.reader === "markup";
+}
+
+/** Set a leaf on the render copy, or remove a competing choice. An option path belongs
+ *  to the row only while it holds that option's exact value (as in oldFieldOf). */
+function setField(copy: Obj, path: string, value: unknown, expected?: unknown): void {
+  const keys = path.split(".");
+  const leaf = keys.pop()!;
+  let at = copy;
+  for (const key of keys) {
+    if (!Object.hasOwn(at, key) || !isObj(at[key])) {
+      if (value === undefined) return;
+      at[key] = {};
+    }
+    at = at[key] as Obj;
+  }
+  if (value !== undefined) at[leaf] = structuredClone(value);
+  else if (expected === undefined || JSON.stringify(at[leaf]) === JSON.stringify(expected)) delete at[leaf];
+}
+
+/** T-d2: pass the resolved looks and this record's rows after the engine decision.
+ *  Only the renderer receives the result. Keep the original for decisions and saves. */
+export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
+  if (!looks || !isObj(record)) return record;
+  let copy: Obj | undefined;
+  for (const row of rows) {
+    if (row.kind !== "look" || !row.role || !Object.hasOwn(looks, row.role)) continue;
+    // Editor read-back defers to an existing field. Here the direct look wins, so
+    // give the same inverse only the type needed to select the binding's path.
+    const field = shownField(row, { type: record.type }, looks);
+    if (!field || !Object.keys(field.look).some(isMarkup) || validateLook({ [row.role]: field.look }, "part").length) continue;
+    const { path, stored } = field;
+    const { valueMap } = row.binding;
+    // Explicit options can use the default path. For a direct value, an enumerated
+    // binding (e.g. a phone override) may offer only some of the shape's choices.
+    const option = typeof stored === "string" ? stored : JSON.stringify(stored);
+    if (valueMap.length && !Object.hasOwn(row.options, option)
+      && !valueMap.some(e => e.stored === stored && (!e.path || e.path === path))) continue;
+    if (oldFieldOf(row, copy ?? record)?.stored === stored) continue;
+
+    copy ??= structuredClone(record);
+    for (const home of bindingHomes(row, record)) {
+      if (home !== path) setField(copy, home, undefined);
+    }
+    for (const e of valueMap) {
+      if (e.path && e.path !== path && e.stored != null) setField(copy, e.path, undefined, e.stored);
+    }
+    setField(copy, path, stored);
+  }
+  return (copy ?? record) as T;
+}
