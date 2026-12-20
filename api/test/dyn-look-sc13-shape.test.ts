@@ -40,7 +40,7 @@ const additions: RoleDef[] = [
 
 describe("v2 role additions (CR-S2-33)", () => {
   it("appends the seven roles and owners after slot in the approved order", () => {
-    expect(LOOK_ROLES).toHaveLength(51);
+    expect(LOOK_ROLES).toHaveLength(53);
     expect(LOOK_ROLES.slice(0, 44)).toEqual([
       "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
       "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
@@ -49,7 +49,7 @@ describe("v2 role additions (CR-S2-33)", () => {
       "answer_tick", "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
       "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot",
     ]);
-    expect(LOOK_SHAPE.roles.slice(44)).toMatchObject(additions.map(({ id, owner }) => ({ id, owner })));
+    expect(LOOK_SHAPE.roles.slice(44)).toMatchObject([...additions.map(({ id, owner }) => ({ id, owner })), { id: "frame_image", owner: "S5" }, { id: "brand_strip", owner: "S5" }]);
   });
 
   it("uses each named file exactly once in shape and registry order", async () => {
@@ -82,12 +82,12 @@ describe("v2 role additions (CR-S2-33)", () => {
     }
   });
 
-  it("keeps G1, states, phases and 163 values while expanding the preceding role in all widths", () => {
+  it("keeps G1, states, phases and 168 values while expanding the preceding role in all widths", () => {
     expect(G1_ROLES).toEqual(v1.g1_roles);
     expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step"]);
     expect(LOOK_SHAPE.motion.phases).toEqual(["in", "out", "loop", "count"]);
-    expect(LOOK_SHAPE.count).toEqual({ box: 25, text: 12, size: 6, place: 18, states: 85, motion: 17, total: 163 });
-    expect(lookKeyCount()).toBe(163);
+    expect(LOOK_SHAPE.count).toEqual({ box: 27, text: 13, size: 6, place: 20, states: 85, motion: 17, total: 168 });
+    expect(lookKeyCount()).toBe(168);
     for (const { id } of additions) {
       const base = `place.above_after.${id}`;
       const info = { group: "place", base, afterRole: id, desktop: false };

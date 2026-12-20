@@ -9,15 +9,15 @@ import v2 from "../src/public/leadgen/look/shape.v2.json";
 const ids = v2.roles.map(role => role.id);
 
 describe("v2 slider roles (CR-S4-10)", () => {
-  it("lists the track, fill and handle together in the 51-role shape and registry", () => {
-    expect(ids).toHaveLength(51);
+  it("lists the track, fill and handle together in the 53-role shape and registry", () => {
+    expect(ids).toHaveLength(53);
     const start = ids.indexOf("slider");
     expect(ids.slice(start, start + 3)).toEqual(["slider", "slider_fill", "slider_handle"]);
     expect(LOOK_ROLES).toEqual(ids);
     expect(ROLE_FILES.map(role => role.id)).toEqual(ids);
     expect(ROLES.map(role => role.id)).toEqual(ids);
-    expect(v2.count.total).toBe(163);
-    expect(lookKeyCount()).toBe(163);
+    expect(v2.count.total).toBe(168);
+    expect(lookKeyCount()).toBe(168);
   });
 
   it("registers the fill and handle as separate S4 starters with no elements", () => {
@@ -45,7 +45,7 @@ describe("v2 slider roles (CR-S4-10)", () => {
       "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
       "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture",
       "answer_tick", "chip", "button", "button_text", "input", "unit_switch", "slider", "info_card",
-      "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+      "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label", "frame_image", "brand_strip",
     ]);
     expect(v2.g1_roles).toEqual(v1.g1_roles);
     expect(G1_ROLES).toEqual(v1.g1_roles);

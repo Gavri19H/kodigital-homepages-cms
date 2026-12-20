@@ -28,8 +28,8 @@ const NOT_ROLE_FILES = new Set(["index.ts", "_template.ts"]);
 const def = (id: string, more: Partial<RoleDef> = {}): RoleDef => ({ id, label: id, owner: "S2", elements: [], ...more });
 
 describe("role registry (L1)", () => {
-  it("has the 51 shape roles (v2), in shape order", () => {
-    expect(SHAPE_IDS).toHaveLength(51);
+  it("has the 53 shape roles (v2), in shape order", () => {
+    expect(SHAPE_IDS).toHaveLength(53);
     expect(ROLES.map(r => r.id)).toEqual(SHAPE_IDS);
     expect([...LOOK_ROLES]).toEqual(SHAPE_IDS);
   });

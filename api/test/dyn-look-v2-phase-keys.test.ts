@@ -42,6 +42,7 @@ describe("check 7 v2 phase keys", () => {
       const ordinary = phaseKeys(role).keys.filter(k => !k.startsWith("state.") && !k.startsWith("motion."));
       expect(ordinary, role.id).toEqual(expected(role).ordinary);
     }
+    expect(new Set(roles.flatMap(r => phaseKeys(r).keys.filter(k => !k.startsWith("state.") && !k.startsWith("motion."))))).toEqual(new Set(Object.keys(raw.values)));
   });
 
   it("covers every declared state and names exactly the unavailable states as skipped", () => {
@@ -99,7 +100,7 @@ describe("check 7 v2 phase keys", () => {
       const { keys, skipped } = phaseKeys(allStates);
       expect(skipped).toEqual([]);
       expect(missing(keys)).toEqual([]);
-      expect(keys).toHaveLength(raw.count.total!);
+      expect(keys).toHaveLength(raw.count.total! - (Object.keys(raw.values).length - ordinary.length));
       const dropped = ["box.visible", "state.picked.fill", "state.no_step.visible", "motion.count.in_turn"];
       expect(missing(keys.filter(key => !dropped.includes(key)))).toEqual(dropped);
     } finally { Object.assign(STATE_EXPECT, { fill }); }
