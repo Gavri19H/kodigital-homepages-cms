@@ -99,6 +99,7 @@ const SYN: Record<string, Partial<RoleDef>> = {
   chart_drawing: { elements: [{ part: "part-bars-chart", selector: ".lg-chart-bar" }] },
 };
 const roles: RoleDef[] = ROLES.map(r => ({ ...r, ...SYN[r.id] }));
+const NO_SUB: RoleDef[] = roles.map(r => (r.id === "sub_line" ? { ...r, elements: [] } : r)); // sub_line undeclared, whatever its role file holds
 const css = (looks: unknown, opts: LookCssOptions = {}, scope = SCOPE) =>
   lookCss(scope, looks as Looks, BP, { roles, ...opts });
 const L = (v: unknown) => v as Looks;
@@ -211,7 +212,7 @@ describe("lookCss (L1)", () => {
     }
     // A role file with no elements: nothing to aim at.
     expect(lookCss(SCOPE, L({ headline: { "text.size": 20 } }), BP, { roles: STUBS })).toBe("");
-    expect(css({ sub_line: { "text.size": 20 } })).toBe("");
+    expect(css({ sub_line: { "text.size": 20 } }, { roles: NO_SUB })).toBe("");
     // A stored solid fill type alone writes nothing of its own.
     expect(css({ headline: { "box.fill.type": "solid" } })).toBe("");
     expect(() => lookCss(SCOPE, L({ headline: { "text.size@desktop": 20 } }), undefined as never, { roles })).not.toThrow();
@@ -448,7 +449,7 @@ describe("lookCss (L1)", () => {
   });
 
   it("place.above_after.<role> is an @scope rule after the element's own place.above (X32: the element drawn right above)", () => {
-    const sheet = css({ answer_card: { "place.above_after.headline": 24, "place.above": 10, "place.above_after.sub_line": 5 } });
+    const sheet = css({ answer_card: { "place.above_after.headline": 24, "place.above": 10, "place.above_after.sub_line": 5 } }, { roles: NO_SUB });
     expect(sheet).toBe(R(`${SCOPE} ${CARD}`, "margin-top:10px") + R(`${SCOPE} ${BTN}`, "margin-top:10px") +
       `${AT(H1)}{${R(`${IN(`${SCOPE} ${CARD}`)},${IN(`${SCOPE} ${BTN}`)}`, "margin-top:24px")}}`);
     expect(css({ headline: { "place.above_after.answer_card": -8 } })).toBe(
@@ -731,7 +732,7 @@ describe("lookAttrs (L1)", () => {
   it("is {} without a drawable look, else one stable data-lg-look id", () => {
     expect(lookAttrs({}, { roles })).toEqual({});
     expect(lookAttrs({ look: L({}) }, { roles })).toEqual({});
-    expect(lookAttrs({ look: L({ sub_line: { "text.size": 19 } }) }, { roles })).toEqual({});
+    expect(lookAttrs({ look: L({ sub_line: { "text.size": 19 } }) }, { roles: NO_SUB })).toEqual({});
     expect(lookAttrs({ look: L({ headline: { "text.size": 999 } }) }, { roles })).toEqual({});
     expect(lookAttrs(null as never, { roles })).toEqual({});
     // Roles with no elements: every node keeps its bytes.
@@ -779,7 +780,7 @@ describe("funnelLooksOf, mergeThemeLooks, themeLookSheet, partLookSheet (L1)", (
       { type: "Text", look: L({ sub_line: { "text.size": 3 } }) }, { type: "Text" }, null, "x",
     ];
     const idA = lookAttrs({ look: a }, { roles })["data-lg-look"]!, idB = lookAttrs({ look: b }, { roles })["data-lg-look"]!;
-    const sheet = partLookSheet(SCOPE, nodes, BP, { roles });
+    const sheet = partLookSheet(SCOPE, nodes, BP, { roles: NO_SUB });
     expect(sheet).toBe(css(a, { partScope: `[data-lg-look="${idA}"]` }) + css(b, { partScope: `[data-lg-look="${idB}"]` }));
     expect(sheet.split(`[data-lg-look="${idA}"]`)).toHaveLength(3);
     expect(partLookSheet(SCOPE, nodes, BP, { roles: STUBS })).toBe("");
