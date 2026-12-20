@@ -491,21 +491,25 @@
       "v2": "where the element's content sits, along the element's own main axis (buttons: justify-content; cards: align-items; plus text-align)"
     },
     "place.row": {
-      "enum": [
-        "own",
-        "with_next",
-        "with_next_keep"
-      ],
+      "enum_per_role": {
+        "slot": [
+          "own",
+          "with_next",
+          "with_next_keep"
+        ]
+      },
       "reader": "markup",
       "v2": "with_next = shares a row with the next part"
     },
     "place.region": {
-      "enum": [
-        "top",
-        "under_header",
-        "above_unit",
-        "in_card"
-      ],
+      "enum_per_role": {
+        "progress_row": [
+          "top",
+          "under_header",
+          "above_unit",
+          "in_card"
+        ]
+      },
       "reader": "markup",
       "v2": "where in the page the element is placed"
     },
@@ -685,11 +689,13 @@
       },
       "curve": "curve",
       "marker": {
-        "enum": [
-          "fill",
-          "outline",
-          "tick"
-        ],
+        "enum_per_role": {
+          "answer_card": [
+            "fill",
+            "outline",
+            "tick"
+          ]
+        },
         "reader": "markup",
         "only_on": [
           "picked"
