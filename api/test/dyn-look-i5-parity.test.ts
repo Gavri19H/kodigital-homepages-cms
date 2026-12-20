@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { mapUniverse } from "../scripts/dyn-look/map-list";
-import { bindingProblems } from "../scripts/dyn-look/binding-evidence";
+import { bindingEvidence, bindingProblems } from "../scripts/dyn-look/binding-evidence";
 import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
 import { MAP_ROWS, type MapRow as LookRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook, lookSources, lookSpecOf, oldFieldOf, type OldFieldSource } from "../src/public/leadgen/look/project";
@@ -30,7 +30,7 @@ import { write as writeStates } from "../src/public/leadgen/look/css-v2/states";
 import { LOOK_SCOPE, roleSelectors } from "../src/public/leadgen/look/index";
 import { LOOK_SHAPE, type Looks, type LookValue } from "../src/public/leadgen/look/shape";
 import type { ProbeResult } from "./helpers/dyn-look-behaviour-probe";
-import { fieldProblems } from "./helpers/dyn-look-binding-probes";
+import { fieldProblems, membershipProblems } from "./helpers/dyn-look-binding-probes";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = "src/public/leadgen/look";
@@ -178,7 +178,7 @@ function readPhase(): Phase {
 }
 
 let loaded: { rows: MapRow[]; shapeKeys: Set<string> } | undefined;
-function loadLook() {
+export function loadLook() {
   if (loaded) return loaded;
   const absent = [SHAPE, MAP_DIR].filter(p => !existsSync(join(API, p)));
   if (absent.length) throw new Error(`look module missing: ${absent.join(", ")}`);
@@ -193,6 +193,7 @@ function loadLook() {
 }
 
 const universe = mapUniverse();
+const catalogue = new Set(universe.map(u => u.control));
 
 describe("universe", () => {
   it("universe is 1,703 at BASE", () => {
@@ -393,8 +394,20 @@ function setAt(record: Record<string, unknown>, path: string, value: unknown): v
 /** X64: check every declared destination against the inspector before setAt can create any fields. */
 function storageProblems(row: LookRow): string[] {
   const b = row.binding;
-  if (!b.owns?.length && !b.valueMap.some(e => e.path !== undefined)) return ["the binding has no primary, owned or option path"];
-  return bindingProblems(row);
+  if (!b.path && !b.owns?.length && !b.valueMap.some(e => e.path !== undefined)) return ["the binding has no primary, owned or option path"];
+  const issues = bindingProblems(row);
+  if (issues.length) return issues;
+  const proof = bindingEvidence(row)!;
+  const scalar = proof.binding.kind === "scalar" ? proof.binding : undefined;
+  if (b.path && scalar?.valueMap?.some(option => !b.valueMap.some(e => e.option === option.option &&
+    (e.path ?? b.path) === (option.path ?? scalar.path) && isDeepStrictEqual(e.stored, option.stored))))
+    issues.push("missing inspector option at " + b.path);
+  if (!isDeepStrictEqual(b.typePaths, scalar?.typePaths) || (b.typePaths && !b.path))
+    issues.push("typePaths differ from the inspector: " + JSON.stringify(scalar?.typePaths));
+  if (!isDeepStrictEqual(b.clears, scalar?.clears)) issues.push("clears differ from the inspector: " + JSON.stringify(b.clears));
+  if (!row.binding.fields && proof.paths.some(p => p.includes("$row")))
+    issues.push("indexed writer requires binding.fields for " + proof.paths.join(", "));
+  return issues;
 }
 
 /** Use the old control's representation for a shape sample. An explicit option already names its stored value. */
@@ -486,15 +499,19 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
   const b = row.binding;
   const at = OWNER_AT[b?.owner ?? ""];
   if (!at) return [`owner "${b?.owner ?? ""}" is not a level effectiveLook reads (${Object.keys(OWNER_AT).join(", ")})`];
-  const out = b.path ? [] : storageProblems(row);
+  // Synthetic scalar rule tests have no catalogue writer. Every real control must prove its entry as well as its id.
+  const out = !b.path || b.fields || catalogue.has(row.control) ? storageProblems(row) : [];
   if (out.length) return out;
   const preset = row.look_kind === "preset";
-  const exact = !b.path || row.factor !== undefined || row.companions !== undefined;
+  const exact = !b.path || row.factor !== undefined || row.companions !== undefined ||
+    (catalogue.has(row.control) && (!!b.typePaths || b.valueMap.some(e => e.path)));
   if (row.factor !== undefined && (!Number.isFinite(row.factor) || row.factor === 0)) return ["factor must be finite and nonzero"];
+  const proof = bindingEvidence(row);
+  if (proof?.paths.includes("layout.row")) return membershipProblems(row, proof);
   if (b.fields) {
     const constants: Looks = {};
     for (const { role, key, value } of declaredCompanions(row)) (constants[role] ??= {})[storedKey(row, key)] = value;
-    return fieldProblems(row, scope, at[1], constants, controlSample, expectedDirect);
+    return fieldProblems(row, scope, at[1], constants, controlSample, expectedDirect, setAt);
   }
   // A path listed in both owns and valueMap takes only its option values. Probe every other home separately.
   const homes = b.path ? [b.path] : (b.owns ?? []).filter(p => !b.valueMap.some(e => e.path === p));
@@ -515,7 +532,7 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
     if (!b.path && !values.length) out.push(`no sample for ${b.owner}:${path}`);
     for (const stored of values) samples.push({ path, stored });
   }
-  if (exact && b.owner === "part") for (const [type, path] of Object.entries(b.typePaths ?? {})) {
+  if (b.owner === "part") for (const [type, path] of Object.entries(b.typePaths ?? {})) {
     for (const stored of values) samples.push({ path, stored, type });
   }
   if (exact && !samples.length && !out.length) return ["no stored value to round-trip"];
@@ -578,6 +595,9 @@ export function strictProblems(row: LookRow): StrictProblem[] {
   if (!KINDS.includes(row.kind)) { add("kind", `kind "${row.kind}" is not look, behaviour or content`); return out; }
   if (row.kind !== "look") {
     if (!row.why?.trim()) add("why", `a ${row.kind} row must say why`);
+    // The approved item writers are visual even if a proposed classification strips all destination metadata.
+    if (row.binding?.fields || bindingEvidence(row)?.paths.some(path => LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.path === path)))
+      add("kind", "a visual field must be classified as look");
     return out;
   }
   const roleOk = LOOK_ROLES.includes(row.role);
@@ -594,7 +614,8 @@ export function strictProblems(row: LookRow): StrictProblem[] {
   }
   const companions = declaredCompanions(row);
   const fields = row.binding?.fields;
-  if (fields !== undefined && (!Array.isArray(fields) || fields.some(f => !f || typeof f.key !== "string")))
+  if (fields !== undefined && (!Array.isArray(fields) || fields.some(f => !f || typeof f.key !== "string" ||
+    typeof f.path !== "string" || typeof f.role !== "string")))
     return [...out, { check: "write-through", control: row.control, detail: "invalid binding.fields" }];
   for (const { role, key } of [...keys.map(key => ({ role: row.role, key })), ...companions, ...(fields ?? [])]) {
     const info = parseLookKey(key);
@@ -608,8 +629,9 @@ export function strictProblems(row: LookRow): StrictProblem[] {
   }
   const b = row.binding;
   const scope = OWNER_AT[b?.owner ?? ""]?.[0] ?? "theme";
-  for (const { role, key, options } of fields ?? []) for (const [name, value] of Object.entries(options ?? {})) {
-    const issues = validateLook({ [role]: { [storedKey(row, key)]: value } }, scope);
+  for (const { path, role, key, options } of fields ?? []) for (const [name, value] of Object.entries(options ?? {})) {
+    const candidate = path.split(".").includes("$row") ? { items: { 0: value } } : value;
+    const issues = validateLook({ [role]: { [storedKey(row, key)]: candidate } }, scope);
     if (issues.length) add("options-valid", `${role}:${key} option ${name} at ${scope} scope: ${issues.map(i => i.message).join(" ")}`);
   }
   if (row.look_kind === "preset" && !fields) {
