@@ -290,7 +290,7 @@ describe("shape file and constants", () => {
 
   it("roles, G1 roles, state names and colour roles come from the shape", () => {
     expect(LOOK_ROLES).toEqual(ROLE_IDS);
-    expect(LOOK_ROLES).toHaveLength(44);
+    expect(LOOK_ROLES).toHaveLength(51);
     expect(new Set(LOOK_ROLES).size).toBe(LOOK_ROLES.length);
     expect(G1_ROLES).toEqual(RAW.g1_roles);
     for (const r of G1_ROLES) expect(LOOK_ROLES).toContain(r);
