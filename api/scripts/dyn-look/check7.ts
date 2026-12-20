@@ -9,8 +9,8 @@
 // table below (key → computed properties → the value the sample must show), written by hand from the shape's meaning
 // and NEVER derived from look/css.ts, so a writer bug cannot agree with itself. Element model: draw-api §5 (part,
 // selector, pseudo?, within?; a state pattern part is "&…" or a complete ancestor-state selector), read from
-// look/roles.ts. Hover uses a real mouse. Other declared states use the role's pattern to add classes or attributes
-// to the element or its ancestor. All are measured after transitions settle. Pure Node + Playwright; no
+// look/roles.ts. :hover and :active use the mouse. Other declared states use the role's pattern to change classes or
+// attributes on the element or its ancestor. The selector must still match after transitions settle. Pure Node + Playwright; no
 // network (the caller routes every request to 404).
 import type { Page } from "playwright";
 import {
@@ -19,6 +19,8 @@ import {
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
+import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
+import { bindingHomes } from "../../src/public/leadgen/look/project";
 import { endsWithSelector, splitSelectorList } from "../../src/public/leadgen/look/roles";
 import { visibleGapSource } from "./visible-gap";
 
@@ -75,7 +77,7 @@ export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[]
   // A value not offered on this role (shape `not_on`, X17) is no look-shape value of it: the panel hides it.
   const base = Object.keys(LOOK_SHAPE.values).filter(key => PHASE_GROUPS.includes(key.split(".")[0]!) &&
     lookKeyOffered(role.id, key === AFTER_KEY ? "place.above_after.headline" : key));
-  const states = PHASE_STATES.filter(name => role.states?.[name]);
+  const states = PHASE_STATES.filter(name => role.states?.[name] !== undefined);
   const values = Object.keys(LOOK_SHAPE.states.values).filter(value => value !== "tick" || drawsTick(role));
   const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`))
     .filter(key => lookKeyOffered(role.id, key));
@@ -87,7 +89,7 @@ export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[]
     tickSkipsPrinted.add(role.id);
     for (const line of tickSkipLines(role, skippedTicks)) console.log(line);
   }
-  return { keys: [...base, ...stateKeys, ...motionKeys], skipped: PHASE_STATES.filter(name => !role.states?.[name]) };
+  return { keys: [...base, ...stateKeys, ...motionKeys], skipped: PHASE_STATES.filter(name => !states.includes(name)) };
 }
 
 // --- expectations (independent of look/css.ts) -----------------------------------------------------------------------
@@ -123,8 +125,10 @@ interface Context {
   base?: ReadonlyMap<string, Css>;
 }
 interface Check {
-  /** Computed properties read (custom properties included). */
+  /** Computed properties or named observations made by measureInPage. */
   props: readonly string[];
+  /** A change of markup can move or replace the target. Save it alone. */
+  markup?: true;
   /** Candidate samples, in order; the first valid one that differs from the baseline is saved. */
   samples: readonly LookValue[];
   /** What the element shows for the key; default: the props' values joined by a space. */
@@ -170,6 +174,8 @@ const columnCount = (css: Css) => {
 };
 const one = (prop: string, samples: readonly LookValue[], want: Check["want"]): Check => ({ props: [prop], samples, want });
 const pxOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => px(v));
+const msOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => `${v}ms`);
+const motionCurve = (v: LookValue) => Array.isArray(v) ? `cubic-bezier(${v.join(",")})` : String(v);
 const baseline = (el: Measured, c: Context) => c.base?.get(`${el.n}${el.pseudo}`);
 const pixels = (value: string | undefined) => value && /^-?\d+(?:\.\d+)?px$/.test(value) ? parseFloat(value) : undefined;
 
@@ -197,7 +203,28 @@ const offset = (axis: 0 | 1, samples: number[]): Check => ({
 });
 const layered = (v: LookValue | undefined) => v === "above" || v === "behind";
 
-/** Base keys (shape `values`) → what the element shows. Samples are distinct across keys that share a property. */
+// Old-field drawings, independent of markupRecord. The binding only tells us which samples can be
+// requested. The observation on the other side of the comparison comes from the redrawn document.
+const markup = (prop: string, drawings: Record<string, string>): Check => ({
+  markup: true, props: [prop], samples: Object.keys(drawings), want: v => drawings[String(v)],
+});
+
+/** A direct value, a preset (keyed by the old stored value), or an option with its own path.
+ *  An empty action row, a desktop twin or a choice outside the binding cannot prove a base key. */
+function bindsMarkup(row: MapRow, key: string, value: LookValue): boolean {
+  const b = row.binding;
+  if (!row.look_kind || row.desktop || !b || (b.owner !== "part" && b.owner !== "frame")) return false;
+  const home = bindingHomes(row).length === 1 || Object.values(b.typePaths ?? {}).some(Boolean);
+  const options = Object.entries(row.options).filter(([, values]) => values[key] === value);
+  if (options.length) return options.some(([name]) => {
+    const entries = b.valueMap.filter(e => (typeof e.stored === "string" ? e.stored : JSON.stringify(e.stored)) === name);
+    return entries.length ? entries.some(e => e.stored != null && (e.path || home)) : home;
+  });
+  return row.look_kind !== "preset" && row.look.includes(key) && !Object.hasOwn(row.options, String(value)) &&
+    (b.valueMap.length ? b.valueMap.some(e => e.stored === value && (e.path || home)) : home);
+}
+
+/** Base keys and motion pairs → what the element shows. Samples are distinct across keys that share a property. */
 export const EXPECT: Readonly<Record<string, Check>> = {
   "box.fill.type": one("background-image", ["gradient"], gradient),
   "box.fill.colour": one("background-color", ["#13579B", "#2D6A4F"], (v, el) => colourRgb(v, el)),
@@ -276,6 +303,19 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "place.offset_x": offset(0, [14, -9]),
   "place.offset_y": offset(1, [-11, 7]),
   "place.self": { props: ["justify-self", "align-self"], samples: ["end", "center"], want: v => `${v} ${v}` },
+  "place.row": markup("part row", { with_next: "slot followed by another slot", own: "standalone part" }),
+  "place.region": markup("position in frame or answer", {
+    in_card: "inside card", top: "above header or answer", under_header: "directly below header", above_unit: "above section",
+  }),
+  // validateLook selects just this role's enum_per_role choices. Prefer drawings with a positive
+  // landmark even on a page without the progress scripts (frame.ts, renderProgressRegion).
+  "place.variant": markup("drawing kind", {
+    list: "circle list", cards: "tall centred card", picture_right: "right-hand picture", icon_cards: "card with icon",
+    pills: "rounded pill", buttons: "plain answer button",
+    numbered: "numbered steps", dots: "empty step circles", bar: "plain progress bar", percent: "striped progress bar",
+    icon_on_track: "progress bar with thumb", dyn_counter: "counter with bar", dyn_sections: "labelled segments",
+    hidden: "frame without progress", no_label: "hidden step label", label: "visible step label",
+  }),
   "place.content_align": {
     props: ["justify-content", "align-items", "text-align", "flex-direction"], samples: ["right", "left", "center"],
     drawn: (css, el) => {
@@ -319,11 +359,31 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   [AFTER_KEY]: one("--x29-above", [21, 25], (v, el, c) => c.afterRole !== null && el.after.includes(c.afterRole) ? px(v)
     : c.unseen && el.sib === c.unseen ? c.look["place.above"] !== undefined ? px(c.look["place.above"]) : c.base?.get(`${el.n}${el.pseudo}`)?.["--x29-above"]
     : undefined),
+  // Motion clients read the custom property verbatim, including ms and the original curve tokens. Keep the
+  // samples for a repeated name distinct across phases so a swapped declaration fails the comparison.
+  "motion.in.type": one("--lg-look-motion-in-type", ["fade_up", "slide"], String),
+  "motion.in.distance": pxOf("--lg-look-motion-in-distance", [-16, 0]),
+  "motion.in.duration_ms": msOf("--lg-look-motion-in-duration_ms", [210, 180]),
+  "motion.in.delay_ms": msOf("--lg-look-motion-in-delay_ms", [0, 45]),
+  "motion.in.curve": one("--lg-look-motion-in-curve", [[0.2, 0, 0.4, 1], "ease-out"], motionCurve),
+  "motion.in.start": one("--lg-look-motion-in-start", ["after_prev", "scroll"], String),
+  "motion.in.stagger_ms": msOf("--lg-look-motion-in-stagger_ms", [35, 0]),
+  "motion.out.type": one("--lg-look-motion-out-type", ["fade_down", "pop"], String),
+  "motion.out.distance": pxOf("--lg-look-motion-out-distance", [19, 23]),
+  "motion.out.duration_ms": msOf("--lg-look-motion-out-duration_ms", [145, 0]),
+  "motion.out.delay_ms": msOf("--lg-look-motion-out-delay_ms", [55, 75]),
+  "motion.out.curve": one("--lg-look-motion-out-curve", ["ease-in", [0.3, -0.1, 0.8, 1]], motionCurve),
+  "motion.loop.duration_ms": msOf("--lg-look-motion-loop-duration_ms", [850, 940]),
+  "motion.loop.effect": one("--lg-look-motion-loop-effect", ["pulse", "float"], String),
+  "motion.count.duration_ms": msOf("--lg-look-motion-count-duration_ms", [420, 570]),
+  "motion.count.from": one("--lg-look-motion-count-from", [0, -2.5], String),
+  "motion.count.in_turn": one("--lg-look-motion-count-in_turn", [false, true], String),
 };
 
 /** State values (shape `states.values`) → what the element shows in that state. samplesOf rotates the candidates
  *  by state to help detect values written under the wrong state. */
 export const STATE_EXPECT: Readonly<Record<string, Check>> = {
+  marker: markup("picked marker", { tick: "visible check", outline: "outlined selection", fill: "filled selection" }),
   fill: one("background-color", ["#7B3F61", "#3F617B"], (v, el) => colourRgb(v, el)),
   border_colour: { props: border("color"), samples: ["#9C6644", "#44669C"], want: (v, el) => four(colourRgb(v, el)) },
   border_width: { props: border("width"), samples: [5, 6], want: (v, _el, c) => four(noBorder(c) ? "0px" : px(v)) },
@@ -370,7 +430,10 @@ const drawnOf = (check: Check, el: Measured, v: LookValue) =>
 interface DomEl {
   matches(selector: string): boolean;
   closest(selector: string): DomEl | null;
+  querySelector(selector: string): DomEl | null;
   contains(other: DomEl): boolean;
+  readonly textContent: string | null;
+  readonly nextElementSibling: DomEl | null;
   readonly previousElementSibling: DomEl | null;
   readonly children: ArrayLike<DomEl>;
   readonly parentElement: DomEl | null;
@@ -390,6 +453,7 @@ interface DomWindow {
   innerWidth: number;
   document: {
     body: DomEl;
+    documentElement: DomEl;
     querySelectorAll(selector: string): Iterable<DomEl> & { length: number };
     querySelector(selector: string): DomEl | null;
     createElement(tag: string): DomEl;
@@ -413,8 +477,8 @@ interface MeasureArg {
   gaps: boolean;
   /** The column role's element selectors (X29: their padding is measured as the content's inset). */
   columns: string[];
-  /** Measure only this element (data-check7 number + pseudo-element). */
-  only?: { n: number; pseudo: string };
+  /** State reading: only this element, while it matches a declared selector. */
+  only?: { n: number; pseudo: string; parts: string[] };
   /** X56: the role's tick labels (RoleElement.tick), each relative to the element it is written right after. */
   ticks: string[];
   /** X32: how the element drawn right above is found (lookAfterOrder). */
@@ -505,14 +569,112 @@ function measureInPage(arg: MeasureArg): Measured[] {
   }
   const X29: Record<string, string> = { "--x29-above": "margin-top", "--x29-below": "margin-bottom", "--x29-pad-top": "padding-top",
     "--x29-pad-right": "padding-right", "--x29-pad-bottom": "padding-bottom", "--x29-pad-left": "padding-left" };
+  const style = (el: DomEl, prop: string, pseudo?: string) => w.getComputedStyle(el, pseudo).getPropertyValue(prop).trim();
+  const shown = (el: DomEl | null): el is DomEl => !!el && el.getClientRects().length > 0 &&
+    style(el, "visibility") !== "hidden" && style(el, "opacity") !== "0";
+  // renderPlacedSiblings: a row can stack on phones. Its slots still have to contain two parts,
+  // with the measured one BEFORE the neighbour. A lone part need not have a wrapper at all.
+  const partRow = (el: DomEl) => {
+    const slot = el.closest?.(".lg-el");
+    if (!slot?.parentElement?.matches(".lg-el-row")) {
+      return el.parentElement && !el.closest?.(".lg-el-row") ? "standalone part" : "";
+    }
+    return slot.children.length && slot.nextElementSibling?.matches(".lg-el") && slot.nextElementSibling.children.length
+      ? "slot followed by another slot" : "end of shared row";
+  };
+  const mediaOf = (choice: DomEl) => choice.querySelector(".lg-l2-media") ??
+    choice.querySelector(".lg-card-img,.lg-card-img-placeholder,.lg-card-icon");
+  const region = (el: DomEl) => {
+    // answer_media.place: a picture above the words, or a background behind the answer.
+    const choice = el.closest?.("[data-lg-choice]");
+    if (choice) {
+      const media = mediaOf(choice);
+      if (!shown(media)) return "";
+      if (style(media, "position") === "absolute" && Number(style(media, "z-index")) < 0) return "inside card";
+      return style(choice, "display").endsWith("flex") && style(choice, "flex-direction") === "column" &&
+        style(media, "order") === "-1" ? "above header or answer" : "";
+    }
+    // frame.ts puts progress before the header, below it, after the intervening back/trust
+    // regions, or inside the slot. Measure visual order (a phone can reorder the regions).
+    if (el.closest?.(".lg-frame-slot") && !el.matches(".lg-frame-slot")) return "inside card";
+    const row = el.closest?.(".lg-frame-region");
+    if (!shown(row) || !row.parentElement) return "";
+    const siblings = Array.from(row.parentElement.children).filter(shown);
+    const header = siblings.find(s => s.matches(".lg-frame-header"));
+    const slot = siblings.find(s => s.matches(".lg-frame-slot"));
+    const top = (e: DomEl) => e.getBoundingClientRect().top;
+    if (!header || !slot || top(row) >= top(slot) || top(row) === top(header)) return "";
+    if (top(row) < top(header)) return "above header or answer";
+    const between = siblings.filter(s => s.matches(".lg-frame-back,.lg-frame-trust,.lg-frame-cta") &&
+      top(s) > top(header) && top(s) < top(slot));
+    if (!between.length) return "between header and section with no separating region";
+    if (between.every(s => top(row) < top(s))) return "directly below header";
+    return between.every(s => top(row) > top(s)) ? "above section" : "";
+  };
+  const variant = (el: DomEl) => {
+    if (arg.role === "progress_label") {
+      if (!shown(el.closest?.(".lg-frame-progress"))) return "";
+      if (el.matches(".lg-progress-track") && shown(el)) return "hidden step label";
+      if (style(el, "display") === "none" && !el.getClientRects().length) return "hidden step label";
+      return shown(el) && el.textContent?.trim() ? "visible step label" : "";
+    }
+    if (arg.role === "progress_row" && shown(el)) {
+      if (el.matches(".lg-frame-slot")) return "frame without progress";
+      if (!el.matches(".lg-frame-progress")) return "";
+      const step = el.querySelector(".lg-steps > .lg-step");
+      if (shown(step)) return /^\d+$/.test(step.textContent ?? "") ? "numbered steps"
+        : !step.textContent ? "empty step circles" : "";
+      if (shown(el.querySelector("[data-lg-dyn-seg] [data-lg-progress-label]")) &&
+        shown(el.querySelector("[data-lg-dyn-seg] [data-lg-progress-track]"))) return "labelled segments";
+      if (shown(el.querySelector("[data-lg-dyn-counter]")) && shown(el.querySelector("[data-lg-progress-track]"))) return "counter with bar";
+      const fill = el.querySelector(".lg-progress-track > .lg-progress-fill");
+      if (!shown(fill)) return "";
+      if (style(fill, "background-image", "::after").includes("repeating-linear-gradient")) return "striped progress bar";
+      return style(fill, "border-radius", "::after") === "50%" && style(fill, "content", "::after") === '""'
+        ? "progress bar with thumb" : "plain progress bar";
+    }
+    // Choice look widget: list_circles paints a ring, tall_cards centres a column,
+    // picture_right lays out the picture in its own column, pills round all four corners.
+    if (arg.role !== "answer_card" || !el.matches("[data-lg-choice]")) return "";
+    const display = style(el, "display");
+    if (display === "flex" && style(el, "flex-direction") === "row" &&
+      style(el, "content", "::before") === '""' && style(el, "border-radius", "::before") === "50%" &&
+      style(el, "border-top-style", "::before") === "solid") return "circle list";
+    if (display === "flex" && style(el, "flex-direction") === "column" && style(el, "align-items") === "center" &&
+      style(el, "justify-content") === "center" &&
+      Math.abs(parseFloat(style(el, "min-height")) - 8.75 * parseFloat(style(doc.documentElement, "font-size"))) < 0.01) return "tall centred card";
+    const media = mediaOf(el);
+    if (display === "grid" && shown(media) && style(media, "justify-self") === "right" &&
+      media.getBoundingClientRect().left > el.getBoundingClientRect().left) return "right-hand picture";
+    if (style(el, "border-radius") === "999px") return "rounded pill";
+    if (el.matches(".lg-card") && el.querySelector(".lg-card-icon") && el.querySelector(".lg-card-title")) return "card with icon";
+    return el.matches(".lg-btn-answer") && /flex/.test(display) ? "plain answer button" : "";
+  };
+  const pickedMarker = (el: DomEl) => {
+    // Only the reading inside the matched picked state counts, including an answer title's parent.
+    if (!arg.only) return "";
+    const choice = el.closest?.("[data-lg-choice]") ?? el.closest?.("[data-lg-progress-label]");
+    if (!shown(choice)) return "";
+    const badge = choice.querySelector(".lg-check-badge,.lg-card-check");
+    if (shown(badge) && (badge.textContent?.includes("✓") || shown(badge.querySelector("svg path")))) return "visible check";
+    const fill = style(choice, "background-color"), border = style(choice, "border-top-color");
+    if (!border || border === "rgba(0, 0, 0, 0)" || !fill) return "";
+    if (border === fill && style(choice, "color") === "rgb(255, 255, 255)") return "filled selection";
+    return border !== fill && style(choice, "border-top-width") === "2px" && style(choice, "border-top-style") === "solid"
+      ? "outlined selection" : "";
+  };
   const read = (el: DomEl, sel: string, pseudo: string) => {
     if (el.getAttribute("data-check7") === null) el.setAttribute("data-check7", String(count++));
     const n = Number(el.getAttribute("data-check7"));
-    if (arg.only && (arg.only.n !== n || arg.only.pseudo !== pseudo)) return;
+    if (arg.only && (arg.only.n !== n || arg.only.pseudo !== pseudo || !arg.only.parts.some(p => el.matches(p)))) return;
     const cs = w.getComputedStyle(el, pseudo || null);
     const own = w.getComputedStyle(el);
     const css: Record<string, string> = {};
     for (const p of arg.props) {
+      if (p === "part row") { css[p] = partRow(el); continue; }
+      if (p === "position in frame or answer") { css[p] = region(el); continue; }
+      if (p === "drawing kind") { css[p] = variant(el); continue; }
+      if (p === "picked marker") { css[p] = pickedMarker(el); continue; }
       if (p === "--check7-inline-size") {
         css[p] = inlineSize(el);
         continue;
@@ -555,6 +717,17 @@ function measureInPage(arg: MeasureArg): Measured[] {
       if (el.matches(arg.scope) || el.closest(arg.scope)) read(el, e.selector, e.pseudo);
     }
   }
+  // Hidden progress removes the row. Percent without a label removes the label. Only the
+  // isolated variant redraw can use the surviving frame or bar as evidence of that absence.
+  if (!out.length && arg.props.length === 1 && arg.props[0] === "drawing kind") {
+    const frame = doc.querySelector(`${arg.scope} .lg-frame-slot`);
+    const progress = doc.querySelector(`${arg.scope} .lg-frame-progress`);
+    if (arg.role === "progress_row" && frame && !progress) read(frame, ".lg-frame-slot", "");
+    if (arg.role === "progress_label" && progress && !progress.querySelector(".lg-progress-label,[data-lg-progress-label]")) {
+      const track = progress.querySelector(".lg-progress-track");
+      if (track) read(track, ".lg-progress-track", "");
+    }
+  }
   probe.remove();
   return out;
 }
@@ -573,7 +746,7 @@ function settleInPage(ms: number): Promise<void> {
 }
 
 /** In the page: puts element `n` in the state `parts` describes (a comma-list part each: the element's own selector
- *  with state classes / attributes, or an ancestor-state selector ending with it) by adding those classes and
+ *  with state classes / attributes, or an ancestor-state selector ending with it) by changing those classes and
  *  attributes to the element or one of its ancestors; null when done (undo with __check7Revert), else why not. */
 function enterStateInPage(arg: { n: number; parts: string[] }): string | null {
   const w = globalThis as unknown as DomWindow;
@@ -581,11 +754,19 @@ function enterStateInPage(arg: { n: number; parts: string[] }): string | null {
   if (!el) return "the element is gone";
   const undo: (() => void)[] = [];
   const revert = () => { while (undo.length) undo.pop()!(); };
-  const tokens = (compound: string) => compound.match(/\.[\w-]+|\[[^\]]+\]/g) ?? [];
-  const add = (target: DomEl, token: string) => {
+  // An upcoming step requires the absence of an attribute. Treat a simple :not() as one token so its
+  // contents are never added as a positive selector. A native :disabled uses the disabled attribute.
+  const tokens = (compound: string) => compound.match(/:not\([^()]+\)|:disabled\b|\.[\w-]+|\[[^\]]+\]/g) ?? [];
+  const apply = (target: DomEl, token: string) => {
+    const remove = token.startsWith(":not(");
+    if (remove) token = token.slice(5, -1);
+    if (token === ":disabled") token = "[disabled]";
     if (token.startsWith(".")) {
       const name = token.slice(1);
-      if (!target.classList.contains(name)) { target.classList.add(name); undo.push(() => target.classList.remove(name)); }
+      if (target.classList.contains(name) !== remove) return;
+      if (remove) target.classList.remove(name);
+      else target.classList.add(name);
+      undo.push(() => remove ? target.classList.add(name) : target.classList.remove(name));
       return;
     }
     const attr = /^\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+)))?\s*\]$/.exec(token);
@@ -593,24 +774,30 @@ function enterStateInPage(arg: { n: number; parts: string[] }): string | null {
     const [, name, a, b, c] = attr;
     const value = a ?? b ?? c;
     const old = target.getAttribute(name!);
-    if (value === undefined && old !== null) return;
-    target.setAttribute(name!, value ?? "");
+    if (remove) {
+      if (old === null || (value !== undefined && !target.matches(token))) return;
+      target.removeAttribute(name!);
+    } else {
+      if (old !== null && (value === undefined || value === old)) return;
+      target.setAttribute(name!, value ?? "");
+    }
     undo.push(() => old === null ? target.removeAttribute(name!) : target.setAttribute(name!, old));
   };
   const compounds = (selector: string) => selector.split(/\s*[>+~]\s*|\s+/).filter(Boolean);
   for (const part of arg.parts) {
+    if (el.matches(part)) return null;
     const list = compounds(part);
     // The element's own state (its last compound), then an ancestor's: those that already carry one of the compound's
-    // classes first, then any.
-    for (const t of tokens(list[list.length - 1] ?? "")) add(el, t);
+    // classes or attributes first, then any.
+    for (const t of tokens(list[list.length - 1] ?? "")) apply(el, t);
     if (el.matches(part)) { w.__check7Revert = revert; return null; }
     revert();
     for (const strict of [true, false]) {
       for (let a = el.parentElement; a; a = a.parentElement) {
         for (const compound of list.slice(0, -1)) {
           const own = tokens(compound);
-          if (strict && !own.some(t => t.startsWith(".") && a!.classList.contains(t.slice(1)))) continue;
-          for (const t of own) add(a, t);
+          if (strict && !own.some(t => !t.startsWith(":") && a!.matches(t))) continue;
+          for (const t of own) apply(a, t);
           if (el.matches(part)) { w.__check7Revert = revert; return null; }
           revert();
         }
@@ -748,29 +935,39 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
     }
     const later = arg.ticks.length && !shown.some(m => ticked(m) === 0) ? all.filter(m => !m.visible && ticked(m) === 0).slice(0, 1) : [];
     for (const el of [...later, ...shown]) {
+      const parts = patterns.get(el.sel.slice(0, el.sel.length - el.pseudo.length)) ?? [];
+      if (!parts.length) continue;
       const screen = later.includes(el) && await inPage(page, showScreenInPage, el.n);
       if (later.includes(el) && !screen) continue;
-      if (name === "hover") {
-        const point = await inPage(page, pointInPage, el.n);
-        if (!point) { if (screen) await inPage(page, screenBackInPage, undefined); continue; }
-        await page.mouse.move(point.x, point.y);
-      } else {
-        const parts = patterns.get(el.sel.slice(0, el.sel.length - el.pseudo.length)) ?? [];
-        if (!parts.length) { if (screen) await inPage(page, screenBackInPage, undefined); continue; }
-        const why = await inPage(page, enterStateInPage, { n: el.n, parts });
-        if (why) {
-          found = `the ${name} state of ${el.sel}: ${why}`;
-          if (screen) await inPage(page, screenBackInPage, undefined);
-          continue;
+      // Follow the selector, including an ancestor's :active or :hover. Keep the button down through the
+      // reading, then move off the target before releasing so the press does not click the answer.
+      const press = parts.some(p => /:active\b/.test(p));
+      const pointer = press || parts.some(p => /:hover\b/.test(p));
+      let held = false;
+      try {
+        if (pointer) {
+          const point = await inPage(page, pointInPage, el.n);
+          if (!point) continue;
+          await page.mouse.move(point.x, point.y);
+          if (press) { await page.mouse.down(); held = true; }
+        } else {
+          const why = await inPage(page, enterStateInPage, { n: el.n, parts });
+          if (why) {
+            found = `the ${name} state of ${el.sel}: ${why}`;
+            continue;
+          }
         }
+        await inPage(page, settleInPage, SETTLE_MS);
+        const [reading] = await inPage(page, measureInPage, { ...arg, only: { n: el.n, pseudo: el.pseudo, parts } });
+        if (reading) { found = reading; break; }
+        found = `the ${name} state of ${el.sel} did not match "${parts.join(", ")}" at measurement`;
+      } finally {
+        if (pointer) await page.mouse.move(0, 0);
+        else await inPage(page, revertInPage, undefined);
+        if (held) await page.mouse.up();
+        if (screen) await inPage(page, screenBackInPage, undefined);
+        await inPage(page, settleInPage, SETTLE_MS);
       }
-      await inPage(page, settleInPage, SETTLE_MS);
-      found = (await inPage(page, measureInPage, { ...arg, only: { n: el.n, pseudo: el.pseudo } }))[0] ?? found;
-      if (name === "hover") await page.mouse.move(0, 0);
-      else await inPage(page, revertInPage, undefined);
-      if (screen) await inPage(page, screenBackInPage, undefined);
-      await inPage(page, settleInPage, SETTLE_MS);
-      break;
     }
     state.set(name, found);
   }
@@ -807,13 +1004,17 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
  */
 export async function checkLoad({ page, role, draw, first }: LoadInput): Promise<LoadResult> {
   const { keys, skipped } = phaseKeys(role);
+  const markupKeys = keys.filter(key => checkOf(key)?.markup);
+  const markupProps = markupKeys.flatMap(key => checkOf(key)!.props);
+  const rows = MAP_ROWS.filter(row => row.role === role.id && row.kind === "look");
+  const bound = (key: string, v: LookValue) => rows.some(row => bindsMarkup(row, key, v));
   const states = PHASE_STATES.filter(name => !skipped.includes(name));
   const results = new Map<string, KeyResult>();
   const fail = (key: string, message: string) => results.set(key, { ok: false, message });
   const arg: MeasureArg = {
     role: role.id, scope: LOOK_SCOPE, elements: roleElements(role),
     roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements.filter(e => !e.pseudo).map(e => e.selector) })),
-    props: [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))],
+    props: [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))].filter(p => !markupProps.includes(p)),
     colourRoles: [...LOOK_SHAPE.colour_roles],
     columns: (roleById("column")?.elements ?? []).filter(e => !e.pseudo).map(e => e.selector),
     gaps: GAP_ROLES.has(role.id),
@@ -823,7 +1024,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
 
   await load(page, await draw(null));
   const bleedReference = role.id === "answer_picture" ? "--check7-media-inset" : "--check7-inline-size";
-  const base = await measure(page, role, { ...arg, props: [...arg.props, bleedReference] }, states);
+  const base = await measure(page, role, { ...arg, props: [...arg.props, bleedReference, ...markupProps] }, states);
   if (!base.all.length) {
     for (const key of keys) fail(key, `no ${role.id} element is drawn in this place`);
     return { results, elements: 0 };
@@ -836,11 +1037,17 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   const baseCss = new Map(base.all.map(m => [`${m.n}${m.pseudo}`, m.css]));
   const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole ?? unseen}` : key;
   const valid = (key: string, v: LookValue) => validateLook({ [role.id]: { [stored(key)]: v } }, "theme").length === 0;
-  const candidates = (key: string, check: Check) => [...(first?.[key] ?? []), ...samplesOf(key, check)].filter(v => valid(key, v));
+  const candidates = (key: string, check: Check) => {
+    const samples = [...(first?.[key] ?? []), ...samplesOf(key, check)].filter(v => valid(key, v));
+    if (!check.markup) return samples;
+    const mapped = samples.filter(v => bound(key, v));
+    // Keep the save and the measurement even for a role with no binding. Report that gap below.
+    return mapped.length ? mapped : samples;
+  };
   // X34: an element the place draws in a phase state (a named step already on) shows that state's values over the base
-  // ones, so there the state keys get a save of their own (as the keys LATER hides). Hover is a real pointer, never
-  // drawn in.
-  const drawnInState = await inPage(page, inStateInPage, states.filter(name => name !== "hover").flatMap(name => {
+  // ones, so there the state keys get a save of their own (as the keys LATER hides). Check the declared selectors
+  // with the pointer back at rest.
+  const drawnInState = await inPage(page, inStateInPage, states.flatMap(name => {
     const patterns = statePatterns(role, name);
     return base.all.map(m => ({ n: m.n, parts: patterns.get(m.sel.slice(0, m.sel.length - m.pseudo.length)) ?? [] }));
   }));
@@ -864,6 +1071,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     ["state.stuck.above", "state.stuck.min_height", "state.stuck.pad_y"],
     ["box.visible"],
     ["state.no_step.visible"],
+    ...markupKeys.map(key => [key]),
   ];
   const roundOf = (k: string): number => {
     const extra = separate.findIndex(round => round.includes(k));
@@ -910,14 +1118,23 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     try {
       await load(page, await draw(toSave));
       const savedStates = states.filter(name => Object.keys(look).some(key => key.startsWith(`state.${name}.`)));
-      drawn = await measure(page, role, arg, savedStates);
+      const markupKey = markupKeys.find(key => key in look);
+      const props = markupKey ? [...checkOf(markupKey)!.props] : arg.props;
+      // Keep measure's choice of picked element the same as on the baseline (X56).
+      if (markupKey && savedStates.length && arg.props.includes(TICK_PROP)) props.push(TICK_PROP);
+      drawn = await measure(page, role, { ...arg, props }, savedStates);
     } catch (e) { drawn = (e as Error).message; }
     const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss };
     for (const [key, v] of Object.entries(look)) {
       const what = `${stored(key)} = ${show(v)}`;
       const els = typeof drawn === "string" ? drawn : elementsFor(key, drawn);
-      if (typeof els === "string") { fail(key, `saved ${what}, but ${els}`); continue; }
+      const missing = markupKeys.includes(key) && !bound(key, v) ? `no markup binding for ${role.id} ${what}. ` : "";
+      if (typeof els === "string") { fail(key, `${missing}saved ${what}, but ${els}`); continue; }
+      // A successful redraw cannot prove a change if the state was unreachable on the original page.
+      const before = elementsFor(key, base);
+      if (typeof before === "string") { fail(key, `${missing}saved ${what}, but on the baseline ${before}`); continue; }
       const result = compare(role.id, what, checkOf(key)!, v, els, c);
+      if (missing) { fail(key, missing + result.message); continue; }
       const same = blind.get(key);
       results.set(key, result.ok && same !== undefined
         ? { ok: false, message: `saved ${what}, but every sample equals what the place draws without the look ("${same}"), so the check proves nothing` }
