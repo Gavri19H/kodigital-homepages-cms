@@ -244,7 +244,7 @@ function exactValue(shape: Obj, key: string, role?: string): unknown {
   const base = key.replace(/@desktop$/, "");
   const [group, , value] = base.split(".");
   const of = (o: unknown) => (isObj(o) && isObj(o.values) ? o.values : {}) as Obj;
-  if (group === "state") return sample(of(shape.states)[value ?? ""]);
+  if (group === "state") { const s = of(shape.states)[value ?? ""]; const own = isObj(s) && isObj(s.enum_per_role) && role !== undefined ? s.enum_per_role[role] : undefined; return sample(Array.isArray(own) ? { enum: own } : s); }
   if (group === "motion") return sample(of(shape.motion)[value ?? ""]);
   const spec = of(shape)[base.startsWith("place.above_after.") ? "place.above_after.<role>" : base];
   // v2 enum_per_role (place.variant): this role's own choices.

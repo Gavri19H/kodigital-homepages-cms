@@ -26,7 +26,7 @@ const row = ["own", "with_next", "with_next_keep"];
 const offers: Record<string, Record<string, readonly string[]>> = {
   ...enums,
   "box.bar_colour": { chart_drawing: [...FUNNEL_TOKEN_ROLES, "#Ab12Cd", "#ab12cd80"] },
-  "place.row": Object.fromEntries(LOOK_ROLES.map(role => [role, row])),
+  "place.row": { slot: row },
 };
 const indexed = [
   { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align" },
@@ -71,7 +71,7 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
   it("offers the approved markup choices on each role and preserves the existing variants and row choices", () => {
     expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "box.bar_colour"))).toEqual(["chart_drawing"]);
     expect(LOOK_SHAPE.values["box.bar_colour"]).toMatchObject({ oneOf: ["colour"] });
-    expect(LOOK_SHAPE.values["place.row"]).toMatchObject({ enum: row });
+    expect(LOOK_SHAPE.values["place.row"]).toMatchObject({ enum_per_role: { slot: row } });
     for (const [key, enum_per_role] of Object.entries(enums)) {
       expect(LOOK_SHAPE.values[key], key).toMatchObject({ enum_per_role });
     }

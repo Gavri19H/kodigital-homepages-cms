@@ -9,16 +9,12 @@ import * as reader from "../src/public/leadgen/look/reader";
 import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/save";
 import type { Looks } from "../src/public/leadgen/look/shape";
 
-// Inject only the catalogue rows. The frameless canvas can exercise region through the
-// placement of answer media, and row through a neighbour with a matching stored row id.
+// Inject only the catalogue rows. The frameless canvas can exercise row through a
+// neighbour with a matching stored row id.
 const samples = vi.hoisted(() => [
   { key: "place.row", role: "slot", path: "layout.row",
     value: "with_next", stored: "pair", other: "own", alternate: "solo",
     field: (row: string) => ({ layout: { row } }), stamp: 'class="lg-el-row"' },
-  { key: "place.region", role: "answer_card", path: "props.dyn.answer_media.place",
-    value: "top", stored: "top", other: "in_card", alternate: "background",
-    base: { props: { dyn: { answer_media: { size: "m" } } } },
-    field: (place: string) => ({ props: { dyn: { answer_media: { size: "m", place } } } }), stamp: 'data-l2-place="top"' },
   { key: "place.variant", role: "answer_card", path: "props.dyn.choice_look.look",
     value: "list", stored: "list_circles", other: "picture_right", alternate: "picture_right",
     field: (look: string) => ({ props: { dyn: { choice_look: { look } } } }), stamp: 'data-l2-look="list_circles"' },
@@ -47,8 +43,8 @@ function pair(id: string, fields: Partial<Node> = {}, look?: Looks): Node[] {
   ];
 }
 const nested = (children: Node[]): LeadgenSectionContent => ({ components: [{ type: "Stack", question_id: "group", children }] });
-const cases = samples.map(({ key, role, value, other, stored, alternate, field, stamp, base = {} }) => ({
-  key, stamp, base, look: { [role]: { [key]: value } }, override: { [role]: { [key]: other } },
+const cases = samples.map(({ key, role, value, other, stored, alternate, field, stamp }) => ({
+  key, stamp, base: {}, look: { [role]: { [key]: value } }, override: { [role]: { [key]: other } },
   padding: { [role]: { "box.pad.top": 3 } },
   old: field(stored), different: field(alternate),
 }));

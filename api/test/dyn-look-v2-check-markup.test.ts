@@ -6,19 +6,19 @@ import { LOOK_SCOPE, LOOK_SHAPE, ROLES, roleById, validateLook, type LookValues,
 import type { MapBinding, MapRow } from "../src/public/leadgen/look/map/index";
 import { PLACES, type Place } from "./helpers/dyn-look-check7-pages";
 
-// These catalogue rows are still being mapped. Cover a widget home, a direct field, a boolean and an option path.
+const omit = vi.hoisted(() => ({ slot: false }));
 vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
   function row(role: string, key: string, binding: MapBinding, options: MapRow["options"] = {}): MapRow {
     return { role, control: role + "/" + key, entry: binding.owner === "part" ? "part-choice" : "theme-progress",
       kind: "look", look_kind: Object.keys(options).length ? "preset" : "value", binding, look: [key],
       options, owner: "S2", why: "", desktop: false };
   }
-  return { ...await original(), MAP_ROWS: [
+  const rows = [
     row("slot", "place.row", { owner: "part", path: "", owns: ["layout.row"], valueMap: [] },
       { pair: { "place.row": "with_next" }, single: { "place.row": "own" } }),
     row("progress_row", "place.region", { owner: "frame", path: "progress.position", valueMap: [] }),
-    row("answer_card", "place.region", { owner: "part", path: "props.dyn.answer_media.place", valueMap: [] },
-      { top: { "place.region": "top" }, background: { "place.region": "in_card" } }),
+    row("answer_picture", "place.order", { kind: "widget", owner: "part", path: "", owns: ["props.dyn.answer_media.place"], valueMap: [] },
+      { top: { "place.order": "above" }, background: { "place.order": "behind" } }),
     row("progress_row", "place.variant", { owner: "frame", path: "progress.style", valueMap: [] }),
     row("progress_label", "place.variant", { owner: "frame", path: "progress.show_label",
       valueMap: [{ option: "Show", stored: true }, { option: "Hide", stored: false }] },
@@ -30,8 +30,8 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
       { option: "Outline", stored: "outline", path: "props.dyn.answer_style.picked" },
     ] }, { mark: { "state.picked.marker": "tick" }, wash: { "state.picked.marker": "fill" },
       outline: { "state.picked.marker": "outline" } }),
-    row("headline", "place.row", { owner: "part", path: "", valueMap: [] }),
-  ] };
+    row("slot", "place.row", { owner: "part", path: "", valueMap: [] }),
+  ]; return { ...await original(), get MAP_ROWS() { return omit.slot ? rows.slice(1) : rows; } };
 });
 
 // Only the DOM relationships used by the observations. The picked paint and badge exist only during state entry.
@@ -120,7 +120,7 @@ async function observe(place: Place, sample: Sample, width: Width = 390, omitted
   const { results } = await checkLoad({
     role, page: page as unknown as LoadInput["page"], first: first ? { [key]: [first] } : undefined,
     async draw(look) {
-      if (look && key in look) saves.push(look);
+      if (look && key in look) { expect(validateLook({ [id]: look }, "theme")).toEqual([]); saves.push(look); }
       target = look?.[key] === value && place !== omitted ? sample.after() : sample.before();
       if (target.parentElement?.matches(".lg-el-row")) target.parentElement.css["flex-direction"] = width === 390 ? "column" : "row";
       target.selectors.push(LOOK_SCOPE, ".sample");
@@ -132,7 +132,7 @@ async function observe(place: Place, sample: Sample, width: Width = 390, omitted
       return "";
     },
   });
-  expect(saves, place + " " + key).toEqual([{ [key]: value }]);
+  expect(saves.map(s => s[key]), place + " " + key).toEqual([value]); if (checkOf(key)?.markup) expect(saves).toEqual([{ [key]: value }]); else expect(Object.keys(saves[0]!).filter(k => checkOf(k)?.markup)).toEqual([]);
   expect(validateLook({ [id]: saves[0] }, "theme")).toEqual([]);
   expect([...results.keys()].sort()).toEqual(phaseKeys(role).keys.sort());
   const result = results.get(key)!;
@@ -151,7 +151,7 @@ describe("check 7 markup observations", () => {
   it("measures the next part in the shared wrapper, including stacked slots, and the return to a lone part", async () => {
     await everywhere(pair);
     await everywhere({ ...pair, before: pair.after, after: pair.before, value: "own" });
-    const missing = await observe("page", { ...pair, role: "headline" });
+    omit.slot = true; const missing = await observe("page", pair).finally(() => { omit.slot = false; });
     expect(missing.ok).toBe(false);
     expect(missing.message).toContain("no markup binding");
     const last = await observe("canvas", { ...pair, after: () => row(true).nextElementSibling! });
@@ -171,11 +171,11 @@ describe("check 7 markup observations", () => {
     } });
     expect(ambiguous.ok).toBe(false);
     expect(ambiguous.message).toContain("no separating region");
-    await everywhere({ ...region, role: "answer_card", before: button, value: "top", first: "top", after() {
-      const answer = button();
-      answer.css["flex-direction"] = "column";
-      answer.add(new Box([".lg-card-icon"], { order: "-1" }));
-      return answer;
+    await everywhere({ role: "answer_picture", key: "place.order", value: "above", first: "above",
+      before: () => button().add(new Box([".lg-card-icon"], { position: "static", "z-index": "auto" })),
+      after() {
+        const answer = button();
+        return answer.add(new Box([".lg-card-icon"], { order: "0", position: "relative", "z-index": "1" }));
     } });
   });
 
@@ -234,7 +234,7 @@ describe("planted", () => {
       const keys = phaseKeys(role).keys;
       for (const { key } of samples) {
         const offered = key === cards.key ? ["answer_card", "progress_row", "progress_label"].includes(role.id)
-          : key === tick.key ? !!role.states?.picked : true;
+          : key === tick.key ? role.id === "answer_card" && !!role.states?.picked : role.id === (key === pair.key ? "slot" : "progress_row");
         expect(keys.includes(key), role.id + " " + key).toBe(offered);
         if (offered) expect(checkOf(key)).toBeDefined();
       }

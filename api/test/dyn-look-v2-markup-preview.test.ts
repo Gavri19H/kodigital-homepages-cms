@@ -12,11 +12,9 @@ import { FUNNEL, SEC, seed, storedState } from "./helpers/dyn-look-s6-apply";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { env } from "./helpers/x06-a2-sqlite";
 
-// Play draws a bare section. Exercise region on a part too, and separately check the composed progress row.
+// Play draws a bare section. Separately check the composed progress row.
 const choices = vi.hoisted(() => [
   { key: "place.row", role: "slot", value: "with_next", path: "layout.row", stored: "pair", html: 'data-row-cols="2"' },
-  { key: "place.region", role: "answer_picture", value: "top", path: "props.dyn.answer_media",
-    stored: { place: "top", size: "m" }, html: 'data-l2-place="top"' },
   { key: "place.variant", role: "answer_card", value: "cards", path: "props.dyn.answer_style.look",
     stored: "tall_cards", html: 'data-r6-answer-look="tall_cards"' },
   { key: "state.picked.marker", role: "answer_card", value: "tick", path: "props.selected_marker",
@@ -59,7 +57,7 @@ function configure(styled: boolean, marker: boolean) {
     ...(styled && { looks: { answer_card: { "place.variant": "cards", "state.picked.marker": "fill" } } }) };
   store.set("lg-funnel-themes", JSON.stringify({ sample: saved }));
   const theme = { theme_id: saved.id, ...(marker && { engine: "dyn" }),
-    ...(styled && { looks: { answer_picture: { "place.region": "top" },
+    ...(styled && { looks: {
       progress_row: { "place.region": "in_card", "place.variant": "dyn_sections" } } }) };
   db.prepare("UPDATE leadgen_funnels SET theme_json = ?, frame_config_json = ?").run(JSON.stringify(theme), JSON.stringify(frame));
   db.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = NULL").run();
