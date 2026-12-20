@@ -174,8 +174,10 @@ const ASSEMBLE_PLAY = `(({ events, header, layout }) => {
     const placeholder = frame.querySelector("[data-lg-mount]");
     placeholder.parentNode.replaceChild(mount, placeholder);
     Array.from(frame.children).forEach(child => {
-      if (child.tagName === "STYLE" || child.classList.contains("lg-frame-header") || child.classList.contains("lg-frame-back") ||
-          child.classList.contains("lg-frame-progress") || child.classList.contains("lg-frame-slot")) {
+      if (child.tagName === 'STYLE' || child.classList.contains('lg-frame-header') ||
+          child.classList.contains('lg-frame-back') || child.classList.contains('lg-frame-progress') ||
+          child.classList.contains('lg-frame-slot') || child.classList.contains('lg-frame-brand-logos') ||
+          child.classList.contains('lg-frame-image') || child.classList.contains('lg-frame-footer')) {
         shell.appendChild(child);
       } else {
         const footerBack = child.querySelector(".lg-frame-back");

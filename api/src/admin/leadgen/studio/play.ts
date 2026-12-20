@@ -814,7 +814,8 @@ export const module: StudioModule = {
         Array.from(frame.children).forEach(function (child) {
           if (child.tagName === 'STYLE' || child.classList.contains('lg-frame-header') ||
               child.classList.contains('lg-frame-back') || child.classList.contains('lg-frame-progress') ||
-              child.classList.contains('lg-frame-slot')) {
+              child.classList.contains('lg-frame-slot') || child.classList.contains('lg-frame-brand-logos') ||
+              child.classList.contains('lg-frame-image') || child.classList.contains('lg-frame-footer')) {
             shell.appendChild(child);
           } else {
             var footerBack = child.querySelector('.lg-frame-back');
