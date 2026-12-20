@@ -272,7 +272,7 @@ describe("X64 forms wait for their reader", () => {
     expect(MAP_ROWS.filter(r => r.kind === "look").flatMap(X64_FORMS)).toEqual([]);
   });
   it("planted: a row with each form is reported", () => {
-    const row = { ...MAP_ROWS.find(r => r.kind === "look")!, factor: 1000, companions: { "size.min_height": 0 } } as MapRow;
+    const row = { ...MAP_ROWS.find(r => r.control === "part-choice/style/answer-height")!, factor: 1000, companions: { "size.min_height": 0 } } as MapRow;
     const owns = { ...row, binding: { ...row.binding, path: "", owns: ["design_overrides.x"] } } as MapRow;
     expect(X64_FORMS(row)).toHaveLength(2);
     expect(X64_FORMS(owns)).toEqual(expect.arrayContaining([expect.stringContaining("owns paths with no binding path")]));
