@@ -4,7 +4,6 @@
 part-choice/style/minimum-answer-height | (c) also sets height:auto and padding-block:0 on the card (dynamic/l2/answer-cards.ts:213-218); CR-S2-19 | size.min_height without a second owner for the card's padding
 part-choice/style/exact-card-height | (c) also zeroes the card's min-height and top/bottom padding and refits the picture tile (answer-cards.ts:179, 227) | size.height without a second owner for padding and min-height
 part-choice/style/exact-card-width | (c) also sets the answer grid's column width and centres the card (answer-cards.ts:226, answerGridWidthCss) | size.width without a second owner for the list's grid columns
-theme-progress/look/thickness | (c) sizes only the classic bar's track; the named-steps track stays 5px (progress.ts:96); CR-S2-19 | a track height per bar style
 theme-progress/look/upcoming-steps | (c) colours only labels of steps not yet reached; CR-S2-19 | an "upcoming" state for progress_label
 part-choice/style/answer-text | (x) draws align-items flex-start/flex-end on cards and justify-content on buttons; place.align draws start/end | place.align values that draw flex-start/flex-end, and a justify key
 part-choice/style/answer-text-size | (x) Small/Large multiply the theme's answer text size (15px -> 13.504px); text.size is fixed px | a theme-relative text size value type

@@ -79,6 +79,9 @@ function sectionsProgress(
 ): Draw {
   const line = themeColor("line");
   const colours = progressColours(region.className || "", line);
+  // Thin and Thick follow the classic track. Medium keeps each bar's original height.
+  const height = region.classList.contains("lg-frame-progress--th-s") ? "4px"
+    : region.classList.contains("lg-frame-progress--th-l") ? "12px" : "5px";
   const labels = themeColor("labels");
   const look = settings.look === "segments" ? settings : undefined;
   function makeLabel(parent: HTMLElement) {
@@ -100,7 +103,7 @@ function sectionsProgress(
     Object.assign(cell.style, { flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column", gap: "4px" });
     const label = centred ?? makeLabel(cell);
     const positions = screenPositions(screens, segment.screens);
-    return { positions, segment, label, fill: bar(cell, "5px", colours.line ?? line, look?.corner_px) };
+    return { positions, segment, label, fill: bar(cell, height, colours.line ?? line, look?.corner_px) };
   });
   const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
   // If every saved screen ID has disappeared, keep the named steps visible at zero.
@@ -157,7 +160,9 @@ function counterProgress(
   const suffix = append(counter, "span");
   suffix.style.color = themeColor("labels");
   suffix.textContent = ` / ${total}`;
-  const fill = bar(host, "6px", progressFillColour(region));
+  const height = region.classList.contains("lg-frame-progress--th-s") ? "4px"
+    : region.classList.contains("lg-frame-progress--th-l") ? "12px" : "6px";
+  const fill = bar(host, height, progressFillColour(region));
   const header = settings?.counter?.place === "header" && (settings?.counter.bar_hide_on || settings?.sections)
     ? document.querySelector<HTMLElement>(".lg-frame-header-counter") : null;
   host.setAttribute("aria-valuemax", String(total));

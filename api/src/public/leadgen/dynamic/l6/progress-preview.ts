@@ -51,9 +51,10 @@ export type DynProgressPreview = { inner: string; attrs: Record<string, string>;
  */
 export function dynProgressPreview(
   style: "dyn_sections" | "dyn_counter", settings: ProgressSettings | undefined, screens: readonly string[],
-  current: string, colours?: PreviewColours, counterNumber?: number,
+  current: string, colours?: PreviewColours, counterNumber?: number, thickness?: string,
 ): DynProgressPreview {
   const position = screens.indexOf(current);
+  const height = thickness === "s" ? "4px" : thickness === "l" ? "12px" : undefined;
   const bySteps = settings?.fill?.fills === "steps_passed";
   const attrs: Record<string, string> = { role: "progressbar", "aria-valuemin": "0" };
   if (style === "dyn_sections") {
@@ -93,7 +94,7 @@ export function dynProgressPreview(
       const earlier = completed > 0 && (active < 0 || i < active);
       const cell = css({ flex: "1 1 0", "min-width": "0", display: "flex", "flex-direction": "column", gap: "4px" });
       return `<div data-lg-dyn-seg style="${escapeHtml(cell)}">${centred ? "" : renderLabel(text, i === active, earlier)}` +
-        bar("5px", filled, bySteps ? 1 : positions.length, colours, look?.corner_px) + `</div>`;
+        bar(height ?? "5px", filled, bySteps ? 1 : positions.length, colours, look?.corner_px) + `</div>`;
     });
     attrs["aria-valuemax"] = String(bySteps ? segments.length : total);
     attrs["aria-label"] = activeLabel || "Progress";
@@ -115,7 +116,7 @@ export function dynProgressPreview(
   const inner = (hideCount ? "" : `<div data-lg-dyn-counter style="text-align:right;margin-bottom:4px">` +
     `<span style="font-weight:700">${n}</span>` +
     `<span style="${escapeHtml(css({ color: colour("labels", colours) }))}"> / ${total}</span></div>`) +
-    (hideBar ? "" : bar("6px", n, total, colours));
+    (hideBar ? "" : bar(height ?? "6px", n, total, colours));
   return { inner, attrs, hidden };
 }
 
@@ -139,9 +140,10 @@ export function withDynProgressPreview(
   const region = pageHtml.lastIndexOf('data-frame-region="progress"', match.index);
   const classes = region < 0 ? "" : pageHtml.slice(pageHtml.lastIndexOf("<", region), region).match(/class="([^"]+)"/)?.[1] ?? "";
   const frame = progressColours(classes, colour("line", colours));
+  const thickness = /(?:^|\s)lg-frame-progress--th-([sl])(?:\s|$)/.exec(classes)?.[1];
   const drawn = dynProgressPreview(style, settings, screens, current, {
     ...colours, active: frame.active, upcoming: frame.upcoming, line: frame.line ?? colours?.line,
-  }, counterNumber);
+  }, counterNumber, thickness);
   // client/progress.ts hides the whole row (Back beside it included) and otherwise widens it: auto side
   // margins would shrink the bars to their labels.
   const regionStyle = drawn.hidden ? "display:none" : "width:100%";

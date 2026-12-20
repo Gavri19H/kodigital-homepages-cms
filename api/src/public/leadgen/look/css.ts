@@ -586,9 +586,16 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const size = textBase(selector);
     return ["font-size", scale === 1 ? size : scaleCssLength(size, scale)];
   } : undefined;
+  const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     const decls = scaled ? [...common, scaled(el.sel)] : common;
+    // The classic icon row shares the marker size between its disc, glyph and end padding.
+    if (trackHeight !== undefined && trackHeight !== "auto" && el.sel === ".lg-progress-track" && el.container) {
+      const row = { sel: `:where(${el.container}).lg-frame-progress--icon_on_track`, pseudo: "" };
+      const marker = `calc(${trackHeight} + var(--lg-progress-overhang) * 2)`;
+      out.push(rule(forms(scope, row, partScope), [["--lg-progress-marker", marker]]));
+    }
     const above = el.list === undefined ? undefined : decls.find(([p]) => p === "margin-top");
     if (!above) { out.push(rule(forms(scope, el, partScope), decls)); continue; }
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
