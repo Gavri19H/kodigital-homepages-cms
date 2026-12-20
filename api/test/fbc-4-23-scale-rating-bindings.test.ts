@@ -34,7 +34,7 @@ const rating = "part-rating";
 const scalePart = () => ({ type: "Visual", question_id: "bmi", props: defaultVisualProps("scale") });
 const ratingPart = () => ({ type: "Rating", question_id: "review", props: { ...RATING_DEFAULTS } });
 const entries = [
-  { entry: scale, node: scalePart, count: 43, toggle: "number-counts-up-with-the-marker" },
+  { entry: scale, node: scalePart, count: 46, toggle: "number-counts-up-with-the-marker" },
   { entry: rating, node: ratingPart, count: 33, toggle: "score-counts-up" },
 ];
 
@@ -110,7 +110,7 @@ describe.each(entries)("$entry catalogue bindings", ({ entry, node: makeNode, co
     const before = JSON.stringify(node);
     const { client, field } = open(node);
     for (const id of drawn(CATALOGUE.find(item => item.id === entry)!.controls)) {
-      expect(field(id)?.hidden, id).toBe(false);
+      expect(field(id)?.hidden, id).toBe([scale + "/style/segment-count", scale + "/style/segment-gap", scale + "/style/segment-corners"].includes(id)); // part-scale.ts:35: shown only when track is Blocks
     }
     expect(JSON.stringify(node)).toBe(before);
     expect(client.changes()).toEqual([]);

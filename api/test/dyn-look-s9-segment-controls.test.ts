@@ -1,7 +1,7 @@
 import { Script } from "node:vm";
 import { beforeAll, expect, it, vi } from "vitest";
 import * as catalogue from "../src/admin/leadgen/inspector/catalogue.generated";
-import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { allControlsOf, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { part as bars } from "../src/admin/leadgen/inspector/spec/motion/part-bars-chart";
 import { part as scale } from "../src/admin/leadgen/inspector/spec/motion/part-scale";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
@@ -69,6 +69,21 @@ function open({ part, mode }: Case, node: Visual) {
     },
   };
 }
+
+it("ships each mode and geometry control exactly once with its binding in the real catalogue", () => {
+  const stored = { count: "count", gap: "gap_px", corners: "corner_px" };
+  for (const { part, kind, mode, key } of cases) {
+    // allControlsOf reads CATALOGUE after beforeAll has restored the spy.
+    const ids = allControlsOf([part.entry]);
+    function check(name: string, path: string) {
+      const id = part.entry + "/style/" + name;
+      expect(ids.filter(control => control === id), id).toHaveLength(1);
+      expect(part.bindings[id], id).toMatchObject({ kind: "scalar", path: "props." + kind + "." + path });
+    }
+    check(mode, mode);
+    for (const field of fields) check("segment-" + field, key + "." + stored[field]);
+  }
+});
 
 it("reads both stored presentations and leaves absent, legacy and authored settings untouched", () => {
   for (const c of cases) {

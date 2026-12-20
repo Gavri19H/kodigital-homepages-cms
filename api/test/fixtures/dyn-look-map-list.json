@@ -1,6 +1,6 @@
 {
   "base": "8f862743c730cde13b28df452b3e5bca1950b656",
-  "count": 1703,
+  "count": 1710,
   "controls": [
     "part-button/style/look",
     "part-button/style/corners",
@@ -1107,6 +1107,10 @@
     "part-bars-chart/style/first-last",
     "part-bars-chart/style/gradient-inside-each-bar",
     "part-bars-chart/style/bar-thickness",
+    "part-bars-chart/style/look",
+    "part-bars-chart/style/segment-count",
+    "part-bars-chart/style/segment-gap",
+    "part-bars-chart/style/segment-corners",
     "part-bars-chart/style/value-position",
     "part-bars-chart/style/icon",
     "part-bars-chart/style/tick-when-a-bar-is-full",
@@ -1154,6 +1158,9 @@
     "part-cycle/animation/repeat",
     "part-cycle/animation/keeps-drawing-attention",
     "part-scale/style/track",
+    "part-scale/style/segment-count",
+    "part-scale/style/segment-gap",
+    "part-scale/style/segment-corners",
     "part-scale/style/marker",
     "part-scale/style/zone-labels",
     "part-scale/style/visitor-s-zone-label",

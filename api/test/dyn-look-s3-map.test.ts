@@ -100,8 +100,8 @@ describe("dyn-look-s3-map", () => {
     it("planted: an empty kind without an X20 explanation is caught", () => {
       expect(parityProblems([{ control: "a", entry: "x", kind: "" }], ["a"])).toEqual(["row without kind: a"]);
     });
-    it("universe = 406 part controls + 20 theme controls (recount at 8f862743)", () => {
-      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(406);
+    it("universe = 413 part controls + 20 theme controls (recount at 8f862743)", () => {
+      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(413);
       expect(THEMES.reduce((n, e) => n + listed(e).length, 0)).toBe(20);
     });
     // X57: ids in interface/i5-g1-unmapped.txt may stay kind-less until S0 empties that list at G2.
