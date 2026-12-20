@@ -1133,7 +1133,17 @@
       "clears?": "[\"<path>\"] or per option {\"<option label>\": [\"<path>\"]}",
       "typePaths?": {
         "<part type>": "<path>"
-      }
+      },
+      "fields?": [
+        {
+          "path": "<exact binding.path, owns entry or valueMap option path>",
+          "role": "<role id>",
+          "key": "<offered look key>",
+          "options?": {
+            "<old stored value>": "<look value for this destination>"
+          }
+        }
+      ]
     },
     "kind": "look|behaviour|content",
     "look_kind": "value|preset|state|motion (look rows only)",
@@ -1154,6 +1164,31 @@
     },
     "factor?": "X64: a number the old stored value is multiplied by to give the look value (e.g. 1000: seconds -> ms); the read back divides; must round-trip exactly",
     "binding_paths_v2": "X64: a look row whose binding has no path reads and writes through the binding's owns paths (or a valueMap option's path); each must be a real stored path the reader resolves and round-trips"
+  },
+  "field_forms": {
+    "note": "v2.2 (CR-S2-35). Each binding field names one destination. Fields sharing a path read the same source. Other paths are independent. Companions stay constant. Without fields, v2.1 applies.",
+    "part": {
+      "size.min_height": {
+        "oneOf": [
+          { "enum": ["small", "medium", "large"] },
+          { "object": { "custom_px": { "int": [4, 600], "step": 4 } } }
+        ],
+        "note": "Keep the named height or custom pixels of the part, including when their drawn sizes coincide."
+      },
+      "size.max_width": {
+        "oneOf": [
+          { "enum": ["s", "m", "l", "full"] },
+          { "object": { "custom_px": { "int": [200, 600], "step": 4 } } }
+        ],
+        "note": "Full leaves the part uncapped. A fixed width centres the part."
+      },
+      "headline:text.align": {
+        "object": { "follow_theme": { "enum": ["start", "center", "end"] } },
+        "note": "The placement aligns the lines left, centre or right only when the design follows the theme."
+      }
+    },
+    "indexed_markup": [],
+    "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."
   },
   "extends": "look-shape.v1.json",
   "phone": {

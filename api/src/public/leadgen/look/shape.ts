@@ -53,6 +53,11 @@ export interface LookShape {
   desktop: { suffix: string };
   phone: { suffix: string };
   values: Readonly<Record<string, LookSpec>>;
+  field_forms?: {
+    /** Additional source-preserving values, keyed by key or role:key. The ordinary rule still applies. */
+    part: Readonly<Record<string, LookSpec>>;
+    indexed_markup: readonly { path: string; scope: LookScope; role: RoleId; key: LookKey }[];
+  };
   states: { names: readonly string[]; values: Readonly<Record<string, LookSpec>> };
   motion: { phases: readonly string[]; values: Readonly<Record<string, LookSpec>> };
   curve: LookSpec;
@@ -95,6 +100,7 @@ const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 export const SPACE_STEPS: readonly string[] = ["xs", "sm", "md", "lg", "xl", "xxl"];
 export const RADIUS_STEPS: readonly string[] = ["sm", "md", "lg", "xl", "full"];
 const NUMBER_TEXT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const ITEM_INDEX = /^(?:0|[1-9]\d*)$/;
 const FONTS: ReadonlySet<string> = new Set(THEME_RECORD_FONT_NAMES);
 
 /** Plain-English names for the editor user's messages. A key missing here falls back to its words. */
@@ -143,6 +149,7 @@ interface Resolved { info: LookKeyInfo; spec: LookSpec; label: string }
  *  builds one over a mutated copy to prove its table catches a validator that skips a rule. */
 export function lookValidator(shape: LookShape): {
   resolve(key: unknown): Resolved | null;
+  indexed(role: RoleId, key: LookKey, where: LookScope, path?: string): boolean;
   validate(v: unknown, where: LookScope): DynIssue[];
 } {
   const roles: ReadonlySet<string> = new Set(shape.roles.map(r => r.id));
@@ -150,6 +157,8 @@ export function lookValidator(shape: LookShape): {
   const suffix = shape.desktop.suffix;
   const phoneSuffix = shape.phone.suffix;
   const values = new Map(Object.entries(shape.values));
+  const partForms = new Map(Object.entries(shape.field_forms?.part ?? {}));
+  const indexedMarkup = shape.field_forms?.indexed_markup ?? [];
   const states: ReadonlySet<string> = new Set(shape.states.names);
   const stateValues = new Map(Object.entries(shape.states.values));
   const phases: ReadonlySet<string> = new Set(shape.motion.phases);
@@ -288,6 +297,12 @@ export function lookValidator(shape: LookShape): {
     return `${label} must be ${describe(spec)}.`;
   }
 
+  function indexed(role: RoleId, key: LookKey, where: LookScope, path?: string): boolean {
+    const spec = resolve(key)?.spec;
+    return typeof spec === "object" && spec.reader === "markup" && roles.has(role) && lookSpecOn(spec, role) !== null
+      && indexedMarkup.some(d => d.scope === where && d.role === role && d.key === key && (path === undefined || d.path === path));
+  }
+
   function validate(v: unknown, where: LookScope): DynIssue[] {
     const issues: DynIssue[] = [];
     const add = (path: string, message: string) => { issues.push({ path, code: "invalid_look", message }); };
@@ -321,14 +336,31 @@ export function lookValidator(shape: LookShape): {
           add(path, `${hit.label} is empty. Leave it out to use the default.`);
           continue;
         }
-        const problem = valueProblem(spec, value, hit.label);
+        if (isObj(value) && Object.hasOwn(value, "items")) {
+          if (!indexed(role, key, where) || Object.keys(value).length !== 1 || !isObj(value.items)
+            || !Object.keys(value.items).length) {
+            add(path, `${hit.label} cannot use this list of item settings.`);
+            continue;
+          }
+          for (const [index, item] of Object.entries(value.items)) {
+            if (!ITEM_INDEX.test(index) || !Number.isSafeInteger(Number(index))) {
+              add(path, "Use a zero-based whole number for each item.");
+              continue;
+            }
+            const problem = valueProblem(spec, item, hit.label);
+            if (problem) add(`${path}.items.${index}`, problem);
+          }
+          continue;
+        }
+        const extra = where === "part" && (partForms.get(`${role}:${hit.info.base}`) ?? partForms.get(hit.info.base));
+        const problem = valueProblem(extra ? { oneOf: [spec, extra] } : spec, value, hit.label);
         if (problem) add(path, problem);
       }
     }
     return issues;
   }
 
-  return { resolve, validate };
+  return { resolve, indexed, validate };
 }
 
 /** The rule of `spec` on `role`: null when it is not offered there (`not_on`; v2 `enum_per_role` without the role). */
@@ -341,6 +373,7 @@ export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {
 }
 
 const SHIPPED = lookValidator(LOOK_SHAPE);
+export const indexedLookOffered = SHIPPED.indexed;
 
 /** Parses a stored look key ("box.fill.colour", "text.size@desktop", "state.picked.fill", "motion.in.curve",
  *  "place.above_after.headline"); null when it is not one of the shape's keys. */
@@ -363,7 +396,7 @@ export function lookKeyCount(): number {
 /** Whether `key` is offered on `role` (a known key not excluded by its `not_on`); the panel and check 7 skip the rest. */
 export function lookKeyOffered(role: string, key: string): boolean {
   const spec = SHIPPED.resolve(key)?.spec;
-  return spec !== undefined && lookSpecOn(spec, role) !== null;
+  return LOOK_ROLES.includes(role) && spec !== undefined && lookSpecOn(spec, role) !== null;
 }
 
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {

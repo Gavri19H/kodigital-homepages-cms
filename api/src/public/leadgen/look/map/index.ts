@@ -10,7 +10,9 @@
 // The import list below was generated once from the universe. A NEW ENTRY FILE (a catalogue entry added after G1)
 // needs one import line here and its name in FILES — dyn-look-l1-map fails until it is added.
 import { companionTargets, rowLookKey, rowRoles } from "../project";
-import type { LookKey, LookValue, LookValues, RoleId } from "../shape";
+import {
+  indexedLookOffered, lookKeyOffered, parseLookKey, validateLook, type LookKey, type LookValue, type LookValues, type RoleId,
+} from "../shape";
 import partButton from "./part-button.json";
 import partChoice from "./part-choice.json";
 import partPictureAnswers from "./part-picture-answers.json";
@@ -107,6 +109,8 @@ export interface MapBinding {
   clears?: readonly string[] | Readonly<Record<string, readonly string[]>>;
   /** scalar: part type → the path that type stores the value at (ScalarBinding.typePaths). */
   typePaths?: Readonly<Record<string, string>>;
+  /** v2.2: one source per destination. Several destinations may read the same leaf. */
+  fields?: readonly { path: string; role: RoleId; key: LookKey; options?: Readonly<Record<string, LookValue>> }[];
 }
 
 /** One mapping row = look-shape.v2.json `mapping_row`. */
@@ -144,8 +148,59 @@ const FILES: readonly (readonly unknown[])[] = [
   themePopups, screenSettings,
 ];
 
+/** CR-S2-35. Check the declaration before indexing. I5 independently proves the binding paths against the inspector. */
+export function assertBindingFields(row: MapRow): void {
+  const b = row.binding;
+  if (!Object.hasOwn(b, "fields")) return;
+  const fail = (reason: string): never => { throw new Error(`${row.control} binding.fields: ${reason}`); };
+  const scope = b.owner === "part" || b.owner === "section" ? "part"
+    : b.owner === "frame" || b.owner === "funnel-theme" ? "funnel" : b.owner === "theme" ? "theme" : undefined;
+  if (!scope || row.kind !== "look" || !["value", "preset", "state", "motion"].includes(row.look_kind)
+    || (b.kind !== undefined && !["scalar", "widget", "action"].includes(b.kind))) {
+    return fail("expected a writable look binding");
+  }
+  if (b.kind === "widget" && (b.path !== "" || !b.owns)) return fail("a widget must use owned paths");
+  if (!Array.isArray(b.fields) || !b.fields.length) return fail("expected a non-empty array");
+  const paths = new Set([b.path, ...(b.owns ?? []), ...b.valueMap.map(e => e.path)]);
+  const destinations = new Set<string>();
+  for (const field of b.fields) {
+    if (!field || typeof field !== "object" || Array.isArray(field)
+      || Object.keys(field).some(k => !["path", "role", "key", "options"].includes(k))) return fail("unsupported field");
+    const { path, role, key, options } = field;
+    if (typeof path !== "string" || !path || !paths.has(path)) return fail(`undeclared source ${path}`);
+    if (typeof role !== "string" || typeof key !== "string") return fail("expected a role and look key");
+    const target = rowLookKey(row, key);
+    const destination = `${role}:${target}`;
+    if (!lookKeyOffered(role, target)) return fail(`unavailable destination ${destination}`);
+    const group = parseLookKey(target)!.group;
+    if ((group === "state") !== (row.look_kind === "state") || (group === "motion") !== (row.look_kind === "motion")) {
+      return fail(`${destination} does not match ${row.look_kind}`);
+    }
+    if (destinations.has(destination)) return fail(`duplicate destination ${destination}`);
+    destinations.add(destination);
+    const indexed = path.split(".").includes("$row");
+    if (indexed && !indexedLookOffered(role, target, scope, path)) {
+      return fail(`unsupported item path ${path} for ${destination}`);
+    }
+    if (!Object.hasOwn(field, "options")) continue;
+    if (!options || typeof options !== "object" || Array.isArray(options) || !Object.keys(options).length) {
+      return fail(`expected options for ${destination}`);
+    }
+    for (const [stored, value] of Object.entries(options)) {
+      if (b.valueMap.length && !b.valueMap.some(e => (e.path ?? (b.path || path)) === path
+        && (typeof e.stored === "string" ? e.stored : JSON.stringify(e.stored)) === stored)) {
+        return fail(`unknown option ${stored} for ${path}`);
+      }
+      // An indexed option supplies one item. The outer items record belongs to the stored look.
+      const [issue] = validateLook({ [role]: { [target]: indexed ? { items: { 0: value } } : value } }, scope);
+      if (issue) return fail(`${destination} option ${stored}: ${issue.message}`);
+    }
+  }
+}
+
 /** Every mapping row, entry files in catalogue order. */
 export const MAP_ROWS: readonly MapRow[] = FILES.flat() as MapRow[];
+for (const row of MAP_ROWS) assertBindingFields(row);
 
 /** One index entry per destination, including options and companions that share a key. */
 function rowKeys(r: MapRow): string[] {
