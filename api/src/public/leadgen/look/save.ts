@@ -10,8 +10,8 @@
 // { section: section API record, node, nodePath } (nodePath = index path of the node in the section's components;
 // optional `entry` = the part's catalogue entry as the editor resolved it, else resolved from the node).
 //
-// Old fields a plan clears: for every look row that writes a changed (role, key) pair (`desktop` rows: the "@desktop"
-// twin), its binding.path, each valueMap entry's own path (C6), binding.owns and binding.clears — at the owners the
+// Explicit fields clear only matching sources and declared clears. X64 rows clear binding.path, valueMap entry paths
+// (C6), binding.owns and binding.clears for a changed key (its "@desktop" twin for desktop rows) at the owners the
 // scope holds (the same reading as project.ts and dyn-look-i3-one-owner): part ← "part" (the node), "section"; funnel ←
 // "funnel-theme", "theme" (dyn.* inside the funnel's own theme_json only), "frame"; theme ← "theme". quote-area and
 // other owners are behaviour, never cleared. Only fields that hold a value are listed.
@@ -22,6 +22,7 @@
 // A path whose leaf is such a key is refused.
 // Pure: no I/O; lookSaveRequests returns the requests, the caller sends them.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
+import { bindingFields, rowDestinations } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, companionTargets, effectiveLook, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
@@ -48,7 +49,7 @@ export interface LookSavePlan {
 }
 
 export type LookSaveInput = { scope: LookScope; targetId: string; current: unknown; rows: readonly MapRow[] } &
-  ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown } }
+  ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown; path?: string; row?: number } }
   /** CR-S9-10(1): the theme's or funnel's custom styling, null removes it; never on a part. */
   | { customStyling: string | null });
 
@@ -65,6 +66,8 @@ const PLACE: Readonly<Record<string, string>> = {
   part: "part", section: "section", "funnel-theme": "funnel's own theme", theme: "theme", frame: "funnel's frame",
 };
 const ENGINE_KEYS: ReadonlySet<string> = new Set(["dyn", "display_mode", "continue_timing"]);
+// As in the slot declaration, the inspector also has a button outside the per-kind defaults map.
+const PART_ENTRIES = { ...PART_LOOK_TYPES, ContinueButton: "part-button" };
 /** Saved-theme groups the theme PATCH merges per key over the stored record (themes-handlers.ts mergeThemeBody). */
 const THEME_GROUPS: ReadonlySet<string> = new Set([
   "roles", "typography", "controls", "extra_roles", "button_style", "button_defaults", "card_defaults", "scales",
@@ -75,6 +78,7 @@ const LG = "/api/admin/leadgen";
 
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const optionKey = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
+const indexed = (path: string) => path.split(".").includes("$row");
 const words = (s: string) => s.replace(/[._]/g, " ");
 const clone = <T>(v: T): T => v === undefined ? v : structuredClone(v);
 
@@ -87,17 +91,16 @@ function parseObj(v: unknown): Obj {
 
 /** All keys the row can write on this destination, including every option and companion. */
 export function rowKeys(row: MapRow, role = row.role): string[] {
-  const primary = role === row.role ? [...(row.look ?? []), ...Object.values(row.options ?? {}).flatMap(o => Object.keys(o))] : [];
-  const keys = new Set(primary.map(k => rowLookKey(row, k)));
-  for (const target of companionTargets(row)) if (target.role === role) keys.add(target.key);
-  return [...keys];
+  return [...new Set(rowDestinations(row).filter(t => t.role === role).map(t => t.key))];
 }
 
 /** True when the scope keeps the row's old field (owner "theme" inside a funnel's theme_json: its dyn.* only). */
-function held(row: MapRow, scope: LookScope, value?: unknown): boolean {
+function held(row: MapRow, scope: LookScope, value?: unknown, path?: string): boolean {
   const b = row.binding;
   if (!b || !Object.hasOwn(OWNERS[scope], b.owner)) return false;
   if (scope !== "funnel" || b.owner !== "theme") return true;
+  if (path !== undefined && !path.startsWith("dyn.")) return false;
+  if (b.fields) return bindingFields(row).some(s => s.path.startsWith("dyn."));
   // An edit targets its own option. A reset or a clear can cover every path held here.
   if (value != null) {
     const option = b.valueMap.find(e => e.path && JSON.stringify(e.stored) === JSON.stringify(value));
@@ -109,13 +112,14 @@ function held(row: MapRow, scope: LookScope, value?: unknown): boolean {
 
 /** The old-field paths of a row at `scope`: binding.path, valueMap entry paths, owns and clears; on a part whose type is
  *  listed in typePaths, that type's own path too. */
-function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown): string[] {
+function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown, leaves?: string[]): string[] {
   if (!held(row, scope)) return [];
   const b = row.binding;
   // clears: the array form, or every path of the per-option record (the value moves to the new key, so none stays).
   const clears = Array.isArray(b.clears) ? b.clears : Object.values(b.clears ?? {}).flat();
   const typePath = b.owner === "part" && typeof nodeType === "string" ? b.typePaths?.[nodeType] : undefined;
-  const paths = [b.path, typePath, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
+  const paths = leaves ? [...leaves, ...clears.filter(p => !b.fields!.some(f => f.path === p || f.path.startsWith(p + ".")))]
+    : [b.path, typePath, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
   return [...new Set(paths.filter((p): p is string => typeof p === "string" && p !== ""))]
     .filter(p => !(scope === "funnel" && b.owner === "theme" && !p.startsWith("dyn.")));
 }
@@ -160,6 +164,7 @@ function without(value: unknown, segs: readonly string[]): unknown {
 /** null when the save of `scope` can clear the field; else what is missing, in plain English. */
 function clearGap(scope: LookScope, owner: string, path: string): string | null {
   const segs = path.split(".");
+  if (segs.includes("$row")) return "a look save cannot clear every item in a list";
   const leaf = segs.at(-1)!;
   if (ENGINE_KEYS.has(leaf) || (segs[0] === "dyn" && segs.length === 2)) {
     return `"${path}" decides which page engine the funnel runs, so a look save never removes it`;
@@ -209,8 +214,25 @@ export function withCompanions(row: MapRow, primary: LookValues, scope: LookScop
   return looks;
 }
 
-/** A preset selects its option's keys. A reset removes all keys owned by the control at this scope. */
-function controlChanges(row: MapRow, value: unknown, scope: LookScope): ChangesByRole {
+type Source = ReturnType<typeof bindingFields>[number];
+const valuesOf = (row: MapRow, source: Source, raw: unknown) =>
+  source.values(raw, key => oldToLook(raw, lookSpecOf(key), row.factor)) ?? [];
+// A constant cannot replace a primary on a different leaf, even during a reset.
+const fieldConstants = (row: MapRow, scope: LookScope) => companionTargets(row, scope).filter(t =>
+  !row.binding.fields?.some(f => f.role === t.role && rowLookKey(row, f.key) === t.key));
+
+/** A reset removes the selected leaf's destinations, or the whole control for X64 rows. */
+function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: Source): ChangesByRole {
+  if (source) {
+    const targets = value == null ? source.fields.map(f => ({ ...f, value: null })) : valuesOf(row, source, value);
+    const looks: ChangesByRole = Object.create(null);
+    if (!targets.length) return {};
+    for (const t of [...targets, ...fieldConstants(row, scope)]) {
+      const changes: LookChanges = looks[t.role] ??= {};
+      if (!Object.hasOwn(changes, t.key)) changes[t.key] = value == null ? null : t.value as LookValue;
+    }
+    return { ...looks };
+  }
   if (value === null || value === undefined) {
     return Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries(rowKeys(row, role).map(k => [k, null]))]));
   }
@@ -223,20 +245,39 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope): ChangesB
 }
 
 /** A change to any destination clears the source field. All roles it supplied may lose values. */
-function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole) {
+function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole, edited?: MapRow, selected?: Source) {
   const clear: LookClear[] = [];
+  const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
   const seen = new Set<string>();
   for (const row of rows) {
     if (row.kind !== "look" || !held(row, scope)) continue;
-    const roles = rowRoles(row);
-    if (!roles.some(role => Object.hasOwn(changed, role) && rowKeys(row, role).some(k => Object.hasOwn(changed[role]!, k)))) continue;
+    const destinations = rowDestinations(row);
+    // Other controls can read the same leaf. Compare all their roles before and after the clear.
+    for (const { role } of destinations) affected.add(role);
+    if (row.binding.fields?.some(f => indexed(f.path) && touched({ role: f.role, key: rowLookKey(row, f.key) }))) {
+      throw new Error("Indexed edits are not supported.");
+    }
+    if (!destinations.some(touched)) continue;
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
-    for (const path of oldPaths(row, scope, records.node?.["type"])) {
+    let leaves: string[] | undefined;
+    if (row.binding.fields) {
+      const constant = fieldConstants(row, scope).some(touched);
+      leaves = bindingFields(row, record).filter(source => {
+        if (row === edited) return source.path === selected?.path;
+        if (!held(row, scope, undefined, source.path)) return false;
+        const segs = source.path.split(".");
+        const parent = parentsOf(record, segs)[0];
+        if (!parent) return source.fields.some(touched);
+        const targets = valuesOf(row, source, parent[segs.at(-1)!]);
+        return targets.some(touched) || (constant && targets.length > 0);
+      }).map(s => s.path);
+      if (!leaves.length) continue;
+    }
+    for (const path of oldPaths(row, scope, records.node?.["type"], leaves)) {
       const id = `${owner} ${path}`;
       if (!holds(record, path)) continue;
-      for (const role of roles) affected.add(role);
       if (seen.has(id)) continue;
       const gap = clearGap(scope, owner, path);
       if (gap) throw new Error(`Can't save: the old ${PLACE[owner] ?? owner} setting ${row.control} must be cleared, but ${gap}.`);
@@ -270,7 +311,7 @@ function storedLooksAt(scope: LookScope, records: Records): Obj {
  *  whose parts draw test roles (the G1 role files list no elements yet). */
 export function lookSavePlanner(deps: { declareElements(partType: string): readonly { role: RoleId }[] }) {
   return function plan(input: LookSaveInput): LookSavePlan {
-    const { scope, targetId, rows } = input;
+    const { scope, targetId } = input;
     if (!Object.hasOwn(OWNERS, scope)) throw new Error(`A look is saved on a theme, a funnel or a part, not "${String(scope)}".`);
     if (typeof targetId !== "string" || targetId.trim() === "") throw new Error(`Say which ${scope} to save the look on.`);
     if ("customStyling" in input) {
@@ -281,27 +322,45 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
       return { scope, targetId, role: CUSTOM_STYLING, looks: { [CUSTOM_STYLING]: css }, clear: [], current: input.current };
     }
     const records = recordsOf(scope, input.current);
+    const entry = records.entry ?? (records.node && lookEntryOf(PART_ENTRIES, records.node));
+    const rows = scope === "part" ? input.rows.filter(r => r.binding?.owner !== "part" || r.entry === entry) : input.rows;
 
     let role: RoleId;
     let looks: ChangesByRole;
     let row: MapRow | undefined;
+    let selected: Source | undefined;
     if ("control" in input) {
-      row = rows.find(r => r.control === input.control?.id);
+      const matches = rows.filter(r => r.control === input.control?.id);
+      if (matches.length > 1) throw new Error("This control is ambiguous.");
+      row = matches[0];
       if (!row) throw new Error(`"${String(input.control?.id)}" is not a known control.`);
       if (row.kind !== "look" || !row.role) {
         throw new Error(`This control (${row.control}) does not set a look value; it keeps its own save.`);
       }
-      if (!held(row, scope, input.control.value)) {
+      const { value, path } = input.control;
+      const b = row.binding;
+      const list = path !== undefined ? indexed(path) : b?.fields
+        ? b.fields.some(f => indexed(f.path)) : oldPaths(row, scope, records.node?.type).some(indexed);
+      if (input.control.row !== undefined || list) throw new Error("Indexed edits are not supported.");
+      if (b?.fields) {
+        const sources = bindingFields(row, records.node).filter(s => path === undefined || path === s.path);
+        if (sources.length !== 1) throw new Error("Select one declared source path for this control.");
+        selected = sources[0]!;
+      } else if (path !== undefined && !bindingHomes(row, records.node).includes(path)
+        && !b?.valueMap.some(e => e.path === path && (value == null || JSON.stringify(e.stored) === JSON.stringify(value)))) {
+        throw new Error("This path is not a source for this control.");
+      }
+      if (!held(row, scope, value, selected?.path ?? path)) {
         const owner = row.binding?.owner ?? "";
         throw new Error(`This control's setting is kept on the ${PLACE[owner] ?? (owner || "nowhere")}, not on the ${scope}; save it there.`);
       }
-      role = row.role;
-      looks = controlChanges(row, input.control.value, scope);
+      looks = controlChanges(row, value, scope, selected);
+      role = looks[row.role] ? row.role : Object.keys(looks)[0] ?? row.role;
     } else {
       role = input.role;
       looks = { [role]: isObj(input.changes) ? { ...input.changes } : {} };
     }
-    if (!Object.keys(looks[role]!).length) throw new Error("Nothing to save: no look value changed.");
+    if (!Object.keys(looks[role] ?? {}).length) throw new Error("Nothing to save: no look value changed.");
     if (typeof role !== "string" || validateLook({ [role]: {} }, scope).length) {
       throw new Error(`"${String(role)}" is not a page element that has a look.`);
     }
@@ -317,12 +376,12 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
     // Clear the old fields mapped to the changed keys. A cleared field may also have drawn other keys (a preset's
     // stored option, a row with several keys): those are carried over as new keys at this scope (S2-lead ruling on
     // 3.6a) unless this save changes them, a new key is already stored here, or they belong to the control being
-    // written (its new value replaces the whole row). A carried key is a changed key too: repeat until stable.
+    // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
     const stored = storedLooksAt(scope, records);
     const original = { old: { [scope]: oldSource(records) }, rows };
     let clear: LookClear[];
     for (;;) {
-      const result = clearsFor(rows, scope, records, looks);
+      const result = clearsFor(rows, scope, records, looks, row, selected);
       clear = result.clear;
       if (!clear.length) break;
       const cleared = { old: { [scope]: oldSource(withoutCleared(scope, records, clear)) }, rows };
@@ -330,7 +389,7 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
       for (const dest of result.affected) {
         const before = effectiveLook(dest, original);
         const after = effectiveLook(dest, cleared);
-        const own = row && rowKeys(row, dest);
+        const own = selected ? selected.fields.filter(f => f.role === dest).map(f => f.key) : row && rowKeys(row, dest);
         const saved = stored[dest];
         for (const [key, value] of Object.entries(before)) {
           if (Object.hasOwn(looks[dest] ?? {}, key) || own?.includes(key) || (isObj(saved) && Object.hasOwn(saved, key))
@@ -343,7 +402,6 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
       if (!carried) break;
     }
     if (scope === "part") {
-      const entry = records.entry ?? lookEntryOf(PART_LOOK_TYPES, records.node!) ?? row?.entry;
       const elements = entry ? deps.declareElements(entry) : [];
       for (const dest of Object.keys(looks)) {
         if (!elements.some(e => e.role === dest)) {
