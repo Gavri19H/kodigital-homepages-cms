@@ -241,7 +241,7 @@ function sample(spec: unknown): unknown {
   throw new Error(`no sample for ${JSON.stringify(spec)}`);
 }
 function exactValue(shape: Obj, key: string, role?: string): unknown {
-  const base = key.replace(/@desktop$/, "");
+  const base = key.replace(/@(?:desktop|phone)$/, "");
   const [group, , value] = base.split(".");
   const of = (o: unknown) => (isObj(o) && isObj(o.values) ? o.values : {}) as Obj;
   if (group === "state") { const s = of(shape.states)[value ?? ""]; const own = isObj(s) && isObj(s.enum_per_role) && role !== undefined ? s.enum_per_role[role] : undefined; return sample(Array.isArray(own) ? { enum: own } : s); }
