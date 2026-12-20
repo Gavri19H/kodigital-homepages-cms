@@ -75,7 +75,15 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
     dyn(node).choice_units = { pair: "custom", start: "a", custom: { a: "m", b: "cm" }, labels };
   },
   "part-picture-answers": showMarks,
-  "part-multi-select": showMarks,
+  "part-multi-select": node => {
+    showMarks(node);
+    // Right-hand media follows the card title in both the server preview and the client.
+    dyn(node).answer_media = {
+      place: "right", size: "m",
+      items: Object.fromEntries((node.choices as LeadgenChoice[]).map(({ value, label }, index) =>
+        [String(value), { kind: "picture", media: `check7/option-${index}.webp`, alt: label }])),
+    };
+  },
   "part-yes-no": showMarks,
   "part-dropdown": keepDefaults,
   "part-number": node => {

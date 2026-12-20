@@ -47,10 +47,17 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
   "part-picture": node => { props(node).logoMediaId = MEDIA_PENDING_REF; },
   "part-beforeafter": node => {
     props(node).logoMediaId = "check7/left.webp";
-    dyn(node).compare = { right: "check7/right.webp" };
+    // An authored height enables Studio's custom slider, including the drag handle.
+    dyn(node).compare = {
+      right: "check7/right.webp", height_px: 240,
+      left_label: "Before", left_caption: "First view", right_label: "After", right_caption: "Second view",
+    };
   },
   "part-divider": () => {}, // Studio seeds the line variant.
-  "part-card": withCopy,
+  "part-card": node => {
+    withCopy(node);
+    for (const child of node.children as Obj[]) child.layout = { row: "pair", mobile: "keep" };
+  },
   "part-group": withAnswerToast,
   "part-columns": withCopy,
   "part-grid": withCopy,
@@ -100,6 +107,9 @@ async function showStateTarget(page: Page, selector: string, hover = true): Prom
 
 /** Called on each fresh drawing, before check 7 takes its measurements. */
 export async function prepareSurface(page: Page, role: string): Promise<void> {
+  if (role === "slot") return showStateTarget(page, ".lg-el-row > .lg-el", false);
+  if (role === "slide_control") return showStateTarget(page, "[data-lg-slide-nav] > button", false);
+  if (role === "answer_picture") return showStateTarget(page, ".lg-card-title + .lg-l2-media", false);
   if (role === "button") return showStateTarget(page, ".lg-btn.lg-continue, .lg-btn[data-l9-add], .lg-get-app-badge");
   if (role === "button_text") return showStateTarget(page, ".lg-btn-label");
   if (role === "chip") return showStateTarget(page, "[data-l9-plan] [data-l9-badge]", false);

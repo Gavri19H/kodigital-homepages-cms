@@ -24,7 +24,9 @@ import { PUBLIC_ID_PREFIXES, ULID_LENGTH } from "../../src/leadgen/ids";
 import { validateSectionContent, type LeadgenComponentNode } from "../../src/public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../src/public/leadgen/components/registry";
 import { variablesArea } from "../../src/public/leadgen/dynamic/l1/area";
+import { progressArea } from "../../src/public/leadgen/dynamic/l6/progress-area";
 import { projectCheckout } from "../../src/public/leadgen/dynamic/l9/model";
+import { valueCanvasScript } from "../../src/public/leadgen/dynamic/r6-p06/preview-values";
 import { LOOK_SCOPE, ROLES, lookKeyOffered, roleById, roleSelectors } from "../../src/public/leadgen/look/index";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
@@ -157,7 +159,7 @@ function canvasDocument(shell: string, text: string): string {
 // slot placeholder, the frame's style / header / back / progress / slot children) and :842-861 (frameLayout: slot and
 // background). Not mirrored: the still Back of earlier screens (:785-806) and the config, packs and bridge scripts
 // (:822-841, :862-879), except Play's own local prices for the synthetic checkout screens.
-const ASSEMBLE = `(({ events, header, layout }) => {
+const ASSEMBLE_PLAY = `(({ events, header, layout }) => {
   const doc = new DOMParser().parseFromString(events, "text/html"), mount = doc.querySelector("[data-lg-mount]");
   doc.head.appendChild(doc.createElement("style")).textContent = "body{margin:0;overflow-wrap:anywhere}";
   if (header) {
@@ -200,6 +202,14 @@ const ASSEMBLE = `(({ events, header, layout }) => {
   return "<!doctype html>" + doc.documentElement.outerHTML;
 })`;
 let assembler: Promise<Browser> | undefined;
+async function assemble(script: string, data: Obj): Promise<string> {
+  const page = await (await (assembler ??= chromium.launch())).newPage();
+  try {
+    await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
+    return await page.evaluate<string>(`${script}(${JSON.stringify(data).replace(/</g, "\\u003c")})`);
+  } finally { await page.close(); }
+}
+
 async function playDocument(h: Check7Harness, stage: Stage, screen: string): Promise<string> {
   const preview = (JSON.parse(screen) as { preview?: Obj }).preview;
   let events = preview?.events_html;
@@ -213,11 +223,8 @@ async function playDocument(h: Check7Harness, stage: Stage, screen: string): Pro
     { mode: "frame", play_header: true });
   if (res.status !== 200) throw new Error(`Play's frame reply ${res.status} ${res.text.slice(0, 160)}`);
   const reply = JSON.parse(res.text) as { preview: Obj; play_header?: unknown; play_frame?: boolean };
-  const page = await (await (assembler ??= chromium.launch())).newPage();
-  try {
-    return await page.evaluate(`${ASSEMBLE}(${JSON.stringify({ events, header: reply.play_header ? reply.preview : null,
-      layout: reply.play_frame ? reply.preview : null }).replace(/</g, "\\u003c")})`) as string;
-  } finally { await page.close(); }
+  return assemble(ASSEMBLE_PLAY, { events, header: reply.play_header ? reply.preview : null,
+    layout: reply.play_frame ? reply.preview : null });
 }
 
 /** X34: `draw` run with the frame of `progress` stored on the funnel (canvas, preview and Play read it at each draw),
@@ -235,9 +242,31 @@ function shellFor(today: Renderer, variant: Row, section: Row): string {
     { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string });
 }
 
+// Studio paints the comparison from the saved draft outside the script-free iframe.
+// Use its actual painter on the admin reply, including the Preview pane's own load path.
+const ASSEMBLE_COMPARISON = `(async ({ html, canvas, state }) => {
+  const pane = document.createElement("iframe");
+  pane.setAttribute("sandbox", "allow-same-origin");
+  if (canvas) pane.id = "lg-studio-canvas-frame";
+  else pane.className = "studio-preview-canvas";
+  pane.srcdoc = html;
+  const loaded = new Promise(resolve => pane.onload = resolve);
+  document.body.appendChild(pane);
+  await loaded;
+  const inspector = { studio: { state: () => state } };
+  ${valueCanvasScript}
+  await Promise.resolve();
+  return "<!doctype html>" + pane.contentDocument.documentElement.outerHTML;
+})`;
+
 /** One section of the selected version drawn in the canvas, the Preview pane or Play. */
 function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row, progress: Progress | null = null): Promise<string> {
-  return withProgress(h, progress, () => drawStored(h, stage, place, section));
+  return withProgress(h, progress, async () => {
+    const html = await drawStored(h, stage, place, section);
+    if (stage !== h.everyPart || section.section_name !== "part-beforeafter" || place === "play") return html;
+    return assemble(ASSEMBLE_COMPARISON, { html, canvas: place === "canvas",
+      state: { public_id: section.public_id, content: parse(section.content_json) } });
+  });
 }
 async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row): Promise<string> {
   for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
@@ -298,8 +327,11 @@ async function roleIn(doc: string, role: string): Promise<{ n: number; after: bo
   } finally { await page.close(); }
 }
 
-// prepareSurface needs the staying toast question and the required field for these interactions.
-const triggerPart: Readonly<Record<string, string>> = { popup: "part-group", error_text: "part-email" };
+// These targets need a particular stored example: the staying toast, a required field,
+// two placed neighbours, or a picture following the answer text for place.above_after.
+const triggerPart: Readonly<Record<string, string>> = {
+  popup: "part-group", error_text: "part-email", slot: "part-card", answer_picture: "part-multi-select",
+};
 
 // Several tiles can share a selector. Prefer the variant the group made usable for this role.
 const preferredPart: Readonly<Record<string, string>> = {
@@ -410,10 +442,25 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
     public_id: EVERY_PART.quote, quote_name: "Check 7", activity: "quote_funnel", verticals_json: "[]", status: "active",
   });
   const site = insert("leadgen_site_quotes", { quote_id: quote.id!, site_id: "check7", enabled: 1 });
+  // The header counter belongs to the quote's progress settings. A separate bar label suppresses it.
+  const progress = { counter: { place: "header", format: "step_words", hide_on: [] } };
+  const issues = progressArea.validate(progress);
+  if (issues.length) throw new Error(`Invalid check 7 progress: ${JSON.stringify(issues)}`);
+  db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+    .run(quote.id, progressArea.area, JSON.stringify(progress));
   const f = insert("leadgen_funnels", {
     public_id: EVERY_PART.funnel, funnel_name: "Check 7 every part", quote_id: quote.id!, status: "active",
     theme_json: funnel.theme_json!, frame_template_id: funnel.frame_template_id!,
-    frame_config_json: JSON.stringify({ ...frame, footer: { ...(frame.footer as Obj), enabled: true, show_on: "all" } }),
+    frame_config_json: JSON.stringify({
+      ...frame,
+      header: { ...(frame.header as Obj), logo_source: "manual", logo_media_id: "check7/logo.webp" },
+      progress: { ...(frame.progress as Obj), show_label: false },
+      brand_logos: { enabled: true, layout: "row", slot: "below_section", items: [
+        { media_id: "check7/brand-a.webp", alt: "Brand A" }, { media_id: "check7/brand-b.webp", alt: "Brand B" },
+      ] },
+      images: [{ id: "sample", slot: "below_section", media_id: "check7/frame.webp", alt: "Sample image" }],
+      footer: { ...(frame.footer as Obj), enabled: true, show_on: "all" },
+    }),
   });
   const v = insert("leadgen_funnel_variants", {
     public_id: EVERY_PART.variant, funnel_id: f.id!, status: "active", ab_test_id: null,
