@@ -23,6 +23,7 @@ const WRITERS: Record<string, [Class, string]> = {
   [A + "dynamic/l12/flow-routes.ts::putFlow"]: [G, "PUT /dyn/l12/flow"],
   [A + "dynamic/l6/progress-handlers.ts::handler"]: [G, "PUT /dyn/l6/progress"],
   [A + "dynamic/l7/settings-handlers.ts::handler"]: [G, "PUT /dyn/l7/settings"],
+  [A + "looks-header/settings.ts::handler"]: [OTHER, "F6: headerDisplayModeIssues refuses classic funnels before engineSwitchRefusal; guard called too"],
   [F + "putFunnelFrameHandler"]: [G, "PUT /funnels/:id/frame"],
   [F + "putFunnelThemeHandler"]: [G, "PUT /funnels/:id/theme"],
   [F + "putFunnelOwnDyn"]: [OTHER, "the funnel's own dyn groups never decide the engine (C-37), the rest of theme_json is kept; guard called too"],
@@ -306,6 +307,23 @@ describe("R-h (b) every guarded route refuses an engine switch on a served funne
   it.each(CASES)("%s (%s before): 409 with the guard's refusal, nothing stored", async (route, from, save) => {
     const problems = await check(from, save);
     expect(problems, route).toEqual([]);
+  }, 120_000);
+
+  it("PUT /dyn/header-area/settings refuses a header on a served classic funnel before the generic guard", async () => {
+    w = world();
+    const section = await librarySection({
+      display_mode: "header", status: "active", continue_mode: "button",
+      content_json: { components: [{ type: "TextBlock", question_id: "text", props: { text: "R-h header" } }] },
+    });
+    const before = storedInputs(w);
+    const pages = await served();
+    expect(pages).toContain(" older");
+
+    const reply = await w.call("PUT", "/dyn/header-area/settings?quote=" + quote().public_id, { section, slots: ["centre"] });
+    expect(reply.status).toBe(409);
+    expect(reply.json).toEqual({ error: "Move this funnel to the new engine before using a header section." });
+    expect(storedInputs(w)).toBe(before);
+    expect(await served()).toBe(pages);
   }, 120_000);
 
   // Planted (G2, S2-T3w): a baseline taken from the edited theme instead of the archived version's own. Here the archived

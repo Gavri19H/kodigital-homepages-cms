@@ -10,6 +10,7 @@ test/dyn-look-l1-map.test.ts
 test/dyn-look-base-smoke.test.ts
 test/dyn-look-preview-smoke.test.ts
 test/dyn-look-i2-engine.test.ts
+test/dyn-look-i2-writers.test.ts
 test/dyn-look-i3-one-owner.test.ts
 test/dyn-look-i3-one-owner-2.test.ts
 test/dyn-look-i3-one-owner-3.test.ts
