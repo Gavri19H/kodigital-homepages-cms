@@ -1,7 +1,8 @@
+import { bindingFields } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf } from "./project";
 import { validateLook, type Looks } from "./shape";
-import { shownField } from "./write-through";
+import { holdsField, same, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -25,7 +26,7 @@ function setField(copy: Obj, path: string, value: unknown, expected?: unknown): 
     at = at[key] as Obj;
   }
   if (value !== undefined) at[leaf] = structuredClone(value);
-  else if (expected === undefined || JSON.stringify(at[leaf]) === JSON.stringify(expected)) delete at[leaf];
+  else if (expected === undefined || same(at[leaf], expected)) delete at[leaf];
 }
 
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
@@ -34,7 +35,17 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
   if (!looks || !isObj(record)) return record;
   let copy: Obj | undefined;
   for (const row of rows) {
-    if (row.kind !== "look" || !row.role || !Object.hasOwn(looks, row.role)) continue;
+    if (row.kind !== "look" || !row.role) continue;
+    if (row.binding.fields) {
+      // Explicit leaves are independent. A markup choice never clears a sibling or restores a CSS-only source.
+      for (const source of bindingFields(row, record)) {
+        if (!source.fields.some(f => isMarkup(f.key))) continue;
+        const field = shownField(row, { type: record.type }, looks, source);
+        if (field && !holdsField(copy ?? record, field)) setField(copy ??= structuredClone(record), field.path, field.stored);
+      }
+      continue;
+    }
+    if (!Object.hasOwn(looks, row.role)) continue;
     // Editor read-back defers to an existing field. Here the direct look wins, so
     // give the same inverse only the type needed to select the binding's path.
     const field = shownField(row, { type: record.type }, looks);
@@ -45,8 +56,8 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     // binding (e.g. a phone override) may offer only some of the shape's choices.
     const option = typeof stored === "string" ? stored : JSON.stringify(stored);
     if (valueMap.length && !Object.hasOwn(row.options, option)
-      && !valueMap.some(e => e.stored === stored && (!e.path || e.path === path))) continue;
-    if (oldFieldOf(row, copy ?? record)?.stored === stored) continue;
+      && !valueMap.some(e => same(e.stored, stored) && (!e.path || e.path === path))) continue;
+    if (same(oldFieldOf(row, copy ?? record)?.stored, stored)) continue;
 
     copy ??= structuredClone(record);
     for (const home of bindingHomes(row, record)) {
