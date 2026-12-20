@@ -1,4 +1,4 @@
-import { bindingFields } from "./binding-fields";
+import { bindingFields, isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf } from "./project";
 import { validateLook, type Looks } from "./shape";
@@ -35,7 +35,8 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
   if (!looks || !isObj(record)) return record;
   let copy: Obj | undefined;
   for (const row of rows) {
-    if (row.kind !== "look" || !row.role) continue;
+    // Placement is drawn from the slot joins themselves. An id only exists in Studio's sibling list.
+    if (row.kind !== "look" || !row.role || isRowMembership(row.binding)) continue;
     if (row.binding.fields) {
       // Explicit leaves are independent. A markup choice never clears a sibling or restores a CSS-only source.
       for (const source of bindingFields(row, record)) {

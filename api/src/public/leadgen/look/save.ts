@@ -22,7 +22,7 @@
 // A path whose leaf is such a key is refused.
 // Pure: no I/O; lookSaveRequests returns the requests, the caller sends them.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, rowDestinations } from "./binding-fields";
+import { bindingFields, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, companionTargets, effectiveLook, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
@@ -44,6 +44,8 @@ export interface LookSavePlan {
   clear: LookClear[];
   /** part scope: the node's index path in the section's components. */
   nodePath?: number[];
+  /** Other members of the same placement edit, indexed in the selected part's sibling list. */
+  siblings?: { index: number; choice: string | null }[];
   /** The stored records the plan was made from (the input's `current`); lookSaveRequests builds the bodies from it. */
   current: unknown;
 }
@@ -67,7 +69,7 @@ const PLACE: Readonly<Record<string, string>> = {
 };
 const ENGINE_KEYS: ReadonlySet<string> = new Set(["dyn", "display_mode", "continue_timing"]);
 // As in the slot declaration, the inspector also has a button outside the per-kind defaults map.
-const PART_ENTRIES = { ...PART_LOOK_TYPES, ContinueButton: "part-button" };
+export const PART_ENTRIES = { ...PART_LOOK_TYPES, ContinueButton: "part-button" };
 /** Saved-theme groups the theme PATCH merges per key over the stored record (themes-handlers.ts mergeThemeBody). */
 const THEME_GROUPS: ReadonlySet<string> = new Set([
   "roles", "typography", "controls", "extra_roles", "button_style", "button_defaults", "card_defaults", "scales",
@@ -191,6 +193,30 @@ function nodeAt(content: unknown, nodePath: readonly number[]): Obj | undefined 
 
 interface Records { node?: Obj; section?: Obj; theme?: Obj; frame?: Obj; nodePath?: number[]; entry?: string }
 
+function rowSiblings(records: Records, value: LookValue | null, draft: unknown) {
+  const path = records.nodePath!, at = path.at(-1)!;
+  const list = siblingsAt(parseObj(records.section!.content_json), path);
+  const run = placementRun(list, at);
+  const joining = value === "with_next" || value === "with_next_keep";
+  let { first, last } = run;
+  // A Studio edit already has its final ids, including any dissolved members of the previous run.
+  const edited = Array.isArray(draft) && draft.length === 2 && draft.every(Number.isInteger);
+  if (edited) [first, last] = draft as [number, number];
+  else if (joining) last = placementRun(list, at + 1).last;
+  if (joining && !list[at + 1]) throw new Error("Add a part below this one to place them side by side.");
+  if (last - first >= MAX_MEMBERS) throw new Error("A row fits at most three parts.");
+  const changes = [];
+  for (let index = first; index <= last; index++) {
+    if (!list[index] || !lookEntryOf(PART_ENTRIES, list[index]!)) throw new Error("Only Section parts can sit side by side.");
+    if (index === at) continue;
+    const after = edited ? placementRun(list, index, true) : run;
+    const choice = edited ? (index < after.last ? after.join : null)
+      : index === last || (index === at - 1 && value === "own") ? null : joining ? value : run.join;
+    changes.push({ index, choice });
+  }
+  return changes;
+}
+
 function recordsOf(scope: LookScope, current: unknown): Records {
   if (scope === "theme") return { theme: parseObj(current) };
   const cur = parseObj(current);
@@ -262,7 +288,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
     let leaves: string[] | undefined;
-    if (row.binding.fields) {
+    if (row.binding.fields && !isRowMembership(row.binding)) {
       const constant = fieldConstants(row, scope).some(touched);
       leaves = bindingFields(row, record).filter(source => {
         if (row === edited) return source.path === selected?.path;
@@ -409,8 +435,11 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
         }
       }
     }
+    const choice = looks.slot?.[ROW];
+    const membership = scope === "part" && choice !== undefined && rows.some(r => r.kind === "look" && isRowMembership(r.binding));
     return {
       scope, targetId, role, looks, clear,
+      ...(membership && { siblings: rowSiblings(records, choice, parseObj(input.current).editedRun) }),
       ...(records.nodePath && { nodePath: [...records.nodePath] }), current: input.current,
     };
   };
@@ -498,6 +527,17 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
   const content = clone(parseObj(section.content_json));
   const node = nodeAt(content, plan.nodePath ?? []);
   if (!node) throw new Error("The part to save was not found in its section. Reload the section and try again.");
+  if (plan.siblings) {
+    const list = siblingsAt(content, plan.nodePath!);
+    for (const { index, choice } of plan.siblings) {
+      const member = list[index]!;
+      removeLeaf(member, "layout.row");
+      removeLeaf(member, "layout.mobile");
+      const look = mergedLooks(member.look, { slot: { [ROW]: choice } });
+      if (look) member.look = look;
+      else delete member.look;
+    }
+  }
   for (const c of plan.clear) if (c.owner === "part") { removeLeaf(node, c.path); dropEmptiedGroups(node, c.path); }
   const look = mergedLooks(node.look, plan.looks);
   if (look) node.look = look;

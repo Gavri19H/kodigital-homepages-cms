@@ -1,0 +1,127 @@
+import { expect, it } from "vitest";
+import { bindingCensus } from "../scripts/dyn-look/binding-census";
+import { bindingEvidence, bindingProblems } from "../scripts/dyn-look/binding-evidence";
+import { NUDGE_ACTION, REMOVE_FROM_ROW_ACTION, SIDE_BY_SIDE_ACTION } from "../src/admin/leadgen/inspector/spec/std/M03";
+import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
+import { validateSectionContent, type LeadgenComponentNode as Node } from "../src/public/leadgen/components/content-schema";
+import { renderSectionComponents, renderSectionComponentsVisible } from "../src/public/leadgen/components/presets";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import type { MapRow } from "../src/public/leadgen/look/map/index";
+import { markupRecord } from "../src/public/leadgen/look/reader";
+import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/save";
+import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../src/public/leadgen/look/write-through";
+
+const controls = bindingCensus([]).controls, key = "place.row", yes = "with_next", keep = "with_next_keep";
+const actions = [...controls.values()].filter(c => c.binding?.kind === "action");
+const rows = actions.flatMap((c): MapRow[] => {
+  const proof = bindingEvidence(c, controls);
+  if (proof?.binding.kind !== "action") return [];
+  const remove = proof.binding.action === REMOVE_FROM_ROW_ACTION, axes = proof.binding.action === NUDGE_ACTION;
+  const look = axes ? ["place.offset_x", "place.offset_y"] : [key];
+  const fields = axes ? proof.paths.map((path, i) => ({ path, role: "slot", key: look[i]! })) : undefined;
+  return [{ ...c.row!, kind: "look", role: "slot", look, why: "", look_kind: remove ? "preset" : "value",
+    options: remove ? { own: { [key]: "own" } } : {}, binding: { kind: "action", owner: proof.owner,
+      path: "", valueMap: [], owns: proof.paths, ...(fields && { fields }) } }];
+});
+const part = (question_id: string, row?: string): Node => ({ type: "FreeTextQuestion", question_id, internal_field: question_id,
+  ...(row && { layout: { row } }) });
+const legacy = (count: number) => Array.from({ length: count }, (_, i) => part("q" + i, "row_0"));
+const choices = (nodes: Node[]) => nodes.map(n => n.look?.slot?.[key]);
+const clean = (nodes: Node[]) => nodes.every(n => n.layout?.row === undefined && n.layout?.mobile === undefined);
+function patch(components: Node[], nodePath: number[], value: string | null, row?: MapRow, path?: string) {
+  const current = { nodePath, section: { content_json: { components }, revision: "rev" } };
+  const edit = row ? { control: { id: row.control, value, path } } : { role: "slot", changes: { [key]: value } };
+  const requests = lookSaveRequests(planLookSave({ scope: "part", targetId: "s", current, rows, ...edit }));
+  expect(requests).toMatchObject([{ method: "PATCH", url: "/api/admin/leadgen/sections/s", headers: { "If-Match": "rev" } }]);
+  return (requests[0]!.body as { content_json: { components: Node[] } }).content_json.components;
+}
+const open = (components: Node[]) => (partReadBack({ components }, rows) as { components: Node[] }).components;
+function save(before: Node[], after: Node[], count = 1) {
+  const edits = partLookEdits({ components: before }, { components: after }, rows, true);
+  expect(edits).toHaveLength(count);
+  return writePartEdits(partWithoutEchoes({ components: before }, { components: after }, rows), edits, rows).components as Node[];
+}
+
+it("round-trips only the proved inspector writers, including the button and each signed axis", () => {
+  expect(actions).toHaveLength(153);
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const binding = bindingEvidence(row)!.binding;
+    if (binding.kind !== "action") throw new Error(row.control);
+    counts.set(binding.action, (counts.get(binding.action) ?? 0) + 1);
+    expect(bindingProblems(row)).toEqual([]);
+    const { type, defaultProps: props, childTypes } = ADD_PART_TYPES[row.entry]!;
+    const node = { ...part("a"), type, props, children: childTypes?.map(type => ({ type })) } as Node;
+    if (binding.action === NUDGE_ACTION) {
+      const saved = save([node], [{ ...node, layout: { nudge_x: -12, nudge_y: 4 } }], 2);
+      expect(saved[0]!.look?.slot).toEqual({ "place.offset_x": -12, "place.offset_y": 4 });
+      expect(open(saved)[0]!.layout).toMatchObject({ nudge_x: -12, nudge_y: 4 });
+      expect(save(saved, saved, 2)[0]!.look).toBeUndefined();
+    } else {
+      const value = binding.action === REMOVE_FROM_ROW_ACTION ? "own" : keep;
+      const saved = patch([{ ...node, layout: { row: "r" } }, part("b", "r")], [0], value, row);
+      expect(choices(saved)).toEqual([value, undefined]);
+      expect(clean(saved)).toBe(true);
+      expect(save(saved, open(saved), 0)).toEqual(saved);
+    }
+  }
+  expect(Object.fromEntries(counts)).toEqual({ [NUDGE_ACTION]: 55, [SIDE_BY_SIDE_ACTION]: 52, [REMOVE_FROM_ROW_ACTION]: 14 });
+});
+
+it("migrates every member, renders identical markup and drops only the editor identifiers", () => {
+  for (const n of [2, 3]) for (const value of [yes, keep]) {
+    const old = legacy(n), design = getFunnelDesign();
+    Object.assign(old[0]!.layout!, { width: "m", nudge_x: -7, nudge_y: 3 });
+    if (value === keep) old[n - 1]!.layout!.mobile = "keep";
+    const saved = patch(old, [n - 2], value), view = open(saved);
+    expect(choices(saved)).toEqual(old.map((_, i) => i < n - 1 ? value : undefined));
+    expect(clean(saved)).toBe(true);
+    expect(clean([saved[0]!, ...old.slice(1)])).toBe(false);
+    expect(validateSectionContent({ components: saved }).errors).toEqual([]);
+    expect(view[0]!.layout!.row).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect([yes, keep, "own"]).not.toContain(view[0]!.layout!.row);
+    for (const node of view) expect([node.layout?.row, node.layout?.mobile]).toEqual([view[0]!.layout!.row, value === keep ? "keep" : undefined]);
+    expect(JSON.stringify(save(saved, view, 0))).toBe(JSON.stringify(saved));
+    const visible = new Set(old.map(n => n.question_id));
+    const draw = (nodes: Node[]) => [renderSectionComponents(nodes, design), renderSectionComponentsVisible(nodes, design, visible)];
+    expect(draw(saved)).toEqual(draw(old));
+    expect(markupRecord(saved[0], saved[0]!.look, rows)).toBe(saved[0]);
+  }
+});
+
+it("joins, extends and changes phones once while generic legacy writes stay unchanged", () => {
+  const raw = legacy(3), bare = raw.map(n => part(n.question_id));
+  expect(partLookEdits({ components: bare }, { components: raw }, rows)).toEqual([]);
+  const pair = save(bare, [raw[0]!, raw[1]!, bare[2]!]), view = open(pair);
+  for (const node of view) node.layout = { row: view[0]!.layout!.row, mobile: "keep" };
+  const triple = save(pair, view), reopened = open(triple);
+  expect(choices(triple)).toEqual([keep, keep, undefined]);
+  for (const node of reopened) delete node.layout!.mobile;
+  expect(choices(save(triple, reopened))).toEqual([yes, yes, undefined]);
+});
+
+it("removes the middle, clears incoming joins and splits at either edge without losing keep", () => {
+  const triple = patch(legacy(3), [1], keep), draft = open(triple);
+  delete draft[1]!.layout;
+  const saved = save(triple, draft);
+  expect([clean(saved), choices(saved)]).toEqual([true, [undefined, "own", undefined]]);
+  expect(choices(patch(triple, [2], "own"))).toEqual([keep, undefined, "own"]);
+  expect(choices(patch(triple, [0], null))).toEqual([undefined, keep, undefined]);
+  expect(choices(patch(triple, [1], null))).toEqual([keep, undefined, undefined]);
+  expect(choices(patch(saved, [1], null))).toEqual([undefined, undefined, undefined]);
+});
+
+it("keeps the same id in another list, adjacent runs, order and other looks byte-identical", () => {
+  const outside = [part("x", "row_0"), part("y", "row_0")], children = [...legacy(2), part("c")];
+  children[1]!.look = { slot: { "place.order": "after", "place.offset_x": -12 } };
+  const saved = patch([...outside, { type: "Stack", question_id: "p", children }], [2, 1], keep);
+  expect(JSON.stringify(saved.slice(0, 2))).toBe(JSON.stringify(outside));
+  expect(saved[2]!.children).toEqual(children.map((n, i) => i === 2 ? n :
+    { ...n, layout: {}, look: { slot: { ...n.look?.slot, [key]: keep } } }));
+});
+
+it("refuses a dangling join and a fourth member before issuing a PATCH", () => {
+  expect(() => patch(legacy(2), [1], yes)).toThrow(/below/);
+  expect(() => patch([...legacy(3), part("d")], [2], keep)).toThrow(/three/);
+  expect(() => patch([part("a"), ...legacy(3)], [0], yes)).toThrow(/three/);
+});

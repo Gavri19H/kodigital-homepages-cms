@@ -17,11 +17,11 @@
 // the row's new keys as stored; any other removed field keeps today's path (a planner save that moved it to the new
 // key comes through here too). A planner refusal (e.g. the part does not draw the role) keeps today's path for that
 // control. Pure: no I/O.
-import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, companionTargets } from "./binding-fields";
+import { lookEntryOf } from "../dynamic/r6-m02/looks";
+import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
-import { lookSaveRequests, mergedLooks, planLookSave, rowKeys, withCompanions, type LookSaveRequest } from "./save";
+import { lookSaveRequests, mergedLooks, PART_ENTRIES, planLookSave, rowKeys, withCompanions, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -45,7 +45,7 @@ function setPath(record: Obj, path: string, value: unknown): Obj {
 }
 
 /** One control a save changed: its row, the node's index path (part scope) and its stored value. */
-export interface LookEdit { row: MapRow; value: unknown; nodePath?: number[]; selector?: Selector }
+export interface LookEdit { row: MapRow; value: unknown; nodePath?: number[]; selector?: Selector; editedRun?: number[] }
 type Selector = { path?: string; row?: number };
 type Source = ReturnType<typeof bindingFields>[number];
 
@@ -70,7 +70,7 @@ const componentsOf = (content: unknown) => isObj(content) ? content.components :
 
 /** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf). */
 export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
-  const entry = lookEntryOf(PART_LOOK_TYPES, node);
+  const entry = lookEntryOf(PART_ENTRIES, node);
   return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part") : [];
 }
 
@@ -79,7 +79,7 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): Map
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
 export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector): { path: string; stored: unknown; look: LookValues } | undefined {
-  if (selector?.row !== undefined) return;
+  if (selector?.row !== undefined || isRowMembership(row.binding)) return;
   const b = row.binding;
   const groups = bindingFields(row, record);
   const source = selector?.path !== undefined ? groups.find(s => s.path === selector.path)
@@ -210,15 +210,64 @@ const byQuestion = (content: unknown) => {
   return opened;
 };
 
+const membershipRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && isRowMembership(r.binding));
+type Group = { ids: unknown[]; join: string; shown?: string };
+const unchanged = (a?: Group, b?: Group) => a?.join === b?.join && same(a?.ids, b?.ids);
+
+/** Compare ordered members, never the arbitrary token. The terminal member may have no look at all. */
+function groups(content: unknown, rows: readonly MapRow[], editor = false) {
+  const result = new Map<unknown, Group>(), actions = membershipRows(rows);
+  if (!actions.length) return result;
+  const ids = new Set([...walk(componentsOf(content))].map(([n]) => at(n, ["layout", "row"])));
+  let serial = 0;
+  for (const [node, path] of walk(componentsOf(content))) {
+    if (result.has(node.question_id)) continue;
+    const run = placementRun(siblingsAt(content, path), path.at(-1)!, editor);
+    if (run.members.length < 2 || run.members.length > MAX_MEMBERS || !run.members.some(n => partLookRows(n, actions).length)) continue;
+    const group: Group = { ids: run.members.map(n => n.question_id), join: run.join };
+    if (!editor && run.members.some(n => !n.layout?.row)) {
+      do { group.shown = "row_" + serial++; } while (ids.has(group.shown));
+    }
+    for (const id of group.ids) result.set(id, group);
+  }
+  return result;
+}
+
+function membershipEdits(before: unknown, after: unknown, rows: readonly MapRow[]) {
+  const old = groups(before, rows), next = groups(after, rows, true), edits: LookEdit[] = [];
+  const visited = new Set<unknown>();
+  for (const [node, path] of walk(componentsOf(after))) {
+    const id = node.question_id;
+    if (visited.has(id) || unchanged(old.get(id), next.get(id))) continue;
+    const list = siblingsAt(after, path), first = path.at(-1)!;
+    let last = first;
+    while (list[last + 1] && [old, next].some(m => m.get(list[last]!.question_id)?.ids.includes(list[last + 1]!.question_id))) last++;
+    const affected = list.slice(first, last + 1);
+    if (affected.length > MAX_MEMBERS) continue;
+    for (const n of affected) visited.add(n.question_id);
+    // Taking out the middle leaves the old id on two now isolated siblings.
+    const removed = affected.find(n => !n.layout?.row && !next.has(n.question_id));
+    const selected = removed ?? node;
+    const actions = membershipRows(partLookRows(selected, rows));
+    const shortcut = removed && actions.find(r => r.options.own?.[ROW] === "own");
+    const row = shortcut || actions.find(r => r.look_kind === "value");
+    if (!row) continue;
+    const value = removed ? (shortcut || affected.length === 3 ? "own" : null) : next.get(id)?.join ?? null;
+    edits.push({ row, nodePath: [...path.slice(0, -1), list.indexOf(selected)], value, editedRun: [first, last] });
+  }
+  return edits;
+}
+
 /** Part scope: the controls of `after` (a section content) whose old field changed from `before` (the stored
  *  content, as the editor was shown it). A node is matched by its question id; a node new in this save is compared
  *  with nothing. `resets`: the save was made from the read-back view. */
 export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false): LookEdit[] {
   const opened = byQuestion(before);
-  const out: LookEdit[] = [];
+  const out: LookEdit[] = resets && membershipRows(rows).length ? membershipEdits(before, after, rows) : [];
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
     for (const { row, source } of controls(partLookRows(node, rows), node)) {
+      if (isRowMembership(row.binding)) continue;
       const edit = editOf(row, was, node, was?.look, node.look, resets, source);
       if (edit) out.push({ row, nodePath, ...edit });
     }
@@ -229,8 +278,14 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
 /** S2-B4: a section content as the editor is shown it (each part's shown fields set; the same object when none). */
 export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROWS): unknown {
   let out: Obj | undefined;
+  const runs = groups(content, rows);
   for (const [node, nodePath] of walk(componentsOf(content))) {
-    const shown = isObj(node.look) ? readBack(node, partLookRows(node, rows), node.look) : node;
+    let shown = isObj(node.look) ? readBack(node, partLookRows(node, rows), node.look) : node;
+    const run = runs.get(node.question_id);
+    if (run?.shown) {
+      shown = setPath(structuredClone(shown), "layout.row", run.shown);
+      if (run.join === "with_next_keep") setPath(shown, "layout.mobile", "keep");
+    }
     if (shown === node) continue;
     out ??= structuredClone(content) as Obj;
     const list = nodePath.slice(0, -1).reduce<unknown>((nodes, i) => (nodes as Obj[])[i]!.children, out.components) as Obj[];
@@ -242,11 +297,22 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
 /** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). */
 export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
   const opened = byQuestion(before);
+  const old = groups(before, rows), next = groups(after, rows, true);
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    if (!was || !isObj(was.look)) continue;
-    const kept = withoutEchoes(was, node, partLookRows(was, rows), was.look);
+    if (!was) continue;
+    let kept = isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows), was.look) : node;
+    const run = old.get(node.question_id);
+    if (run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
+      const layout = { ...kept.layout };
+      for (const k of ["row", "mobile"]) {
+        if (isObj(was.layout) && Object.hasOwn(was.layout, k)) layout[k] = was.layout[k];
+        else delete layout[k];
+      }
+      kept = { ...kept, layout };
+      if (!was.layout && !Object.keys(layout).length) delete kept.layout;
+    }
     if (kept === node) continue;
     out ??= structuredClone(after);
     const list = nodePath.slice(0, -1).reduce<unknown>((nodes, i) => (nodes as Obj[])[i]!.children, out.components) as Obj[];
@@ -259,10 +325,10 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
  *  them); the same object when no edit could be planned. */
 export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: readonly MapRow[] = MAP_ROWS): Obj {
   let out = content;
-  for (const { row, value, nodePath, selector } of edits) {
+  for (const { row, value, nodePath, selector, editedRun } of edits) {
     const control = { id: row.control, value, ...selector };
     const requests = planned(() => planLookSave({ scope: "part", targetId: "write-through", rows,
-      current: { section: { content_json: out }, nodePath }, control }));
+      current: { section: { content_json: out }, nodePath, editedRun }, control }));
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
     if (body && Object.keys(body).length === 1 && isObj(body.content_json)) out = body.content_json;
