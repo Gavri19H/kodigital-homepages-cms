@@ -11,6 +11,10 @@ test/dyn-look-base-smoke.test.ts
 test/dyn-look-preview-smoke.test.ts
 test/dyn-look-i2-engine.test.ts
 test/dyn-look-i3-one-owner.test.ts
+test/dyn-look-i3-one-owner-2.test.ts
+test/dyn-look-i3-one-owner-3.test.ts
+test/dyn-look-i3-one-owner-4.test.ts
+test/dyn-look-i3-one-owner-5.test.ts
 test/dyn-look-i4-four-places.test.ts
 test/dyn-look-i5-parity.test.ts
 test/dyn-look-l1-css.test.ts
