@@ -13,15 +13,27 @@ import { isDeepStrictEqual } from "node:util";
 import { chromium, type Browser } from "playwright";
 import { vi } from "vitest";
 import { snapshotToSql } from "../../scripts/dyn-guard/seed-sql";
+import { load } from "../../scripts/dyn-look/check7";
+import { entryForNode } from "../../src/admin/leadgen/inspector/engine";
+import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
+import { studioOffersScript } from "../../src/admin/leadgen/studio/play";
 import { previewRequestBody } from "../../src/admin/leadgen/studio/preview";
 import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
 import admin from "../../src/admin/router";
+import { PUBLIC_ID_PREFIXES, ULID_LENGTH } from "../../src/leadgen/ids";
+import { validateSectionContent, type LeadgenComponentNode } from "../../src/public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../src/public/leadgen/components/registry";
-import { ROLES, lookKeyOffered, roleSelectors } from "../../src/public/leadgen/look/index";
+import { variablesArea } from "../../src/public/leadgen/dynamic/l1/area";
+import { projectCheckout } from "../../src/public/leadgen/dynamic/l9/model";
+import { LOOK_SCOPE, ROLES, lookKeyOffered, roleById, roleSelectors } from "../../src/public/leadgen/look/index";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
 import themes from "../fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 import { todayRenderer, type Renderer } from "./dyn-look-base";
+import { parts as charts } from "./dyn-look-check7-charts";
+import { parts as indicators } from "./dyn-look-check7-indicators";
+import { makePart, parts as inputs } from "./dyn-look-check7-inputs";
+import { parts as surfaces } from "./dyn-look-check7-surfaces";
 import { todayAdminRenderer, type AdminRenderer } from "./dyn-look-preview";
 import { ctxCapture, makeKvStub, settle } from "./leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./prod-config-fixture";
@@ -49,16 +61,18 @@ type Row = Record<string, string | number | null>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const parse = (text: unknown): unknown => typeof text === "string" && text !== "" ? JSON.parse(text) : null;
 
-export interface Check7Harness {
+/** One saved version, its sections in order and the canvas shell of its fallback section. */
+export interface Stage {
+  funnel: Row; variant: Row; sections: Row[]; section: Row; input: ResolvedActivatedFunnel; canvasShell: string;
+}
+
+export interface Check7Harness extends Stage {
   db: SqliteDb; env: Env; store: Map<string, string>; themesJson: string; themeId: string;
-  funnel: Row; variant: Row; input: ResolvedActivatedFunnel;
+  /** A second funnel on the same saved theme, for targets the original fixture cannot draw. */
+  everyPart?: Stage;
   /** X34: per progress drawing, its frame config (put over the funnel's stored one while a place is drawn with it) and
    *  the visitor page's input resolved with it. */
   progress: Record<Progress, { frame: string; input: ResolvedActivatedFunnel }>;
-  /** The funnel's sections in their order, and its largest (the fallback section of canvas, preview and Play). */
-  sections: Row[]; section: Row;
-  /** The canvas frame document a canvas re-render is painted into. */
-  canvasShell: string;
   today: Renderer; admin: AdminRenderer;
   /** The saved theme record as the fixture holds it (no looks saved). */
   record: Obj;
@@ -142,7 +156,7 @@ function canvasDocument(shell: string, text: string): string {
 // — play.ts:736 (body style), :771-784 + :807-821 (headerPreview: the frame's css, root class, the draft mount in the
 // slot placeholder, the frame's style / header / back / progress / slot children) and :842-861 (frameLayout: slot and
 // background). Not mirrored: the still Back of earlier screens (:785-806) and the config, packs and bridge scripts
-// (:822-841, :862-879) — they draw inside the frame regions, not the regions' own boxes.
+// (:822-841, :862-879), except Play's own local prices for the synthetic checkout screens.
 const ASSEMBLE = `(({ events, header, layout }) => {
   const doc = new DOMParser().parseFromString(events, "text/html"), mount = doc.querySelector("[data-lg-mount]");
   doc.head.appendChild(doc.createElement("style")).textContent = "body{margin:0;overflow-wrap:anywhere}";
@@ -186,10 +200,16 @@ const ASSEMBLE = `(({ events, header, layout }) => {
   return "<!doctype html>" + doc.documentElement.outerHTML;
 })`;
 let assembler: Promise<Browser> | undefined;
-async function playDocument(h: Check7Harness, screen: string): Promise<string> {
-  const events = (JSON.parse(screen) as { preview?: { events_html?: unknown } }).preview?.events_html;
+async function playDocument(h: Check7Harness, stage: Stage, screen: string): Promise<string> {
+  const preview = (JSON.parse(screen) as { preview?: Obj }).preview;
+  let events = preview?.events_html;
   if (typeof events !== "string") throw new Error("Play's screen reply has no runtime document");
-  const res = await adminCall(h.env, "POST", `/variants/${encodeURIComponent(String(h.variant.public_id))}/preview`,
+  // Play supplies its own unsigned Studio prices to the checkout pack (studio/play.ts assemble).
+  if (stage === h.everyPart && isObj(preview?.studio_offers)) {
+    const prices = studioOffersScript(preview.studio_offers);
+    events = events.replace(/<\/body><\/html>$/, () => prices + "</body></html>");
+  }
+  const res = await adminCall(h.env, "POST", `/variants/${encodeURIComponent(String(stage.variant.public_id))}/preview`,
     { mode: "frame", play_header: true });
   if (res.status !== 200) throw new Error(`Play's frame reply ${res.status} ${res.text.slice(0, 160)}`);
   const reply = JSON.parse(res.text) as { preview: Obj; play_header?: unknown; play_frame?: boolean };
@@ -209,69 +229,261 @@ async function withProgress<T>(h: Check7Harness, progress: Progress | null, draw
   try { return await draw(); } finally { h.db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(stored, h.funnel.id); }
 }
 
-/** One section drawn in the canvas, the Preview pane (frame_context + match_live) or Play. */
-function drawSection(h: Check7Harness, place: Exclude<Place, "page">, section: Row, progress: Progress | null = null): Promise<string> {
-  return withProgress(h, progress, () => drawStored(h, place, section));
-}
-async function drawStored(h: Check7Harness, place: Exclude<Place, "page">, section: Row): Promise<string> {
-  for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
-  if (place === "canvas") {
-    const body = canvasRequestBody(section, h.funnel, h.variant, Number(h.funnel.quote_id), h.themeId);
-    return canvasDocument(h.canvasShell, await h.admin.preview(h.env.DB, h.env, body));
-  }
-  if (place === "play") return playDocument(h, await h.admin.play(h.env.DB, h.env, playBody(section, h.funnel, h.variant)));
-  return replyDocument(await h.admin.preview(h.env.DB, h.env, playBody(section, h.funnel, h.variant, true)));
+function shellFor(today: Renderer, variant: Row, section: Row): string {
+  return studioCanvasFrameSrcdoc(parse(section.content_json) as Parameters<Renderer["canvas"]>[0],
+    today.design(variant.funnel_design_id as string | null),
+    { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string });
 }
 
-// The section a role is measured on in canvas, preview and Play (these draw one section): the funnel's first section
-// whose drawing in that place has an element of the role right after an element of a look role (so
-// place.above_after.<role> can show there too, when the role offers it), else its first section with an element of the
-// role, else the largest.
-// Chosen once per role × place (× progress drawing).
-const chosen = new Map<string, Promise<Row>>();
-function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: string, progress: Progress | null = null): Promise<Row> {
+/** One section of the selected version drawn in the canvas, the Preview pane or Play. */
+function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row, progress: Progress | null = null): Promise<string> {
+  return withProgress(h, progress, () => drawStored(h, stage, place, section));
+}
+async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row): Promise<string> {
+  for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
+  const { funnel, variant } = stage;
+  if (place === "canvas") {
+    const body = canvasRequestBody(section, funnel, variant, Number(funnel.quote_id), h.themeId);
+    const shell = section === stage.section ? stage.canvasShell : shellFor(h.today, variant, section);
+    return canvasDocument(shell, await h.admin.preview(h.env.DB, h.env, body));
+  }
+  const body = playBody(section, funnel, variant, place === "preview");
+  if (stage === h.everyPart && /"Checkout"/.test(String(section.content_json))) {
+    if (place === "preview") body.studio_preview = true;
+    else Object.assign(body, { studio_funnel: funnel.public_id, studio_variant: variant.public_id });
+  }
+  if (place === "play") return playDocument(h, stage, await h.admin.play(h.env.DB, h.env, body));
+  return replyDocument(await h.admin.preview(h.env.DB, h.env, body));
+}
+
+// Load with checkLoad's local scripts and surface preparation. A matching server placeholder
+// can remain hidden, and some elements only exist after the client starts.
+async function roleIn(doc: string, role: string): Promise<{ n: number; after: boolean }> {
+  const def = roleById(role);
+  const own = def?.elements.map(e => e.within
+    ? `:is(${roleSelectors(e.within).join(",")}) ${e.selector}` : e.selector).join(",");
+  if (!own) return { n: 0, after: false };
+  const others = ROLES.flatMap(r => r.elements.filter(e => !e.pseudo).map(e => e.selector)).join(",");
+  const page = await (await (assembler ??= chromium.launch())).newPage();
+  try {
+    await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
+    await load(page, doc, role);
+    return await page.evaluate(`(() => {
+      const targets = [...document.querySelectorAll(${JSON.stringify(own)})].filter(el =>
+        el.closest(${JSON.stringify(LOOK_SCOPE)}) && !el.hidden);
+      const visible = el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+      const usable = el => {
+        if (!visible(el)) return false;
+        if (!${!!def?.states?.hover}) return true;
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      };
+      let els = targets.filter(usable);
+      // A later screen can supply a target, as in check 7's showScreenInPage. Only switch sibling
+      // screens in this disposable probe. Never unhide a control or a placeholder.
+      if (!els.length) for (const screen of new Set(targets.map(el => el.closest("[data-lg-section]")))) {
+        if (!screen?.hidden) continue;
+        for (const sibling of screen.parentElement.children) {
+          if (sibling.matches("[data-lg-section]")) sibling.hidden = sibling !== screen;
+        }
+        els = targets.filter(usable);
+        if (els.length) break;
+      }
+      return { n: els.length, after: els.some(el => {
+        const prev = el.previousElementSibling;
+        return prev && visible(prev) && prev.matches(${JSON.stringify(others)});
+      }) };
+    })()`) as { n: number; after: boolean };
+  } finally { await page.close(); }
+}
+
+// prepareSurface needs the staying toast question and the required field for these interactions.
+const triggerPart: Readonly<Record<string, string>> = { popup: "part-group", error_text: "part-email" };
+
+// Several tiles can share a selector. Prefer the variant the group made usable for this role.
+const preferredPart: Readonly<Record<string, string>> = {
+  chip: "part-addon-offer", pinned_bar: "part-sticky", unit_switch: "part-number",
+  button: "part-button", button_text: "part-button", answer_tick: "part-picture-answers",
+};
+
+// Narrow the search to the declared sources before drawing. The editor identifies variants of
+// the same stored type (e.g. a pinned Stack). A frame-only source repeats on every section.
+function candidatesFor(stage: Stage, role: string, synthetic: boolean): Row[] {
+  const parts = new Set(roleById(role)?.elements.map(e => e.part));
+  const frame = parts.has("frame") || parts.has("page");
+  if (synthetic) {
+    const preferred = stage.sections.find(s => s.section_name === preferredPart[role]);
+    const eligible = stage.sections.filter(s => s !== preferred && parts.has(String(s.section_name)));
+    if (preferred) eligible.unshift(preferred);
+    return frame && !eligible.length ? [stage.section] : eligible;
+  }
+  if (!parts.size) return [];
+  if (frame && parts.size === 1) return stage.sections.slice(0, 1);
+  const matches = (node: LeadgenComponentNode): boolean =>
+    parts.has(entryForNode(node) ?? "") || !!node.children?.some(matches);
+  return stage.sections.filter((section, index) => {
+    if (frame && index === 0) return true;
+    const content = parse(section.content_json) as { components: LeadgenComponentNode[] };
+    return content.components.some(matches);
+  });
+}
+
+// Cache by the actual saved stage. Planted versions can have the same public ids in separate databases.
+const chosen = new Map<Stage, Map<string, Promise<Row | null>>>();
+function sectionFor(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, role: string, progress: Progress | null): Promise<Row | null> {
+  let cache = chosen.get(stage);
+  if (!cache) chosen.set(stage, cache = new Map());
   const key = `${place} ${role} ${progress}`;
-  let pending = chosen.get(key);
-  if (!pending) chosen.set(key, pending = (async () => {
-    const own = JSON.stringify(roleSelectors(role).join(","));
-    const others = JSON.stringify(ROLES.flatMap(r => r.elements.filter(e => !e.pseudo).map(e => e.selector)));
+  let pending = cache.get(key);
+  if (!pending) cache.set(key, pending = (async () => {
+    const trigger = triggerPart[role];
+    if (trigger && h.everyPart) return stage === h.everyPart ? stage.sections.find(s => s.section_name === trigger) ?? null : null;
+    const candidates = candidatesFor(stage, role, stage === h.everyPart);
+    if (stage === h.everyPart && candidates.length === 1) return candidates[0]!;
     const afterOffered = lookKeyOffered(role, "place.above_after.headline");
-    let first: Row | undefined;
-    for (const section of h.sections) {
-      const doc = JSON.stringify(await drawSection(h, place, section, progress));
-      const page = await (await (assembler ??= chromium.launch())).newPage();
-      try {
-        const found = await page.evaluate(`(() => {
-          const els = Array.from(new DOMParser().parseFromString(${doc}, "text/html").querySelectorAll(${own}));
-          return { n: els.length, after: els.some(el => { const prev = el.previousElementSibling;
-            return !!prev && ${others}.some(s => prev.matches(s)); }) }; })()`) as { n: number; after: boolean };
-        if (found.after || (found.n > 0 && !afterOffered)) return section;
-        if (found.n > 0) first ??= section;
-      } finally { await page.close(); }
+    let first: Row | null = null;
+    for (const section of candidates) {
+      const found = await roleIn(await drawSection(h, stage, place, section, progress), role);
+      if (found.after || (found.n > 0 && !afterOffered)) return section;
+      if (found.n > 0) first ??= section;
     }
-    return first ?? h.section;
+    // Some targets are created only by the client. Keep the eligible tile for the real measurement,
+    // even if this place failed to draw it, so check 7 reports that failure on the intended section.
+    return first ?? (stage === h.everyPart ? candidates[0] ?? null : null);
   })());
   return pending;
 }
 
-/** `role`'s elements drawn in one place under the saved theme `record` (the stored themes are what the preview reads):
- *  the page is the funnel's visitor page; canvas, preview and Play draw the role's section (sectionFor). `progress`:
- *  the progress row's drawing (X34; default progressOf(role)). */
+const pageStage = new Map<Check7Harness, Map<string, Promise<Stage>>>();
+function stageOfPage(h: Check7Harness, role: string): Promise<Stage> {
+  const every = h.everyPart;
+  if (!every) return Promise.resolve(h);
+  let cache = pageStage.get(h);
+  if (!cache) pageStage.set(h, cache = new Map());
+  let pending = cache.get(role);
+  if (!pending) cache.set(role, pending = (async () => {
+    if (triggerPart[role]) return every;
+    return (await roleIn(h.today.page(h.input, h.record), role)).n ? h : every;
+  })());
+  return pending;
+}
+
+/** Keep the fixture where it draws the role, including both X34 progress drawings. The visitor page
+ *  draws the entire selected version, the other places draw one of that version's sections. */
 export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
   progress: Progress | null = progressOf(role)): Promise<string> {
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
   if (place === "page") {
+    const stage = role === undefined || progress !== null ? h : await stageOfPage(h, role);
     for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
-    return h.today.page(progress === null ? h.input : h.progress[progress].input, record);
+    return h.today.page(progress === null ? stage.input : h.progress[progress].input, record);
   }
-  return drawSection(h, place, role === undefined ? h.section : await sectionFor(h, place, role, progress), progress);
+  if (role === undefined) return drawSection(h, h, place, h.section, progress);
+  const own = await sectionFor(h, h, place, role, progress);
+  if (own || progress !== null || !h.everyPart) return drawSection(h, h, place, own ?? h.section, progress);
+  const every = await sectionFor(h, h.everyPart, place, role, null);
+  return drawSection(h, h.everyPart, place, every ?? h.everyPart.section);
 }
 
-let harness: Promise<Check7Harness> | undefined;
-/** The fixture database, the picked funnel and both renderer sets; built once per run. */
-export function setup(): Promise<Check7Harness> {
-  return harness ??= (async () => {
+// Deterministic public ids accepted by the same constructors as the visitor page.
+const EVERY_PART = {
+  quote: PUBLIC_ID_PREFIXES.quote + "7".repeat(ULID_LENGTH),
+  funnel: PUBLIC_ID_PREFIXES.funnel + "7".repeat(ULID_LENGTH),
+  variant: PUBLIC_ID_PREFIXES.funnel_variant + "7".repeat(ULID_LENGTH),
+  section: (serial: number) => PUBLIC_ID_PREFIXES.section + String(serial).padStart(ULID_LENGTH, "0"),
+};
+
+/** One saved section per Studio tile. The name identifies the tile even when several tiles store the same type. */
+function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly string[]) {
+  const insert = (table: string, row: Row): Row => {
+    const keys = Object.keys(row);
+    const { lastInsertRowid } = db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
+      .run(...keys.map(k => row[k]));
+    return db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(Number(lastInsertRowid)) as Row;
+  };
+  const frame = parse(funnel.frame_config_json) as Obj;
+  // A quote owns shared pages and pop-ups. Give this version its own quote so only the
+  // neutral sections enter its page plan, including when a tile has deliberately been omitted.
+  const quote = insert("leadgen_quotes", {
+    public_id: EVERY_PART.quote, quote_name: "Check 7", activity: "quote_funnel", verticals_json: "[]", status: "active",
+  });
+  const site = insert("leadgen_site_quotes", { quote_id: quote.id!, site_id: "check7", enabled: 1 });
+  const f = insert("leadgen_funnels", {
+    public_id: EVERY_PART.funnel, funnel_name: "Check 7 every part", quote_id: quote.id!, status: "active",
+    theme_json: funnel.theme_json!, frame_template_id: funnel.frame_template_id!,
+    frame_config_json: JSON.stringify({ ...frame, footer: { ...(frame.footer as Obj), enabled: true, show_on: "all" } }),
+  });
+  const v = insert("leadgen_funnel_variants", {
+    public_id: EVERY_PART.variant, funnel_id: f.id!, status: "active", ab_test_id: null,
+    funnel_design_id: variant.funnel_design_id!, frame_template_id: variant.frame_template_id!,
+  });
+  let offer: Row | undefined;
+  const products = new Set<string>();
+  const sections: Row[] = [];
+  for (const [index, id] of Object.keys(ADD_PART_TYPES).entries()) {
+    if (without.includes(id)) continue;
+    const owners = [inputs, indicators, charts, surfaces].filter(group => Object.hasOwn(group, id));
+    if (owners.length !== 1) throw new Error(`${id} has ${owners.length} check 7 groups, expected one`);
+    const serial = index + 1;
+    const node = makePart(id, 2 * serial);
+    owners[0]![id]!(node);
+    // Give place.above_after a real preceding role without binding the same headline twice.
+    const before = makePart(id === "part-headline" ? "part-subheadline" : "part-headline", 2 * serial - 1);
+    const content = { components: [before, node] };
+    const { errors } = validateSectionContent(content, "button");
+    if (errors.length) throw new Error(`Invalid check 7 section ${id}: ${JSON.stringify(errors)}`);
+    const section = insert("leadgen_sections", {
+      public_id: EVERY_PART.section(serial), section_name: id, activity: "Sample", vertical: "Sample",
+      headline_text: "Sample headline", subheadline_text: "Sample subheadline", status: "active",
+      content_json: JSON.stringify(content), continue_mode: "button",
+    });
+    insert("leadgen_funnel_variant_sections", {
+      variant_id: v.id!, quote_id: null, section_id: section.id!, position: sections.length, page_id: null, slot_id: null,
+    });
+    sections.push(section);
+
+    // The indicator and surface groups store references. Supply their local Values and Studio
+    // product records so the timer face and selected badge can actually be drawn.
+    if (node.type === "Timer") {
+      const settings = { v: 1, calcs: [], samples: {}, timers: [
+        { id: (node.props as Obj).timer_id, label: "Countdown", start: section.public_id, seconds: 125 },
+      ] };
+      const issues = variablesArea.validate(settings);
+      if (issues.length) throw new Error(`Invalid check 7 timer: ${JSON.stringify(issues)}`);
+      db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+        .run(quote.id, variablesArea.area, JSON.stringify(settings));
+    }
+    if (node.type === "Checkout") {
+      const { props } = projectCheckout(node);
+      if (!props.source?.offer || !props.products?.length) throw new Error(`Missing check 7 products for ${id}`);
+      offer ??= insert("leadgen_dyn_product_offers", {
+        public_id: props.source.offer, name: "Sample plans", provider: "stripe", mode: "test",
+      });
+      if (offer.public_id !== props.source.offer) throw new Error(`Unknown check 7 offer for ${id}`);
+      for (const key of props.products) {
+        if (products.has(key)) continue;
+        products.add(key);
+        insert("leadgen_dyn_products", {
+          public_id: "lgpi_" + String(products.size).padStart(ULID_LENGTH, "0"), product_offer_id: offer.id!,
+          key, name: props.items?.[key]?.name ?? key, kind: "one_time", addon: Number(props.mode === "one_tap"),
+          regular_cents: 100, interval_unit: "once", position: products.size,
+        });
+      }
+    }
+  }
+  if (!sections.length) throw new Error("No check 7 sections");
+  const section = [...sections].sort((a, b) => String(b.content_json).length - String(a.content_json).length)[0]!;
+  return { site, funnel: f, variant: v, sections, section };
+}
+
+const harnesses = new Map<string, Promise<Check7Harness>>();
+/** Omit catalogue ids only for planted cases, in a separate database from the complete drawing. */
+export function setup(without: readonly string[] = []): Promise<Check7Harness> {
+  const key = JSON.stringify(without);
+  let pending = harnesses.get(key);
+  if (!pending) harnesses.set(key, pending = (async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new Error("No external requests")));
     const db = createDb();
     (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
@@ -319,18 +531,24 @@ export function setup(): Promise<Check7Harness> {
     // Today's drawings only: the harness needs no baseline, so its tests also run without base.txt (CI).
     const [today, adminToday] = await Promise.all([todayRenderer(), todayAdminRenderer()]);
     const input = await today.resolve(env.DB, site, funnel, variant);
-    const design = today.design(variant.funnel_design_id as string | null);
-    const canvasShell = studioCanvasFrameSrcdoc(parse(section.content_json) as Parameters<Renderer["canvas"]>[0], design,
-      { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string });
+    const canvasShell = shellFor(today, variant, section);
     const progress = {} as Check7Harness["progress"];
     for (const p of PROGRESS) {
       db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(frames[p], funnel.id);
       progress[p] = { frame: frames[p], input: await today.resolve(env.DB, site, { ...funnel, frame_config_json: frames[p] }, variant) };
     }
     db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(funnel.frame_config_json, funnel.id);
-    return { db, env, store, themesJson, themeId, funnel, variant, sections, section, input, progress, canvasShell,
+    const { site: everySite, ...every } = addEveryPart(db, funnel, variant, without);
+    const engine = await adminCall(env, "GET", `/funnels/${EVERY_PART.funnel}/engine`);
+    if (engine.status !== 200 || (JSON.parse(engine.text) as { dyn_engine?: boolean }).dyn_engine !== true) {
+      throw new Error(`The every-part funnel is not on the newer engine (${engine.status} ${engine.text.slice(0, 160)})`);
+    }
+    const everyPart: Stage = { ...every, input: await today.resolve(env.DB, everySite, every.funnel, every.variant),
+      canvasShell: shellFor(today, every.variant, every.section) };
+    return { db, env, store, themesJson, themeId, funnel, variant, sections, section, input, progress, canvasShell, everyPart,
       today, admin: adminToday, record: (themes as Record<string, Obj>)[themeId]! };
-  })();
+  })());
+  return pending;
 }
 
 /** Saves `look` for `role` on the funnel's saved theme through the real PATCH /themes/:id handler (from the fixture's
@@ -349,8 +567,13 @@ export async function saveLook(h: Check7Harness, role: string, look: Obj): Promi
 export async function teardown(): Promise<void> {
   vi.unstubAllGlobals();
   await (await assembler?.catch(() => undefined))?.close();
-  const h = await harness?.catch(() => undefined);
-  if (!h) return;
-  h.store.set(THEMES_KEY, h.themesJson);
-  h.db.close();
+  assembler = undefined;
+  chosen.clear();
+  pageStage.clear();
+  for (const pending of harnesses.values()) {
+    const h = await pending;
+    h.store.set(THEMES_KEY, h.themesJson);
+    h.db.close();
+  }
+  harnesses.clear();
 }

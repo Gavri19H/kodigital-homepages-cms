@@ -1,0 +1,127 @@
+import type { Page } from "playwright";
+import type { LeadgenChoice } from "../../src/public/leadgen/components/content-schema";
+import { MEDIA_PENDING_REF } from "../../src/public/view-models/media-url";
+import { makePart } from "./dyn-look-check7-inputs";
+
+type Obj = Record<string, unknown>;
+const props = (node: Obj): Obj => (node.props ??= {}) as Obj;
+const dyn = (node: Obj): Obj => (props(node).dyn ??= {}) as Obj;
+
+// Scope child ids to the parent, independent of the catalogue's serial numbers.
+function textChild(parent: Obj, role: "heading" | "body", text: string): Obj {
+  const child = makePart("part-text", 0);
+  child.question_id = `${parent.question_id}_${role}`;
+  Object.assign(props(child), { role, text });
+  return child;
+}
+
+function withCopy(node: Obj): void {
+  node.children = [textChild(node, "heading", "Overview"), textChild(node, "body", "More details")];
+}
+
+function withAnswerToast(node: Obj): void {
+  const choice = makePart("part-choice", 0);
+  choice.question_id = `${node.question_id}_toast`;
+  choice.internal_field = `field_${choice.question_id}`;
+  dyn(choice).after_answer = {
+    then: "message_stay",
+    messages: Object.fromEntries((choice.choices as LeadgenChoice[]).map(({ value, label }) =>
+      [String(value), { text: label }])),
+  };
+  node.children = [textChild(node, "heading", "Choose an option"), choice];
+}
+
+function withPlans(node: Obj): void {
+  const addon = props(node).mode === "one_tap";
+  const first = addon ? "extra_a" : "plan_a";
+  const second = addon ? "extra_b" : "plan_b";
+  Object.assign(props(node), {
+    source: { offer: "lgpo_" + "0".repeat(26) },
+    products: [first, second],
+    picked_first: second,
+    items: { [first]: { name: "Option A" }, [second]: { name: "Option B", badge: "Featured" } },
+  });
+}
+
+export const parts: Readonly<Record<string, (node: Obj) => void>> = {
+  "part-picture": node => { props(node).logoMediaId = MEDIA_PENDING_REF; },
+  "part-beforeafter": node => {
+    props(node).logoMediaId = "check7/left.webp";
+    dyn(node).compare = { right: "check7/right.webp" };
+  },
+  "part-divider": () => {}, // Studio seeds the line variant.
+  "part-card": withCopy,
+  "part-group": withAnswerToast,
+  "part-columns": withCopy,
+  "part-grid": withCopy,
+  "part-slides": withCopy,
+  "part-foldout": node => {
+    withCopy(node);
+    (dyn(node).show_as as Obj).first_open = true;
+  },
+  "part-sticky": withCopy,
+  "part-reviews": node => {
+    props(node).reviews = [
+      { stars: 5, name: "Reviewer A", text: "The steps were clear." },
+      { stars: 4, name: "Reviewer B", text: "The examples helped." },
+    ];
+  },
+  "part-scratch": withCopy,
+  "part-plan-cards": withPlans,
+  "part-checkout": withPlans,
+  "part-addon-offer": withPlans,
+  "part-get-app": node => { Object.assign(props(node), { app_store_rating: "4.5", google_play_rating: "4.5" }); },
+};
+
+// Like check7.ts's showScreenInPage, switch only sibling screens. For hover, use
+// the same centre hit test as pointInPage before committing to a later screen.
+async function showStateTarget(page: Page, selector: string, hover = true): Promise<void> {
+  await page.evaluate(`(() => {
+    const targets = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    function reachable(el) {
+      if (!el.getClientRects().length) return false;
+      if (!${hover}) return true;
+      el.scrollIntoView({ block: "center", inline: "center" });
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }
+    if (targets.some(reachable)) return;
+    for (const screen of document.querySelectorAll("[data-lg-section][hidden]")) {
+      const candidates = targets.filter(el => el.closest("[data-lg-section]") === screen);
+      if (!candidates.length) continue;
+      const siblings = [...screen.parentElement.children].filter(el => el.matches("[data-lg-section]"));
+      const before = siblings.map(el => el.hidden);
+      for (const el of siblings) el.hidden = el !== screen;
+      if (candidates.some(reachable)) return;
+      siblings.forEach((el, i) => el.hidden = before[i]);
+    }
+  })()`);
+}
+
+/** Called on each fresh drawing, before check 7 takes its measurements. */
+export async function prepareSurface(page: Page, role: string): Promise<void> {
+  if (role === "button") return showStateTarget(page, ".lg-btn.lg-continue, .lg-btn[data-l9-add], .lg-get-app-badge");
+  if (role === "button_text") return showStateTarget(page, ".lg-btn-label");
+  if (role === "chip") return showStateTarget(page, "[data-l9-plan] [data-l9-badge]", false);
+  if (role !== "popup" && role !== "error_text") return;
+
+  const popup = role === "popup";
+  const selector = popup ? '[data-lg-question$="_toast"] button[data-lg-choice]'
+    : 'input[type="email"][data-lg-field][required]';
+  // Continue validates the engine's current page. Enter the question's screen
+  // through the client so its index and visibility agree before the interaction.
+  const result = await page.evaluate<string>(`(() => {
+    const target = document.querySelector(${JSON.stringify(selector)});
+    if (!target) throw new Error("Missing check 7 ${role} trigger");
+    let engine;
+    window.__LG_DYN__?.register("check7", { boot(api) { engine = api; } });
+    if (!engine) throw new Error("Missing check 7 ${role} client");
+    const screen = target.closest("[data-lg-section]");
+    if (screen?.hidden) engine.goTo(Number(screen.dataset.lgIndex));
+    if (${popup}) return "[data-l2-toast]";
+    engine.next();
+    return 'p.lg-error[data-lg-error-for="' + CSS.escape(target.dataset.lgField) + '"]';
+  })()`);
+  if (popup) await page.locator(selector).first().click({ timeout: 3000 });
+  await page.locator(result).filter({ hasText: /\S/ }).first().waitFor({ state: "visible", timeout: 3000 });
+}

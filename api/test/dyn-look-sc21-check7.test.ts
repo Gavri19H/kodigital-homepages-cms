@@ -68,7 +68,16 @@ async function observe(row: MapRow, width: Width, value: string, before: Box, af
   const context = createContext({ window: {}, document, innerWidth: width, setTimeout() {},
     getComputedStyle: (box: Box) => ({ getPropertyValue: (p: string) => box.css[p] ?? "" }),
   });
-  const page = { mouse: { move() {} }, setContent() {}, evaluate: (code: string) => runInContext(code, context) };
+  let handleDocument: (route: { request(): { url(): string }; fulfill(response: { body: string }): void }) => void;
+  const page = {
+    mouse: { move() {} },
+    route(_match: unknown, handler: typeof handleDocument) { handleDocument = handler; },
+    goto(url: string) {
+      return handleDocument({ request: () => ({ url: () => url }), fulfill: ({ body }) => page.setContent(body) });
+    },
+    setContent(_html: string) {},
+    evaluate: (code: string) => runInContext(code, context),
+  };
   const { results } = await checkLoad({
     role: def, page: page as unknown as LoadInput["page"], first: { [key]: [value] },
     async draw(look) {

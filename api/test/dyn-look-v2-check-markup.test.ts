@@ -116,7 +116,16 @@ async function observe(place: Place, sample: Sample, width: Width = 390, omitted
       return { getPropertyValue: (name: string) => css[name] ?? "" };
     },
   });
-  const page = { mouse: { move() {} }, setContent() {}, evaluate: (code: string) => runInContext(code, context) };
+  let handleDocument: (route: { request(): { url(): string }; fulfill(response: { body: string }): void }) => void;
+  const page = {
+    mouse: { move() {} },
+    route(_match: unknown, handler: typeof handleDocument) { handleDocument = handler; },
+    goto(url: string) {
+      return handleDocument({ request: () => ({ url: () => url }), fulfill: ({ body }) => page.setContent(body) });
+    },
+    setContent(_html: string) {},
+    evaluate: (code: string) => runInContext(code, context),
+  };
   const { results } = await checkLoad({
     role, page: page as unknown as LoadInput["page"], first: first ? { [key]: [first] } : undefined,
     async draw(look) {

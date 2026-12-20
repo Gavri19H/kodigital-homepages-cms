@@ -103,13 +103,19 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
       return { getPropertyValue: (p: string) => css[p] ?? "" };
     },
   });
+  let handleDocument: (route: { request(): { url(): string }; fulfill(response: { body: string }): void }) => void;
   const page = {
     mouse: {
       move(x: number, y: number) { over = x === 50 && y === 20; if (over) pointer.push("over"); },
       down() { down = !missFirstPress || saves.length > 0; pointer.push("down"); },
       up() { down = false; pointer.push("up"); },
     },
-    setContent() {}, evaluate: (source: string) => runInContext(source, context),
+    route(_match: unknown, handler: typeof handleDocument) { handleDocument = handler; },
+    goto(url: string) {
+      return handleDocument({ request: () => ({ url: () => url }), fulfill: ({ body }) => page.setContent(body) });
+    },
+    setContent(_html: string) {},
+    evaluate: (source: string) => runInContext(source, context),
   } as unknown as LoadInput["page"];
   const { results } = await checkLoad({
     page, role, first: { ...stateSamples, ...Object.fromEntries(keys.map(k => [k, [readings[k]![0]]])) },
