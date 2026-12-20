@@ -696,10 +696,39 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     zero(levels.map(down), [`margin-${side}`]);
     if (withPadding) zero(levels.map(k => `${down(k)}${open}:has(> *)`), [`padding-${side}`]);
   };
+  // mediaCss and hiddenMediaCss hide native media when a replacement is inserted.
+  // It can still be the first child, so guard both paths to its immediate wrapper.
+  const picture = def.id === "answer_picture";
+  const visible = picture ? ":not([data-p02-media-hidden],:has(> .lg-l2-media))" : "";
+  // A row shares its card's edges in either direction, regardless of insertion order.
+  // Keep the usual first/last path for stacks. Only the button loses built-in padding.
+  const answerEdge = (side: "top" | "bottom", child = `:has(> ${me}${SHOWN})`) => {
+    if (!picture && def.id !== "answer_text") return;
+    const group = ":is(.lg-answer-group,.lg-card-grid):not([data-r6-answer-look])";
+    const sides = ":is([data-l2-place=left],[data-l2-place=right])";
+    const media = ":is(.lg-l2-media,.lg-card-icon:not(:empty),.lg-card-img)";
+    // Only real photos stack in a tiled group. An icon can still sit beside its title.
+    const tile = "[data-l2-tile] > :is(:has(> [data-l2-media=picture]),:has(> .lg-card-img):not(:has(> .lg-l2-media)))";
+    const rows = [
+      `${sides} > [data-lg-choice]:has(> ${media})`,
+      ":is([data-l2-look=picture_right],[data-l2-look=list_circles],[data-l2-look=list_ticks]) > [data-lg-choice]",
+      "[data-multi-buttons]:not([data-l2-place=top],[data-l2-place=background]) > .lg-card-multi",
+    ];
+    if (!picture) rows.push(".lg-tscard[data-lg-other-trigger]",
+      ":is([data-l2-look=list_circles],[data-l2-look=picture_right],[data-lg-vlogos]) > [data-lg-other-trigger]");
+    // A wrapped subtitle owns the bottom edge. In the two side grids the media
+    // spans both rows (mediaCss / choiceLookCss), so it still reaches the bottom.
+    const wraps = picture ? `${sides}:not([data-component-type=IconCardAnswerGrid],[data-l2-look=picture_right])`
+      : `:is(${sides},[data-l2-look=picture_right])`;
+    const subtitles = ":not([data-r6-hide-subtitles],[data-multi-subtitles=hide])";
+    const second = ":is(.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub)";
+    const edge = side === "top" ? "" : `:not(${wraps}${subtitles} > :has(> ${second}${SHOWN}))`;
+    zero([`${group} > button:is(${rows.join(",")}):not(${tile})${edge}${visible}${child}`], [`padding-${side}`]);
+  };
   // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
   // sets is part of the gap too, unless stored (its look rule wins).
   const draws = DRAW_KEYS.some(k => c.get(k) !== undefined);
-  if (above || below) zero([`*:has(> ${me})`], ["row-gap"]);
+  if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
   if (above) {
     zero(before(me), ["margin-bottom"]);
     for (const x of before(me)) inside(`${x}${open}`, "bottom", false);
@@ -727,7 +756,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // wrapper it needs a :has inside a :has). Upgrade path: the wider rule when check 7 finds such a gap.
     // In an @scope as well (the page root), like every X32 rule: a browser without @scope then draws none of them.
     inBlock("@scope (:root)", ":where(:scope *)", () => {
-      zero([`*:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`], ["row-gap"]);
+      const pair = `:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`;
+      zero([`*${pair}${visible}`], ["row-gap"]);
+      if (!above) answerEdge("top", pair);
       // X41: a skipped element that draws nothing keeps no margin there (an empty one's collapses into the gap).
       zero([`${s.prev} + ${HIDDEN}:has(${chain(SKIPS.filter(([skip]) => !skip.startsWith(HIDDEN))).join(",")})`], ["margin-top", "margin-bottom"]);
     });
@@ -745,7 +776,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   }
   for (const [on, edge, near, far] of [[above, FIRST, "top", "bottom"], [below, LAST, "bottom", "top"]] as const) {
     if (!on) continue;
-    zero(levels.map(k => `*:has(${path(k, edge)})`), [`padding-${near}`]);
+    answerEdge(near);
+    zero(levels.map(k => `*:has(${path(k, edge)})${k === 1 ? visible : ""}`), [`padding-${near}`]);
     zero(levels.map(k => `*${open}:has(${path(k, edge)})`), [`margin-${near}`]);
     zero(levels.flatMap(k => near === "top" ? before(`*${open} ${path(k, edge)}`)
       : after(`*${open}:has(${path(k, edge)})`)), [`margin-${far}`]);
