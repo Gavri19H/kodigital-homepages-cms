@@ -6538,7 +6538,10 @@ function renderElementRow(
     return finishLonePlacement(only.node, only.html, ctx);
   }
   const slots = rendered.map((r) => wrapRowMember(r.node, r.html, ctx)).join("");
-  const keep = !ctx?.classic_studio && members.some(m => m.layout?.mobile === "keep");
+  // A slot choice belongs to the join it starts. A blocked join after this row
+  // must not keep it on phones. Legacy mobile can live on any member, even the last.
+  const keep = !ctx?.classic_studio && members.some((m, i) => m.layout?.mobile === "keep" ||
+    (i + 1 < members.length && m.look?.slot?.["place.row"] === "with_next_keep"));
   return `<div class="lg-el-row" data-row-cols="${rendered.length}"${keep ? ' data-mobile="keep"' : ""}>${slots}</div>`;
 }
 
@@ -6567,7 +6570,8 @@ function renderPlacedSiblings(
       // ungrouped sibling without inventing a row id or changing either node.
       const row = placementRowId(right);
       const sameRow = row !== undefined && row === placementRowId(left);
-      const join = row === undefined && choice === "with_next" && j - i < LEADGEN_MAX_ROW_MEMBERS;
+      const join = row === undefined && (choice === "with_next" || choice === "with_next_keep") &&
+        j - i < LEADGEN_MAX_ROW_MEMBERS;
       if (!sameRow && !join) break;
       j++;
     }

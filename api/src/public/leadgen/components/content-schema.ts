@@ -2619,6 +2619,21 @@ function validatePlacementLayout(
   }
 }
 
+function slotRowChoice(node: unknown): unknown {
+  const look = isRecord(node) ? node.look : undefined;
+  return isRecord(look) && isRecord(look.slot) ? look.slot["place.row"] : undefined;
+}
+
+// The last member stores no choice, so check both ends of a join. Continue
+// has the same row exception as in validatePlacementLayout (C-13).
+function eligibleRowMember(node: unknown): boolean {
+  if (!isRecord(node) || typeof node.type !== "string") return false;
+  const type = node.type;
+  const scope = isKnownComponentType(type) ? COMPONENT_CATALOG[type].scope
+    : dynComponents().find(part => part.type === type)?.catalog.scope;
+  return scope !== "frame" && (type === "ContinueButton" || !PLACEMENT_EXCLUDED_TYPE_SET.has(type));
+}
+
 // Sibling-level grouping rules (§D1 "2-3 slots side by side"). Called once per
 // sibling list (root + each container's children). A row-id must name ONE
 // CONTIGUOUS run of at most LEADGEN_MAX_ROW_MEMBERS siblings; a non-contiguous
@@ -2639,8 +2654,35 @@ function validateRowGrouping(
   }
   const byRow = new Map<string, RowAcc>();
   let prevRow: string | undefined;
+  let members = 1;
+  let lastSlotJoin: string | undefined;
   for (let i = 0; i < siblings.length; i++) {
-    const row = placementRowIdIfValid(siblings[i]);
+    const node = siblings[i];
+    const row = placementRowIdIfValid(node);
+    const choice = slotRowChoice(node);
+    const slotPath = choice === "with_next" || choice === "with_next_keep" ? `${pathAt(i)}.look.slot.place.row` : undefined;
+    const next = siblings[i + 1];
+    const sameRow = row !== undefined && row === placementRowIdIfValid(next);
+
+    // Count stored joins before the renderer caps a run or filters hidden parts.
+    // A legacy id can contribute to the run, but the id checks below still
+    // report purely legacy overflows and split rows at their original paths.
+    if (slotPath && i + 1 === siblings.length) {
+      push("invalid_placement", slotPath, "Add a part below this one to place them side by side.");
+    } else if ((slotPath || sameRow) && choice !== "own" && slotRowChoice(next) !== "own") {
+      if (slotPath && (!eligibleRowMember(node) || !eligibleRowMember(next))) {
+        push("invalid_placement", slotPath, "Only parts positioned in this Section can sit side by side.");
+      }
+      if (!sameRow) lastSlotJoin = slotPath;
+      members++;
+      if (lastSlotJoin && members === LEADGEN_MAX_ROW_MEMBERS + 1) {
+        push("invalid_placement", lastSlotJoin, `A row fits at most ${LEADGEN_MAX_ROW_MEMBERS} parts. Move one out of the row.`);
+      }
+    } else {
+      members = 1;
+      lastSlotJoin = undefined;
+    }
+
     if (row === undefined) {
       prevRow = undefined;
       continue;
