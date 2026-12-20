@@ -30,6 +30,7 @@ import { write as writeStates } from "../src/public/leadgen/look/css-v2/states";
 import { LOOK_SCOPE, roleSelectors } from "../src/public/leadgen/look/index";
 import { LOOK_SHAPE, type Looks, type LookValue } from "../src/public/leadgen/look/shape";
 import type { ProbeResult } from "./helpers/dyn-look-behaviour-probe";
+import { fieldProblems } from "./helpers/dyn-look-binding-probes";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const LOOK = "src/public/leadgen/look";
@@ -54,6 +55,7 @@ const FIXTURE = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-map-li
 export type Phase = "G1" | "G2";
 export interface MapRow {
   control: string;
+  binding?: LookRow["binding"];
   entry?: string;
   kind?: string;
   look_kind?: string;
@@ -118,7 +120,7 @@ export function checkParity(
       if (!r.look_kind || !LOOK_KINDS.includes(r.look_kind)) problems.push(`look row without look_kind: ${id}`);
       const keys = [...(r.look ?? []), ...Object.values(r.options ?? {}).flatMap(o => Object.keys(o))];
       const primary = [...new Set(keys)].map(key => ({ role: r.role, key }));
-      for (const { role, key } of [...primary, ...declaredCompanions(r)]) {
+      for (const { role, key } of [...primary, ...declaredCompanions(r), ...(r.binding?.fields ?? [])]) {
         if (!shapeKeys.has(key)) problems.push(`look key not in shape: ${id} ${key}`);
         else if (typeof role === "string" && (!LOOK_ROLES.includes(role) || !lookKeyOffered(role, key))) {
           problems.push(`look key not offered on ${role}: ${id} ${key}`);
@@ -489,6 +491,11 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
   const preset = row.look_kind === "preset";
   const exact = !b.path || row.factor !== undefined || row.companions !== undefined;
   if (row.factor !== undefined && (!Number.isFinite(row.factor) || row.factor === 0)) return ["factor must be finite and nonzero"];
+  if (b.fields) {
+    const constants: Looks = {};
+    for (const { role, key, value } of declaredCompanions(row)) (constants[role] ??= {})[storedKey(row, key)] = value;
+    return fieldProblems(row, scope, at[1], constants, controlSample, expectedDirect);
+  }
   // A path listed in both owns and valueMap takes only its option values. Probe every other home separately.
   const homes = b.path ? [b.path] : (b.owns ?? []).filter(p => !b.valueMap.some(e => e.path === p));
   const samples: { stored: unknown; path: string; type?: string }[] = [];
@@ -586,7 +593,10 @@ export function strictProblems(row: LookRow): StrictProblem[] {
     add("options-valid", "companions must map destination keys to constants");
   }
   const companions = declaredCompanions(row);
-  for (const { role, key } of [...keys.map(key => ({ role: row.role, key })), ...companions]) {
+  const fields = row.binding?.fields;
+  if (fields !== undefined && (!Array.isArray(fields) || fields.some(f => !f || typeof f.key !== "string")))
+    return [...out, { check: "write-through", control: row.control, detail: "invalid binding.fields" }];
+  for (const { role, key } of [...keys.map(key => ({ role: row.role, key })), ...companions, ...(fields ?? [])]) {
     const info = parseLookKey(key);
     if (!info) { canProject = false; add("key-parse", `"${key}" is not a look key`); }
     else if (groups && !groups.includes(info.group)) add("key-group", `"${key}" is a ${info.group} key; look_kind ${row.look_kind} takes ${groups.join("/")}`);
@@ -598,7 +608,11 @@ export function strictProblems(row: LookRow): StrictProblem[] {
   }
   const b = row.binding;
   const scope = OWNER_AT[b?.owner ?? ""]?.[0] ?? "theme";
-  if (row.look_kind === "preset") {
+  for (const { role, key, options } of fields ?? []) for (const [name, value] of Object.entries(options ?? {})) {
+    const issues = validateLook({ [role]: { [storedKey(row, key)]: value } }, scope);
+    if (issues.length) add("options-valid", `${role}:${key} option ${name} at ${scope} scope: ${issues.map(i => i.message).join(" ")}`);
+  }
+  if (row.look_kind === "preset" && !fields) {
     const absent = (b as { absentOption?: unknown } | undefined)?.absentOption;
     const stored = [...(b?.valueMap ?? []).filter(e => e.stored !== undefined).map(e => textOf(e.stored)), ...(absent === undefined ? [] : [String(absent)])];
     for (const s of new Set(stored)) if (!Object.hasOwn(row.options ?? {}, s)) add("options-cover", `stored value ${JSON.stringify(s)} has no option`);
