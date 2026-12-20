@@ -158,7 +158,10 @@ function parityProblems(entry: string, rows: unknown, expected: string[]): strin
     if (typeof r.control !== "string" || r.control === "") problems.push(`${at}: no control id`);
     else if (seen.has(r.control)) problems.push(`${at}: duplicate row`);
     else seen.add(r.control);
-    if (!KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")}`);
+    // S0 X20: a visual control the v1 shape cannot draw yet is an UNMAPPED look — kind "", its role named, no keys,
+    // why "X20: …" (S2's own rows use this form; I5 counts it; G2 needs it mapped). Anything else must have a kind.
+    const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
+    if (!x20 && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
     if (r.kind === "look") {
       if (!LOOK_KINDS.includes(r.look_kind ?? "")) problems.push(`${at}: look row look_kind "${String(r.look_kind)}" not in ${LOOK_KINDS.join("|")}`);
       if (typeof r.role !== "string" || r.role === "") problems.push(`${at}: look row has no role`);
@@ -320,7 +323,9 @@ function saveFixture(r: MapRow, value: unknown): Record<string, unknown> | null 
   setPath(record, r.binding?.path ?? "", value);
   const current = at[0] === "theme" ? record
     : at[0] === "funnel" ? { theme: {}, frame: {}, [at[1]]: record }
-    : { section: {}, node: {}, nodePath: [0], [at[1]]: record };
+    // draw-api §4: part → { section, nodePath }; the node is read at nodePath in section.content_json.components.
+    : at[1] === "section" ? { section: { ...record, content_json: { components: [{}] } }, nodePath: [0] }
+    : { section: { content_json: { components: [record] } }, nodePath: [0] };
   return { scope: at[0], targetId: "s5-fixture", current, control: { id: r.control, value } };
 }
 
@@ -394,6 +399,16 @@ describe("dyn-look-s5-map", () => {
       const rows = base();
       rows[3] = { ...rows[3]!, kind: undefined };
       expect(parityProblems("part-sticky", rows, expectedControls("part-sticky")).length).toBeGreaterThan(0);
+    });
+    it("planted: an X20 unmapped look passes only with its role and an X20 why", () => {
+      const entry = "part-picture";
+      const base = syntheticRows(entry);
+      const ok = base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "picture", look: [], why: "X20: no v1 key draws it yet" } : r));
+      expect(parityProblems(entry, ok, expectedControls(entry))).toEqual([]);
+      const noRole = base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "", look: [], why: "X20: no v1 key draws it yet" } : r));
+      expect(parityProblems(entry, noRole, expectedControls(entry)).length).toBeGreaterThan(0);
+      const noWhy = base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "picture", look: [], why: "later" } : r));
+      expect(parityProblems(entry, noWhy, expectedControls(entry)).length).toBeGreaterThan(0);
     });
     it("planted: a look row without look_kind is reported", () => {
       const rows = base();
