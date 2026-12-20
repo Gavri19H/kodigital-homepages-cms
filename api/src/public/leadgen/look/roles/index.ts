@@ -53,6 +53,8 @@ import { role as review_byline } from "./review_byline";
 import { role as slide_control } from "./slide_control";
 import { role as compare_handle } from "./compare_handle";
 import { role as compare_label } from "./compare_label";
+import { role as frame_image } from "./frame_image";
+import { role as brand_strip } from "./brand_strip";
 
 export const ROLE_FILES: readonly RoleDef[] = [
   page,
@@ -103,4 +105,6 @@ export const ROLE_FILES: readonly RoleDef[] = [
   slide_control,
   compare_handle,
   compare_label,
+  frame_image,
+  brand_strip,
 ];

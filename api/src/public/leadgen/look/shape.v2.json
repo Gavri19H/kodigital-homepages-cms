@@ -493,7 +493,8 @@
     "place.row": {
       "enum": [
         "own",
-        "with_next"
+        "with_next",
+        "with_next_keep"
       ],
       "reader": "markup",
       "v2": "with_next = shares a row with the next part"
@@ -531,6 +532,10 @@
         "progress_label": [
           "label",
           "no_label"
+        ],
+        "brand_strip": [
+          "row",
+          "grid"
         ]
       },
       "reader": "markup",
@@ -545,6 +550,45 @@
         "above"
       ],
       "v2": "the element's place against its siblings (behind = layered under them)"
+    },
+    "place.frame_align": {
+      "enum_per_role": {
+        "frame_image": ["left", "center", "right"],
+        "brand_strip": ["left", "center", "right"]
+      },
+      "reader": "markup"
+    },
+    "text.list_style": {
+      "enum_per_role": {
+        "footer_row": ["unordered", "ordered", "check"]
+      },
+      "reader": "markup"
+    },
+    "box.bar_colour_mode": {
+      "enum_per_role": {
+        "chart_drawing": ["one", "position", "per_bar"]
+      },
+      "reader": "markup"
+    },
+    "place.brand_slot": {
+      "enum_per_role": {
+        "brand_strip": ["above_section", "below_section", "above_header", "below_footer"]
+      },
+      "reader": "markup"
+    },
+    "box.bar_colour": {
+      "oneOf": ["colour"],
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+        "chart_label", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
+        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
+        "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
+        "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+        "frame_image", "brand_strip"
+      ],
+      "reader": "markup"
     }
   },
   "states": {
@@ -840,13 +884,13 @@
     ]
   },
   "count": {
-    "box": 25,
-    "text": 12,
+    "box": 27,
+    "text": 13,
     "size": 6,
-    "place": 18,
+    "place": 20,
     "states": 85,
     "motion": 17,
-    "total": 163
+    "total": 168
   },
   "roles": [
     {
@@ -1084,9 +1128,21 @@
       "id": "compare_label",
       "owner": "S5",
       "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "frame_image",
+      "owner": "S5",
+      "added": "v2.3 (CR-S2-39)",
+      "elements": []
+    },
+    {
+      "id": "brand_strip",
+      "owner": "S5",
+      "added": "v2.3 (CR-S2-39)",
+      "elements": []
     }
   ],
-  "roles_note": "38 roles (X34: progress_track, progress_fill, progress_label added before G1); owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit. v2: 44 roles (slot added, S2; answer_list (CR-S4-6), slider_fill and slider_handle (CR-S4-10) added, S4; frame_background and back_button added, S5, CR-S5-7); column adds the in-frame question card; answer_picture adds the picture wrapper .lg-l2-media. answer_picture also adds .lg-l2-media on part-choice, part-multi-select, part-yes-no and part-tick-box (CR-S4-7 b), with check 7 for its size and text values. CR-S2-33 brings the total to 51 roles by appending header_counter, rating_mark, rating_avatar, review_byline, slide_control, compare_handle and compare_label after slot.",
+  "roles_note": "38 roles (X34: progress_track, progress_fill, progress_label added before G1); owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit. v2: 44 roles (slot added, S2; answer_list (CR-S4-6), slider_fill and slider_handle (CR-S4-10) added, S4; frame_background and back_button added, S5, CR-S5-7); column adds the in-frame question card; answer_picture adds the picture wrapper .lg-l2-media. answer_picture also adds .lg-l2-media on part-choice, part-multi-select, part-yes-no and part-tick-box (CR-S4-7 b), with check 7 for its size and text values. CR-S2-33 brings the total to 51 roles by appending header_counter, rating_mark, rating_avatar, review_byline, slide_control, compare_handle and compare_label after slot. v2.3 (CR-S2-39) appends frame_image and brand_strip after compare_label for a total of 53 roles.",
   "g1_roles": [
     "page",
     "column",
@@ -1187,7 +1243,11 @@
         "note": "The placement aligns the lines left, centre or right only when the design follows the theme."
       }
     },
-    "indexed_markup": [],
+    "indexed_markup": [
+      { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
+      { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
+      { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
+    ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."
   },
   "extends": "look-shape.v1.json",
