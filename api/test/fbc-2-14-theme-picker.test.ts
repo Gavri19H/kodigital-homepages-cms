@@ -159,6 +159,24 @@ describe.skipIf(!hasSqlite)("L2-14 saved-funnel previews", () => {
     const drawn = miniDocument(preview.html).getElementById("lg-funnel-root")!;
     const sectionSelector = '[data-lg-section-id="' + edited.public_id + '"]';
     expect(live.querySelector(sectionSelector)!.querySelector("h1")!.textContent).toBe(edited.headline_text);
+    // CR-S2-42 / CR-S6-14: only the newer-engine visitor marks this flat fixture's stored parts.
+    const { components } = edited.content_json as { components: { type: string; question_id: string }[] };
+    const liveSection = live.querySelector(sectionSelector)!;
+    expect(drawn.querySelector("[data-lg-part]")).toBeNull();
+    expect(liveSection.hasAttribute("data-lg-part")).toBe(false);
+    const markers = liveSection.querySelectorAll("[data-lg-part]");
+    const counts = new Map<string, number>();
+    const expected = components.map(({ type }) => {
+      const index = counts.get(type) ?? 0;
+      counts.set(type, index + 1);
+      return `${type}:${index}`;
+    });
+    expect(markers.map(node => node.getAttribute("data-lg-part"))).toEqual(theme.counter ? expected : []);
+    for (const [i, node] of markers.entries()) {
+      expect(node.getAttribute("data-component-type")).toBe(components[i]!.type);
+      expect(node.getAttribute("data-question-id")).toBe(components[i]!.question_id);
+      node.removeAttribute("data-lg-part");
+    }
     expect(drawn.querySelector(sectionSelector)!.innerHTML).toBe(live.querySelector(sectionSelector)!.innerHTML);
     expect(drawn.getAttribute("data-funnel-id")).toBe(target.funnel.public_id);
     expect(drawn.getAttribute("data-funnel-variant-id")).toBe(target.variant.public_id);

@@ -41,7 +41,7 @@ const RULE_TESTS = join(API, LOOK, "rule-tests.txt");
 // X57 (S0): the G1-file rows that stay unmapped for a §6 rule 2 conflict or a drawing v1 cannot match, by exact id
 // ("id | cause | what's missing", S0 installs it); a row is also resolved when its why names a v1 key the shape lacks.
 const G1_UNMAPPED = process.env.LOOKS_I5_G1_UNMAPPED ?? join(API, LOOK, "i5-g1-unmapped.txt");
-const UNIVERSE_SIZE = 1703;
+const UNIVERSE_SIZE = 1710;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
 const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
@@ -196,7 +196,7 @@ const universe = mapUniverse();
 const catalogue = new Set(universe.map(u => u.control));
 
 describe("universe", () => {
-  it("universe is 1,703 at BASE", () => {
+  it("universe is 1,703 at BASE; 1,710 with F10's 7 controls", () => {
     expect(new Set(universe.map(u => u.control)).size).toBe(universe.length);
     expect(universe).toHaveLength(UNIVERSE_SIZE);
   });

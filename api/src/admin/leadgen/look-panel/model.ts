@@ -4,7 +4,8 @@
 // Everything here is read from the look shape, the role files and the mapping rows: no per-part look code, no second
 // stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
-import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
+import { MAP_ROWS, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
+import { lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
 import {
   LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
@@ -112,22 +113,32 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
   return null;
 }
 
-/** The keys of one tab for a role, in shape order; keys the role is not offered (lookKeyOffered) are left out. */
+/** Only markupRecord draws keys marked for markup, through a look row for this role and key. */
+export function panelKeyOffered(role: RoleId, key: string): boolean {
+  if (!lookKeyOffered(role, key)) return false;
+  const spec = lookSpecOf(key);
+  if (typeof spec === "object" && spec.reader === "markup") {
+    return rowsForKey(role, key).some(row => row.kind === "look");
+  }
+  return true;
+}
+
+/** The keys offered in one tab for a role, in shape order. */
 function tabKeys(role: RoleId, group: LookGroup): string[] {
   if (group === "state") {
     const declared = new Set(Object.keys(roleById(role)?.states ?? {}));
     return STATE_NAMES.filter(name => declared.has(name))
       .flatMap(name => Object.keys(LOOK_SHAPE.states.values).map(value => `state.${name}.${value}`))
-      .filter(key => lookKeyOffered(role, key)); // v2: only_on and not_on (X21)
+      .filter(key => panelKeyOffered(role, key)); // v2: only_on and not_on (X21)
   }
   if (group === "motion") {
     return LOOK_SHAPE.motion.phases.flatMap(phase => Object.keys(LOOK_SHAPE.motion.values).map(value => `motion.${phase}.${value}`))
-      .filter(key => lookKeyOffered(role, key)); // v2: only_on_phase
+      .filter(key => panelKeyOffered(role, key)); // v2: only_on_phase
   }
   return Object.keys(LOOK_SHAPE.values).filter(key => key.startsWith(group + ".")).flatMap(key =>
     // One "space above after <kind>" value per element kind the panel lists.
     key.startsWith(AFTER) ? lookPanelKinds().map(kind => AFTER + kind.role) : [key])
-    .filter(key => lookKeyOffered(role, key));
+    .filter(key => panelKeyOffered(role, key));
 }
 
 /** The chips of the role's preset rows (look_kind "preset"): option label from the row's valueMap, values = the

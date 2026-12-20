@@ -237,6 +237,10 @@ const pictureColumn = ["props.dyn.picture.column_width", "props.dyn.picture.colu
 // keeps its own choice for that control. test/r6-M02-looks.test.ts derives these from the bindings and compares.
 // FULL-INT: regenerated from the merged bindings (P06 headline/text, P10 bars, P11 reviews, P12 loading steps joined).
 export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  "part-bars-chart": [
+    ["props.bars.look", "props.bars.segments"],
+    ["props.bars.segments.count", "props.bars.segments"],
+  ],
   "part-beforeafter": [pictureColumn],
   "part-group": [["props.gap", "props.gap_px"]],
   "part-headline": [["props.dyn.text_look.look", "props.dyn.title_appearance.line"]],
@@ -244,6 +248,10 @@ export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[]
   "part-loading-steps": [["props.fill.show", "props.bars.tick"]],
   "part-picture": [["design_overrides.size.width", "props.dyn.picture.edge_to_edge"], pictureColumn],
   "part-reviews": [["props.layout", "props.dyn.show_as"]],
+  "part-scale": [
+    ["props.scale.track", "props.scale.blocks"],
+    ["props.scale.blocks.count", "props.scale.blocks"],
+  ],
   "part-story": [["props.story_bars", "props.dyn.show_as"]],
   "part-text": [textBox],
   "part-trust": [textBox, ["props.layout", "props.dyn.trust_look.badges_look"]],

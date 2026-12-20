@@ -13,7 +13,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 import admin from "../src/admin/router";
-import { lookPanelKinds, lookPanelRole } from "../src/admin/leadgen/look-panel/model";
+import { lookPanelKinds, lookPanelRole, panelKeyOffered } from "../src/admin/leadgen/look-panel/model";
 import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookPanelScript, registerLookPanelMount } from "../src/admin/leadgen/look-panel/panel";
 import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
 import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
@@ -214,11 +214,11 @@ describe("look panel model", () => {
       const after = KINDS.map(r => `place.above_after.${r}`).filter(k => lookKeyOffered(role, k));
       // In shape order, the place.above_after.<role> entry expanded where it stands (v2 adds place keys after it).
       expect(tab("place")).toEqual(Object.keys(LOOK_SHAPE.values).filter(k => k.startsWith("place."))
-        .flatMap(k => k.startsWith("place.above_after.") ? after : lookKeyOffered(role, k) ? [k] : []));
+        .flatMap(k => k.startsWith("place.above_after.") ? after : panelKeyOffered(role, k) ? [k] : []));
       const declared = Object.keys(ROLES.find(def => def.id === role)!.states ?? {});
       expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
       expect(tab("state")).toHaveLength(declared.flatMap(n => Object.keys(LOOK_SHAPE.states.values).map(v => `state.${n}.${v}`))
-        .filter(k => lookKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on)
+        .filter(k => panelKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on); markup-only keys need a drawing row (W3-M1)
       expect(tab("motion")).toHaveLength(17); // v2: in 7, out 5, loop 2, count 3 (only_on_phase)
     }
     // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
