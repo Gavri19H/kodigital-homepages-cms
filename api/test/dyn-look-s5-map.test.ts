@@ -186,8 +186,8 @@ function validKeys(shape: Shape): Set<string> {
   }
   for (const n of shape.states.names) for (const v of Object.keys(shape.states.values)) base.push(`state.${n}.${v}`);
   for (const p of shape.motion.phases) for (const v of Object.keys(shape.motion.values)) base.push(`motion.${p}.${v}`);
-  const suffix = shape.desktop.suffix;
-  return new Set([...base, ...base.map((k) => k + suffix)]);
+  const { desktop, phone } = shape as Shape & { phone: { suffix: string } };
+  return new Set([...base, ...base.map((k) => k + desktop.suffix), ...base.map((k) => k + phone.suffix)]);
 }
 
 function shapeProblems(entry: string, rows: MapRow[], shape: Shape): string[] {
