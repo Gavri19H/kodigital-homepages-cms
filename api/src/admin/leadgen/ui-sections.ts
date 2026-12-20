@@ -710,8 +710,10 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // renderSectionStudio sets the shared script export. Capture this request's script before the next await.
   // Match the canvas's first paint: the page's engine inputs when available, otherwise the edited parts alone.
   const newerEngine = inspectorEnabled && decideEngine({
-    ...canvasEngine,
     config: canvasEngine?.config ?? { sections: [view.content] } as unknown as NonNullable<CanvasPageEngine["config"]>,
+    themeDyn: canvasEngine?.themeDyn,
+    framePacks: canvasEngine?.framePacks ?? 0,
+    marker: canvasEngine?.marker,
   }) === "dyn";
   const studio = renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme, mapsFillFields, newerEngine);
   const scripts = inspectorEnabled ? SECTION_STUDIO_SCRIPT + "\n;\n" + STUDIO_LIBRARY_SCRIPT : SECTION_STUDIO_SCRIPT;
