@@ -17,7 +17,6 @@ const enums = {
   "place.brand_slot": { brand_strip: FRAME_FREE_TEXT_SLOTS },
   "place.variant": {
     answer_card: ["buttons", "list", "cards", "icon_cards", "picture_right", "pills"],
-    progress_row: ["hidden", "bar", "dyn_counter", "dyn_sections", "numbered", "dots", "percent", "icon_on_track"],
     progress_label: ["label", "no_label"],
     brand_strip: FRAME_BRAND_LOGO_LAYOUTS,
   },

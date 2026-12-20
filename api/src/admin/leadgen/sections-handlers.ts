@@ -2490,12 +2490,15 @@ async function resolveSectionPreviewFrame(
   const funnelLooks = funnelLooksWithOldFields(funnelLooksOf(effectiveThemeJson), naturalThemeRecord?.looks, effectiveThemeJson,
     funnel.frame_config_json);
   const resolved = live && previewLiveBundle(live);
-  const liveConfig = resolved && buildPublicConfig(resolved, composition?.effectiveTokens.design ?? design);
+  const marker = readEngineMarker(funnel.theme_json);
+  const liveConfig = resolved && buildPublicConfig(
+    resolved, composition?.effectiveTokens.design ?? design, undefined, undefined, undefined, marker,
+  );
   // S2 item 5 (serve.ts renderFunnelShell): on a newer-engine funnel the frame draws each frame look control's stored
   // value through its old field too, in memory (look/precedence.ts frameConfigWithLooks; progress look fields only).
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   if (decideEngine({ config: liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig), themeDyn: naturalThemeRecord?.dyn,
-    framePacks: framePacks.length, marker: readEngineMarker(funnel.theme_json) }) === "dyn") {
+    framePacks: framePacks.length, marker }) === "dyn") {
     const shownFrame = frameConfigWithLooks(funnel.frame_config_json, { saved: naturalThemeRecord?.looks, funnel: funnelLooks });
     if (shownFrame !== funnel.frame_config_json) {
       frameSource.frame_config_json = shownFrame as string;
@@ -2516,7 +2519,7 @@ async function resolveSectionPreviewFrame(
       funnelLooks,
       liveConfig,
       headerSource: resolved?.dyn?.quote?.header ? resolved : undefined,
-      engineMarker: readEngineMarker(funnel.theme_json),
+      engineMarker: marker,
       composition,
       frameSource,
       design,
@@ -2690,7 +2693,8 @@ function previewDynRoleCss(
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
   if (decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
     previewOverride: page.previewOverride }) !== "dyn") return "";
-  const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) + (inspector ? dynamicPartCss(packsFor(config).first) : "");
+  const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) +
+    (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
   if (!looks) return css;
   return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, looks, looks.design.breakpoints, { design: looks.design })) +
     partLookSheet(LOOK_SCOPE, looks.parts, looks.design.breakpoints, { design: looks.design });
@@ -2722,7 +2726,10 @@ async function previewRuntimeScripts(
     import("../../public/leadgen/dynamic/packs.generated"),
   ]);
   // A section preview has exactly one screen, so all its packs are first-screen packs.
-  const names = new Set([...packsFor(config, packDyn).first, ...packsFor(draftConfig, packDyn).first]);
+  const names = new Set([
+    ...packsFor(config, packDyn, undefined, marker).first,
+    ...packsFor(draftConfig, packDyn, undefined, marker).first,
+  ]);
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
@@ -3003,7 +3010,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       }
     }
     projectedHeader = buildPublicConfig({ ...frame.headerSource, header: drawn }, tokens.design, undefined, null,
-      { themeDyn: pageEngine.themeDyn, framePacks: framePacks.length, headerEnabled: true }).header;
+      { themeDyn: pageEngine.themeDyn, framePacks: framePacks.length, headerEnabled: true }, pageEngine.marker).header;
     if (projectedHeader) {
       const { slots } = projectedHeader;
       headerSlots = withPlainMediaUrls(() => renderPreviewHeader(section, slots, tokens, frame.branding));
@@ -3220,7 +3227,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
       canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign, levels) : "";
+      frame.funnelDyn, renderDesign, levels, undefined, pageEngine.marker) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
@@ -3377,7 +3384,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
       ? dynamicPageCss(previewConfig, pickedThemeRecord as (ThemeRecord & ThemeRecordDyn) | null,
-        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, levels)
+        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, levels, undefined, themeEngineMarker)
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
     const shellDoc = (extraRootAttrs: string, scripts: string): string =>

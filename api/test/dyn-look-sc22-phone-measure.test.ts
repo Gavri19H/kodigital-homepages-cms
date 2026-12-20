@@ -23,8 +23,6 @@ function requireInstalledRows() {
   for (const [id, path, role, key, values] of [
     ["look/position", "progress.position", "progress_row", "place.region", positions],
     ["look/position-on-phones", "mobile.progress_position", "progress_row", "place.region@phone", ["top", "under_header"]],
-    ["style/style", "progress.style", "progress_row", "place.variant",
-      ["hidden", "bar", "dyn_counter", "dyn_sections", "numbered", "dots", "percent", "icon_on_track"]],
     ["look/show-the-label-e-g-step-2-of-5", "progress.show_label", "progress_label", "place.variant", [true, false]],
   ] as const) {
     const rows = rowsForKey(role, key);

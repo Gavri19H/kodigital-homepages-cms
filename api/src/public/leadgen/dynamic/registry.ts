@@ -348,22 +348,36 @@ function dynFields(node: object): Record<string, unknown> | undefined {
   return "dyn" in node && isRecord(node.dyn) ? node.dyn : undefined;
 }
 
-function* sectionPacks(section: PublicSectionConfig, themeDyn?: Record<string, unknown> | null): Generator<string> {
+function* sectionPacks(
+  section: PublicSectionConfig,
+  themeDyn?: Record<string, unknown> | null,
+  markupParts?: PublicSectionComponent[],
+): Generator<string> {
+  const markup = markupParts && componentsIn(markupParts);
+  let next: PublicSectionComponent | undefined = markup?.next().value;
   for (const component of componentsIn(section.components)) {
+    // The stored projection can also include rule-only layouts. Consume the drawing
+    // copy only at its matching part, including children of question grids.
+    const view = next?.type === component.type && next.question_id === component.question_id ? next : undefined;
+    if (view) next = markup?.next().value;
     const definition = dynComponents().find(def => def.type === component.type);
     if (definition) yield* definition.packs;
 
     const options = dynFields(component);
-    if (!options && !themeDyn) continue;
+    const drawn = view && dynFields(view);
+    if (!options && !drawn && !themeDyn) continue;
+    // Keep registry order even when a look restores an earlier group on this part.
     for (const group of dynOptionGroups()) {
       const onPart = options && Object.hasOwn(options, group.key);
+      const onView = drawn && Object.hasOwn(drawn, group.key);
       const onTheme = themeDyn && Object.hasOwn(themeDyn, group.key) &&
         dynThemeGroups().some(theme => theme.key === group.key);
-      if (!onPart && !onTheme) continue;
+      if (!onPart && !onView && !onTheme) continue;
       if (group.forTypes !== "*" && !group.forTypes.includes(component.type)) continue;
       if (group.valuePacks) {
         const part = component as unknown as Record<string, unknown>;
         if (onPart) yield* group.valuePacks(options[group.key], part);
+        if (onView) yield* group.valuePacks(drawn[group.key], view as unknown as Record<string, unknown>);
         if (onTheme) yield* group.valuePacks(themeDyn[group.key], part);
       }
       yield* group.packs;
@@ -382,13 +396,15 @@ function* sectionPacks(section: PublicSectionConfig, themeDyn?: Record<string, u
 export function packsFor(
   config: LeadgenPublicConfig,
   themeDyn?: Record<string, unknown> | null,
+  markupParts?: readonly (PublicSectionComponent[] | undefined)[],
+  marker?: boolean,
 ): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
   const choiceTypes = dynOptionGroups().find(group => group.key === "answer_order")?.forTypes;
   for (const [index, section] of config.sections.entries()) {
     const target = index === 0 ? first : later;
-    for (const pack of sectionPacks(section, themeDyn)) target.add(pack);
+    for (const pack of sectionPacks(section, themeDyn, markupParts?.[index])) target.add(pack);
     // Choices share the container limit setting but draw the reveal in l2-choice.
     if (Array.isArray(choiceTypes) && target.has("l3-layout") && !target.has("l2-choice")) {
       for (const component of componentsIn(section.components)) {
@@ -417,7 +433,7 @@ export function packsFor(
     }
   }
   const always = dynAlwaysPacks();
-  if (always.length > 0 && decideEngine({ config, themeDyn }) === "dyn") {
+  if (always.length > 0 && decideEngine({ config, themeDyn, marker }) === "dyn") {
     for (const { pack } of always) first.add(pack);
   }
   if (dynFields(config)?.prior_answers === true) first.add("l1-prior"); // #14: only funnels with "Show earlier answers in later boxes" on
@@ -426,7 +442,7 @@ export function packsFor(
   // data-lg-maps only on these two question types. It joins the first list so
   // every engine host (served page, studio preview) has it before boot wires
   // the fields, exactly where the classic runtime does.
-  if (!first.has("l1-inputs") && !later.has("l1-inputs") && decideEngine({ config, themeDyn }) === "dyn" &&
+  if (!first.has("l1-inputs") && !later.has("l1-inputs") && decideEngine({ config, themeDyn, marker }) === "dyn" &&
     config.sections.some(section => [...componentsIn(section.components)]
     .some(component => component.type === "AddressAutocompleteQuestion" || component.type === "ZIPInputQuestion"))) {
     first.add("l1-maps");

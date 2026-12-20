@@ -12,8 +12,6 @@ beforeAll(async () => { i5 = await import("./dyn-look-i5-parity.test"); }, 120_0
 
 const rows = rowsFor("theme-progress");
 const fields = [
-  { id: "style/style", group: "progress", leaf: "style", role: "progress_row", key: "place.variant",
-    values: ["hidden", "bar", "dyn_counter", "dyn_sections", "numbered", "dots", "percent", "icon_on_track"] },
   { id: "look/show-the-label-e-g-step-2-of-5", group: "progress", leaf: "show_label", role: "progress_label",
     key: "place.variant", values: [true, false] },
   { id: "look/position", group: "progress", leaf: "position", role: "progress_row", key: "place.region",

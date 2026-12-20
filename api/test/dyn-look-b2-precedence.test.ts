@@ -138,31 +138,31 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
     expect(stored).toBe(JSON.stringify(through.frame));
   });
 
-  it("planted: progress label colours survive migrating the named steps style in the same save", () => {
+  it("planted: the frame keeps the named steps style and only the active label colour becomes a look (X65)", () => {
     const authored = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_active: "own_0f1f3d",
       label_upcoming: "own_7a90ab" } };
-    // CR-S2-41/E: c2d191f1 theme-progress.json:2 stands in only until all four /F rows land.
-    const fixtureLine = '{"control":"theme-progress/style/style","entry":"theme-progress","binding":{"kind":"scalar","owner":"frame","path":"progress.style","valueMap":[{"option":"Off","stored":"hidden"},{"option":"Thin bar","stored":"bar"},{"option":"Counter + bar","stored":"dyn_counter"},{"option":"Named steps","stored":"dyn_sections"},{"option":"Numbered","stored":"numbered"},{"option":"Dots","stored":"dots"},{"option":"Percent","stored":"percent"},{"option":"Icon on track","stored":"icon_on_track"}]},"kind":"look","look_kind":"preset","role":"progress_row","look":["place.variant"],"options":{"hidden":{"place.variant":"hidden"},"bar":{"place.variant":"bar"},"dyn_counter":{"place.variant":"dyn_counter"},"dyn_sections":{"place.variant":"dyn_sections"},"numbered":{"place.variant":"numbered"},"dots":{"place.variant":"dots"},"percent":{"place.variant":"percent"},"icon_on_track":{"place.variant":"icon_on_track"}},"desktop":false,"why":"","owner":"S5"},';
+    const fixtureLine = '{"control":"theme-progress/style/style","entry":"theme-progress","binding":{"kind":"scalar","owner":"frame","path":"progress.style","valueMap":[{"option":"Off","stored":"hidden"},{"option":"Thin bar","stored":"bar"},{"option":"Counter + bar","stored":"dyn_counter"},{"option":"Named steps","stored":"dyn_sections"},{"option":"Numbered","stored":"numbered"},{"option":"Dots","stored":"dots"},{"option":"Percent","stored":"percent"},{"option":"Icon on track","stored":"icon_on_track"}]},"kind":"behaviour","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"§6 rule 4: picks the frame progress packs, an engine input; never a look (X65)","owner":"S5"},';
     const fixture: MapRow = JSON.parse(fixtureLine.slice(0, -1));
     const controls = [fixture.control, "theme-progress/look/show-the-label-e-g-step-2-of-5",
       "theme-progress/look/position", "theme-progress/look/position-on-phones"];
     const progressRows = MAP_ROWS.filter(r => controls.includes(r.control));
     expect(progressRows.map(r => r.control).sort()).toEqual(controls.sort());
-    const beforeF = progressRows.every(r => r.kind === "" && r.look_kind === "" && !r.look.length && r.owner === "S2");
-    if (!beforeF) {
-      for (const row of progressRows) expect(row).toMatchObject({ kind: "look", look_kind: "preset", owner: "S5" });
-      expect(MAP_ROWS.filter(r => r.control === "theme-progress/style/style")).toStrictEqual([fixture]);
-      expect(JSON.stringify(MAP_ROWS.find(r => r.control === "theme-progress/style/style")) + ",").toBe(fixtureLine);
+    for (const row of progressRows) {
+      if (row.control !== fixture.control) expect(row).toMatchObject({ kind: "look", look_kind: "preset", owner: "S5" });
     }
-    const rows = beforeF ? [...frameRows, fixture] : frameRows;
-    const unchanged = frameLookEdits({ progress: { style: authored.progress.style } }, authored, undefined, rows);
+    expect(MAP_ROWS.filter(r => r.control === "theme-progress/style/style")).toStrictEqual([fixture]);
+    expect(JSON.stringify(MAP_ROWS.find(r => r.control === "theme-progress/style/style")) + ",").toBe(fixtureLine);
+    const rows = MAP_ROWS;
+    const styleOnly = { progress: { style: authored.progress.style } };
+    expect(frameLookEdits({}, styleOnly, undefined)).toEqual([]);
+    const unchanged = frameLookEdits(styleOnly, authored, undefined, rows);
     expect(unchanged.map(e => e.row.binding.path)).toEqual(["progress.label_active"]);
-    const edits = beforeF ? frameLookEdits({}, authored, undefined, rows) : frameLookEdits({}, authored, undefined);
+    const edits = frameLookEdits({}, authored, undefined);
     const through = writeFrameEdits("lgf_x", {}, authored, edits, rows)!;
     const looks = through.theme.looks as Record<string, LookValues>;
-    expect(looks.progress_row!["place.variant"]).toBe(authored.progress.style);
+    expect(looks).not.toHaveProperty("progress_row");
     expect(looks.progress_label!["state.picked.text_colour"]).toBe("#0f1f3d");
-    expect(through.frame).toStrictEqual({ version: 1, template: "header-footer", progress: { label_upcoming: "own_7a90ab" } });
+    expect(through.frame).toStrictEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections", label_upcoming: "own_7a90ab" } });
 
     const stored = JSON.stringify(through.frame);
     const filled = frameConfigWithLooks(stored, { funnel: looks }, rows);

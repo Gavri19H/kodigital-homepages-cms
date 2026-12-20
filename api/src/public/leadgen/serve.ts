@@ -1024,7 +1024,7 @@ export async function resolveThemeRecordFor(env: Env, source: LeadgenFrameSource
 }
 
 // T-d2: old fields have already been lifted at their own level. Each part overlays the page looks
-// independently, including inside a container. Only the HTML and answer CSS drawers see these copies.
+// independently, including inside a container. The HTML, answer CSS and part packs use these copies.
 function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): LeadgenComponentNode[] {
   let out: LeadgenComponentNode[] | undefined;
   nodes.forEach((node, i) => {
@@ -1205,6 +1205,12 @@ function withHeaderParts(config: LeadgenPublicConfig): LeadgenPublicConfig {
   return { ...config, header: undefined, sections: [{ ...first, components }, ...config.sections.slice(1)] };
 }
 
+// Match the prefix added by withHeaderParts, even if the header reuses a section's question id.
+function markupPackParts(config: LeadgenPublicConfig, markup?: readonly PageMarkup[]) {
+  return markup?.map(({ answers }, i) => i === 0 && config.header && answers
+    ? [...config.header.components, ...answers] : answers);
+}
+
 // draw-api v1 §8 (review m4): the ONE scope root of the look sheet in all four places (page, canvas, preview, Play).
 
 // The #lg-dyn-theme sheet of a dynamic page. Exported so the admin previews (Studio canvas, Play) draw the
@@ -1219,10 +1225,11 @@ export function dynamicPageCss(
   // key). Their sheet and the parts' look sheet come LAST; nothing stored → nothing added (bytes unchanged).
   looks?: { saved?: Looks; funnel?: Looks },
   markup?: readonly PageMarkup[],
+  marker?: boolean,
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
   const visible = withHeaderParts(config);
-  const packs = packsFor(visible, dyn);
+  const packs = packsFor(visible, dyn, markupPackParts(config, markup), marker);
   const first = [...new Set([...packs.first, ...framePacks])];
   // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
@@ -1251,10 +1258,12 @@ function dynamicRuntimeTags(
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
   looks?: { saved?: Looks; funnel?: Looks },
   markup?: readonly PageMarkup[],
+  marker?: boolean,
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
-  const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn));
+  const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn),
+    markupPackParts(config, markup), marker);
   const first = [...new Set([...packs.first, ...framePacks])];
   const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names
@@ -1262,7 +1271,7 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design, looks, markup);
+  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design, looks, markup, marker);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
@@ -1360,13 +1369,13 @@ function renderFunnelShell(
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
   const page = { themeDyn: themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!composition?.frame.header.enabled };
-  const plainConfig = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null, page);
+  const marker = readEngineMarker(resolved.funnel.theme_json);
+  const plainConfig = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null, page, marker);
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
   const dynamicPage = decideEngine({ config: plainConfig.header ? { ...plainConfig, header: undefined } : plainConfig,
-    themeDyn: page.themeDyn, framePacks: page.framePacks,
-    marker: readEngineMarker(resolved.funnel.theme_json) }) === "dyn";
+    themeDyn: page.themeDyn, framePacks: page.framePacks, marker }) === "dyn";
   // S2-B2: on a page that draws the look sheet, an old field draws at its level's precedence where another level
   // stores the same key (look/precedence.ts; in memory only, looks never pick the engine). Else the same bundle.
   const looks = { saved: themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(resolved.funnel.theme_json),
@@ -1392,7 +1401,8 @@ function renderFunnelShell(
     const header = sectionsWithOldLooks({ sections: drawn.header }, looks).sections;
     if (header !== drawn.header) drawn = { ...drawn, header };
   }
-  const config = drawn === resolved ? plainConfig : buildPublicConfig(drawn, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null, page);
+  const config = drawn === resolved ? plainConfig : buildPublicConfig(drawn, effectiveDesign, answerMapVersions,
+    vehicle?.snapshot ?? null, page, marker);
   // buildPublicConfig and packsFor both consult decideEngine. Keep their config and the hydration JSON
   // separate from the render input, even when a mapping writes a props.dyn option.
   const sections = [...drawn.sections, ...(drawn.popups ?? [])];
@@ -1483,7 +1493,7 @@ function renderFunnelShell(
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
         dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
-        looks, markup) :
+        looks, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1775,7 +1785,8 @@ export async function serveLeadgenConfig(c: PublicContext): Promise<Response> {
     // leadgen-config-dto.test.ts; re-proven over HTTP in the runtime test).
     const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
     body = JSON.stringify(buildPublicConfig(resolved, effectiveDesign, answerMapVersions, undefined,
-      { themeDyn: themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!composition?.frame.header.enabled }));
+      { themeDyn: themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!composition?.frame.header.enabled },
+      readEngineMarker(resolved.funnel.theme_json)));
     const ttl = parseNumber(c.env.HTML_CACHE_TTL_SECONDS, DEFAULT_TTL_SECONDS);
     await putCachedHtml(c.env, key, body, { expirationTtl: ttl, etag }, waitUntil);
   }

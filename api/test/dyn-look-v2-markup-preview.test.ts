@@ -58,7 +58,7 @@ function configure(styled: boolean, marker: boolean) {
   store.set("lg-funnel-themes", JSON.stringify({ sample: saved }));
   const theme = { theme_id: saved.id, ...(marker && { engine: "dyn" }),
     ...(styled && { looks: {
-      progress_row: { "place.region": "in_card", "place.variant": "dyn_sections" } } }) };
+      progress_row: { "place.region": "in_card" } } }) };
   db.prepare("UPDATE leadgen_funnels SET theme_json = ?, frame_config_json = ?").run(JSON.stringify(theme), JSON.stringify(frame));
   db.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = NULL").run();
   db.prepare("UPDATE leadgen_sections SET content_json = ?").run(JSON.stringify({ components: [] }));
@@ -89,7 +89,7 @@ async function draw(place: "preview" | "play", styled = true, extra: Record<stri
 it("preview draws all markup choices on visible nested parts and resolves progress inside the card", async () => {
   const preview = await draw("preview");
   expect(drawn(preview.unit)).toEqual(keys);
-  expect(preview.html).toMatch(/data-frame-region="section_slot"[\s\S]*data-lg-dyn-progress="dyn_sections"/);
+  expect(preview.html).toMatch(/data-frame-region="section_slot">[^>]*data-frame-region="progress"/);
   expect(preview.desktop).toBe(preview.mobile);
   expect(drawn((await draw("preview", true, { sim: undefined })).unit)).toEqual(keys);
   const variant = db.prepare("SELECT public_id FROM leadgen_funnel_variants").get() as { public_id: string };
@@ -102,7 +102,7 @@ it("preview draws all markup choices on visible nested parts and resolves progre
   const themed = await draw("preview");
   expect(themed.html).toContain('data-frame-template="minimal"');
   expect(themed.html).not.toContain('data-frame-region="header"');
-  expect(themed.html).toContain('data-lg-dyn-progress="dyn_sections"');
+  expect(themed.html).toContain('data-frame-region="section_slot"><div class="lg-frame-region lg-frame-progress ');
 });
 
 it("Play draws the same choices in the runtime document without publishing their fields or packs", async () => {
@@ -126,7 +126,7 @@ it("all four choices leave live and draft engine inputs, results and pack reques
     expect(live?.framePacks).toBe(0);
     const preview = await draw("preview", styled, extra), play = await draw("play", styled, extra);
     for (const reply of [preview, play]) expect(drawn(reply.unit)).toEqual(styled && dynamic ? keys : []);
-    expect(preview.html.includes('data-lg-dyn-progress="dyn_sections"')).toBe(styled && dynamic);
+    expect(preview.html.includes('data-frame-region="section_slot"><div class="lg-frame-region lg-frame-progress ')).toBe(styled && dynamic);
     expect(play.events_html!.includes("<script data-lg-dyn-engine>")).toBe(dynamic);
     return {
       decisions: decisions.mock.calls.map(([{ config, ...inputs }], i) =>

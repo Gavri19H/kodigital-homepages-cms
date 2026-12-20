@@ -1053,6 +1053,7 @@ export function buildPublicConfig(
   // (VehicleRenderData.snapshot) — null/absent ⇒ no `vehicle` key at all.
   vehicleSnapshot?: string | null,
   page?: Pick<EngineInput, "themeDyn" | "framePacks"> & { headerEnabled: boolean },
+  marker = readEngineMarker(resolved.funnel.theme_json),
 ): LeadgenPublicConfig {
   ensureDynamicRegistered();
   // G4: brand the two ids through prefix-validating constructors — a variant id
@@ -1145,9 +1146,9 @@ export function buildPublicConfig(
   }
   if (dyn && Object.keys(dyn).length > 0) config.dyn = dyn;
   if (resolved.funnel.show_prior_answers === 1) config.dyn = { ...config.dyn, prior_answers: true }; // #14: only when the funnel's setting is on
-  // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
-  // so a ruled layout (published above with no public option) is dropped again.
-  const dynamic = decideEngine({ config }) === "dyn";
+  // A look save can clear the last dynamic option while the stored marker keeps the layout rules active.
+  // Frame progress alone still leaves this projection unchanged.
+  const dynamic = decideEngine({ config, marker }) === "dyn";
   if (!dynamic) {
     for (const section of sections) {
       section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
@@ -1160,8 +1161,7 @@ export function buildPublicConfig(
   const row = page?.headerEnabled === false ? undefined : resolved.header?.[0];
   const area = row && projectHeaderArea(resolved.dyn?.quote?.header);
   if (row && area && area.section === row.section.public_id &&
-      (dynamic || decideEngine({ config, themeDyn: page?.themeDyn, framePacks: page?.framePacks,
-        marker: readEngineMarker(resolved.funnel.theme_json) }) === "dyn")) {
+      (dynamic || decideEngine({ config, themeDyn: page?.themeDyn, framePacks: page?.framePacks, marker }) === "dyn")) {
     const header = projectSection(row, row.position);
     applyDynamicSectionRules([header]);
     config.header = { ...area, components: header.components };

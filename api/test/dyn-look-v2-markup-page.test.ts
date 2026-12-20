@@ -20,7 +20,6 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
     row("slot", "place.row", { owner: "part", path: "", owns: ["layout.row"], valueMap: [] },
       { pair: { "place.row": "with_next" }, single: { "place.row": "own" } }),
     row("progress_row", "place.region", { owner: "frame", path: "progress.position", valueMap: [] }),
-    row("progress_row", "place.variant", { owner: "frame", path: "progress.style", valueMap: [] }),
     row("progress_label", "place.variant", { owner: "frame", path: "progress.show_label", valueMap: [
       { option: "Show", stored: true }, { option: "Hide", stored: false },
     ] }, { true: { "place.variant": "label" }, false: { "place.variant": "no_label" } }),
@@ -38,7 +37,7 @@ type Input = { part?: Fields; progress?: Fields; funnel?: Looks; saved?: Looks; 
 const samples = [
   { role: "slot", key: "place.row", value: "with_next", part: { layout: { row: "pair" } } },
   { role: "progress_row", key: "place.region", value: "in_card", progress: { position: "in_card" } },
-  { role: "progress_row", key: "place.variant", value: "dyn_sections", progress: { style: "dyn_sections" } },
+  { role: "progress_row", key: "place.region", value: "top", progress: { position: "top" } },
   { role: "progress_label", key: "place.variant", value: "label", progress: { show_label: true } },
   { role: "answer_card", key: "place.variant", value: "cards", part: { props: { dyn: { answer_style: { look: "tall_cards" } } } } },
   { role: "answer_card", key: "place.variant", value: "pills", part: { props: { dyn: { choice_look: { look: "pills" } } } } },
@@ -158,7 +157,10 @@ describe("visitor markup after the page engine decision", () => {
         for (const sample of samples) {
           const look = lookOf(sample);
           const input = bundle({ mode, ...(sample.part ? { part: { look } } : { funnel: look }) });
-          expect(await capture(input), sample.key).toEqual(baseline);
+          const expected = mode === "marked" && sample.role === "answer_card" && sample.key === "place.variant"
+            ? { ...baseline, scripts: (await page(bundle({ mode, part: sample.part }))).scripts }
+            : baseline;
+          expect(await capture(input), sample.key).toEqual(expected);
           if (classic) expect(reads).not.toHaveBeenCalled();
           else {
             const decision = decisions.mock.calls.findIndex(([i]) => "framePacks" in i);

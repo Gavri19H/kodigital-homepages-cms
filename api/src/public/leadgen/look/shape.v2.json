@@ -523,16 +523,6 @@
           "picture_right",
           "pills"
         ],
-        "progress_row": [
-          "hidden",
-          "bar",
-          "dyn_counter",
-          "dyn_sections",
-          "numbered",
-          "dots",
-          "percent",
-          "icon_on_track"
-        ],
         "progress_label": [
           "label",
           "no_label"

@@ -99,7 +99,7 @@ export function writesOf(row: MapRow): ProbeWrite[] | string {
   if (!b?.kind) return "no binding";
   if (b.kind === "action") return "an action (it stores no option value)";
   if (b.kind === "readonly") return "a read-only display (the control writes nothing)";
-  if (b.kind === "widget") return `a widget owning ${(b.owns ?? []).join(", ") || "nothing"}: its row holds no option values`;
+  if (b.kind === "widget") return `a widget owning ${(b.owns ?? []).join(", ") || "nothing"}: widget rows are not probed by draws-as-old (their proof is the S4 whole-document test)`;
   if (!b.path) return "a scalar binding without a path";
   const every = Array.isArray(b.clears) ? b.clears as readonly string[] : [];
   const writes: ProbeWrite[] = b.valueMap.filter(e => e.stored !== undefined)

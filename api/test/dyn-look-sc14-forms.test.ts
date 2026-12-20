@@ -147,7 +147,7 @@ it("requires explicit markup approval and validates each sparse item at its role
   }
   for (const bad of [{ ...value, extra: 1 }, { items: {} }, { items: ["cards"] }, { items: { 0: value } }]) expect(validate(bad)).toHaveLength(1);
   for (const scope of ["theme", "funnel"] as const) expect(validate(value, scope)).toHaveLength(1);
-  expect(validator.validate({ progress_row: { [key]: { items: { 0: "bar" } } } }, "part")).toHaveLength(1);
+  expect(validator.validate({ progress_label: { [key]: { items: { 0: "label" } } } }, "part")).toHaveLength(1);
   expect(validator.validate({ [role]: { "text.align": { items: { 0: "left" } } } }, "part")).toHaveLength(1);
   expect(parseLookKey("place.variant.0")).toBeNull();
 });

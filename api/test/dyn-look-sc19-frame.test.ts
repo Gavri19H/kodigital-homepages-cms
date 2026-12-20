@@ -37,9 +37,6 @@ const destinations = [
     field: (position: string) => ({ progress: { position } }) },
   { role: "progress_row", key: "place.region@phone", path: "mobile.progress_position", values: ["top", "under_header"],
     field: (progress_position: string) => ({ mobile: { progress_position } }) },
-  { role: "progress_row", key: "place.variant", path: "progress.style",
-    values: ["hidden", "bar", "dyn_counter", "dyn_sections", "numbered", "dots", "percent", "icon_on_track"],
-    field: (style: string) => ({ progress: { style } }) },
   { role: "progress_label", key: "place.variant", path: "progress.show_label", values: ["label", "no_label"],
     field: (value: string) => ({ progress: { style: "percent", show_label: value === "label" } }) },
 ];
@@ -102,8 +99,8 @@ it("draws every progress choice like its legacy field in Play and on each compos
 });
 
 it("keeps template fallback, draft precedence, colour and strip recovery and the PHONE movement limits", () => {
-  const saved = { progress_row: { "place.region": "top", "place.variant": "dyn_sections" } };
-  const progress = { style: "dyn_sections", position: "top" };
+  const saved = { progress_row: { "place.region": "top" } };
+  const progress = { position: "top" };
   // Without an assigned theme or template, the look alone cannot create a frame.
   expect(draw(null, { draftTheme: { looks: saved } })).toEqual(draw(null, { draftTheme: {} }));
   const themed = draw(null, { saved });
@@ -115,7 +112,7 @@ it("keeps template fallback, draft precedence, colour and strip recovery and the
   const brand_logos = { enabled: true, items: [{ url: "/logo.svg", alt: "Sample" }] };
   const draftTheme = { theme_id: "sample", looks: { progress_row: { "place.region": "above_unit" },
     progress_label: { "state.picked.text_colour": "#123456" }, brand_strip: { "place.variant": "grid" } } };
-  const draftFrameConfig = { template: "minimal", brand_logos, progress: { label_upcoming: "own_334455" } };
+  const draftFrameConfig = { template: "minimal", brand_logos, progress: { style: "dyn_sections", label_upcoming: "own_334455" } };
   const draft = draw({}, { saved, draftTheme, draftFrameConfig, variant: { progress: { style: "hidden" } },
     draftFrameOverrides: { progress: { position: "in_card" } }, mode: "section" });
   expect(draft.html).toBe(draw({ brand_logos: { ...brand_logos, layout: "grid" }, progress: { style: "dyn_sections",

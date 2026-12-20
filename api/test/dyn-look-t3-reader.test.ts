@@ -23,7 +23,6 @@ const region = mapping("progress_row", "place.region", { owner: "frame", path: "
 const variant = mapping("answer_card", "place.variant", { owner: "part", path: "props.dyn.choice_look.look",
   typePaths: { ButtonAnswerGroup: "props.dyn.answer_style.look" }, valueMap: [{ option: "Cards", stored: "tall_cards" }] },
   { tall_cards: { "place.variant": "cards" } });
-const style = mapping("progress_row", "place.variant", { owner: "frame", path: "progress.style", valueMap: [] });
 const label = mapping("progress_label", "place.variant", { owner: "frame", path: "progress.show_label", valueMap: [
   { option: "Show", stored: true }, { option: "Hide", stored: false },
 ] }, { true: { "place.variant": "label" }, false: { "place.variant": "no_label" } });
@@ -38,7 +37,7 @@ const samples = [
   { row: slot, value: "with_next", stored: "paired" },
   { row: region, value: "in_card", stored: "in_card" },
   { row: variant, value: "cards", stored: "tall_cards" },
-  { row: style, value: "dyn_sections", stored: "dyn_sections" },
+  { row: label, value: "label", stored: true },
   { row: label, value: "no_label", stored: false },
   { row: marker, value: "outline", stored: "outline" },
 ];
@@ -72,10 +71,10 @@ describe("markupRecord", () => {
       ...part, props: { dyn: { answer_style: { look: "tall_cards" } } },
     });
     const frame = { progress: { show_label: true } };
-    const looks = { progress_row: { "place.variant": "dots" }, progress_label: { "place.variant": "no_label" } };
-    expect(markupRecord(frame, looks, [style, label])).toEqual({ progress: { style: "dots", show_label: false } });
-    expect(markupRecord(frame, { progress_row: { "place.variant": "cards" } }, [style])).toBe(frame);
-    expect(markupRecord(frame, { answer_card: { "place.variant": "cards" } }, [style])).toBe(frame);
+    const looks = { progress_label: { "place.variant": "no_label" } };
+    expect(markupRecord(frame, looks, [label])).toEqual({ progress: { show_label: false } });
+    expect(markupRecord(frame, { progress_label: { "place.variant": "cards" } }, [label])).toBe(frame);
+    expect(markupRecord(frame, { answer_card: { "place.variant": "cards" } }, [label])).toBe(frame);
   });
 
   it("state.picked.marker switches option paths without leaving a competing marker or losing siblings", () => {

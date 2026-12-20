@@ -19,7 +19,6 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
     row("progress_row", "place.region", { owner: "frame", path: "progress.position", valueMap: [] }),
     row("answer_picture", "place.order", { kind: "widget", owner: "part", path: "", owns: ["props.dyn.answer_media.place"], valueMap: [] },
       { top: { "place.order": "above" }, background: { "place.order": "behind" } }),
-    row("progress_row", "place.variant", { owner: "frame", path: "progress.style", valueMap: [] }),
     row("progress_label", "place.variant", { owner: "frame", path: "progress.show_label",
       valueMap: [{ option: "Show", stored: true }, { option: "Hide", stored: false }] },
       { true: { "place.variant": "label" }, false: { "place.variant": "no_label" } }),
@@ -191,7 +190,7 @@ describe("check 7 markup observations", () => {
   it("selects a bound variant from the role's own options and measures its actual drawing", async () => {
     const spec = LOOK_SHAPE.values[cards.key]!;
     const variants = typeof spec === "object" ? spec.enum_per_role : undefined;
-    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_row", "progress_label"]);
+    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_label"]);
     for (const [id, choices] of Object.entries(variants!)) {
       const legal = checkOf(cards.key)!.samples.filter(v => !validateLook({ [id]: { [cards.key]: v } }, "theme").length);
       expect(legal.sort()).toEqual([...choices].sort());
@@ -242,7 +241,7 @@ describe("planted", () => {
     for (const role of ROLES.filter(r => r.elements.length)) {
       const keys = phaseKeys(role).keys;
       for (const { key } of samples) {
-        const offered = key === cards.key ? ["answer_card", "progress_row", "progress_label"].includes(role.id)
+        const offered = key === cards.key ? ["answer_card", "progress_label"].includes(role.id)
           : key === tick.key ? role.id === "answer_card" && !!role.states?.picked : role.id === (key === pair.key ? "slot" : "progress_row");
         expect(keys.includes(key), role.id + " " + key).toBe(offered);
         if (offered) expect(checkOf(key)).toBeDefined();

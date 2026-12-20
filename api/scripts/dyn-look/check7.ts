@@ -291,6 +291,9 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "text.italic": one("font-style", [true, false], v => v === true ? "italic" : "normal"),
   "text.decoration": one("text-decoration-line", ["underline", "strike"], v => ({ none: "none", underline: "underline", strike: "line-through" })[String(v)] ?? String(v)),
   "text.align": one("text-align", ["right", "center"], v => String(v)),
+  "text.list_style": markup("footer list markers", {
+    unordered: "bullets", ordered: "numbers", check: "check marks",
+  }),
   // R7: Chromium reports the smoothing it draws with ("auto" unless a look says "antialiased"; inherited from page).
   "text.smoothing": one("-webkit-font-smoothing", ["antialiased", "auto"], v => String(v)),
   // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
@@ -316,14 +319,19 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "place.region": markup("position in frame or answer", {
     in_card: "inside card", top: "above header or answer", under_header: "directly below header", above_unit: "above section",
   }),
+  "place.frame_align": markup("frame alignment", {
+    left: "left-aligned images", center: "centred images", right: "right-aligned images",
+  }),
+  "place.brand_slot": markup("position in frame or answer", {
+    above_section: "logos between header and section", below_section: "logos between section and footer",
+    above_header: "logos above header", below_footer: "logos below footer",
+  }),
   // validateLook selects just this role's enum_per_role choices. Prefer drawings with a positive
   // landmark even on a page without the progress scripts (frame.ts, renderProgressRegion).
   "place.variant": markup("drawing kind", {
     list: "circle list", cards: "tall centred card", picture_right: "right-hand picture", icon_cards: "card with icon",
     pills: "rounded pill", buttons: "plain answer button",
-    numbered: "numbered steps", dots: "empty step circles", bar: "plain progress bar", percent: "striped progress bar",
-    icon_on_track: "progress bar with thumb", dyn_counter: "counter with bar", dyn_sections: "labelled segments",
-    hidden: "frame without progress", no_label: "hidden step label", label: "visible step label",
+    no_label: "hidden step label", label: "visible step label",
     row: "wrapping logo row", grid: "four-column logo grid",
   }),
   "place.content_align": {
@@ -603,6 +611,57 @@ function measureInPage(arg: MeasureArg): Measured[] {
   };
   const mediaOf = (choice: DomEl) => choice.querySelector(".lg-l2-media") ??
     choice.querySelector(".lg-card-img,.lg-card-img-placeholder,.lg-card-icon");
+  const frameAlign = (el: DomEl) => {
+    // The outer region's text-align can change without moving the picture or the flex/grid logos.
+    const strip = arg.role === "brand_strip" ? el.querySelector(".lg-logo-strip") : null;
+    if (!shown(el) || (arg.role === "brand_strip" && !shown(strip))) return "";
+    const images = strip ? Array.from(strip.children).filter(e => e.matches(".lg-logo-strip-img") && shown(e))
+      : [el.querySelector(".lg-frame-image-img")].filter(shown);
+    const boxes = images.map(e => e.getBoundingClientRect());
+    if (!boxes.length || boxes.some(b => !b.width || !b.height)) return "";
+    // Allow subpixel rounding, but a picture filling the available width proves no alignment.
+    const alignment = (left: number, right: number) => {
+      if (left < -0.5 || right < -0.5 || left + right < 1) return "";
+      return left < 0.5 ? "left-aligned images" : right < 0.5 ? "right-aligned images"
+        : Math.abs(left - right) < 1 ? "centred images" : "";
+    };
+    if (strip && style(strip, "display") === "grid") {
+      // Grid aligns each logo inside its own track, even on a partly filled last line.
+      const tracks = style(strip, "grid-template-columns").split(/\s+/).map(parseFloat);
+      if (!tracks.every(width => width > 0)) return "";
+      const grid = strip.getBoundingClientRect(), gap = parseFloat(style(strip, "column-gap")) || 0;
+      const rtl = style(strip, "direction") === "rtl";
+      const kinds = boxes.map((box, i) => {
+        const column = i % tracks.length, width = tracks[column]!;
+        const offset = tracks.slice(0, column).reduce((sum, w) => sum + w + gap, 0);
+        const left = grid.left + (rtl ? grid.width - offset - width : offset);
+        return alignment(box.left - left, left + width - box.left - box.width);
+      });
+      return kinds.every(k => k === kinds[0]) ? kinds[0]! : "mixed logo alignments";
+    }
+    const frame = el.getBoundingClientRect();
+    const inset = (side: string) => (parseFloat(style(el, `padding-${side}`)) || 0) +
+      (parseFloat(style(el, `border-${side}-width`)) || 0);
+    return alignment(Math.min(...boxes.map(b => b.left)) - frame.left - inset("left"),
+      frame.left + frame.width - inset("right") - Math.max(...boxes.map(b => b.left + b.width)));
+  };
+  const footerList = (el: DomEl) => {
+    if (!shown(el)) return "";
+    const items = Array.from(el.children).filter(e => e.matches(".lg-frame-footer2-list") && shown(e))
+      .flatMap(list => Array.from(list.children).filter(e => e.matches("li") && shown(e)));
+    const markers = items.map(item => {
+      const type = style(item, "list-style-type");
+      const marker = style(item, "content", "::marker"), image = style(item, "list-style-image");
+      if ((marker && marker !== "normal" && marker !== "none") || (image && image !== "none")) return "";
+      const check = style(item, "content", "::before") === '"✓"' && style(item, "display", "::before") !== "none" &&
+        style(item, "visibility", "::before") !== "hidden" && style(item, "opacity", "::before") !== "0";
+      if (check) return type === "none" ? "check marks" : "check marks with list markers";
+      if (style(item, "display") !== "list-item" || marker === "none" ||
+        style(item, "visibility", "::marker") === "hidden") return "";
+      return type === "disc" ? "bullets" : type === "decimal" ? "numbers" : "";
+    });
+    return markers.every(m => m === markers[0]) ? markers[0] ?? "" : "mixed footer markers";
+  };
   const region = (el: DomEl) => {
     // answer_media.place: a picture above the words, or a background behind the answer.
     const choice = el.closest?.("[data-lg-choice]");
@@ -622,6 +681,22 @@ function measureInPage(arg: MeasureArg): Measured[] {
     const header = siblings.find(s => s.matches(".lg-frame-header"));
     const slot = siblings.find(s => s.matches(".lg-frame-slot"));
     const top = (e: DomEl) => e.getBoundingClientRect().top;
+    if (arg.role === "brand_strip") {
+      const strip = row.querySelector(".lg-logo-strip");
+      if (!slot || !shown(strip) || !Array.from(strip.children).some(e => e.matches(".lg-logo-strip-img") && shown(e))) return "";
+      const footer = siblings.find(s => s.matches(".lg-frame-footer"));
+      const above = (a: DomEl, b: DomEl) => {
+        const first = a.getBoundingClientRect(), second = b.getBoundingClientRect();
+        return first.height > 0 && second.height > 0 && first.top + first.height <= second.top;
+      };
+      if (header && above(header, slot) && above(row, slot)) {
+        return above(row, header) ? "logos above header" : above(header, row) ? "logos between header and section" : "";
+      }
+      if (footer && above(slot, footer) && above(slot, row)) {
+        return above(footer, row) ? "logos below footer" : above(row, footer) ? "logos between section and footer" : "";
+      }
+      return "";
+    }
     if (!header || !slot || top(row) >= top(slot) || top(row) === top(header)) return "";
     if (top(row) < top(header)) return "above header or answer";
     const between = siblings.filter(s => s.matches(".lg-frame-back,.lg-frame-trust,.lg-frame-cta") &&
@@ -707,6 +782,8 @@ function measureInPage(arg: MeasureArg): Measured[] {
     for (const p of arg.props) {
       if (p === "part row") { css[p] = partRow(el); continue; }
       if (p === "position in frame or answer") { css[p] = region(el); continue; }
+      if (p === "frame alignment") { css[p] = frameAlign(el); continue; }
+      if (p === "footer list markers") { css[p] = footerList(el); continue; }
       if (p === "drawing kind") { css[p] = variant(el); continue; }
       if (p === "picked marker") { css[p] = pickedMarker(el); continue; }
       if (p === "--check7-inline-size") {
