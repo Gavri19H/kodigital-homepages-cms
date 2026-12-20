@@ -1,7 +1,7 @@
 // SC14 (§6 rule 2). Inventory the inspector first. A proposed row can add a control to
 // the audit, but fixing the row must never remove its original declaration from it.
-import { isDeepStrictEqual } from "node:util";
 import { mapBinding, mapUniverse, type BlankMapBinding, type UniverseRow } from "./map-list";
+import { bindingProblems } from "./binding-evidence";
 import { inspectorBootstrapJson } from "../../src/admin/leadgen/inspector/engine";
 import type { Binding, WidgetBinding } from "../../src/admin/leadgen/inspector/types";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
@@ -45,28 +45,17 @@ function evidenceOf(binding: Binding | null, covering: readonly Cover[]): Census
   return binding?.kind === "scalar" || binding?.kind === "widget" ? "direct" : "missing";
 }
 
-// Declaration check only. I5 owns the write-through and round-trip proof. Neither
-// a path prefix nor another control's widget paths establish a leaf for this control.
-const LOOK_OWNERS = new Set(["part", "section", "frame", "theme", "funnel-theme"]);
-function storageProblem(row: MapRow, declared: BlankMapBinding): string | undefined {
+// The inspector can prove a list writer even though I5 cannot round-trip a list here.
+function storageProblem(row: MapRow, controls: ReadonlyMap<string, CensusControl>): string | undefined {
   const b = row.binding;
-  if (declared.kind !== "scalar" && declared.kind !== "widget") return "no direct writable declaration";
-  if (!LOOK_OWNERS.has(b.owner) || b.owner !== declared.owner) return `unsupported owner "${b.owner}"`;
   const owned = (b.owns ?? []).filter(p => !b.valueMap.some(e => e.path === p));
-  const homes = b.path ? [b.path] : owned;
-  if (!homes.length && (!b.valueMap.length || b.valueMap.some(e => !e.path))) return "missing storage path";
-  const exact = (path: string) => path === declared.path || declared.owns?.includes(path);
-  for (const path of b.path ? [b.path, ...owned] : owned) {
-    if (!path || path.split(".").includes("$row") || !exact(path)) return `undeclared path "${path}"`;
+  if (!b.path && !owned.length && (!b.valueMap.length || b.valueMap.some(e => !e.path))) {
+    return `${censusKey(row)}: missing storage path`;
   }
-  for (const option of b.valueMap) {
-    for (const path of option.path === undefined ? homes : [option.path]) {
-      const supported = declared.valueMap.length
-        ? declared.valueMap.some(e => (e.path ?? declared.path) === path && isDeepStrictEqual(e.stored, option.stored))
-        : exact(path);
-      if (!path || path.split(".").includes("$row") || !supported) return `undeclared option path "${path}" for ${option.option}`;
-    }
-  }
+  const paths = [b.path, ...owned, ...b.valueMap.map(e => e.path), ...Object.values(b.typePaths ?? {})];
+  const list = paths.find(p => p?.split(".").includes("$row"));
+  if (list) return `${censusKey(row)}: undeclared path "${list}"`;
+  return bindingProblems(row, controls)[0];
 }
 
 /** Blocked ids are a separate input, independent of both the inspector and today's map. */
@@ -92,9 +81,10 @@ export function bindingCensus(blockedIds: readonly string[], rows: readonly MapR
     const matches = proposed.get(key) ?? [];
     const row = matches.length === 1 ? matches[0] : undefined;
     const covering = covers.get(u.control) ?? [];
-    const declared = mapBinding(u.binding);
-    const evidence = evidenceOf(u.binding, covering);
-    const item = { ...u, declared, covering, evidence, blocked: blocked.has(u.control), row };
+    const binding = bindings[u.control] ?? null;
+    const declared = mapBinding(binding);
+    const evidence = evidenceOf(binding, covering);
+    const item = { ...u, binding, declared, covering, evidence, blocked: blocked.has(u.control), row };
     controls.set(key, item);
     if (!declared.path || !declared.owner || item.blocked) original.push(item);
     else if (matches.some(r => !r.binding.path || !r.binding.owner)) discovered.push(item);
@@ -111,8 +101,8 @@ export function bindingCensus(blockedIds: readonly string[], rows: readonly MapR
       unclassified.push(item);
       continue;
     }
-    const failure = row.kind === "look" && storageProblem(row, declared);
-    if (failure) storageFailures.push(`${key}: ${failure}`);
+    const failure = row.kind === "look" && storageProblem(row, controls);
+    if (failure) storageFailures.push(failure);
     else mapped.push(item);
   }
   for (const key of proposed.keys()) if (!controls.has(key)) problems.push(`unknown row: ${key}`);

@@ -12,7 +12,10 @@ import type { MapRow } from "../../src/public/leadgen/look/map/index";
 
 type Control = Pick<MapRow, "entry" | "control">;
 type Census = ReadonlyMap<string, CensusControl>;
-const originals: Census = bindingCensus([], []).controls;
+// The census checks proposed rows with its own controls. Build the independent
+// inspector inventory only when a caller (such as I5) needs the default.
+let originalControls: Census | undefined;
+const originals = () => originalControls ??= bindingCensus([], []).controls;
 const owners = new Set(["part", "section", "theme", "funnel-theme", "frame"]);
 
 export interface BindingEvidence {
@@ -137,7 +140,7 @@ function widgetPaths(c: Control, source: string, b: WidgetBinding): readonly str
   return direct && b.covers.length === 1 && leafWidgets.has(b.widget) ? b.owns : [];
 }
 
-export function bindingEvidence(id: Control, controls: Census = originals): BindingEvidence | undefined {
+export function bindingEvidence(id: Control, controls: Census = originals()): BindingEvidence | undefined {
   const c = controls.get(censusKey(id));
   if (!c || c.entry !== id.entry || c.control !== id.control) return;
   const cover = c.evidence === "covered" && !c.binding && c.covering.length === 1 ? c.covering[0] : undefined;
@@ -182,7 +185,7 @@ function optionAt(proof: BindingEvidence, path: string, option: ValueMapEntry): 
 }
 
 /** Strict I5 storage check, before any probe seeds a record at the proposed paths. */
-export function bindingProblems(row: Pick<MapRow, "entry" | "control" | "binding">, controls: Census = originals): string[] {
+export function bindingProblems(row: Pick<MapRow, "entry" | "control" | "binding">, controls: Census = originals()): string[] {
   const proof = bindingEvidence(row, controls);
   const b = row.binding;
   const problems = new Set<string>();

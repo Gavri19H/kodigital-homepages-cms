@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
-import { mapBinding, mapUniverse } from "../scripts/dyn-look/map-list";
+import { mapUniverse } from "../scripts/dyn-look/map-list";
+import { bindingProblems } from "../scripts/dyn-look/binding-evidence";
 import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
 import { MAP_ROWS, type MapRow as LookRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook, lookSources, lookSpecOf, oldFieldOf, type OldFieldSource } from "../src/public/leadgen/look/project";
@@ -390,24 +391,8 @@ function setAt(record: Record<string, unknown>, path: string, value: unknown): v
 /** X64: check every declared destination against the inspector before setAt can create any fields. */
 function storageProblems(row: LookRow): string[] {
   const b = row.binding;
-  const paths = new Set([...(b.owns ?? []), ...b.valueMap.flatMap(e => e.path === undefined ? [] : [e.path])]);
-  if (!paths.size) return ["the binding has no primary, owned or option path"];
-  const control = universe.find(u => u.control === row.control && u.entry === row.entry);
-  const inspector = mapBinding(control?.binding ?? null);
-  const out: string[] = [];
-  for (const path of paths) {
-    const explicit = b.valueMap.filter(e => e.path === path);
-    const options = explicit.length ? explicit : b.valueMap.filter(e => e.path === undefined);
-    // An inspector option can override the control's primary path for just that stored value.
-    const supported = options.length && inspector.valueMap.length
-      ? options.every(option => inspector.valueMap.some(e =>
-        (e.path || inspector.path) === path && isDeepStrictEqual(e.stored, option.stored)))
-      : inspector.path === path || inspector.owns?.includes(path);
-    if (!path || inspector.owner !== b.owner || !supported) {
-      out.push(`the inspector binding does not store this control at ${b.owner}:${path}`);
-    }
-  }
-  return out;
+  if (!b.owns?.length && !b.valueMap.some(e => e.path !== undefined)) return ["the binding has no primary, owned or option path"];
+  return bindingProblems(row);
 }
 
 /** Use the old control's representation for a shape sample. An explicit option already names its stored value. */
