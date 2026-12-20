@@ -13,6 +13,12 @@ export function primaryPath(b: MapBinding, record?: unknown): string {
   return (type && b.typePaths && Object.hasOwn(b.typePaths, type) && b.typePaths[type]) || b.path;
 }
 
+/** M03's two leaves describe one sibling relationship. Ordinary X64 widgets still read their own paths. */
+export function isRowMembership(b: MapBinding): boolean {
+  return b?.kind === "action" && b.owner === "part" && b.path === "" && b.owns?.length === 2
+    && b.owns.includes("layout.row") && b.owns.includes("layout.mobile");
+}
+
 /** X64 constants are qualified and validated on their own role. */
 export function companionTargets(row: MapRow, level: LookScope = "part"): { role: RoleId; key: LookKey; value: LookValue }[] {
   const targets = [];

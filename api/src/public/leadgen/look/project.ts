@@ -19,7 +19,8 @@
 // drawn, no throw) and the next source in precedence order may supply the key.
 // Pure: no I/O; runs in the Worker, the editor and tests.
 import { ownColourHex } from "../designs/colour";
-import { bindingFields, companionTargets, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
+import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
+import { bindingFields, companionTargets, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import {
   LOOK_SHAPE, parseLookKey, validateLook,
@@ -108,6 +109,53 @@ function readPath(record: unknown, path: string): unknown {
   return at ?? undefined;
 }
 
+/** The panel supplies the node itself. A separately cloned save record can still be located by its
+ *  section-unique question_id. Never search by row id, which may recur in another container. */
+function siblingPosition(node: Record<string, unknown>, section: unknown) {
+  let content = readPath(section, "content_json") ?? section;
+  if (typeof content === "string") {
+    try { content = JSON.parse(content); } catch { return; }
+  }
+  const roots = readPath(content, "components");
+  if (!Array.isArray(roots)) return;
+  const lists = new Set<unknown[]>([roots]);
+  let match: { list: unknown[]; index: number } | null | undefined;
+  for (const list of lists) {
+    for (const [index, item] of list.entries()) {
+      if (item === node) return { list, index };
+      if (!isObj(item)) continue;
+      if (typeof node.question_id === "string" && node.question_id && item.question_id === node.question_id) {
+        match = match === undefined ? { list, index } : null;
+      }
+      if (Array.isArray(item.children)) lists.add(item.children);
+    }
+  }
+  return match;
+}
+
+// content-schema imports the look API. Keep the bound checked without a runtime import cycle.
+const MAX_ROW_MEMBERS: typeof import("../components/content-schema").LEADGEN_MAX_ROW_MEMBERS = 3;
+// As in the part save plan, the inspector also offers placement on the button.
+const PART_ENTRIES = { ...PART_LOOK_TYPES, ContinueButton: "part-button" };
+
+function legacyJoin(node: unknown, section: unknown) {
+  const id = readPath(node, "layout.row");
+  if (!isObj(node) || typeof id !== "string" || !id) return;
+  const at = siblingPosition(node, section);
+  if (!at) return;
+  const { list, index } = at;
+  const member = (item: unknown) => {
+    const slot = readPath(item, "look.slot");
+    return readPath(item, "layout.row") === id && !(isObj(slot) && slot["place.row"] === "own");
+  };
+  if (!member(node) || !member(list[index]) || !member(list[index + 1])) return;
+  let first = index, last = index + 1;
+  while (member(list[first - 1])) first--;
+  while (member(list[last + 1])) last++;
+  if (last - first + 1 > MAX_ROW_MEMBERS) return;
+  return list.slice(first, last + 1).some(n => readPath(n, "layout.mobile") === "keep") ? "with_next_keep" : "with_next";
+}
+
 /** Paths that accept the control's value directly. An option path listed in owns still requires
  *  its option's value. On an ordinary binding, owns is used only for clearing. */
 export function bindingHomes(row: MapRow, record?: unknown): readonly string[] {
@@ -145,9 +193,13 @@ function legacyValues(row: MapRow, stored: unknown) {
 }
 
 /** Read every independent leaf before adding constants so a primary always wins a collision. */
-function project(row: MapRow, record: unknown, role = row.role, level: LookScope = "part") {
+function project(row: MapRow, record: unknown, role = row.role, level: LookScope = "part", join?: ReturnType<typeof legacyJoin>) {
   const dynOnly = level === "funnel" && row.binding?.owner === "theme";
-  const read = (path: string) => dynOnly && !path.startsWith("dyn.") ? undefined : readPath(record, path);
+  const membership = isRowMembership(row.binding);
+  const read = (path: string) => {
+    if (membership) return path === "layout.row" ? join : undefined;
+    return dynOnly && !path.startsWith("dyn.") ? undefined : readPath(record, path);
+  };
   let stored: unknown;
   const primary: { role: RoleId; key: LookKey; value: unknown }[] = [];
   if (row.binding?.fields) {
@@ -163,6 +215,8 @@ function project(row: MapRow, record: unknown, role = row.role, level: LookScope
     if (stored !== undefined) primary.push(...legacyValues(row, stored));
   }
   if (stored === undefined) return;
+  // Take-out is a write shortcut. Only a mapping that supplies the actual join can be its source.
+  if (membership && !primary.some(t => t.role === "slot" && t.key === "place.row" && t.value === join)) return;
   const out = primary.filter(t => t.role === role).map(t => [t.key, t.value] as const);
   if (row.companions && primary.some(t => !validateLook({ [t.role]: { [t.key]: t.value } }, level).length)) {
     for (const target of companionTargets(row, level)) {
@@ -194,13 +248,19 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     if (isObj(own)) for (const [key, value] of Object.entries(own)) offer(key, value, level, { from: level });
     const old = src.old?.[level];
     if (!old) continue;
+    const join = level === "part" && role === "slot" && old.section && !out.has("place.row")
+      && rows.some(row => isRowMembership(row.binding)) ? legacyJoin(old.node, old.section) : undefined;
+    // The panel passes all entries. Prefer the selected part's membership control when present.
+    const entry = join && isObj(old.node) ? lookEntryOf(PART_ENTRIES, old.node) : null;
+    const scoped = entry && rows.some(r => r.entry === entry && isRowMembership(r.binding));
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]!;
+      if (scoped && row.entry !== entry && isRowMembership(row.binding)) continue;
       const field = OWNERS[level][row.binding?.owner ?? ""];
       if (!field) continue;
       const record = old[field];
       if (record === undefined || record === null) continue;
-      const result = project(row, record, role, level);
+      const result = project(row, record, role, level, join);
       if (result) for (const [key, value] of result.out) offer(key, value, level, { from: "old", level, control: row.control });
     }
   }
