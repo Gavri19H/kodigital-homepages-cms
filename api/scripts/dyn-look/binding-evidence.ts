@@ -41,6 +41,8 @@ function actionPaths(action: string, control: string): string[] {
 const leafWidgets = new Set(["r6-p05", "r6-p05-3", "r6-p06", "r6-p06-2", "r6-p06-3", "r6-p07-3",
   "r6-p08", "r6-p08-2", "r6-p09", "r6-p10-3", "r6-p12-2", "r6-p13"]);
 
+const binaryMarker = "part-yes-no/style/picked-answer-looks";
+
 function widgetPaths(c: Control, source: string, b: WidgetBinding): readonly string[] {
   const id = c.control.slice(c.entry.length + 1);
   const direct = source === c.control;
@@ -51,6 +53,13 @@ function widgetPaths(c: Control, source: string, b: WidgetBinding): readonly str
   const choice = "props.dyn.choice_look", answer = "props.dyn.answer_style", multi = "props.dyn.multi_style";
   const marker = "props.selected_marker", appearance = "props.dyn.field_appearance";
 
+  // P02 binaryWidget restores both optionPaths together, even when the choice was inherited.
+  if (c.control === binaryMarker) {
+    if (c.entry !== "part-yes-no" || source !== "part-yes-no/content/icon-for-yes-icon-for-no" ||
+        b.widget !== "r6-p02-3" || config?.use !== "yes-no" || (b.owner ?? "part") !== "part") return [];
+    const paths = [...child("props.dyn.binary_look", "picked"), ...owns(marker)];
+    return paths.length === 2 ? paths : [];
+  }
   if (b.widget === HEIGHT_WIDGET) {
     const height = direct ? HEIGHT_CONTROLS.includes(c.control) || c.control === "part-picture/style/height"
       : source === "part-picture/style/height" && Array.isArray(config?.sameField) && config.sameField.includes(c.control);
@@ -144,6 +153,7 @@ export function bindingEvidence(id: Control, controls: Census = originals()): Bi
   const c = controls.get(censusKey(id));
   if (!c || c.entry !== id.entry || c.control !== id.control) return;
   const cover = c.evidence === "covered" && !c.binding && c.covering.length === 1 ? c.covering[0] : undefined;
+  if (c.control === binaryMarker && !cover) return;
   const binding = cover?.binding ?? (c.covering.length === 0 ? c.binding : null);
   const source = cover?.control ?? c.control;
   if (binding?.kind === "action") {
@@ -167,6 +177,16 @@ function optionAt(proof: BindingEvidence, path: string, option: ValueMapEntry): 
     return b.valueMap.some(e => e.option === option.option && (e.path ?? b.path) === path && isDeepStrictEqual(e.stored, value));
   }
   if (!proof.paths.includes(path)) return false;
+  // P02 editOption clears the other leaf. The two options sharing a leaf store distinct values.
+  if (b.kind === "widget" && b.widget === "r6-p02-3") {
+    if (option.path !== path) return false;
+    switch (option.option) {
+      case "Filled": return path === "props.selected_marker" && value === "wash";
+      case "Tick mark": return path === "props.selected_marker" && value === "mark";
+      case "Outline": return path === "props.dyn.binary_look.picked" && value === "outline";
+      default: return false;
+    }
+  }
   if (b.kind !== "widget" || (b.widget !== "r6-p01" && b.widget !== "r6-p02")) return true;
   // P01 collectLook and P02 setMarker / setLook split one picker across independent fields.
   switch (path) {
