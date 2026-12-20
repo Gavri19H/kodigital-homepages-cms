@@ -18,9 +18,10 @@
 // key comes through here too). A planner refusal (e.g. the part does not draw the role) keeps today's path for that
 // control. Pure: no I/O.
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
+import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
+import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
 import { lookSaveRequests, mergedLooks, PART_ENTRIES, planLookSave, rowKeys, withCompanions, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
@@ -35,22 +36,48 @@ export function same(a: unknown, b: unknown): boolean {
 const optionKey = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
 const roleLooks = (looks: unknown, role: string): Obj | undefined => isObj(looks) && isObj(looks[role]) ? looks[role] as Obj : undefined;
 const at = (record: unknown, segs: readonly string[]): unknown =>
-  segs.reduce<unknown>((v, k) => isObj(v) && Object.hasOwn(v, k) ? v[k] : undefined, record);
+  segs.reduce<unknown>((v, k) => (isObj(v) || Array.isArray(v)) && Object.hasOwn(v, k) ? (v as Obj)[k] : undefined, record);
 function setPath(record: Obj, path: string, value: unknown): Obj {
   const segs = path.split(".");
   let o = record;
-  for (const k of segs.slice(0, -1)) o = (isObj(o[k]) ? o[k] : (o[k] = {})) as Obj;
+  for (const k of segs.slice(0, -1)) o = (isObj(o[k]) || Array.isArray(o[k]) ? o[k] : (o[k] = {})) as Obj;
   o[segs.at(-1)!] = value;
   return record;
 }
 
 /** One control a save changed: its row, the node's index path (part scope) and its stored value. */
-export interface LookEdit { row: MapRow; value: unknown; nodePath?: number[]; selector?: Selector; editedRun?: number[] }
+export interface LookEdit { row: MapRow; value: unknown; nodePath?: number[]; selector?: Selector; editedRun?: number[];
+  prune?: Parameters<typeof mergedLooks>[1] }
 type Selector = { path?: string; row?: number };
-type Source = ReturnType<typeof bindingFields>[number];
+type Source = ReturnType<typeof bindingFields>[number] & { row?: number };
 
-function controls(rows: readonly MapRow[], record: Obj) {
-  return rows.flatMap(row => (row.binding.fields ? bindingFields(row, record) : [undefined]).map(source => ({ row, source })));
+export function controls(rows: readonly MapRow[], record: Obj) {
+  const out: { row: MapRow; source?: Source }[] = [];
+  for (const row of rows) {
+    if (!row.binding.fields) { out.push({ row }); continue; }
+    const sources = bindingFields(row, record);
+    // Replay the mode change or reset before checking its dependent items, regardless of declaration order.
+    for (const source of sources) if (!source.path.includes(".$row.")) out.push({ row, source });
+    for (const source of sources) if (source.path.includes(".$row.")) {
+      for (const { index } of itemMembers(record, source.path)) out.push({ row, source: { ...source, row: index } });
+    }
+  }
+  return out;
+}
+
+/** A removed member has no control to edit. Drop its old index before replaying the surviving fields in draft order. */
+function removals(rows: readonly MapRow[], before: unknown, now: Obj, looks: unknown, nodePath?: number[]) {
+  const edits: LookEdit[] = [];
+  for (const row of rows) for (const { path, fields } of bindingFields(row, now)) {
+    if (!path.includes(".$row.")) continue;
+    const { role, key } = fields[0]!, prior = at(looks, [role, key, "items"]);
+    if (!isObj(prior) || (nodePath && !same(prior, at(now.look, [role, key, "items"])))) continue;
+    const live = new Set([...itemMembers(now, path)].map(m => m.index)), items = { ...prior };
+    for (const { index } of itemMembers(before, path)) if (!live.has(index)) delete items[index];
+    if (!same(prior, items)) edits.push({ row, value: null, nodePath,
+      prune: { [role]: { [key]: Object.keys(items).length ? { items } : null } } });
+  }
+  return edits;
 }
 
 export function holdsField(record: Obj, field: { path: string; stored: unknown }): boolean {
@@ -79,12 +106,19 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): Map
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
 export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector): { path: string; stored: unknown; look: LookValues } | undefined {
-  if (selector?.row !== undefined || isRowMembership(row.binding)) return;
+  return inverseField(row, record, looks, selector, false);
+}
+
+export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean) {
+  if (isRowMembership(row.binding)) return;
   const b = row.binding;
   const groups = bindingFields(row, record);
   const source = selector?.path !== undefined ? groups.find(s => s.path === selector.path)
     : groups.length === 1 ? groups[0] : undefined;
   if (b.fields && !source) return;
+  const list = source && source.path.includes(".$row.");
+  const member = list && [...itemMembers(record, source.path)].find(m => Object.is(m.index, selector?.row));
+  if (list ? !member : selector?.row !== undefined) return;
   const firstField = source?.fields[0];
   const values = roleLooks(looks, firstField?.role ?? row.role);
   if (!values || (!source && oldFieldOf(row, record))) return;
@@ -115,7 +149,10 @@ export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: 
     if ((source || e.path) && !Object.hasOwn(options, optionKey(e.stored))) trial(e.stored, e.path ?? (b.path ? homes[0] : home));
   }
   const first = row.look[0];
-  const v = firstField ? values[firstField.key] : first === undefined ? undefined : values[rowLookKey(row, first)];
+  const raw = firstField ? values[firstField.key] : first === undefined ? undefined : values[rowLookKey(row, first)];
+  const v = member ? isObj(raw) && isObj(raw.items) && Object.keys(raw).length === 1 && Object.hasOwn(raw.items, member.index)
+    ? raw.items[member.index] : undefined : raw;
+  if (member && (typeof v !== "string" || (!markup && member.item[member.leaf] != null))) return;
   // Only direct numbers need the inverse. The options above already name their stored values.
   const numberTrial = (n: number) => {
     const stored = row.factor === undefined ? n : n / row.factor;
@@ -127,7 +164,8 @@ export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: 
   else if (v !== undefined) trial(v);
   for (const t of tries) {
     const segs = t.path.split(".");
-    if (segs.includes("$row") || at(record, segs) != null) continue;
+    if (member ? firstField?.key === "box.bar_colour" && !isFunnelColour(t.stored)
+      : segs.includes("$row") || (!markup && at(record, segs) != null)) continue;
     let expected: Record<string, Obj>;
     if (source) {
       const targets = source.values(t.stored, key => oldToLook(t.stored, lookSpecOf(key), row.factor));
@@ -143,8 +181,10 @@ export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: 
     if ((source || row.factor !== undefined || row.companions) && validateLook(expected, scope).length) continue;
     if (Object.entries(expected).every(([role, keys]) => {
       const stored = roleLooks(looks, role);
-      return stored && Object.entries(keys).every(([k, x]) => Object.hasOwn(stored, k) && same(stored[k], x));
-    })) return { ...t, look: expected[firstField?.role ?? row.role] as LookValues };
+      return stored && Object.entries(keys).every(([k, x]) => Object.hasOwn(stored, k)
+        && same(member && role === firstField?.role && k === firstField.key ? v : stored[k], x));
+    })) return member ? { path: member.path, stored: t.stored, look: { [firstField!.key]: { items: { [member.index]: v } } } }
+      : { ...t, look: expected[firstField?.role ?? row.role] as LookValues };
   }
   return undefined;
 }
@@ -183,7 +223,9 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
  *  (`now`); null when it is no change to write through. `looks` / `nowLooks`: the scope's new keys before / in the save. */
 function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, nowLooks: unknown, resets: boolean, source?: Source) {
   if (source) {
-    const selector = { path: source.path }, segs = source.path.split(".");
+    const index = source.row;
+    const selector = { path: source.path, ...(index !== undefined && { row: index }) };
+    const segs = source.path.replace("$row", String(index)).split(".");
     const own = at(stored, segs), next = at(now, segs);
     const was = own ?? (stored && shownField(row, stored, looks, selector)?.stored);
     if (next != null) return same(next, was) ? null : { value: next, selector };
@@ -266,7 +308,9 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
   const out: LookEdit[] = resets && membershipRows(rows).length ? membershipEdits(before, after, rows) : [];
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    for (const { row, source } of controls(partLookRows(node, rows), node)) {
+    const local = partLookRows(node, rows);
+    if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
+    for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding)) continue;
       const edit = editOf(row, was, node, was?.look, node.look, resets, source);
       if (edit) out.push({ row, nodePath, ...edit });
@@ -325,10 +369,18 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
  *  them); the same object when no edit could be planned. */
 export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: readonly MapRow[] = MAP_ROWS): Obj {
   let out = content;
-  for (const { row, value, nodePath, selector, editedRun } of edits) {
+  for (const { row, value, nodePath, selector, editedRun, prune } of edits) {
+    if (prune && nodePath) {
+      out = structuredClone(out);
+      const node = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, look = mergedLooks(node.look, prune);
+      if (look) node.look = look;
+      else delete node.look;
+      continue;
+    }
     const control = { id: row.control, value, ...selector };
     const requests = planned(() => planLookSave({ scope: "part", targetId: "write-through", rows,
       current: { section: { content_json: out }, nodePath, editedRun }, control }));
+    if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
     if (body && Object.keys(body).length === 1 && isObj(body.content_json)) out = body.content_json;
@@ -341,10 +393,17 @@ const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
  *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`). */
 export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
-  return controls(frameRows(rows), after).flatMap(({ row, source }) => {
-    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, false, source);
-    return edit ? [{ row, ...edit }] : [];
+  const local = frameRows(rows), fields = controls(local, after);
+  // The planner sends a raw frame after the theme PUT. Its missing echoes are not editor resets.
+  const clearing = fields.some(({ source }) => {
+    if (source?.row === undefined) return false;
+    const path = source.path.replace("$row", String(source.row)).split(".");
+    return at(before, path) != null && at(after, path) == null;
   });
+  return removals(local, before, after, looks).concat(fields.flatMap(({ row, source }) => {
+    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, !clearing && source?.row !== undefined, source);
+    return edit ? [{ row, ...edit }] : [];
+  }));
 }
 
 /** S2-B4: the stored frame config as the editor is shown it with the funnel's own looks (the same object when none). */
@@ -362,10 +421,16 @@ export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, 
 export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits: readonly LookEdit[],
   rows: readonly MapRow[] = MAP_ROWS): { theme: Obj; frame: Obj } | undefined {
   let out: { theme: Obj; frame: Obj } | undefined;
-  for (const { row, value, selector } of edits) {
+  for (const { row, value, selector, prune } of edits) {
     const current = out ?? { theme, frame };
+    if (prune) {
+      out = { ...current, theme: { ...current.theme, looks: mergedLooks(current.theme.looks, prune) } };
+      if (!out.theme.looks) delete out.theme.looks;
+      continue;
+    }
     const control = { id: row.control, value, ...selector };
     const requests = planned(() => planLookSave({ scope: "funnel", targetId: funnelId, rows, current, control }));
+    if (!requests && selector?.row !== undefined) throw new Error("Choose a valid setting for an existing frame item.");
     const body = requests?.[0]?.body as Obj | undefined;
     if (!body) continue;
     const cleared = requests!.find(r => r.url.endsWith("/frame"))?.body as Obj | undefined;

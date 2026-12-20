@@ -110,13 +110,13 @@ function readPath(record: unknown, path: string): unknown {
 }
 
 /** Only called with a proved item path. A different block type can still carry a stale list style. */
-function* itemMembers(record: unknown, path: string) {
+export function* itemMembers(record: unknown, path: string) {
   const [prefix, leaf] = path.split(".$row.");
   const list = readPath(record, prefix!);
   if (!Array.isArray(list)) return;
   for (const [index, item] of list.entries()) {
     if (!Object.hasOwn(list, index) || !isObj(item) || (leaf === "list_style" && item.type !== "list")) continue;
-    yield { index, item, leaf: leaf! };
+    yield { index, item, leaf: leaf!, path: path.replace("$row", String(index)) };
   }
 }
 

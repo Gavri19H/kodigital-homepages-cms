@@ -22,9 +22,10 @@
 // A path whose leaf is such a key is refused.
 // Pure: no I/O; lookSaveRequests returns the requests, the caller sends them.
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import { isFunnelColour } from "../designs/colour";
+import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
 import { CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type RoleId } from "./shape";
 
@@ -130,7 +131,8 @@ function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown, leaves?: st
 function parentsOf(record: unknown, segs: readonly string[]): Obj[] {
   let at: unknown[] = [record];
   for (const seg of segs.slice(0, -1)) {
-    at = at.flatMap(v => seg === "$row" ? (Array.isArray(v) ? v : []) : isObj(v) && Object.hasOwn(v, seg) ? [v[seg]] : []);
+    at = at.flatMap(v => seg === "$row" ? (Array.isArray(v) ? v : [])
+      : (isObj(v) || (Array.isArray(v) && /^(0|[1-9]\d*)$/.test(seg))) && Object.hasOwn(v, seg) ? [(v as Obj)[seg]] : []);
   }
   const leaf = segs.at(-1)!;
   return at.flatMap(v => leaf === "$row" ? [] : isObj(v) && Object.hasOwn(v, leaf) ? [v] : []);
@@ -271,7 +273,8 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
 }
 
 /** A change to any destination clears the source field. All roles it supplied may lose values. */
-function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole, edited?: MapRow, selected?: Source) {
+function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
+  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source) {
   const clear: LookClear[] = [];
   const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
@@ -281,7 +284,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     const destinations = rowDestinations(row);
     // Other controls can read the same leaf. Compare all their roles before and after the clear.
     for (const { role } of destinations) affected.add(role);
-    if (row.binding.fields?.some(f => indexed(f.path) && touched({ role: f.role, key: rowLookKey(row, f.key) }))) {
+    if (row.binding.fields?.some(f => indexed(f.path) && !itemPaths.has(f.path) && touched({ role: f.role, key: rowLookKey(row, f.key) }))) {
       throw new Error("Indexed edits are not supported.");
     }
     if (!destinations.some(touched)) continue;
@@ -293,12 +296,13 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
       leaves = bindingFields(row, record).filter(source => {
         if (row === edited) return source.path === selected?.path;
         if (!held(row, scope, undefined, source.path)) return false;
+        if (indexed(source.path)) return source.fields.some(touched);
         const segs = source.path.split(".");
         const parent = parentsOf(record, segs)[0];
         if (!parent) return source.fields.some(touched);
         const targets = valuesOf(row, source, parent[segs.at(-1)!]);
         return targets.some(touched) || (constant && targets.length > 0);
-      }).map(s => s.path);
+      }).flatMap(s => itemPaths.get(s.path) ?? [s.path]);
       if (!leaves.length) continue;
     }
     for (const path of oldPaths(row, scope, records.node?.["type"], leaves)) {
@@ -367,7 +371,9 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
       const b = row.binding;
       const list = path !== undefined ? indexed(path) : b?.fields
         ? b.fields.some(f => indexed(f.path)) : oldPaths(row, scope, records.node?.type).some(indexed);
-      if (input.control.row !== undefined || list) throw new Error("Indexed edits are not supported.");
+      const index = input.control.row;
+      if (list ? !b?.fields || index === undefined || !Number.isSafeInteger(index) || index < 0 || Object.is(index, -0) : index !== undefined)
+        throw new Error("Indexed edits require an item and a declared list field.");
       if (b?.fields) {
         const sources = bindingFields(row, records.node).filter(s => path === undefined || path === s.path);
         if (sources.length !== 1) throw new Error("Select one declared source path for this control.");
@@ -381,6 +387,11 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
         throw new Error(`This control's setting is kept on the ${PLACE[owner] ?? (owner || "nowhere")}, not on the ${scope}; save it there.`);
       }
       looks = controlChanges(row, value, scope, selected);
+      if (list && value != null) {
+        const field = selected!.fields[0]!, change = looks[field.role];
+        if (field.key === "box.bar_colour" && !isFunnelColour(value)) throw new Error("Choose a bar colour.");
+        if (change) change[field.key] = { items: { [index!]: change[field.key] } };
+      }
       role = looks[row.role] ? row.role : Object.keys(looks)[0] ?? row.role;
     } else {
       role = input.role;
@@ -390,12 +401,35 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
     if (typeof role !== "string" || validateLook({ [role]: {} }, scope).length) {
       throw new Error(`"${String(role)}" is not a page element that has a look.`);
     }
+    const stored = storedLooksAt(scope, records);
+    const itemPaths = new Map<string, string[]>();
     for (const [dest, changes] of Object.entries(looks)) {
       for (const [key, value] of Object.entries(changes)) {
         if (!parseLookKey(key)) throw new Error(`"${key}" is not a known look setting.`);
-        if (value === null) continue;
-        const issue = validateLook({ [dest]: { [key]: value } }, scope)[0];
+        const issue = value !== null && validateLook({ [dest]: { [key]: value } }, scope)[0];
         if (issue) throw new Error(`${issue.message} (${words(dest)}, saved on the ${scope})`);
+        const field = indexedField(dest, key);
+        if (!field) continue;
+        const { path } = field, index = "control" in input ? input.control.row : undefined;
+        if (field.scope !== scope || !rows.some(r => r.kind === "look" && bindingFields(r, records.node).some(s => s.path === path))
+          || (value !== null && (!isObj(value) || !isObj(value.items)))) throw new Error("Choose a mapped list item.");
+        const members = [...itemMembers(scope === "part" ? records.node : records.frame, path)];
+        const patch = isObj(value) && isObj(value.items) ? value.items : index === undefined ? null : { [index]: null };
+        const touched = members.filter(m => !patch || Object.hasOwn(patch, m.index));
+        if (patch && touched.length !== Object.keys(patch).length) throw new Error("The selected list item is missing.");
+        itemPaths.set(path, touched.map(m => m.path));
+        if (key === "box.bar_colour" && value !== null) {
+          const mode = "box.bar_colour_mode";
+          const effective = Object.hasOwn(changes, mode) ? changes[mode]
+            : effectiveLook(dest, { rows, node: stored as Looks, old: { part: records } })[mode];
+          if (effective !== "per_bar" || Object.values(patch!).some(v => typeof v === "string" && /^#[0-9a-f]{8}$/i.test(v)))
+            throw new Error("Choose a colour per bar and use a theme colour or six hex digits.");
+        }
+        // A sparse edit replaces only the supplied indices. Never copy legacy siblings into looks.
+        const prior = parseObj(parseObj(stored[dest])[key]).items;
+        const items = Object.fromEntries(members.map(({ index: i }) => [i, !patch || Object.hasOwn(patch, i)
+          ? patch?.[i] : isObj(prior) ? prior[i] : undefined]).filter(([, v]) => v != null));
+        changes[key] = Object.keys(items).length ? { items } : null;
       }
     }
 
@@ -403,11 +437,10 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
     // stored option, a row with several keys): those are carried over as new keys at this scope (S2-lead ruling on
     // 3.6a) unless this save changes them, a new key is already stored here, or they belong to the control being
     // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
-    const stored = storedLooksAt(scope, records);
     const original = { old: { [scope]: oldSource(records) }, rows };
     let clear: LookClear[];
     for (;;) {
-      const result = clearsFor(rows, scope, records, looks, row, selected);
+      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected);
       clear = result.clear;
       if (!clear.length) break;
       const cleared = { old: { [scope]: oldSource(withoutCleared(scope, records, clear)) }, rows };

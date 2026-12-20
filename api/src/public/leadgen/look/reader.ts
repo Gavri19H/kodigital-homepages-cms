@@ -1,8 +1,8 @@
-import { bindingFields, isRowMembership } from "./binding-fields";
+import { isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf } from "./project";
 import { validateLook, type Looks } from "./shape";
-import { holdsField, same, shownField } from "./write-through";
+import { controls, holdsField, inverseField, same, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -19,7 +19,7 @@ function setField(copy: Obj, path: string, value: unknown, expected?: unknown): 
   const leaf = keys.pop()!;
   let at = copy;
   for (const key of keys) {
-    if (!Object.hasOwn(at, key) || !isObj(at[key])) {
+    if (!Object.hasOwn(at, key) || (!isObj(at[key]) && !Array.isArray(at[key]))) {
       if (value === undefined) return;
       at[key] = {};
     }
@@ -39,9 +39,9 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     if (row.kind !== "look" || !row.role || isRowMembership(row.binding)) continue;
     if (row.binding.fields) {
       // Explicit leaves are independent. A markup choice never clears a sibling or restores a CSS-only source.
-      for (const source of bindingFields(row, record)) {
-        if (!source.fields.some(f => isMarkup(f.key))) continue;
-        const field = shownField(row, { type: record.type }, looks, source);
+      for (const { source } of controls([row], record)) {
+        if (!source?.fields.some(f => isMarkup(f.key))) continue;
+        const field = inverseField(row, record, looks, source, true);
         if (field && !holdsField(copy ?? record, field)) setField(copy ??= structuredClone(record), field.path, field.stored);
       }
       continue;
