@@ -28,7 +28,7 @@
 // rules, theme scope only. Nothing registered → the same bytes as without them.
 import { funnelColourCss, isFunnelColour } from "../designs/colour";
 import { getFunnelDesign } from "../designs/registry";
-import { THEME_RECORD_FONT_STACKS, isThemeRecordFontName } from "../designs/theme";
+import { THEME_RECORD_FONT_STACKS, isThemeRecordFontName, scaleCssLength, themeTextSize, type EffectiveFunnelDesign } from "../designs/theme";
 import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
@@ -45,6 +45,8 @@ export interface LookCssOptions {
   partScope?: string;
   /** The role registry; default the shipped one (look/roles/index.ts). Tests pass synthetic roles. */
   roles?: readonly RoleDef[];
+  /** The same resolved design as the chrome sheet. Part tag probes use the registry default. */
+  design?: EffectiveFunnelDesign;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
 export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
@@ -53,6 +55,8 @@ export type LookCssDecl = readonly [property: string, value: string];
 type Decl = LookCssDecl;
 export interface LookCssContext {
   role: RoleId;
+  /** One role can draw elements with different theme sizes, even in the same pass. */
+  textBase?(selector: string): string;
   /** Phone writers can reset a base value even when this pass has no stored twins. */
   phone?: true;
   /** The key is stored in this pass (base keys, or the @desktop / @phone twins without their suffix). */
@@ -453,12 +457,15 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
-    write(mobile, scope, def, registry, opts.partScope, { role, has: k => base.has(k), get: k => base.get(k) });
+    // The unqualified rule also covers the gap between mobileMax and desktopMin.
+    const textBase = (selector: string, phone = false) => themeTextSize(opts.design ?? getFunnelDesign(), role, selector, phone);
+    write(mobile, scope, def, registry, opts.partScope, { role, textBase, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
-      { role, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
+      { role, textBase, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
     if (phones.size || (base.size && breakpoints?.mobileMax)) {
       write(phone, scope, def, registry, opts.partScope,
-        { role, phone: true, has: k => phones.has(k), get: k => phones.has(k) ? phones.get(k) : base.get(k) });
+        { role, phone: true, textBase: sel => textBase(sel, true),
+          has: k => phones.has(k), get: k => phones.has(k) ? phones.get(k) : base.get(k) });
     }
     const roleExtras = extras ? lookRoleExtras(role) : [];
     if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, registry, opts.partScope, values, bad));
@@ -520,14 +527,36 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // only: answer_text's plain answer button (the button itself) keeps its own flex layout.
   const titleDecls = def.id === "answer_text" && c.has("size.width") && /^[\d.]+(?:px|%)$/.test(String(c.get("size.width")))
     ? [...baseDecls, ["display", "inline-block"] as const] : baseDecls;
-  if (baseDecls.length) for (const el of els) {
-    const decls = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
+  // A phone inherits the factor, but its theme size can change without a stored twin. The effective
+  // exact size wins even when it came from the base pass. Avoid rounding a precise token at identity.
+  const scale = (c.has("text.scale") || c.phone) && c.get("text.size") === undefined ? c.get("text.scale") : undefined;
+  const { textBase } = c;
+  const scaled = typeof scale === "number" && textBase ? (selector: string): Decl => {
+    const size = textBase(selector);
+    return ["font-size", scale === 1 ? size : scaleCssLength(size, scale)];
+  } : undefined;
+  if (baseDecls.length || scaled) for (const el of els) {
+    const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
+    const decls = scaled ? [...common, scaled(el.sel)] : common;
     const above = el.list === undefined ? undefined : decls.find(([p]) => p === "margin-top");
     if (!above) { out.push(rule(forms(scope, el, partScope), decls)); continue; }
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
     // rows); the item keeps none, so an after value drawn on the container replaces it instead of adding to it.
     out.push(rule(forms(scope, el, partScope), decls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
     out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", above[1]]]));
+  }
+  // One label selector covers several theme rules. Keep their specificity equal so an exact size
+  // in a later pass or on a part can still replace the scaled size.
+  if (scaled && (def.id === "progress_label" || def.id === "field_label")) {
+    const progress = def.id === "progress_label";
+    const label = els.find(el => el.sel === (progress ? "[data-lg-progress-label]" : ".lg-label"));
+    const variants = progress ? [".lg-frame-progress-label,.lg-frame-progress--percent *", "[data-lg-dyn-progress] *"]
+      : [":has(+ .lg-input,+ .lg-field-box > .lg-input,+ .lg-field-boxed > .lg-dropdown)"];
+    if (label) for (const variant of variants) {
+      const sel = `${label.sel}:where(${variant})`;
+      const fontSize = scaled(sel);
+      if (fontSize[1] !== scaled(label.sel)[1]) out.push(rule(forms(scope, { ...label, sel }, partScope), [fontSize]));
+    }
   }
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
@@ -785,15 +814,16 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
 
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
 export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
-  breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles"> = {}): string {
+  breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
-  return lookCss(scope, merged, breakpoints, { roles: opts.roles }) + lookSideCss(scope, merged, breakpoints, { roles: opts.roles });
+  const theme = { roles: opts.roles, design: opts.design };
+  return lookCss(scope, merged, breakpoints, theme) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
-  opts: Pick<LookCssOptions, "roles"> = {}): string {
+  opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const seen = new Set<string>();
   let css = "";
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
@@ -803,7 +833,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined && !seen.has(id)) {
       seen.add(id);
-      const part = { partScope: partScopeOf(id), roles: opts.roles };
+      const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design };
       css += lookCss(scope, node.look as Looks, breakpoints, part) + lookSideCss(scope, node.look as Looks, breakpoints, part);
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);

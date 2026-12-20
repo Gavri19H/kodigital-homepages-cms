@@ -178,7 +178,7 @@ import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../p
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
 import { packsFor } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
-import { LOOK_SCOPE, effectiveLook, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, effectiveLook, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { partLookRows } from "../../public/leadgen/look/write-through";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
@@ -1312,7 +1312,7 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
   }));
 }
 function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: EffectiveTokens["roles"], looks: Looks | undefined,
-  breakpoints: LookBreakpoints, page?: CanvasPageEngine): string | undefined {
+  design: EffectiveTokens["design"], page?: CanvasPageEngine): string | undefined {
   // The decision now precedes the first component render, which normally registers the lanes.
   ensureDynamicRegistered();
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
@@ -1320,7 +1320,8 @@ function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: Effecti
   return decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
     marker: page?.marker }) === "dyn"
     ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
-      themeLookSheet(LOOK_SCOPE, { saved: looks }, breakpoints) + partLookSheet(LOOK_SCOPE, nodes, breakpoints)
+      themeLookSheet(LOOK_SCOPE, { saved: looks }, design.breakpoints, { design }) +
+      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design })
     : undefined;
 }
 
@@ -1365,7 +1366,7 @@ export function studioCanvasDocument(
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
   const dynCss = classic ? undefined : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks,
-    (theme?.design ?? design).breakpoints, theme?.engine);
+    theme?.design ?? design, theme?.engine);
   const drawNodes = dynCss === undefined ? nodes : canvasMarkupNodes(nodes, theme?.looks);
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, drawNodes, design, canvasContext));
   const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +

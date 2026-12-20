@@ -1240,8 +1240,8 @@ export function dynamicPageCss(
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) +
-    themeLookSheet(LOOK_SCOPE, looks, breakpoints) +
-    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints);
+    themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
+    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design });
 }
 
 function dynamicRuntimeTags(

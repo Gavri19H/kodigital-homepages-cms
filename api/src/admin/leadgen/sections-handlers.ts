@@ -34,7 +34,7 @@ import {
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
 import { DYN_DIMMED_BUTTON_CSS, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
-import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition, LeadgenFrameSource } from "../../public/leadgen/serve";
@@ -2684,16 +2684,16 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // draws for the parts, over the draft's: their packs' rules (in the inspector) and their look sheet.
 function previewDynRoleCss(
   nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector: boolean, page: PreviewPageEngine,
-  looks?: { saved?: Looks; funnel?: Looks; parts: LeadgenComponentNode[]; breakpoints: LookBreakpoints }, visitorSheet = false,
+  looks?: { saved?: Looks; funnel?: Looks; parts: LeadgenComponentNode[]; design: EffectiveTokens["design"] }, visitorSheet = false,
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
-  return decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
-    previewOverride: page.previewOverride }) !== "dyn" ? ""
-    : visitorSheet ? (inspector ? dynamicPartCss(packsFor(config).first) : "") +
-      (looks ? partLookSheet(LOOK_SCOPE, looks.parts, looks.breakpoints) : "")
-    : dynRoleVarsCss(roles) + (inspector ? dynamicPartCss(packsFor(config).first) : "") +
-      (looks ? themeLookSheet(LOOK_SCOPE, looks, looks.breakpoints) + partLookSheet(LOOK_SCOPE, looks.parts, looks.breakpoints) : "");
+  if (decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
+    previewOverride: page.previewOverride }) !== "dyn") return "";
+  const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) + (inspector ? dynamicPartCss(packsFor(config).first) : "");
+  if (!looks) return css;
+  return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, looks, looks.design.breakpoints, { design: looks.design })) +
+    partLookSheet(LOOK_SCOPE, looks.parts, looks.design.breakpoints, { design: looks.design });
 }
 
 async function previewRuntimeScripts(
@@ -3228,7 +3228,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
         (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
-          dynPage ? { parts: lookNodes, breakpoints: frame.design.breakpoints } : undefined, framePageDyn)) +
+          dynPage ? { parts: lookNodes, design: renderDesign } : undefined, framePageDyn)) +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
@@ -3275,7 +3275,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       answerMediaPreviewCss(renderNodes, !inspector && !dynPage, unitDesign, sectionCtx.preview.theme,
         inspector ? pickedTick(levels.saved, levels.funnel) : undefined) +
       previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, pageEngine, inspector
-        ? { ...levels, parts: lookNodes, breakpoints: unitDesign.breakpoints }
+        ? { ...levels, parts: lookNodes, design: unitDesign }
         : undefined) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
