@@ -46,6 +46,13 @@ import { role as review_text } from "./review_text";
 import { role as picture } from "./picture";
 import { role as divider } from "./divider";
 import { role as slot } from "./slot";
+import { role as header_counter } from "./header_counter";
+import { role as rating_mark } from "./rating_mark";
+import { role as rating_avatar } from "./rating_avatar";
+import { role as review_byline } from "./review_byline";
+import { role as slide_control } from "./slide_control";
+import { role as compare_handle } from "./compare_handle";
+import { role as compare_label } from "./compare_label";
 
 export const ROLE_FILES: readonly RoleDef[] = [
   page,
@@ -89,4 +96,11 @@ export const ROLE_FILES: readonly RoleDef[] = [
   picture,
   divider,
   slot,
+  header_counter,
+  rating_mark,
+  rating_avatar,
+  review_byline,
+  slide_control,
+  compare_handle,
+  compare_label,
 ];

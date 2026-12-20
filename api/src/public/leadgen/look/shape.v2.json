@@ -1049,9 +1049,44 @@
         ".lg-el"
       ],
       "note": "the part's placement wrapper (rows, width in a row, side-by-side, fine-tune position)"
+    },
+    {
+      "id": "header_counter",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "rating_mark",
+      "owner": "S3",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "rating_avatar",
+      "owner": "S3",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "review_byline",
+      "owner": "S4",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "slide_control",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "compare_handle",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "compare_label",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
     }
   ],
-  "roles_note": "38 roles (X34: progress_track, progress_fill, progress_label added before G1); owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit. v2: 44 roles (slot added, S2; answer_list (CR-S4-6), slider_fill and slider_handle (CR-S4-10) added, S4; frame_background and back_button added, S5, CR-S5-7); column adds the in-frame question card; answer_picture adds the picture wrapper .lg-l2-media. answer_picture also adds .lg-l2-media on part-choice, part-multi-select, part-yes-no and part-tick-box (CR-S4-7 b), with check 7 for its size and text values.",
+  "roles_note": "38 roles (X34: progress_track, progress_fill, progress_label added before G1); owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit. v2: 44 roles (slot added, S2; answer_list (CR-S4-6), slider_fill and slider_handle (CR-S4-10) added, S4; frame_background and back_button added, S5, CR-S5-7); column adds the in-frame question card; answer_picture adds the picture wrapper .lg-l2-media. answer_picture also adds .lg-l2-media on part-choice, part-multi-select, part-yes-no and part-tick-box (CR-S4-7 b), with check 7 for its size and text values. CR-S2-33 brings the total to 51 roles by appending header_counter, rating_mark, rating_avatar, review_byline, slide_control, compare_handle and compare_label after slot.",
   "g1_roles": [
     "page",
     "column",
