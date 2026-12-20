@@ -2,6 +2,7 @@
 // precedence where another level stores a new key for the same role and key; in memory only, nothing added otherwise.
 // Class: every part- and frame-owner look row of the map files (read at run time) × one stored value of the control
 // whose forward reading is a valid look; the other level stores the same keys with another value.
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { lookAttrs } from "../src/public/leadgen/look/css";
@@ -26,14 +27,23 @@ const setPath = (o: Obj, path: string, v: unknown) => {
   return o;
 };
 const typeOf = (entry: string) => Object.keys(PART_LOOK_TYPES).find(t => !/[?:]/.test(t) && lookEntryOf(PART_LOOK_TYPES, { type: t }) === entry);
-/** Two stored values of the control with valid, different look values at `scope`. */
+function oneValuePreset(row: MapRow): boolean {
+  if (row.look_kind !== "preset") return false;
+  const options = Object.values(row.options);
+  return options.length > 0 && options.every(look => isDeepStrictEqual(look, options[0]));
+}
+/** Use different valid looks at the two levels unless the preset defines only one. */
 function twoValues(row: MapRow, type: string | undefined, scope: "part" | "funnel"): [Obj, LookValues] | undefined {
   const path = (type && row.binding.typePaths?.[type]) || row.binding.path;
   const found: [Obj, LookValues][] = [];
-  for (const v of [...Object.keys(row.options), ...SAMPLES]) {
+  const single = oneValuePreset(row);
+  const options = Object.keys(row.options);
+  for (const v of single ? options : [...options, ...SAMPLES]) {
     const record = setPath({ type }, path, v);
     const look = oldFieldOf(row, record)?.look;
-    if (look && Object.keys(look).length && !validateLook({ [row.role]: look }, scope).length) found.push([record, look]);
+    if (!look || !Object.keys(look).length || validateLook({ [row.role]: look }, scope).length) continue;
+    if (single) return [record, look];
+    found.push([record, look]);
   }
   const [a] = found;
   const b = found.find(([, l]) => a && JSON.stringify(l) !== JSON.stringify(a[1]));
@@ -50,7 +60,7 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
   });
 
   for (const row of partRows) {
-    it(`part ${row.control}`, () => {
+    it(`part ${row.control}${oneValuePreset(row) ? " (one preset value: stored and drawn unchanged)" : ""}`, () => {
       const type = typeOf(row.entry);
       const pair = twoValues(row, type, "part");
       expect(pair, `two valid stored values of ${row.control}`).toBeDefined();
@@ -82,7 +92,7 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
   }
 
   for (const row of frameRows) {
-    it(`frame ${row.control}`, () => {
+    it(`frame ${row.control}${oneValuePreset(row) ? " (one preset value: stored and drawn unchanged)" : ""}`, () => {
       const pair = twoValues(row, undefined, "funnel");
       expect(pair, `two valid stored values of ${row.control}`).toBeDefined();
       const [frame, other] = pair!;

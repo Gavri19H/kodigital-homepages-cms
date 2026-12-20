@@ -186,6 +186,12 @@ function withContentAdditions(control: CatalogueControl): CatalogueControl {
     expect(control.drawn).toBe("Left");
     return { ...control, drawn: "Inherit", options: [{ label: "Inherit", isNew: false }, ...control.options!] };
   }
+  // S2 F6 (CR-S2-40): the theme pop-up frame offers the side drawer shape after "Full screen".
+  if (id === "theme-popups/pop-up-frame/shape" && control.options && !control.options.some(o => o.label === "Side drawer")) {
+    const options = [...control.options];
+    options.splice(3, 0, { label: "Side drawer", isNew: false, html: '<span style="width:40%;height:24px;margin-left:auto;border-radius:4px 0 0 4px;background:#8A93A3"></span>' });
+    return { ...control, options };
+  }
   const choice = id.endsWith("/animation/how-it-appears") &&
     !/^part-(answer-toast|popup|exit-offer|create-account)\//.test(id) && control.options?.some(o => o.label === "Fade up")
     ? [3, "Fade down"] as const

@@ -115,6 +115,8 @@ const PROJECTS: Case[] = [
     want: { "box.shadow.blur": 12 }, sources: { "box.shadow.blur": oldOf("raised", "part") } },
   { name: "old field projects: an option kept at its own path (C6)", src: part(node({ corners: "soft" })),
     want: { "box.corners.tl": 8 }, sources: { "box.corners.tl": oldOf("corner-tl", "part") } },
+  { name: "X64 (a): a pathless row reads through its option's own path", src: part(node({ overlay: "#333333" })),
+    want: { "box.overlay.colour": "#333333" }, sources: { "box.overlay.colour": oldOf("no-path", "part") } },
   { name: "old field projects: the binding path wins over an option's own path", src: part(node({ corners: "soft", radius_px: 20 })),
     want: { "box.corners.tl": 20 }, sources: { "box.corners.tl": oldOf("corner-tl", "part") } },
   { name: "old field projects: desktop row writes <key>@desktop", src: part({ design_overrides: { desktop: { pad: 24 } } }),
@@ -147,7 +149,6 @@ const IGNORED: Case[] = [
     part: { node: EVERYWHERE, section: EVERYWHERE }, funnel: { theme: EVERYWHERE, frame: EVERYWHERE, node: EVERYWHERE, section: EVERYWHERE },
     theme: { theme: EVERYWHERE, frame: EVERYWHERE, node: EVERYWHERE, section: EVERYWHERE },
   } }), want: {}, sources: {} },
-  { name: "ignored: an empty binding path, even when an option names its own path", src: part(node({ overlay: "#333333" })), want: {}, sources: {} },
   { name: "ignored: an owner the level does not hold (part at funnel, frame at saved theme)", src: src({ old: {
     funnel: { node: node({ fill: "#123456" }), section: { dyn: { card: { fill2: "#ABCDEF" } } } }, theme: { frame: { cards: { fill: "#000004" } } },
   } }), want: {}, sources: {} },
@@ -184,6 +185,9 @@ describe("effectiveLook", () => {
     expect(PRECEDENCE).toHaveLength(12);
     expect(new Set(CASES.map(c => c.name)).size).toBe(CASES.length);
     expect(misses(effectiveLook)).toEqual([]);
+    const unstored = part(node({}, { overlay: "#333333" }));
+    expect(effectiveLook(ROLE, unstored), "planted: the option's path is not stored").toEqual({});
+    expect(lookSources(ROLE, unstored)).toEqual({});
   });
 
   for (const c of CASES) it(c.name, () => { expect(effectiveLook(ROLE, c.src)).toEqual(c.want); });

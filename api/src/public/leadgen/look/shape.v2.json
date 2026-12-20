@@ -1,0 +1,1175 @@
+{
+  "version": 2,
+  "status": "DRAFT 2026-12-19 (S2 T3a, versioned CR to S0). v2 = v1 plus additions only: every v1 key, form, range and meaning is unchanged, so every stored look draws as today. Frozen when S0 approves. Includes S0's additions (CR-S4-6, CR-S4-7 b, CR-S5-7, CR-S4-8) and v2.1 (X64).",
+  "base": "3537e2f1",
+  "units": {
+    "px": "integer CSS pixels, [min,max] inclusive",
+    "int": "integer, [min,max] inclusive (step if given)",
+    "num": "finite number, [min,max] inclusive; unit given separately",
+    "pct": "number 0-100, percent of the containing box",
+    "colour": "a theme colour role from FUNNEL_TOKEN_ROLES (api/src/public/leadgen/designs/colour.ts:4) or #RRGGBB / #RRGGBBAA (upper or lower case)",
+    "font": "one of THEME_RECORD_FONT_NAMES (api/src/public/leadgen/designs/theme.ts:1260)",
+    "bool": "true | false",
+    "curve": "see curve",
+    "space_step": "a step of the theme's own spacing scale: xs|sm|md|lg|xl|xxl, drawn as var(--lg-space-<step>)",
+    "radius_step": "a step of the theme's own corner scale: sm|md|lg|xl|full, drawn as var(--lg-radius-<step>)"
+  },
+  "colour_roles": [
+    "brand_primary",
+    "brand_secondary",
+    "accent",
+    "success",
+    "error",
+    "page_background",
+    "card_background",
+    "surface_wash",
+    "border",
+    "text_primary",
+    "text_muted",
+    "button_primary_bg",
+    "button_primary_text",
+    "button_secondary_bg"
+  ],
+  "desktop": {
+    "suffix": "@desktop",
+    "meaning": "any key K may be stored again as K@desktop; it applies when the page column is at least design.breakpoints.desktopMin wide",
+    "css": "@container lg-page (min-width: <design.breakpoints.desktopMin>)",
+    "never": "@media (the editor canvas is narrower than the page)"
+  },
+  "values": {
+    "box.fill.type": {
+      "enum": [
+        "solid",
+        "gradient"
+      ]
+    },
+    "box.fill.colour": "colour",
+    "box.fill.colour2": "colour",
+    "box.fill.angle": {
+      "int": [
+        0,
+        359
+      ]
+    },
+    "box.overlay.colour": "colour",
+    "box.overlay.direction": {
+      "enum": [
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "none"
+      ]
+    },
+    "box.border.width": {
+      "px": [
+        0,
+        20
+      ]
+    },
+    "box.border.colour": "colour",
+    "box.border.style": {
+      "enum": [
+        "solid",
+        "dashed",
+        "dotted",
+        "none"
+      ]
+    },
+    "box.corners.all": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            999
+          ]
+        },
+        "radius_step"
+      ],
+      "v2": "adds the theme corner step",
+      "note": "a number (px) or a corner step name"
+    },
+    "box.corners.tl": {
+      "px": [
+        0,
+        999
+      ]
+    },
+    "box.corners.tr": {
+      "px": [
+        0,
+        999
+      ]
+    },
+    "box.corners.br": {
+      "px": [
+        0,
+        999
+      ]
+    },
+    "box.corners.bl": {
+      "px": [
+        0,
+        999
+      ]
+    },
+    "box.shadow.x": {
+      "px": [
+        -100,
+        100
+      ]
+    },
+    "box.shadow.y": {
+      "px": [
+        -100,
+        100
+      ]
+    },
+    "box.shadow.blur": {
+      "px": [
+        0,
+        200
+      ]
+    },
+    "box.shadow.spread": {
+      "px": [
+        -100,
+        100
+      ]
+    },
+    "box.shadow.colour": "colour",
+    "box.pad.top": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            400
+          ]
+        },
+        "space_step"
+      ],
+      "v2": "adds the theme spacing step",
+      "note": "a number (px) or a space step name"
+    },
+    "box.pad.right": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            400
+          ]
+        },
+        "space_step"
+      ],
+      "v2": "adds the theme spacing step",
+      "note": "a number (px) or a space step name"
+    },
+    "box.pad.bottom": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            400
+          ]
+        },
+        "space_step"
+      ],
+      "v2": "adds the theme spacing step",
+      "note": "a number (px) or a space step name"
+    },
+    "box.pad.left": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            400
+          ]
+        },
+        "space_step"
+      ],
+      "v2": "adds the theme spacing step",
+      "note": "a number (px) or a space step name"
+    },
+    "text.font": "font",
+    "text.size": {
+      "px": [
+        6,
+        200
+      ],
+      "step": 0.5
+    },
+    "text.weight": {
+      "int": [
+        100,
+        900
+      ],
+      "step": 100,
+      "not_on": [
+        "progress_label"
+      ]
+    },
+    "text.colour": "colour",
+    "text.letter_spacing": {
+      "num": [
+        -10,
+        40
+      ],
+      "unit": "px",
+      "step": 0.1
+    },
+    "text.line_height": {
+      "oneOf": [
+        {
+          "px": [
+            6,
+            300
+          ]
+        },
+        {
+          "num": [
+            0.5,
+            4
+          ],
+          "unit": "x",
+          "step": 0.01
+        }
+      ],
+      "stored": "\"<n>px\" or \"<n>x\" (string)"
+    },
+    "text.case": {
+      "enum": [
+        "none",
+        "upper",
+        "lower",
+        "title"
+      ]
+    },
+    "text.italic": "bool",
+    "text.decoration": {
+      "enum": [
+        "none",
+        "underline",
+        "strike"
+      ]
+    },
+    "text.align": {
+      "enum": [
+        "left",
+        "center",
+        "right",
+        "justify"
+      ]
+    },
+    "text.smoothing": {
+      "enum": [
+        "auto",
+        "antialiased"
+      ]
+    },
+    "size.width": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            2000
+          ]
+        },
+        {
+          "pct": [
+            0,
+            100
+          ]
+        },
+        {
+          "enum": [
+            "auto",
+            "fill"
+          ]
+        }
+      ],
+      "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)"
+    },
+    "size.height": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            2000
+          ]
+        },
+        {
+          "enum": [
+            "auto"
+          ]
+        }
+      ],
+      "stored": "\"<n>px\" or \"auto\" (string)"
+    },
+    "size.min_height": {
+      "px": [
+        0,
+        2000
+      ]
+    },
+    "size.max_width": {
+      "oneOf": [
+        {
+          "px": [
+            0,
+            4000
+          ]
+        },
+        {
+          "enum": [
+            "content",
+            "none"
+          ]
+        }
+      ],
+      "v2": "adds content / none",
+      "note": "a number (px), \"content\" (the theme's content width) or \"none\""
+    },
+    "place.above": {
+      "oneOf": [
+        {
+          "px": [
+            -400,
+            400
+          ]
+        },
+        "space_step"
+      ],
+      "v2": "adds the theme spacing step",
+      "note": "a number (px) or a space step name"
+    },
+    "place.below": {
+      "oneOf": [
+        {
+          "px": [
+            -400,
+            400
+          ]
+        },
+        "space_step"
+      ],
+      "v2": "adds the theme spacing step",
+      "note": "a number (px) or a space step name"
+    },
+    "place.left": {
+      "oneOf": [
+        {
+          "px": [
+            -400,
+            400
+          ]
+        },
+        {
+          "enum": [
+            "auto"
+          ]
+        }
+      ],
+      "v2": "adds \"auto\" (automatic side space)",
+      "note": "a number (px) or \"auto\""
+    },
+    "place.right": {
+      "oneOf": [
+        {
+          "px": [
+            -400,
+            400
+          ]
+        },
+        {
+          "enum": [
+            "auto"
+          ]
+        }
+      ],
+      "v2": "adds \"auto\" (automatic side space)",
+      "note": "a number (px) or \"auto\""
+    },
+    "place.align": {
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "stretch"
+      ]
+    },
+    "place.gap": {
+      "px": [
+        0,
+        400
+      ]
+    },
+    "place.layout": {
+      "enum": [
+        "stack",
+        "row",
+        "grid"
+      ]
+    },
+    "place.columns": {
+      "int": [
+        1,
+        6
+      ]
+    },
+    "place.above_after.<role>": {
+      "px": [
+        -400,
+        400
+      ],
+      "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page) nor, until answer_tick has elements (S4 removes it, X21), on answer_picture, nor, until S5's header_row bundle (X27: header_row is only the CR-S2-4 region and nothing comes before the header), on header_row CR-S4-8 (X21): answer_picture may carry it (v2).",
+      "not_on": [
+        "page",
+        "header_row",
+        "progress_fill"
+      ]
+    },
+    "box.border.sides": {
+      "enum": [
+        "all",
+        "top",
+        "bottom"
+      ],
+      "v2": "which sides box.border.* draws on; absent = all"
+    },
+    "box.visible": "bool",
+    "text.scale": {
+      "num": [
+        0.5,
+        2
+      ],
+      "step": 0.01,
+      "v2": "a factor of the theme's own size for this role (e.g. 0.9 / 1.1); text.size wins when both are stored"
+    },
+    "size.box_sizing": {
+      "enum": [
+        "content",
+        "border"
+      ],
+      "v2": "whether size.* includes padding and border"
+    },
+    "size.basis": {
+      "px": [
+        0,
+        2000
+      ],
+      "v2": "the element's share of a row (flex-basis)"
+    },
+    "place.offset_x": {
+      "px": [
+        -48,
+        48
+      ],
+      "v2": "moves the element without moving its neighbours (CSS translate); none at @phone unless stored there"
+    },
+    "place.offset_y": {
+      "px": [
+        -48,
+        48
+      ],
+      "v2": "as place.offset_x, vertical"
+    },
+    "place.self": {
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "stretch"
+      ],
+      "v2": "the element's own place in its row or grid cell (justify-self / align-self)"
+    },
+    "place.content_align": {
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ],
+      "v2": "where the element's content sits, along the element's own main axis (buttons: justify-content; cards: align-items; plus text-align)"
+    },
+    "place.row": {
+      "enum": [
+        "own",
+        "with_next"
+      ],
+      "reader": "markup",
+      "v2": "with_next = shares a row with the next part"
+    },
+    "place.region": {
+      "enum": [
+        "top",
+        "under_header",
+        "above_unit",
+        "in_card"
+      ],
+      "reader": "markup",
+      "v2": "where in the page the element is placed"
+    },
+    "place.variant": {
+      "enum_per_role": {
+        "answer_card": [
+          "buttons",
+          "list",
+          "cards",
+          "icon_cards",
+          "picture_right",
+          "pills"
+        ],
+        "progress_row": [
+          "hidden",
+          "bar",
+          "dyn_counter",
+          "dyn_sections",
+          "numbered",
+          "dots",
+          "percent",
+          "icon_on_track"
+        ],
+        "progress_label": [
+          "label",
+          "no_label"
+        ]
+      },
+      "reader": "markup",
+      "v2": "the drawing kind of the element"
+    },
+    "place.bleed": "bool",
+    "place.order": {
+      "enum": [
+        "before",
+        "after",
+        "behind",
+        "above"
+      ],
+      "v2": "the element's place against its siblings (behind = layered under them)"
+    }
+  },
+  "states": {
+    "names": [
+      "picked",
+      "hover",
+      "pressed",
+      "off",
+      "wrong",
+      "stuck",
+      "upcoming",
+      "no_step"
+    ],
+    "keyPattern": "state.<name>.<value>",
+    "values": {
+      "fill": "colour",
+      "border_colour": "colour",
+      "border_width": {
+        "px": [
+          0,
+          20
+        ]
+      },
+      "shadow": {
+        "oneOf": [
+          {
+            "enum": [
+              "none"
+            ]
+          },
+          {
+            "object": {
+              "x": {
+                "px": [
+                  -100,
+                  100
+                ]
+              },
+              "y": {
+                "px": [
+                  -100,
+                  100
+                ]
+              },
+              "blur": {
+                "px": [
+                  0,
+                  200
+                ]
+              },
+              "spread": {
+                "px": [
+                  -100,
+                  100
+                ]
+              },
+              "colour": "colour"
+            }
+          }
+        ]
+      },
+      "text_colour": "colour",
+      "opacity": {
+        "num": [
+          0,
+          1
+        ],
+        "step": 0.01
+      },
+      "scale": {
+        "num": [
+          0.5,
+          1.5
+        ],
+        "step": 0.01
+      },
+      "tick": {
+        "enum": [
+          "none",
+          "show",
+          "hide"
+        ],
+        "not_on": [
+          "answer_text",
+          "progress_label"
+        ],
+        "v2": "X21: not offered where it draws nothing"
+      },
+      "time_ms": {
+        "int": [
+          0,
+          2000
+        ]
+      },
+      "curve": "curve",
+      "marker": {
+        "enum": [
+          "fill",
+          "outline",
+          "tick"
+        ],
+        "reader": "markup",
+        "only_on": [
+          "picked"
+        ],
+        "v2": "the kind of picked look"
+      },
+      "above": {
+        "px": [
+          0,
+          400
+        ],
+        "only_on": [
+          "stuck"
+        ],
+        "v2": "space above while pinned"
+      },
+      "min_height": {
+        "px": [
+          0,
+          400
+        ],
+        "only_on": [
+          "stuck"
+        ],
+        "v2": "minimum height while pinned"
+      },
+      "pad_y": {
+        "px": [
+          0,
+          400
+        ],
+        "only_on": [
+          "stuck"
+        ],
+        "v2": "top and bottom inner space while pinned"
+      },
+      "visible": {
+        "oneOf": [
+          "bool"
+        ],
+        "only_on": [
+          "no_step"
+        ],
+        "v2": "X64: false = the row is not drawn on that screen"
+      }
+    },
+    "rule": "a stored state value is written as given, also when it equals the base value (so a state can cancel today's built-in change, e.g. a hover that should not change the fill)",
+    "selectors_v2": {
+      "stuck": "progress_row only: the pinned row while pinned",
+      "upcoming": "progress_label only: a step not reached yet",
+      "no_step": "progress_row only: the row on a screen that is in no step"
+    }
+  },
+  "motion": {
+    "phases": [
+      "in",
+      "out",
+      "loop",
+      "count"
+    ],
+    "keyPattern": "motion.<phase>.<value>",
+    "values": {
+      "type": {
+        "enum": [
+          "none",
+          "fade",
+          "slide",
+          "scale",
+          "fade_up",
+          "fade_down",
+          "pop"
+        ],
+        "v2": "adds fade_up, fade_down, pop (the l5 enter kinds)",
+        "only_on_phase": [
+          "in",
+          "out"
+        ]
+      },
+      "distance": {
+        "px": [
+          -400,
+          400
+        ],
+        "only_on_phase": [
+          "in",
+          "out"
+        ]
+      },
+      "duration_ms": {
+        "int": [
+          0,
+          10000
+        ],
+        "only_on_phase": [
+          "in",
+          "out",
+          "loop",
+          "count"
+        ],
+        "v2": "X64: max raised from 5000 (count-up runs to 10 s)"
+      },
+      "delay_ms": {
+        "int": [
+          0,
+          30000
+        ],
+        "v2": "max raised from 10000 (the old part field allows 30 s)",
+        "only_on_phase": [
+          "in",
+          "out"
+        ]
+      },
+      "curve": {
+        "oneOf": [
+          "curve"
+        ],
+        "only_on_phase": [
+          "in",
+          "out"
+        ]
+      },
+      "start": {
+        "enum": [
+          "show",
+          "delay",
+          "after_prev",
+          "scroll"
+        ],
+        "only_on_phase": [
+          "in"
+        ],
+        "v2": "when the entrance starts"
+      },
+      "stagger_ms": {
+        "int": [
+          0,
+          5000
+        ],
+        "only_on_phase": [
+          "in"
+        ],
+        "v2": "wait between the element's items (answers one after another)"
+      },
+      "from": {
+        "num": [
+          -1000000000.0,
+          1000000000.0
+        ],
+        "only_on_phase": [
+          "count"
+        ],
+        "v2": "the number counting starts from"
+      },
+      "effect": {
+        "enum": [
+          "none",
+          "pulse",
+          "shine",
+          "float"
+        ],
+        "only_on_phase": [
+          "loop"
+        ],
+        "v2": "the looping animation"
+      },
+      "in_turn": {
+        "oneOf": [
+          "bool"
+        ],
+        "only_on_phase": [
+          "count"
+        ],
+        "v2": "several numbers count one after another"
+      }
+    },
+    "reader": "the clients read --lg-look-motion-<phase>-<value> (written by lookCss) on the element and keep today's timing when absent (draw-api §10, CR-S5-6)"
+  },
+  "curve": {
+    "oneOf": [
+      {
+        "enum": [
+          "linear",
+          "ease",
+          "ease-in",
+          "ease-out",
+          "ease-in-out"
+        ]
+      },
+      {
+        "cubicBezier": "array [x1,y1,x2,y2]; x1,x2 in [0,1]; y1,y2 in [-2,3]"
+      }
+    ]
+  },
+  "count": {
+    "box": 25,
+    "text": 12,
+    "size": 6,
+    "place": 18,
+    "states": 85,
+    "motion": 17,
+    "total": 163
+  },
+  "roles": [
+    {
+      "id": "page",
+      "owner": "S2"
+    },
+    {
+      "id": "column",
+      "owner": "S2"
+    },
+    {
+      "id": "header_row",
+      "owner": "S5"
+    },
+    {
+      "id": "progress_row",
+      "owner": "S2"
+    },
+    {
+      "id": "progress_track",
+      "owner": "S2"
+    },
+    {
+      "id": "progress_fill",
+      "owner": "S2"
+    },
+    {
+      "id": "progress_label",
+      "owner": "S2"
+    },
+    {
+      "id": "pinned_bar",
+      "owner": "S5"
+    },
+    {
+      "id": "popup",
+      "owner": "S5"
+    },
+    {
+      "id": "footer_row",
+      "owner": "S5",
+      "added": "M0 scout"
+    },
+    {
+      "id": "frame_background",
+      "owner": "S5",
+      "added": "v2 (CR-S5-7)",
+      "elements": [],
+      "note": "Page background; starter file with elements [], goes to S5 at merge"
+    },
+    {
+      "id": "back_button",
+      "owner": "S5",
+      "added": "v2 (CR-S5-7)",
+      "elements": [],
+      "note": "Back button; starter file with elements [], goes to S5 at merge"
+    },
+    {
+      "id": "headline",
+      "owner": "S2"
+    },
+    {
+      "id": "sub_line",
+      "owner": "S3"
+    },
+    {
+      "id": "body_text",
+      "owner": "S3"
+    },
+    {
+      "id": "helper_text",
+      "owner": "S3"
+    },
+    {
+      "id": "legal_text",
+      "owner": "S3"
+    },
+    {
+      "id": "highlight",
+      "owner": "S3"
+    },
+    {
+      "id": "big_number",
+      "owner": "S3"
+    },
+    {
+      "id": "field_label",
+      "owner": "S3",
+      "added": "M0 scout"
+    },
+    {
+      "id": "error_text",
+      "owner": "S3",
+      "added": "M0 scout"
+    },
+    {
+      "id": "chart_label",
+      "owner": "S3"
+    },
+    {
+      "id": "chart_drawing",
+      "owner": "S3"
+    },
+    {
+      "id": "answer_list",
+      "owner": "S4",
+      "added": "v2 (CR-S4-6)",
+      "elements": [],
+      "note": "the answers' list container; starter file look/roles/answer_list.ts with elements [] in S2's v2 bundle, goes to S4 at merge"
+    },
+    {
+      "id": "answer_card",
+      "owner": "S2"
+    },
+    {
+      "id": "answer_text",
+      "owner": "S2"
+    },
+    {
+      "id": "answer_picture",
+      "owner": "S2"
+    },
+    {
+      "id": "answer_tick",
+      "owner": "S4"
+    },
+    {
+      "id": "chip",
+      "owner": "S4"
+    },
+    {
+      "id": "button",
+      "owner": "S4"
+    },
+    {
+      "id": "button_text",
+      "owner": "S4"
+    },
+    {
+      "id": "input",
+      "owner": "S4"
+    },
+    {
+      "id": "unit_switch",
+      "owner": "S4"
+    },
+    {
+      "id": "slider",
+      "owner": "S4",
+      "added": "M0 scout"
+    },
+    {
+      "id": "slider_fill",
+      "owner": "S4",
+      "added": "v2 (CR-S4-10)",
+      "elements": [],
+      "note": "Slider fill. The starter file goes to S4 at merge."
+    },
+    {
+      "id": "slider_handle",
+      "owner": "S4",
+      "added": "v2 (CR-S4-10)",
+      "elements": [],
+      "note": "Slider handle. The starter file goes to S4 at merge."
+    },
+    {
+      "id": "info_card",
+      "owner": "S4"
+    },
+    {
+      "id": "info_card_text",
+      "owner": "S4"
+    },
+    {
+      "id": "group_box",
+      "owner": "S4"
+    },
+    {
+      "id": "review_card",
+      "owner": "S4"
+    },
+    {
+      "id": "review_text",
+      "owner": "S4"
+    },
+    {
+      "id": "picture",
+      "owner": "S5"
+    },
+    {
+      "id": "divider",
+      "owner": "S5",
+      "added": "M0 scout"
+    },
+    {
+      "id": "slot",
+      "owner": "S2",
+      "added": "v2",
+      "elements": [
+        ".lg-el"
+      ],
+      "note": "the part's placement wrapper (rows, width in a row, side-by-side, fine-tune position)"
+    },
+    {
+      "id": "header_counter",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "rating_mark",
+      "owner": "S3",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "rating_avatar",
+      "owner": "S3",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "review_byline",
+      "owner": "S4",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "slide_control",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "compare_handle",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
+    },
+    {
+      "id": "compare_label",
+      "owner": "S5",
+      "added": "v2 (CR-S2-33)"
+    }
+  ],
+  "roles_note": "38 roles (X34: progress_track, progress_fill, progress_label added before G1); owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit. v2: 44 roles (slot added, S2; answer_list (CR-S4-6), slider_fill and slider_handle (CR-S4-10) added, S4; frame_background and back_button added, S5, CR-S5-7); column adds the in-frame question card; answer_picture adds the picture wrapper .lg-l2-media. answer_picture also adds .lg-l2-media on part-choice, part-multi-select, part-yes-no and part-tick-box (CR-S4-7 b), with check 7 for its size and text values. CR-S2-33 brings the total to 51 roles by appending header_counter, rating_mark, rating_avatar, review_byline, slide_control, compare_handle and compare_label after slot.",
+  "g1_roles": [
+    "page",
+    "column",
+    "progress_row",
+    "progress_track",
+    "progress_fill",
+    "progress_label",
+    "headline",
+    "answer_card",
+    "answer_text",
+    "answer_picture"
+  ],
+  "stored": {
+    "saved_theme": "ThemeRecord.looks.<role>.<key>  (KV lg-funnel-themes; written by PATCH /api/admin/leadgen/themes/:id {looks})",
+    "funnel_own": "leadgen_funnels.theme_json.looks.<role>.<key>  (beside theme_id, or inside an inline theme; written by PUT /api/admin/leadgen/funnels/:id/theme {looks}; D9/B3)",
+    "part": "section component node .look.<role>.<key>  (LeadgenComponentNode; written by the sections save; F2 'different here', S6)",
+    "custom_styling": "ThemeRecord.looks.custom_styling / theme_json.looks.custom_styling (string; F11, S9; not a role; refused on node.look)",
+    "values_are_sparse": "only changed keys are stored; a key set to null in a save removes it",
+    "precedence": "per (role, key): part > funnel_own > saved_theme > design default. At each level a new key wins over an old field read through the mapping rows. Old fields keep drawing through today's code until a new-panel save moves them (CONTRACT §6 rule 2: no stored conversion).",
+    "forbidden_key_names": [
+      "dyn",
+      "display_mode",
+      "continue_timing"
+    ],
+    "engine_marker": "leadgen_funnels.theme_json.engine = \"dyn\" (absent = today's data rule). Written only by writeEngineMarker (F5, S9)."
+  },
+  "mapping_row": {
+    "control": "<catalogue control id, e.g. part-choice/style/border>",
+    "entry": "part-…|theme-…|part-defaults|screen-settings",
+    "binding": {
+      "kind": "scalar|widget|action|readonly|\"\" (no binding)",
+      "owner": "…",
+      "path": "… (\"\" for a widget)",
+      "valueMap": [
+        {
+          "option": "<editor label>",
+          "stored": "<stored value>",
+          "path?": "<C6 own path>"
+        }
+      ],
+      "owns?": [
+        "<widget-owned path>"
+      ],
+      "clears?": "[\"<path>\"] or per option {\"<option label>\": [\"<path>\"]}",
+      "typePaths?": {
+        "<part type>": "<path>"
+      }
+    },
+    "kind": "look|behaviour|content",
+    "look_kind": "value|preset|state|motion (look rows only)",
+    "role": "<role id>",
+    "look": [
+      "<key>"
+    ],
+    "options": {
+      "<old option value>": {
+        "<key>": "<look value>"
+      }
+    },
+    "desktop": false,
+    "why": "<behaviour/content rows only>",
+    "owner": "S2|S3|S4|S5",
+    "companions?": {
+      "<look key> or <role>:<look key>": "<constant look value written with the row's value (X64: may name another role), so every CSS property the old field set has one owner>"
+    },
+    "factor?": "X64: a number the old stored value is multiplied by to give the look value (e.g. 1000: seconds -> ms); the read back divides; must round-trip exactly",
+    "binding_paths_v2": "X64: a look row whose binding has no path reads and writes through the binding's owns paths (or a valueMap option's path); each must be a real stored path the reader resolves and round-trips"
+  },
+  "extends": "look-shape.v1.json",
+  "phone": {
+    "suffix": "@phone",
+    "meaning": "any key K may be stored again as K@phone; it applies when the page column is at most design.breakpoints.mobileMax wide (built like @desktop)",
+    "css": "@container lg-page (max-width: <design.breakpoints.mobileMax>)",
+    "never": "@media",
+    "precedence": "K@desktop and K@phone never overlap (mobileMax < desktopMin); between them the base K applies"
+  },
+  "readers": {
+    "markup": "keys marked reader:markup change server markup: lookCss does not draw them; the render input of all four places turns them into the old field the renderer already reads (the inverse of that field's mapping row), in memory only; never stored, never an input of decideEngine (S0 condition, rule T-d2)",
+    "motion": "see motion.reader"
+  },
+  "v2_notes": {
+    "box.visible": "false = the element is not drawn (display none); absent = as today",
+    "place.bleed": "the element reaches its container's edge (no inner padding on that side)"
+  },
+  "count_v1": 107
+}

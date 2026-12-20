@@ -2971,6 +2971,42 @@ function scaleDisplayFontSizes(design: EffectiveFunnelDesign, factor: number): v
   }
 }
 
+/** The size before a text look, following funnelChromeCss (including its later fixed-size overrides).
+ * A Text heading keeps the h2 size. Surfaces without a type token use the page's root size, so nested
+ * elements of the same role don't compound the factor. */
+export function themeTextSize(design: EffectiveFunnelDesign, role: string, selector: string, phone: boolean): string {
+  switch (role) {
+    case "headline":
+      if (selector === "h2.lg-text-heading") return "1.5em";
+      return phone ? design.headline.fontSizeMobile : design.headline.fontSizeDesktop;
+    case "sub_line": return "15px";
+    case "helper_text":
+    case "error_text": return design.validation.errorFontSize;
+    case "legal_text": return "0.75rem";
+    case "field_label":
+      return selector.includes(":has(") && readFieldDefaults(design)?.label === "inside_field"
+        ? "0.75rem" : design.subheadline.fontSize;
+    case "progress_label":
+      if (selector.includes("[data-lg-dyn-progress]")) return "10px"; // l6 progress and progress-preview
+      return selector.includes(".lg-frame-progress-") ? "0.75rem" : "0.7rem";
+    case "answer_text":
+      if (selector === ".lg-tscard-title" && phone) return "14.5px";
+      return selector === ".lg-card-title" || selector === ".lg-tscard-title"
+        ? design.iconCard.titleFontSize : design.primaryButton.fontSize;
+    case "answer_picture":
+      if (selector === ".lg-card-icon") return design.iconCard.iconSize;
+      return selector === ".lg-card-img-placeholder" ? "0.75rem" : "1em";
+    case "pinned_bar":
+    case "answer_card":
+      return selector.includes(".lg-continue") || selector.includes(".lg-btn-answer") ? design.primaryButton.fontSize : "1rem";
+    case "button":
+    case "button_text": return design.primaryButton.fontSize;
+    case "back_button": return design.backButton.fontSize;
+    case "input": return design.input.fontSize;
+    default: return "1rem";
+  }
+}
+
 // Exported for X07 (presets.ts "Answer text" size step): the SAME scaler the
 // theme's own s/m/l text ramp uses, so a choice's S/L text lands on the same
 // arithmetic as the theme's (px/rem/em; anything else passes through).
