@@ -5,10 +5,11 @@
 // dyn) into the funnel's own looks; the look sheet then draws it at its level's precedence. Read through the one walk
 // (project.ts lookSources / effectiveLook: rows in order, a later control wins, invalid values skipped). Nothing is
 // added when no other level stores the key: the same object back, bytes unchanged. Pure.
-import { MAP_ROWS, type MapRow } from "./map/index";
+import { isFrameBrandLogoLayout } from "../designs/frames";
+import { MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, lookSources, rowRoles, type StoredLooks } from "./project";
 import type { Looks, LookScope, LookValues } from "./shape";
-import { mergeThemeLooks } from "./css";
+import { funnelLooksOf, mergeThemeLooks } from "./css";
 import { partLookRows, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
@@ -67,11 +68,20 @@ export function contentJsonWithOldLooks(contentJson: unknown, levels: { saved?: 
  *  where the saved theme stores the same key; the same object when nothing applies. */
 export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks | undefined, themeJson: unknown,
   frameConfig: unknown, rows: readonly MapRow[] = MAP_ROWS): Looks | undefined {
-  if (!saved) return funnel;
+  const layout = stores(funnel, "brand_strip", "place.variant");
+  if (!saved && !layout) return funnel;
   const parse = (v: unknown) => { try { return typeof v === "string" ? JSON.parse(v) : v; } catch { return undefined; } };
+  const frame = parse(frameConfig);
+  // Without a strip the markup reader would create a group containing only layout and invalidate the entire frame.
+  if (layout && !isObj(frame?.brand_logos)) {
+    const strip = { ...funnel?.brand_strip };
+    delete strip["place.variant"];
+    funnel = { ...funnel, brand_strip: strip };
+  }
+  if (!saved) return funnel;
   const funnelRows = rows.filter(r => r.kind === "look" && r.role !== "" && ["frame", "theme", "funnel-theme"].includes(r.binding?.owner));
   return liftOldFields(funnel, "funnel", [saved], { savedTheme: saved, funnelTheme: funnel,
-    old: { funnel: { theme: parse(themeJson) ?? undefined, frame: parse(frameConfig) ?? undefined } } }, funnelRows);
+    old: { funnel: { theme: parse(themeJson) ?? undefined, frame: frame ?? undefined } } }, funnelRows);
 }
 
 /** A served bundle's sections and pop-ups (rows with content_json) with nodesWithOldLooks applied, in memory; the same
@@ -92,6 +102,27 @@ export function sectionsWithOldLooks<S extends { section: { content_json?: unkno
   return sections === resolved.sections && popups === resolved.popups ? resolved : { ...resolved, sections, popups };
 }
 
+/** The funnel may store its required layout solely in looks. Copy only the strip so validateFrameConfig
+ *  still sanitizes the free text that PUT serializes. A present leaf, including null, must pass on its own. */
+function withBrandLayout(frame: Obj, looks: Looks | undefined, rows: readonly MapRow[]): Obj {
+  const group = frame.brand_logos;
+  if (!looks?.brand_strip || !isObj(group) || Object.hasOwn(group, "layout")) return frame;
+  for (const row of rows) {
+    if (row.kind !== "look" || row.role !== "brand_strip" || row.binding?.owner !== "frame") continue;
+    const field = shownField(row, frame, looks);
+    if (field?.path === "brand_logos.layout" && isFrameBrandLogoLayout(field.stored)) {
+      return { ...frame, brand_logos: { ...group, layout: field.stored } };
+    }
+  }
+  return frame;
+}
+
+/** Only the funnel's own mapped layout participates in validation, before defaults or overrides merge. */
+export function frameForValidation(frame: Obj, themeJson: unknown): Obj {
+  if (!isObj(frame.brand_logos)) return frame;
+  return withBrandLayout(frame, funnelLooksOf(themeJson), rowsForRole("brand_strip"));
+}
+
 /** S2 item 5: the stored frame config with each frame look control's old field filled, in memory only, from the
  *  stored looks (saved theme overlaid by the funnel's own) where the frame holds none of its old fields: the read-back
  *  of the frame editor (write-through.ts shownField), so every drawer that still reads the old field (e.g. the
@@ -106,7 +137,7 @@ export function frameConfigWithLooks(frameConfig: unknown, levels: { saved?: Loo
   const looks = mergeThemeLooks(levels.saved, levels.funnel);
   let out: Obj | undefined;
   for (const row of rows) {
-    // Only the progress labels: the l6 client colours them from the old fields alone. The bar's fill and thickness are
+    // The l6 client colours progress labels from the old fields alone. The bar's fill and thickness are
     // drawn by the look sheet; filling their old fields would draw them a second time (check 7 X34: "no fill").
     if (row.kind !== "look" || row.role !== "progress_label" || row.binding?.owner !== "frame") continue;
     const shown = shownField(row, out ?? frame, looks);
@@ -119,5 +150,6 @@ export function frameConfigWithLooks(frameConfig: unknown, levels: { saved?: Loo
     for (const k of segs.slice(0, -1)) at = at[k] as Obj;
     at[segs.at(-1)!] = shown.stored;
   }
-  return out === undefined ? frameConfig : typeof frameConfig === "string" ? JSON.stringify(out) : out;
+  const view = withBrandLayout(out ?? frame, looks, rows);
+  return view === frame ? frameConfig : typeof frameConfig === "string" ? JSON.stringify(view) : view;
 }

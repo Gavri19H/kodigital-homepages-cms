@@ -29,7 +29,7 @@ import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
 import { funnelLooksOf } from "../../public/leadgen/look/index";
-import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
+import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
@@ -6271,9 +6271,7 @@ export function renderComposedVariantPreview(
   const dynamicPage = decideEngine({ config: liveConfig.header ? { ...liveConfig, header: undefined } : liveConfig,
     themeDyn: page.themeDyn, framePacks: page.framePacks,
     marker: readEngineMarker(input.funnel.theme_json) }) === "dyn";
-  // S2 item 5 (serve.ts renderFunnelShell): on a dyn page the frame draws each frame look control's stored value through
-  // its old field too, in memory (look/precedence.ts frameConfigWithLooks; progress look fields only, so the progress
-  // style, packs and design tokens above stay as they are). Nothing stored in looks: the same composition.
+  // As in serve.ts, draw the label colours and strip layout without changing the progress style or packs above.
   const shownFrame = dynamicPage ? frameConfigWithLooks(frameSource.frame_config_json, looks) : frameSource.frame_config_json;
   const composition = shownFrame === frameSource.frame_config_json ? plainComposition
     : resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame as string }, design, input.themeRecord ?? null);
@@ -6498,7 +6496,8 @@ async function composedVariantPreviewResponse(
     } else if (!isRecord(raw)) {
       fields["draft_frame_config"] = "draft_frame_config must be a JSON object or null";
     } else {
-      const v = validateFrameConfig(raw);
+      const theme = body["draft_theme"] === undefined ? owner.funnel.theme_json : body["draft_theme"];
+      const v = validateFrameConfig(frameForValidation(raw, theme));
       problems.push(...v.problems);
       if (v.config !== null) draftFrameConfig = raw;
     }
@@ -6648,7 +6647,7 @@ async function composedVariantPreviewResponse(
     // what is about to render.
     const previewFrame = resolveEffectiveFrameOnly({
       frame_config_json: draftFrameConfig === undefined ? owner.funnel.frame_config_json : draftFrameConfig === null ? null : JSON.stringify(draftFrameConfig),
-      theme_json: owner.funnel.theme_json,
+      theme_json: draftTheme === undefined ? owner.funnel.theme_json : draftTheme === null ? null : JSON.stringify(draftTheme),
       frame_overrides_json: draftFrameOverrides === undefined ? variant.frame_overrides_json : draftFrameOverrides === null ? null : JSON.stringify(draftFrameOverrides),
       // R2 P3 BLOCKER FIX: without this a template-seeded funnel resolved NO
       // frame here, so footerLegalPagePicks saw nothing and the canvas fell
@@ -8235,10 +8234,11 @@ function readFunnelV25State(
     const parsed = parseJsonColumn(frameRaw);
     if (isRecord(parsed)) {
       state.frameConfigured = true;
-      state.rawFrame = parsed;
+      // Both effective-frame checks and computeFunnelV25Problems validate this same funnel layer.
+      state.rawFrame = frameForValidation(parsed, funnel.theme_json);
       const compat = parsed["compat"];
       state.allowSectionChrome = isRecord(compat) && compat["allow_section_chrome"] === true;
-      const validation = validateFrameConfig(parsed);
+      const validation = validateFrameConfig(state.rawFrame);
       if (validation.config !== null) {
         state.effectiveFrameConfig = effectiveFrame(validation.config, null, null, savedTemplateDefaults).frame;
       }

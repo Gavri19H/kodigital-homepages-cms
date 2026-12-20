@@ -67,15 +67,15 @@ import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionConten
 import { sectionLogoUrls, type LogoDimensions, type ShellLogoNode } from "./components/presets";
 import { COMPONENT_CATALOG } from "./components/registry";
 import { frameLogoUrls } from "./designs/frame";
-// Round-4 P4a-adj (P5a runtime seam #1, CTA visibility): frame-only resolution
-// (no theme/tokens) + the P2a composed-group evaluator, both reused here (NOT
-// re-derived) so a CTA condition and a section dependency conditional can never
+// Round-4 P4a-adj: reuse frame-only resolution and the P2a composed-group
+// evaluator here so a CTA condition and a section dependency conditional can never
 // diverge on operator meaning. Deliberately resolver.ts (not serve.ts): serve.ts
 // imports mintFunnelAttempt FROM attempt.ts, so attempt.ts importing this back
 // FROM serve.ts would be circular; resolver.ts sits BELOW both (serve.ts and
 // attempt.ts each already import resolver.ts, never the reverse).
 import { effectiveFrame, validateFrameConfig, parseSavedFrameTemplateDefaults, footerLegalPagePicks } from "./designs/frames";
 import type { EffectiveFrameConfig, FrameOverrides, StoredFrameConfig, FrameCtaSlotConfig } from "./designs/frames";
+import { frameForValidation } from "./look/precedence";
 import { conditionalMet, type LeadgenPayloadConditional, type LeadgenPayloadConditionGroup } from "../../leadgen/payload";
 import { offerHasOwnClickUrl } from "../../leadgen/macros";
 // LeadGen Rework §4.3-3: the ONE pure checkpoint-plane derivation (shared by
@@ -2540,7 +2540,7 @@ export function resolveEffectiveFrameOnly(source: {
   // The saved-template-only case has no funnel layer to validate; effectiveFrame
   // composes FRAME_TEMPLATES[savedDefaults.template].defaults ⊕ savedDefaults
   // (⊕ the variant overrides below) — the same merge order as every other path.
-  const frameValidation = rawFrame === null ? { config: null } : validateFrameConfig(rawFrame);
+  const frameValidation = rawFrame === null ? { config: null } : validateFrameConfig(frameForValidation(rawFrame, source.theme_json));
   if (frameValidation.config === null && !savedTemplateOnly) return null;
   const rawOverrides = parseFrameJsonColumn(source.frame_overrides_json ?? null);
   let frameOverrides: FrameOverrides | null = null;

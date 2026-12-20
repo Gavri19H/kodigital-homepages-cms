@@ -1923,6 +1923,10 @@ function validateFreeText(value: unknown, push: FramePush): void {
 }
 
 // 10F brand_logos — a single object {enabled, items[], layout, slot?, align?, pages?}.
+export function isFrameBrandLogoLayout(value: unknown): value is FrameBrandLogosConfig["layout"] {
+  return inEnum(value, FRAME_BRAND_LOGO_LAYOUTS);
+}
+
 function validateBrandLogos(value: unknown, push: FramePush): void {
   const base = "frame.brand_logos";
   if (!isRecord(value)) {
@@ -1930,7 +1934,7 @@ function validateBrandLogos(value: unknown, push: FramePush): void {
     return;
   }
   if (typeof value["enabled"] !== "boolean") push("error", `${base}.enabled`, "Brand logos 'enabled' must be true or false.");
-  if (!inEnum(value["layout"], FRAME_BRAND_LOGO_LAYOUTS)) {
+  if (!isFrameBrandLogoLayout(value["layout"])) {
     push("error", `${base}.layout`, `The brand-logos layout must be one of: ${FRAME_BRAND_LOGO_LAYOUTS.join(", ")}.`);
   }
   if (!Array.isArray(value["items"])) {
