@@ -15,6 +15,7 @@ import { progressColours, stepLabelColours } from "../src/public/leadgen/dynamic
 import { resolveFrameComposition } from "../src/public/leadgen/serve";
 import { frameLookEdits, writeFrameEdits } from "../src/public/leadgen/look/write-through";
 import { oldFieldOf } from "../src/public/leadgen/look/project";
+import { markupRecord } from "../src/public/leadgen/look/reader";
 import type { LookValues } from "../src/public/leadgen/look/shape";
 
 type Obj = Record<string, unknown>;
@@ -116,7 +117,7 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
   it("planted: progress label colours stored as looks still colour the dyn_sections step labels", () => {
     const authored = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_active: "own_0f1f3d",
       label_upcoming: "own_7a90ab" } };
-    const through = writeFrameEdits("lgf_x", {}, authored, frameLookEdits({}, authored, undefined))!;
+    const through = writeFrameEdits("lgf_x", {}, authored, frameLookEdits({ progress: { style: authored.progress.style } }, authored, undefined))!;
     expect(through.frame).toEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections",
       label_upcoming: "own_7a90ab" } });
     const stored = JSON.stringify(through.frame);
@@ -134,6 +135,49 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
     expect(drawn(stored)).toEqual(["currentColor", { color: "#7a90ab", opacity: "1" }]);
     const filled = frameConfigWithLooks(stored, { funnel: through.theme.looks as never });
     expect(drawn(filled)).toEqual(["#0f1f3d", { color: "#7a90ab", opacity: "1" }]);
+    expect(stored).toBe(JSON.stringify(through.frame));
+  });
+
+  it("planted: progress label colours survive migrating the named steps style in the same save", () => {
+    const authored = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_active: "own_0f1f3d",
+      label_upcoming: "own_7a90ab" } };
+    // CR-S2-41/E: c2d191f1 theme-progress.json:2 stands in only until all four /F rows land.
+    const fixtureLine = '{"control":"theme-progress/style/style","entry":"theme-progress","binding":{"kind":"scalar","owner":"frame","path":"progress.style","valueMap":[{"option":"Off","stored":"hidden"},{"option":"Thin bar","stored":"bar"},{"option":"Counter + bar","stored":"dyn_counter"},{"option":"Named steps","stored":"dyn_sections"},{"option":"Numbered","stored":"numbered"},{"option":"Dots","stored":"dots"},{"option":"Percent","stored":"percent"},{"option":"Icon on track","stored":"icon_on_track"}]},"kind":"look","look_kind":"preset","role":"progress_row","look":["place.variant"],"options":{"hidden":{"place.variant":"hidden"},"bar":{"place.variant":"bar"},"dyn_counter":{"place.variant":"dyn_counter"},"dyn_sections":{"place.variant":"dyn_sections"},"numbered":{"place.variant":"numbered"},"dots":{"place.variant":"dots"},"percent":{"place.variant":"percent"},"icon_on_track":{"place.variant":"icon_on_track"}},"desktop":false,"why":"","owner":"S5"},';
+    const fixture: MapRow = JSON.parse(fixtureLine.slice(0, -1));
+    const controls = [fixture.control, "theme-progress/look/show-the-label-e-g-step-2-of-5",
+      "theme-progress/look/position", "theme-progress/look/position-on-phones"];
+    const progressRows = MAP_ROWS.filter(r => controls.includes(r.control));
+    expect(progressRows.map(r => r.control).sort()).toEqual(controls.sort());
+    const beforeF = progressRows.every(r => r.kind === "" && r.look_kind === "" && !r.look.length && r.owner === "S2");
+    if (!beforeF) {
+      for (const row of progressRows) expect(row).toMatchObject({ kind: "look", look_kind: "preset", owner: "S5" });
+      expect(MAP_ROWS.filter(r => r.control === "theme-progress/style/style")).toStrictEqual([fixture]);
+      expect(JSON.stringify(MAP_ROWS.find(r => r.control === "theme-progress/style/style")) + ",").toBe(fixtureLine);
+    }
+    const rows = beforeF ? [...frameRows, fixture] : frameRows;
+    const unchanged = frameLookEdits({ progress: { style: authored.progress.style } }, authored, undefined, rows);
+    expect(unchanged.map(e => e.row.binding.path)).toEqual(["progress.label_active"]);
+    const edits = beforeF ? frameLookEdits({}, authored, undefined, rows) : frameLookEdits({}, authored, undefined);
+    const through = writeFrameEdits("lgf_x", {}, authored, edits, rows)!;
+    const looks = through.theme.looks as Record<string, LookValues>;
+    expect(looks.progress_row!["place.variant"]).toBe(authored.progress.style);
+    expect(looks.progress_label!["state.picked.text_colour"]).toBe("#0f1f3d");
+    expect(through.frame).toStrictEqual({ version: 1, template: "header-footer", progress: { label_upcoming: "own_7a90ab" } });
+
+    const stored = JSON.stringify(through.frame);
+    const filled = frameConfigWithLooks(stored, { funnel: looks }, rows);
+    const view = markupRecord(JSON.parse(filled as string), looks, rows);
+    expect(view).toEqual(authored);
+    const design = getFunnelDesign(null);
+    const composition = resolveFrameComposition({ frame_config_json: JSON.stringify(view), theme_json: null,
+      frame_overrides_json: null, saved_template_defaults: null }, design, null)!;
+    const html = renderQuoteFrame({ effectiveTokens: composition.effectiveTokens, frame: composition.frame, sectionsHtml: "",
+      bannersMountHtml: "", sectionCount: 3, designId: design.id, funnelId: "lgf_x", funnelVariantId: "lgn_x", quoteId: "lgq_x",
+      root: { funnelId: "lgf_x", funnelVariantId: "lgn_x", quoteId: "lgq_x", contentVersion: 1 } } as Parameters<typeof renderQuoteFrame>[0]);
+    const classes = /class="([^"]*\blg-frame-progress--dyn_sections\b[^"]*)"/.exec(html)?.[1] ?? "";
+    const colours = progressColours(classes, "line");
+    expect([stepLabelColours(true, "currentColor", colours).color, stepLabelColours(false, "currentColor", colours)])
+      .toEqual(["#0f1f3d", { color: "#7a90ab", opacity: "1" }]);
     expect(stored).toBe(JSON.stringify(through.frame));
   });
 });
