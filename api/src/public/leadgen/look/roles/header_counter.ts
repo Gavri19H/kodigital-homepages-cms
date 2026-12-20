@@ -1,7 +1,7 @@
-// Step words sit on the counter itself. The numeric ::before inherits its text style from the same host.
+// No mapped control styles the header counter directly, so it offers no look elements.
 import type { RoleDef } from "../roles";
 
 export const role: RoleDef = {
   id: "header_counter", label: "Header counter", owner: "S5",
-  elements: [{ part: "frame", selector: ".lg-frame-header-counter" }],
+  elements: [],
 };

@@ -15,11 +15,10 @@ afterEach(() => vi.unstubAllGlobals());
 it.each(["step_words", "number"] as const)("declares one theme-only %s counter through updates and preview", async format => {
   const registry = roleRegistry([role], [role.id]);
   expect(role).toMatchObject({ id: "header_counter", label: "Header counter", owner: "S5" });
-  expect(role.elements.map(el => el.part)).toEqual(["frame"]);
-  expect(THEME_ONLY_PARTS.has(role.elements[0]!.part)).toBe(true);
+  expect(role.elements).toEqual([]);
   const elements = registry.declareElements("frame");
-  expect(elements).toStrictEqual([{ role: "header_counter", selector: ".lg-frame-header-counter" }]);
-  const { selector } = elements[0]!;
+  expect(elements.some(el => el.role === "header_counter")).toBe(false);
+  const selector = ".lg-frame-header-counter";
 
   const screens = ["a", "b", "c"];
   const counter = { place: "header" as const, format, total: 7, hide_on: ["b"], bar_hide_on: ["c"] };

@@ -9,9 +9,7 @@ import v1 from "../src/public/leadgen/look/shape.v1.json";
 
 const control = "[data-lg-slide-nav] > button";
 const additions: RoleDef[] = [
-  { id: "header_counter", label: "Header counter", owner: "S5", elements: [
-    { part: "frame", selector: ".lg-frame-header-counter" },
-  ] },
+  { id: "header_counter", label: "Header counter", owner: "S5", elements: [] },
   { id: "rating_mark", label: "Rating mark", owner: "S3", elements: [
     { part: "part-rating", selector: "[data-lg-rating-star]" },
     { part: "part-reviews", selector: "[data-lg-rating-star]" },
@@ -25,8 +23,11 @@ const additions: RoleDef[] = [
   ] },
   { id: "slide_control", label: "Slide control", owner: "S5", elements: [
     { part: "part-slides", selector: control },
+    { part: "part-slides", selector: "[data-studio-layout-slide-nav] > button" },
     { part: "part-reviews", selector: control },
+    { part: "part-reviews", selector: "[data-studio-layout-slide-nav] > button" },
     { part: "part-story", selector: control },
+    { part: "part-story", selector: "[data-studio-layout-slide-nav] > button" },
   ], states: { picked: '&[aria-selected="true"], &[aria-current="true"]' } },
   { id: "compare_handle", label: "Compare handle", owner: "S5", elements: [
     { part: "part-beforeafter", selector: "[data-lg-compare-handle]" },
@@ -69,14 +70,14 @@ describe("v2 role additions (CR-S2-33)", () => {
   });
 
   it("declares each host in its own scope and resolves picked on the slide control itself", () => {
-    const picked = `${control}[aria-selected="true"], ${control}[aria-current="true"]`;
+    const picked = (sel: string) => `${sel}[aria-selected="true"], ${sel}[aria-current="true"]`;
     for (const expected of additions) {
       const { id, elements } = expected;
       expect(roleById(id), id).toStrictEqual(expected);
       for (const part of new Set(elements.map(el => el.part))) {
         const declared = declareElements(part).filter(el => el.role === id);
         expect(declared, `${part} ${id}`).toStrictEqual(elements.filter(el => el.part === part).map(({ selector }) => ({
-          role: id, selector, ...(id === "slide_control" && { states: { picked } }),
+          role: id, selector, ...(id === "slide_control" && { states: { picked: picked(selector) } }),
         })));
       }
     }

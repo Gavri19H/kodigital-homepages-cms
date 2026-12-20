@@ -14,6 +14,7 @@ import { chromium, type Browser } from "playwright";
 import { vi } from "vitest";
 import { snapshotToSql } from "../../scripts/dyn-guard/seed-sql";
 import { load } from "../../scripts/dyn-look/check7";
+import { embedFn } from "../../src/admin/leadgen/embed-fn";
 import { entryForNode } from "../../src/admin/leadgen/inspector/engine";
 import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
 import { studioOffersScript } from "../../src/admin/leadgen/studio/play";
@@ -24,9 +25,11 @@ import { PUBLIC_ID_PREFIXES, ULID_LENGTH } from "../../src/leadgen/ids";
 import { validateSectionContent, type LeadgenComponentNode } from "../../src/public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../src/public/leadgen/components/registry";
 import { variablesArea } from "../../src/public/leadgen/dynamic/l1/area";
+import { rankBarCss, rankBarWidth } from "../../src/public/leadgen/dynamic/l3/rank-bar";
 import { progressArea } from "../../src/public/leadgen/dynamic/l6/progress-area";
 import { projectCheckout } from "../../src/public/leadgen/dynamic/l9/model";
 import { valueCanvasScript } from "../../src/public/leadgen/dynamic/r6-p06/preview-values";
+import { paintLayoutCanvas } from "../../src/public/leadgen/dynamic/r6-p07/canvas";
 import { LOOK_SCOPE, ROLES, lookKeyOffered, roleById, roleSelectors } from "../../src/public/leadgen/look/index";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
@@ -244,9 +247,9 @@ function shellFor(today: Renderer, variant: Row, section: Row): string {
     { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string });
 }
 
-// Studio paints the comparison from the saved draft outside the script-free iframe.
-// Use its actual painter on the admin reply, including the Preview pane's own load path.
-const ASSEMBLE_COMPARISON = `(async ({ html, canvas, state }) => {
+// Studio paints comparisons and slides from the saved draft outside the script-free iframe.
+// Use its actual painters on the admin reply, including the Preview pane's own load path.
+const ASSEMBLE_COMPARISON = `(async ({ html, canvas, state, slides }) => {
   const pane = document.createElement("iframe");
   pane.setAttribute("sandbox", "allow-same-origin");
   if (canvas) pane.id = "lg-studio-canvas-frame";
@@ -255,9 +258,14 @@ const ASSEMBLE_COMPARISON = `(async ({ html, canvas, state }) => {
   const loaded = new Promise(resolve => pane.onload = resolve);
   document.body.appendChild(pane);
   await loaded;
-  const inspector = { studio: { state: () => state } };
-  ${valueCanvasScript}
-  await Promise.resolve();
+  if (slides) {
+    const drawLayout = ${embedFn(paintLayoutCanvas)};
+    drawLayout(pane.contentDocument, state.content.components, {}, ${embedFn(rankBarWidth)}, ${JSON.stringify(rankBarCss)});
+  } else {
+    const inspector = { studio: { state: () => state } };
+    ${valueCanvasScript}
+    await Promise.resolve();
+  }
   return "<!doctype html>" + pane.contentDocument.documentElement.outerHTML;
 })`;
 
@@ -265,9 +273,14 @@ const ASSEMBLE_COMPARISON = `(async ({ html, canvas, state }) => {
 function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row, progress: Progress | null = null): Promise<string> {
   return withProgress(h, progress, async () => {
     const html = await drawStored(h, stage, place, section);
-    if (stage !== h.everyPart || section.section_name !== "part-beforeafter" || place === "play") return html;
-    return assemble(ASSEMBLE_COMPARISON, { html, canvas: place === "canvas",
-      state: { public_id: section.public_id, content: parse(section.content_json) } });
+    if (place === "play") return html;
+    const content = parse(section.content_json) as { components: LeadgenComponentNode[] };
+    const hasSlides = (node: LeadgenComponentNode): boolean =>
+      entryForNode(node) === "part-slides" || !!node.children?.some(hasSlides);
+    const slides = content.components.some(hasSlides);
+    if (!slides && (stage !== h.everyPart || section.section_name !== "part-beforeafter")) return html;
+    return assemble(ASSEMBLE_COMPARISON, { html, canvas: place === "canvas", slides,
+      state: { public_id: section.public_id, content } });
   });
 }
 async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row): Promise<string> {

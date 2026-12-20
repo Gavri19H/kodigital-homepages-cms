@@ -74,7 +74,11 @@ function matches(root: MiniNode, selector: string) {
 
 function checkDeck(part: string, host: MiniNode, nav: typeof modes[number], advance = true) {
   const declarations = registry.declareElements(part);
-  expect(declarations).toEqual([{ role: "slide_control", selector: control, states: { picked } }]);
+  const canvas = "[data-studio-layout-slide-nav] > button";
+  expect(declarations).toEqual([
+    { role: "slide_control", selector: control, states: { picked } },
+    { role: "slide_control", selector: canvas, states: { picked: `${canvas}[aria-selected="true"], ${canvas}[aria-current="true"]` } },
+  ]);
   const { selector, states } = declarations[0]!;
   const section = host.parentNode!;
   const bar = host.querySelector(`[data-lg-slide-nav="${nav}"]`)!;
@@ -113,7 +117,7 @@ function checkDeck(part: string, host: MiniNode, nav: typeof modes[number], adva
 
 it("declares each navigation button once and follows the current slide across all container writers", () => {
   expect(role).toMatchObject({ id: "slide_control", label: "Slide control", owner: "S5" });
-  expect(role.elements).toHaveLength(3);
+  expect(role.elements).toHaveLength(6);
   for (const type of L3_CONTAINER_TYPES) for (const nav of modes) {
     const show_as = { mode: "slides", nav };
     const node = { type, props: { dyn: { show_as } } };
