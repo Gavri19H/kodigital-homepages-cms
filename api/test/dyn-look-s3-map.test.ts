@@ -47,7 +47,7 @@ export function parityProblems(rows: Row[], universe: string[]): string[] {
     if (seen.has(r.control)) out.push(`duplicate row ${r.control}`);
     seen.add(r.control);
     if (!universe.includes(r.control)) out.push(`row for a control not in the catalogue: ${r.control}`);
-    if (!["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
+    if (!["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look" && !["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
     if (r.kind === "look" && (!r.role || !r.look?.length)) out.push(`look row without role/look keys: ${r.control}`);
     if (r.kind !== "look" && r.kind && !r.why) out.push(`${r.kind} row without why: ${r.control}`);
@@ -96,6 +96,9 @@ describe("dyn-look-s3-map", () => {
       expect(parityProblems([b], u)).toEqual(["no row for a"]);
       expect(parityProblems([a, b, a], u)).toEqual(["duplicate row a"]);
       expect(parityProblems([{ control: "a", entry: "x", why: "w" }, b], u)).toEqual(["row without kind: a"]);
+    });
+    it("planted: an empty kind without an X20 explanation is caught", () => {
+      expect(parityProblems([{ control: "a", entry: "x", kind: "" }], ["a"])).toEqual(["row without kind: a"]);
     });
     it("universe = 406 part controls + 20 theme controls (recount at 8f862743)", () => {
       expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(406);
