@@ -19,6 +19,7 @@ import {
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
+import { isRowMembership } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { bindingHomes } from "../../src/public/leadgen/look/project";
 import { endsWithSelector, splitSelectorList } from "../../src/public/leadgen/look/roles";
@@ -214,7 +215,11 @@ const markup = (prop: string, drawings: Record<string, string>): Check => ({
 function bindsMarkup(row: MapRow, key: string, value: LookValue): boolean {
   const b = row.binding;
   if (!row.look_kind || row.desktop || !b || (b.owner !== "part" && b.owner !== "frame")) return false;
-  const home = bindingHomes(row).length === 1 || Object.values(b.typePaths ?? {}).some(Boolean);
+  // A slot action needs both run leaves. A truncated action must not pass as a single home.
+  const homes = bindingHomes(row);
+  const run = row.role === "slot" && key === "place.row" && b.kind === "action";
+  if (run && (!isRowMembership(b) || homes.length !== 2 || !row.look.includes(key) || !lookKeyOffered(row.role, key))) return false;
+  const home = run || homes.length === 1 || Object.values(b.typePaths ?? {}).some(Boolean);
   const options = Object.entries(row.options).filter(([, values]) => values[key] === value);
   if (options.length) return options.some(([name]) => {
     const entries = b.valueMap.filter(e => (typeof e.stored === "string" ? e.stored : JSON.stringify(e.stored)) === name);
@@ -303,7 +308,9 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "place.offset_x": offset(0, [14, -9]),
   "place.offset_y": offset(1, [-11, 7]),
   "place.self": { props: ["justify-self", "align-self"], samples: ["end", "center"], want: v => `${v} ${v}` },
-  "place.row": markup("part row", { with_next: "slot followed by another slot", own: "standalone part" }),
+  "place.row": markup("part row", {
+    with_next: "slot followed by another slot", own: "standalone part", with_next_keep: "slots kept side by side",
+  }),
   "place.region": markup("position in frame or answer", {
     in_card: "inside card", top: "above header or answer", under_header: "directly below header", above_unit: "above section",
   }),
@@ -315,6 +322,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     numbered: "numbered steps", dots: "empty step circles", bar: "plain progress bar", percent: "striped progress bar",
     icon_on_track: "progress bar with thumb", dyn_counter: "counter with bar", dyn_sections: "labelled segments",
     hidden: "frame without progress", no_label: "hidden step label", label: "visible step label",
+    row: "wrapping logo row", grid: "four-column logo grid",
   }),
   "place.content_align": {
     props: ["justify-content", "align-items", "text-align", "flex-direction"], samples: ["right", "left", "center"],
@@ -579,8 +587,17 @@ function measureInPage(arg: MeasureArg): Measured[] {
     if (!slot?.parentElement?.matches(".lg-el-row")) {
       return el.parentElement && !el.closest?.(".lg-el-row") ? "standalone part" : "";
     }
-    return slot.children.length && slot.nextElementSibling?.matches(".lg-el") && slot.nextElementSibling.children.length
-      ? "slot followed by another slot" : "end of shared row";
+    const row = slot.parentElement, next = slot.nextElementSibling;
+    if (!slot.children.length || !next?.matches(".lg-el") || !next.children.length) return "end of shared row";
+    if (!shown(row) || !shown(slot) || !shown(next) || !Array.from(slot.children).some(shown) ||
+      !Array.from(next.children).some(shown)) return "hidden row member";
+    if (row.getAttribute("data-mobile") !== "keep") return "slot followed by another slot";
+    // The keep marker alone survives a dropped mobile rule. Verify the actual flex line and boxes.
+    const a = slot.getBoundingClientRect(), b = next.getBoundingClientRect();
+    const ordered = style(row, "direction") === "rtl" ? b.left + b.width <= a.left : a.left + a.width <= b.left;
+    const overlap = Math.max(a.top, b.top) < Math.min(a.top + a.height, b.top + b.height);
+    return style(row, "display") === "flex" && style(row, "flex-direction") === "row" && style(row, "flex-wrap") === "nowrap"
+      && a.width > 0 && b.width > 0 && ordered && overlap ? "slots kept side by side" : "kept slots do not share an ordered flex line";
   };
   const mediaOf = (choice: DomEl) => choice.querySelector(".lg-l2-media") ??
     choice.querySelector(".lg-card-img,.lg-card-img-placeholder,.lg-card-icon");
@@ -612,6 +629,21 @@ function measureInPage(arg: MeasureArg): Measured[] {
     return between.every(s => top(row) > top(s)) ? "above section" : "";
   };
   const variant = (el: DomEl) => {
+    if (arg.role === "brand_strip") {
+      const strip = el.querySelector(".lg-logo-strip");
+      if (!shown(el) || !shown(strip) || !Array.from(strip.children).some(shown)) return "";
+      const display = style(strip, "display");
+      // A laid-out grid exposes its used track widths. Both choices become the same grid on phones.
+      if (display === "grid") {
+        const tracks = style(strip, "grid-template-columns").split(/\s+/);
+        if (!tracks.every(t => t.endsWith("px") && parseFloat(t) > 0)) return "";
+        if (w.innerWidth <= 480) return tracks.length === 2 ? "two columns on phones (row and grid are indistinguishable)"
+          : `${tracks.length} phone columns instead of two`;
+        return tracks.length === 4 ? "four-column logo grid" : `${tracks.length} logo columns`;
+      }
+      return w.innerWidth > 480 && display === "flex" && style(strip, "flex-direction") === "row" &&
+        style(strip, "flex-wrap") === "wrap" ? "wrapping logo row" : "";
+    }
     if (arg.role === "progress_label") {
       if (!shown(el.closest?.(".lg-frame-progress"))) return "";
       if (el.matches(".lg-progress-track") && shown(el)) return "hidden step label";
