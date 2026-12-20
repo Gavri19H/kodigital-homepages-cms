@@ -39,7 +39,6 @@ import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
-import { CLASSIC_PROGRESS_TRACK } from "./roles/progress_track";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
   type LookValue, type LookValues, type Looks, type RoleId,
@@ -587,22 +586,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const size = textBase(selector);
     return ["font-size", scale === 1 ? size : scaleCssLength(size, scale)];
   } : undefined;
-  // X57 #42: named steps and counters set their own heights. The classic icon row shares its marker
-  // size with the fill's disc and glyph and the wrapper's end padding (default-funnel/styles.ts).
-  const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
-    let decls = scaled ? [...common, scaled(el.sel)] : common;
-    if (trackHeight !== undefined) {
-      if (el.sel !== CLASSIC_PROGRESS_TRACK) {
-        decls = decls.filter(([p]) => p !== "height");
-        if (!decls.length) continue;
-      } else if (el.container && trackHeight !== "auto") {
-        const row = { sel: `:where(${el.container}).lg-frame-progress--icon_on_track`, pseudo: "" };
-        const marker = `calc(${trackHeight} + var(--lg-progress-overhang) * 2)`;
-        out.push(rule(forms(scope, row, partScope), [["--lg-progress-marker", marker]]));
-      }
-    }
+    const decls = scaled ? [...common, scaled(el.sel)] : common;
     const above = el.list === undefined ? undefined : decls.find(([p]) => p === "margin-top");
     if (!above) { out.push(rule(forms(scope, el, partScope), decls)); continue; }
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
