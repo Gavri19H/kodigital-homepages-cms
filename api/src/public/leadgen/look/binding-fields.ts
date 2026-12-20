@@ -1,6 +1,6 @@
 // CR-S2-35. The catalogue, reader and editor share the same destinations, even without a stored record.
 import type { MapBinding, MapRow } from "./map/index";
-import { validateLook, type LookKey, type LookScope, type LookValue, type RoleId } from "./shape";
+import { LOOK_SHAPE, indexedLookOffered, validateLook, type LookKey, type LookScope, type LookValue, type RoleId } from "./shape";
 
 /** The stored key of a primary value, option or companion. */
 export function rowLookKey(row: MapRow, key: LookKey): LookKey {
@@ -63,6 +63,11 @@ export function companionTargets(row: MapRow, level: LookScope = "part"): { role
 
 type Field = NonNullable<MapBinding["fields"]>[number];
 
+/** A direct item must refer to the same list as its mapped field. */
+export function indexedField(role: RoleId, key: LookKey) {
+  return LOOK_SHAPE.field_forms?.indexed_markup.find(d => d.role === role && d.key === key);
+}
+
 /** Explicit fields grouped by resolved leaf. A type override replaces only the primary path.
  *  An option stored separately requires its exact value, even when owns also names that path. */
 export function bindingFields(row: MapRow, record?: unknown) {
@@ -72,10 +77,16 @@ export function bindingFields(row: MapRow, record?: unknown) {
   const sources = new Map<string, Field[]>();
   for (const field of b.fields) {
     const path = field.path === b.path ? home : field.path;
-    if (!field.path || path.split(".").includes("$row") || (field.path !== b.path && !b.owns?.includes(path)
+    if (!field.path || (field.path !== b.path && !b.owns?.includes(path)
       && !b.valueMap.some(e => e.path === path))) continue;
+    const key = rowLookKey(row, field.key);
+    if (indexedField(field.role, key) || path.includes("$row") || field.path.includes("$row")) {
+      // Only the frame and the component node own lists, even where other owners share their scope.
+      const scope = b.owner === "frame" ? "funnel" : b.owner === "part" ? "part" : undefined;
+      if (!scope || path !== field.path || !indexedLookOffered(field.role, key, scope, path)) continue;
+    }
     const fields = sources.get(path) ?? [];
-    fields.push({ ...field, path, key: rowLookKey(row, field.key) });
+    fields.push({ ...field, path, key });
     sources.set(path, fields);
   }
   return Array.from(sources, ([path, fields]) => {

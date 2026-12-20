@@ -10,7 +10,7 @@
 //
 // Old field → look value, per `kind: "look"` row of the role whose binding owner the level holds (OWNERS):
 //   Read the type-specific or ordinary binding path, or the owned paths of a pathless widget (X64).
-//   An option's own path (C6) counts only when it holds that exact stored value. Absent / null / `$row` = no value.
+//   An option's own path (C6) requires its exact stored value. Approved $row fields keep the authored indices.
 //   preset row: applies options[<stored value>] (look key → look value); no such option = nothing.
 //   value, state and motion rows: options[<stored value>] when present, else convert the old value for each `look` key.
 //   `desktop: true` rows write "<key>@desktop". Within one level a later row (catalogue order) wins over an earlier
@@ -18,9 +18,9 @@
 // Every value (new key or projected) is checked with validateLook at its level; a failing value is dropped (never
 // drawn, no throw) and the next source in precedence order may supply the key.
 // Pure: no I/O; runs in the Worker, the editor and tests.
-import { ownColourHex } from "../designs/colour";
+import { isFunnelColour, ownColourHex } from "../designs/colour";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, companionTargets, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
+import { bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import {
   LOOK_SHAPE, parseLookKey, validateLook,
@@ -109,6 +109,21 @@ function readPath(record: unknown, path: string): unknown {
   return at ?? undefined;
 }
 
+/** Only called with a proved item path. A different block type can still carry a stale list style. */
+function* itemMembers(record: unknown, path: string) {
+  const [prefix, leaf] = path.split(".$row.");
+  const list = readPath(record, prefix!);
+  if (!Array.isArray(list)) return;
+  for (const [index, item] of list.entries()) {
+    if (!Object.hasOwn(list, index) || !isObj(item) || (leaf === "list_style" && item.type !== "list")) continue;
+    yield { index, item, leaf: leaf! };
+  }
+}
+
+function validItem(role: RoleId, key: LookKey, level: LookScope, index: number, value: unknown): value is LookValue {
+  return value != null && !validateLook({ [role]: { [key]: { items: { [index]: value } } } }, level).length;
+}
+
 /** The panel supplies the node itself. A separately cloned save record can still be located by its
  *  section-unique question_id. Never search by row id, which may recur in another container. */
 function siblingPosition(node: Record<string, unknown>, section: unknown) {
@@ -193,7 +208,8 @@ function legacyValues(row: MapRow, stored: unknown) {
 }
 
 /** Read every independent leaf before adding constants so a primary always wins a collision. */
-function project(row: MapRow, record: unknown, role = row.role, level: LookScope = "part", join?: ReturnType<typeof legacyJoin>) {
+function project(row: MapRow, record: unknown, role = row.role, level: LookScope = row.binding?.owner === "frame" ? "funnel" : "part",
+  join?: ReturnType<typeof legacyJoin>) {
   const dynOnly = level === "funnel" && row.binding?.owner === "theme";
   const membership = isRowMembership(row.binding);
   const read = (path: string) => {
@@ -204,8 +220,24 @@ function project(row: MapRow, record: unknown, role = row.role, level: LookScope
   const primary: { role: RoleId; key: LookKey; value: unknown }[] = [];
   if (row.binding?.fields) {
     for (const source of bindingFields(row, record)) {
+      const convert = (raw: unknown) => source.values(raw, key => oldToLook(raw, lookSpecOf(key), row.factor));
+      if (source.path.includes(".$row.")) {
+        // Each approved list path has exactly one destination. An invalid leaf cannot erase a sibling.
+        const { role: target, key } = source.fields[0]!;
+        const items: Record<string, LookValue> = {};
+        for (const { index, item, leaf } of itemMembers(record, source.path)) {
+          const raw = readPath(item, leaf);
+          if (key === "box.bar_colour" && !isFunnelColour(raw)) continue;
+          const value = convert(raw)?.[0]?.value;
+          if (!validItem(target, key, level, index, value)) continue;
+          stored ??= raw;
+          items[index] = value;
+        }
+        if (Object.keys(items).length) primary.push({ role: target, key, value: { items } });
+        continue;
+      }
       const raw = read(source.path);
-      const values = source.values(raw, key => oldToLook(raw, lookSpecOf(key), row.factor));
+      const values = convert(raw);
       if (!values) continue;
       stored ??= raw;
       primary.push(...values);
@@ -234,12 +266,32 @@ export function oldFieldOf(row: MapRow, record: unknown): { stored: unknown; loo
   return result && { stored: result.stored, look: Object.fromEntries(result.out) as LookValues };
 }
 
-/** The one walk: per key, the first valid value in precedence order and where it came from. */
+/** First valid value per key or item. A mixed key reports its highest-precedence contributor. */
 function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; source: LookSource }> {
   const out = new Map<LookKey, { value: LookValue; source: LookSource }>();
   const offer = (key: LookKey, value: unknown, level: LookScope, source: LookSource) => {
-    if (out.has(key) || validateLook({ [role]: { [key]: value } }, level).length) return;
-    out.set(key, { value: value as LookValue, source });
+    const prior = out.get(key);
+    const indexed = indexedField(role, key);
+    if (indexed?.scope === level) {
+      if (!isObj(value) || !isObj(value.items) || Object.keys(value).length !== 1) return;
+      const record = level === "part" ? src.old?.part?.node : src.old?.funnel?.frame;
+      let items = value.items;
+      if (source.from !== "old" && record !== undefined) {
+        items = {};
+        for (const { index } of itemMembers(record, indexed.path)) {
+          if (!Object.hasOwn(value.items, index)) continue;
+          const item = value.items[index];
+          if (validItem(role, key, level, index, item)) items[index] = item;
+        }
+      }
+      if (prior) {
+        if (!isObj(prior.value) || !isObj(prior.value.items)) return;
+        items = { ...items, ...prior.value.items };
+      }
+      value = { items };
+    } else if (prior) return;
+    if (validateLook({ [role]: { [key]: value } }, level).length) return;
+    out.set(key, { value: value as LookValue, source: prior?.source ?? source });
   };
   const rows = src.rows.filter(r => r.kind === "look" && rowRoles(r).includes(role));
   for (const level of LEVELS) {
