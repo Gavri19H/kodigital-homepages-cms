@@ -1,4 +1,4 @@
 [
-{"control":"part-answers-table/style/show-saved-values-on-the-preview-editor-only","entry":"part-answers-table","binding":{"kind":"widget","owner":"part","path":"","valueMap":[],"owns":[]},"kind":"","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"","owner":""},
-{"control":"part-answers-table/style/show-which-offer-each-answer-reaches-editor-only","entry":"part-answers-table","binding":{"kind":"widget","owner":"part","path":"","valueMap":[],"owns":[]},"kind":"","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"","owner":""}
+{"control":"part-answers-table/style/show-saved-values-on-the-preview-editor-only","entry":"part-answers-table","binding":{"kind":"widget","owner":"part","path":"","valueMap":[],"owns":[]},"kind":"behaviour","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"Toggles saved values in the editor preview without changing the saved answers or visitor page.","owner":"S4"},
+{"control":"part-answers-table/style/show-which-offer-each-answer-reaches-editor-only","entry":"part-answers-table","binding":{"kind":"widget","owner":"part","path":"","valueMap":[],"owns":[]},"kind":"behaviour","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"Shows answer destinations in an editor overlay without changing offer routing or storing a visitor look.","owner":"S4"}
 ]
