@@ -28,7 +28,9 @@
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
-import { funnelLooksOf } from "../../public/leadgen/look/index";
+import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/index";
+import { MAP_ROWS } from "../../public/leadgen/look/map/index";
+import { markupRecord } from "../../public/leadgen/look/reader";
 import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
@@ -145,15 +147,13 @@ import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 // (resolveFrameComposition + renderVariantSectionsHtml + renderQuoteFrame —
 // parity by construction, never a fork), and the activation preflight adopts
 // the 03 §3.6 problems[] projection over the frozen frame/theme validators.
+import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } from "../../public/leadgen/serve";
+import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
-  dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition,
-} from "../../public/leadgen/serve";
-import {
-  renderLegacyShell,
-  renderQuoteFrame,
-  LG_BANNERS_MOUNT_HTML,
-} from "../../public/leadgen/designs/frame";
-import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks, registeredFrameProgressStyle, hasQuestionCardChoice, type EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
+  validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
+  registeredFrameProgressStyle, hasQuestionCardChoice,
+  type EffectiveFrameConfig, type StoredFrameConfig,
+} from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import {
   contrastRatioAA,
@@ -6258,10 +6258,9 @@ export function renderComposedVariantPreview(
   // hover (W2-D). The echoed config keeps its bytes.
   const framePacks = registeredFrameProgressStyle(plainComposition?.frame.progress?.style)?.packs ?? [];
   const page = { themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!plainComposition?.frame.header.enabled };
-  const looks = { saved: input.themeRecord?.looks, funnel: funnelLooksOf(frameSource.theme_json) };
-  if (input.header) {
-    looks.funnel = funnelLooksWithOldFields(looks.funnel, looks.saved, frameSource.theme_json, frameSource.frame_config_json);
-  }
+  const storedFrame = frameSource.frame_config_json;
+  const looks = { saved: input.themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(frameSource.theme_json),
+    input.themeRecord?.looks, frameSource.theme_json, storedFrame) };
   const header = input.header && sectionsWithOldLooks({ sections: input.header }, looks).sections;
   // The visitor projection removes the header setting (including empty dyn parents)
   // and publishes only the detached parts on a page already using the newer engine.
@@ -6271,10 +6270,31 @@ export function renderComposedVariantPreview(
   const dynamicPage = decideEngine({ config: liveConfig.header ? { ...liveConfig, header: undefined } : liveConfig,
     themeDyn: page.themeDyn, framePacks: page.framePacks,
     marker: readEngineMarker(input.funnel.theme_json) }) === "dyn";
-  // As in serve.ts, draw the label colours and strip layout without changing the progress style or packs above.
-  const shownFrame = dynamicPage ? frameConfigWithLooks(frameSource.frame_config_json, looks) : frameSource.frame_config_json;
-  const composition = shownFrame === frameSource.frame_config_json ? plainComposition
-    : resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame as string }, design, input.themeRecord ?? null);
+  // As in serve.ts, recover colours and strip layout first, then draw markup at funnel precedence.
+  // The original style has already chosen the packs. Variant overrides still apply last.
+  let shownFrame = storedFrame;
+  let playProgress = false;
+  if (dynamicPage && (looks.saved || looks.funnel)) {
+    const parsed = parseJsonColumn(storedFrame);
+    // A saved template supplies its own defaults. A theme alone keeps its minimal frame and header visibility.
+    const fallback = plainComposition && !input.savedTemplateDefaults
+      ? { template: plainComposition.frame.template, header: { enabled: plainComposition.frame.header.enabled } }
+      : {};
+    const source: StoredFrameConfig = isRecord(parsed) ? parsed : fallback;
+    const recovered = frameConfigWithLooks(source, looks) as StoredFrameConfig;
+    const view = plainComposition ? markupRecord(recovered, mergeThemeLooks(looks.saved, looks.funnel),
+      MAP_ROWS.filter(row => row.binding?.owner === "frame")) : recovered;
+    if (view !== source) {
+      // Play mounts progress through playHeader. A supplied field can equal the template default.
+      playProgress = view.progress?.style !== source.progress?.style ||
+        view.progress?.position !== source.progress?.position ||
+        view.progress?.show_label !== source.progress?.show_label ||
+        view.mobile?.progress_position !== source.mobile?.progress_position;
+      shownFrame = JSON.stringify(view);
+    }
+  }
+  const composition = shownFrame === storedFrame ? plainComposition
+    : resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame }, design, input.themeRecord ?? null);
   let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
   if (dynamicPage && composition?.frame.header.enabled && header?.[0] && liveConfig.header) {
     config.header = liveConfig.header;
@@ -6344,7 +6364,8 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    const customHeader = frame && (hasHeaderParts || framePacks.length || frame.header.brand_name_mode || frame.header.row_height_px ||
+    const customHeader = frame && (hasHeaderParts || framePacks.length || playProgress ||
+      frame.header.brand_name_mode || frame.header.row_height_px ||
       counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
       frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||
       counter?.total || counter?.start_offset !== undefined || screens.some(s => s.logo_align || s.counter_number || s.back_button === "arrow_only"));
