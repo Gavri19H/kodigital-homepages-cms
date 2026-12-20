@@ -245,10 +245,10 @@ const CASES: Case[] = [
   { name: "headline exact-size: a half pixel is kept exactly", input: onPart([0, 1], { control: { id: "part-headline/style/exact-size", value: 18.5 } }, ALL_ROWS),
     looks: { headline: { "text.size": 18.5 } }, clear: ["part props.dyn.title_appearance.size_px"] },
   { name: "headline exact-size: a quarter pixel refused", input: onPart([0, 1], { control: { id: "part-headline/style/exact-size", value: 18.25 } }, ALL_ROWS), refused: /Text size must be a number from 6 to 200 in steps of 0.5/ },
-  { name: "shipped planner: theme scope, real rows (part rows not the theme's)", planner: planLookSave,
+  { name: "shipped planner: theme scope, real rows (the theme's own heading-size row clears its old field)", planner: planLookSave,
     input: { scope: "theme", targetId: "t1", current: THEME, rows: MAP_ROWS, role: "headline", changes: { "text.size": 28 } },
-    looks: { headline: { "text.size": 28 } }, clear: [],
-    requests: [{ method: "PATCH", url: `${LG}/themes/t1`, body: { looks: { headline: { "text.size": 28 } } } }] },
+    looks: { headline: { "text.size": 28 } }, clear: ["theme typography.headline_px"],
+    requests: [{ method: "PATCH", url: `${LG}/themes/t1`, body: { looks: { headline: { "text.size": 28 } }, typography: { headline_px: null } } }] },
   { name: "shipped planner: a divider never draws the headline", planner: planLookSave,
     input: { scope: "part", targetId: "s1", current: part([1]), rows: MAP_ROWS, role: "headline", changes: { "text.size": 28 } }, refused: /does not draw the headline/ },
 ];
@@ -347,6 +347,7 @@ describe("planLookSave / lookSaveRequests tables", () => {
       ["part-headline/style/exact-size", "value", "headline", ["text.size"], "S2"],
       ["part-headline/style/weight", "preset", "headline", ["text.weight"], "S2"],
       ["part-headline/style/text-colour", "value", "headline", ["text.colour"], "S2"],
+      ["part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap", "preset", "headline", ["place.above", "place.below"], "S3"],
     ]);
     expect(saveProblems(testPlanner, lookSaveRequests)).toEqual([]);
   });
