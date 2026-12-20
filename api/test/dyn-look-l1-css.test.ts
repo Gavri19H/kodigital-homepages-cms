@@ -1,8 +1,8 @@
 // L1 (S2-3.4): lookCss, the only CSS writer for look values, and lookAttrs, the part-scope tag. Owner: "the sections
 // are, in the CMS logic, a designless card, and the theme define the design language" — a role is a designless
 // element; lookCss turns the design language stored for it into rules aimed at its elements, the same in all four
-// drawing places. Pure table tests over synthetic role elements (the shipped role files are stubs with no elements
-// today): empty → ""; every value kind; every one of the 107 shape keys (enumerated from shape.v1.json read here) has a
+// drawing places. Pure table tests over synthetic role elements (only roles declared in SYN have elements):
+// empty → ""; every value kind; every one of the 107 shape keys (enumerated from shape.v1.json read here) has a
 // writer that changes the sheet; shape order (container before child); state rules (a state equal to the base is still
 // written; each part of a comma-list pattern carries the root); one trailing @container desktop block after the
 // `body:has(<scope>){container:lg-page / inline-size}` rule (so the page root answers it too); the part-scope
@@ -48,6 +48,7 @@ beforeAll(async () => { i4 = await import("./dyn-look-i4-four-places.test"); }, 
 const ROOT = "#lg-funnel-root";
 /** The shared scope root every place passes (S2 lead review m3/F4). */
 const SCOPE = ":is(#lg-funnel-root,.lg-preview)";
+const SHIPPED = structuredClone(ROLES);
 /** The shipped role files with every element removed: a role with no elements draws nothing. */
 const STUBS = ROLES.map(def => ({ ...def, elements: [] }));
 const BP = { desktopMin: "640px" };
@@ -62,6 +63,9 @@ const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
 const BTN = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
 const TITLE = ".lg-card-title";
 const H1 = "h1.lg-headline";
+const PROGRESS_ROW = '.lg-frame-region.lg-frame-progress[data-frame-region="progress"]';
+const SLOT = '.lg-frame-region[data-frame-region="section_slot"]';
+const STANDALONE_CARD = ".lg-question-card:not(.lg-frame-region .lg-question-card)";
 const TAG = '[data-lg-look="abc123abc123"]';
 // X32: the @scope an above_after value is drawn in (look/css.ts afterScope) for the element selectors of the role
 // before; IN: an element inside it (the root or below it).
@@ -77,9 +81,13 @@ const AT = (before: string) => {
 };
 const IN = (sel: string) => `${sel}:is(:scope,:scope *)`;
 
-// Synthetic elements and states (draw-api §5 G1 selectors; the shipped files are stubs).
+// Synthetic elements and states (draw-api §5 G1 selectors).
 const SYN: Record<string, Partial<RoleDef>> = {
   page: { elements: [{ part: "page", selector: ROOT }] },
+  progress_row: { elements: [{ part: "frame", selector: PROGRESS_ROW }] },
+  progress_label: { elements: [{ part: "frame", selector: ".lg-progress-label", within: "progress_row" },
+    { part: "frame", selector: "[data-lg-progress-label]", within: "progress_row" }] },
+  column: { elements: [{ part: "frame", selector: SLOT }, { part: "frame", selector: STANDALONE_CARD }] },
   body_text: { elements: [{ part: "part-text", selector: ".lg-text" }] },
   info_card: { elements: [{ part: "part-info", selector: ".lg-info-grid > .lg-info-card" },
     { part: "part-info", selector: ".lg-info-row > .lg-info-card" }] },
@@ -98,7 +106,7 @@ const SYN: Record<string, Partial<RoleDef>> = {
   chart_label: { elements: [{ part: "part-bars-chart", selector: ".lg-chart-label" }] },
   chart_drawing: { elements: [{ part: "part-bars-chart", selector: ".lg-chart-bar" }] },
 };
-const roles: RoleDef[] = ROLES.map(r => ({ ...r, ...SYN[r.id] }));
+const roles: RoleDef[] = STUBS.map(r => ({ ...r, ...SYN[r.id] }));
 const NO_SUB: RoleDef[] = roles.map(r => (r.id === "sub_line" ? { ...r, elements: [] } : r)); // sub_line undeclared, whatever its role file holds
 const css = (looks: unknown, opts: LookCssOptions = {}, scope = SCOPE) =>
   lookCss(scope, looks as Looks, BP, { roles, ...opts });
@@ -205,6 +213,39 @@ let unpark = () => {};
 beforeEach(() => { unpark = __parkLookExtrasForTests(); });
 afterEach(() => unpark());
 describe("lookCss (L1)", () => {
+  it("keeps roles outside SYN empty and leaves the shipped registry intact", () => {
+    for (const { id } of SHIPPED) {
+      if (Object.hasOwn(SYN, id)) continue;
+      const look = L({ [id]: { "text.size": 20 } });
+      expect(roles.find(r => r.id === id)?.elements, id).toEqual([]);
+      expect(css(look), id).toBe("");
+      expect(lookAttrs({ look }, { roles }), id).toEqual({});
+    }
+    expect(ROLES).toEqual(SHIPPED);
+  });
+
+  it("draws X40 label colours within the progress row and X41 column padding on the synthetic frame", () => {
+    for (const id of ["progress_row", "progress_label", "column"]) {
+      const frames = SHIPPED.find(r => r.id === id)!.elements.filter(e => e.part === "frame");
+      expect(frames.length, id).toBeGreaterThan(0);
+      expect(roles.find(r => r.id === id)?.elements, id).toEqual(frames);
+    }
+
+    const label = { progress_label: { "text.colour": "#7A90AB" } };
+    const row = `${SCOPE} :where(${PROGRESS_ROW})`;
+    expect(css(label)).toBe(R(`${row} .lg-progress-label`, "color:#7A90AB;opacity:1") +
+      R(`${row} [data-lg-progress-label]`, "color:#7A90AB;opacity:1"));
+    const noRow = roles.map(r => r.id === "progress_row" ? { ...r, elements: [] } : r);
+    expect(css(label, { roles: noRow })).toBe("");
+
+    const stored = { column: { "box.pad.left": 20, "box.pad.right": 20 } };
+    const padding = "padding-right:20px;padding-left:20px";
+    expect(css(stored)).toBe(R(`${SCOPE} ${SLOT}`, padding) + R(`${SCOPE} ${STANDALONE_CARD}`, padding));
+    const sides = lookSideCss(SCOPE, stored, BP, { roles });
+    const card = `${SCOPE} :where(:is(${SLOT},${STANDALONE_CARD}) .lg-question-card)`;
+    for (const side of ["left", "right"]) expect(sides).toContain(R(card, `margin-${side}:0`));
+  });
+
   it("is empty when nothing is drawable, and never throws", () => {
     for (const looks of [{}, { custom_styling: "a{b:c}" }, { headline: {} }, { nope: { "text.size": 20 } }, null, undefined,
       42, "x", [], { headline: null }, { headline: [] }, { headline: "x" }]) {

@@ -328,6 +328,10 @@ export interface LeadgenSectionDesignOverrides {
 // it renders byte-identically to the pre-v2.5 output.
 export interface LeadgenSectionRenderCtx {
   preview?: DynPreviewContext;
+  /** Set only by the visitor shell when decideEngine chose the newer engine. */
+  dynamicVisitor?: boolean;
+  /** Original roots when the frame omits some parts from the rendered list. */
+  storedComponents?: readonly LeadgenComponentNode[];
   /** Inside a solid Group card, uncoloured text uses the card's ink. */
   inheritCardInk?: boolean;
   /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
@@ -402,6 +406,7 @@ export interface LeadgenSectionRenderCtx {
 // byte-identically.
 interface SectionRenderState {
   ctx: LeadgenSectionRenderCtx | undefined;
+  partMarkers?: ReadonlyMap<DynamicComponentNode, string>;
   suppressContinue: boolean;
   deferContinue: boolean;
   continueSeen: boolean;
@@ -427,6 +432,27 @@ interface SectionRenderState {
 }
 
 type SectionPartId = ReturnType<typeof sectionDynPartId>;
+
+// Match locatePart's per-type pre-order, including containers and every hidden subtree.
+// Keep the original nodes as keys even when drawing a wrapper or a button in a different slot.
+function storedPartMarkers(nodes: readonly LeadgenComponentNode[], ctx?: LeadgenSectionRenderCtx) {
+  if (!ctx?.dynamicVisitor) return;
+  const markers = new Map<DynamicComponentNode, string>();
+  const counts = new Map<string, number>();
+  const pending = [...(ctx.storedComponents ?? nodes)].reverse();
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (!node || typeof node !== "object" || Array.isArray(node) || markers.has(node)) continue;
+    if (typeof node.type === "string") {
+      const index = counts.get(node.type) ?? 0;
+      markers.set(node, `${node.type}:${index}`);
+      counts.set(node.type, index + 1);
+    }
+    const children = containerChildren(node);
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
+  }
+  return markers;
+}
 
 // ---------------------------------------------------------------------------
 // PC-A2 / PC-6 (P4b) — error visibility by DEFAULT (zero extra authoring)
@@ -4864,13 +4890,13 @@ function renderQuestionCard(
 // frame/theme chrome CSS can key on it; it deliberately carries NO
 // data-lg-* attribute (the control inside is the engine hook).
 function renderContinueSlot(
-  node: LeadgenComponentNode | undefined,
+  state: SectionRenderState,
   design: DefaultFunnelDesign,
-  ctx: LeadgenSectionRenderCtx | undefined,
 ): string {
   // ctx threads through so the slot control honours the §9.5 Section palette.
+  const { deferredContinue: node, ctx } = state;
   const button: LeadgenComponentNode = node ?? { type: "ContinueButton", question_id: "" };
-  const html = withServerAttrs(button, renderContinueButton(button, design, ctx), ctx?.preview, ctx?.classic_studio);
+  const html = withServerAttrs(button, renderContinueButton(button, design, ctx), state.partMarkers?.get(button), ctx);
   const control = exactButtonSize(design, ctx)?.minHeight ? withButtonHeight(button, html, design, ctx) : html;
   // R6 C-26: the Button's "Fine-tune position" (layout.nudge_x / nudge_y) rides the same lone `.lg-el` wrapper as any
   // placed part (`--lg-el-nudge`, neutralized on phones). No nudge → the slot is byte-identical to before.
@@ -5999,28 +6025,29 @@ function mergePartAttr(name: string, current: string | undefined, value: string)
   return current + (name === "class" ? " " : ";") + value;
 }
 
-function withServerAttrs(node: DynamicComponentNode, html: string, context?: DynPreviewContext, classicStudio = false): string {
-  // draw-api v1 §4: a part with a drawable look gets its data-lg-look tag on the root, with or without props.dyn
-  // ({} when it has none → the html is returned unchanged).
+function withServerAttrs(node: DynamicComponentNode, html: string, marker?: string, ctx?: LeadgenSectionRenderCtx): string {
+  // A drawable look and a stored part marker each belong on the hydration root, with or without props.dyn.
   const look = lookAttrs(node as { look?: Looks });
   const dyn = node.props?.dyn;
   const options = typeof dyn === "object" && dyn !== null && !Array.isArray(dyn) ? dyn : {};
-  if (!html || (options !== dyn && !Object.keys(look).length)) return html;
+  if (!html || (marker === undefined && options !== dyn && !Object.keys(look).length)) return html;
 
   const attrs = new Map<string, string>();
   const preview = inPlainMediaScope();
+  const classicStudio = ctx?.classic_studio ?? false;
+  const groups = options === dyn ? dynOptionGroups() : [];
   // A group's own markup redraw (legal rich text) runs before any preview wrapper changes the part's markup.
-  for (const group of dynOptionGroups()) {
+  for (const group of groups) {
     if (!group.markup || !Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     html = group.markup((options as Record<string, unknown>)[group.key], node, html, classicStudio);
   }
-  for (const group of dynOptionGroups()) {
+  for (const group of groups) {
     if (!Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     const value = (options as Record<string, unknown>)[group.key];
     // A script-free admin preview also draws what the visitor pack adds after boot.
-    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, context);
+    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, ctx?.preview);
     if (!group.serverAttrs) continue;
     for (const [key, raw] of Object.entries(group.serverAttrs(value, node, classicStudio))) {
       const name = key.toLowerCase();
@@ -6030,6 +6057,7 @@ function withServerAttrs(node: DynamicComponentNode, html: string, context?: Dyn
     }
   }
   for (const [name, value] of Object.entries(look)) attrs.set(name, esc(value));
+  if (marker !== undefined) attrs.set("data-lg-part", esc(marker));
   if (attrs.size === 0) return html;
 
   // Presets can place a label or field wrapper before their hydration root.
@@ -6096,15 +6124,16 @@ export function renderComponent(
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
+  const marker = state?.partMarkers?.get(raw);
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
   // cap it again with field sizes or snap a typed pixel value to the drag grid.
   if (raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined) {
-    return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId), state?.ctx?.preview, state?.ctx?.classic_studio);
+    return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId), marker, state?.ctx);
   }
   // R6 M04 (withPartHeight: Style › Height) and M05 (withOwnWidth: Style › Width); both return the markup unchanged
   // when the part stores no such size or its own renderer already draws it.
   const markup = withOwnWidth(raw, renderComponentMarkup(raw, design, depth, state, partId));
-  const html = withServerAttrs(raw, markup, state?.ctx?.preview, state?.ctx?.classic_studio);
+  const html = withServerAttrs(raw, markup, marker, state?.ctx);
   return withPreviewAnswerMedia(raw, raw.type === "ContinueButton"
     ? withButtonHeight(raw as LeadgenComponentNode, html, design, state?.ctx)
     : withPartHeight(raw, html));
@@ -6598,6 +6627,7 @@ export function renderSectionComponents(
   const suppressContinue = plan.suppressContinue;
   const state: SectionRenderState = {
     ctx: sectionCtx,
+    partMarkers: storedPartMarkers(nodes, sectionCtx),
     suppressContinue,
     deferContinue:
       !suppressContinue && (sectionCtx?.continue_placement === "below_unit" || plan.forceSlot),
@@ -6623,7 +6653,7 @@ export function renderSectionComponents(
   // else the theme-default copy renders (a below_unit Section always shows
   // exactly one control unless it is auto_advance).
   if (depth === 1 && state.deferContinue && state.continueKeptInRow !== true) {
-    out += renderContinueSlot(state.deferredContinue, design, sectionCtx);
+    out += renderContinueSlot(state, design);
   }
   // R2 P1 §① (owner A.1 #4 / probe 4a): "" for every section that never opts a
   // question into the ✓ marker — see selectedMarkStyleBlock.
@@ -6661,6 +6691,7 @@ export function renderSectionComponentsVisible(
     const suppressContinue = plan.suppressContinue;
     state = {
       ctx: sectionCtx,
+      partMarkers: storedPartMarkers(nodes, sectionCtx),
       suppressContinue,
       deferContinue:
         !suppressContinue && (sectionCtx.continue_placement === "below_unit" || plan.forceSlot),
@@ -6682,7 +6713,7 @@ export function renderSectionComponentsVisible(
   // — the Section's first VISIBLE ContinueButton provides props when present,
   // else the theme-default copy renders (same rule as renderSectionComponents).
   if (depth === 1 && state !== undefined && state.deferContinue && state.continueKeptInRow !== true) {
-    out += renderContinueSlot(state.deferredContinue, design, sectionCtx);
+    out += renderContinueSlot(state, design);
   }
   // Same demand-driven ✓ block as renderSectionComponents (§12 parity: the two
   // surfaces must never disagree on the marker's styling).
@@ -6728,7 +6759,7 @@ function renderVisibleNodes(
           ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state, partId))
           : "",
       );
-      return renderContainerWrapper(node, design, depth, inner);
+      return renderContainerWrapper(node, design, depth, inner, state);
     }
     if (isLayoutContainerType(node.type)) {
       if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return ""; // defensive (validator is the gate)
@@ -6769,7 +6800,7 @@ function renderContainerWrapper(
   state?: SectionRenderState,
 ): string {
   if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
-  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth, state));
+  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth, state), state?.partMarkers?.get(node));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";
   if (!empty.endsWith(closer)) return empty; // defensive: unexpected shape

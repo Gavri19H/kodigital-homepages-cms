@@ -28,6 +28,7 @@ function sample(spec: LookSpec): LookValue {
   if (spec === "font") return "Inter";
   if (spec === "bool") return true;
   if (spec === "curve") return [0.25, 0.1, 0.25, 1];
+  if (spec === "space_step" || spec === "radius_step") return "md"; // v2 theme step forms
   if (spec.object) return Object.fromEntries(Object.entries(spec.object).map(([k, v]) => [k, sample(v)]));
   if (spec.oneOf) return sample(spec.oneOf.at(-1)!); // the last form: the value object of state.<name>.shadow
   if (spec.enum) return spec.enum[0]!;

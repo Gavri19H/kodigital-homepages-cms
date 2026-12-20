@@ -708,7 +708,14 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // studio's OWN top-bar back link, renderStudioTopBar) is the one working
   // way back to the list, matching golden.
   // renderSectionStudio sets the shared script export. Capture this request's script before the next await.
-  const studio = renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme, mapsFillFields);
+  // Match the canvas's first paint: the page's engine inputs when available, otherwise the edited parts alone.
+  const newerEngine = inspectorEnabled && decideEngine({
+    config: canvasEngine?.config ?? { sections: [view.content] } as unknown as NonNullable<CanvasPageEngine["config"]>,
+    themeDyn: canvasEngine?.themeDyn,
+    framePacks: canvasEngine?.framePacks ?? 0,
+    marker: canvasEngine?.marker,
+  }) === "dyn";
+  const studio = renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme, mapsFillFields, newerEngine);
   const scripts = inspectorEnabled ? SECTION_STUDIO_SCRIPT + "\n;\n" + STUDIO_LIBRARY_SCRIPT : SECTION_STUDIO_SCRIPT;
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${usageNotice}${renderSectionEditorChrome(isNew)}
