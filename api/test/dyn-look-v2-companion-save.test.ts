@@ -84,8 +84,8 @@ describe("X64 companion saves", () => {
         expect(frameWithoutEchoes({}, field, partial, [frame])).toBe(field);
       }
     }
-    expect(() => planLookSave({ ...part({}, [desktop]), control: { id: desktop.control, value: "inherit" } }))
-      .toThrow(/Nothing to save/);
+    expect(planLookSave({ ...part({}, [desktop]), control: { id: desktop.control, value: "inherit" } }))
+      .toEqual(planLookSave({ ...part({}, [desktop]), control: { id: desktop.control, value: null } }));
   });
 
   it("resets all row destinations only when the removed control's keys are unchanged", () => {
@@ -95,7 +95,7 @@ describe("X64 companion saves", () => {
     const edits = partLookEdits(before, before, [desktop], true);
     expect(edits).toEqual([{ row: desktop, value: null, nodePath: [0] }]);
     expect(writePartEdits(before, edits, [desktop])).toEqual(content({ look: kept }));
-    for (const value of [null, undefined]) {
+    for (const value of [null, undefined, "inherit"]) {
       const plan = planLookSave({ ...part({ ...field, look }, [desktop]), control: { id: desktop.control, value } });
       expect(plan.looks).toEqual({
         answer_card: { "text.align@desktop": null, "box.pad.top@desktop": null },

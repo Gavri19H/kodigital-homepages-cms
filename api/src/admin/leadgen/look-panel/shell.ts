@@ -208,12 +208,17 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       row.appendChild(el("span", {}, preset.label));
       preset.options.forEach(function (choice) {
         var chip = el("button", { type: "button", "data-look-chip": choice.label }, choice.label);
+        var keys = Object.keys(choice.values);
+        if (!keys.length) {
+          // An empty choice matches unset values and resets every key used by this preset.
+          keys = Array.from(new Set(preset.options.flatMap(function (option) { return Object.keys(option.values); })));
+        }
         function pressed(): void {
-          var on = Object.keys(choice.values).every(function (key) { return same(values[key], choice.values[key]); });
+          var on = keys.every(function (key) { return same(values[key], choice.values[key]); });
           chip.setAttribute("aria-pressed", String(on));
         }
         chip.addEventListener("click", function () {
-          Object.keys(choice.values).forEach(function (key) { set(key, choice.values[key]); });
+          keys.forEach(function (key) { set(key, choice.values[key] ?? null); });
         });
         refreshers.push(pressed);
         pressed();

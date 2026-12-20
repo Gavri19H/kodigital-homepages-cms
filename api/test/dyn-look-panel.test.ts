@@ -347,6 +347,27 @@ async function quoteEditorProblems(script: string): Promise<string[]> {
 }
 
 describe.skipIf(!hasSqlite)("look panel in the quote editor", () => {
+  it("the Medium chip is pressed only with no height and saves a reset after Thin", async () => {
+    const f = await setup({ newer: true, funnelLooks: { progress_track: { "size.height": "4px" } } });
+    const p = await bootPanel(f, "editor");
+    const track = await openKind(p, "progress_track");
+    const row = one(track, "data-look-preset", "theme-progress/look/thickness");
+    const thin = one(row, "data-look-chip", "Thin");
+    const medium = one(row, "data-look-chip", "Medium");
+    expect(thin.getAttribute("aria-pressed")).toBe("true");
+    expect(medium.getAttribute("aria-pressed")).toBe("false");
+    expect(one(track, "data-look-save").disabled).toBe(true);
+    medium.fire("click");
+    expect(thin.getAttribute("aria-pressed")).toBe("false");
+    expect(medium.getAttribute("aria-pressed")).toBe("true");
+    expect(one(track, "data-look-save").disabled).toBe(false);
+    await save(p, track);
+    expect(planBodies(p).at(-2)!["changes"]).toEqual({ "size.height": null });
+    expect(p.writes()).toEqual([{ url: `${API}/funnels/${f.funnel}/theme`, method: "PUT", body: { looks: { progress_track: { "size.height": null } } } }]);
+    expect(storedFunnelTheme(f).looks).toBeUndefined();
+    expect(one(track, "data-look-chip", "Medium").getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("Save PUTs the funnel's own looks only; the saved theme is untouched; other stored looks are kept", async () => {
     expect(await quoteEditorProblems(SCRIPT)).toEqual([]);
   });

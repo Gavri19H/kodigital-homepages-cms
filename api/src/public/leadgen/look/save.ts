@@ -261,11 +261,11 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
     }
     return { ...looks };
   }
-  if (value === null || value === undefined) {
-    return Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries(rowKeys(row, role).map(k => [k, null]))]));
-  }
   const key = optionKey(value);
   const option = row.options && Object.hasOwn(row.options, key) ? row.options[key] : undefined;
+  if (value === null || value === undefined || (option && Object.keys(option).length === 0)) {
+    return Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries(rowKeys(row, role).map(k => [k, null]))]));
+  }
   if (!option && row.look_kind === "preset") throw new Error(`"${key}" is not one of the choices of this control (${row.control}).`);
   const primary: [LookKey, LookValue][] = option ? Object.entries(option)
     : (row.look ?? []).map(k => [k, oldToLook(value, lookSpecOf(k), row.factor) as LookValue]);
