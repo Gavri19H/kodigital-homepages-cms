@@ -63,6 +63,9 @@ const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
 const BTN = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
 const TITLE = ".lg-card-title";
 const H1 = "h1.lg-headline";
+const PROGRESS_ROW = '.lg-frame-region.lg-frame-progress[data-frame-region="progress"]';
+const SLOT = '.lg-frame-region[data-frame-region="section_slot"]';
+const STANDALONE_CARD = ".lg-question-card:not(.lg-frame-region .lg-question-card)";
 const TAG = '[data-lg-look="abc123abc123"]';
 // X32: the @scope an above_after value is drawn in (look/css.ts afterScope) for the element selectors of the role
 // before; IN: an element inside it (the root or below it).
@@ -81,6 +84,10 @@ const IN = (sel: string) => `${sel}:is(:scope,:scope *)`;
 // Synthetic elements and states (draw-api §5 G1 selectors).
 const SYN: Record<string, Partial<RoleDef>> = {
   page: { elements: [{ part: "page", selector: ROOT }] },
+  progress_row: { elements: [{ part: "frame", selector: PROGRESS_ROW }] },
+  progress_label: { elements: [{ part: "frame", selector: ".lg-progress-label", within: "progress_row" },
+    { part: "frame", selector: "[data-lg-progress-label]", within: "progress_row" }] },
+  column: { elements: [{ part: "frame", selector: SLOT }, { part: "frame", selector: STANDALONE_CARD }] },
   body_text: { elements: [{ part: "part-text", selector: ".lg-text" }] },
   info_card: { elements: [{ part: "part-info", selector: ".lg-info-grid > .lg-info-card" },
     { part: "part-info", selector: ".lg-info-row > .lg-info-card" }] },
@@ -214,6 +221,28 @@ describe("lookCss (L1)", () => {
       expect(lookAttrs({ look }, { roles }), id).toEqual({});
     }
     expect(ROLES).toEqual(SHIPPED);
+  });
+
+  it("draws X40 label colours within the progress row and X41 column padding on the synthetic frame", () => {
+    for (const id of ["progress_row", "progress_label", "column"]) {
+      const frames = SHIPPED.find(r => r.id === id)!.elements.filter(e => e.part === "frame");
+      expect(frames.length, id).toBeGreaterThan(0);
+      expect(roles.find(r => r.id === id)?.elements, id).toEqual(frames);
+    }
+
+    const label = { progress_label: { "text.colour": "#7A90AB" } };
+    const row = `${SCOPE} :where(${PROGRESS_ROW})`;
+    expect(css(label)).toBe(R(`${row} .lg-progress-label`, "color:#7A90AB;opacity:1") +
+      R(`${row} [data-lg-progress-label]`, "color:#7A90AB;opacity:1"));
+    const noRow = roles.map(r => r.id === "progress_row" ? { ...r, elements: [] } : r);
+    expect(css(label, { roles: noRow })).toBe("");
+
+    const stored = { column: { "box.pad.left": 20, "box.pad.right": 20 } };
+    const padding = "padding-right:20px;padding-left:20px";
+    expect(css(stored)).toBe(R(`${SCOPE} ${SLOT}`, padding) + R(`${SCOPE} ${STANDALONE_CARD}`, padding));
+    const sides = lookSideCss(SCOPE, stored, BP, { roles });
+    const card = `${SCOPE} :where(:is(${SLOT},${STANDALONE_CARD}) .lg-question-card)`;
+    for (const side of ["left", "right"]) expect(sides).toContain(R(card, `margin-${side}:0`));
   });
 
   it("is empty when nothing is drawable, and never throws", () => {
