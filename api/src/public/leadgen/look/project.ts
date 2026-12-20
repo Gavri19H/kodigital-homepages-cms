@@ -19,11 +19,13 @@
 // drawn, no throw) and the next source in precedence order may supply the key.
 // Pure: no I/O; runs in the Worker, the editor and tests.
 import { ownColourHex } from "../designs/colour";
+import { bindingFields, companionTargets, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import {
   LOOK_SHAPE, parseLookKey, validateLook,
   type LookKey, type LookScope, type LookSpec, type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
+export { companionTargets, rowLookKey } from "./binding-fields";
 
 /** The old-field records of one level, as stored today: the part's component node and section record, the funnel's
  *  (or saved) theme record and the funnel's frame config. */
@@ -58,7 +60,6 @@ const OWNERS: Readonly<Record<LookScope, Readonly<Record<string, keyof OldFieldS
   funnel: { "funnel-theme": "theme", theme: "theme", frame: "frame" },
   theme: { theme: "theme" },
 };
-const DESKTOP = "@desktop";
 const SHORT_HEX = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/;
 
 /** The shape rule of a stored look key (desktop twin included); undefined for an unknown key. */
@@ -112,15 +113,12 @@ function readPath(record: unknown, path: string): unknown {
 export function bindingHomes(row: MapRow, record?: unknown): readonly string[] {
   const b = row.binding;
   if (!b) return [];
-  const type = b.owner === "part" && isObj(record) && typeof record.type === "string" ? record.type : "";
-  const home = (type && b.typePaths && Object.hasOwn(b.typePaths, type) && b.typePaths[type]) || b.path;
+  const home = primaryPath(b, record);
   return home ? [home] : (b.owns ?? []).filter(p => p && !b.valueMap.some(e => e.path === p));
 }
 
 /** The old field's stored value for `row` in `record`, or undefined. */
-function storedValue(row: MapRow, record: unknown, level?: LookScope): unknown {
-  const dynOnly = level === "funnel" && row.binding?.owner === "theme";
-  const read = (path: string) => dynOnly && !path.startsWith("dyn.") ? undefined : readPath(record, path);
+function storedValue(row: MapRow, record: unknown, read: (path: string) => unknown): unknown {
   for (const path of bindingHomes(row, record)) {
     const at = read(path);
     if (at !== undefined) return at;
@@ -133,52 +131,53 @@ function storedValue(row: MapRow, record: unknown, level?: LookScope): unknown {
   return undefined;
 }
 
-/** The stored key of a primary value, option or companion. */
-export function rowLookKey(row: MapRow, key: LookKey): LookKey {
-  return row.desktop && !key.endsWith(DESKTOP) ? key + DESKTOP : key;
-}
-
-/** X64: resolve the qualifier before checking the constant against its destination.
- *  The catalogue has no scope. Ordinary role settings have the same shape at all three levels. */
-export function companionTargets(row: MapRow, level: LookScope = "part"): { role: RoleId; key: LookKey; value: LookValue }[] {
-  if (!row.companions) return [];
-  const targets = [];
-  for (const [name, value] of Object.entries(row.companions)) {
-    const colon = name.indexOf(":");
-    const role = colon < 0 ? row.role : name.slice(0, colon);
-    const key = rowLookKey(row, name.slice(colon + 1));
-    if (!validateLook({ [role]: { [key]: value } }, level).length) targets.push({ role, key, value });
-  }
-  return targets;
-}
-
 /** Each role a row can supply, once, even when several constants share a destination. */
 export function rowRoles(row: MapRow): RoleId[] {
-  return row.companions ? [...new Set([row.role, ...companionTargets(row).map(t => t.role)])] : [row.role];
+  return row.binding?.fields || row.companions ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
 }
 
-/** The values for one destination of a stored old field. Constants need a valid primary
- *  value and never replace a key the primary projection already supplies. */
-function project(row: MapRow, stored: unknown, role = row.role, level: LookScope = "part"): [LookKey, unknown][] {
+function legacyValues(row: MapRow, stored: unknown) {
   const key = optionKey(stored);
   const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   const pairs: [LookKey, unknown][] = option ? Object.entries(option)
     : row.look_kind === "preset" ? [] : row.look.map(k => [k, oldToLook(stored, lookSpecOf(k), row.factor)]);
-  const primary: [LookKey, unknown][] = pairs.map(([k, v]) => [rowLookKey(row, k), v]);
-  const out = role === row.role ? primary : [];
-  if (row.companions && primary.some(([k, v]) => !validateLook({ [row.role]: { [k]: v } }, level).length)) {
+  return pairs.map(([k, value]) => ({ role: row.role, key: rowLookKey(row, k), value }));
+}
+
+/** Read every independent leaf before adding constants so a primary always wins a collision. */
+function project(row: MapRow, record: unknown, role = row.role, level: LookScope = "part") {
+  const dynOnly = level === "funnel" && row.binding?.owner === "theme";
+  const read = (path: string) => dynOnly && !path.startsWith("dyn.") ? undefined : readPath(record, path);
+  let stored: unknown;
+  const primary: { role: RoleId; key: LookKey; value: unknown }[] = [];
+  if (row.binding?.fields) {
+    for (const source of bindingFields(row, record)) {
+      const raw = read(source.path);
+      const values = source.values(raw, key => oldToLook(raw, lookSpecOf(key), row.factor));
+      if (!values) continue;
+      stored ??= raw;
+      primary.push(...values);
+    }
+  } else {
+    stored = storedValue(row, record, read);
+    if (stored !== undefined) primary.push(...legacyValues(row, stored));
+  }
+  if (stored === undefined) return;
+  const out = primary.filter(t => t.role === role).map(t => [t.key, t.value] as const);
+  if (row.companions && primary.some(t => !validateLook({ [t.role]: { [t.key]: t.value } }, level).length)) {
     for (const target of companionTargets(row, level)) {
       if (target.role === role && !out.some(([k]) => k === target.key)) out.push([target.key, target.value]);
     }
   }
-  return out;
+  return { stored, out };
 }
 
 /** S2-B3/B4: `row`'s old field in `record` as this file reads it: the stored value (a valueMap entry's `stored` when it
- *  is kept at its own path) and the look values for row.role; undefined when the record holds none. */
+ *  is kept at its own path) and the look values for row.role; undefined when the record holds none.
+ *  For explicit fields, stored names the first populated leaf and look combines all leaves for row.role. */
 export function oldFieldOf(row: MapRow, record: unknown): { stored: unknown; look: LookValues } | undefined {
-  const stored = storedValue(row, record);
-  return stored === undefined ? undefined : { stored, look: Object.fromEntries(project(row, stored)) as LookValues };
+  const result = project(row, record);
+  return result && { stored: result.stored, look: Object.fromEntries(result.out) as LookValues };
 }
 
 /** The one walk: per key, the first valid value in precedence order and where it came from. */
@@ -188,7 +187,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     if (out.has(key) || validateLook({ [role]: { [key]: value } }, level).length) return;
     out.set(key, { value: value as LookValue, source });
   };
-  const rows = src.rows.filter(r => r.kind === "look" && (r.role === role || (r.companions && rowRoles(r).includes(role))));
+  const rows = src.rows.filter(r => r.kind === "look" && rowRoles(r).includes(role));
   for (const level of LEVELS) {
     const looks = NEW[level](src);
     const own = looks && Object.hasOwn(looks, role) ? looks[role] : undefined;
@@ -201,9 +200,8 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       if (!field) continue;
       const record = old[field];
       if (record === undefined || record === null) continue;
-      const stored = storedValue(row, record, level);
-      if (stored === undefined) continue;
-      for (const [key, value] of project(row, stored, role, level)) offer(key, value, level, { from: "old", level, control: row.control });
+      const result = project(row, record, role, level);
+      if (result) for (const [key, value] of result.out) offer(key, value, level, { from: "old", level, control: row.control });
     }
   }
   return out;

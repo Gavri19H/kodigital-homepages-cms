@@ -9,7 +9,8 @@
 //
 // The import list below was generated once from the universe. A NEW ENTRY FILE (a catalogue entry added after G1)
 // needs one import line here and its name in FILES — dyn-look-l1-map fails until it is added.
-import { companionTargets, rowLookKey, rowRoles } from "../project";
+import { rowDestinations, rowLookKey } from "../binding-fields";
+import { rowRoles } from "../project";
 import {
   indexedLookOffered, lookKeyOffered, parseLookKey, validateLook, type LookKey, type LookValue, type LookValues, type RoleId,
 } from "../shape";
@@ -200,19 +201,15 @@ export function assertBindingFields(row: MapRow): void {
 
 /** Every mapping row, entry files in catalogue order. */
 export const MAP_ROWS: readonly MapRow[] = FILES.flat() as MapRow[];
-for (const row of MAP_ROWS) assertBindingFields(row);
 
 /** One index entry per destination, including options and companions that share a key. */
 function rowKeys(r: MapRow): string[] {
-  const primary = [...r.look, ...Object.values(r.options).flatMap(o => Object.keys(o))];
-  const keys = new Set(primary.map(k => `${r.role} ${rowLookKey(r, k)}`));
-  for (const { role, key } of companionTargets(r)) keys.add(`${role} ${key}`);
-  return [...keys];
+  return [...new Set(rowDestinations(r).map(t => `${t.role} ${t.key}`))];
 }
 
-function group(keysOf: (r: MapRow) => readonly string[]): ReadonlyMap<string, readonly MapRow[]> {
+function group(rows: readonly MapRow[], keysOf: (r: MapRow) => readonly string[]): ReadonlyMap<string, readonly MapRow[]> {
   const out = new Map<string, MapRow[]>();
-  for (const r of MAP_ROWS) for (const k of keysOf(r)) {
+  for (const r of rows) for (const k of keysOf(r)) {
     const list = out.get(k);
     if (list) list.push(r);
     else out.set(k, [r]);
@@ -220,10 +217,13 @@ function group(keysOf: (r: MapRow) => readonly string[]): ReadonlyMap<string, re
   return out;
 }
 
-const isLook = (r: MapRow) => r.kind === "look" && r.role !== "";
-const BY_ENTRY = group(r => [r.entry]);
-const BY_ROLE = group(r => isLook(r) ? rowRoles(r) : []);
-const BY_KEY = group(r => isLook(r) ? rowKeys(r) : []);
+export function lookIndexes(rows: readonly MapRow[]) {
+  for (const row of rows) assertBindingFields(row);
+  const look = rows.filter(r => r.kind === "look" && r.role !== "");
+  return { byRole: group(look, rowRoles), byKey: group(look, rowKeys) };
+}
+const BY_ENTRY = group(MAP_ROWS, r => [r.entry]);
+const { byRole: BY_ROLE, byKey: BY_KEY } = lookIndexes(MAP_ROWS);
 const NONE: readonly MapRow[] = [];
 
 /** The rows of one catalogue entry (= map/<entry>.json), in catalogue order. */
