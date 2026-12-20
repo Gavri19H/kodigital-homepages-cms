@@ -47,6 +47,18 @@ const answer = "/content/answer-whose-taps-set-the-order";
 const colour = "/style/colour";
 const ends = "/style/first-last";
 const limitNumber = { min: 1, max: 8, step: 1 };
+const look = entry + "/style/look";
+// The reader requires all three fields together, even when the first edit is a gap or corner.
+const segments = { path: "props.bars.segments", value: { count: 10, gap_px: 2, corner_px: 2 } };
+function segmentField(field: keyof typeof segments.value): ScalarBinding {
+  return {
+    ...existing(segments.path + "." + field), parent: [barsConfig.parent, segments],
+    showIf: { control: look, equals: ["Segments"] },
+    ...(field === "count"
+      ? { number: { min: 2, max: 20, step: 1 }, absentOption: "", clears: { "": [segments.path] } }
+      : { number: { min: 0, max: 24 }, absentOption: String(segments.value[field]) }),
+  };
+}
 
 export const part: EntrySpecPart = {
   entry,
@@ -71,6 +83,14 @@ export const part: EntrySpecPart = {
         { option: "Thin", stored: "thin" }, { option: "Medium", stored: "medium" }, { option: "Thick", stored: "thick" },
       ],
     }),
+    [look]: {
+      ...existing("props.bars.look"), parent: barsConfig.parent, absentOption: "Continuous",
+      valueMap: [{ option: "Continuous", stored: "continuous" }, { option: "Segments", stored: "segments" }],
+      clears: { Continuous: [segments.path] },
+    },
+    [entry + "/style/segment-count"]: segmentField("count"),
+    [entry + "/style/segment-gap"]: segmentField("gap_px"),
+    [entry + "/style/segment-corners"]: segmentField("corner_px"),
     [entry + "/style/card-around-it"]: cardBinding(entry),
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: pullUpBinding,
     [entry + "/animation/bars-grow"]: chartField("KR6-P10-01", "bar_grow", {

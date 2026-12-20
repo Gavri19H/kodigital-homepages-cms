@@ -5,8 +5,8 @@
 // Nothing is written before the confirm: the view only reads (the compare route, GET /sections/:id) and draws
 // (POST /sections/preview with draw-api §7's engine override, which only draws and is never stored).
 // Drawing matches the Studio preview (studio/preview.ts): the same request body builder, the reply's css + html put
-// into a srcdoc iframe with sandbox="allow-same-origin" and no scripts. No per-card picture difference is shown: the
-// operator copy tool (`npm run looks:copy`) is a stub in this tree and writes no per-funnel file the editor can read.
+// into a srcdoc iframe with sandbox="allow-same-origin" and no scripts. Each card's picture difference stays pending
+// until the operator measurement is available, independently of the first-paint comparison.
 // S9-m3: once both frames of a card have loaded, the card says "Identical" or lists its differences element by element
 // (compare-diff.ts). A card whose frames do not load within LOOKS_MOVE_COMPARE_TIMEOUT_MS says it could not be
 // compared and, like a card that failed to draw, keeps the move button hidden.
@@ -79,6 +79,8 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     var diff = el('div', { 'data-lg-looks-compare-diff': '', style: 'margin:4px 0 0' });
     node.appendChild(row);
     node.appendChild(note);
+    node.appendChild(el('p', { 'data-lg-looks-compare-picture-diff': '', style: 'margin:4px 0 0' },
+      'Picture difference: not measured yet'));
     node.appendChild(diff);
     return { node: node, frames: frames, note: note, diff: diff };
   }
@@ -231,7 +233,7 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
         return;
       }
       status.textContent = 'Every card this funnel shows is drawn in both engines (' + cards.length +
-        '). Check them, then move. Picture difference: not measured yet.';
+        '). Check them, then move.';
       confirmStep(area, body.token);
     });
   }).catch(function (error) {

@@ -34,6 +34,40 @@ function div(parent: HTMLElement): HTMLDivElement {
   return parent.appendChild(document.createElement("div"));
 }
 
+function segmentBar(track: HTMLElement, bar: HTMLElement, settings: NonNullable<Bars["segments"]>, up: boolean) {
+  const { count, gap_px, corner_px } = settings;
+  const empty = track.style.backgroundColor;
+  const { backgroundColor: fill, backgroundImage: gradient } = bar.style;
+  // The cells own the paint so the gaps show the surface behind the track.
+  track.style.backgroundColor = "transparent";
+  Object.assign(bar.style, {
+    display: "flex", flexDirection: track.style.flexDirection, gap: `${gap_px}px`, width: "100%", height: "100%",
+    backgroundColor: "transparent", backgroundImage: "none",
+  });
+  // Give back only the gap space needed to keep a pixel per cell on a short track.
+  const extent = up ? `${columnHeightEm}em` : "100%";
+  const gapAdjustment = `clamp(-${gap_px}px, (${extent} - ${count}px) / ${count - 1} - ${gap_px}px, 0px)`;
+  const cells = Array.from({ length: count }, (_, index) => {
+    const cell = div(bar);
+    cell.setAttribute("data-lg-dyn-bar-seg", "");
+    Object.assign(cell.style, { flex: "1", borderRadius: `${corner_px}px`, backgroundColor: empty });
+    if (index && gap_px) cell.style[up ? "marginBottom" : "marginInlineStart"] = gapAdjustment;
+    return cell;
+  });
+  let filled = 0;
+  return (fraction: number) => {
+    const next = Math.round(fraction * count);
+    for (let i = Math.min(filled, next); i < Math.max(filled, next); i++) {
+      const cell = cells[i]!;
+      if (i < next) cell.setAttribute("data-lg-dyn-filled", "");
+      else cell.removeAttribute("data-lg-dyn-filled");
+      cell.style.backgroundColor = i < next ? fill : empty;
+      if (gradient) cell.style.backgroundImage = i < next ? gradient : "none";
+    }
+    filled = next;
+  };
+}
+
 function drawLabel(name: HTMLElement, label: string, item: Bars["items"][number], ctx: VisualCtx): void {
   const style = ctx.props.bars?.icon;
   if (!item.icon || (style !== "plain" && style !== "circle")) {
@@ -111,6 +145,7 @@ function ensureLoaderContrast(bar: HTMLElement, track: HTMLElement): void {
 
 registerDrawer("bars", ctx => {
   const { bars, fill, max } = ctx.props;
+  const segments = bars?.look === "segments" ? bars.segments : undefined;
   const up = bars?.direction === "up";
   const behindLabel = bars?.direction === "behind_label";
   const shares = bars?.shares ?? false;
@@ -275,6 +310,7 @@ registerDrawer("bars", ctx => {
         }
       } else if (position === "inside_bar" && !behindLabel) {
         placeInsideTrack(track, bar, tip, up);
+        if (segments) tip.style.backgroundColor = track.style.backgroundColor;
       } else if (behindLabel) {
         Object.assign(tip.style, { maxWidth: "50%", overflowWrap: "anywhere", textAlign: "end" });
       } else if (numbers) {
@@ -286,14 +322,19 @@ registerDrawer("bars", ctx => {
         if (up) item.appendChild(name);
       } else {
         // This sibling follows the tip even while the fill is moving.
+        if (segments) {
+          track.style.position = "relative";
+          tip.style.position = "absolute";
+        }
         tip.style.flex = "none";
         tip.style[up ? "marginBottom" : "marginInlineStart"] = "var(--lg-space-xs)";
       }
     }
     effects?.sizeTrack(track, options, bars?.direction ?? "across", position === "inside_bar");
+    const fillSegments = segments && segmentBar(track, bar, segments, up);
     const countUp = tip && numbers && source.value !== undefined
       ? ctx.countUp?.(tip, ctx.format(source.value, source.item.value, undefined, numbers.format(source.value))) : undefined;
-    return { index, bar, tip, tick, countUp, lastShown: undefined as number | undefined };
+    return { index, bar, tip, tick, countUp, fillSegments, lastShown: undefined as number | undefined };
   });
 
   const start = effects ? ctx.value(ctx.props.start) ?? 0 : 0;
@@ -306,7 +347,10 @@ registerDrawer("bars", ctx => {
         const progress = timing?.progress(elapsed, rank, ctx.ease) ?? Math.min(1, Math.max(0, (t * (count + 1) - rank) / 2));
         const endPercent = fractions[index]! * 100;
         const filledPercent = startPercent ? startPercent + (endPercent - startPercent) * progress : fractions[index]! * progress * 100;
-        bar.style[length] = `${filledPercent}%`;
+        if (row.fillSegments) {
+          row.fillSegments(progress === 1 ? fractions[index]! : filledPercent / 100);
+          if (tip && showPercent && !position && !behindLabel) tip.style[up ? "bottom" : "insetInlineStart"] = `${filledPercent}%`;
+        } else bar.style[length] = `${filledPercent}%`;
         if (tick) {
           // The tick replaces this bar's number once the bar has filled.
           tick.hidden = progress < 1;
@@ -315,7 +359,7 @@ registerDrawer("bars", ctx => {
         if (!tip) return;
         if (aboveColumn) tip.style.transform = `translateY(${columnHeightEm * (1 - filledPercent / 100)}em)`;
         if (movingNumber) {
-          tip.style.insetInlineStart = bar.style[length];
+          tip.style.insetInlineStart = row.fillSegments ? `${filledPercent}%` : bar.style[length];
           tip.style.transform = `translateX(${rtl ? "" : "-"}${filledPercent}%)`;
         }
         if (row.countUp) {
