@@ -259,6 +259,8 @@ function sectionFor(h: Check7Harness, place: Exclude<Place, "page">, role: strin
  *  the progress row's drawing (X34; default progressOf(role)). */
 export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
   progress: Progress | null = progressOf(role)): Promise<string> {
+  // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
+  if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
   if (place === "page") {
     for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
     return h.today.page(progress === null ? h.input : h.progress[progress].input, record);

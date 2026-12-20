@@ -6,6 +6,7 @@
 // that value; sent back unchanged → nothing to write and the stored record back byte for byte; the field left out →
 // a reset (null) only when the save says it was made from the view.
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
@@ -29,10 +30,16 @@ const setPath = (o: Obj, path: string, v: unknown) => {
 };
 /** A plain node type the editor opens as the row's entry. */
 const typeOf = (entry: string) => Object.keys(PART_LOOK_TYPES).find(t => !/[?:]/.test(t) && lookEntryOf(PART_LOOK_TYPES, { type: t }) === entry);
+function oneValuePreset(row: MapRow): boolean {
+  if (row.look_kind !== "preset") return false;
+  const options = Object.values(row.options);
+  return options.length > 0 && options.every(look => isDeepStrictEqual(look, options[0]));
+}
 /** One stored value of the control whose look values are valid at `scope`, as the new keys it means. */
 function newKeysOf(row: MapRow, type: string | undefined, scope: "part" | "funnel"): Obj | undefined {
   const path = (type && row.binding.typePaths?.[type]) || row.binding.path;
-  for (const v of [...Object.keys(row.options), ...SAMPLES]) {
+  const options = Object.keys(row.options);
+  for (const v of oneValuePreset(row) ? options : [...options, ...SAMPLES]) {
     const look = oldFieldOf(row, setPath({ type }, path, v))?.look;
     if (look && Object.keys(look).length && !validateLook({ [row.role]: look }, scope).length) return look;
   }
@@ -49,7 +56,7 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
   });
 
   for (const row of partRows) {
-    it(`part ${row.control}`, () => {
+    it(`part ${row.control}${oneValuePreset(row) ? " (one preset value: stored and read back unchanged)" : ""}`, () => {
       const type = typeOf(row.entry);
       expect(type, `a node type for ${row.entry}`).toBeDefined();
       const look = newKeysOf(row, type, "part");
@@ -75,7 +82,7 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
   }
 
   for (const row of frameRows) {
-    it(`frame ${row.control}`, () => {
+    it(`frame ${row.control}${oneValuePreset(row) ? " (one preset value: stored and read back unchanged)" : ""}`, () => {
       const look = newKeysOf(row, undefined, "funnel");
       expect(look, `a valid stored value of ${row.control}`).toBeDefined();
       const looks = { [row.role]: look };

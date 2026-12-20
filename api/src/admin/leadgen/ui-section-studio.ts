@@ -107,6 +107,7 @@ import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
+import { headerPartModule as headerPicker } from "./looks-header/slot-picker";
 import type { RuleBuilderField } from "./rule-fields";
 import {
   COMPONENT_CATALOG,
@@ -177,7 +178,9 @@ import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../p
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
 import { packsFor } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
-import { LOOK_SCOPE, partLookSheet, themeLookSheet, type LookBreakpoints, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, effectiveLook, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
+import { markupRecord } from "../../public/leadgen/look/reader";
+import { partLookRows } from "../../public/leadgen/look/write-through";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import {
   FUNNEL_DESIGN_SCOPE_ATTR,
@@ -1263,6 +1266,7 @@ type StudioCanvasContext = Pick<StudioSectionView, "headline_text" | "subheadlin
 
 function studioCanvasRestingHtml(
   nodes: readonly LeadgenComponentNode[],
+  drawNodes: readonly LeadgenComponentNode[],
   design: FunnelDesign,
   ctx?: StudioCanvasContext,
 ): string {
@@ -1271,7 +1275,7 @@ function studioCanvasRestingHtml(
   const visible = new Set(
     dependencies.components.filter((cc) => cc.visible).map((cc) => cc.question_id),
   );
-  const rendered = renderSectionComponentsVisible(nodes, design, visible, ctx);
+  const rendered = renderSectionComponentsVisible(drawNodes, design, visible, ctx);
   return applyPreviewSimMarkup(rendered, nodes, design, {
     state: "selected",
     markSelection: true,
@@ -1308,14 +1312,42 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
   }));
 }
 function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: EffectiveTokens["roles"], looks: Looks | undefined,
-  breakpoints: LookBreakpoints, page?: CanvasPageEngine): string {
+  design: EffectiveTokens["design"], page?: CanvasPageEngine): string | undefined {
+  // The decision now precedes the first component render, which normally registers the lanes.
+  ensureDynamicRegistered();
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
   // The first paint draws the stored section, which the page's live config already carries: the page's engine.
   return decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
     marker: page?.marker }) === "dyn"
     ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
-      themeLookSheet(LOOK_SCOPE, { saved: looks }, breakpoints) + partLookSheet(LOOK_SCOPE, nodes, breakpoints)
-    : "";
+      themeLookSheet(LOOK_SCOPE, { saved: looks }, design.breakpoints, { design }) +
+      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design })
+    : undefined;
+}
+
+// T-d2: only the drawing sees the inverse fields. Resolve each part against the same
+// merged theme, including its own old fields at part precedence.
+function canvasMarkupNodes(nodes: LeadgenComponentNode[], theme?: Looks): LeadgenComponentNode[] {
+  let copy: LeadgenComponentNode[] | undefined;
+  nodes.forEach((node, i) => {
+    let drawn = node;
+    if (node.look || theme) {
+      const rows = partLookRows(node);
+      const looks: Looks = {};
+      for (const { role } of rows) {
+        if (!looks[role] && (node.look?.[role] || theme?.[role])) {
+          looks[role] = effectiveLook(role, { node: node.look, old: { part: { node } }, savedTheme: theme, rows });
+        }
+      }
+      drawn = markupRecord(node, looks, rows);
+    }
+    if (Array.isArray(node.children)) {
+      const children = canvasMarkupNodes(node.children, theme);
+      if (children !== node.children) drawn = { ...drawn, children };
+    }
+    if (drawn !== node) (copy ??= nodes.slice())[i] = drawn;
+  });
+  return copy ?? nodes;
 }
 
 export function studioCanvasDocument(
@@ -1333,10 +1365,12 @@ export function studioCanvasDocument(
   // /sections/preview): plain /media/ pictures and the answer-media rules.
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
-  const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, canvasContext));
-  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes, classic, theme?.design ?? design) +
-    (classic ? "" : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks, (theme?.design ?? design).breakpoints,
-      theme?.engine));
+  const dynCss = classic ? undefined : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks,
+    theme?.design ?? design, theme?.engine);
+  const drawNodes = dynCss === undefined ? nodes : canvasMarkupNodes(nodes, theme?.looks);
+  const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, drawNodes, design, canvasContext));
+  const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
+    answerMediaPreviewCss(drawNodes, classic, theme?.design ?? design) + (dynCss ?? "");
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`
@@ -3962,11 +3996,8 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 // the page shell and appends the #lg-section-data blob it owns).
 // ---------------------------------------------------------------------------
 
-// CR-S6-1 / CR-S9-7 (draw-api §10): editor mounts other sessions fill. Each starts empty and writes nothing (no mount
-// element, css or script) until it has markup or a script, so every Studio page keeps its bytes until then. S6 fills
-// "different-here" (a part panel) and "copy-look" (a left panel) from admin/leadgen/looks-copy/; S9 fills "header-part"
-// (admin/leadgen/looks-header/slot-picker.ts), the part inspector's mount for header sections: written hidden, shown
-// only while a part is selected and the section's display_mode is "header".
+// CR-S6-1 / CR-S9-7 (draw-api §10): empty mounts write no markup, CSS or script. The header picker
+// mounts hidden on newer-engine pages. Studio's selection gate and the picker then follow the selected part.
 type LooksStudioModule = Omit<StudioModule, "key" | "region"> & {
   key: "different-here" | "copy-look" | "header-part"; region: StudioModule["region"] | "inspector";
 };
@@ -3974,9 +4005,12 @@ const emptyLooksModule = (key: LooksStudioModule["key"], region: LooksStudioModu
   ({ key, region, html: () => "", css: "", script: "" });
 const differentHereModule = emptyLooksModule("different-here", "inspector");
 const copyLookModule = emptyLooksModule("copy-look", "left");
-const headerPartModule = emptyLooksModule("header-part", "inspector");
-export const studioModules: readonly (StudioModule | LooksStudioModule)[] = [outline, addPart, libraryBox, preview, play,
-  differentHereModule, copyLookModule, headerPartModule];
+const headerPartModule = {
+  ...headerPicker,
+  html: (ctx: InspectorContext, newerEngine = true) => newerEngine ? headerPicker.html(ctx) : "",
+};
+const sharedStudioModules = [outline, addPart, libraryBox, preview, play, differentHereModule, copyLookModule];
+export const studioModules: readonly (StudioModule | LooksStudioModule)[] = [...sharedStudioModules, headerPartModule];
 // Written only once header-part has a script: its mount shows while a part of a header section is selected.
 const HEADER_PART_GATE = `
 ;
@@ -4013,9 +4047,12 @@ export function renderSectionStudio(
   canvasTheme?: CanvasTheme,
   // #14 D1: every question of the quote's screens, for the ZIP part's "Also fill these questions" picker.
   mapsFillFields: readonly RuleBuilderField[] = [],
+  newerEngine = false,
 ): string {
   ensureDynamicRegistered();
   const lazyWidgetsUrl = inspector?.lazyWidgets ? lazyWidgetChunkUrl() : undefined;
+  const headerHtml = inspector ? headerPartModule.html(inspector, newerEngine) : "";
+  const modules = headerHtml ? studioModules : sharedStudioModules;
   const dyn = studioDynClient(!!inspector);
   const tileMeta = studioDynTileMeta();
   const hasPartTiles = Object.keys(tileMeta).length > 0;
@@ -4026,8 +4063,8 @@ export function renderSectionStudio(
   // Saved Phone and Address parts need their lossless collectors in the classic Studio, too.
   const parts = flattenComponents(view.content.components);
   if (inspector || dyn || hasPartTiles || hasRuleFields || parts.some(node => node?.type === "PhoneInputQuestion")) {
-    studioPageScript = SECTION_STUDIO_SCRIPT(true, dyn, hasPartTiles, hasRuleFields, editsButtons,
-      inspector && lazyWidgetsUrl ? { ...inspector, lazyWidgetsUrl } : inspector, true);
+    const client = inspector && { ...inspector, lazyWidgetsUrl, modules };
+    studioPageScript = SECTION_STUDIO_SCRIPT(true, dyn, hasPartTiles, hasRuleFields, editsButtons, client, true);
   } else {
     studioPageScript = parts.some(node => node?.type === "AddressAutocompleteQuestion") ? ADDRESS_STUDIO_SCRIPT : BASE_STUDIO_SCRIPT;
   }
@@ -4040,7 +4077,7 @@ export function renderSectionStudio(
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
     ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, lazyWidgetsUrl ? { ...inspectorOptions, served: true } : inspectorOptions) || '<div data-insp-root></div>'}` : legacy;
-  const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).filter(Boolean).join("\n")}</style>` : "";
+  const moduleStyles = inspector ? `<style data-studio-modules>${modules.map(mod => mod.css).filter(Boolean).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
   // configured (the exact no-op contract copy). Key state rides as a data
@@ -4064,8 +4101,8 @@ export function renderSectionStudio(
   // out-of-grid chrome (e.g. the strip's `.studio-hidden-show` link) is covered
   // too.
   if (inspector) {
-    const tool = (mod: StudioModule | LooksStudioModule, hidden = false) =>
-      `<div data-studio-module-region="${mod.region}" data-studio-module="${mod.key}"${hidden ? " hidden" : ""}>${mod.html(inspector)}</div>`;
+    const tool = (mod: StudioModule | LooksStudioModule, hidden = false, html = mod.html(inspector)) =>
+      `<div data-studio-module-region="${mod.region}" data-studio-module="${mod.key}"${hidden ? " hidden" : ""}>${html}</div>`;
     // CR-S6-1 / CR-S9-7: an empty looks module writes no mount.
     const looksTool = (mod: LooksStudioModule, hidden = false) => mod.script || mod.html(inspector) ? tool(mod, hidden) : "";
     const themeHref = "/admin/leadgen/themes" + (view.public_id ? "?from=" + encodeURIComponent(view.public_id) : "");
@@ -4090,7 +4127,7 @@ ${workspaceHeader(view, summary, inspector)}
     ${sectionFields(view, mapsKeyConfigured)}
     <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
     <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
-    ${inspectorHtml}${looksTool(differentHereModule)}${looksTool(headerPartModule, true)}
+    ${inspectorHtml}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
   </aside>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -4805,7 +4842,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
   }`;
 }
 
-function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?: string): string {
+function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = sharedStudioModules }:
+  InspectorContext & { lazyWidgetsUrl?: string; modules?: typeof studioModules }): string {
   return `
   var studioListeners = Object.create(null);
   function emitStudioEvent(event, detail) {
@@ -5620,7 +5658,7 @@ function studioInspectorClient(live: boolean, themeId?: string, lazyWidgetsUrl?:
     studioModulesByKey[key] = impl;
     if (studioBooted) { mountStudioModule(key); }
   };${live ? answerRowLocksScript : ""}
-  ${studioModules.map(mod => mod.script).filter(Boolean).join("\n;\n")}${headerPartModule.script ? HEADER_PART_GATE : ""}
+  ${modules.map(mod => mod.script).filter(Boolean).join("\n;\n")}${modules.includes(headerPartModule) ? HEADER_PART_GATE : ""}
   ${STUDIO_SCREEN_ACTIONS_SCRIPT}
   ${checkPanelScript}
   ${workspaceScript}
@@ -5640,7 +5678,7 @@ const SECTION_STUDIO_SCRIPT = (
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector.live, inspector.themeId, inspector.lazyWidgetsUrl) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');

@@ -14,6 +14,7 @@ import type { FunnelId, FunnelVariantId, QuoteId } from "../src/leadgen/funnel";
 import admin from "../src/admin/router";
 import { studioCanvasFrameSrcdoc } from "../src/admin/leadgen/ui-section-studio";
 import type { Looks } from "../src/public/leadgen/look/shape";
+import { shellTags } from "../scripts/dyn-guard/normalise";
 import { maskCode } from "../scripts/dyn-look/corpus-hashes";
 import { drawAtBase, drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 import { drawPlace, setup, teardown, type Check7Harness, type Place } from "./helpers/dyn-look-check7-pages";
@@ -278,10 +279,101 @@ afterAll(async () => {
 });
 
 describe("S9 §5 custom styling case 6 · theme looks unset → page bytes identical to base in all four places", () => {
+  // CR-S9-19 / CR-S6-14: only visitor roots get stored indices. Keep the original bytes around
+  // each attribute, including other data-lg-part-* attributes and marker-like text outside tags.
+  function visitorParts(drawn: Record<Place, string>): Record<Place, string> {
+    const { page } = drawn;
+    // Consume quoted values whole so a marker inside another attribute is never selected.
+    const token = /"[^"]*"|'[^']*'| data-lg-part="([A-Za-z]\w*):(?:0|[1-9]\d*)"(?=[\s>])/g;
+    let out = "", from = 0;
+    for (const { attributes, start, end } of shellTags(page)) {
+      if (!attributes.has("data-lg-part")) continue;
+      const type = attributes.get("data-component-type") ?? attributes.get("data-lg-dyn");
+      if (!type) continue;
+      const marker = [...page.slice(start, end).matchAll(token)].find(m => m[1] === type);
+      if (!marker) continue;
+      out += page.slice(from, start + marker.index);
+      from = start + marker.index + marker[0].length;
+    }
+    return { ...drawn, page: out + page.slice(from) };
+  }
+
+  // CR-S2-23: change only BASE's drawing. Today's arrow, its exact position and the rest of
+  // the sheet and button are all still compared byte for byte.
+  const oldRule = '#lg-funnel-root .lg-frame-back--round_icon .lg-back::before{content:"";width:8px;height:8px;' +
+    'border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-left:3px}';
+  const chevron = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M11 4L6 9L11 14" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function expectedFrame(place: Place, html: string): string {
+    // playDocument fetches the same current frame for both screen renderers.
+    if (place === "play") return html;
+    const rules: number[] = [], buttons: number[] = [];
+    let backStart = -1;
+    for (const { name, attributes, start, end, text } of shellTags(html)) {
+      if (name === "style" && text.endsWith("}" + oldRule)) rules.push(end + text.length - oldRule.length);
+      if (name === "div" && attributes.get("data-frame-region") === "back" &&
+          attributes.get("class")?.split(" ").includes("lg-frame-back--round_icon")) backStart = end;
+      if (start !== backStart || name !== "button" || attributes.get("type") !== "button" ||
+          attributes.get("class") !== "lg-back" || !attributes.has("data-lg-back")) continue;
+      const label = /^(?:<span aria-hidden="true">&#8592;<\/span> [^<]*)?(?=<\/button><\/div>)/.exec(html.slice(end));
+      if (label) buttons.push(end + label[0].length);
+    }
+    const ruleAt = rules[0]!, svgAt = buttons[0]!;
+    if (rules.length !== 1 || buttons.length !== 1 || ruleAt >= svgAt || html.indexOf(oldRule) !== html.lastIndexOf(oldRule)) {
+      throw new Error(`${place}: expected one historical chevron rule and round back button`);
+    }
+    return html.slice(0, ruleAt) + html.slice(ruleAt + oldRule.length, svgAt) + chevron + html.slice(svgAt);
+  }
+
+  const drawDyn = async (fixture: Fixture, width: number) => visitorParts(await drawFourPlaces(fixture, width));
+  const drawDynBase = async (fixture: Fixture, place: Place, width: number) => expectedFrame(place, await drawAtBase(fixture, place, width));
+
+  it("accepts only the visitor root markers and the complete round chevron change", () => {
+    const marker = ' data-lg-part="TextBlock:2"';
+    const parts = (attr = "", dyn = "") => `<p data-component-type="TextBlock" title='keep${marker} here'${attr} data-lg-part-space="0px">A</p>` +
+      `<div data-lg-dyn="BigNumber"${dyn}></div>`;
+    const marked = parts(marker, ' data-lg-part="BigNumber:0"');
+    const sheet = '<style>#lg-funnel-root .lg-frame-back--round_icon .lg-back span[aria-hidden]{display:none}';
+    const back = '<div class="lg-frame-region lg-frame-back lg-frame-back--round_icon lg-frame-back--pos-beside_progress" data-frame-region="back">' +
+      '<button type="button" class="lg-back" data-lg-back aria-label="Back"><span aria-hidden="true">&#8592;</span> Back';
+    const historical = sheet + oldRule + "</style>" + back + "</button></div>";
+    const current = sheet + "</style>" + back + chevron + "</button></div>";
+    const drawn = { page: current + marked, canvas: current + parts(), preview: current + parts(), play: current + parts() };
+    for (const place of PLACES) {
+      const base = (place === "play" ? current : historical) + parts();
+      const expected = X34(expectedFrame(place, maskCode(base).text));
+      const actual = (html: string) => X34(maskCode(visitorParts({ ...drawn, [place]: html })[place]).text);
+      const html = drawn[place];
+      expect(actual(html), place).toBe(expected);
+      for (const [reason, planted] of [
+        ["unrelated CSS", html.replace("</style>", ".other{color:red}</style>")],
+        ["unrelated attribute", html.replace('data-lg-part-space="0px"', 'data-lg-part-space="1px"')],
+        ["malformed marker", current + parts(' data-lg-part="TextBlock:2x"')],
+        ["unquoted marker", current + parts(" data-lg-part=TextBlock:2")],
+        ["wrong type", current + parts(' data-lg-part="Stack:2"')],
+        ["duplicate marker", current + parts(marker + marker)],
+        ["untyped root", html.replace("<button ", `<button${marker} `)],
+        ["marker outside a tag", html + marker],
+        ["missing SVG", html.replace(chevron, "")],
+        ["duplicate SVG", html.replace(chevron, chevron + chevron)],
+        ["modified SVG", html.replace("currentColor", "red")],
+        ["old rule retained", html.replace("</style>", oldRule + "</style>")],
+      ] as const) expect(actual(planted), `${place} ${reason}`).not.toBe(expected);
+      if (place !== "page") expect(actual(current + marked), place).not.toBe(expected);
+    }
+    for (const incomplete of [
+      historical.replace(oldRule, ""), historical.replace(oldRule, oldRule + oldRule), historical.replace("width:8px", "width:9px"),
+      historical.replace(oldRule, oldRule.replace("#lg-funnel-root", ".other")),
+      historical.replace(back, ""), historical.replace(back, back.replace("--round_icon", "--button")), historical.replace(" data-lg-back", ""),
+    ]) {
+      expect(() => expectedFrame("page", incomplete)).toThrow(/historical chevron/);
+    }
+  });
+
   (hasBrowser ? it : it.skip)("draws page, canvas, Play and preview byte-identical to base at 390 and 1280, both engines", async () => {
     for (const engine of ["dyn", "classic"] as const) {
       const fixture = lookFixture({ engine });
-      const [drawToday, drawBase] = engine === "dyn" ? [drawFourPlaces, drawAtBase] : [drawOlderFourPlaces, drawOlderAtBase];
+      const [drawToday, drawBase] = engine === "dyn" ? [drawDyn, drawDynBase] : [drawOlderFourPlaces, drawOlderAtBase];
       for (const width of WIDTHS) {
         const drawn = await drawToday(fixture, width);
         for (const place of PLACES) expect(X34(maskCode(drawn[place]).text), `${engine} ${place} @${width}`).toBe(X34(await drawBase(fixture, place, width)));

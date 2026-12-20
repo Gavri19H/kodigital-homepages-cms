@@ -51,11 +51,11 @@ const mountScript = (key: string) =>
   `window.__LG_INSPECTOR__.module('${key}', { mount: function (root) { root.setAttribute('data-mounted', 'yes'); } })`;
 
 describe("CR-S6-1 / CR-S9-7 studio mounts", () => {
-  it("registers different-here, copy-look and header-part in the studio module list, empty", () => {
+  it("registers different-here, copy-look and header-part in the studio module list; only header-part is filled (S9 header picker)", () => {
     expect(studioModules.map(mod => mod.key)).toEqual(["outline", "add-part", "library-box", "preview", "play", ...LOOKS_KEYS]);
     for (const key of LOOKS_KEYS) {
       const mod = looksModule(key);
-      expect([mod.html(ctx), mod.css, mod.script], key).toEqual(["", "", ""]);
+      if (key !== "header-part") expect([mod.html(ctx), mod.css, mod.script], key).toEqual(["", "", ""]);
     }
     expect(LOOKS_KEYS.map(key => looksModule(key).region)).toEqual(["inspector", "left", "inspector"]);
   });

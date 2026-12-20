@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { LG_BANNERS_MOUNT_HTML, renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import {
   effectiveFrame,
+  FRAME_BACK_POSITIONS,
   FRAME_TEMPLATE_IDS,
   validateFrameConfig,
   type FrameConfig,
@@ -78,9 +79,23 @@ describe("row 1 - the back button's look and place are operator settings", () =>
     expect(style).toContain("border-radius:50%");
     expect(style).toContain("border:1px solid currentColor");
     expect(style).toContain(`background:${TOKENS.design.color.card}`);
-    // the arrow glyph + words give way to a CSS chevron
+    // the arrow glyph + words give way to a single SVG chevron
     expect(style).toContain(".lg-frame-back--round_icon .lg-back span[aria-hidden]{display:none}");
-    expect(style).toContain('.lg-frame-back--round_icon .lg-back::before{content:""');
+    expect(style).not.toContain(".lg-frame-back--round_icon .lg-back::before");
+  });
+
+  it("draws one decorative SVG chevron in the round back button at every position", () => {
+    for (const position of FRAME_BACK_POSITIONS) {
+      const html = render({ back: { style: "round_icon", position, label: "Go back" } });
+      const buttons = html.match(/<button\b[^>]* class="lg-back"[^>]* data-lg-back(?=[\s>])[^>]*>[\s\S]*?<\/button>/g) ?? [];
+      expect(buttons, position).toHaveLength(1);
+      const button = buttons[0]!;
+      expect(button, position).toContain('aria-label="Go back"');
+      expect(count(button, /<svg\b/g), position).toBe(1);
+      expect(count(button, /<path\b/g), position).toBe(1);
+      expect(button, position).toMatch(/<svg aria-hidden="true"[^>]*><path d="M11 4L6 9L11 14" stroke="currentColor"[^>]*\/><\/svg>/);
+      expect(styleBlock(html), position).not.toContain(".lg-frame-back--round_icon .lg-back::before");
+    }
   });
 
   it("Round icon in its old place: only the round-icon rules ship, no progress row", () => {

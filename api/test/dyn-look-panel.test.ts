@@ -13,7 +13,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 import admin from "../src/admin/router";
-import { lookPanelKinds, lookPanelRole } from "../src/admin/leadgen/look-panel/model";
+import { lookPanelKinds, lookPanelRole, panelKeyOffered } from "../src/admin/leadgen/look-panel/model";
 import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookPanelScript, registerLookPanelMount } from "../src/admin/leadgen/look-panel/panel";
 import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
 import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
@@ -212,15 +212,19 @@ describe("look panel model", () => {
         .filter(k => k.startsWith(group + ".") && !k.startsWith("place.above_after.") && lookKeyOffered(role, k));
       for (const group of ["box", "text", "size"]) expect(tab(group)).toEqual(groupKeys(group));
       const after = KINDS.map(r => `place.above_after.${r}`).filter(k => lookKeyOffered(role, k));
-      expect(tab("place")).toEqual([...groupKeys("place"), ...after]);
+      // In shape order, the place.above_after.<role> entry expanded where it stands (v2 adds place keys after it).
+      expect(tab("place")).toEqual(Object.keys(LOOK_SHAPE.values).filter(k => k.startsWith("place."))
+        .flatMap(k => k.startsWith("place.above_after.") ? after : panelKeyOffered(role, k) ? [k] : []));
       const declared = Object.keys(ROLES.find(def => def.id === role)!.states ?? {});
       expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
-      expect(tab("state")).toHaveLength(declared.length * Object.keys(LOOK_SHAPE.states.values).length);
-      expect(tab("motion")).toHaveLength(2 * 5);
+      expect(tab("state")).toHaveLength(declared.flatMap(n => Object.keys(LOOK_SHAPE.states.values).map(v => `state.${n}.${v}`))
+        .filter(k => panelKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on); markup-only keys need a drawing row (W3-M1)
+      expect(tab("motion")).toHaveLength(17); // v2: in 7, out 5, loop 2, count 3 (only_on_phase)
     }
-    // place.above_after is not offered on answer_picture (shape not_on): hidden there, shown on answer_card.
+    // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
     const place = (role: string) => lookPanelRole(role).tabs.find(t => t.group === "place")!.keys.map(k => k.key);
-    expect(place("answer_picture").some(k => k.startsWith("place.above_after."))).toBe(false);
+    expect(place("page").some(k => k.startsWith("place.above_after."))).toBe(false);
+    expect(place("answer_picture").some(k => k.startsWith("place.above_after."))).toBe(true);
     expect(place("answer_card")).toContain("place.above_after.headline");
     expect(lookPanelRole("answer_card").states).toEqual(["picked", "hover"]);
     expect(lookPanelRole("headline").tabs.find(t => t.group === "state")!.keys).toEqual([]);
@@ -262,7 +266,7 @@ describe.skipIf(!hasSqlite)("look panel in the editor pages", () => {
     expect(new Set(states.map(k => k.split(".")[1]))).toEqual(new Set(["picked", "hover"]));
     expect(having(one(card, "data-look-tab", "place"), "data-look-key").some(n => n.getAttribute("data-look-key") === "place.above_after.headline")).toBe(true);
     const picture = await openKind(p, "answer_picture");
-    expect(having(picture, "data-look-key").some(n => n.getAttribute("data-look-key")!.startsWith("place.above_after."))).toBe(false);
+    expect(having(picture, "data-look-key").some(n => n.getAttribute("data-look-key")!.startsWith("place.above_after."))).toBe(true); // CR-S4-8
     expect(numberInput(card, "box.corners.all").value).toBe("8");
   });
 
@@ -375,7 +379,7 @@ describe.skipIf(!hasSqlite)("plan route", () => {
     expect(await status({ scope: "theme" })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, role: "no_such_role" })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_card", changes: { "box.nope": 1 } })).toBe(400);
-    expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_picture", changes: { "place.above_after.headline": 4 } })).toBe(400);
+    expect(await status({ scope: "theme", targetId: f.themeId, role: "page", changes: { "place.above_after.headline": 4 } })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, changes: { "box.corners.all": 4 } })).toBe(400);
     expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_card", changes: { "box.corners.all": "big" } })).toBe(400);
     expect(await status({ scope: "theme", targetId: "no-such-theme" })).toBe(404);
@@ -492,6 +496,7 @@ const MAP_READ: ReadRow[] = readdirSync(MAP_DIR).filter(f => f.endsWith(".json")
   (JSON.parse(readFileSync(MAP_DIR + f, "utf8")) as Omit<ReadRow, "file">[]).map(r => ({ ...r, file: f.slice(0, -5) })));
 const R_B_FILES = JSON.parse(/const G1_FILES = (\[[^\]]*\])/.exec(readFileSync(fileURLToPath(
   new URL("./dyn-look-i5-parity.test.ts", import.meta.url)), "utf8"))![1]!) as string[];
+const BODY_TEXT_SIZE = /^theme-fonts\/sizes\/body-text-size(?:-exact)?$/;
 // The named table (spec-fix1d R-i, S2-D3 stop-contradiction 23:18Z): map files whose rows write a kind's values while
 // their role field is empty (the role field never names page or header_row). Only empty-role rows are added; it is
 // checked against the map files at run time: a missing file, or an entry that matches no empty-role row, fails.
@@ -500,6 +505,14 @@ const R_B_FILES = JSON.parse(/const G1_FILES = (\[[^\]]*\])/.exec(readFileSync(f
 const KIND_TABLE: { file?: string; role?: string; control?: RegExp; kind: string | null; why?: string }[] = [
   { file: "theme-header", kind: "header_row" },
   { file: "theme-fonts", kind: "headline" },
+  // Both global sizes use scaleFontSizes (designs/theme.ts). Audit the tokens written by funnelChromeCss.
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "sub_line" }, // subheadline.fontSize before the 15px override
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "field_label" }, // subheadline.fontSize on both label selectors
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "helper_text" }, // validation.errorFontSize
+  // primaryButton.fontSize on .lg-btn covers answer buttons and a pinned Continue button.
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_card" },
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_text" }, // also iconCard.titleFontSize on both title spans
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "pinned_bar" },
   { file: "part-text", kind: "headline" },
   // The page background group's own rows (not its content-area or back-button sub-groups).
   { file: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
@@ -580,6 +593,18 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
     const unlinked = MAP_READ.filter(r => r.role !== "" && !known.has(r.role) && !KIND_TABLE.some(e => tableRows(e).includes(r)));
     expect(unlinked.map(r => `${r.file} ${r.control} (role ${r.role})`), "rows whose role is no element kind, not in the table").toEqual([]);
     for (const role of KINDS) expect(rowsOf(role).length, role).toBeGreaterThan(0);
+  });
+
+  it("the class: each kind using a scaled font-size token receives both global size rows", () => {
+    const roles = ["headline", "sub_line", "helper_text", "field_label", "answer_card", "answer_text", "pinned_bar"];
+    for (const [control, path] of [
+      ["theme-fonts/sizes/body-text-size", "typography.size"],
+      ["theme-fonts/sizes/body-text-size-exact", "typography.base_px"],
+    ] as const) {
+      const row = MAP_READ.find(r => r.control === control);
+      expect(row, control).toMatchObject({ file: "theme-fonts", role: "", binding: { path } });
+      for (const role of roles) expect(rowsOf(role), `${role} ${control}`).toContain(row);
+    }
   });
 
   for (const role of KINDS) {

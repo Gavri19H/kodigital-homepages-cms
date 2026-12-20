@@ -4,10 +4,11 @@
 // Everything here is read from the look shape, the role files and the mapping rows: no per-part look code, no second
 // stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
-import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
+import { MAP_ROWS, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
+import { lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
 import {
-  LOOK_SHAPE, STATE_NAMES, lookKeyOffered, lookValidator, parseLookKey,
+  LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
   type LookGroup, type LookSpec, type LookValues, type RoleId, type StateName,
 } from "../../../public/leadgen/look/shape";
 
@@ -84,6 +85,8 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
   if (spec === "font") return { kind: "select", options: THEME_RECORD_FONT_NAMES };
   if (spec === "bool") return { kind: "toggle" };
   if (spec === "curve") return lookControl(LOOK_SHAPE.curve);
+  if (spec === "space_step") return { kind: "select", options: SPACE_STEPS };
+  if (spec === "radius_step") return { kind: "select", options: RADIUS_STEPS };
   if (spec.enum) return { kind: "select", options: spec.enum };
   const number = (range: readonly [number, number], unit: string, step: number): LookControl =>
     ({ kind: "number", unit, min: range[0], max: range[1], step: spec.step ?? step, text });
@@ -91,6 +94,8 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
   if (spec.int) return number(spec.int, "", 1);
   if (spec.num) return number(spec.num, spec.unit ?? "", 0.01);
   if (spec.pct) return number(spec.pct, "%", 1);
+  // v2: a v1 key widened with new forms keeps its v1 control (oneOf[0]); the new forms are set through mapping rows.
+  if (spec.oneOf && spec.v2 !== undefined) return lookControl(spec.oneOf[0]!, text);
   if (spec.oneOf) {
     const alts = spec.oneOf.map(alt => lookControl(alt, text || typeof spec.stored === "string"))
       .filter((alt): alt is LookControl => alt !== null);
@@ -108,20 +113,32 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
   return null;
 }
 
-/** The keys of one tab for a role, in shape order; keys the role is not offered (lookKeyOffered) are left out. */
+/** Only markupRecord draws keys marked for markup, through a look row for this role and key. */
+export function panelKeyOffered(role: RoleId, key: string): boolean {
+  if (!lookKeyOffered(role, key)) return false;
+  const spec = lookSpecOf(key);
+  if (typeof spec === "object" && spec.reader === "markup") {
+    return rowsForKey(role, key).some(row => row.kind === "look");
+  }
+  return true;
+}
+
+/** The keys offered in one tab for a role, in shape order. */
 function tabKeys(role: RoleId, group: LookGroup): string[] {
   if (group === "state") {
     const declared = new Set(Object.keys(roleById(role)?.states ?? {}));
     return STATE_NAMES.filter(name => declared.has(name))
-      .flatMap(name => Object.keys(LOOK_SHAPE.states.values).map(value => `state.${name}.${value}`));
+      .flatMap(name => Object.keys(LOOK_SHAPE.states.values).map(value => `state.${name}.${value}`))
+      .filter(key => panelKeyOffered(role, key)); // v2: only_on and not_on (X21)
   }
   if (group === "motion") {
-    return LOOK_SHAPE.motion.phases.flatMap(phase => Object.keys(LOOK_SHAPE.motion.values).map(value => `motion.${phase}.${value}`));
+    return LOOK_SHAPE.motion.phases.flatMap(phase => Object.keys(LOOK_SHAPE.motion.values).map(value => `motion.${phase}.${value}`))
+      .filter(key => panelKeyOffered(role, key)); // v2: only_on_phase
   }
   return Object.keys(LOOK_SHAPE.values).filter(key => key.startsWith(group + ".")).flatMap(key =>
     // One "space above after <kind>" value per element kind the panel lists.
     key.startsWith(AFTER) ? lookPanelKinds().map(kind => AFTER + kind.role) : [key])
-    .filter(key => lookKeyOffered(role, key));
+    .filter(key => panelKeyOffered(role, key));
 }
 
 /** The chips of the role's preset rows (look_kind "preset"): option label from the row's valueMap, values = the
@@ -159,7 +176,8 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS):
     group, label, presets: presets.get(group) ?? [],
     keys: tabKeys(role, group).flatMap(key => {
       const hit = RESOLVE(key);
-      const control = hit && lookControl(hit.spec);
+      const spec = hit && lookSpecOn(hit.spec, role); // v2: a per-role value (enum_per_role) as this role's choices
+      const control = spec && lookControl(spec);
       return hit && control ? [{ key, label: hit.label, control }] : [];
     }),
   }));
