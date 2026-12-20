@@ -28,7 +28,11 @@
 // rules, theme scope only. Nothing registered → the same bytes as without them.
 import { funnelColourCss, isFunnelColour } from "../designs/colour";
 import { getFunnelDesign } from "../designs/registry";
-import { THEME_RECORD_FONT_STACKS, isThemeRecordFontName, scaleCssLength, themeTextSize, type EffectiveFunnelDesign } from "../designs/theme";
+import {
+  THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
+  scaleCssLength, themeTextSize, type EffectiveFunnelDesign,
+} from "../designs/theme";
+import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
@@ -46,7 +50,7 @@ export interface LookCssOptions {
   partScope?: string;
   /** The role registry; default the shipped one (look/roles/index.ts). Tests pass synthetic roles. */
   roles?: readonly RoleDef[];
-  /** The same resolved design as the chrome sheet. Part tag probes use the registry default. */
+  /** The same resolved design as the chrome sheet. */
   design?: EffectiveFunnelDesign;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
@@ -56,6 +60,8 @@ export type LookCssDecl = readonly [property: string, value: string];
 type Decl = LookCssDecl;
 export interface LookCssContext {
   role: RoleId;
+  /** Only the part tag probe can draw conditional text without knowing the design. */
+  design?: EffectiveFunnelDesign;
   /** One role can draw elements with different theme sizes, even in the same pass. */
   textBase?(selector: string): string;
   /** Phone writers can reset a base value even when this pass has no stored twins. */
@@ -78,6 +84,9 @@ const AFTER_KEY = "place.above_after.<role>";
 
 const px = (v: LookValue | undefined) => typeof v === "string" && v.startsWith("var(--lg-") ? v : `${Number(v ?? 0)}px`;
 const sideMargin = (v: LookValue) => v === "auto" ? v : px(v);
+// The fixed caps in presets.ts WIDTH_PRESET_CSS. Full leaves the original part root alone.
+const PART_WIDTH = { s: "300px", m: "384px", l: "480px" };
+const TEXT_ALIGN = { start: "left", center: "center", end: "right" };
 // v2 rule T-n (CR-S2-24 condition 2): a theme step name is drawn here only, as the theme's own variable
 // (var(--lg-space-<step>) / var(--lg-radius-<step>), shape "space_step" / "radius_step"), picked by the key's own rule:
 // the two scales share names (sm, md, lg, xl). No reader, panel or role file ever gets the resolved value.
@@ -184,7 +193,16 @@ export const LOOK_CSS_TABLE: {
     one("text.case", "text-transform", pick({ none: "none", upper: "uppercase", lower: "lowercase", title: "capitalize" })),
     one("text.italic", "font-style", v => v === true ? "italic" : "normal"),
     one("text.decoration", "text-decoration-line", pick({ none: "none", underline: "underline", strike: "line-through" })),
-    one("text.align", "text-align", String),
+    {
+      keys: ["text.align"],
+      write: c => {
+        const align = c.get("text.align");
+        if (typeof align === "string") return [["text-align", align]];
+        // FORM admits only headline placements. The resolved design carries the non-enumerable theme flag.
+        if (!isObj(align) || (c.design && !followTheme(c.design))) return [];
+        return [["text-align", TEXT_ALIGN[align.follow_theme as keyof typeof TEXT_ALIGN]]];
+      },
+    },
     {
       // R7: how glyph edges are smoothed. "antialiased" is the original walk's body setting (thinner strokes than the
       // browser's default, most visible as light text on dark); it is inherited, so the page role carries it to all text.
@@ -203,8 +221,33 @@ export const LOOK_CSS_TABLE: {
         return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : [])];
       },
     },
-    one("size.min_height", "min-height", px),
-    one("size.max_width", "max-width", v => v === "content" ? getFunnelDesign().content.maxWidth : v === "none" ? v : px(v)),
+    {
+      keys: ["size.min_height"],
+      write: c => {
+        const height = c.get("size.min_height");
+        if (typeof height === "number") return [["min-height", px(height)]];
+        const minimum = isObj(height) ? px(snapHeightPx(height.custom_px as number))
+          : PART_HEIGHT[height as keyof typeof PART_HEIGHT];
+        const out: Decl[] = [["min-height", minimum]];
+        // Classic fields and choice items already size their own boxes (presets.ts sizeStyleEntries).
+        if (c.role !== "input" && c.role !== "answer_card" && c.get("size.box_sizing") === undefined) {
+          out.push(["box-sizing", "border-box"]);
+        }
+        return out;
+      },
+    },
+    {
+      keys: ["size.max_width"],
+      write: c => {
+        const width = c.get("size.max_width");
+        if (width === "full") return [];
+        if (width === "content") return [["max-width", getFunnelDesign().content.maxWidth]];
+        if (width === "none" || typeof width === "number") return [["max-width", width === "none" ? width : px(width)]];
+        // FORM has already constrained custom widths to resolveFieldSize's 4px grid and bounds.
+        const cap = isObj(width) ? px(width.custom_px as number) : PART_WIDTH[width as keyof typeof PART_WIDTH];
+        return [["max-width", cap], ["margin-inline", "auto"]];
+      },
+    },
     one("place.above", "margin-top", px),
     one("place.below", "margin-bottom", px),
     one("place.left", "margin-left", sideMargin),
@@ -417,7 +460,7 @@ export const LOOK_SCOPE = ":is(#lg-funnel-root,.lg-preview)";
  * invalid). Never throws.
  */
 export function lookCss(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions = {}): string {
-  return drawLooks(scope, looks, breakpoints, opts, roleRules, true);
+  return drawLooks(scope, looks, breakpoints, { ...opts, design: opts.design ?? getFunnelDesign() }, roleRules, true);
 }
 
 /**
@@ -458,14 +501,22 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
+    // Full normally emits nothing. A responsive Full must also lift the cap from this part's base rule.
+    const cap = base.get("size.max_width");
+    if (cap !== undefined && cap !== "full" && cap !== "none") {
+      for (const pass of [twins, phones]) {
+        if (pass.get("size.max_width") === "full") pass.set("size.max_width", "none");
+      }
+    }
     // The unqualified rule also covers the gap between mobileMax and desktopMin.
     const textBase = (selector: string, phone = false) => themeTextSize(opts.design ?? getFunnelDesign(), role, selector, phone);
-    write(mobile, scope, def, registry, opts.partScope, { role, textBase, has: k => base.has(k), get: k => base.get(k) });
+    const context = { role, textBase, design: opts.design };
+    write(mobile, scope, def, registry, opts.partScope, { ...context, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
-      { role, textBase, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
+      { ...context, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
     if (phones.size || (base.size && breakpoints?.mobileMax)) {
       write(phone, scope, def, registry, opts.partScope,
-        { role, phone: true, textBase: sel => textBase(sel, true),
+        { ...context, phone: true, textBase: sel => textBase(sel, true),
           has: k => phones.has(k), get: k => phones.has(k) ? phones.get(k) : base.get(k) });
     }
     const roleExtras = extras ? lookRoleExtras(role) : [];
@@ -828,7 +879,9 @@ export function lookAttrs(node: { look?: Looks }, opts: Pick<LookCssOptions, "ro
   const look = isObj(node) ? node.look : undefined;
   if (!isObj(look)) return {};
   const id = lookId(look);
-  return lookCss("", look, PROBE_BREAKPOINTS, { partScope: partScopeOf(id), roles: opts.roles }) ? { "data-lg-look": id } : {};
+  // Probe before choosing a design. A conditional alignment alone can require the part tag.
+  const probe = { partScope: partScopeOf(id), roles: opts.roles };
+  return drawLooks("", look, PROBE_BREAKPOINTS, probe, roleRules, true) ? { "data-lg-look": id } : {};
 }
 
 // --- what the places wire ------------------------------------------------------------------------------------------
