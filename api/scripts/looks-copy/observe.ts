@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { norm, pairCards } from './pair';
-import { roleOf, type Role } from './roles';
+import { roleOf as capturedRole, type Role } from './roles';
 import type { Box, CaptureCard, Inv, InvRow, ObsRow } from './types';
 
 const px = (v?: string) => parseFloat(v as string);
@@ -32,6 +32,9 @@ const left = (a?: string) => (a || '').replace('start', 'left');
 const decorated = (x: InvRow) => !!(x.bg || nb(x.b) !== 'none' || ns(x.sh) !== 'none' || x.br);
 const TEXT: Role = { part: 'content', el: 'text', key: 'content › text' };
 const PIC: Role = { part: 'content', el: 'picture', key: 'content › picture' };
+const BUTTON: Role = { part: 'part-button', el: 'button', key: 'part-button › button' };
+const action = (r: InvRow) => !r.pseudo && (r.tag === 'button' || r.tag === 'a' || r.role === 'button');
+const label = (text?: string) => text?.trim().replace(/\s+/g, ' ').toLowerCase();
 
 // the box that draws around a text row (itself when it is decorated, else the smallest decorated row around it)
 function boxOf(rows: InvRow[], r: InvRow, W: number): InvRow | null {
@@ -57,7 +60,7 @@ function bandOf(inv: Inv, z: InvRow): InvRow | undefined {
 
 // ---------- where our element is stored: section, part type, part index ----------
 /** Same-type stored index within the section, or DOM order for historical captures. */
-export interface Loc { section?: string; partType?: string; partIndex?: number }
+export interface Loc { section?: string; partType?: string; partIndex?: number; questionId?: string; inferred?: boolean }
 const SEC = /data-lg-section-id=([^,\]\s|]+)/, CT = /(?:data-component-type=|data-lg-dyn=(?=Visual\b))([A-Za-z]+)/;
 const MARK = /(?:^|[\s,\[])data-lg-part=([^,\]\s]*)/g;
 /** Outer root first, including wrappers with no inventory row. Never infer a marked section by geometry. */
@@ -101,15 +104,17 @@ export function locateAll(inv: Inv): Map<InvRow, Loc> {
     if (best >= 0) sec[i] = direct[best];
   }
   // part roots in DOM order: rows whose own data carries a part type, and part elements seen only in ancestor chains
-  const roots: { section: string; type: string }[] = [];
+  const roots: { section: string; type: string; questionId?: string }[] = [];
   const rowRoot = new Map<number, number>(), open = new Map<string, number>();
-  const addRoot = (section: string, type: string) => roots.push({ section, type }) - 1;
+  // Historical DOM order can skip hidden parts. Keep the root's own identity for content lookup.
+  const addRoot = (section: string, type: string, attrs?: string) => roots.push({ section, type,
+    questionId: attrs?.match(/\bdata-question-id=([^,\]\s|]+)/)?.[1] }) - 1;
   // the nearest earlier row of this section that has a part type, encloses row i and has these classes
   const rowFor = (i: number, cls: string, type?: string) => { for (let j = i - 1; j >= 0; j--) if (sec[j] === sec[i] && own[j] && (!type || own[j] === type) && inBox(rows[i]!, rows[j]!) && clsKey(rows[j]!) === cls) return j; return -1; };
   const rootIdx: (number | undefined)[] = [];
   for (let i = 0; i < n; i++) {
     const s = sec[i]; if (!s || rows[i]!.pseudo || marked[i]) continue;
-    if (own[i]) { rowRoot.set(i, addRoot(s, own[i]!)); rootIdx[i] = rowRoot.get(i); }
+    if (own[i]) { rowRoot.set(i, addRoot(s, own[i]!, rows[i]!.da)); rootIdx[i] = rowRoot.get(i); }
     const chain = rows[i]!.anc ? rows[i]!.anc!.split(' < ') : [];
     const cut = chain.findIndex(g => SEC.test(g)); const near = cut < 0 ? chain : chain.slice(0, cut);
     // part elements of the chain that are not rows: one root per unbroken run of rows inside them
@@ -121,7 +126,7 @@ export function locateAll(inv: Inv): Map<InvRow, Loc> {
       if (nearest === undefined) nearest = v >= 0 ? v : -1 - k;
     }
     for (const key of [...open.keys()]) if (!keys.has(key)) open.delete(key);
-    for (const key of keys.keys()) if (!open.has(key)) open.set(key, addRoot(s, key.match(CT)![1]!));
+    for (const key of keys.keys()) if (!open.has(key)) open.set(key, addRoot(s, key.match(CT)![1]!, key.split(' < ')[0]));
     if (rootIdx[i] === undefined && nearest !== undefined) rootIdx[i] = nearest >= 0 ? nearest : open.get(s + ' ' + near.slice(-1 - nearest).join(' < '));
     // no part type in the chain: the direct parent, when it is an enclosing row with a part type
     if (rootIdx[i] === undefined && near.length) { const j = rowFor(i, near[0]!.replace(/\[.*$/, '')); if (j >= 0) rootIdx[i] = rowRoot.get(j); }
@@ -135,7 +140,14 @@ export function locateAll(inv: Inv): Map<InvRow, Loc> {
       if (partIndex !== undefined) out.set(rows[i]!, { section, partType, partIndex });
       continue;
     }
-    out.set(rows[i]!, k === undefined ? { section: s } : { section: s, partType: roots[k]!.type, partIndex: index[k]! });
+    const loc: Loc = k === undefined ? { section: s } : { section: s, partType: roots[k]!.type, partIndex: index[k]! };
+    if (k !== undefined && (loc.partType === 'TextBlock' || loc.partType === 'ContinueButton')) {
+      const { questionId } = roots[k]!;
+      const unique = questionId && !roots.some((q, j) => j !== k && q.section === s && q.type === loc.partType && q.questionId === questionId);
+      if (unique) loc.questionId = questionId;
+      else loc.inferred = true;
+    }
+    out.set(rows[i]!, loc);
   }
   locCache.set(inv, out); return out;
 }
@@ -155,6 +167,32 @@ const sameLoc = (a?: Loc, b?: Loc) => !!a?.partType && a.partIndex !== undefined
 const media = (z: InvRow) => /^(img|svg|canvas|video)$/.test(z.tag);
 const pinned = (z: InvRow) => /fixed|sticky|absolute/.test(z.pos || '') || z.role === 'dialog';
 const painted = (z: InvRow) => !!z.bg && !/^(none|transparent|#[\da-f]{6}(00|@0))$/i.test(z.bg);
+
+/** A binding can carry the words while its ancestor draws the TextBlock role.
+ * Use the same owner for text, boxes and both endpoints of each measured gap. */
+function roleOf(r: InvRow, rows: InvRow[]): Role {
+  const mapped = capturedRole(r, rows);
+  if (r.pseudo) return mapped;
+  const { part } = mapped;
+  let { el } = mapped;
+  if (part === 'part-text') {
+    const chain = [clsKey(r), ...(r.anc?.split(' < ') ?? [])];
+    for (const group of chain) {
+      const classes = group.split('[')[0]!.split(/[.\s]+/);
+      if (classes.includes('lg-text-hl') || classes.includes('lg-text-strike') || r.tag === 'u' || (r.tag === 'strong' && !chain[0])) el = 'highlight';
+      else if (classes.includes('lg-text-heading') || r.tag === 'h2') el = 'headline';
+      else if (classes.includes('lg-category')) el = 'chip';
+      else if (classes.includes('lg-helper')) el = 'helper text';
+      else if (classes.includes('lg-text-body') || classes.includes('lg-text-li')) el = 'body text';
+      else continue;
+      break;
+    }
+  } else if (part === 'part-multi-select' && el === 'answer icon/picture' && !media(r) && r.t) {
+    // MultiChoiceCardGroup has no answer_picture selector, even for a glyph in lg-card-icon.
+    el = 'answer other picture';
+  }
+  return el === mapped.el ? mapped : { part, el, key: part + ' › ' + el };
+}
 
 /** A marked image wrapper owns the dimensions, including both layers of a comparison.
  * Older inventories sometimes kept its marker only on the wrapper itself. */
@@ -318,6 +356,61 @@ function firstInFlow(inv: Inv, first: InvRow): boolean {
   });
 }
 
+/** L4 sizes the pinned Continue itself, independently of the shared button width.
+ * Pair through the label, which can be a span on either side of the comparison. */
+function pinnedActions(io: Inv, iu: Inv, matched: Match[], add: Add) {
+  const bottom = (r: InvRow) => r.box[1] + r.box[3];
+  const clearance = (inv: Inv, r: InvRow) => inv.ih + (inv.sy ?? 0) - bottom(r);
+  const low = (inv: Inv, r: InvRow) => r.box[1] - (inv.sy ?? 0) >= inv.ih / 2 && clearance(inv, r) >= -1;
+  const fixed = (r: InvRow) => /^(fixed|sticky)\b/.test(r.pos ?? '');
+  const gradient = (r: InvRow) => /\b(?:linear|radial)-gradient\(/i.test(r.bgi ?? '');
+  const footer = (inv: Inv, b: InvRow) => inv.rows.slice(0, inv.rows.indexOf(b)).reverse().find(z =>
+    !z.pseudo && !action(z) && !media(z) && fixed(z) && low(inv, z) && inBox(b, z));
+  const stacked = (inv: Inv, b: InvRow) => inv.rows.some(z => !z.pseudo && fixed(z) && low(inv, z) &&
+    z.box[1] >= bottom(b) - 1 && z.box[0] < b.box[0] + b.box[2] && b.box[0] < z.box[0] + z.box[2]);
+  const pins = iu.rows.filter(r => action(r) && fixed(r) && low(iu, r) &&
+    (roleOf(r, iu.rows).part === BUTTON.part || locIn(iu, r)?.partType === 'ContinueButton') &&
+    !/data-lg-(pin|stick-fixed)=top/.test(r.da ?? ''));
+  for (const pin of pins) {
+    const at = locIn(iu, pin);
+    if (at?.partType && at.partType !== 'ContinueButton') continue;
+    const labels = matched.filter(([r, x]) => inBox(x, pin) && label(r.t) === label(x.t));
+    const controls = io.rows.filter(z => action(z) && low(io, z) && labels.some(([r]) => inBox(r, z)));
+    if (controls.length !== 1) continue;
+    const button = controls[0]!;
+    const item = labels.find(([r]) => inBox(r, button))![0].t!.slice(0, 30);
+    const backing = footer(io, button);
+    if (!backing && !fixed(button)) continue;
+    // A section pseudo is recorded at the host box, which need not intersect a fixed descendant.
+    const fade = (inv: Inv, b: InvRow, wrapper?: InvRow) => !!(wrapper && gradient(wrapper)) ||
+      (inv === iu && /\bdata-lg-pin-fade=/.test(b.da ?? '')) || inv.rows.some((z, i) => {
+        if (z.tag !== 'section::before' || !/^fixed\b/.test(z.pos ?? '') || !gradient(z)) return false;
+        const host = inv.rows[i - 1];
+        const section = z.da?.match(SEC)?.[1] ?? z.anc?.match(SEC)?.[1] ?? (host?.tag === 'section' && host.da?.match(SEC)?.[1]);
+        if (section && section !== (b.anc?.match(SEC)?.[1] ?? b.da?.match(SEC)?.[1])) return false;
+        if (inv === iu) return !!section || pins.length === 1;
+        // A reference section may also draw a fixed header or a full-page backdrop.
+        const [top, left] = ((z as InvRow & { at?: string }).at ?? '').split(',').map(parseFloat);
+        const y = b.box[1] - (inv.sy ?? 0), h = px(String(z.h)), w = px(String(z.w ?? inv.iw));
+        return !!section && top !== undefined && left !== undefined && top >= inv.ih / 2 &&
+          h > 0 && top < y + b.box[3] && top + h > y && w > 0 && left < b.box[0] + b.box[2] && left + w > b.box[0];
+      });
+    add(BUTTON, 'pin.fade', fade(io, button, backing), fade(iu, pin, footer(iu, pin)), item, null, at);
+    const [x, , w] = button.box;
+    if (w <= 0 || x < 0 || Math.abs(io.iw - w - 2 * x) > 1 || /data-l4-width=fit\b/.test(pin.da ?? '')) continue;
+    add(BUTTON, 'pin.width', w + 'px', pin.box[2] + 'px', item, null, at);
+    // Other pinned content and separate footer notes contribute to the clearance.
+    if (stacked(io, button) || stacked(iu, pin)) continue;
+    if (backing && io.rows.some(z => !z.pseudo && (z.t || media(z)) && inBox(z, backing) && z.box[1] >= bottom(button) - 1)) continue;
+    let gap = Math.max(0, clearance(io, button));
+    const pad = Number(backing?.pad?.split('/')[2]);
+    // The inventory rounds the origin and height independently.
+    if (backing && Math.abs(clearance(io, backing)) <= 1 && Math.abs(gap - pad) <= 1) gap = pad;
+    add(BUTTON, 'pin.bottom', gap + 'px', Math.max(0, clearance(iu, pin)) + 'px', item, null, at);
+  }
+  return pins;
+}
+
 // ---------- properties of the settled page ----------
 function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   const PG: Role = { part: 'theme-frame', el: 'page/column', key: 'theme-frame › page/column' };
@@ -331,6 +424,7 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     else add(TEXT, 'text.only-in-original', r.t!.slice(0, 50), '—', r.t!.slice(0, 30), EMOJI.test(r.t!) ? 'colour emoji only' : null);
   }
   for (const x of tu) if (!used.has(x)) add(TEXT, 'text.only-in-ours', '—', x.t!.slice(0, 50), x.t!.slice(0, 30), /lg-runtime-notice|lg-label/.test(x.lc || '') ? 'runtime notice or hidden label' : EMOJI.test(x.t!) ? 'colour emoji only' : x.box[2] <= 1 && x.box[3] <= 1 ? 'element at most 1 px' : null, L(x));
+  const pins = pinnedActions(io, iu, matched, add);
   const pictures = visuals(io, iu, matched, add);
   const panels = sheets(io, iu, matched, pictures, add), sheet = new Set(panels.flat());
   const pageBg = (inv: Inv) => inv.rows.filter(r => !sheet.has(r) && !r.pseudo && r.bg && r.box[2] >= inv.iw * 0.95 && r.box[3] >= inv.ih * 0.5).at(-1)?.bg ?? (inv.bodyBg !== 'none' ? inv.bodyBg : inv.htmlBg);
@@ -394,7 +488,7 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
       continue;
     }
     const bk = 'box:' + bo.box.join() + bu.box.join(); if (usedBox.has(bk)) continue; usedBox.add(bk);
-    bchk('box.width', bo.box[2] + 'px', bu.box[2] + 'px', Math.abs(bo.box[2] - bu.box[2]) > 2 ? null : 'within 2 px');
+    if (!pins.includes(bu)) bchk('box.width', bo.box[2] + 'px', bu.box[2] + 'px', Math.abs(bo.box[2] - bu.box[2]) > 2 ? null : 'within 2 px');
     bchk('box.height', bo.box[3] + 'px', bu.box[3] + 'px', Math.abs(bo.box[3] - bu.box[3]) > 2 ? null : 'within 2 px');
     bchk('box.fill', (bo.bg || 'none') + (bo.bgi ? ' ' + bo.bgi.slice(0, 60) : ''), (bu.bg || 'none') + (bu.bgi ? ' ' + bu.bgi.slice(0, 60) : ''), bo.bg && bu.bg && !bo.bgi && !bu.bgi && dE(bo.bg, bu.bg) < 2.3 ? 'colour difference below 2.3 dE' : null);
     bchk('box.border', nbw(bo.b), nbw(bu.b), null);
@@ -709,14 +803,39 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, matched: Match
     }
   }
   const big = (rows: InvRow[]) => rows.filter(z => !z.pseudo).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
+  // The walker keeps 40 characters of a target's label and 80 of an inventory row.
+  const hoverName = (text?: string) => label(text?.trim().slice(0, 40));
   const HK: [string, (z: InvRow) => string][] = [['fill', z => z.bg || 'none'], ['border', z => nb(z.b)], ['shadow', z => ns(z.sh)], ['text', z => z.c || ''], ['tf', z => z.tf || ''], ['op', z => String(z.op)]];
-  const hv = (c: CaptureCard) => (c.hover || []).map(h => { const a = h.rest && big(h.rest), b = h.hov && big(h.hov); if (!a || !b) return { k: h.k, delta: null, row: undefined }; const d: Record<string, string> = {}; for (const [k, f] of HK) if (f(a) !== f(b)) d[k] = f(a) + ' → ' + f(b); return { k: h.k, delta: d, row: b }; });
+  const hv = (c: CaptureCard) => (c.hover || []).map(h => {
+    const a = h.rest && big(h.rest), b = h.hov && big(h.hov);
+    const name = hoverName(h.t);
+    if (!a || !b) return { k: h.k, delta: null, row: h.k === 'button' ? b ?? a : undefined, name };
+    const d: Record<string, string> = {};
+    for (const [k, f] of HK) if (f(a) !== f(b)) d[k] = f(a) + ' → ' + f(b);
+    // Keep the diagnostic for every probe. Only an identified action changing a solid fill is copyable.
+    const solid = (r: InvRow) => action(r) && !r.bgi && hexRgb(r.bg) && (!r.t || hoverName(r.t) === name);
+    const from = markedPath(a).at(-1), to = markedPath(b).at(-1);
+    const fill = h.k === 'button' && name && solid(a) && solid(b) && a.tag === b.tag && inBox(a, b) &&
+      (!from || !to || sameLoc(from, to)) && a.bg?.toUpperCase() !== b.bg?.toUpperCase() ? b.bg : undefined;
+    return { k: h.k, delta: d, row: b, name, fill };
+  });
   const ho = hv(o), hu = hv(u);
   for (const k of ['answer', 'button']) {
-    const a = ho.find(x => x.k === k), b = hu.find(x => x.k === k); if (!a || !b) continue;
-    const f = (x: typeof a) => x.delta ? Object.entries(x.delta).map(e => e.join(': ')).join('; ') || 'no change' : 'n/a';
-    const role = b.row ? roleOf(b.row, (u.inv || u.inv400)!.rows) : { key: k, part: '?', el: k };
-    add(role, 'state.hover', f(a), f(b), k, 'hover', null, locIn((u.inv || u.inv400)!, b.row));
+    const a = ho.find(x => x.k === k), b = hu.find(x => x.k === k);
+    if (k === 'button' ? !a && !b : !a || !b) continue;
+    const f = (x: typeof a) => x?.delta ? Object.entries(x.delta).map(e => e.join(': ')).join('; ') || 'no change' : 'n/a';
+    let target = b?.row;
+    if (k === 'button' && !target) {
+      const name = b?.name ?? a?.name;
+      const hits = iu.rows.filter(z => action(z) && roleOf(z, iu.rows).part === BUTTON.part &&
+        iu.rows.some(x => !x.pseudo && x.t && hoverName(x.t) === name && inBox(x, z)));
+      if (hits.length === 1) target = hits[0];
+    }
+    const role = target ? roleOf(target, iu.rows) : k === 'button' ? BUTTON : { key: k, part: '?', el: k };
+    const at = locIn(iu, target);
+    add(role, 'state.hover', f(a), f(b), k, 'hover', null, at);
+    if (role.part === BUTTON.part && a?.fill && b?.fill && a.name === b.name)
+      add(BUTTON, 'state.hover.fill', a.fill, b.fill, k, 'hover', null, at);
   }
   const er = (c: CaptureCard, inv: Inv) => {
     if (!c.err) return null; if (c.err.accepted) return { accepted: true } as const; const t = c.err.submit || c.err.typed; if (!t || !t.inv) return { none: true } as const;
@@ -731,10 +850,10 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, matched: Match
   const offRow = (inv: Inv) => inv.rows.find(z => !z.pseudo && z.dis && /button/.test(z.tag));
   const off = (inv: Inv) => { const b = offRow(inv); return b ? `${b.bg || 'none'} text ${b.c || ''} op ${b.op}` : null; };
   const oo = off(io), ou = off(iu);
-  if (oo && ou) add({ key: 'part-button › button', part: 'part-button', el: 'button' }, 'state.off', oo, ou, 'button', 'off', null, locIn(iu, offRow(iu)));
+  if (oo && ou) add(BUTTON, 'state.off', oo, ou, 'button', 'off', null, locIn(iu, offRow(iu)));
 }
 
-type Located = { width: number; origCard: string; el: string; item?: string; section?: string; partType?: string; partIndex?: number };
+type Located = Loc & { width: number; origCard: string; el: string; item?: string };
 /** Answer cards: a second capture of ours, used ONLY to find where each element is stored (section, part type, part index).
  * Rows without a full location take it from a located row of the same width, ORIGINAL card, element and item; nothing measured changes.
  * (The element, not the role: a capture without part-type marks names the part differently, e.g. part-choice for part-picture-answers.) */
@@ -745,7 +864,8 @@ export function fillLocations<T extends Located>(rows: T[], locate: Located[]): 
     // a full location is kept; a section without its part (captures without part-type marks) is completed only from the same section
     const l = r.partType ? undefined : at.get([r.width, r.origCard, r.el, r.item ?? ''].join('\u0000'));
     if (!l || (r.section && r.section !== l.section)) return r;
-    return { ...r, section: l.section, ...(l.partType ? { partType: l.partType, partIndex: l.partIndex } : {}) };
+    return { ...r, section: l.section, ...(l.partType ? { partType: l.partType, partIndex: l.partIndex } : {}),
+      ...(l.questionId && { questionId: l.questionId }), ...(l.inferred && { inferred: true }) };
   });
 }
 
@@ -765,9 +885,11 @@ export function observePair(o: CaptureCard, u: CaptureCard, width: number): ObsR
   const io = o.inv || o.inv400, iu = u.inv || u.inv400; if (!io || !iu) return [];
   const rows: ObsRow[] = [];
   const put = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null, at?: Loc) => {
-    const r: ObsRow = { funnel: '', width, origCard: o.n, oursCard: u.n, part: role.part, el: role.el, role: role.key, prop, orig: String(ov), ours: String(uv), item, state };
+    const r: ObsRow & Loc = { funnel: '', width, origCard: o.n, oursCard: u.n, part: role.part, el: role.el, role: role.key, prop, orig: String(ov), ours: String(uv), item, state };
     if (noise && r.orig !== r.ours) r.noise = noise;
     if (at?.section) { r.section = at.section; if (at.partType) { r.partType = at.partType; r.partIndex = at.partIndex; } }
+    if (at?.questionId) r.questionId = at.questionId;
+    if (at?.inferred) r.inferred = true;
     rows.push(r);
   };
   const matched = diffInv(io, iu, width, (role, prop, ov, uv, item, noise, at) => put(role, prop, ov, uv, item, 'settled', noise, at));

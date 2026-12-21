@@ -1,5 +1,7 @@
 // Pure proposer (no fs, no DOM, no Node APIs; Worker-safe).
 // Theme first: one rule per (role, property); an exception only where a card breaks the rule.
+import { buttonPixelLimits } from "../../../public/leadgen/dynamic/l4/button-action";
+import type { ButtonLook } from "../../../public/leadgen/dynamic/l4/shared/types";
 import type { Exception, Observation, Proposal, Rule } from "./types";
 
 const BELOW = / \(below (.+)\)$/;
@@ -45,7 +47,62 @@ function bucket<T>(items: T[], key: (t: T) => string): [string, T[]][] {
 }
 
 function isFollowOn(r: Observation): boolean {
-  return /only-in-/.test(r.prop) || /^pos\.x\./.test(r.prop) || r.part === "content";
+  return /only-in-/.test(r.prop) || /^(pos\.x|pin)\./.test(r.prop) || r.part === "content";
+}
+
+type ButtonSetting = {
+  card: string; section: string; partType: "ContinueButton"; partIndex: number;
+  button_look: Pick<ButtonLook, "max_width_px" | "inset_px" | "bottom_px" | "fade">;
+};
+
+function withinLimits(key: keyof typeof buttonPixelLimits, value: number): boolean {
+  const [min, max] = buttonPixelLimits[key];
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+/** A pin has one L4 setting per part, shared by all viewport widths. */
+export function buttonSettings(observations: Observation[]): ButtonSetting[] {
+  const pins = observations.filter(r => r.prop.startsWith("pin.") && r.role === "part-button › button" &&
+    r.state === "settled" && r.partType === "ContinueButton" && r.section && Number.isInteger(r.partIndex) && r.partIndex! >= 0);
+  const settings: ButtonSetting[] = [];
+  for (const [, rows] of bucket(pins, r => [r.section, r.partIndex].join("\u0000"))) {
+    const look: ButtonSetting["button_look"] = {};
+    const fades = rows.filter(r => r.prop === "pin.fade");
+    if (fades.length && fades.every(r => r.orig === "true" && r.ours === "false")) look.fade = true;
+
+    const viewports = bucket(rows, r => String(r.width)).map(([, rs]) => rs).sort((a, b) => a[0]!.width - b[0]!.width);
+    const measurements = (prop: string) => viewports.map(rs => {
+      const same = rs.filter(r => r.prop === prop);
+      const hit = same[0];
+      if (!hit || !same.every(r => r.orig === hit.orig && r.ours === hit.ours)) return;
+      const px = (s: string) => /^\d+(?:\.\d+)?px$/.test(s) ? parseFloat(s) : NaN;
+      const orig = px(hit.orig), ours = px(hit.ours);
+      if (Number.isFinite(orig) && Number.isFinite(ours)) return { width: hit.width, orig, changed: Math.abs(orig - ours) > 2 };
+    });
+    const widths = measurements("pin.width");
+    const narrow = widths[0], wide = widths.at(-1);
+    if (narrow && wide && narrow.width < wide.width) {
+      // A helper or stacked action can own part of the clearance. Leave that footer's sizing alone.
+      const bottoms = measurements("pin.bottom");
+      const bottom = Math.round(bottoms[0]?.orig ?? NaN);
+      const move = bottoms.some(b => b?.changed) && withinLimits("bottom_px", bottom) &&
+        bottoms.every(b => b && Math.abs(b.orig - bottom) <= 2);
+      // Even bottom_px alone activates pinnedButtonCss. Preserve the measured action cap and inset.
+      const inset = Math.round((narrow.width - narrow.orig) / 2), cap = Math.round(wide.orig);
+      if (bottoms.every(Boolean) && (move || widths.some(w => w?.changed)) &&
+          withinLimits("inset_px", inset) && withinLimits("max_width_px", cap) &&
+          widths.every(w => w && Math.abs(w.orig - Math.min(cap, w.width - 2 * inset)) <= 2)) {
+        look.inset_px = inset;
+        look.max_width_px = cap;
+        if (move) look.bottom_px = bottom;
+      }
+    }
+    if (Object.keys(look).length) {
+      const { origCard: card, section, partIndex } = rows.sort((a, b) => cmp(a.origCard, b.origCard))[0]!;
+      settings.push({ card, section: section!, partType: "ContinueButton", partIndex: partIndex!, button_look: look });
+    }
+  }
+  return settings.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex);
 }
 
 type GroupResult = { rules: Rule[]; exceptions: Exception[]; covered: number };
@@ -91,6 +148,8 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
   const all: Rule = { role, prop, value: ruleless ? NONE : phone.ruleValue, width: deskOnly ? "desktop" : "all", cards: 0, covered: 0, of: 0 };
   const desktop: Rule = { role, prop, value: widest.ruleValue, width: "desktop", cards: 0, covered: 0, of: 0 };
   const exceptions: Exception[] = [];
+  // Both hover probes confirmed the fill change. Older visibility reports predate this property.
+  const confirmedHover = role === "part-button › button" && prop === "state.hover.fill";
   for (const w of perWidth) {
     const rule = hasDesktop && w === widest ? desktop : all;
     for (const c of w.cards) {
@@ -98,7 +157,7 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
       rule.covered += c.rows.filter((r) => r.orig === rule.value).length;
       if (c.value === rule.value) rule.cards += 1;
       // Rows off the rule, minus known-invisible ones (orig != ours and not visible).
-      const off = c.rows.filter((r) => r.orig !== rule.value && !(r.orig !== r.ours && !visible(r)));
+      const off = c.rows.filter((r) => r.orig !== rule.value && (r.orig === r.ours || confirmedHover || visible(r)));
       if (!off.length) continue;
       // All the card's elements agree -> one card-level exception; else one per (element, value).
       if (c.rows.every((r) => r.orig === c.value)) {
@@ -119,9 +178,9 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
   return { rules, exceptions, covered: rules.reduce((s, r) => s + r.covered, 0) };
 }
 
-export function propose(observations: Observation[], opts: { visible(row: Observation): boolean }): Proposal {
+export function propose(observations: Observation[], opts: { visible(row: Observation): boolean; phoneW?: number }): Proposal {
   const rows = observations.filter((r) => !isFollowOn(r));
-  const phoneW = rows.length ? Math.min(...rows.map((r) => r.width)) : undefined;
+  const phoneW = opts.phoneW ?? (rows.length ? Math.min(...rows.map((r) => r.width)) : undefined);
   const rules: Rule[] = [];
   const exceptions: Exception[] = [];
   const keep = (g: GroupResult) => {

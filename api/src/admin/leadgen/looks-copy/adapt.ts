@@ -1,7 +1,7 @@
 // Pure adapter (no fs, no DOM; Worker-safe): a measured proposal -> look-shape v1 stored keys and values.
 // Every measurement-to-v1 mapping lives in TABLE below. Anything it cannot convert lands in `unmapped`, with a reason.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
-import { localMeasurement, propose } from "./propose";
+import { buttonSettings, localMeasurement, propose } from "./propose";
 import { lookIssue } from "./proposal-schema";
 import { lookSources, effectiveLook } from "../../../public/leadgen/look/index";
 import type { RoleId, StoredLooks } from "../../../public/leadgen/look/index";
@@ -211,6 +211,7 @@ export const TABLE: {
     // Column box to its leftmost / rightmost endpoints ("right/left"), desktop only (the phone page has no column box).
     "column.padding-x": { desktop: true, conv: (v) => { const n = v.split("/").map(Number); return n.length === 2 && n.every(Number.isFinite) ? [["box.pad.right", n[0]!], ["box.pad.left", n[1]!]] : "no column box"; } },
     "column.box": { desktop: true, conv: (v) => { const m = /^(\d+)px wide at x-?\d+ (\S+)/.exec(v); const c = m ? colour(m[2] ?? "") : null; return m ? [["size.max_width", Number(m[1])], ...(c ? ([["box.fill.colour", c]] as Pairs) : [])] : "no column box"; } },
+    "state.hover.fill": { conv: colourKey("state.hover.fill") },
     "state.picked.fill": { conv: colourKey("state.picked.fill") },
     "state.picked.border": { conv: (v) => { if (v === "none") return [["state.picked.border_width", 0]]; const b = border(v); return typeof b === "string" ? b : [["state.picked.border_colour", b.colour], ["state.picked.border_width", b.width]]; } },
     "state.picked.shadow": { conv: (v) => { if (v === "none") return [["state.picked.shadow", "none"]]; const s = shadow(v); return typeof s === "string" ? s : [["state.picked.shadow", s]]; } },
@@ -247,6 +248,7 @@ function convert(role: string, prop: string, value: string, shape: LookShape): {
   const el = elOf(role);
   const v1 = v1Role(el, prop);
   if (!v1) return typeof TABLE.roles[el] === "object" && !Array.isArray(TABLE.roles[el]) ? `"${el}" ${prop} has no key yet` : `no v1 role for "${el}"`;
+  if (prop === "state.hover.fill" && v1 !== "button") return "hover fill only measured for buttons";
   if (!shape.roles.some((r) => r.id === v1)) return "role not in shape";
   if (prop.startsWith(AFTER)) {
     const before = v1Role(prop.slice(AFTER.length), "space.above");
@@ -265,6 +267,110 @@ function convert(role: string, prop: string, value: string, shape: LookShape): {
 type Loc = { section: string; partType: string; partIndex: number };
 type Slot = { base: Omit<PartLook, "value">; phone?: LookValue; desk?: LookValue; src: Exception };
 
+// Historical DOM order can omit hidden siblings. Count same-type parts in stored
+// pre-order (as locatePart does), including the ones that did not render.
+function storedParts(content: unknown, partType: string) {
+  const parts: { props?: { role?: string } }[] = [];
+  const byId = new Map<string, number | undefined>();
+  const visit = (nodes: unknown) => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (node?.type === partType) {
+        const id = node.question_id;
+        if (id) byId.set(id, byId.has(id) ? undefined : parts.length);
+        parts.push(node);
+      }
+      visit(node?.children);
+    }
+  };
+  visit((content as { components?: unknown } | undefined)?.components);
+  return { parts, byId };
+}
+
+type ObservedPart = Observation & { questionId?: string; inferred?: boolean };
+
+/** Resolve the element before voting. Renaming an already chosen rule would
+ * keep the sizes and exceptions of other variants mixed into its value. */
+function locatedRoles(p: Proposal, obs: ObservedPart[], content?: Record<string, unknown>) {
+  const sections = new Map<string, ReturnType<typeof storedParts>>();
+  const original = new Map<Observation, Observation>();
+  const group = (x: Observation) => x.section + "\u0000" + x.partType;
+  const position = (x: Observation) => group(x) + "\u0000" + x.partIndex;
+  const unstable = new Set<string>(), marked = new Set<string>();
+  // Hidden siblings can shift DOM order between captures. Keep the measurements
+  // for theme votes, but only a stored marker can locate a part in a shifting group.
+  if (!content) {
+    const indexById = new Map<string, number>(), idByIndex = new Map<string, string>();
+    for (const x of obs) {
+      if (!x.section || x.partIndex === undefined || (x.partType !== "TextBlock" && x.partType !== "ContinueButton")) continue;
+      const at = position(x);
+      if (x.questionId) {
+        const id = group(x) + "\u0000" + x.questionId;
+        if ((indexById.has(id) && indexById.get(id) !== x.partIndex) ||
+            (idByIndex.has(at) && idByIndex.get(at) !== x.questionId)) unstable.add(group(x));
+        indexById.set(id, x.partIndex);
+        idByIndex.set(at, x.questionId);
+      } else if (!x.inferred) marked.add(at);
+    }
+  }
+  const rows = obs.map(x => {
+    const before = elOf(x.role);
+    let el = before, partIndex = x.partIndex;
+    if (!content && (x.questionId || x.inferred) && (unstable.has(group(x)) || marked.has(position(x))))
+      return { ...x, partIndex: undefined };
+    if (before === "answer icon/picture" && (x.partType === "MultiChoiceCardGroup" || (!x.partType && x.part === "part-multi-select"))) {
+      el = "answer other picture";
+    } else if (content && x.section && (x.partType === "TextBlock" || x.partType === "ContinueButton")) {
+      const key = group(x);
+      if (!sections.has(key)) sections.set(key, storedParts(content[x.section], x.partType));
+      const { parts, byId } = sections.get(key)!;
+      if (x.questionId) partIndex = byId.get(x.questionId);
+      else if (x.inferred && (parts.length !== 1 || partIndex !== 0)) partIndex = undefined;
+      const node = partIndex === undefined ? undefined : parts[partIndex];
+      if (node && x.partType === "TextBlock" && /^(headline|chip|body text)$/.test(before)) {
+        // renderTextBlock defaults to heading. Leave helper, legal, badges and inline runs alone.
+        const role = node.props?.role;
+        if (role === "body") el = "body text";
+        else if (role === "category_label") el = "chip";
+        else if (!["helper", "legal", "reassurance", "secure_badge"].includes(role ?? "")) el = "headline";
+        if (x.inferred && el !== before) return { ...x, partIndex: undefined };
+      }
+    }
+    if (el === before) return partIndex === x.partIndex ? x : { ...x, partIndex };
+    const row = { ...x, partIndex, el, role: x.role.replace(" › " + before, " › " + el) };
+    original.set(row, x);
+    return row;
+  });
+  if (!original.size) return { proposal: p, rows };
+  const roles = new Set([...original].flatMap(([row, x]) => [row.role.replace(BELOW, ""), x.role.replace(BELOW, "")]));
+  const affected = (x: { role: string }) => roles.has(x.role.replace(BELOW, ""));
+
+  // As for relativeEntrances, only rows covered by the original rule or
+  // listed as exceptions are eligible for a new local exception.
+  const widest = obs.reduce((w, x) => Math.max(w, x.width), 0);
+  const rules = new Map(p.rules.filter(affected).map(r => [[r.role, r.prop, r.width].join("\u0000"), r.value]));
+  const listed = new Set(p.exceptions.filter(affected).map(e => [e.card, e.width, e.role, e.prop, e.value, e.item].join("\u0000")));
+  const visible = (row: Observation) => {
+    const x = original.get(row) ?? row, role = x.role.replace(BELOW, "");
+    const props = x.prop === "space.above" ? [x.prop, AFTER + (BELOW.exec(x.role)?.[1] ?? "none")] : [x.prop];
+    return props.some(prop => {
+      const desktop = x.width === widest ? rules.get([role, prop, "desktop"].join("\u0000")) : undefined;
+      return x.orig === (desktop ?? rules.get([role, prop, "all"].join("\u0000"))) ||
+        [undefined, x.item ?? x.el].some(item => listed.has([x.origCard, x.width, role, prop, x.orig, item].join("\u0000")));
+    });
+  };
+  // The full run can have a phone capture without any of these roles.
+  const phoneW = obs.reduce((w, x) => Math.min(w, x.width), Infinity);
+  const revised = propose(rows.filter(affected), { visible, phoneW });
+  return {
+    proposal: {
+      rules: [...p.rules.filter(r => !affected(r)), ...revised.rules],
+      exceptions: [...p.exceptions.filter(e => !affected(e)), ...revised.exceptions],
+    },
+    rows,
+  };
+}
+
 /** A value measured once for the whole page (e.g. text smoothing set on body), with the run it came from. */
 export interface PageFact { role: string; key: string; value: LookValue; source: string }
 
@@ -272,11 +378,16 @@ export function toV1(
   proposal: Proposal,
   observations: Observation[],
   o: { funnel: string; shape: LookShape; roles?: string[]; cards?: string[]; rulesOnly?: boolean; facts?: PageFact[]; content?: Record<string, unknown> },
-): ProposalV1 {
-  const { proposal: p, rows: obs } = relativeEntrances(proposal, observations);
+): ProposalV1 & { buttonSettings?: ReturnType<typeof buttonSettings> } {
+  const located = locatedRoles(proposal, observations, o.content);
+  const { proposal: p, rows: obs } = relativeEntrances(located.proposal, located.rows);
   const { shape } = o;
   const suffix = shape.desktop.suffix;
   const keepRole = (r: string | undefined) => !o.roles || (r !== undefined && o.roles.includes(r));
+  // These are per-ContinueButton content suggestions, outside the v1 look keys.
+  const settings = o.rulesOnly || !(keepRole("button") || keepRole("pinned_bar")) ? []
+    : buttonSettings(o.cards ? obs.filter(x => o.cards!.includes(x.origCard)) : obs)
+      .filter(x => !o.content || locatePart({ content_json: o.content[x.section] }, x.partType, x.partIndex));
   const unm = new Map<string, Unmapped>();
   const miss = (x: Rule | Exception, where: Unmapped["where"], reason: string, v1?: string) => {
     if (o.roles && !keepRole(v1)) return;
@@ -310,18 +421,35 @@ export function toV1(
   // is one kind's box (e.g. one question type's answer words drawn on a band): that kind's parts keep it, not the theme
   const v1Cards = new Map<string, Set<string>>(); // v1 role -> cards it is measured on
   const measured = new Map<string, Set<string>>(); // "<v1 role>\0<prop>" -> cards where any measured role measured it
+  const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
+  const phoneW = widths[0];
+  const deskW = widths.length > 1 ? widths[widths.length - 1] : undefined;
+  // A button without a confirmed change must not inherit another button's hover fill.
+  const partKey = (x: Partial<Loc>) => [x.section, x.partType, x.partIndex].join("\u0000");
+  const probe = (x: Observation) => [x.origCard, x.width, partKey(x)].join("\u0000");
+  const changed = new Set(obs.filter(x => x.prop === "state.hover.fill").map(probe));
+  const unconfirmed = new Map<number, Set<string>>();
   const add = (m: Map<string, Set<string>>, k: string, v: string) => (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v);
   for (const x of obs) {
+    const button = (x.prop === "state.hover" && x.item === "button") || (x.partType === "ContinueButton" && x.partIndex !== undefined);
+    if (button && !changed.has(probe(x))) {
+      if (!unconfirmed.has(x.width)) unconfirmed.set(x.width, new Set());
+      unconfirmed.get(x.width)!.add(x.partIndex === undefined ? x.origCard : partKey(x));
+    }
     for (const r of new Set([v1Role(elOf(x.role), "box.fill"), v1Role(elOf(x.role), "text.colour")])) if (r) add(v1Cards, r, x.origCard);
     const v = v1Role(elOf(x.role), x.prop);
     if (v) add(measured, `${v}\u0000${x.prop}`, x.origCard);
   }
+  const unconfirmedDesktop = deskW === undefined ? undefined : unconfirmed.get(deskW);
   for (const r of rules) {
     const c = good(r, "rule");
     if (!c) continue;
     const seen = measured.get(`${c.role}\u0000${r.prop}`)?.size ?? 0, all = v1Cards.get(c.role)?.size ?? 0;
-    if (/^box\.|^state\.\w+\.(fill|border|shadow)$/.test(r.prop) && seen * 2 < all) {
-      const why = `a box measured on ${seen} of the ${all} cards of ${c.role}: one kind's box, not the theme's`;
+    const localHover = r.prop === "state.hover.fill" && c.role === "button" &&
+      (r.width === "desktop" ? !!unconfirmedDesktop : unconfirmed.size > 0);
+    if (localHover || (/^box\.|^state\.\w+\.(fill|border|shadow)$/.test(r.prop) && seen * 2 < all)) {
+      const why = localHover ? "another button has no confirmed hover fill change"
+        : `a box measured on ${seen} of the ${all} cards of ${c.role}: one kind's box, not the theme's`;
       if (!o.rulesOnly) typed.set(r, { why, v1: c.role }); else miss(r, "rule", why, c.role);
       continue;
     }
@@ -356,9 +484,6 @@ export function toV1(
   bottomPadToGap(theme, suffix);
 
   // Parts: one "different here" per located part; phone value = key, desktop value = key@desktop.
-  const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
-  const phoneW = widths[0];
-  const deskW = widths.length > 1 ? widths[widths.length - 1] : undefined;
   const byCard = new Map<string, Observation[]>();
   for (const x of obs) {
     const k = `${x.origCard}\u0000${x.width}`;
@@ -461,6 +586,12 @@ export function toV1(
     }
     for (const loc of locs)
       for (const [k, v] of c.pairs) {
+        // A base key also applies on desktop. There is no phone-only override.
+        if (k === "state.hover.fill" && at === "phone" &&
+          (unconfirmedDesktop?.has(e.card) || unconfirmedDesktop?.has(partKey(loc)))) {
+          miss(e, "exception", "phone-only hover fill would override an unconfirmed desktop hover", c.role);
+          continue;
+        }
         const key = c.desktop ? k + suffix : k;
         const id = [loc.section, loc.partType, loc.partIndex, c.role, key, e.item ?? ""].join("\u0000");
         const s: Slot = slots.get(id) ?? { base: { card: e.card, ...loc, role: c.role, key, ...(e.item !== undefined ? { item: e.item } : {}) }, src: e };
@@ -555,6 +686,7 @@ export function toV1(
     funnel: o.funnel,
     theme: sortedTheme,
     parts,
+    ...(settings.length && { buttonSettings: settings }),
     unmapped,
     counts: {
       rules: rules.length,
