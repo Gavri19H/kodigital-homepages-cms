@@ -5,10 +5,12 @@
 // dyn) into the funnel's own looks; the look sheet then draws it at its level's precedence. Read through the one walk
 // (project.ts lookSources / effectiveLook: rows in order, a later control wins, invalid values skipped). Nothing is
 // added when no other level stores the key: the same object back, bytes unchanged. Pure.
+import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
+import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, lookSources, rowRoles, type StoredLooks } from "./project";
-import type { Looks, LookScope, LookValues } from "./shape";
+import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
 import { funnelLooksOf, mergeThemeLooks } from "./css";
 import { partLookRows, shownField } from "./write-through";
 
@@ -20,17 +22,24 @@ const stores = (looks: Looks | undefined, role: string, key: string) => isObj(lo
  *  of `others` stores; the same object when there is none. */
 function liftOldFields(own: Looks | undefined, level: LookScope, others: readonly (Looks | undefined)[],
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
-  // part-text maps exact size to body_text. Match renderTextBlock's other targets (heading by default)
-  // only when a shared size would override the inline size. Keep the catalogue and other controls intact.
+  let out = own;
+  // Exact size stays in text_look on save. Only lift it for the role renderTextBlock draws
+  // when a shared size would override the inline style. Other TextBlock entries have their own bindings.
   const node = src.old?.part?.node;
-  if (isObj(node) && node.type === "TextBlock" && isObj(node.props) && node.props.role !== "body") {
-    const kind = node.props.role;
-    const role = kind === "helper" ? "helper_text" : kind === "category_label" ? "chip" : "headline";
-    if (others.some(o => stores(o, role, "text.size"))) {
-      rows = rows.map(r => r.entry === "part-text" && r.look.includes("text.size") ? { ...r, role } : r);
+  if (isObj(node) && node.type === "TextBlock" && isObj(node.props)) {
+    const { role: kind, dyn } = node.props;
+    const size = isObj(dyn) && isObj(dyn.text_look) ? dyn.text_look.size_px : undefined;
+    const role = kind === "body" ? "body_text" : kind === "helper" ? "helper_text"
+      : kind === "category_label" ? "chip" : "headline";
+    if (isTextSizePx(size) && others.some(o => stores(o, role, "text.size"))
+      && lookEntryOf(PART_LOOK_TYPES, node) === "part-text") {
+      const validSize = (v: unknown) => v !== undefined && !validateLook({ [role]: { "text.size": v } }, level).length;
+      const current = isObj(own?.[role]) ? own[role] : undefined;
+      if (validSize(size) && !validSize(current?.["text.size"])) {
+        out = { ...own, [role]: { ...current, "text.size": size } };
+      }
     }
   }
-  let out = own;
   for (const role of new Set(rows.flatMap(rowRoles))) {
     if (!others.some(o => isObj(o?.[role]))) continue;
     const full: StoredLooks = { ...src, rows };
