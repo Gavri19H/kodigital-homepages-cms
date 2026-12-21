@@ -413,14 +413,16 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
  *  there). null when <before> has no element. Checked in Chromium 147 (@scope: every engine since Firefox 146). A
  *  browser without @scope (Safari < 17.4, Chrome < 118) skips every block, lookSideCss's X32 zeroes too: the element
  *  keeps the spacing it has without the value (L1 "X32 fallback"). */
-function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>): { at: string; prev: string; r: string } | null {
+function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, includeEmptyTitle = false): { at: string; prev: string; r: string } | null {
   const sels = [...new Set((registry.get(before)?.elements ?? []).filter(p => !p.pseudo).map(p => p.selector))];
   if (!sels.length) return null;
   const r = `:is(${sels.join(",")})`;
   const { open, box } = boxesOf(registry);
   const downs = Array.from({ length: DOWN }, (_, d) => `> ${`*${LAST}${open} > `.repeat(d)}${r}${LAST}`);
   const prev = `:is(${r},*${open}:has(${downs.join(",")}))${SHOWN}`;
-  const limits = [`:scope *:not(${FIRST})`, `:scope ${"> * ".repeat(CLIMB)}> *`, ...box ? [`:scope ${box} *`, `:scope${box} *`] : []];
+  // Only the spacing reset can reach a skipped title. The stored gap still applies to the first shown path alone.
+  const allowed = includeEmptyTitle ? `${FIRST},${EMPTY_TITLE}` : FIRST;
+  const limits = [`:scope *:not(${allowed})`, `:scope ${"> * ".repeat(CLIMB)}> *`, ...box ? [`:scope ${box} *`, `:scope${box} *`] : []];
   return { at: `@scope (${SKIPS.map(([skip, then]) => `${prev} + ${skip}*${then}`).join(",")}) to (${limits.join(",")})`, prev, r: `${r}${SHOWN}` };
 }
 /** How afterScope finds the element drawn right above (check 7 finds it the same way in the page). */
@@ -683,6 +685,7 @@ const FIRST = `:nth-child(1 of ${SHOWN})`;
 // Not shown (X32: one such element may sit between the element drawn above and the next block).
 // The design's question card, whose side margins cancel its .lg-content's side padding (X41).
 const BLEED = ".lg-question-card";
+const EMPTY_TITLE = `${BLEED} > :is(h1.lg-headline,p.lg-subheadline):empty`;
 const HIDDEN = ":is([hidden],[type=hidden],script,style,template,:empty:not(img,input))";
 // X41: a question label its answer group hides (choice look label "hidden": l2/shared/choice-look-css.ts draws it 1 px
 // and out of flow) is not drawn either; X32 skips it right before the block that hides it (a :has cannot go in HIDDEN,
@@ -742,6 +745,12 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // From wrapper k levels up down to the element, each step the first (last) shown child, never through a box.
   const path = (k: number, edge: string) => `> ${`*${edge}${open} > `.repeat(k - 1)}${me}${edge}`;
   const levels = Array.from({ length: CLIMB }, (_, i) => i + 1);
+  // An empty title's margins collapse into the gap. Follow the same first shown path from the card (above)
+  // or the block after the preceding role (above_after), and only clear titles before the card's first shown child.
+  const resetLeadingTitle = (from: string) => {
+    const paths = levels.map(k => `${path(k, FIRST)}:is(${BLEED} *)`);
+    zero([`${from}:has(${paths.join(",")}) :is(${EMPTY_TITLE}):has(~ ${FIRST})`], ["margin-top", "margin-bottom"]);
+  };
   // The wrappers that open (close) `from` on `side`, k levels down: their margin, and their padding when they hold
   // other elements; never into a box.
   const inside = (from: string, side: "top" | "bottom", withPadding: boolean) => {
@@ -784,6 +793,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const draws = DRAW_KEYS.some(k => c.get(k) !== undefined);
   if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
   if (above) {
+    resetLeadingTitle(BLEED);
     zero(before(me), ["margin-bottom"]);
     for (const x of before(me)) inside(`${x}${open}`, "bottom", false);
   }
@@ -792,7 +802,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // descendants close it with; the gap between the two; the margin and padding of every wrapper the block opens down
   // to this element; this element's own inner space when it draws nothing.
   for (const r of afterRoles) {
-    const s = afterScope(r, registry);
+    const s = afterScope(r, registry, !above);
     // R-k: listed elements as their container (after another role) or not at all (after their own role).
     const targets = afterTargets(els, r, def.id);
     if (!s || !targets.length) continue;
@@ -817,6 +827,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       zero([`${s.prev} + ${HIDDEN}:has(${chain(SKIPS.filter(([skip]) => !skip.startsWith(HIDDEN))).join(",")})`], ["margin-top", "margin-bottom"]);
     });
     inBlock(s.at, ":where(:scope,:scope *)", () => {
+      if (!above) resetLeadingTitle(":scope");
       zero(levels.map(k => `*:has(${path(k, FIRST)})`), ["padding-top", "margin-top"]);
       if (!draws && !above) {
         zero([`${me}${open}:has(> *)`], ["padding-top"]);
