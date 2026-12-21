@@ -41,6 +41,8 @@ export const role: RoleDef = {
     { part: "part-scale", selector: "div[data-lg-dyn-scale-ticks] > span" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-zone]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-pill]" },
+    // renderCardPanel (components/presets.ts) can hold a scale whose marker label is drawn by drawMarker (l6/client/scale.ts).
+    { part: "part-card", selector: "div[data-lg-dyn-scale-pill]", within: "info_card" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-title]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-reference-mark]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-zone-message]" },
