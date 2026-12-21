@@ -168,7 +168,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   Object.assign(reply, { scope, targetId: id, engine });
   if (typeof role === "string") {
     Object.assign(reply, {
-      role, model: lookPanelRole(role), values: effectiveLook(role, own ?? src),
+      role, model: lookPanelRole(role, MAP_ROWS, scope), values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
     });
   }

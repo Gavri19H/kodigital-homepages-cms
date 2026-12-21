@@ -27,6 +27,14 @@ it("offers each markup key exactly where the role has a drawing row", () => {
       expect(keys.includes(key), `${role} ${key} in tabs`).toBe(mapped);
       expect(panelKeyOffered(role, key), `${role} ${key}`).toBe(mapped);
     }
+    for (const scope of ["theme", "funnel"] as const) {
+      const scoped = lookPanelRole(role, undefined, scope).tabs.flatMap(tab => tab.keys.map(item => item.key));
+      for (const key of markupKeys) {
+        const expected = keys.includes(key) && !(role === "slot" && key === "place.row");
+        expect(scoped.includes(key), `${scope} ${role} ${key} in tabs`).toBe(expected);
+        expect(panelKeyOffered(role, key, scope), `${scope} ${role} ${key}`).toBe(expected);
+      }
+    }
   }
 });
 

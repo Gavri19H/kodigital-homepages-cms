@@ -221,6 +221,7 @@ describe("look panel model", () => {
         .filter(k => panelKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on); markup-only keys need a drawing row (W3-M1)
       expect(tab("motion")).toHaveLength(17); // v2: in 7, out 5, loop 2, count 3 (only_on_phase)
     }
+    expect(lookPanelRole("slot", undefined, "theme").tabs.flatMap(t => t.keys.map(k => k.key))).not.toContain("place.row");
     // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
     const place = (role: string) => lookPanelRole(role).tabs.find(t => t.group === "place")!.keys.map(k => k.key);
     expect(place("page").some(k => k.startsWith("place.above_after."))).toBe(false);

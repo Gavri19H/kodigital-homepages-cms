@@ -469,6 +469,9 @@ export function lookSavePlanner(deps: { declareElements(partType: string): reado
       }
     }
     const choice = looks.slot?.[ROW];
+    if (scope !== "part" && Object.entries(looks.slot ?? {}).some(([key, value]) => value !== null && parseLookKey(key)?.base === ROW)) {
+      throw new Error("Set row placement on the part itself.");
+    }
     const membership = scope === "part" && choice !== undefined && rows.some(r => r.kind === "look" && isRowMembership(r.binding));
     return {
       scope, targetId, role, looks, clear,
