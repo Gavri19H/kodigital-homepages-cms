@@ -169,8 +169,8 @@ it("A7 A8 Walk Icon cards save explicit edge, height and Filled and reload witho
     ui.option("style/picked-answer-looks", "Filled").click();
     ui.colour("style/picked-answer-colour", "accent");
   }, { look: { answer_card: { "size.min_height": 96, "box.border.style": "none", "box.shadow.x": 0, "box.shadow.y": 2,
-    "box.shadow.blur": 10, "box.shadow.spread": 0, "box.shadow.colour": "#1C2F4D1F", "state.picked.fill": "accent" } },
-  props: { selected_marker: "wash" } }, ui => {
+    "box.shadow.blur": 10, "box.shadow.spread": 0, "box.shadow.colour": "#1C2F4D1F", "state.picked.fill": "accent",
+    "state.picked.marker": "fill" } } }, ui => {
     expect(ui.option("style/border", "None").getAttribute("aria-pressed")).toBe("true");
     expect(ui.option("style/picked-answer-looks", "Filled").getAttribute("aria-pressed")).toBe("true");
   });
@@ -189,7 +189,7 @@ it("A6 A8 Walk 04 saves a rising photo with Outline and reopens both selections"
   await roundTrip(85, "part-picture-answers", ui => {
     ui.option("style/look", "Round photo rising above").click();
     ui.option("style/picked-answer-looks", "Outline").click();
-  }, { props: { dyn: { answer_style: { look: "round_pop", picked: "outline" } } } }, ui => {
+  }, { look: { answer_card: { "state.picked.marker": "outline" } }, props: { dyn: { answer_style: { look: "round_pop" } } } }, ui => {
     expect(ui.option("style/look", "Round photo rising above").getAttribute("aria-pressed")).toBe("true");
     expect(ui.option("style/picked-answer-looks", "Outline").getAttribute("aria-pressed")).toBe("true");
   });
@@ -294,8 +294,8 @@ it("A6 A7 Walk 01 retains the emoji when switching to circles and saving circle 
     ui.option("style/look", "List with circles").click();
     ui.number("style/circle-size", "26");
     ui.option("style/circle-side", "Right").click();
-  }, { type: "ButtonAnswerGroup", props: { dyn: { answer_media: { place: "left", size: "m" },
-    choice_look: { look: "list_circles", circle_side: "right", circle_size: 26 } } },
+  }, { type: "ButtonAnswerGroup", look: { answer_card: { "place.variant": "list" } }, props: { dyn: { answer_media: { place: "left", size: "m" },
+    choice_look: { circle_side: "right", circle_size: 26 } } },
     choices: expect.arrayContaining([expect.objectContaining({ value: "community", icon: "🤝" })]) },
   ui => expect(ui.input("style/circle-size").value).toBe("26"));
 });
