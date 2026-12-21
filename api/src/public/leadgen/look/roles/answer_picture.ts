@@ -12,10 +12,5 @@ export const role: RoleDef = {
     { part: "part-picture-answers", selector: ".lg-card-img" },
     { part: "part-picture-answers", selector: ".lg-card-img-placeholder" },
     { part: "part-picture-answers", selector: ".lg-card-icon" },
-    // CR-S4-7(b): mediaHtml wraps each answer's picture, icon or emoji in this span.
-    { part: "part-choice", selector: ".lg-l2-media" },
-    { part: "part-multi-select", selector: ".lg-l2-media" },
-    { part: "part-yes-no", selector: ".lg-l2-media" },
-    { part: "part-tick-box", selector: ".lg-l2-media" },
   ],
 };

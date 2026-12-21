@@ -1,10 +1,5 @@
+// Look role "rating_mark" (CR-S2-33). S3 owns this file from merge and fills its elements with its map rows.
+// See ./_template.ts for a filled role.
 import type { RoleDef } from "../roles";
 
-// The mark is the outer tile or unboxed SVG, including when only half is filled.
-export const role: RoleDef = {
-  id: "rating_mark", label: "Rating mark", owner: "S3",
-  elements: [
-    { part: "part-rating", selector: "[data-lg-rating-star]" },
-    { part: "part-reviews", selector: "[data-lg-rating-star]" },
-  ],
-};
+export const role: RoleDef = { id: "rating_mark", label: "Rating mark", owner: "S3", elements: [] };
