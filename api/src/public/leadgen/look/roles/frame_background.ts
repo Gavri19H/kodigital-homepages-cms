@@ -1,5 +1,7 @@
-// Look role "frame_background" (draw-api v2 §12, CR-S5-7). Stub: S5 owns this file from merge and fills its elements.
-// Example of a filled role: ./_template.ts.
+// CR-S5-7: renderBackgroundRegion draws a separate layer over the page root.
 import type { RoleDef } from "../roles";
 
-export const role: RoleDef = { id: "frame_background", label: "Page background", owner: "S5", elements: [] };
+export const role: RoleDef = {
+  id: "frame_background", label: "Page background", owner: "S5",
+  elements: [{ part: "frame", selector: ".lg-frame-background" }],
+};

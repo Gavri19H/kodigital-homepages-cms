@@ -14,7 +14,7 @@ const API_ROOT = path.resolve(TEST_DIR, "..");
 const LOOK_DIR = path.join(API_ROOT, "src/public/leadgen/look");
 // Worktree = $MISSION/wt/S5, so $MISSION/interface is four levels up from api/test.
 const INTERFACE_DIR = process.env.LOOKS_INTERFACE ?? path.resolve(TEST_DIR, "../../../../interface");
-const SHAPE_FILE = path.join(INTERFACE_DIR, "look-shape.v1.json");
+const SHAPE_FILE = path.join(LOOK_DIR, "shape.v2.json");
 
 const PART_COUNTS: Record<string, number> = {
   "part-picture": 26, "part-group": 24, "part-popup": 16, "part-beforeafter": 28, "part-divider": 15,
@@ -186,8 +186,8 @@ function validKeys(shape: Shape): Set<string> {
   }
   for (const n of shape.states.names) for (const v of Object.keys(shape.states.values)) base.push(`state.${n}.${v}`);
   for (const p of shape.motion.phases) for (const v of Object.keys(shape.motion.values)) base.push(`motion.${p}.${v}`);
-  const suffix = shape.desktop.suffix;
-  return new Set([...base, ...base.map((k) => k + suffix)]);
+  const { desktop, phone } = shape as Shape & { phone: { suffix: string } };
+  return new Set([...base, ...base.map((k) => k + desktop.suffix), ...base.map((k) => k + phone.suffix)]);
 }
 
 function shapeProblems(entry: string, rows: MapRow[], shape: Shape): string[] {
