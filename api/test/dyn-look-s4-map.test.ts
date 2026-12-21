@@ -263,7 +263,8 @@ export function parityProblems(rows: Row[], controls: string[], roles: string[])
     if (seen.has(r.control)) out.push(`duplicate row ${r.control}`);
     seen.add(r.control);
     if (!controls.includes(r.control)) out.push(`extra row (not in the catalogue): ${r.control}`);
-    if (!["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
+    const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
+    if (!x20 && !["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look") {
       if (!["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
       if (!r.role || !roles.includes(r.role)) out.push(`look row without a look-shape role: ${r.control} (${r.role})`);
