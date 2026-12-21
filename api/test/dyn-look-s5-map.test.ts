@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
+import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const API_ROOT = path.resolve(TEST_DIR, "..");
@@ -316,16 +317,24 @@ function engineBodyProblems(where: string, body: unknown, current: unknown): str
 // `current` per scope as draw-api §4 (frozen): part → { section, node, nodePath }, funnel → { theme, frame }, theme → the
 // ThemeRecord. planLookSave does not choose the engine: on older-engine funnels the editor never calls it (draw-api §4),
 // so only the newer-engine plan is checked here.
-function saveFixture(r: MapRow, value: unknown): Record<string, unknown> | null {
+function saveFixture(entry: string, r: MapRow, value: unknown): Record<string, unknown> | null {
   const at = OLD_AT[r.binding?.owner ?? "part"];
   if (!at) return null;
   const record: Record<string, unknown> = {};
   setPath(record, r.binding?.path ?? "", value);
+  function partNode(fields: Record<string, unknown>) {
+    for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
+      if (mapped !== entry) continue;
+      const node = { ...fields, type: key.split(/[?:]/)[0] };
+      if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
+    }
+    throw new Error(`Cannot build a typed node for ${entry}`);
+  }
   const current = at[0] === "theme" ? record
     : at[0] === "funnel" ? { theme: {}, frame: {}, [at[1]]: record }
     // draw-api §4: part → { section, nodePath }; the node is read at nodePath in section.content_json.components.
-    : at[1] === "section" ? { section: { ...record, content_json: { components: [{}] } }, nodePath: [0] }
-    : { section: { content_json: { components: [record] } }, nodePath: [0] };
+    : at[1] === "section" ? { section: { ...record, content_json: { components: [partNode({})] } }, nodePath: [0] }
+    : { section: { content_json: { components: [partNode(record)] } }, nodePath: [0] };
   return { scope: at[0], targetId: "s5-fixture", current, control: { id: r.control, value } };
 }
 
@@ -335,7 +344,7 @@ function engineSaveProblems(entry: string, rows: MapRow[], core: LookCore, shape
     if (!isLook(r) || !r.binding?.path || !hasEngineSegment(r.binding.path)) continue;
     const at = `${entry} ${r.control} (${r.binding.path})`;
     const value = sampleValue(r, shape);
-    const newer = saveFixture(r, value);
+    const newer = saveFixture(entry, r, value);
     if (!newer) continue;
     const newerPlan = core.planLookSave({ ...newer, rows });
     if (newerPlan) {
