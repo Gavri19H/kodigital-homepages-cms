@@ -1,6 +1,7 @@
 // S6 Studio modules (CR-S6-12). Copy previews only. Different here saves the selected part via CR-S6-11.
-import { PART_LOOK_TYPES, lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
+import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { declareElements, roleById } from "../../../public/leadgen/look/roles";
+import { PART_ENTRIES } from "../../../public/leadgen/look/save";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../look-panel/plan-route";
 import { lookTabs } from "../look-panel/shell";
 import { hereTabs } from "./here-panel";
@@ -51,11 +52,11 @@ const SCRIPT = `window.__LG_INSPECTOR__.module('copy-look', { mount: function (r
 export const copyLookModule: CopyLookStudioModule = { key: "copy-look", region: "left", html: () => "", css: CSS, script: SCRIPT };
 
 // Use the same catalogue entry and declared roles as planLookSave. Several selectors can draw one role.
-const partRoles = Object.fromEntries([...new Set(Object.values(PART_LOOK_TYPES))].map(entry => [
+const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].map(entry => [
   entry, [...new Set(declareElements(entry).map(e => e.role))].map(role => ({ role, label: roleById(role)!.label })),
 ]));
 
-function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_LOOK_TYPES,
+function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
   roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, older: string, noFunnel: string) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
@@ -188,7 +189,7 @@ export const differentHereModule = {
 [data-studio-module="different-here"] input::placeholder{color:#667085}
 [data-here-dot]{margin-right:4px;color:var(--c-primary)}`,
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
-    ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_LOOK_TYPES)},
+    ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
       ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)},
       ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)});
   } });`,
