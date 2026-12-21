@@ -19,7 +19,7 @@ const rows = actions.flatMap((c): MapRow[] => {
   const remove = proof.binding.action === REMOVE_FROM_ROW_ACTION, axes = proof.binding.action === NUDGE_ACTION;
   const look = axes ? ["place.offset_x", "place.offset_y"] : [key];
   const fields = axes ? proof.paths.map((path, i) => ({ path, role: "slot", key: look[i]! })) : undefined;
-  return [{ ...c.row!, kind: "look", role: "slot", look, why: "", look_kind: remove ? "preset" : "value",
+  return [{ ...c.row!, desktop: false, kind: "look", role: "slot", look, why: "", look_kind: remove ? "preset" : "value",
     options: remove ? { own: { [key]: "own" } } : {}, binding: { kind: "action", owner: proof.owner,
       path: "", valueMap: [], owns: proof.paths, ...(fields && { fields }) } }];
 });

@@ -48,7 +48,7 @@ function nodeOf(entry: string) {
 }
 function oneValuePreset(row: MapRow): boolean {
   if (row.look_kind !== "preset") return false;
-  const options = Object.values(row.options);
+  const options = Object.values(row.options).filter(look => Object.keys(look).length > 0);
   return options.length > 0 && options.every(look => isDeepStrictEqual(look, options[0]));
 }
 /** Use different valid looks at the two levels unless the preset defines only one. */
