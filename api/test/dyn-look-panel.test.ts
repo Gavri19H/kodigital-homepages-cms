@@ -592,16 +592,13 @@ function drawEditor(): Promise<MiniDocument[]> {
   })();
 }
 /** A kind's rows by class, and the controls of the other rows that stay shown. */
-function kindReport(role: string, rows: (ReadRow & { look?: string[]; why?: string })[], docs: MiniDocument[]) {
+function kindReport(role: string, rows: ReadRow[], docs: MiniDocument[]) {
   const look = rows.filter(r => r.kind === "look");
   const behaviour = rows.filter(r => r.kind === "behaviour" && R_B_FILES.includes(r.file));
-  const x20 = rows.filter(r => r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? ""));
-  const staysShown = [...behaviour, ...x20];
-  const other = rows.filter(r => !look.includes(r) && !staysShown.includes(r));
+  const other = rows.filter(r => !look.includes(r) && !behaviour.includes(r));
   const drawn = other.filter(r => docs.some(d => d.querySelectorAll(`[data-insp-control="${r.control}"]`).length));
   const failing = other.filter(r => docs.some(d => shownIn(d, r.control))).map(r => r.control);
-  return { line: `[R-i] ${role}: rows=${rows.length} look=${look.length} behaviour(R-b)=${behaviour.length} `
-    + `X20(stays shown)=${x20.length} [${x20.map(r => r.control).join(" ")}] other=${other.length} `
+  return { line: `[R-i] ${role}: rows=${rows.length} look=${look.length} behaviour(R-b)=${behaviour.length} unmapped=${other.length} `
     + `(drawn ${drawn.length}) failing=${failing.length}: ${failing.join(" ")}`, failing };
 }
 
@@ -696,10 +693,10 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
   }, 120_000);
 
   for (const role of KINDS) {
-    it(`${role}: every old control writing its values is a look row, an R-b behaviour row, an X20 row, or hidden while a look for it is stored`, async () => {
+    it(`${role}: every old control writing its values is a look row, an R-b behaviour row, or hidden while a look for it is stored`, async () => {
       const report = kindReport(role, rowsOf(role), await drawEditor());
       console.log(report.line);
-      expect(report.failing, `${role}: old controls outside look, R-b behaviour and X20 rows still shown while the funnel stores a look for ${role}`).toEqual([]);
+      expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual([]);
     }, 120_000);
   }
 });
