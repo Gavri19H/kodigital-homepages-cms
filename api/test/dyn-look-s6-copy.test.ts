@@ -11,6 +11,8 @@ import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { copyLookModule } from "../src/admin/leadgen/looks-copy/studio";
 import { validateProposalV1 } from "../src/admin/leadgen/looks-copy/proposal-schema";
 import type { LookShape, ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
+import { SECTION_CHANGED_MESSAGE } from "../src/admin/leadgen/section-revision";
+import type { LookSaveRequest } from "../src/public/leadgen/look/save";
 import { LOOK_SHAPE } from "../src/public/leadgen/look/shape";
 import { fakeDocument, having, one, walk, type FakeNode } from "./helpers/dyn-look-s6-dom";
 
@@ -41,12 +43,32 @@ function reply(body: unknown, status = 200) {
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-function mountPanel() {
+const planUrl = "/api/admin/leadgen/looks/plan";
+const plans: { body: Obj; requests: LookSaveRequest[] }[] = [
+  {
+    body: { scope: "funnel", targetId: "fun-alpha", role: "answer_card", changes: { "box.corners.all": 8 } },
+    requests: [
+      { method: "PUT", url: "/api/admin/leadgen/funnels/fun-alpha/theme", body: { looks: { answer_card: { "box.corners.all": 8 } } } },
+      { method: "PUT", url: "/api/admin/leadgen/funnels/fun-alpha/frame", body: { frame_config_json: { header: {} } } },
+    ],
+  },
+  ...proposal().parts.map(({ section, partType, partIndex, role, key, value }) => ({
+    body: { scope: "part", targetId: section, funnelId: "fun-alpha", part: { partType, partIndex }, role, changes: { [key]: value } },
+    requests: [{
+      method: "PATCH" as const, url: "/api/admin/leadgen/sections/" + section, headers: { "If-Match": "rev-" + section },
+      body: { content_json: { components: [{ type: partType, look: { [role]: { [key]: value } } }] } },
+    }],
+  })),
+];
+
+function mountPanel(conflict?: 409 | 412) {
   const calls: Call[] = [];
+  let nextPlan = 0;
   const fetch = async (url: string, init?: { method?: string; body?: string }) => {
     const body = init?.body ? (JSON.parse(init.body) as Obj) : undefined;
-    calls.push({ method: (init?.method ?? "GET").toUpperCase(), url, body });
+    calls.push({ ...init, method: (init?.method ?? "GET").toUpperCase(), url, body });
     if (url === "/api/admin/leadgen/looks/plan") {
+      if (body?.changes) return reply({ requests: plans[nextPlan++]?.requests });
       const role = String(body?.role);
       return reply({ scope: "funnel", targetId: body?.targetId, engine: "dyn", role, model: lookPanelRole(role),
         values: { "box.fill.colour": "#ABCDEF", "box.corners.all": 4 } });
@@ -54,6 +76,8 @@ function mountPanel() {
     if (url === "/api/admin/leadgen/sections/preview") {
       return reply({ preview: { css: ".made-up{}", desktop: "<p>drawn</p>", mobile: "<p>drawn</p>" } });
     }
+    if (init?.method === "PATCH" && conflict) return reply({ error: SECTION_CHANGED_MESSAGE }, conflict);
+    if (init?.method === "PATCH" || init?.method === "PUT") return reply({});
     return reply({ error: "Not Found" }, 404);
   };
   const registered: Record<string, { mount(root: unknown, studio: unknown): void }> = {};
@@ -132,5 +156,59 @@ describe("dyn-look-s6-copy: copy look from a page", () => {
       .toEqual(["POST /api/admin/leadgen/looks/plan", "POST /api/admin/leadgen/sections/preview"]);
     expect(clone(calls.filter((c) => c.url.endsWith("/looks/plan")).map((c) => c.body)))
       .toEqual([{ scope: "funnel", targetId: "fun-alpha", role: "answer_card" }]);
+  });
+
+  it("2. lists all theme rules in file order before any exceptions", async () => {
+    const { root, calls } = mountPanel();
+    const p = proposal();
+    p.theme = { answer_text: { "text.size": 18 }, ...p.theme };
+    await load(root, p);
+    expect(walk(root).filter(n => n.tagName === "LI").map(n => n.getAttribute("data-copy-rule") ?? "exception"))
+      .toEqual(["answer_text text.size", "answer_card box.fill.colour", "answer_card box.corners.all", "exception", "exception"]);
+    expect(calls.map(c => [c.method, c.url, c.body?.changes])).toEqual([
+      ["POST", planUrl, undefined], ["POST", planUrl, undefined], ["POST", "/api/admin/leadgen/sections/preview", undefined],
+    ]);
+  });
+
+  it("3. plans each change in display order and sends exactly its requests before planning the next", async () => {
+    const { root, calls } = mountPanel();
+    await load(root, proposal());
+    const before = calls.length;
+    one(root, "data-copy-save").fire("click");
+    await settle();
+    const headers = { Accept: "application/json", "Content-Type": "application/json" };
+    expect(calls.slice(before)).toEqual(plans.flatMap(({ body, requests }) => [
+      { method: "POST", url: planUrl, body, credentials: "same-origin", headers },
+      ...requests.map(r => ({ ...r, credentials: "same-origin", headers: { ...headers, ...r.headers } })),
+    ]));
+    expect(one(root, "data-copy-status").textContent).toBe("Saved — re-measure with the copy tool");
+  });
+
+  it("4. reports a refused revision and stops before the next exception", async () => {
+    for (const conflict of [409, 412] as const) {
+      const { root, calls } = mountPanel(conflict);
+      await load(root, proposal());
+      const before = calls.length;
+      one(root, "data-copy-save").fire("click");
+      await settle();
+      expect(calls.slice(before).map(c => c.method)).toEqual(["POST", "PUT", "PUT", "POST", "PATCH"]);
+      expect(calls.at(-1)).toMatchObject(plans[1]!.requests[0]!);
+      expect(one(root, "data-copy-status").textContent).toContain(SECTION_CHANGED_MESSAGE);
+    }
+  });
+
+  it("5. ignores a second Save during and after a successful save", async () => {
+    const { root, calls } = mountPanel();
+    await load(root, proposal());
+    const save = one(root, "data-copy-save");
+    save.fire("click");
+    save.fire("click");
+    await settle();
+    expect(one(root, "data-copy-status").textContent).toBe("Saved — re-measure with the copy tool");
+    expect(calls.filter(c => c.body?.changes)).toHaveLength(plans.length);
+    const count = calls.length;
+    save.fire("click");
+    await settle();
+    expect(calls).toHaveLength(count);
   });
 });

@@ -107,6 +107,7 @@ import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
+import { differentHereModule, copyLookModule } from "./looks-copy/studio";
 import { headerPartModule as headerPicker } from "./looks-header/slot-picker";
 import type { RuleBuilderField } from "./rule-fields";
 import {
@@ -4001,10 +4002,6 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 type LooksStudioModule = Omit<StudioModule, "key" | "region"> & {
   key: "different-here" | "copy-look" | "header-part"; region: StudioModule["region"] | "inspector";
 };
-const emptyLooksModule = (key: LooksStudioModule["key"], region: LooksStudioModule["region"]): LooksStudioModule =>
-  ({ key, region, html: () => "", css: "", script: "" });
-const differentHereModule = emptyLooksModule("different-here", "inspector");
-const copyLookModule = emptyLooksModule("copy-look", "left");
 const headerPartModule = {
   ...headerPicker,
   html: (ctx: InspectorContext, newerEngine = true) => newerEngine ? headerPicker.html(ctx) : "",
