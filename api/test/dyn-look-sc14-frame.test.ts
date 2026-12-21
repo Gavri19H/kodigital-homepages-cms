@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { FRAME_BRAND_LOGO_LAYOUTS, parseSavedFrameTemplateDefaults, validateFrameConfig } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { rowsFor } from "../src/public/leadgen/look/map/index";
 import { frameConfigWithLooks } from "../src/public/leadgen/look/precedence";
+import { markupRecord } from "../src/public/leadgen/look/reader";
 import { resolveEffectiveFrameOnly } from "../src/public/leadgen/resolver";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { resolveFrameComposition } from "../src/public/leadgen/serve";
@@ -48,16 +50,20 @@ async function activation() {
     .filter(p => p.path.startsWith("frame."));
 }
 
+const raw = { template: "centered", brand_logos: { enabled: true, items: logos.items } };
+const effective = (layout: string) => ({ ...raw, brand_logos: { ...raw.brand_logos, layout } });
+const both = (layout: string) => ({ brand_strip: { "place.variant": layout, "place.frame_align": "right" } });
+
 it("validates the pending look on PUT and stores only its mapped key alongside sanitized frame content", async () => {
   const text = (html: string) => [{ id: "a", slot: "above_section", blocks: [{ type: "paragraph", html }] }];
   for (const layout of FRAME_BRAND_LOGO_LAYOUTS) {
     const before = stored();
     const result = await put({ ...authored(layout), free_text: text('<b title="extra">Example</b>') });
     expect(result.status, JSON.stringify(result.json.problems)).toBe(200);
-    expect(result.json).toMatchObject({ frame_config: authored(layout), effective_frame: authored(layout), bumped_variants: 1 });
+    expect(result.json).toMatchObject({ frame_config: authored(layout), effective_frame: effective(layout), bumped_variants: 1 });
     expect(stored()).toMatchObject({
-      frame_config_json: JSON.stringify({ ...sparse, free_text: text("<b>Example</b>") }),
-      theme_json: JSON.stringify({ looks: looks(layout) }), content_version: before.content_version + 1,
+      frame_config_json: JSON.stringify({ ...raw, free_text: text("<b>Example</b>") }),
+      theme_json: JSON.stringify({ looks: both(layout) }), content_version: before.content_version + 1,
     });
   }
   db.prepare("UPDATE leadgen_sections SET content_json = ?").run('{"components":[]}');
@@ -70,9 +76,11 @@ it("validates the pending look on PUT and stores only its mapped key alongside s
 it("reopens the sparse frame and drops the echoed layout without updating either column or bumping the version", async () => {
   expect((await put(authored("grid"))).status).toBe(200);
   const before = stored();
-  expect(before.frame_config_json).toBe(JSON.stringify(sparse));
+  expect(markupRecord(raw, JSON.parse(before.theme_json!).looks, rowsFor("theme-frame"))).toEqual(authored("grid"));
+  expect(before.frame_config_json).toBe(JSON.stringify(raw));
+  expect(before.theme_json).toBe(JSON.stringify({ looks: both("grid") }));
   const opened = await call(db, "GET", route);
-  const view = { frame_config: authored("grid"), effective_frame: authored("grid"), problems: [] };
+  const view = { frame_config: authored("grid"), effective_frame: effective("grid"), problems: [] };
   expect(opened.json).toMatchObject(view);
   const saved = await put(opened.json.frame_config);
   expect(saved.status).toBe(200);
