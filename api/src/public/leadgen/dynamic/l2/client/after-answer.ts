@@ -379,7 +379,7 @@ export const css = `
     linear-gradient(var(--lg-dyn-role-card_background,var(--lg-card,Canvas)),var(--lg-dyn-role-card_background,var(--lg-card,Canvas))),
     linear-gradient(var(--lg-dyn-role-page_background,Canvas),var(--lg-dyn-role-page_background,Canvas))
 }
-[data-l2-toast=bottom] {bottom:max(1rem,env(safe-area-inset-bottom))}
+[data-l2-toast=bottom] {bottom:max(var(--lg-look-toast-bottom,1rem),env(safe-area-inset-bottom))}
 [data-l2-toast=top],
 #lg-funnel-root:has(> ${openSheet}) > [data-l2-toast=bottom] {
   top:max(1rem,env(safe-area-inset-top));bottom:auto
