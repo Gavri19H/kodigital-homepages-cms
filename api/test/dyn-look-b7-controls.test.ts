@@ -18,8 +18,8 @@
 // desktop at 390 passes when it draws as before the edit (the value is for desktop only). A save the product refuses
 // (the engine guard's 409) stores nothing: it passes when nothing is stored and nothing drawn changes, and is reported
 // as refused. Titles `<control> <funnel> <engine> <place> <width>`.
-// S0 X58: the cells named in KNOWN (Width on desktop in Play, Funnel A, 1280; G2) pass while they fail as named and fail
-// once they draw what they save; any other failing cell fails.
+// S0 X58: KNOWN is empty. Play must draw the saved desktop width for both engines
+// at 1280 and leave the width unchanged at 390.
 // G2 (S2-T3v): a classic page, the preview and Play draw no saved button corners, so the Studio does not offer Corners on a
 // classic funnel: those cells check that the control is hidden there (cornersShown), and describe("G2: Corners") checks it
 // is still offered on the newer engine. The canvas cells still measure the drawing (a stored value is still drawn there).
@@ -135,8 +135,8 @@ const CASES: readonly Case[] = [
       { name: "content column", selector: "#lg-funnel-root .lg-frame-slot", prop: "max-width" },
       { name: "column content", selector: "#lg-funnel-root .lg-frame-slot > .lg-content", prop: "max-width" },
     ],
-    // Play draws the visitor's frame slot only for some frames (quotes-handlers.ts frameLayout); elsewhere its column is
-    // the screen's own content box.
+    // Play draws the visitor's frame slot for every frame composition.
+    // Without a frame composition, measure the screen's own content box.
     fallback: [{ name: "content column (no frame slot drawn)", selector: "#lg-funnel-root .lg-content", prop: "max-width" }],
     candidates: () => [560, 520, 600].map(n => ({ control: n, label: `${n} px`, expect: `${n}px` })),
   },
@@ -452,21 +452,11 @@ const CAUSES: Record<string, string> = {
   "button-corners newer": "components/presets.ts:4732 (same gate): the Preview pane and Play requests carry no " +
     "picture_editor, so sections-handlers.ts:2746-2747 leaves ctx.picture_branding unset on a newer-engine funnel too; " +
     "with no theme button radius the saved corners are dropped there (the page and the canvas draw them)",
-  "frame-width classic": "admin/leadgen/quotes-handlers.ts:6261 frameLayout (play_frame :6335) only for a newer-engine " +
-    "frame with a card choice, and studio/play.ts:842-858 adds the visitor's frame slot only then; otherwise Play draws " +
-    "the screen's own column (.lg-content) and never the saved width",
-  "frame-width newer": "admin/leadgen/quotes-handlers.ts:6261 frameLayout (play_frame :6335) only for a newer-engine " +
-    "frame with a card choice (this frame has none), and studio/play.ts:842-858 adds the visitor's frame slot only then; " +
-    "otherwise Play draws the screen's own column (.lg-content) and never the saved width",
 };
 
 /** S0 X58: named known failures, by `<case key> <funnel> <engine> <place> <width>`, with the reason. Such a cell passes
  *  while it still fails as named, and fails once it draws what it saves (then it leaves this list). */
-const G2_PLAY_WIDTH = "G2: Play draws no frame slot for non-card frames (quotes-handlers.ts:6261, play.ts:844); S5 frame_background row";
-const KNOWN: Record<string, string> = {
-  "frame-width Funnel A classic play 1280": G2_PLAY_WIDTH,
-  "frame-width Funnel A newer play 1280": G2_PLAY_WIDTH,
-};
+const KNOWN: Record<string, string> = {};
 
 // --- G2 (S2-T3v): Button › Corners is offered only where the page draws it -------------------------------------------------
 
