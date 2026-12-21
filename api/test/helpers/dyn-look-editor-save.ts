@@ -3,8 +3,8 @@
 // the same role and key. Owner: "the sections are, in the CMS logic, a designless card, and the theme define the
 // design language".
 // The editor's save, driven at its entry point (never look/save.ts): the control's binding from the inspector
-// bootstrap the editor reads (inspectorBootstrapJson().bindings), written into the part by the binder's `collect` (the
-// same function source the inspector embeds as binderCollect, inspector/engine.ts), then the Studio's part save
+// bootstrap the editor reads (inspectorBootstrapJson().bindings), written by the binder's `collect` for a scalar
+// or the Studio panel's option click and inspectorApi.collect for a widget, then the Studio's part save
 // request through the real admin router: GET /sections/:id (its ETag), PATCH /sections/:id {content_json} with
 // If-Match (ui-section-studio.ts submitInspectorSection: only the changed column is sent). A frame row (owner "frame",
 // theme-frame / theme-progress) is written by the same collect into the frame record and saved with the studio
@@ -17,7 +17,7 @@
 import type { Page } from "playwright";
 import { collect, load, touch } from "../../src/admin/leadgen/inspector/binder";
 import { entryForNode, inspectorBootstrapJson } from "../../src/admin/leadgen/inspector/engine";
-import type { ScalarBinding } from "../../src/admin/leadgen/inspector/types";
+import type { Binding, ScalarBinding, WidgetBinding } from "../../src/admin/leadgen/inspector/types";
 import admin from "../../src/admin/router";
 import {
   LOOK_SCOPE, LOOK_SHAPE, declareElements, lookAttrs, lookCss, validateLook,
@@ -26,8 +26,12 @@ import {
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { progressArea } from "../../src/public/leadgen/dynamic/l6/progress-area";
 import { endsWithSelector, roleById, splitSelectorList } from "../../src/public/leadgen/look/roles";
-import { checkOf, type Measured, type Width } from "../../scripts/dyn-look/check7";
-import { drawPlace, progressOf, saveLook, setup, type Check7Harness, type Progress } from "./dyn-look-check7-pages";
+import {
+  GAP_DEFINE, checkOf, drawnOf, measureArgs, measureInPage, screenBackInPage, settleInPage, showScreenInPage,
+  type Measured, type Width,
+} from "../../scripts/dyn-look/check7";
+import { PLACES, drawPlace, progressOf, saveLook, setup, type Check7Harness, type Place, type Progress } from "./dyn-look-check7-pages";
+import { drivePartOption } from "./dyn-look-studio-drive";
 import { ctxCapture, settle } from "./leadgen-analytics-harness";
 
 type Obj = Record<string, unknown>;
@@ -42,9 +46,7 @@ const show = (v: unknown) => JSON.stringify(v);
 /** The levels that can store a new look key for the row's role and key (none = no other level stores one). */
 export const LEVELS = ["none", "theme", "funnel", "part"] as const;
 export type Level = (typeof LEVELS)[number];
-/** The places the brief names: the visitor page, the editor preview, the editor canvas. */
-export const PLACES = ["page", "preview", "canvas"] as const;
-export type Place = (typeof PLACES)[number];
+export { PLACES, type Place };
 
 /** The G1 map files (map/<entry>.json): every look row of ALL_FILES, and of ROLE_FILES the look rows whose role is a
  *  G1 role (shape.v1.json g1_roles). */
@@ -53,12 +55,12 @@ export const ROLE_FILES = ["theme-frame", "screen-settings", "part-defaults"];
 export const classRows = (rows: readonly MapRow[] = MAP_ROWS): MapRow[] => rows.filter(r => r.kind === "look" &&
   (ALL_FILES.includes(r.entry) || (ROLE_FILES.includes(r.entry) && LOOK_SHAPE.g1_roles.includes(r.role))));
 
-/** The progress row's drawing a row is measured on (X34): the named steps for progress_label (its controls colour the
- *  named steps' labels), else check 7's (progressOf). */
-export const progressFor = (row: MapRow): Progress | null => row.role === "progress_label" ? "steps" : progressOf(row.role);
-/** The places measured: the named steps are drawn by the server in preview and canvas only; the page leaves them to the
- *  steps script, whose host stays empty with no network (check 7 measures them the same way). */
-export const placesFor = (row: MapRow): Place[] => PLACES.filter(p => p !== "page" || progressFor(row) !== "steps");
+/** As in check 7, draw the classic bar in all four places. Also exercise the active-step colour on
+ *  the named steps in the two places that render those steps on the server (X34). */
+export function* drawingsFor(row: MapRow): Generator<{ progress: Progress | null; places: readonly Place[] }> {
+  yield { progress: progressOf(row.role), places: PLACES };
+  if (row.role === "progress_label" && row.look_kind === "state") yield { progress: "steps", places: ["preview", "canvas"] };
+}
 
 /** The look keys a row writes (its `look` and every option's keys; "@desktop" on a desktop row). */
 export function rowKeys(r: MapRow): string[] {
@@ -66,11 +68,19 @@ export function rowKeys(r: MapRow): string[] {
   return [...keys].map(k => r.desktop && !k.endsWith("@desktop") ? `${k}@desktop` : k);
 }
 
-let bootstrap: Record<string, unknown> | undefined;
+export type EditorBinding = ScalarBinding | WidgetBinding;
+let bootstrap: Record<string, Binding> | undefined;
 /** The binding the editor uses for a control (the inspector bootstrap JSON the editor page reads). */
+export function editorControlBinding(control: string): EditorBinding | undefined {
+  bootstrap ??= (JSON.parse(inspectorBootstrapJson()) as { bindings: Record<string, Binding> }).bindings;
+  const b = bootstrap[control];
+  if (b?.kind === "widget") return { ...b, owner: b.owner ?? "part" };
+  return b?.kind === "scalar" ? b : undefined;
+}
+
+/** Scalar-only callers (B7) require the binder's path. */
 export function editorBinding(control: string): ScalarBinding | undefined {
-  bootstrap ??= (JSON.parse(inspectorBootstrapJson()) as { bindings: Record<string, unknown> }).bindings;
-  const b = bootstrap[control] as ScalarBinding | undefined;
+  const b = editorControlBinding(control);
   return b?.kind === "scalar" ? b : undefined;
 }
 
@@ -80,9 +90,11 @@ export function editorBinding(control: string): ScalarBinding | undefined {
 export interface Choice { control: unknown; label: string; values: LookValues }
 export interface Values { a: Choice; b: LookValues }
 
+const baseKey = (key: string) => key.replace(/@(desktop|phone)$/, "");
 function specOf(key: string): LookSpec | undefined {
-  const state = /^state\.[a-z]+\.([a-z_]+)$/.exec(key);
-  return state ? LOOK_SHAPE.states.values[state[1]!] as LookSpec | undefined : LOOK_SHAPE.values[key.replace(/@desktop$/, "")] as LookSpec | undefined;
+  const base = baseKey(key);
+  const state = /^state\.[a-z]+\.([a-z_]+)$/.exec(base);
+  return state ? LOOK_SHAPE.states.values[state[1]!] : LOOK_SHAPE.values[base];
 }
 /** A number inside the shape's range and the control's own range, at `frac` of it, on the step. */
 function within(spec: LookSpec | undefined, num: ScalarBinding["number"], frac: number): number | undefined {
@@ -97,18 +109,24 @@ function within(spec: LookSpec | undefined, num: ScalarBinding["number"], frac: 
 /** A, the control's value (preset: the last option that sets every key of the row; value: from the shape's range, or
  *  a theme colour role), and B, another value for the same keys (another option, else the shape's range). `colours` =
  *  the theme colour roles in shape order whose colours differ on this funnel. */
-export function valuesFor(row: MapRow, binding: ScalarBinding, colours: readonly string[]): Values | string {
-  if (row.look_kind === "preset") {
+export function valuesFor(row: MapRow, binding: EditorBinding, colours: readonly string[]): Values | string {
+  if (row.look_kind === "preset" || Object.keys(row.options).length) {
     const full = Object.entries(row.options).filter(([, v]) => row.look.every(k => k in v));
-    const label = (stored: string) => binding.valueMap?.find(e => (typeof e.stored === "string" ? e.stored : show(e.stored)) === stored)?.option;
-    const usable = full.filter(([stored]) => label(stored) !== undefined);
+    // Widgets expose the option labels on the row. Only the live widget knows how to write the selection.
+    const map = binding.kind === "widget" ? row.binding.valueMap : binding.valueMap;
+    const usable = full.flatMap(([stored, values]) => {
+      const control = map?.length ? map.find(e => (typeof e.stored === "string" ? e.stored : show(e.stored)) === stored)?.option
+        : stored === "true" || stored === "false" ? stored === "true" : stored;
+      return control === undefined ? [] : [{ control, label: String(control), values }];
+    });
     if (!usable.length) return `no option of ${row.control} sets ${row.look.join(", ")}`;
-    const [stored, values] = usable[usable.length - 1]!;
-    const other = usable.slice(0, -1).find(([, v]) => Object.keys(values).every(k => show(v[k]) !== show(values[k])))
-      ?? usable.slice(0, -1)[0];
-    const b = other ? { ...other[1] } : varied(values, colours);
-    return typeof b === "string" ? b : { a: { control: label(stored)!, label: label(stored)!, values }, b };
+    // The fixture already draws the last phone option (under the header) as its base position.
+    const a = row.look.some(k => k.endsWith("@phone")) ? usable.shift()! : usable.pop()!;
+    const other = usable.find(o => Object.keys(a.values).every(k => show(o.values[k]) !== show(a.values[k]))) ?? usable[0];
+    const b = other ? { ...other.values } : varied(a.values, colours);
+    return typeof b === "string" ? b : { a, b };
   }
+  if (binding.kind === "widget") return `no options for widget ${row.control}`;
   const key = row.look[0];
   if (row.look.length !== 1 || key === undefined) return `${row.control}: a value row with ${row.look.length} keys`;
   const spec = specOf(key);
@@ -181,14 +199,15 @@ export interface Target { scope: "part" | "funnel"; section: Row; path: number[]
 
 /** The parts of the funnel the row's control is offered on (catalogue entry, the binding's part types), in screen order;
  *  a frame row: the funnel itself. */
-export function candidates(h: Check7Harness, row: MapRow, binding: ScalarBinding): Target[] {
+export function candidates(h: Check7Harness, row: MapRow, binding: EditorBinding): Target[] {
   if (binding.owner === "frame") return [{ scope: "funnel", section: h.section, path: [], qid: "", type: "" }];
   const out: Target[] = [];
   for (const section of h.sections) {
     for (const [node, path] of walk(contentOf(section.content_json).components)) {
       const type = String(node.type);
       if (entryForNode(node as { type: string }) !== row.entry || typeof node.question_id !== "string") continue;
-      if (binding.forTypes && !binding.forTypes.includes(type) && !(binding.typePaths && type in binding.typePaths)) continue;
+      if (binding.forTypes && !binding.forTypes.includes(type) &&
+        !(binding.kind === "scalar" && binding.typePaths && type in binding.typePaths)) continue;
       if (!declareElements(row.entry).some(e => e.role === row.role)) continue;
       out.push({ scope: "part", section, path, qid: node.question_id, type });
     }
@@ -295,9 +314,9 @@ export async function saveControl(h: Check7Harness, t: Target, edit: (record: Ob
   return res.status === 200 ? null : `the frame save was refused (${res.status} ${res.text.slice(0, 200)})`;
 }
 
-/** The editor's write of one control value: the binding written by the binder's collect (the control touched, its
- *  read value `value`), exactly the record the inspector hands to the Studio's save. */
-export function editorWrite(node: Obj, control: string, binding: ScalarBinding, value: unknown): Obj | string {
+/** The record handed to the Studio save after a widget click or a touched scalar input. */
+export function editorWrite(node: Obj, control: string, binding: EditorBinding, value: unknown): Obj | string {
+  if (binding.kind === "widget") return drivePartOption(node, control, String(value));
   const state = load(node, { live: false });
   touch(state, control);
   const out = collect(state, { [control]: binding }, id => id === control ? value : undefined, () => undefined);
@@ -369,8 +388,7 @@ export function newKeyWrite(node: Obj, row: MapRow, values: LookValues, rows: re
 
 // --- drawing and measuring ---------------------------------------------------------------------------------------------
 
-/** The three places drawn from the stored rows: the visitor page resolved again (the part and the funnel as stored now)
- *  and drawPlace's preview / canvas of the edited section; the saved theme record as the store holds it. */
+/** Resolve the visitor page again and draw the edited section in canvas, preview and Play from the stored rows. */
 export async function drawAll(h: Check7Harness, t: Target, places: readonly Place[] = PLACES): Promise<Partial<Record<Place, string>>> {
   const theme = (JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>)[h.themeId]!;
   for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
@@ -399,12 +417,11 @@ export function outrankingSheet(h: Check7Harness, node: Obj, role: string, b: Lo
 // In the page: settle (check 7's settleInPage), then the role's elements of the edited part, measured. A base key: the
 // elements drawn in none of their states. `state`: the elements the place draws in it (a named step on), else each put
 // in it by the classes / attributes of its state selector's own compound.
-const MEASURE = `async (arg) => {
-  const settle = () => Promise.race([Promise.all(document.getAnimations().filter(a => {
-    const end = a.effect && a.effect.getComputedTiming().endTime; return typeof end === "number" && isFinite(end);
-  }).map(a => a.finished.catch(() => undefined))), new Promise(r => setTimeout(r, 3000))]);
-  await settle();
-  let roots = Array.from(document.querySelectorAll(arg.qid ? '[data-question-id="' + arg.qid + '"]' : arg.scope));
+const MEASURE = `async arg => {
+  const read = ${measureInPage}, settle = ${settleInPage};
+  const showScreen = ${showScreenInPage}, screenBack = ${screenBackInPage};
+  await settle(3000);
+  let roots = Array.from(document.querySelectorAll(arg.reader.scope));
   if (arg.qid && roots.some(r => r.closest("[data-lg-section-id]"))) roots = roots.filter(r => {
     const s = r.closest("[data-lg-section-id]"); return s && s.getAttribute("data-lg-section-id") === arg.pid; });
   const els = [];
@@ -412,12 +429,20 @@ const MEASURE = `async (arg) => {
     if (root.matches(e.selector) && !els.some(x => x.el === root)) els.push({ el: root, e });
     for (const el of root.querySelectorAll(e.selector)) if (!els.some(x => x.el === el)) els.push({ el, e });
   }
+  // Match the edited part to check 7's readings by element number, even when selectors overlap.
+  const byNumber = new Map(read(arg.reader).filter(m => !m.pseudo).map(m => [String(m.n), m]));
+  const base = els.map(({ el }) => {
+    const m = byNumber.get(el.getAttribute("data-check7"));
+    if (!m) throw new Error("Check 7 did not measure an edited " + arg.reader.role + " element");
+    return m;
+  });
   // As drawn (before any state is entered): whether the element already shows one of its states (a named step on).
   const matches = (el, list) => list.split(",").some(p => { try { return p.trim() !== "" && el.matches(p.trim()); } catch { return false; } });
   const drawnIn = els.map(({ el, e }) => Object.values(e.states || {}).some(list => matches(el, list)));
   const drawnInArg = els.map(({ el, e }) => Boolean(arg.state) && matches(el, e.states && e.states[arg.state] || ""));
   const placeDraws = drawnInArg.some(Boolean);
   const undo = [];
+  if (arg.state && arg.qid && base.length && showScreen(base[0].n)) undo.push(screenBack);
   if (arg.state && !placeDraws) for (const { el, e } of els) {
     const parts = (e.states && e.states[arg.state] || "").split(",").map(p => p.trim()).filter(Boolean);
     for (const part of parts) {
@@ -432,17 +457,21 @@ const MEASURE = `async (arg) => {
       added.forEach(f => f());
     }
   }
-  if (arg.state) await new Promise(r => requestAnimationFrame(() => r())).then(settle);
-  const probe = document.createElement("span"); document.body.appendChild(probe);
-  const rgb = v => { if (!v) return ""; probe.style.color = ""; probe.style.color = v; return probe.style.color ? getComputedStyle(probe).color : ""; };
+  if (arg.state) {
+    await new Promise(r => requestAnimationFrame(() => r()));
+    await settle(3000);
+  }
   const out = els.map(({ el, e }, n) => {
-    const cs = getComputedStyle(el), css = {}, roles = {};
-    for (const p of arg.props) css[p] = cs.getPropertyValue(p).trim();
-    for (const r of arg.colourRoles) roles[r] = rgb(cs.getPropertyValue("--lg-dyn-role-" + r).trim());
-    return { sel: e.selector, n, pseudo: "", visible: el.getClientRects().length > 0, selfHidden: el.hidden, after: [], sib: null, css, roles,
-      inState: !arg.state ? !drawnIn[n] : placeDraws ? drawnInArg[n] : matches(el, e.states && e.states[arg.state] || "") };
+    if (!arg.state) return { ...base[n], inState: !drawnIn[n] };
+    const pattern = e.states && e.states[arg.state] || "";
+    if (!(placeDraws ? drawnInArg[n] : matches(el, pattern))) return { ...base[n], inState: false };
+    // The picked marker is meaningful only in a verified state reading.
+    const only = { n: base[n].n, pseudo: "", parts: pattern.split(",").map(p => p.trim()).filter(Boolean) };
+    const [active] = read({ ...arg.reader, only });
+    if (!active) throw new Error("Check 7 lost the " + arg.state + " state of " + e.selector);
+    return { ...active, inState: true };
   });
-  undo.forEach(f => f()); probe.remove();
+  undo.forEach(f => f());
   return out;
 }`;
 
@@ -475,6 +504,9 @@ type Drawn = Measured & { inState: boolean };
 export async function measure(page: Page, html: string, t: Target, row: MapRow, keys: readonly string[]): Promise<Map<string, Drawn[]>> {
   await page.mouse.move(0, 0);
   await page.setContent(html, { waitUntil: "load" });
+  await page.evaluate(GAP_DEFINE);
+  const role = roleById(row.role);
+  if (!role) throw new Error(`Unknown role ${row.role}`);
   const elements = elementsOf(row, t);
   const out = new Map<string, Drawn[]>();
   const groups = new Map<string | null, string[]>();
@@ -483,18 +515,16 @@ export async function measure(page: Page, html: string, t: Target, row: MapRow, 
     groups.set(state, [...(groups.get(state) ?? []), key]);
   }
   for (const [state, list] of groups) {
-    const props = [...new Set(list.flatMap(k => checkOf(k)?.props ?? []))];
-    const arg = { scope: LOOK_SCOPE, qid: t.qid, pid: String(t.section.public_id), elements, state, props, colourRoles: [...LOOK_SHAPE.colour_roles] };
-    const drawn = await page.evaluate(`(${MEASURE})(${JSON.stringify(arg).replace(/</g, "\\u003c")})`) as Drawn[];
+    const props = [...new Set(list.flatMap(k => checkOf(baseKey(k))?.props ?? []))];
+    const reader = measureArgs(role, props);
+    if (t.qid) reader.scope = `[data-question-id="${t.qid}"]`;
+    const arg = { qid: t.qid, pid: String(t.section.public_id), elements, state, reader };
+    const input = JSON.stringify(arg).replace(/</g, "\\u003c");
+    const drawn = await page.evaluate(`((__name) => (${MEASURE})(${input}))(f => f)`) as Drawn[];
     for (const key of list) out.set(key, drawn);
   }
   return out;
 }
-
-const drawnOf = (key: string, css: Measured["css"]) => {
-  const c = checkOf(key)!;
-  return c.drawn ? c.drawn(css) : c.props.map(p => css[p] ?? "").join(" ");
-};
 
 /** A stored #RRGGBBAA colour (alpha other than 00 / FF, which check 7's table leaves unnamed) as Chromium computes it:
  *  rgba() with the shortest alpha that gives back the same byte. */
@@ -506,17 +536,27 @@ const alpha = (want: string | undefined) => want?.replace(/the colour "#([0-9a-f
 
 /** Rule check 2 (pure): every key of A on every measured element shows A (check 7's expectation), not B. Keys drawn by
  *  the same properties (the five shadow parts) are reported once. */
-export function drawsSaved(where: string, measured: Map<string, Drawn[]>, row: MapRow, values: Values, level: Level): string[] {
+export function drawsSaved(place: Place, measured: Map<string, Drawn[]>, row: MapRow, values: Values, level: Level,
+  width: Width, before?: Map<string, Drawn[]>): string[] {
+  const where = `${place} ${width}`;
   const problems: string[] = [];
   const reported = new Set<string>();
   for (const [key, v] of Object.entries(values.a.values)) {
-    const check = checkOf(key);
+    const check = checkOf(baseKey(key));
     if (!check) { problems.push(`${where}: check 7's table has no expectation for ${key}`); continue; }
     if (reported.has(check.props.join())) continue;
     const els = (measured.get(key) ?? []).filter(el => el.inState);
     if (!els.length) { problems.push(`${where}: no ${row.role} element of the edited ${row.binding.owner === "part" ? "part" : "funnel"} is drawn${/^state\./.test(key) ? " in its state" : " outside its states"}, so ${key} cannot show`); continue; }
+    if (key.endsWith("@phone") && width === 1280) {
+      const prior = (before?.get(key) ?? []).filter(el => el.inState).map(el => drawnOf(check, el, v));
+      const after = els.map(el => drawnOf(check, el, v));
+      if (prior.length !== after.length || prior.some((value, i) => !value || value !== after[i])) {
+        problems.push(`${where}: saving ${key} should leave ${check.props.join(" / ")} unchanged at ${show(prior)}, but it draws ${show(after)}`);
+      }
+      continue;
+    }
     const ctx = { look: values.a.values, afterRole: null };
-    const bad = els.map(el => ({ el, want: alpha(check.want(v, el, ctx)), drawn: drawnOf(key, el.css) })).filter(r => r.want !== undefined && r.want !== r.drawn);
+    const bad = els.map(el => ({ el, want: alpha(check.want(v, el, ctx)), drawn: drawnOf(check, el, v) })).filter(r => r.want !== undefined && r.want !== r.drawn);
     if (!bad.length) continue;
     reported.add(check.props.join());
     const first = bad.find(r => r.el.visible) ?? bad[0]!;

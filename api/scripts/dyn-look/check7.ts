@@ -474,7 +474,7 @@ function samplesOf(key: string, check: Check): readonly LookValue[] {
   const at = state > 0 ? state % check.samples.length : 0;
   return [...check.samples.slice(at), ...check.samples.slice(0, at)];
 }
-const drawnOf = (check: Check, el: Measured, v: LookValue) =>
+export const drawnOf = (check: Check, el: Measured, v: LookValue) =>
   check.drawn ? check.drawn(el.css, el, v) : check.props.map(p => el.css[p] ?? "").join(" ");
 
 // --- the page (code that runs in the browser; the api tsconfig has no DOM types, so the few used are named here) -------
@@ -538,7 +538,7 @@ interface MeasureArg {
 }
 
 /** In the page: every element of the role inside the scope root (each numbered data-check7 once), measured. */
-function measureInPage(arg: MeasureArg): Measured[] {
+export function measureInPage(arg: MeasureArg): Measured[] {
   const w = globalThis as unknown as DomWindow;
   const doc = w.document;
   const probe = doc.createElement("span");
@@ -974,7 +974,7 @@ function measureInPage(arg: MeasureArg): Measured[] {
 }
 
 /** In the page: waits until every finite animation and transition has finished (at most `ms`). */
-function settleInPage(ms: number): Promise<void> {
+export function settleInPage(ms: number): Promise<void> {
   const w = globalThis as unknown as DomWindow;
   const running = w.document.getAnimations().filter(a => {
     const end = a.effect?.getComputedTiming().endTime;
@@ -1102,6 +1102,20 @@ function roleElements(role: RoleDef): MeasureArg["elements"] {
   });
 }
 
+/** Shared by check 7 and the editor-save test so both measure the same gaps and markup. */
+export function measureArgs(role: RoleDef, props: string[]): MeasureArg {
+  return {
+    role: role.id, scope: LOOK_SCOPE, elements: roleElements(role),
+    roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements.filter(e => !e.pseudo).map(e => e.selector) })),
+    props,
+    colourRoles: [...LOOK_SHAPE.colour_roles],
+    columns: (roleById("column")?.elements ?? []).filter(e => !e.pseudo).map(e => e.selector),
+    gaps: GAP_ROLES.has(role.id),
+    order: lookAfterOrder(),
+    ticks: [...new Set(role.elements.flatMap(e => typeof e.tick === "string" && e.tick ? [e.tick] : []))],
+  };
+}
+
 /** Per element selector, the parts of the role's `state` pattern that reach it ("&" = the element selector; an
  *  ancestor-state part only for the element it ends with), as look/roles.ts resolves them. */
 function statePatterns(role: RoleDef, state: StateName): Map<string, string[]> {
@@ -1117,7 +1131,7 @@ function inPage<A, R>(page: Page, fn: (arg: A) => R, arg: A): Promise<Awaited<R>
 }
 /** X56: in the page, the screen (section) holding element `n` shown and its sibling screens hidden, as the visitor sees
  *  it on reaching that screen; false when the element is on no hidden screen. Undone by screenBackInPage. */
-function showScreenInPage(n: number): boolean {
+export function showScreenInPage(n: number): boolean {
   const w = globalThis as unknown as DomWindow;
   const screen = w.document.querySelector(`[data-check7="${n}"]`)?.closest("[data-lg-section]") ?? null;
   if (!screen || !screen.hidden) return false;
@@ -1131,7 +1145,7 @@ function showScreenInPage(n: number): boolean {
   w.__check7Screen = () => { while (undo.length) undo.pop()!(); };
   return true;
 }
-const screenBackInPage = () => {
+export const screenBackInPage = () => {
   const w = globalThis as unknown as DomWindow;
   w.__check7Screen?.();
   delete w.__check7Screen;
@@ -1142,7 +1156,7 @@ const revertInPage = () => {
   delete w.__check7Revert;
 };
 
-const GAP_DEFINE = visibleGapSource();
+export const GAP_DEFINE = visibleGapSource();
 const ORIGIN = "https://lg-check7.invalid";
 const documents = new WeakMap<Page, string>();
 export async function load(page: Page, html: string, role: string): Promise<void> {
@@ -1268,16 +1282,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   const states = PHASE_STATES.filter(name => !skipped.includes(name));
   const results = new Map<string, KeyResult>();
   const fail = (key: string, message: string) => results.set(key, { ok: false, message });
-  const arg: MeasureArg = {
-    role: role.id, scope: LOOK_SCOPE, elements: roleElements(role),
-    roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements.filter(e => !e.pseudo).map(e => e.selector) })),
-    props: [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))].filter(p => !markupProps.includes(p)),
-    colourRoles: [...LOOK_SHAPE.colour_roles],
-    columns: (roleById("column")?.elements ?? []).filter(e => !e.pseudo).map(e => e.selector),
-    gaps: GAP_ROLES.has(role.id),
-    order: lookAfterOrder(),
-    ticks: [...new Set(role.elements.flatMap(e => typeof e.tick === "string" && e.tick ? [e.tick] : []))],
-  };
+  const arg = measureArgs(role, [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))].filter(p => !markupProps.includes(p)));
 
   await load(page, await draw(null), role.id);
   const bleedReference = role.id === "answer_picture" ? "--check7-media-inset" : "--check7-inline-size";

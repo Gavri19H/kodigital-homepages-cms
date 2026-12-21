@@ -78,8 +78,15 @@ async function exercise(options: { wrong?: string; blind?: boolean; initial?: "s
   });
   Object.assign(context, { window: context });
   Object.assign(document, { defaultView: context });
+  let handleDocument: (route: { request(): { url(): string }; fulfill(response: { body: string }): void }) => void;
   const page = {
-    mouse: { move() {} }, setContent() {}, evaluate: (source: string) => runInContext(source, context),
+    mouse: { move() {} },
+    route(_match: unknown, handler: typeof handleDocument) { handleDocument = handler; },
+    goto(url: string) {
+      return handleDocument({ request: () => ({ url: () => url }), fulfill: ({ body }) => page.setContent(body) });
+    },
+    setContent(_html: string) {},
+    evaluate: (source: string) => runInContext(source, context),
   } as unknown as LoadInput["page"];
   const result = await checkLoad({
     role, page, first: Object.fromEntries(keys.map(k => [k, [readings[k]![0]]])),

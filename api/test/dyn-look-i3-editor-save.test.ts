@@ -5,15 +5,15 @@
 // screen-settings, part-defaults those whose role is in shape.v1.json g1_roles) × the level that stores a new look key
 // for the row's role and key (none, the saved theme's looks, the funnel's own theme_json.looks beside theme_id, the
 // part's node.look — parts only) × 390 / 1280. Rows inside the progress row are drawn on check 7's frames (X34:
-// progress_label on the named steps, the edited screen a step before the others so an upcoming label is drawn,
-// measured in preview and canvas, which draw them on the server; the others on the classic bar). On the fixture's
+// the classic bar in all four places, plus active-step colour on the named steps in preview and canvas, which draw
+// them on the server, the edited screen a step before the others so an upcoming label is drawn). On the fixture's
 // newer-engine funnel (check-7 harness), per row ×
-// level: that level gets B, then the control is applied the way the editor applies it (binder collect over the
-// editor's binding, then the Studio's PATCH /sections/:id, or for a frame row the studio record's PUT
-// /funnels/:id/frame, through the admin router; look/save.ts is never called), the page, the editor preview and the
-// canvas are drawn again and measured in Chromium (check 7's table), and the stored records are read back. A test
-// passes when the role's elements of the edited part (frame row: of the page) show A (the control's value) in all
-// places measured at its width, and A is held in ONE place at the control's scope, the new key whenever another level
+// level: that level gets B, then the control is applied the way the editor applies it (binder collect or a Studio
+// widget click and collect, then the Studio's PATCH /sections/:id, or for a frame row the studio record's PUT
+// /funnels/:id/frame, through the admin router; look/save.ts is never called), the page, preview, canvas and Play
+// are drawn again and measured in Chromium (check 7's table), and the stored records are read back. The role's
+// elements must show A in all places at its width (a phone-only save leaves desktop unchanged), and A is
+// held in ONE place at the control's scope, the new key whenever another level
 // stores that role and key. Titles `<control> <level> <width>`.
 // describe("planted"): (i) an old-field-only save while the funnel stores the key, (ii) a sheet where the funnel's
 // value outranks the part's, (iii) a save leaving the old field beside the new key: each must be reported red, and the
@@ -25,12 +25,12 @@ import { VIEWPORTS, WIDTHS, type Width } from "../scripts/dyn-look/check7";
 import type { ScalarBinding } from "../src/admin/leadgen/inspector/types";
 import { LOOK_SHAPE, declareElements } from "../src/public/leadgen/look/index";
 import type { MapRow } from "../src/public/leadgen/look/map/index";
-import { teardown } from "./helpers/dyn-look-check7-pages";
+import { teardown, type Progress } from "./helpers/dyn-look-check7-pages";
 import {
-  LEVELS, PLACES, Records, call, candidates, classRows, countIn, drawAll, drawsSaved, editorBinding, editorWrite, measure,
-  newKeyWrite, oldFieldWrite, outrankingSheet, placesFor, plant, progressFor, saveControl, savePart, setup, storedOnce,
+  LEVELS, PLACES, Records, call, candidates, classRows, countIn, drawAll, drawsSaved, editorControlBinding, editorWrite, measure,
+  drawingsFor, newKeyWrite, oldFieldWrite, outrankingSheet, plant, saveControl, savePart, setup, storedOnce,
   validateLook, valuesFor,
-  type Check7Harness, type Level, type Place, type Target, type Values,
+  type Check7Harness, type EditorBinding, type Level, type Place, type Target, type Values,
 } from "./helpers/dyn-look-editor-save";
 
 const TIMEOUT = 600_000;
@@ -41,7 +41,7 @@ if (!hasBrowser) console.log("i3-editor-save skipped: no Chromium for Playwright
 console.log(`i3es_rows=${ROWS.length} (part ${ROWS.filter(r => r.binding.owner === "part").length}, frame ${ROWS.filter(r => r.binding.owner !== "part").length})`);
 for (const r of ROWS) console.log(`i3es_row ${r.entry}.json | ${r.control} | ${r.role} | ${r.look.join(", ")}`);
 
-interface Plan { row: MapRow; binding: ScalarBinding; values: Values; target: Target }
+interface Plan { row: MapRow; binding: EditorBinding; values: Values; target: Target }
 interface Context { h: Check7Harness; records: Records; pages: Record<Width, Page>; plans: Map<string, Plan | string> }
 
 let browser: Promise<Browser> | undefined;
@@ -68,7 +68,7 @@ function contextOf(): Promise<Context> {
     });
     // The part each row edits: the first part the control is offered on whose role elements the page draws (one load).
     const offered = ROWS.map(row => {
-      const binding = editorBinding(row.control);
+      const binding = editorControlBinding(row.control);
       return { row, binding, list: binding ? candidates(h, row, binding) : [] };
     });
     const asks = offered.flatMap(o => o.list.filter(t => t.scope === "part").map(t => ({ pid: String(t.section.public_id), qid: t.qid,
@@ -80,7 +80,7 @@ function contextOf(): Promise<Context> {
       const parts = list.filter(t => t.scope === "part");
       const drawn = [...parts.filter((_, i) => counts[at + i]! > 0), ...list.filter(t => t.scope !== "part")];
       at += parts.length;
-      if (!binding) { plans.set(row.control, `the editor has no scalar binding for ${row.control}`); continue; }
+      if (!binding) { plans.set(row.control, `the editor has no scalar or widget binding for ${row.control}`); continue; }
       if (binding.owner !== "part" && binding.owner !== "frame") { plans.set(row.control, `no editor save path in this test for owner "${binding.owner}" (${row.control})`); continue; }
       const values = valuesFor(row, binding, colours);
       if (typeof values === "string") { plans.set(row.control, values); continue; }
@@ -98,9 +98,9 @@ async function planOf(row: MapRow): Promise<Plan> {
 }
 
 /** Back to the fixture's rows, then B planted at `level`. */
-async function start(c: Context, plan: Plan, level: Level): Promise<void> {
+async function start(c: Context, plan: Plan, level: Level, progress: Progress | null = null): Promise<void> {
   c.records.remember(plan.target.section);
-  c.records.reset(progressFor(plan.row), plan.target);
+  c.records.reset(progress, plan.target);
   if (level !== "none") {
     const refused = validateLook({ [plan.row.role]: plan.values.b }, level);
     if (refused.length) throw new Error(`B ${JSON.stringify(plan.values.b)} is refused at ${level}: ${JSON.stringify(refused)}`);
@@ -111,13 +111,15 @@ async function start(c: Context, plan: Plan, level: Level): Promise<void> {
 
 /** The places drawn and measured at both widths: the problems per width. */
 async function drawProblems(c: Context, plan: Plan, level: Level, docs: Partial<Record<Place, string>>,
-  places: readonly Place[] = PLACES): Promise<Record<Width, string[]>> {
+  places: readonly Place[] = PLACES, before?: Partial<Record<Place, string>>): Promise<Record<Width, string[]>> {
   const out = {} as Record<Width, string[]>;
+  const keys = Object.keys(plan.values.a.values);
   for (const width of WIDTHS) {
     out[width] = [];
     for (const place of places) {
-      const measured = await measure(c.pages[width], docs[place]!, plan.target, plan.row, Object.keys(plan.values.a.values));
-      out[width].push(...drawsSaved(`${place} ${width}`, measured, plan.row, plan.values, level));
+      const prior = width === 1280 && before ? await measure(c.pages[width], before[place]!, plan.target, plan.row, keys) : undefined;
+      const measured = await measure(c.pages[width], docs[place]!, plan.target, plan.row, keys);
+      out[width].push(...drawsSaved(place, measured, plan.row, plan.values, level, width, prior));
     }
   }
   return out;
@@ -126,19 +128,26 @@ async function drawProblems(c: Context, plan: Plan, level: Level, docs: Partial<
 interface Result { draw: Record<Width, string[]>; storage: string[] }
 let queue: Promise<unknown> = Promise.resolve();
 const jobs = new Map<string, Promise<Result>>();
-/** One row × level: B planted, the control saved as the editor saves it, three places drawn, the records read back. */
+/** One row × level: B planted, the control saved as the editor saves it, four places drawn, the records read back. */
 function jobOf(plan: Plan, level: Level): Promise<Result> {
   const id = `${plan.row.control} ${level}`;
   let pending = jobs.get(id);
   if (!pending) {
     jobs.set(id, pending = queue.then(async () => {
       const c = await contextOf();
-      await start(c, plan, level);
-      const saved = await saveControl(c.h, plan.target, record => editorWrite(record, plan.row.control, plan.binding, plan.values.a.control));
-      if (saved) throw new Error(`the editor's save of "${plan.values.a.label}": ${saved}`);
-      const storage = storedOnce(c.records.stored(plan.target, plan.row.role), plan.row, Object.keys(plan.values.a.values), level);
-      const places = placesFor(plan.row);
-      return { draw: await drawProblems(c, plan, level, await drawAll(c.h, plan.target, places), places), storage };
+      const keys = Object.keys(plan.values.a.values);
+      const result: Result = { draw: { 390: [], 1280: [] }, storage: [] };
+      for (const { progress, places } of drawingsFor(plan.row)) {
+        await start(c, plan, level, progress);
+        const before = keys.some(key => key.endsWith("@phone")) ? await drawAll(c.h, plan.target, places) : undefined;
+        const saved = await saveControl(c.h, plan.target, record => editorWrite(record, plan.row.control, plan.binding, plan.values.a.control));
+        if (saved) throw new Error(`the editor's save of "${plan.values.a.label}": ${saved}`);
+        result.storage.push(...storedOnce(c.records.stored(plan.target, plan.row.role), plan.row, keys, level));
+        const docs = await drawAll(c.h, plan.target, places);
+        const draw = await drawProblems(c, plan, level, docs, places, before);
+        for (const width of WIDTHS) result.draw[width].push(...draw[width]);
+      }
+      return result;
     }));
     queue = pending.catch(() => undefined);
   }
@@ -179,14 +188,15 @@ describe("R-a: an existing mapped control saved on a newer-engine funnel draws a
   }
 });
 
-// Each planted case uses the first row of the class with a plan, and writes the part itself (no editor, no
+// Each planted case uses the first scalar part plan (a field and a CSS sheet), and writes the part itself (no editor, no
 // look/save.ts), so it stays a violation whatever the product's save path does.
 describe("planted", () => {
   const first = async () => {
     const c = await contextOf();
-    const row = ROWS.find(r => r.binding.owner === "part" && typeof c.plans.get(r.control) !== "string");
-    if (!row) throw new Error("no row of the class has a plan");
-    return { c, plan: await planOf(row) };
+    const plan = [...c.plans.values()].find((p): p is Plan & { binding: ScalarBinding } =>
+      typeof p !== "string" && p.binding.owner === "part" && p.binding.kind === "scalar");
+    if (!plan) throw new Error("no scalar part plan for the planted field and sheet");
+    return { c, plan };
   };
   const stored = (c: Context, plan: Plan, level: Level) =>
     storedOnce(c.records.stored(plan.target, plan.row.role), plan.row, Object.keys(plan.values.a.values), level);
