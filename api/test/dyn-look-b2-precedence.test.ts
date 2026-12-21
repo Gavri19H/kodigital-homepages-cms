@@ -4,7 +4,8 @@
 // whose forward reading is a valid look; the other level stores the same keys with another value.
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
-import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { lookAttrs, mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
@@ -30,7 +31,7 @@ const setPath = (o: Obj, path: string, v: unknown) => {
   return o;
 };
 function nodeOf(entry: string) {
-  for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
+  for (const [key, mapped] of Object.entries(PART_ENTRIES)) {
     if (mapped !== entry) continue;
     const [base, path] = key.split("?");
     const [type, kind] = base!.split(":");
@@ -41,7 +42,7 @@ function nodeOf(entry: string) {
       const [field, value] = clause.split("=");
       setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
     }
-    if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
+    if (lookEntryOf(PART_ENTRIES, node) === entry) return node;
   }
   throw new Error(`No matching node for ${entry}`);
 }
