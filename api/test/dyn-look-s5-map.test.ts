@@ -23,10 +23,10 @@ const PART_COUNTS: Record<string, number> = {
   "part-sticky": 17, "part-in-page-progress": 22, "part-scratch": 19, "part-exit-offer": 13, "part-answer-toast": 17,
 };
 const THEME_COUNTS: Record<string, number> = {
-  "theme-header": 21, "theme-progress": 21, "theme-frame": 89, "theme-popups": 12, "screen-settings": 21,
+  "theme-header": 21, "theme-progress": 25, "theme-frame": 89, "theme-popups": 12, "screen-settings": 21,
 };
 const PART_TOTAL = 300;
-const THEME_TOTAL = 164;
+const THEME_TOTAL = 168;
 const ENTRIES = [...Object.keys(PART_COUNTS), ...Object.keys(THEME_COUNTS)];
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];

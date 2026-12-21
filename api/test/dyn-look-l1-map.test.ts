@@ -22,7 +22,7 @@ const MAP_DIR = join(API, "src/public/leadgen/look/map");
 const SHAPE = JSON.parse(readFileSync(join(API, "src/public/leadgen/look/shape.v2.json"), "utf8")) as {
   mapping_row: Record<string, unknown>;
 };
-const UNIVERSE_SIZE = 1710;
+const UNIVERSE_SIZE = 1714;
 const FIELDS = Object.keys(SHAPE.mapping_row).filter(k => !k.endsWith("?") && k !== "binding_paths_v2");
 const OPTIONAL = ["factor", "companions"].filter(k => Object.hasOwn(SHAPE.mapping_row, `${k}?`));
 const TYPES: Record<string, "string" | "object" | "array" | "boolean"> = {

@@ -39,7 +39,7 @@ const reject = (r: MapRow, detail: string, check = "write-through") => expect(i5
 
 it("SC14 checks every original and discovered member independently of unresolved mappings", () => {
   expect(census.problems).toEqual([]);
-  expect(census.original).toHaveLength(730);
+  expect(census.original).toHaveLength(734);
   expect(all.map(c => c.row)).toEqual(MAP_ROWS);
   const unresolved = census.members.filter(c => !c.row!.kind);
   const failures = census.members.flatMap(c => i5.strictProblems(c.row!));
@@ -60,7 +60,7 @@ it("SC14 keeps every unresolved catalogue id in G2 and catches a visual control 
   const parity = i5.checkParity(all, rows, shapeKeys, "G2");
   const unresolved = census.unclassified.map(c => "not mapped (G2): " + c.control);
   console.log(`SC14 census listed=${parity.listed} mapped=${parity.mapped} G2_unresolved=${unresolved.length}`);
-  expect(parity.listed).toBe(1710);
+  expect(parity.listed).toBe(1714);
   expect(parity.mapped + unresolved.length).toBe(parity.listed);
   expect(parity.problems.slice().sort()).toEqual(unresolved.sort());
   const visual = find("theme-frame/logos/images/alignment").row!;

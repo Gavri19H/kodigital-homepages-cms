@@ -1,6 +1,6 @@
 {
   "base": "8f862743c730cde13b28df452b3e5bca1950b656",
-  "count": 1710,
+  "count": 1714,
   "controls": [
     "part-button/style/look",
     "part-button/style/corners",
@@ -1576,6 +1576,10 @@
     "theme-progress/style/fills-by",
     "theme-progress/style/hide-on-screens-that-are-in-no-step",
     "theme-progress/style/count-the-current-screen-as-done",
+    "theme-progress/style/step-look",
+    "theme-progress/style/segment-gap",
+    "theme-progress/style/segment-corners",
+    "theme-progress/style/step-labels",
     "theme-progress/look/colour",
     "theme-progress/look/track-same-colour-as-chart-colours-track",
     "theme-progress/look/show-the-label-e-g-step-2-of-5",

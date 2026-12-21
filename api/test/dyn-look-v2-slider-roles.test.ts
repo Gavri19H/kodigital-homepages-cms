@@ -20,10 +20,10 @@ describe("v2 slider roles (CR-S4-10)", () => {
     expect(lookKeyCount()).toBe(169);
   });
 
-  it("registers the fill and handle as separate S4 starters with no elements", () => {
+  it("keeps the S4 slider starters empty and registers separate fill and handle elements at runtime", () => {
     for (const [id, label] of [["slider_fill", "Slider fill"], ["slider_handle", "Slider handle"]] as const) {
       expect(v2.roles.find(role => role.id === id)).toMatchObject({ owner: "S4", elements: [] });
-      expect(roleById(id)).toEqual({ id, label, owner: "S4", elements: [] });
+      expect(roleById(id)).toEqual({ id, label, owner: "S4", elements: [{ part: "part-slider", selector: id === "slider_fill" ? ".lg-range-fill" : ".lg-range-handle" }] });
     }
   });
 

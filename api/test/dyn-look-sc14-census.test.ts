@@ -31,7 +31,7 @@ const BASE = {
   "part-timer": [20, 9, 5], "part-trust": [28, 9, 5], "part-yes-no": [29, 11, 9],
   "part-zip": [23, 12, 7], "screen-settings": [21, 16, 1], "theme-charts": [8, 0, 0],
   "theme-fonts": [12, 5, 2], "theme-frame": [89, 46, 34], "theme-header": [21, 7, 4],
-  "theme-popups": [12, 1, 0], "theme-progress": [21, 4, 1],
+  "theme-popups": [12, 1, 0], "theme-progress": [25, 8, 5],
 };
 
 // BLOCKED draft headings resolved to catalogue ids once against 4455c8bf.
@@ -72,10 +72,10 @@ const ids = (controls: readonly CensusControl[]) => controls.map(c => c.control)
 const pathless = all.filter(c => !c.declared.path);
 const ownerless = all.filter(c => !c.declared.owner);
 
-it("joins all 1,710 unique catalogue controls to one row each and pins the three counts per file", () => {
+it("joins all 1,714 unique catalogue controls to one row each and pins the three counts per file", () => {
   expect(report.problems).toEqual([]);
-  expect(report.controls.size).toBe(1710);
-  expect(new Set(ids(all)).size).toBe(1710);
+  expect(report.controls.size).toBe(1714);
+  expect(new Set(ids(all)).size).toBe(1714);
   expect(ids(all)).toEqual(fixture.controls);
   expect(MAP_ROWS.map(r => report.controls.get(censusKey(r))?.row)).toEqual(MAP_ROWS);
   expect(new Set(all.map(c => c.entry))).toEqual(new Set(Object.keys(BASE)));
@@ -87,13 +87,13 @@ it("joins all 1,710 unique catalogue controls to one row each and pins the three
   }
 });
 
-it("accounts for 722 pathless declarations and their 414 ownerless controls using the full inspector", () => {
-  expect(pathless).toHaveLength(722);
-  expect(ownerless).toHaveLength(414);
+it("accounts for 726 pathless declarations and their 418 ownerless controls using the full inspector", () => {
+  expect(pathless).toHaveLength(726);
+  expect(ownerless).toHaveLength(418);
   expect(ownerless.filter(c => c.declared.path)).toEqual([]);
   // Pin id/owner pairs too, so a swap within one file cannot preserve the counts silently.
   const pairs = pathless.map(c => `${c.control} ${c.declared.owner}`).sort().join("\n");
-  expect(createHash("sha256").update(pairs).digest("hex")).toBe("d04b70c704ab3bbd5c747b30b30e81a875cd9d84a91a59f5d931f604ba3fdf9c");
+  expect(createHash("sha256").update(pairs).digest("hex")).toBe("d3330709a19447650d58c8ad063793afc6dcfef6c9e5c85481d49cba9e717826");
   for (const c of all) {
     const b = bindings[c.control];
     expect(c.binding, c.control).toEqual(b ?? null);
@@ -117,18 +117,18 @@ it("accounts for 722 pathless declarations and their 414 ownerless controls usin
   expect(new Set(external.map(w => w.control)).size).toBe(3);
 });
 
-it("retains 27 blocked ids, 19 also pathless, and reports all 730 original controls separately from mapping status", () => {
+it("retains 27 blocked ids, 19 also pathless, and reports all 734 original controls separately from mapping status", () => {
   expect(BLOCKED).toHaveLength(27);
   expect(new Set(BLOCKED).size).toBe(27);
   expect(new Set(ids(all.filter(c => c.blocked)))).toEqual(new Set(BLOCKED));
   expect(pathless.filter(c => c.blocked)).toHaveLength(19);
   const union = new Set([...ids(pathless), ...BLOCKED]);
-  expect(union.size).toBe(730);
+  expect(union.size).toBe(734);
   expect(new Set(ids(report.original))).toEqual(union);
-  expect(report.original).toHaveLength(730);
+  expect(report.original).toHaveLength(734);
   const current = MAP_ROWS.filter(r => !r.binding.path || !r.binding.owner);
   expect(new Set(ids(report.members))).toEqual(new Set([...union, ...current.map(r => r.control)]));
-  for (const [kind, count] of Object.entries({ direct: 314, covered: 261, action: 153, readonly: 2 })) {
+  for (const [kind, count] of Object.entries({ direct: 314, covered: 265, action: 153, readonly: 2 })) {
     expect(report.original.filter(c => c.evidence === kind), kind).toHaveLength(count);
   }
   expect(report.storageFailures).toEqual([]);

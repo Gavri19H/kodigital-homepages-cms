@@ -73,7 +73,7 @@ const headline: LeadgenComponentNode = { type: "QuestionHeadline", question_id: 
 
 it("uses original owners, direct fields, C6 options and type overrides across the census, even after a map edit", () => {
   expect(census.problems).toEqual([]);
-  expect(all).toHaveLength(1710);
+  expect(all).toHaveLength(1714);
   let scalars = 0, options = 0, types = 0, unsupported = 0;
   for (const c of all) {
     const b = writer(c);
@@ -106,7 +106,7 @@ it("uses original owners, direct fields, C6 options and type overrides across th
       }
     }
   }
-  expect([scalars, options, types, unsupported]).toEqual([982, 10, 2, 33]);
+  expect([scalars, options, types, unsupported]).toEqual([982, 10, 2, 37]);
   const from = find("part-headline/animation/count-up-from");
   const path = "props.dyn.count_up.from", sibling = "props.dyn.count_up.in_turn";
   prove(from, [path]);

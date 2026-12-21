@@ -343,10 +343,15 @@ function saveProblems(planner: Planner, requester: Requester, cases: readonly Ca
 describe("planLookSave / lookSaveRequests tables", () => {
   it(`${CASES.length} cases hold`, () => {
     expect(headlineRows.map(r => [r.control, r.look_kind, r.role, r.look, r.owner])).toEqual([
+      ["part-headline/style/look", "preset", "headline", ["box.fill.colour", "text.colour", "size.width", "size.box_sizing", "box.pad.top", "box.pad.right", "box.pad.bottom", "box.pad.left", "box.corners.all", "box.border.sides", "box.border.width", "box.border.style", "box.border.colour"], "S3"],
       ["part-headline/style/size", "preset", "headline", ["text.size"], "S2"],
       ["part-headline/style/exact-size", "value", "headline", ["text.size"], "S2"],
       ["part-headline/style/weight", "preset", "headline", ["text.weight"], "S2"],
       ["part-headline/style/text-colour", "value", "headline", ["text.colour"], "S2"],
+      ["part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap", "preset", "headline", ["place.above", "place.below"], "S3"],
+      ["part-headline/animation/count-up-from", "motion", "headline", ["motion.count.from"], "S3"],
+      ["part-headline/animation/count-up-time", "motion", "headline", ["motion.count.duration_ms"], "S3"],
+      ["part-headline/animation/several-numbers", "motion", "headline", ["motion.count.in_turn"], "S3"],
     ]);
     expect(saveProblems(testPlanner, lookSaveRequests)).toEqual([]);
   });
