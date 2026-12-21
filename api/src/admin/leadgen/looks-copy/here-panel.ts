@@ -14,14 +14,15 @@ export function hereTabs(host: any, o: {
 
   function rows(node: any, out: any[]): any[] {
     if (node.hasAttribute && node.hasAttribute("data-look-key")) out.push(node);
-    (node.children || []).forEach(function (child: any) { rows(child, out); });
+    for (const child of Array.from(node.children || [])) rows(child, out);
     return out;
   }
   function dotOf(row: any): any {
-    return (row.children || []).filter(function (c: any) { return c.hasAttribute && c.hasAttribute("data-here-dot"); })[0];
+    return Array.from<any>(row.children).find(c => c.hasAttribute("data-here-dot"));
   }
+  const fields: any[] = [];
   function mark(): void {
-    rows(host, []).forEach(function (row: any) {
+    fields.forEach(function (row: any) {
       var key = row.getAttribute("data-look-editing") || row.getAttribute("data-look-key");
       var dot = dotOf(row);
       if (values[key] === undefined) { if (dot) row.removeChild(dot); return; }
@@ -42,6 +43,10 @@ export function hereTabs(host: any, o: {
       mark();
       o.onChange(key, value === undefined ? null : value);
     },
+  });
+  rows(host, fields).forEach(row => {
+    const desktop = Array.from<any>(row.children).find(c => c.hasAttribute("data-look-desktop"));
+    desktop?.addEventListener("click", mark);
   });
   mark();
 }
