@@ -28,19 +28,29 @@ const setPath = (o: Obj, path: string, v: unknown) => {
   at[segs.at(-1)!] = v;
   return o;
 };
-/** A plain node type the editor opens as the row's entry. */
-const typeOf = (entry: string) => Object.keys(PART_LOOK_TYPES).find(t => !/[?:]/.test(t) && lookEntryOf(PART_LOOK_TYPES, { type: t }) === entry);
+function nodeOf(entry: string) {
+  for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
+    if (mapped !== entry) continue;
+    const [base, path] = key.split("?");
+    const [type, kind] = base!.split(":");
+    const node: { type: string; props?: Obj } = { type: type! };
+    if (kind) node.props = { kind };
+    if (path) setPath(node, path, true);
+    if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
+  }
+}
 function oneValuePreset(row: MapRow): boolean {
   if (row.look_kind !== "preset") return false;
   const options = Object.values(row.options);
   return options.length > 0 && options.every(look => isDeepStrictEqual(look, options[0]));
 }
 /** One stored value of the control whose look values are valid at `scope`, as the new keys it means. */
-function newKeysOf(row: MapRow, type: string | undefined, scope: "part" | "funnel"): Obj | undefined {
-  const path = (type && row.binding.typePaths?.[type]) || row.binding.path;
-  const options = Object.keys(row.options);
+function newKeysOf(row: MapRow, node: Obj = {}, scope: "part" | "funnel"): Obj | undefined {
+  const path = (typeof node.type === "string" && row.binding.typePaths?.[node.type]) || row.binding.path;
+  const keys = Object.keys(row.options);
+  const options = keys.length ? keys : row.binding.valueMap.map(v => v.stored);
   for (const v of oneValuePreset(row) ? options : [...options, ...SAMPLES]) {
-    const look = oldFieldOf(row, setPath({ type }, path, v))?.look;
+    const look = oldFieldOf(row, setPath(structuredClone(node), path, v))?.look;
     if (look && Object.keys(look).length && !validateLook({ [row.role]: look }, scope).length) return look;
   }
   return undefined;
@@ -57,11 +67,11 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
 
   for (const row of partRows) {
     it(`part ${row.control}${oneValuePreset(row) ? " (one preset value: stored and read back unchanged)" : ""}`, () => {
-      const type = typeOf(row.entry);
-      expect(type, `a node type for ${row.entry}`).toBeDefined();
-      const look = newKeysOf(row, type, "part");
+      const skeleton = nodeOf(row.entry);
+      expect(skeleton, `a node type for ${row.entry}`).toBeDefined();
+      const look = newKeysOf(row, skeleton, "part");
       expect(look, `a valid stored value of ${row.control}`).toBeDefined();
-      const content = { components: [{ type, question_id: "q1", props: { text: "x" }, look: { [row.role]: look } }] };
+      const content = { components: [{ ...skeleton, question_id: "q1", props: { ...skeleton?.props, text: "x" }, look: { [row.role]: look } }] };
       const stored = JSON.stringify(content);
       const view = partReadBack(content) as typeof content;
       const node = view.components[0]! as Obj;
@@ -106,8 +116,8 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
       const row = db.prepare("SELECT public_id, content_json FROM leadgen_sections WHERE id = 84").get() as { public_id: string; content_json: string };
       const content = JSON.parse(row.content_json) as { components: Obj[] };
       const node = content.components.find(n => n.internal_field)!;
-      const shown = partRows.find(r => lookEntryOf(PART_LOOK_TYPES, node) === r.entry && !oldFieldOf(r, node) && newKeysOf(r, node.type as string, "part"))!;
-      node.look = { [shown.role]: newKeysOf(shown, node.type as string, "part")! };
+      const shown = partRows.find(r => lookEntryOf(PART_LOOK_TYPES, node) === r.entry && !oldFieldOf(r, node) && newKeysOf(r, node, "part"))!;
+      node.look = { [shown.role]: newKeysOf(shown, node, "part")! };
       const stored = JSON.stringify(content);
       db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 84").run(stored);
       const html = await page(db, `/admin/leadgen/sections/${row.public_id}/edit?inspector=2`);
@@ -133,8 +143,8 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
       const row = db.prepare("SELECT public_id, content_json FROM leadgen_sections WHERE id = 84").get() as { public_id: string; content_json: string };
       const content = JSON.parse(row.content_json) as { components: Obj[] };
       const node = content.components.find(n => n.internal_field)!;
-      const shown = partRows.find(r => lookEntryOf(PART_LOOK_TYPES, node) === r.entry && !oldFieldOf(r, node) && newKeysOf(r, node.type as string, "part"))!;
-      node.look = { [shown.role]: newKeysOf(shown, node.type as string, "part")! };
+      const shown = partRows.find(r => lookEntryOf(PART_LOOK_TYPES, node) === r.entry && !oldFieldOf(r, node) && newKeysOf(r, node, "part"))!;
+      node.look = { [shown.role]: newKeysOf(shown, node, "part")! };
       const path = shownField(shown, node, node.look)!.path.split(".");
       db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 84").run(JSON.stringify(content));
       const html = await page(db, `/admin/leadgen/sections/${row.public_id}/edit?inspector=2`);

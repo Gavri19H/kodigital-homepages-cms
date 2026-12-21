@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
-import { lookAttrs } from "../src/public/leadgen/look/css";
+import { lookAttrs, mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { contentJsonWithOldLooks, frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
@@ -14,9 +14,9 @@ import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import { progressColours, stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
 import { resolveFrameComposition } from "../src/public/leadgen/serve";
 import { frameLookEdits, writeFrameEdits } from "../src/public/leadgen/look/write-through";
-import { oldFieldOf } from "../src/public/leadgen/look/project";
+import { lookSpecOf, oldFieldOf } from "../src/public/leadgen/look/project";
 import { markupRecord } from "../src/public/leadgen/look/reader";
-import type { LookValues } from "../src/public/leadgen/look/shape";
+import type { Looks, LookValues } from "../src/public/leadgen/look/shape";
 
 type Obj = Record<string, unknown>;
 const SAMPLES: unknown[] = [12, 20, 400, "12px", "own_123456", "brand_primary"];
@@ -27,20 +27,31 @@ const setPath = (o: Obj, path: string, v: unknown) => {
   at[segs.at(-1)!] = v;
   return o;
 };
-const typeOf = (entry: string) => Object.keys(PART_LOOK_TYPES).find(t => !/[?:]/.test(t) && lookEntryOf(PART_LOOK_TYPES, { type: t }) === entry);
+function nodeOf(entry: string) {
+  for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
+    if (mapped !== entry) continue;
+    const [base, path] = key.split("?");
+    const [type, kind] = base!.split(":");
+    const node: { type: string; props?: Obj } = { type: type! };
+    if (kind) node.props = { kind };
+    if (path) setPath(node, path, true);
+    if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
+  }
+}
 function oneValuePreset(row: MapRow): boolean {
   if (row.look_kind !== "preset") return false;
   const options = Object.values(row.options);
   return options.length > 0 && options.every(look => isDeepStrictEqual(look, options[0]));
 }
 /** Use different valid looks at the two levels unless the preset defines only one. */
-function twoValues(row: MapRow, type: string | undefined, scope: "part" | "funnel"): [Obj, LookValues] | undefined {
-  const path = (type && row.binding.typePaths?.[type]) || row.binding.path;
+function twoValues(row: MapRow, node: Obj = {}, scope: "part" | "funnel"): [Obj, LookValues] | undefined {
+  const path = (typeof node.type === "string" && row.binding.typePaths?.[node.type]) || row.binding.path;
   const found: [Obj, LookValues][] = [];
   const single = oneValuePreset(row);
-  const options = Object.keys(row.options);
+  const keys = Object.keys(row.options);
+  const options = keys.length ? keys : row.binding.valueMap.map(v => v.stored);
   for (const v of single ? options : [...options, ...SAMPLES]) {
-    const record = setPath({ type }, path, v);
+    const record = setPath(structuredClone(node), path, v);
     const look = oldFieldOf(row, record)?.look;
     if (!look || !Object.keys(look).length || validateLook({ [row.role]: look }, scope).length) continue;
     if (single) return [record, look];
@@ -49,6 +60,21 @@ function twoValues(row: MapRow, type: string | undefined, scope: "part" | "funne
   const [a] = found;
   const b = found.find(([, l]) => a && JSON.stringify(l) !== JSON.stringify(a[1]));
   return a && b ? [a[0], b[1]] : undefined;
+}
+
+function isMarkup(key: string) {
+  const spec = lookSpecOf(key);
+  return typeof spec === "object" && spec.reader === "markup";
+}
+function checkMarkup(row: MapRow, base: Obj, mine: LookValues, other: LookValues, drawn: Looks) {
+  const lower = { [row.role]: other };
+  const read = (looks: Looks) => oldFieldOf(row, markupRecord(base, looks, [row]))?.look;
+  for (const key of Object.keys(other).filter(isMarkup)) {
+    const winner = read(mergeThemeLooks(lower, drawn))?.[key];
+    expect(read(lower)?.[key]).toEqual(other[key]);
+    expect(winner).toEqual(mine[key]);
+    if (!isDeepStrictEqual(mine[key], other[key])) expect(winner).not.toEqual(other[key]);
+  }
 }
 
 const partRows = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "part" && r.binding.path);
@@ -62,8 +88,8 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
 
   for (const row of partRows) {
     it(`part ${row.control}${oneValuePreset(row) ? " (one preset value: stored and drawn unchanged)" : ""}`, () => {
-      const type = typeOf(row.entry);
-      const pair = twoValues(row, type, "part");
+      const skeleton = nodeOf(row.entry);
+      const pair = twoValues(row, skeleton, "part");
       expect(pair, `two valid stored values of ${row.control}`).toBeDefined();
       const [record, other] = pair!;
       const node = { ...record, question_id: "q1" };
@@ -78,7 +104,8 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
         const look = (drawn!.look as Record<string, Obj>)[row.role]!;
         for (const key of Object.keys(other)) if (key in mine) expect(look[key]).toEqual(mine[key]);
         for (const key of Object.keys(look)) expect(key in other).toBe(true);
-        expect(Object.keys(lookAttrs(drawn as { look?: never }))).toEqual(["data-lg-look"]);
+        checkMarkup(row, skeleton!, mine, other, drawn!.look as Looks);
+        if (!Object.keys(other).every(isMarkup)) expect(Object.keys(lookAttrs(drawn as { look?: never }))).toEqual(["data-lg-look"]);
         expect(node).not.toHaveProperty("look");
       }
       // The part's own new key wins: nothing lifted over it.
@@ -104,6 +131,7 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
       const own = { other_role: { "box.radius": "4px" } };
       expect(funnelLooksWithOldFields(own, { unrelated_role: other }, "{}", JSON.stringify(frame))).toBe(own);
       const drawn = funnelLooksWithOldFields(undefined, saved, "{}", JSON.stringify(frame))!;
+      checkMarkup(row, {}, mine, other, drawn);
       for (const key of Object.keys(other)) if (key in mine) expect(drawn[row.role]![key]).toEqual(mine[key]);
       // The funnel's own new key wins.
       const stored = { [row.role]: other };
