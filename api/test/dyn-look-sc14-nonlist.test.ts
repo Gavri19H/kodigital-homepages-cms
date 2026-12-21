@@ -30,7 +30,7 @@ const section = (node: object) => ({ components: [node] });
 
 it("SC14 audits inspector storage separately from unresolved mappings and checks option and type paths", () => {
   expect(census.problems).toEqual([]);
-  expect(all).toHaveLength(1703);
+  expect(all).toHaveLength(1710);
   const inventory: Record<string, number> = {};
   for (const c of all) {
     const proof = bindingEvidence(c);

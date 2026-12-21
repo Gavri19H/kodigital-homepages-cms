@@ -10,7 +10,7 @@ import fixture from "./fixtures/dyn-look-map-list.json";
 // 4455c8bf, excluding _template.json. Per file: total, empty binding.path, empty binding.owner.
 const BASE = {
   "part-addon-offer": [24, 8, 5], "part-address": [24, 11, 7], "part-amount": [25, 13, 7],
-  "part-answer-toast": [17, 16, 15], "part-answers-table": [2, 2, 0], "part-bars-chart": [25, 11, 5],
+  "part-answer-toast": [17, 16, 15], "part-answers-table": [2, 2, 0], "part-bars-chart": [29, 11, 5],
   "part-beforeafter": [28, 8, 5], "part-button": [29, 10, 7], "part-car": [38, 15, 7],
   "part-card": [32, 12, 8], "part-checkout": [19, 8, 7], "part-choice": [49, 18, 9],
   "part-columns": [18, 9, 5], "part-contact": [17, 9, 6], "part-create-account": [14, 14, 0],
@@ -24,7 +24,7 @@ const BASE = {
   "part-number": [44, 11, 7], "part-phone": [23, 11, 7], "part-picture": [26, 12, 6],
   "part-picture-answers": [55, 18, 9], "part-plan-cards": [29, 8, 7], "part-plan-stages": [18, 14, 5],
   "part-popup": [16, 6, 0], "part-question-group": [16, 8, 6], "part-rating": [20, 10, 5],
-  "part-reviews": [32, 19, 15], "part-ring-loader": [27, 8, 5], "part-scale": [23, 9, 5],
+  "part-reviews": [32, 19, 15], "part-ring-loader": [27, 8, 5], "part-scale": [26, 9, 5],
   "part-scratch": [19, 8, 5], "part-slider": [21, 9, 6], "part-slides": [25, 11, 4],
   "part-sticky": [17, 9, 5], "part-story": [22, 14, 5], "part-subheadline": [19, 10, 5],
   "part-table": [16, 9, 5], "part-text": [30, 14, 8], "part-tick-box": [20, 12, 9],
@@ -72,10 +72,10 @@ const ids = (controls: readonly CensusControl[]) => controls.map(c => c.control)
 const pathless = all.filter(c => !c.declared.path);
 const ownerless = all.filter(c => !c.declared.owner);
 
-it("joins all 1,703 unique catalogue controls to one row each and pins the three counts per file", () => {
+it("joins all 1,710 unique catalogue controls to one row each and pins the three counts per file", () => {
   expect(report.problems).toEqual([]);
-  expect(report.controls.size).toBe(1703);
-  expect(new Set(ids(all)).size).toBe(1703);
+  expect(report.controls.size).toBe(1710);
+  expect(new Set(ids(all)).size).toBe(1710);
   expect(ids(all)).toEqual(fixture.controls);
   expect(MAP_ROWS.map(r => report.controls.get(censusKey(r))?.row)).toEqual(MAP_ROWS);
   expect(new Set(all.map(c => c.entry))).toEqual(new Set(Object.keys(BASE)));

@@ -31,7 +31,7 @@ it("keeps all 11 row fields, the SC14 inventory and legacy X64 conversions", () 
   expect(Object.keys(shape.mapping_row.binding["fields?"][0]!)).toEqual(["path", "role", "key", "options?"]);
   expect(census.problems).toEqual([]);
   expect(census.original).toHaveLength(730);
-  expect(census.controls.size).toBe(1703);
+  expect(census.controls.size).toBe(1710);
   for (const c of census.controls.values()) {
     const mapped = c.row!;
     assertBindingFields(mapped);

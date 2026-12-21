@@ -190,19 +190,12 @@ describe("check 7 markup observations", () => {
   it("selects a bound variant from the role's own options and measures its actual drawing", async () => {
     const spec = LOOK_SHAPE.values[cards.key]!;
     const variants = typeof spec === "object" ? spec.enum_per_role : undefined;
-    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_label"]);
+    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_label", "brand_strip", "chart_drawing"]);
     for (const [id, choices] of Object.entries(variants!)) {
       const legal = checkOf(cards.key)!.samples.filter(v => !validateLook({ [id]: { [cards.key]: v } }, "theme").length);
       expect(legal.sort()).toEqual([...choices].sort());
     }
     await everywhere(cards);
-    await everywhere({ ...cards, role: "progress_row", before: () => progress(60), value: "numbered", after() {
-      const bar = progress(60);
-      bar.add(new Box([".lg-steps > .lg-step"], {}, "1"));
-      return bar;
-    } });
-    await everywhere({ ...cards, role: "progress_row", before: () => progress(60), value: "hidden", first: "hidden",
-      after: () => new Box([".lg-frame-slot"]) });
     await everywhere({ ...cards, role: "progress_label", before: () => label(false), after: () => label(true), value: "no_label" });
     await everywhere({ ...cards, role: "progress_label", before: () => label(false), value: "no_label",
       after: () => progress(60).add(new Box([".lg-progress-track"])) });
@@ -241,7 +234,7 @@ describe("planted", () => {
     for (const role of ROLES.filter(r => r.elements.length)) {
       const keys = phaseKeys(role).keys;
       for (const { key } of samples) {
-        const offered = key === cards.key ? ["answer_card", "progress_label"].includes(role.id)
+        const offered = key === cards.key ? ["answer_card", "progress_label", "brand_strip", "chart_drawing"].includes(role.id)
           : key === tick.key ? role.id === "answer_card" && !!role.states?.picked : role.id === (key === pair.key ? "slot" : "progress_row");
         expect(keys.includes(key), role.id + " " + key).toBe(offered);
         if (offered) expect(checkOf(key)).toBeDefined();

@@ -59,7 +59,7 @@ const delays = motion("extra-wait-before-it-starts", "delay_s", "motion.in.delay
 const delay = delays.find(r => r.entry === "part-headline")!;
 
 it("keeps the existing scalar mappings and an exact directly owned count value", () => {
-  expect(inventory).toHaveLength(1703);
+  expect(inventory).toHaveLength(1710);
   const from = find("part-headline/animation/count-up-from");
   expect(from.declared.owns).toEqual(["props.dyn.count_up.from"]);
   const count: MapRow = { ...from.row!, kind: "look", role: "headline", look_kind: "motion", look: ["motion.count.from"],

@@ -4,6 +4,7 @@ import { mapBinding, mapUniverse, type BlankMapBinding, type UniverseRow } from 
 import { bindingProblems } from "./binding-evidence";
 import { inspectorBootstrapJson } from "../../src/admin/leadgen/inspector/engine";
 import type { Binding, WidgetBinding } from "../../src/admin/leadgen/inspector/types";
+import { indexedField } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 
 type Bindings = Readonly<Record<string, Binding>>;
@@ -45,7 +46,7 @@ function evidenceOf(binding: Binding | null, covering: readonly Cover[]): Census
   return binding?.kind === "scalar" || binding?.kind === "widget" ? "direct" : "missing";
 }
 
-// The inspector can prove a list writer even though I5 cannot round-trip a list here.
+// A $row path must match both a binding field's path and the shape's indexed path for that field's role and key.
 function storageProblem(row: MapRow, controls: ReadonlyMap<string, CensusControl>): string | undefined {
   const b = row.binding;
   const owned = (b.owns ?? []).filter(p => !b.valueMap.some(e => e.path === p));
@@ -53,7 +54,8 @@ function storageProblem(row: MapRow, controls: ReadonlyMap<string, CensusControl
     return `${censusKey(row)}: missing storage path`;
   }
   const paths = [b.path, ...owned, ...b.valueMap.map(e => e.path), ...Object.values(b.typePaths ?? {})];
-  const list = paths.find(p => p?.split(".").includes("$row"));
+  const list = paths.find(p => p?.split(".").includes("$row")
+    && !b.fields?.some(field => field.path === p && indexedField(field.role, field.key)?.path === p));
   if (list) return `${censusKey(row)}: undeclared path "${list}"`;
   return bindingProblems(row, controls)[0];
 }
