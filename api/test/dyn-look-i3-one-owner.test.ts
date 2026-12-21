@@ -24,7 +24,8 @@ import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { AFTER_KEY, PHASE_STATES, phaseKeys } from "../scripts/dyn-look/check7";
 import { roleById } from "../src/public/leadgen/look/index";
 import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
-import { entryForNode } from "../src/admin/leadgen/inspector/engine";
+import { lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { sectionRowToApi } from "../src/admin/leadgen/sections-handlers";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
@@ -252,7 +253,7 @@ function exactValue(shape: Obj, key: string, role?: string): unknown {
   return sample(Array.isArray(perRole) ? { enum: perRole } : spec);
 }
 
-interface Part { sectionId: number; publicId: string; nodePath: number[]; entry: string }
+interface Part { sectionId: number; publicId: string; nodePath: number[]; entry: string; contentJson?: string }
 interface Harness {
   db: SqliteDb; env: Env; store: Map<string, string>; kv: string;
   funnel: { id: number; public_id: string; theme_json: string | null; frame_config_json: string | null };
@@ -303,7 +304,7 @@ function setup(l: Loaded): Promise<Harness> {
       const parts = new Map<string, Part>();
       for (const row of rows) {
         for (const [node, nodePath] of walk(parseObj(row.content_json).components)) {
-          const entry = entryForNode(node as { type: string; props?: Obj });
+          const entry = lookEntryOf(PART_ENTRIES, node);
           if (!entry) continue;
           for (const { role } of l.look.declareElements(entry)) {
             if (l.roles.includes(role) && !parts.has(role)) parts.set(role, { sectionId: row.id, publicId: row.public_id, nodePath, entry });
@@ -319,13 +320,13 @@ function setup(l: Loaded): Promise<Harness> {
   })();
 }
 
-function readStored(h: Harness, scope: Scope, role: string): StoredRecords {
+function readStored(h: Harness, { scope, part }: Case): StoredRecords {
   if (scope === "theme") return { theme: (JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>)[h.themeId] };
   if (scope === "funnel") {
     const r = h.db.prepare("SELECT theme_json, frame_config_json FROM leadgen_funnels WHERE id = ?").get(h.funnel.id) as Obj;
     return { funnel: { theme: parseObj(r.theme_json), frame: parseObj(r.frame_config_json) } };
   }
-  const part = h.parts.get(role)!;
+  if (!part) throw new Error("Missing part target");
   const row = h.db.prepare("SELECT * FROM leadgen_sections WHERE id = ?").get(part.sectionId) as LeadgenSectionRow;
   const section = sectionRowToApi(row) as unknown as Obj;
   return { part: { section, node: nodeAt(section.content_json, part.nodePath), nodePath: part.nodePath } };
@@ -339,7 +340,7 @@ function setPath(record: Obj, path: string, value: unknown): void {
 }
 
 /** Back to the fixture's records for `scope`, then plant the old fields mapped to (role, key) that have a valueMap. */
-function restore(h: Harness, l: Loaded, scope: Scope, role: string, key: string): number {
+function restore(h: Harness, l: Loaded, { scope, role, key, part }: Case): number {
   const plant = (record: Obj, owner: string, entry?: string) => {
     let n = 0;
     for (const row of l.rows) {
@@ -369,17 +370,20 @@ function restore(h: Harness, l: Loaded, scope: Scope, role: string, key: string)
       .run(n ? json(theme, h.funnel.theme_json) : h.funnel.theme_json, n ? json(frame, h.funnel.frame_config_json) : h.funnel.frame_config_json, h.funnel.id);
     return n;
   }
-  const part = h.parts.get(role)!;
+  if (!part) throw new Error(`Missing part target for ${role} ${key}`);
   const row = { ...h.sections.get(part.sectionId)! };
+  if (part.contentJson) row.content_json = part.contentJson;
   const content = parseObj(row.content_json);
-  const n = plant(nodeAt(content, part.nodePath), "part", part.entry);
+  const node = nodeAt(content, part.nodePath);
+  if (lookEntryOf(PART_ENTRIES, node) !== part.entry) throw new Error(`Wrong part entry for ${role} ${key}`);
+  const n = plant(node, "part", part.entry);
   const cols = Object.keys(row).filter(c => c !== "id");
   h.db.prepare(`UPDATE leadgen_sections SET ${cols.map(c => `"${c}" = ?`).join(", ")} WHERE id = ?`)
     .run(...cols.map(c => c === "content_json" && n ? JSON.stringify(content) : (row as unknown as Obj)[c]), row.id);
   return n;
 }
 
-interface Case { role: string; key: string; scope: Scope; ops: Op[]; value: unknown; preset?: Obj; control?: { id: string; value: unknown } }
+interface Case { role: string; key: string; scope: Scope; part?: Part; ops: Op[]; value: unknown; preset?: Obj; control?: { id: string; value: unknown } }
 
 /** S2-R3b: every shape value of check 7's current phase for `role` (phaseKeys: a value the role is not offered, shape
  *  `not_on`, is skipped; state keys only for the states the role declares), place.above_after.<role> stored as
@@ -401,11 +405,25 @@ function casesFor(h: Harness, l: Loaded, role: string, problems: string[]): Case
       if (scope === "part" && !h.parts.has(role)) continue;
       if (l.look.validateLook({ [role]: { [key]: value } }, scope).length) continue;
       // The old control: a row mapped to the key whose old field is kept at this scope.
-      const row = roleRows.find(r => rowKeys(r).includes(key) && oldPaths(r, scope).length > 0);
+      const candidates = roleRows.filter(r => rowKeys(r).includes(key) && oldPaths(r, scope).length > 0);
+      let part = scope === "part" ? h.parts.get(role) : undefined;
+      let row = candidates.find(r => r.binding?.owner !== "part" || r.entry === part?.entry);
+      if (!row && part && candidates.length) {
+        // Some controls exist only on vehicle questions. Use the same fixture node and path for the whole order.
+        const content = parseObj(h.sections.get(part.sectionId)!.content_json);
+        const node = nodeAt(content, part.nodePath);
+        node.props = { ...(isObj(node.props) ? node.props : {}),
+          choice_source: "vehicle", vehicle_asks: "make", vehicle_featured_makes: [1] };
+        const entry = lookEntryOf(PART_ENTRIES, node);
+        row = candidates.find(r => r.entry === entry);
+        if (!entry || !row || !l.look.declareElements(entry).some(e => e.role === role))
+          throw new Error(`No matching part for ${role} ${key}`);
+        part = { ...part, entry, contentJson: JSON.stringify(content) };
+      }
       const option = row?.look_kind === "preset" ? Object.entries(row.options ?? {}).find(([, o]) => key in o)?.[0] : undefined;
       const control = row && { id: row.control, value: option ?? value };
       const ops: Op[] = [...(preset ? ["preset" as const] : []), "exact", ...(control ? ["control" as const] : []), "reset"];
-      out.push({ role, key, scope, ops, value, ...(preset && { preset }), ...(control && { control }) });
+      out.push({ role, key, scope, part, ops, value, ...(preset && { preset }), ...(control && { control }) });
     }
   }
   return out;
@@ -450,10 +468,10 @@ function stopMatrix(elapsedMs: number, budgetMs: number, ordersRun: number, prob
 
 async function apply(h: Harness, l: Loaded, c: Case, op: Op): Promise<string[]> {
   const where = `${c.scope} ${c.role} ${c.key} after ${op}`;
-  const stored = readStored(h, c.scope, c.role);
+  const stored = readStored(h, c);
   const target = c.scope === "theme" ? { targetId: h.themeId, current: stored.theme }
     : c.scope === "funnel" ? { targetId: h.funnel.public_id, current: stored.funnel }
-    : { targetId: h.parts.get(c.role)!.publicId, current: stored.part };
+    : { targetId: c.part!.publicId, current: stored.part };
   const input = { scope: c.scope, ...target, rows: l.rows, ...(op === "control" ? { control: c.control } : {
     role: c.role, changes: op === "preset" ? c.preset : { [c.key]: op === "exact" ? c.value : null },
   }) };
@@ -469,7 +487,7 @@ async function apply(h: Harness, l: Loaded, c: Case, op: Op): Promise<string[]> 
   } catch (e) {
     return [`${where}: ${(e as Error).message}`];
   }
-  return checkOneOwner(readStored(h, c.scope, c.role), l.rows, c.role, c.key, c.scope, op);
+  return checkOneOwner(readStored(h, c), l.rows, c.role, c.key, c.scope, op);
 }
 
 /** After restore: seeds every binding kind's old fields (seedPathsOf) of the case's rows into the stored records. */
@@ -498,7 +516,7 @@ function seedOwned(h: Harness, l: Loaded, c: Case): Seed[] {
     }
     return [...themeSeeds, ...frameSeeds];
   }
-  const part = h.parts.get(c.role)!;
+  const part = c.part!;
   const row = h.db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").get(part.sectionId) as Obj;
   const content = parseObj(row.content_json);
   const node = nodeAt(content, part.nodePath);
@@ -583,13 +601,13 @@ describe("real save plans on the fixture", async () => {
           for (const order of c.permutations) {
             if (stopMatrix(performance.now() - started, budgetMs, n.orders, problems)) break outer;
             n.orders++;
-            n.planted += restore(h, l, c.scope, c.role, c.key);
+            n.planted += restore(h, l, c);
             const seeds = seedOwned(h, l, c);
             for (const s of seeds) seeded[s.kind]++;
             for (const op of order) {
               n.ops++;
               const found = await apply(h, l, c, op);
-              if (!found.length && op !== "control") found.push(...seedsLeft(readStored(h, c.scope, c.role), c.scope, seeds, `${c.scope} ${c.role} ${c.key} after ${op}`));
+              if (!found.length && op !== "control") found.push(...seedsLeft(readStored(h, c), c.scope, seeds, `${c.scope} ${c.role} ${c.key} after ${op}`));
               problems.push(...found.map(p => `${p} (order ${order.join(">")})`));
               if (found.length) break;
             }
