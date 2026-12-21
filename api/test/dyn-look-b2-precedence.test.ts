@@ -139,15 +139,13 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
     });
   }
 
-  // S2 item 5, planted: a progress label colour stored only as a look (the old field empty, as a frame save on a
-  // newer-engine funnel leaves it) still reaches the "dyn_sections" label drawer, which reads only the old field.
-  // The upcoming-steps colour is unmapped (X20, theme-progress.json "upcoming-steps"), so it stays in its old field.
+  // S2 item 5, planted: the active and upcoming step colours are both mapped and saved only as looks.
+  // Both must reach the "dyn_sections" label drawer, which reads the old fields.
   it("planted: progress label colours stored as looks still colour the dyn_sections step labels", () => {
     const authored = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_active: "own_0f1f3d",
       label_upcoming: "own_7a90ab" } };
     const through = writeFrameEdits("lgf_x", {}, authored, frameLookEdits({ progress: { style: authored.progress.style } }, authored, undefined))!;
-    expect(through.frame).toEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections",
-      label_upcoming: "own_7a90ab" } });
+    expect(through.frame).toEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections" } });
     const stored = JSON.stringify(through.frame);
     expect(frameConfigWithLooks(stored, {})).toBe(stored);
     const drawn = (frame: unknown) => {
@@ -160,13 +158,13 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
       const colours = progressColours(/class="([^"]*\blg-frame-progress--[^"]*)"/.exec(html)?.[1] ?? "", "line");
       return [stepLabelColours(true, "currentColor", colours).color, stepLabelColours(false, "currentColor", colours)];
     };
-    expect(drawn(stored)).toEqual(["currentColor", { color: "#7a90ab", opacity: "1" }]);
+    expect(drawn(stored)).toEqual(["currentColor", { color: "currentColor", opacity: "0.6" }]);
     const filled = frameConfigWithLooks(stored, { funnel: through.theme.looks as never });
     expect(drawn(filled)).toEqual(["#0f1f3d", { color: "#7a90ab", opacity: "1" }]);
     expect(stored).toBe(JSON.stringify(through.frame));
   });
 
-  it("planted: the frame keeps the named steps style and only the active label colour becomes a look (X65)", () => {
+  it("only the label colours become looks; style stays behaviour (X65)", () => {
     const authored = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_active: "own_0f1f3d",
       label_upcoming: "own_7a90ab" } };
     const fixtureLine = '{"control":"theme-progress/style/style","entry":"theme-progress","binding":{"kind":"scalar","owner":"frame","path":"progress.style","valueMap":[{"option":"Off","stored":"hidden"},{"option":"Thin bar","stored":"bar"},{"option":"Counter + bar","stored":"dyn_counter"},{"option":"Named steps","stored":"dyn_sections"},{"option":"Numbered","stored":"numbered"},{"option":"Dots","stored":"dots"},{"option":"Percent","stored":"percent"},{"option":"Icon on track","stored":"icon_on_track"}]},"kind":"behaviour","look_kind":"","role":"","look":[],"options":{},"desktop":false,"why":"§6 rule 4: picks the frame progress packs, an engine input; never a look (X65)","owner":"S5"},';
@@ -184,13 +182,14 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
     const styleOnly = { progress: { style: authored.progress.style } };
     expect(frameLookEdits({}, styleOnly, undefined)).toEqual([]);
     const unchanged = frameLookEdits(styleOnly, authored, undefined, rows);
-    expect(unchanged.map(e => e.row.binding.path)).toEqual(["progress.label_active"]);
+    expect(unchanged.map(e => e.row.binding.path)).toEqual(["progress.label_active", "progress.label_upcoming"]);
     const edits = frameLookEdits({}, authored, undefined);
     const through = writeFrameEdits("lgf_x", {}, authored, edits, rows)!;
     const looks = through.theme.looks as Record<string, LookValues>;
     expect(looks).not.toHaveProperty("progress_row");
     expect(looks.progress_label!["state.picked.text_colour"]).toBe("#0f1f3d");
-    expect(through.frame).toStrictEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections", label_upcoming: "own_7a90ab" } });
+    expect(looks.progress_label!["state.upcoming.text_colour"]).toBe("#7a90ab");
+    expect(through.frame).toStrictEqual({ version: 1, template: "header-footer", progress: { style: "dyn_sections" } });
 
     const stored = JSON.stringify(through.frame);
     const filled = frameConfigWithLooks(stored, { funnel: looks }, rows);
