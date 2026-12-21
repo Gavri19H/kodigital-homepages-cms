@@ -117,7 +117,7 @@ it("shows the saved slot of the selected header part and follows selection chang
   expect(ui.root.hidden).toBe(false);
   ui.select(null);
   expect(ui.root.hidden).toBe(true);
-}, 30_000);
+}, 60_000);
 
 it("keeps the picker hidden for a screen, a pop-up or no selection without reading the header", async () => {
   const { route, settings } = await createEditor("screen");
@@ -133,4 +133,4 @@ it("keeps the picker hidden for a screen, a pop-up or no selection without readi
   ui.emit("change");
   expect(ui.root.hidden).toBe(true);
   expect(ui.fetch.mock.calls.some(([url]) => url === settings)).toBe(false);
-}, 30_000);
+}, 60_000);

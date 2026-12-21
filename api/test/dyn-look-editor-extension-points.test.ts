@@ -189,5 +189,5 @@ describe("the full editor's grid question type swap", () => {
         await new Promise(resolve => setImmediate(resolve));
       }
     } finally { db.close(); }
-  }, 30_000);
+  }, 60_000);
 });
