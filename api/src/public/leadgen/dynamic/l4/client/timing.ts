@@ -223,8 +223,7 @@ function reconcileFills(entry: Entry, seconds: number, startedAt?: number): void
   for (const button of visible) {
     if (entry.fills.has(button)) continue;
     const fill = document.createElement("span");
-    const tint = getComputedStyle(button).getPropertyValue?.("--lg-look-timer-fill").trim();
-    fill.setAttribute("data-l4-fill", tint ? "tint" : "");
+    fill.setAttribute("data-l4-fill", "");
     fill.setAttribute("aria-hidden", "true");
     // A scheduled entrance (including one on a containing Stack) starts empty.
     // A rule alone still tracks elapsed screen time when it re-shows a button.
@@ -426,6 +425,5 @@ export const css = typeof document !== "undefined" && typeof document.head?.appe
 [data-lg-continue]:not([data-lg-stick-active]):has(> [data-l4-fill]){position:relative!important}
 [data-l4-fill]{position:absolute;inset-block:0;inset-inline-start:0;width:0;opacity:0;background:currentColor;pointer-events:none;transition:width var(--lg-l4-fill-time) linear,opacity var(--lg-dyn-motion-ms,300ms) linear}
 [data-l4-fill].lg-l4-filling{width:100%;opacity:.16}
-[data-l4-fill=tint].lg-l4-filling{background-color:var(--lg-look-timer-fill);opacity:1}
 @media(prefers-reduced-motion:reduce){[data-l4-fill]{transition:none}}
 ` : "";
