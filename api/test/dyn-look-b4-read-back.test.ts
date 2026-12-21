@@ -12,6 +12,7 @@ import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
 import { createDb, env, page } from "./helpers/x06-a2-sqlite";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { oldFieldOf } from "../src/public/leadgen/look/project";
 import { validateLook } from "../src/public/leadgen/look/index";
@@ -24,20 +25,27 @@ const SAMPLES: unknown[] = [12, 400, "12px", "own_123456", "brand_primary"];
 const setPath = (o: Obj, path: string, v: unknown) => {
   const segs = path.split(".");
   let at = o;
-  for (const k of segs.slice(0, -1)) at = (at[k] ??= {}) as Obj;
+  for (const [i, k] of segs.slice(0, -1).entries()) {
+    at = (at[k] ??= /^\d+$/.test(segs[i + 1]!) ? [] : {}) as Obj;
+  }
   at[segs.at(-1)!] = v;
   return o;
 };
 function nodeOf(entry: string) {
-  for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
+  for (const [key, mapped] of Object.entries(PART_ENTRIES)) {
     if (mapped !== entry) continue;
     const [base, path] = key.split("?");
     const [type, kind] = base!.split(":");
     const node: { type: string; props?: Obj } = { type: type! };
     if (kind) node.props = { kind };
-    if (path) setPath(node, path, true);
-    if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
+    for (const clause of path?.split("&") ?? []) {
+      if (clause.startsWith("!")) continue;
+      const [field, value] = clause.split("=");
+      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
+    }
+    if (lookEntryOf(PART_ENTRIES, node) === entry) return node;
   }
+  throw new Error(`No matching node for ${entry}`);
 }
 function oneValuePreset(row: MapRow): boolean {
   if (row.look_kind !== "preset") return false;
@@ -49,7 +57,8 @@ function newKeysOf(row: MapRow, node: Obj = {}, scope: "part" | "funnel"): Obj |
   const path = (typeof node.type === "string" && row.binding.typePaths?.[node.type]) || row.binding.path;
   const keys = Object.keys(row.options);
   const options = keys.length ? keys : row.binding.valueMap.map(v => v.stored);
-  for (const v of oneValuePreset(row) ? options : [...options, ...SAMPLES]) {
+  const samples = row.factor === 1000 ? [0.2, ...SAMPLES] : SAMPLES;
+  for (const v of oneValuePreset(row) ? options : [...options, ...samples]) {
     const look = oldFieldOf(row, setPath(structuredClone(node), path, v))?.look;
     if (look && Object.keys(look).length && !validateLook({ [row.role]: look }, scope).length) return look;
   }
