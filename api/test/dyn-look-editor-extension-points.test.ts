@@ -51,22 +51,22 @@ const mountScript = (key: string) =>
   `window.__LG_INSPECTOR__.module('${key}', { mount: function (root) { root.setAttribute('data-mounted', 'yes'); } })`;
 
 describe("CR-S6-1 / CR-S9-7 studio mounts", () => {
-  it("registers different-here, copy-look and header-part with both look panels built on mount", () => {
+  it("registers different-here, copy-look and header-part in the studio module list; only header-part is filled (S9 header picker)", () => {
     expect(studioModules.map(mod => mod.key)).toEqual(["outline", "add-part", "library-box", "preview", "play", ...LOOKS_KEYS]);
     for (const key of LOOKS_KEYS) {
       const mod = looksModule(key);
-      if (key !== "header-part") expect([mod.html(ctx), mod.css, mod.script], key).toEqual(["", expect.stringContaining(`[data-studio-module="${key}"]`), expect.stringContaining(`.module('${key}',`)]);
+      if (key !== "header-part") expect([mod.html(ctx), mod.css, mod.script], key).toEqual(["", "", ""]);
     }
     expect(LOOKS_KEYS.map(key => looksModule(key).region)).toEqual(["inspector", "left", "inspector"]);
   });
 
-  it("includes both look panels and omits header-part on a classic section's inspector page", () => {
+  it("adds no bytes to a classic section's inspector page while they are empty", () => {
     const { html, script } = draw();
     const five = [outline, addPart, libraryBox, preview, play];
-    expect(miniDocument(html).querySelectorAll("[data-studio-module]").map(el => el.getAttribute("data-studio-module"))).toEqual(["preview", "outline", "copy-look", "add-part", "library-box", "play", "different-here"]);
+    expect(html).not.toMatch(/data-studio-module="(different-here|copy-look|header-part)"/);
     // Today's formula for the module styles and scripts, byte for byte.
-    expect(html).toContain(`<style data-studio-modules>${[...five, looksModule("different-here"), looksModule("copy-look")].map(mod => mod.css).join("\n")}</style>`);
-    expect(script).toContain([...five, looksModule("different-here"), looksModule("copy-look")].map(mod => mod.script).join("\n;\n") + "\n  " + STUDIO_SCREEN_ACTIONS_SCRIPT);
+    expect(html).toContain(`<style data-studio-modules>${five.map(mod => mod.css).join("\n")}</style>`);
+    expect(script).toContain(five.map(mod => mod.script).join("\n;\n") + "\n  " + STUDIO_SCREEN_ACTIONS_SCRIPT);
     expect(script).not.toContain("showHeaderPart");
   });
 

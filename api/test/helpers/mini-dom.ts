@@ -40,7 +40,6 @@ export class MiniNode {
   attrs = new Map<string, string>();
   childNodes: MiniNode[] = [];
   parentNode: MiniNode | null = null;
-  private readonly creatingDocument?: MiniDocument;
   text = "";
   listeners = new Map<string, Listener[]>();
   content: MiniNode | null = null; // <template>
@@ -51,15 +50,10 @@ export class MiniNode {
   private checkedProp: boolean | null = null;
   disabled = false;
 
-  constructor(tag: string, nodeType = 1, ownerDocument?: MiniDocument) {
+  constructor(tag: string, nodeType = 1) {
     this.tagName = tag.toUpperCase();
     this.nodeType = nodeType;
-    this.creatingDocument = ownerDocument;
-    if (this.tagName === "TEMPLATE") this.content = new MiniNode("#fragment", 11, ownerDocument);
-  }
-
-  get ownerDocument(): MiniDocument | undefined {
-    return this.creatingDocument;
+    if (this.tagName === "TEMPLATE") this.content = new MiniNode("#fragment", 11);
   }
 
   // --- attributes -----------------------------------------------------------
@@ -133,7 +127,7 @@ export class MiniNode {
     for (const c of this.childNodes) c.parentNode = null;
     this.childNodes = [];
     if (v !== "") {
-      const t = new MiniNode("#text", 3, this.ownerDocument);
+      const t = new MiniNode("#text", 3);
       t.text = String(v);
       this.appendChild(t);
     }
@@ -156,15 +150,15 @@ export class MiniNode {
   set innerHTML(html: string) {
     for (const c of this.childNodes) c.parentNode = null;
     this.childNodes = [];
-    for (const c of [...parseHtml(String(html), this.ownerDocument).childNodes]) this.appendChild(c);
+    for (const c of [...parseHtml(String(html)).childNodes]) this.appendChild(c);
   }
-  cloneNode(deep = false, ownerDocument = this.ownerDocument): MiniNode {
-    const copy = new MiniNode(this.tagName, this.nodeType, ownerDocument);
+  cloneNode(deep = false): MiniNode {
+    const copy = new MiniNode(this.tagName, this.nodeType);
     copy.text = this.text;
     for (const [k, v] of this.attrs) copy.attrs.set(k, v);
     if (deep) {
-      for (const c of this.childNodes) copy.appendChild(c.cloneNode(true, ownerDocument));
-      if (this.content && copy.content) for (const c of this.content.childNodes) copy.content.appendChild(c.cloneNode(true, ownerDocument));
+      for (const c of this.childNodes) copy.appendChild(c.cloneNode(true));
+      if (this.content && copy.content) for (const c of this.content.childNodes) copy.content.appendChild(c.cloneNode(true));
     }
     return copy;
   }
@@ -376,8 +370,8 @@ function matches(n: MiniNode, chains: Simple[][], scope: MiniNode | null): boole
 
 // --- parser ---------------------------------------------------------------------
 
-export function parseHtml(html: string, ownerDocument?: MiniDocument): MiniNode {
-  const doc = new MiniNode("#document", 9, ownerDocument);
+export function parseHtml(html: string): MiniNode {
+  const doc = new MiniNode("#document", 9);
   const stack: MiniNode[] = [doc];
   const top = (): MiniNode => stack[stack.length - 1] as MiniNode;
   const tagRe = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s"'>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>/gi;
@@ -385,7 +379,7 @@ export function parseHtml(html: string, ownerDocument?: MiniDocument): MiniNode 
   let m: RegExpExecArray | null;
   const addText = (t: string): void => {
     if (t === "") return;
-    const node = new MiniNode("#text", 3, ownerDocument);
+    const node = new MiniNode("#text", 3);
     node.text = decode(t);
     top().appendChild(node);
   };
@@ -400,7 +394,7 @@ export function parseHtml(html: string, ownerDocument?: MiniDocument): MiniNode 
       if (idx > 0) stack.length = idx;
       continue;
     }
-    const el = new MiniNode(openName as string, 1, ownerDocument);
+    const el = new MiniNode(openName as string);
     const attrRe = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
     let a: RegExpExecArray | null;
     while ((a = attrRe.exec(attrText ?? "")) !== null) {
@@ -414,7 +408,7 @@ export function parseHtml(html: string, ownerDocument?: MiniDocument): MiniNode 
       const end = html.toLowerCase().indexOf(`</${tag}`, last);
       const body = html.slice(last, end === -1 ? html.length : end);
       if (body !== "") {
-        const t = new MiniNode("#text", 3, ownerDocument);
+        const t = new MiniNode("#text", 3);
         t.text = tag === "textarea" ? decode(body) : body;
         el.appendChild(t);
       }
@@ -451,23 +445,22 @@ export interface MiniDocument {
 }
 
 export function miniDocument(html: string): MiniDocument {
-  const doc = {} as MiniDocument;
-  const root = parseHtml(html, doc);
-  return Object.assign(doc, {
+  const root = parseHtml(html);
+  const doc: MiniDocument = {
     root,
     getElementById: (id) => root.all().find((n) => n.id === id) ?? null,
     querySelector: (sel) => root.querySelector(sel),
     querySelectorAll: (sel) => root.querySelectorAll(sel),
-    createElement: (tag) => new MiniNode(tag, 1, doc),
+    createElement: (tag) => new MiniNode(tag),
     createTextNode: (text) => {
-      const t = new MiniNode("#text", 3, doc);
+      const t = new MiniNode("#text", 3);
       t.text = String(text);
       return t;
     },
-    createDocumentFragment: () => new MiniNode("#fragment", 11, doc),
+    createDocumentFragment: () => new MiniNode("#fragment", 11),
     importNode: (node, deep) => {
-      const copy = node.nodeType === 11 ? new MiniNode("#fragment", 11, doc) : node.cloneNode(deep, doc);
-      if (node.nodeType === 11 && deep) for (const c of node.childNodes) copy.appendChild(c.cloneNode(true, doc));
+      const copy = node.nodeType === 11 ? new MiniNode("#fragment", 11) : node.cloneNode(deep);
+      if (node.nodeType === 11 && deep) for (const c of node.childNodes) copy.appendChild(c.cloneNode(true));
       return copy;
     },
     addEventListener: (type, fn) => root.addEventListener(type, fn),
@@ -475,5 +468,6 @@ export function miniDocument(html: string): MiniDocument {
     head: root.querySelector("head"),
     body: root.querySelector("body"),
     readyState: "complete",
-  } satisfies MiniDocument);
+  };
+  return doc;
 }
