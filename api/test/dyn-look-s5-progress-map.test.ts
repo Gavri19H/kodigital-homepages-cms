@@ -30,9 +30,16 @@ it("classifies all 25 progress controls and requires a mapping for every unblock
       control: "theme-progress/style/step-labels", role: "progress_label", kind: "", look: [], look_kind: "",
       why: "X20: progress.ts:96 creates one centred label above the segments (v1 key absent: place.variant)",
     },
+    {
+      control: "theme-progress/look/width", role: "progress_row", kind: "", look: [], look_kind: "",
+      why: "X20: old Full width = max-width 100%; the shape has no percentage cap",
+    },
   ];
   const unresolvedControls = new Set(unresolved.map(row => row.control));
   expect(rows.filter(row => unresolvedControls.has(row.control))).toMatchObject(unresolved);
+  const width = rows.find(row => row.control === "theme-progress/look/width");
+  expect(width?.options).toEqual({});
+  expect(width).not.toHaveProperty("companions");
   for (const row of rows) {
     const id = row.control.slice("theme-progress/".length);
     if (content.includes(id) || behaviour.includes(id)) {
@@ -82,7 +89,6 @@ it("projects pinned and label states while the script owns weight and the chart 
   expect(row).toEqual({
     "place.region": "in_card", "place.region@phone": "top",
     "place.left": "auto", "place.right": 0, "text.align": "right",
-    "size.max_width": "none", "box.pad.left": 0, "box.pad.right": 0,
     "state.stuck.min_height": 48, "state.stuck.above": 0, "state.stuck.pad_y": 6,
   });
   expect(label).toEqual({

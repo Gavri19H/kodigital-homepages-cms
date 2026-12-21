@@ -232,6 +232,13 @@ describe("real mapping rows", () => {
 
   it(`rows are well formed and the ${phase} target is mapped`, () => {
     expect(result().problems).toEqual([]);
+    const height = MAP_ROWS.find(r => r.control === "part-choice/style/answer-height");
+    expect(height).toMatchObject({
+      role: "answer_card", kind: "", look: [], look_kind: "",
+      why: "X20: old height also caps the answer grid at max-width 100%, which no answer_card look draws",
+    });
+    expect(height?.options).toEqual({});
+    expect(height).not.toHaveProperty("companions");
   });
 
   it("every row with a kind passes the strict mapped checks (S2-R2R3: role, key group, desktop, options, write-through, why)", () => {
@@ -939,7 +946,7 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
   it("planted: a preset row with two options' look values swapped is flagged (the row as it is passes)", async ctx => {
     const probe = await open();
     if (!probe) return ctx.skip();
-    const row = mappedRows().find(r => r.control === "part-choice/style/answer-height")!;
+    const row = mappedRows().find(r => r.control === "part-choice/style/corners")!;
     expect(rbFlagged(await probe.drawsAsOld([row]))).toEqual([]);
     const a = Object.keys(row.options)[0]!;
     const b = Object.keys(row.options).find(k => JSON.stringify(row.options[k]) !== JSON.stringify(row.options[a]))!;
