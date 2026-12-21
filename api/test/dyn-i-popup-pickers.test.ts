@@ -115,7 +115,7 @@ function visitorDocument(html: string) {
     override get id() { return super.id; }
     override set id(value: string) { this.setAttribute("id", value); }
     get dataset() { return { lgDyn: this.getAttribute("data-lg-dyn") }; }
-    get ownerDocument() { return doc; }
+    override get ownerDocument() { return doc; }
     get parentElement() { return this.parentNode; }
     get data() { return this.text; }
     append(child: MiniNode) { this.appendChild(child); }

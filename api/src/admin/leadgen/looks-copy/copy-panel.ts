@@ -2,10 +2,11 @@
 // exceptions only where a card breaks a rule → before/after comparison → nothing saved until Save".
 // It shows the runner command for two addresses (it never fetches an address itself), loads proposal.json, lists the
 // theme rules (same / change against the edited funnel's current look, read from POST /looks/plan), then the exceptions,
-// and previews the current section Before / After through POST /sections/preview. It STORES NOTHING: both routes are
-// reads, and there is no Save here (Save comes later).
+// and previews the current section Before / After through POST /sections/preview. Only Save asks for each change's
+// requests and sends them in order, using the same plan route as the look panel.
 // It runs in the browser: it is embedded with embedFn, so it reads nothing outside itself (fetch and the section come
 // in through `o`). The DOM is typed loosely on purpose: the Worker build has no DOM types, and the test runs a fake one.
+import type { LookChange } from "./save-plan";
 
 export function copyLookPanel(root: any, o: {
   fetch(url: string, init: unknown): Promise<any>;
@@ -26,6 +27,7 @@ export function copyLookPanel(root: any, o: {
   var OUT = "looks-copy-out";
   var doc = root.ownerDocument;
   var proposal: any = null, kinds: any = {}, loads = 0, previews = 0;
+  var pending: (LookChange & { funnelId?: string })[] = [];
 
   function el(tag: string, attrs?: Record<string, string>, text?: string): any {
     var node = doc.createElement(tag);
@@ -41,16 +43,21 @@ export function copyLookPanel(root: any, o: {
   function show(v: any): string { return typeof v === "string" ? v : JSON.stringify(v); }
   function quote(s: string): string { return "'" + s.replace(/'/g, "'\\''") + "'"; }
 
-  // Reads only: the look plan (no `changes`, so it plans no save) and the section preview.
-  function post(path: string, body: unknown): Promise<any> {
-    return o.fetch(api + path, {
-      method: "POST", credentials: "same-origin",
-      headers: { "Accept": "application/json", "Content-Type": "application/json" }, body: JSON.stringify(body),
+  function call(method: string, url: string, body: unknown, headers?: Record<string, string>): Promise<any> {
+    return o.fetch(url, {
+      method, credentials: "same-origin",
+      headers: Object.assign({ "Accept": "application/json", "Content-Type": "application/json" }, headers),
+      body: JSON.stringify(body),
     }).then(function (reply: any) {
       return reply.text().then(function (text: string) {
         var data: any = null;
         try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
-        if (!reply.ok) throw new Error((data && data.error) || ("The server could not answer (HTTP " + reply.status + ")."));
+        if (!reply.ok) {
+          var fallback = reply.status === 409 || reply.status === 412
+            ? "Reload the page and review the changes before saving again."
+            : "The server could not answer (HTTP " + reply.status + ").";
+          throw new Error((data && data.error) || fallback);
+        }
         return data;
       });
     });
@@ -58,7 +65,7 @@ export function copyLookPanel(root: any, o: {
 
   // ---- 1. The runner command ----
   add(root, "h3", {}, "Copy look from a page");
-  add(root, "p", {}, "Copy the look of another page: run the command below on your computer, then load the proposal.json it writes. Nothing is saved from this panel.");
+  add(root, "p", {}, "Run the command below on your computer, then load the proposal.json it writes. Nothing is saved until you click Save.");
   var refLabel = add(root, "label", {}, "Page to copy from (address) ");
   var ref = add(refLabel, "input", { type: "url", "data-copy-reference": "", placeholder: "https://…" });
   var oursLabel = add(root, "label", {}, "Our page (address) ");
@@ -103,6 +110,8 @@ export function copyLookPanel(root: any, o: {
   var after = add(view, "button", { type: "button", "data-copy-preview": "after", "aria-pressed": "false" }, "After");
   var previewStatus = add(view, "output", { "data-copy-preview-status": "" });
   var frame = add(view, "iframe", { "data-copy-frame": "", sandbox: "", title: "Section preview" });
+  var save = add(view, "button", { type: "button", "data-copy-save": "" }, "Save");
+  var status = add(view, "output", { "data-copy-status": "" });
 
   function shapeIssue(p: any): string {
     if (!isObj(p)) return "This file is not a look proposal.";
@@ -141,7 +150,7 @@ export function copyLookPanel(root: any, o: {
     cells.forEach(function (text, n) { if (n) add(item, "span", {}, " · "); add(item, "span", {}, text); });
     return item;
   }
-  function render(): void {
+  function render(funnelId: string): void {
     clear(lists);
     add(lists, "h4", {}, "Rules for the whole funnel (theme)");
     var rules = add(lists, "ul", { "data-copy-rules": "" });
@@ -152,6 +161,7 @@ export function copyLookPanel(root: any, o: {
         add(item, "span", {}, " · ");
         var same = JSON.stringify(kinds[role].values[key]) === JSON.stringify(value);
         add(item, "span", { "data-copy-compare": same ? "same" : "change" }, same ? "same" : "change");
+        if (!same) pending.push({ scope: "funnel", targetId: funnelId, role, changes: { [key]: value } });
       });
     });
     if (!rules.firstChild) add(rules, "li", {}, "No theme rules.");
@@ -162,9 +172,12 @@ export function copyLookPanel(root: any, o: {
         "Card " + show(x.card), x.partType + " number " + (x.partIndex + 1) + " (section " + x.section + ")",
         kinds[x.role].label, keyLabel(x.role, x.key) as string, show(x.value),
       ]);
+      pending.push({ scope: "part", targetId: x.section, funnelId, part: { partType: x.partType, partIndex: x.partIndex },
+        role: x.role, changes: { [x.key]: x.value } });
     });
     if (!exceptions.firstChild) add(exceptions, "li", {}, "No exceptions.");
     lists.hidden = false;
+    save.disabled = !pending.length;
   }
 
   // The partIndex-th node of partType in the section's components, in document (pre-)order (save-plan.ts locatePart).
@@ -203,7 +216,7 @@ export function copyLookPanel(root: any, o: {
     var theme = o.themeId();
     if (theme) body.theme_id = theme;
     previewStatus.textContent = "Drawing…";
-    post("/sections/preview", body).then(function (reply: any) {
+    call("POST", api + "/sections/preview", body).then(function (reply: any) {
       if (token !== previews) return;
       var p = (reply && reply.preview) || {};
       frame.srcdoc = "<!doctype html><style>" + (p.css || "") + "</style>" + (p.desktop || p.html || "");
@@ -216,12 +229,39 @@ export function copyLookPanel(root: any, o: {
   before.addEventListener("click", function () { if (proposal) preview("before"); });
   after.addEventListener("click", function () { if (proposal) preview("after"); });
 
+  // ---- 5. Plan only after the preceding writes finish, so the next plan reads the latest section revision. ----
+  save.addEventListener("click", async function () {
+    if (!proposal || save.disabled) return;
+    save.disabled = file.disabled = true;
+    status.textContent = "Saving…";
+    var wrote = false;
+    try {
+      for (var change of pending) {
+        var plan = await call("POST", api + "/looks/plan", change);
+        if (!plan?.requests?.length) throw new Error("No save requests were returned.");
+        for (var req of plan.requests) {
+          if (change.scope === "part" && !req.headers?.["If-Match"]) throw new Error("The section revision is missing.");
+          await call(req.method, req.url, req.body, req.headers);
+          wrote = true;
+        }
+      }
+      status.textContent = "Saved — re-measure with the copy tool";
+    } catch (error) {
+      status.textContent = "Save stopped. " + (error as Error).message + (wrote ? " Earlier saves still apply." : "");
+      file.value = "";
+    } finally {
+      file.disabled = false;
+    }
+  });
+
   file.addEventListener("change", function () {
     var f = file.files && file.files[0];
-    if (!f) return;
+    if (!f || file.disabled) return;
     var token = ++loads;
     proposal = null;
     kinds = {};
+    pending = [];
+    status.textContent = "";
     clear(lists);
     lists.hidden = true;
     view.hidden = true;
@@ -235,10 +275,12 @@ export function copyLookPanel(root: any, o: {
       Object.keys(p.theme).concat(p.parts.map(function (x: any) { return x.role; })).forEach(function (role) {
         if (roles.indexOf(role) < 0) roles.push(role);
       });
+      var funnelId: string;
       return o.funnelId().then(function (funnel) {
         if (!funnel) throw new Error("Open this section from a funnel to compare a proposal with the funnel's looks.");
+        funnelId = funnel;
         return Promise.all(roles.map(function (role) {
-          return post("/looks/plan", { scope: "funnel", targetId: funnel, role: role });
+          return call("POST", api + "/looks/plan", { scope: "funnel", targetId: funnel, role: role });
         }));
       }).then(function (replies: any[]) {
         if (token !== loads) return;
@@ -258,7 +300,7 @@ export function copyLookPanel(root: any, o: {
         p.parts.forEach(function (x: any) { var bad = keyIssue(x.role, x.key); if (bad) throw new Error(bad); });
         proposal = p;
         say("");
-        render();
+        render(funnelId);
         view.hidden = false;
         preview("before");
       });
