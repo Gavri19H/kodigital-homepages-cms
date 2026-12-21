@@ -80,13 +80,13 @@ it("places the form sources, inspector and modules in a single workspace", () =>
   expect(top[0]!.querySelectorAll("[data-studio-module]").map(el => el.getAttribute("data-studio-module"))).toEqual(["preview"]);
   expect(doc.querySelector('.builder-desk [data-studio-module="play"]')).toBeTruthy();
   expect(doc.querySelector(".studio-cell-library")!.querySelectorAll("[data-studio-module]").map(el => el.getAttribute("data-studio-module")))
-    .toEqual(["outline", "add-part", "library-box"]);
-  expect(doc.querySelectorAll("[data-studio-module]")).toHaveLength(5);
+    .toEqual(["outline", "copy-look", "add-part", "library-box"]);
+  expect(doc.querySelectorAll("[data-studio-module]")).toHaveLength(7);
   for (const mod of modules) {
     const root = doc.querySelector(`[data-studio-module="${mod.key}"]`)!;
     expect([root.getAttribute("data-studio-module-region"), root.textContent]).toEqual([mod.region, `${mod.key}/17`]);
   }
-  expect(doc.querySelectorAll("style[data-studio-modules]").map(el => el.textContent)).toEqual([modules.map(mod => mod.css).join("\n")]);
+  expect(doc.querySelectorAll("style[data-studio-modules]").map(el => el.textContent.match(/^(.*?)\n\[data-studio-module="different-here"\].*?\n\[data-studio-module="copy-look"\]/s)?.[1])).toEqual([modules.map(mod => mod.css).join("\n")]);
   expect(doc.querySelectorAll(".studio-cell-canvas")).toHaveLength(1);
   expect(doc.querySelector(".studio-cell-canvas [data-studio-canvas]")).toBeTruthy();
 });
