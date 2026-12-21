@@ -6,7 +6,7 @@ import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { validateSectionContent, type LeadgenComponentNode as Node } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents, renderSectionComponentsVisible } from "../src/public/leadgen/components/presets";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
-import type { MapRow } from "../src/public/leadgen/look/map/index";
+import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { markupRecord } from "../src/public/leadgen/look/reader";
 import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/save";
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../src/public/leadgen/look/write-through";
@@ -36,10 +36,10 @@ function patch(components: Node[], nodePath: number[], value: string | null, row
   return (requests[0]!.body as { content_json: { components: Node[] } }).content_json.components;
 }
 const open = (components: Node[]) => (partReadBack({ components }, rows) as { components: Node[] }).components;
-function save(before: Node[], after: Node[], count = 1) {
-  const edits = partLookEdits({ components: before }, { components: after }, rows, true);
+function save(before: Node[], after: Node[], count = 1, map: readonly MapRow[] = rows) {
+  const edits = partLookEdits({ components: before }, { components: after }, map, true);
   expect(edits).toHaveLength(count);
-  return writePartEdits(partWithoutEchoes({ components: before }, { components: after }, rows), edits, rows).components as Node[];
+  return writePartEdits(partWithoutEchoes({ components: before }, { components: after }, map), edits, map).components as Node[];
 }
 
 it("round-trips only the proved inspector writers, including the button and each signed axis", () => {
@@ -66,6 +66,16 @@ it("round-trips only the proved inspector writers, including the button and each
     }
   }
   expect(Object.fromEntries(counts)).toEqual({ [NUDGE_ACTION]: 55, [SIDE_BY_SIDE_ACTION]: 52, [REMOVE_FROM_ROW_ACTION]: 14 });
+});
+
+it("round-trips both signed desktop nudges for the real part-text row", () => {
+  const { type, defaultProps: props } = ADD_PART_TYPES["part-text"]!;
+  const node = { ...part("a"), type, props } as Node;
+  const saved = save([node], [{ ...node, layout: { nudge_x: -12, nudge_y: 4 } }], 2, MAP_ROWS);
+  expect(saved[0]!.look?.slot).toEqual({ "place.offset_x@desktop": -12, "place.offset_y@desktop": 4 });
+  const view = partReadBack({ components: saved }, MAP_ROWS) as { components: Node[] };
+  expect(view.components[0]!.layout).toMatchObject({ nudge_x: -12, nudge_y: 4 });
+  expect(save(saved, saved, 2, MAP_ROWS)[0]!.look).toBeUndefined();
 });
 
 it("migrates every member, renders identical markup and drops only the editor identifiers", () => {

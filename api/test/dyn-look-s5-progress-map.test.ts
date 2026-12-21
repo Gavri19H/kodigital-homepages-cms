@@ -59,7 +59,7 @@ it("projects pinned and label states while the script owns weight and the chart 
   const row = effectiveLook("progress_row", src);
   const label = effectiveLook("progress_label", src);
   expect(row).toEqual({
-    "place.variant": "dyn_sections", "place.region": "in_card", "place.region@phone": "top",
+    "place.region": "in_card", "place.region@phone": "top",
     "place.left": "auto", "place.right": 0, "text.align": "right",
     "size.max_width": "none", "box.pad.left": 0, "box.pad.right": 0,
     "state.stuck.min_height": 48, "state.stuck.above": 0, "state.stuck.pad_y": 6,
@@ -70,7 +70,7 @@ it("projects pinned and label states while the script owns weight and the chart 
   });
   expect(lookKeyOffered("progress_label", "text.weight")).toBe(false);
   expect(effectiveLook("progress_label", { rows })).toEqual({});
-  expect(markupRecord({}, { progress_row: row, progress_label: label }, rows)).toEqual({
+  expect(markupRecord({ progress: { style: frame.progress.style } }, { progress_row: row, progress_label: label }, rows)).toEqual({
     progress: { style: "dyn_sections", position: "in_card", show_label: false }, mobile: frame.mobile,
   });
   expect(effectiveLook("progress_fill", src)).toEqual({ "box.fill.colour": "#345678" });
