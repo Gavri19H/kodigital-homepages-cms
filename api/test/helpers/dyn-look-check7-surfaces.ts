@@ -57,7 +57,7 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
   "part-divider": () => {}, // Studio seeds the line variant.
   "part-card": node => {
     withCopy(node);
-    for (const child of node.children as Obj[]) child.layout = { row: "pair", mobile: "keep" };
+    for (const child of node.children as Obj[]) child.layout = { row: "pair" };
   },
   "part-group": withAnswerToast,
   "part-columns": withCopy,
@@ -125,7 +125,7 @@ export async function prepareSurface(page: Page, role: string): Promise<void> {
       await Promise.race([done, new Promise(resolve => setTimeout(resolve, 3000))]);
     })()`);
   }
-  if (role === "slot") return showStateTarget(page, ".lg-el-row > .lg-el", false);
+  if (role === "slot") return showStateTarget(page, ".lg-card-panel .lg-el", false);
   if (role === "slide_control") return showStateTarget(page, "[data-lg-slide-nav] > button", false);
   if (role === "answer_picture") return showStateTarget(page, ".lg-card-title + .lg-l2-media", false);
   if (role === "button") return showStateTarget(page, ".lg-btn.lg-continue, .lg-btn[data-l9-add], .lg-get-app-badge");

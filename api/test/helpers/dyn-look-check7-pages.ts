@@ -1,6 +1,6 @@
 // Check 7 (S2 slice 3.7) drawing harness: one look saved through the real admin handler, one place drawn. Owner: "the
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — the look is saved on
-// the funnel's saved theme (the design language) or the chart part that owns the setting.
+// the funnel's saved theme (the design language) or on the part that owns the chart or slot setting.
 // The I4 approach (test/dyn-look-i4-four-places.test.ts setup / saveLook / drawAll), copied here because the I4 test
 // exports none of it: sqlite seeded from the committed production-config fixture, one newer-engine funnel with a saved
 // theme picked at run time (no ids written here), the theme saved by PATCH /api/admin/leadgen/themes/:id {looks}
@@ -453,6 +453,28 @@ function chartSection(stage: Stage): Row {
   return { ...bars, content_json: JSON.stringify(content) };
 }
 
+const SLOT_PART_KEYS = ["place.row", "size.width", "place.bleed"] as const;
+
+// Use a leaf with a mapped row action. TextBlock has no such action and a
+// plain Stack is flattened out of the visitor's part sheet (config-dto.ts).
+function slotSection(stage: Stage, look: Obj): Row {
+  const card = stage.sections.find(s => s.section_name === triggerPart.slot);
+  if (!card) throw new Error("Missing check 7 slot tile");
+  const content = parse(card.content_json) as { components: LeadgenComponentNode[] };
+  const children = content.components[1]!.children!;
+  const picture = makePart("part-picture", 0);
+  surfaces["part-picture"]!(picture);
+  picture.question_id = children[0]!.question_id;
+  // Join two separate parts or split the fixture pair. A lone part with
+  // only a markup setting needs a placement width to retain its .lg-el.
+  if (look["place.row"] === "own") {
+    const markupOnly = !("size.width" in look || "place.bleed" in look);
+    picture.layout = { ...children[0]!.layout, ...(markupOnly && { width: "s" }) };
+  } else delete children[1]!.layout;
+  children[0] = picture as LeadgenComponentNode;
+  return { ...card, content_json: JSON.stringify(content) };
+}
+
 /** Keep the fixture where it draws the role, including both X34 progress drawings. The visitor page
  *  draws the entire selected version, the other places draw one of that version's sections. */
 export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
@@ -460,27 +482,29 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
   const chart = role === "chart_drawing" && h.everyPart;
-  const savedPart = chart && isObj(record.stored) && isObj(record.draft);
-  const paired = chart && (savedPart ? (place === "page" ? record.stored : record.draft) as Row : chartSection(chart));
+  const savedPart = (chart || role === "slot") && isObj(record.stored) && isObj(record.draft);
+  const replacement = savedPart ? (place === "page" ? record.stored : record.draft) as Row : chart && chartSection(chart);
   if (place === "page") {
     const stage = role === undefined || progress !== null ? h : await stageOfPage(h, role);
     for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
-    if (paired) {
+    if (replacement) {
       const input = structuredClone(stage.input);
-      // Move the scale, keeping the rest of the catalogue and the cached version intact.
-      const scale = input.sections.find(s => s.section.section_name === "part-scale")!.section;
-      const content = parse(scale.content_json) as { components: Obj[] };
-      content.components.pop();
-      scale.content_json = JSON.stringify(content);
-      input.sections.find(s => s.section.id === paired.id)!.section.content_json = String(paired.content_json);
-      return h.today.page(input, savedPart ? h.record : record);
+      if (chart) {
+        // Move the scale, keeping the rest of the catalogue and the cached version intact.
+        const scale = input.sections.find(s => s.section.section_name === "part-scale")!.section;
+        const content = parse(scale.content_json) as { components: Obj[] };
+        content.components.pop();
+        scale.content_json = JSON.stringify(content);
+      }
+      input.sections.find(s => s.section.id === replacement.id)!.section.content_json = String(replacement.content_json);
+      return h.today.page(input, savedPart ? record.theme ?? h.record : record);
     }
     return h.today.page(progress === null ? stage.input : h.progress[progress].input, record);
   }
   if (role === undefined) return drawSection(h, h, place, h.section, progress);
   const own = await sectionFor(h, h, place, role, progress);
   if (own || progress !== null || !h.everyPart) return drawSection(h, h, place, own ?? h.section, progress);
-  const every = paired || await sectionFor(h, h.everyPart, place, role, null);
+  const every = replacement || await sectionFor(h, h.everyPart, place, role, null);
   return drawSection(h, h.everyPart, place, every ?? h.everyPart.section);
 }
 
@@ -663,18 +687,20 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
   return pending;
 }
 
-/** The two tiles own their modes and counts, which would override a theme save.
- *  Plan the edit on that tile so the corresponding old fields are cleared. */
-async function saveChartLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
+/** Plan on the part that owns the value. Save its whole tile so a row edit
+ *  also writes the planner's changes to the neighbouring part. */
+async function savePartLook(h: Check7Harness, role: "slot" | "chart_drawing", look: Obj): Promise<Obj | string> {
   if (!h.everyPart) return "Missing check 7 every-part fixture";
   const { Records, saveControl } = await import("./dyn-look-editor-save");
-  const section = chartSection(h.everyPart);
+  const slot = role === "slot";
+  const section = slot ? slotSection(h.everyPart, look) : chartSection(h.everyPart);
   const variant = look["place.variant"];
   const index = variant === "smooth" || variant === "blocks" || variant === "one_colour" ? 2 : 1;
   const node = (parse(section.content_json) as { components: Obj[] }).components[index]!;
   const target = { scope: "part" as const, section, path: [index], qid: String(node.question_id), type: String(node.type) };
+  const nodePath = slot ? [index, 0] : target.path;
   const plan = planLookSave({ scope: "part", targetId: String(section.public_id), rows: MAP_ROWS, role, changes: look as LookValues,
-    current: { section, nodePath: target.path } });
+    current: { section, nodePath } });
   const { content_json } = lookSaveRequests(plan)[0]!.body as { content_json: { components: Obj[] } };
   const records = new Records({ ...h, ...h.everyPart });
   records.remember(section);
@@ -682,7 +708,7 @@ async function saveChartLook(h: Check7Harness, role: string, look: Obj): Promise
     h.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE id=?").run(section.content_json, section.id);
     const error = await saveControl(h, target, () => content_json.components[index]!);
     if (error) return error;
-    const stored = records.stored(target, role).look;
+    const stored = records.stored({ ...target, path: nodePath }, role).look;
     if (!isDeepStrictEqual({ [role]: stored }, plan.looks) ||
         Object.keys(look).some(key => !isDeepStrictEqual(stored[key], look[key]))) {
       return `the part save kept ${JSON.stringify(stored)} instead of ${JSON.stringify(look)}`;
@@ -690,18 +716,34 @@ async function saveChartLook(h: Check7Harness, role: string, look: Obj): Promise
     // Studio opens the mapped read-back view (ui-sections.ts). The visitor gets
     // the stored row, without any of the inspector's draft fields.
     const opened = await adminCall(h.env, "GET", `/sections/${section.public_id}?look_view=1`);
-    if (opened.status !== 200) return `the saved chart could not be reopened (${opened.status})`;
-    return { stored: records.section(target), draft: { ...section, content_json: JSON.stringify(JSON.parse(opened.text).content_json) } };
+    if (opened.status !== 200) return `the saved part could not be reopened (${opened.status})`;
+    const draft = { ...section, content_json: JSON.stringify(JSON.parse(opened.text).content_json) };
+    return { ...(slot && { before: section }), stored: records.section(target), draft };
   } finally { records.reset(); }
 }
 
-/** Save through the real admin handler from the original fixture each time.
- *  The bar widget and chart variants (including the count round) belong to the part. */
+/** Save through the real admin handler from the original fixture each time. */
 export async function saveLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
   h.store.set(THEMES_KEY, h.themesJson);
   if (role === "chart_drawing" && ("box.bar_colour" in look || "box.bar_colour_mode" in look || "place.variant" in look)) {
-    return saveChartLook(h, role, look);
+    return savePartLook(h, role, look);
   }
+  if (role === "slot" && SLOT_PART_KEYS.some(key => key in look)) {
+    // Width shares a save round with ordinary theme keys. Only the slot's own
+    // width and bleed need to leave the flex row, where size.basis sets its share.
+    const part: Obj = { "place.row": "own" }, rest = { ...look };
+    for (const key of SLOT_PART_KEYS) {
+      if (key in rest) { part[key] = rest[key]; delete rest[key]; }
+    }
+    const saved = await savePartLook(h, role, part);
+    if (typeof saved === "string" || !Object.keys(rest).length) return saved;
+    const theme = await saveThemeLook(h, role, rest);
+    return typeof theme === "string" ? theme : { ...saved, theme };
+  }
+  return saveThemeLook(h, role, look);
+}
+
+async function saveThemeLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
   const res = await adminCall(h.env, "PATCH", `/themes/${encodeURIComponent(h.themeId)}`, { looks: { [role]: look } });
   if (res.status !== 200) return `the theme save was refused (${res.status} ${res.text.slice(0, 160)})`;
   const record = (JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>)[h.themeId];
