@@ -538,6 +538,17 @@ export function fillLocations<T extends Located>(rows: T[], locate: Located[]): 
   });
 }
 
+/** Stored sections in our settled picture, including rows with no differing properties. */
+export function cardSections(card: CaptureCard): string[] {
+  const inv = card.inv || card.inv400;
+  if (!inv) return [];
+  const sections = new Set<string>();
+  for (const { section } of locateAll(inv).values()) {
+    if (section) sections.add(section);
+  }
+  return [...sections];
+}
+
 /** Every compared look property of one paired card (original `o`, ours `u`) at screen width `width`. */
 export function observePair(o: CaptureCard, u: CaptureCard, width: number): ObsRow[] {
   const io = o.inv || o.inv400, iu = u.inv || u.inv400; if (!io || !iu) return [];

@@ -9,6 +9,23 @@ const CARD = "data-lg-looks-compare-card";
 const SLOT = "[data-lg-looks-compare-picture-diff]";
 const PENDING = "Picture difference: not measured yet";
 
+class FixtureFileReader {
+  result = "";
+  onload?: () => void;
+  async readAsText(file: File) {
+    this.result = await file.text();
+    this.onload?.();
+  }
+}
+
+async function loadPictures(host: MiniNode, text: string) {
+  const input = host.querySelector('input[type="file"]')!;
+  expect(input).toBeTruthy();
+  Object.assign(input, { files: [new File([text], "remaining.json")] });
+  input.fire("change");
+  await setImmediate();
+}
+
 function comparison(...runs: string[][]) {
   const host = new MiniNode("div");
   let run = 0;
@@ -28,7 +45,7 @@ function comparison(...runs: string[][]) {
     throw new Error("Unexpected request " + url);
   }
   runInNewContext(`(${looksMoveCompareScript})(host, "synthetic")`, {
-    host, fetch, document: miniDocument(""), setTimeout, clearTimeout,
+    host, fetch, document: miniDocument(""), setTimeout, clearTimeout, FileReader: FixtureFileReader,
   });
   return host;
 }
@@ -90,5 +107,49 @@ describe("S9 F5 per-card picture difference", () => {
     const rows = expectSlots(host, next);
     expect(rows[0]).not.toBe(oldRows[1]);
     expect(host.querySelector("[data-lg-looks-move-confirm]")).toBeTruthy();
+  });
+
+  it("loads both widths by section id, including a picture shared by two sections", async () => {
+    const host = comparison(["s1", "s2", "s3"]);
+    await loadFrames(host);
+    await loadPictures(host, JSON.stringify({ cards: [
+      { sections: ["s2"], width: 1280, pixelPct: 1.25 },
+      { sections: ["s1", "s3"], width: 390, pixelPct: 0 },
+      { sections: ["s2"], width: 390, pixelPct: 8 },
+      { sections: ["s1", "s3"], width: 1280, pixelPct: 3.5 },
+    ] }));
+    expect(host.querySelectorAll(SLOT).map(slot => slot.textContent)).toEqual([
+      "Picture difference: 0 % at 390, 3.5 % at 1280",
+      "Picture difference: 8 % at 390, 1.25 % at 1280",
+      "Picture difference: 0 % at 390, 3.5 % at 1280",
+    ]);
+    expect(host.querySelector("[data-lg-looks-compare-differences]")?.textContent).toContain("only in newer engine");
+  });
+
+  it("leaves a missing section unmeasured when the file covers another card", async () => {
+    const host = comparison(["s1", "s2"]);
+    await loadFrames(host);
+    await loadPictures(host, JSON.stringify({ cards: [
+      { sections: [], width: 390, pixelPct: 10 },
+      { sections: ["s2"], width: 390, pixelPct: 4 },
+      { sections: ["s2"], width: 1280, pixelPct: 6 },
+    ] }));
+    expect(host.querySelectorAll(SLOT).map(slot => slot.textContent)).toEqual([
+      PENDING, "Picture difference: 4 % at 390, 6 % at 1280",
+    ]);
+  });
+
+  it("reports bad JSON in a plain error line without changing loaded or pending slots", async () => {
+    const host = comparison(["s1", "s2"]);
+    await loadFrames(host);
+    await loadPictures(host, JSON.stringify({ cards: [
+      { sections: ["s1"], width: 390, pixelPct: 1 },
+      { sections: ["s1"], width: 1280, pixelPct: 2 },
+    ] }));
+    await loadPictures(host, "{broken");
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not read remaining.json. Choose a valid file from the copy tool.");
+    expect(host.querySelectorAll(SLOT).map(slot => slot.textContent)).toEqual([
+      "Picture difference: 1 % at 390, 2 % at 1280", PENDING,
+    ]);
   });
 });

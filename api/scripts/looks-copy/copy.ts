@@ -1,13 +1,13 @@
 // "Copy look from a page" runner (CONTRACT F3, D10): walks a reference page and our page at 390 and 1280 with the
 // mission's measuring walker, pairs the cards, and writes a look-shape v1 proposal plus small screenshot pairs.
 // usage: npx tsx scripts/looks-copy/copy.ts --reference <address> --ours <address> --out <dir> --hosts <file> [--shape <look-shape.v1.json>]
-//        [--hosts <file>] [--hints-ref <f>] [--hints-ours <f>] [--content <sections.json>] [--max N] [--captures <dir>] [--after]
-//   Walks: the reference with the guard off (a made-up email is typed only when EMAIL is set), ours with the guard ON
-//   (STOP at email cards; needs --hosts), both widths, into <out>/cap/{ref,ours}-{390,1280}.
+//        [--guard-reference] [--hints-ref <f>] [--hints-ours <f>] [--content <sections.json>] [--max N] [--captures <dir>] [--after]
+//   Walks both widths into <out>/cap/{ref,ours}-{390,1280}. Ours always uses the guard (STOP at email cards).
+//   --guard-reference: use the same guard for a reference on our own hosts. Only unguarded references use EMAIL.
 //   --captures <dir>: reuse capture folders already in <dir> (same names) and walk nothing.
 //   --content: section id -> stored content_json; enables the part order proof (<out>/part-order.json).
 //   --after: walks ours again into cap/ours-after-<W> (or reuses them with --captures), pairs with the reference
-//   captures and writes <out>/remaining.json (open differences + % differing pixels per paired card and width).
+//   captures and writes <out>/remaining.json (section ids, open differences + % differing pixels per paired card and width).
 // Visible rule (generic, no pixel causes): an observation is visible when its measured value differs (orig !== ours).
 // The proposal's funnel label is the name of the --out folder. Outputs: <out>/proposal.json (stableStringify, validated:
 // nothing is written when validateProposalV1 reports issues), <out>/part-order.json, <out>/shots/<origCard>-<W>-{ref,ours}.jpg.
@@ -19,7 +19,7 @@ import sharp from 'sharp';
 import { stableStringify } from '../../src/admin/leadgen/looks-copy/propose';
 import { locatePart } from '../../src/admin/leadgen/looks-copy/save-plan';
 import type { LookShape, ProposalV1 } from '../../src/admin/leadgen/looks-copy/types';
-import { locateAll, markedPath, observePair } from './observe';
+import { cardSections, locateAll, markedPath, observePair } from './observe';
 import { pairCards } from './pair';
 import { pdiff } from './runner/pdiff';
 import { buildProposalV1 } from './to-v1';
@@ -33,16 +33,16 @@ const both = (pairs: [CaptureCard | null, CaptureCard | null, number][]) => pair
 /** The repo's own look shape (same as the mission's frozen interface copy); --shape overrides. */
 const SHAPE = fileURLToPath(new URL('../../src/public/leadgen/look/shape.v1.json', import.meta.url));
 
-interface Args { reference?: string; ours?: string; out: string; shape: string; hosts?: string; hintsRef?: string; hintsOurs?: string; content?: string; max?: number; captures?: string; after: boolean }
+interface Args { reference?: string; ours?: string; out: string; shape: string; hosts?: string; hintsRef?: string; hintsOurs?: string; content?: string; max?: number; captures?: string; after: boolean; guardReference: boolean }
 
 function parse(argv: string[]): Args {
   const arg = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const out = arg('--out'), shape = arg('--shape'), captures = arg('--captures'), after = argv.includes('--after');
   const a: Args = { reference: arg('--reference'), ours: arg('--ours'), out: out ?? '', shape: shape ?? SHAPE, hosts: arg('--hosts'), hintsRef: arg('--hints-ref'), hintsOurs: arg('--hints-ours'),
-    content: arg('--content'), ...(arg('--max') ? { max: +arg('--max')! } : {}), captures, after };
+    content: arg('--content'), ...(arg('--max') ? { max: +arg('--max')! } : {}), captures, after, guardReference: argv.includes('--guard-reference') };
   const needRef = !captures && !after, needOurs = !captures;
   if (!out || (needRef && !a.reference) || (needOurs && !a.ours)) {
-    console.error('usage: copy.ts --reference <address> --ours <address> --out <dir> --hosts <file> [--shape <look-shape.v1.json>] [--hints-ref <f>] [--hints-ours <f>] [--content <sections.json>] [--max N] [--captures <dir>] [--after]');
+    console.error('usage: copy.ts --reference <address> --ours <address> --out <dir> --hosts <file> [--guard-reference] [--shape <look-shape.v1.json>] [--hints-ref <f>] [--hints-ours <f>] [--content <sections.json>] [--max N] [--captures <dir>] [--after]');
     process.exit(2);
   }
   if (needOurs && !a.hosts) { console.error('ours is walked with the guard on: --hosts <file> is required'); process.exit(2); }
@@ -52,9 +52,9 @@ function parse(argv: string[]): Args {
 async function walkAll(a: Args, capDir: string, which: ('ref' | 'ours' | 'ours-after')[]): Promise<void> {
   const { walk } = await import('./runner/walker'); // loaded only when walking (no browser for --captures runs)
   for (const k of which) for (const W of WIDTHS) {
-    const ref = k === 'ref';
-    await walk({ name: `${k}-${W}`, width: W, url: (ref ? a.reference : a.ours)!, hints: ref ? a.hintsRef : a.hintsOurs, out: join(capDir, `${k}-${W}`), guard: !ref,
-      ...(ref && process.env.EMAIL ? { email: process.env.EMAIL } : {}), ...(a.max ? { max: a.max } : {}), ...(a.hosts ? { hosts: a.hosts } : {}) });
+    const ref = k === 'ref', guard = !ref || a.guardReference;
+    await walk({ name: `${k}-${W}`, width: W, url: (ref ? a.reference : a.ours)!, hints: ref ? a.hintsRef : a.hintsOurs, out: join(capDir, `${k}-${W}`), guard,
+      ...(!guard && process.env.EMAIL ? { email: process.env.EMAIL } : {}), ...(a.max ? { max: a.max } : {}), ...(a.hosts ? { hosts: a.hosts } : {}) });
   }
 }
 
@@ -196,7 +196,7 @@ async function propose(a: Args, capDir: string): Promise<void> {
 
 // ---------- --after: what is still different ----------
 async function remaining(capDir: string, out: string): Promise<void> {
-  const cards: { width: number; origCard: string; oursCard: string; pixelPct: number | null; cells?: number; open: { role: string; prop: string; orig: string; ours: string; n: number }[] }[] = [];
+  const cards: { width: number; origCard: string; oursCard: string; sections: string[]; pixelPct: number | null; cells?: number; open: { role: string; prop: string; orig: string; ours: string; n: number }[] }[] = [];
   for (const W of WIDTHS) {
     const refDir = join(capDir, `ref-${W}`), afterDir = join(capDir, `ours-after-${W}`);
     for (const [u, o] of both(pairCards(loadCap(afterDir).cards, loadCap(refDir).cards))) {
@@ -208,7 +208,8 @@ async function remaining(capDir: string, out: string): Promise<void> {
       }
       const fo = settled(refDir, o), fu = settled(afterDir, u), H = (o.inv || o.inv400)?.ih;
       const px = existsSync(fo) && existsSync(fu) && H ? await pdiff(fo, fu, W, H) : null;
-      cards.push({ width: W, origCard: o.n, oursCard: u.n, pixelPct: px ? px.pct : null, ...(px ? { cells: px.cells } : {}), open: [...open.values()] });
+      cards.push({ width: W, origCard: o.n, oursCard: u.n, sections: cardSections(u),
+        pixelPct: px ? px.pct : null, ...(px ? { cells: px.cells } : {}), open: [...open.values()] });
     }
   }
   mkdirSync(out, { recursive: true });
