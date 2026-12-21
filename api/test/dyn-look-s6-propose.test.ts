@@ -1062,4 +1062,60 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     expect(toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape, cards: ["c01", "c02", "c03"] }).parts).toEqual([]);
     expect(await afterApply(v1, old, "answer_card")).toEqual([]);
   });
+
+  const entry = (origCard: string, width: number, role: string, orig: string) =>
+    row({ origCard, width, role, prop: "motion.enter", orig, ours: "no movement", ...atC });
+
+  it("stores only type none for still elements, even when another measurement of the role slides", () => {
+    const rows = [
+      entry("c01", 390, "part-a › answer card", "no movement"),
+      entry("c02", 390, "part-a › answer card", "no movement"),
+      entry("c03", 390, "part-b › answer card+text", "slide 24px 3200→3600ms"),
+      entry("c03", 390, "part-b › answer text", "3000→3200ms"),
+    ];
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape: r4shape, rulesOnly: true });
+    expect(v1.theme).toEqual({
+      answer_card: { "motion.in.type": "none" },
+      answer_text: { "motion.in.type": "none" },
+    });
+  });
+
+  it("starts a fade at zero when it is the first paint of its card at that width", () => {
+    const rows = [
+      entry("c01", 390, "part-a › answer text", "fade-in 600→1000ms"),
+      entry("c02", 390, "part-a › answer card", "fade-in 3000→3400ms"),
+      entry("c02", 1280, "part-a › answer card", "fade-in 6600→7000ms"),
+    ];
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape: r4shape });
+    expect(v1.theme.answer_card).toEqual({ "motion.in.type": "fade", "motion.in.delay_ms": 0, "motion.in.duration_ms": 400 });
+  });
+
+  it("keeps a later fade relative to the first painted element, even outside the requested roles", () => {
+    const rows = [
+      entry("c01", 390, "part-a › answer text", "fade-in 3600→4000ms"),
+      entry("c01", 390, "part-a › answer card", "3000→3200ms"),
+      entry("c01", 1280, "part-a › answer text", "fade-in 3600→4000ms"),
+      entry("c01", 1280, "part-a › answer card", "fade-in 3400→3800ms"),
+    ];
+    const v1 = toV1(propose(rows, allVisible), rows, { funnel: FUNNEL, shape: r4shape, roles: ["answer_text"] });
+    expect(v1.theme.answer_text).toMatchObject({
+      "motion.in.type": "fade", "motion.in.delay_ms": 600, "motion.in.duration_ms": 400, "motion.in.delay_ms@desktop": 200,
+    });
+  });
+
+  it("keeps only the visible card exception when two fades share a relative delay", () => {
+    const rows = [
+      entry("c01", 390, "part-a › answer card", "1000→1200ms"),
+      entry("c01", 390, "part-a › answer text", "fade-in 1400→1800ms"),
+      entry("c02", 390, "part-a › answer card", "3000→3200ms"),
+      entry("c02", 390, "part-a › answer text", "fade-in 3400→3800ms"),
+      entry("c03", 390, "part-a › answer card", "5000→5200ms"),
+      { ...entry("c03", 390, "part-a › answer text", "fade-in 5600→6000ms"), ours: "fade-in 600→1000ms" },
+    ];
+    const options = { funnel: FUNNEL, shape: r4shape };
+    const v1 = toV1(propose(rows, allVisible), rows, options);
+    expect(v1.theme.answer_text?.["motion.in.delay_ms"]).toBe(400);
+    expect(v1.parts.filter(x => x.key === "motion.in.delay_ms").map(x => [x.card, x.value])).toEqual([["c03", 600]]);
+    expect(toV1(propose(rows, { visible: () => false }), rows, options).parts).toEqual([]);
+  });
 });

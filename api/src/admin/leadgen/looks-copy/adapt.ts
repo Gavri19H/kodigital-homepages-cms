@@ -1,6 +1,7 @@
 // Pure adapter (no fs, no DOM; Worker-safe): a measured proposal -> look-shape v1 stored keys and values.
 // Every measurement-to-v1 mapping lives in TABLE below. Anything it cannot convert lands in `unmapped`, with a reason.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
+import { propose } from "./propose";
 import { lookIssue } from "./proposal-schema";
 import { lookSources, effectiveLook } from "../../../public/leadgen/look/index";
 import type { RoleId, StoredLooks } from "../../../public/leadgen/look/index";
@@ -66,19 +67,83 @@ const sizePx = (key: string): Conv => (v) => { const n = px(v); return one(key, 
 const height = (n: number): Pairs => [["size.height", `${n}px`], ["size.min_height", n]];
 const pxKey = (key: string): Conv => (v) => one(key, px(v), "not a pixel size");
 const colourKey = (key: string): Conv => (v) => one(key, colour(v), "gradient or picture, not one colour");
-function motionIn(v: string): Pairs | string {
-  if (v === "no movement") return [["motion.in.type", "none"]];
+
+function readEntrance(v: string) {
+  if (v === "no movement") return null;
   if (v.startsWith("moved with its list ")) return "the list moved as one block (a layout change), not an entrance";
   const m = /^(fade-in |fade-out )?(slide (-?\d+)px )?(sideways -?\d+px )?(\d+)→(\d+)ms$/.exec(v);
   if (!m) return "motion not readable";
   if (m[1] === "fade-out " || m[4]) return "fade-out or sideways entry has no v1 value (CONTRACT §22 X13)";
+  if (!m[1] && !m[2]) return null;
   const start = Number(m[5]), stop = Number(m[6]);
   // r4 B6: a slide over 0 ms (between two sampled frames) is the element moved by a layout change, not an entrance
   if (m[2] && !m[1] && stop === start) return "moved in one jump (a layout change), not an entrance";
-  const out: Pairs = [["motion.in.type", m[2] ? "slide" : m[1] ? "fade" : "none"]];
-  if (m[2]) out.push(["motion.in.distance", Number(m[3])]);
-  out.push(["motion.in.delay_ms", start], ["motion.in.duration_ms", stop - start]);
+  return { start, stop, distance: m[2] ? Number(m[3]) : undefined };
+}
+
+function motionIn(v: string): Pairs | string {
+  const entry = readEntrance(v);
+  if (typeof entry === "string") return entry;
+  if (!entry) return [["motion.in.type", "none"]];
+  const { start: delay, stop, distance } = entry;
+  const out: Pairs = [["motion.in.type", distance === undefined ? "fade" : "slide"]];
+  if (distance !== undefined) out.push(["motion.in.distance", distance]);
+  out.push(["motion.in.delay_ms", delay], ["motion.in.duration_ms", stop - delay]);
   return out;
+}
+
+// observePair times changes of matched, settled elements from load or the previous tap.
+// Rebase both endpoints before grouping. Equal capture times can mean different delays on two cards.
+function relativeEntrances(p: Proposal, obs: Observation[]): { proposal: Proposal; rows: Observation[] } {
+  const enter = (x: { prop: string }) => x.prop === "motion.enter";
+  const card = (x: Observation) => `${x.origCard}\u0000${x.width}`;
+  const times = /(\d+)→(\d+)ms$/;
+  const firstPaint = new Map<string, number>();
+  let widest = 0;
+  for (const x of obs) {
+    widest = Math.max(widest, x.width);
+    if (!enter(x)) continue;
+    const m = times.exec(x.orig);
+    if (m) firstPaint.set(card(x), Math.min(firstPaint.get(card(x)) ?? Infinity, Number(m[1])));
+  }
+  if (!firstPaint.size) return { proposal: p, rows: obs };
+
+  // Keep the original visibility decision. Only rows covered by a rule or listed as
+  // exceptions can become part overrides when the relative times differ.
+  const rules = p.rules.filter(enter);
+  const values = new Map(rules.map(r => [`${r.width}\u0000${r.role}`, r.value]));
+  const key = (x: Observation | Exception, item?: string) => "card" in x
+    ? [x.card, x.width, x.role, x.value, x.item].join("\u0000")
+    : [x.origCard, x.width, x.role, x.orig, item].join("\u0000");
+  const listed = new Set(p.exceptions.filter(enter).map(e => key(e)));
+  const eligible = new Set<string>();
+  const rows = obs.map(x => {
+    if (!enter(x)) return x;
+    const entry = readEntrance(x.orig);
+    const origin = firstPaint.get(card(x)) ?? 0;
+    // Keep the measured description intact for unsupported entries reported in unmapped.
+    const orig = typeof entry === "string" ? x.orig : !entry ? "no movement"
+      : x.orig.replace(times, `${entry.start - origin}→${entry.stop - origin}ms`);
+    const row = { ...x, orig };
+    const rule = (x.width === widest ? values.get(`desktop\u0000${x.role}`) : undefined) ?? values.get(`all\u0000${x.role}`);
+    const item = x.item ?? x.el;
+    if (x.orig === rule || listed.has(key(x)) || listed.has(key(x, item))) {
+      eligible.add(key(row));
+      eligible.add(key(row, item));
+    }
+    return row;
+  });
+  // Filter after grouping so a relative time equal to the other page's raw time cannot create an exception.
+  const motion = propose(rows.filter(enter), { visible: () => true });
+  // The proposer sees only motion rows here. The full run may have measured movement only on desktop.
+  if (rules.every(r => r.width === "desktop")) for (const r of motion.rules) r.width = "desktop";
+  return {
+    proposal: {
+      rules: [...p.rules.filter(r => !enter(r)), ...motion.rules],
+      exceptions: [...p.exceptions.filter(e => !enter(e)), ...motion.exceptions.filter(e => eligible.has(key(e)))],
+    },
+    rows,
+  };
 }
 
 /** The one mapping table. roles: measured element -> v1 role ([box role, text role] when one element is both; {prop: role} for page/column).
@@ -198,10 +263,11 @@ type Slot = { base: Omit<PartLook, "value">; phone?: LookValue; desk?: LookValue
 export interface PageFact { role: string; key: string; value: LookValue; source: string }
 
 export function toV1(
-  p: Proposal,
-  obs: Observation[],
+  proposal: Proposal,
+  observations: Observation[],
   o: { funnel: string; shape: LookShape; roles?: string[]; cards?: string[]; rulesOnly?: boolean; facts?: PageFact[]; content?: Record<string, unknown> },
 ): ProposalV1 {
+  const { proposal: p, rows: obs } = relativeEntrances(proposal, observations);
   const { shape } = o;
   const suffix = shape.desktop.suffix;
   const keepRole = (r: string | undefined) => !o.roles || (r !== undefined && o.roles.includes(r));
@@ -264,9 +330,12 @@ export function toV1(
         // r2: another measured role keeps the theme key (any question type); the cards whose own value the page then does
         // not draw get it as "different here" on their parts
         const why = `${c.role}.${k} is set from another measurement (${owner})`;
-        if (same(t[key] ?? t[k], v)) { /* the same value: nothing to store */ }
-        else if (!o.rulesOnly) typed.set(r, { why, v1: c.role });
-        else miss(r, "rule", why, c.role);
+        if (!same(t[key] ?? t[k], v)) {
+          if (!o.rulesOnly) typed.set(r, { why, v1: c.role });
+          else miss(r, "rule", why, c.role);
+          // motionIn emits type first. A losing entrance cannot supply timing or distance to the winner.
+          if (r.prop === "motion.enter") break;
+        }
       }
       else if (key in t && !same(t[key], v)) miss(r, "rule", `${c.role}.${key} already set by another rule`, c.role);
       else { t[key] = v; src.set(`${c.role}.${k}`, r.role); by.set(`${c.role}.${k}`, `${r.role} ${r.prop}`); }
