@@ -50,8 +50,28 @@ function isFollowOn(r: Observation): boolean {
 
 type GroupResult = { rules: Rule[]; exceptions: Exception[]; covered: number };
 
+// These measurements describe a particular owner. A photo's aspect, for example, tells us
+// nothing about a badge on the same screen or a drawing on a screen without a measured host.
+export function localMeasurement(role: string, prop: string): boolean {
+  if (prop === "space.first-top" || /^(circle|sheet)\./.test(prop)) return true;
+  return (prop === "picture.size" || prop === "box.width" || prop === "box.height") &&
+    (role.endsWith(" › chart drawing") || role.endsWith(" › picture") ||
+      (role === "part-picture-answers › answer icon/picture" && prop === "picture.size"));
+}
+
 /** Steps 3, 4 and 6 for one (role, prop) group of rows. */
 function buildGroup(role: string, prop: string, rows: Observation[], visible: (r: Observation) => boolean, ruleless = false, phoneW?: number): GroupResult {
+  if (localMeasurement(role, prop)) {
+    // The adapter locates all owners of a given value. Never let a repeated layer or a
+    // different Visual on this card vote for the size of another part.
+    const owners = bucket(rows, r => [r.origCard, r.width, r.section, r.partType, r.partIndex].join("\u0000"));
+    const values = owners.flatMap(([, rs]) => rs.every(r => r.orig === rs[0]!.orig) ? [rs[0]!] : []);
+    const exceptions = bucket(values, r => [r.origCard, r.width, r.orig].join("\u0000")).map(([, rs]) => {
+      const { origCard: card, width, orig: value } = rs[0]!;
+      return { card, width, role, prop, value };
+    });
+    return { rules: [], exceptions, covered: 0 };
+  }
   const widths = bucket(rows, (r) => String(r.width))
     .map(([, rs]) => ({ width: rs[0]?.width ?? 0, cards: bucket(rs, (r) => r.origCard) }))
     .sort((a, b) => a.width - b.width);

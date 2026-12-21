@@ -1,7 +1,7 @@
 // Pure adapter (no fs, no DOM; Worker-safe): a measured proposal -> look-shape v1 stored keys and values.
 // Every measurement-to-v1 mapping lives in TABLE below. Anything it cannot convert lands in `unmapped`, with a reason.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
-import { propose } from "./propose";
+import { localMeasurement, propose } from "./propose";
 import { lookIssue } from "./proposal-schema";
 import { lookSources, effectiveLook } from "../../../public/leadgen/look/index";
 import type { RoleId, StoredLooks } from "../../../public/leadgen/look/index";
@@ -190,11 +190,17 @@ export const TABLE: {
     "box.padding": { conv: pad },
     "box.width": { conv: sizePx("size.width") },
     "box.height": { conv: (v) => { const n = px(v); return n === null ? "not a pixel size" : height(n); } },
-    "picture.size": { conv: (v) => { const m = /^(\d+)x(\d+)$/.exec(v); return m ? [["size.width", `${m[1]}px`], ...height(Number(m[2]))] : "size not WxH"; } },
+    "picture.size": { conv: (v) => { const m = /^(\d+|fill)x(\d+)$/.exec(v); return m ? [["size.width", m[1] === "fill" ? "fill" : `${m[1]}px`], ...height(Number(m[2]))] : "size not WxH"; } },
+    "circle.variant": { conv: pick("place.variant", { list: "list" }, "not a circle list") },
+    "circle.side": { conv: pick("place.order", { left: "before", right: "after" }, "not a circle side") },
+    "circle.size": { conv: (v) => { const n = px(v); return n === null ? "not a pixel size" : [["size.width", `${n}px`], ["size.height", `${n}px`]]; } },
+    "sheet.width": { conv: sizePx("size.width") },
+    "sheet.padding": { conv: pad },
+    "sheet.above": { conv: pxKey("place.above") },
     "space.above": { conv: pxKey("place.above") },
     // a frame band's distance from the page top (it is the first thing on the page): its place above
     "band.top": { conv: pxKey("place.above") },
-    "space.first-top": { conv: () => "distance from the page top, not a gap (follows from the gaps above it)" },
+    "space.first-top": { conv: pxKey("place.above") },
     "page.bg": { conv: colourKey("box.fill.colour") },
     // The original draws no box here: no fill, no border, no shadow (a frame band our frame would otherwise fill).
     "box.presence": { conv: (v) => (v === "no box" ? [["box.fill.colour", "#00000000"], ["box.border.style", "none"], ["box.shadow.colour", "#00000000"]] : "a box is drawn: its values come from box.*") },
@@ -285,6 +291,8 @@ export function toV1(
     if (typeof c === "string") return miss(x, where, c, v1Role(elOf(x.role), x.prop)), null;
     if (!keepRole(c.role)) return null;
     const pairs = c.pairs.filter(([k, v]) => { const i = lookIssue(c.role, k, v, shape); return i ? (miss(x, where, i, c.role), false) : true; });
+    // A visual's width, height and minimum describe one measured rectangle.
+    if (x.prop === "picture.size" && localMeasurement(x.role, x.prop) && pairs.length !== c.pairs.length) return null;
     return { ...c, pairs };
   };
 
@@ -359,14 +367,18 @@ export function toV1(
   const locate = (e: Exception): Loc[] => {
     const after = e.prop.startsWith(AFTER) ? e.prop.slice(AFTER.length) : null;
     const locs = new Map<string, Loc>();
+    const conflicts = new Set<string>();
     for (const x of byCard.get(`${e.card}\u0000${e.width}`) ?? []) {
       const kind = BELOW.exec(x.role)?.[1] ?? "none";
       const propOk = after !== null ? x.prop === "space.above" && kind === after : x.prop === e.prop;
-      if (!propOk || x.role.replace(BELOW, "") !== e.role || x.orig !== e.value) continue;
+      if (!propOk || x.role.replace(BELOW, "") !== e.role) continue;
       if (e.item !== undefined && (x.item ?? x.el) !== e.item) continue;
       if (x.section === undefined || x.partType === undefined || x.partIndex === undefined) continue;
-      locs.set(`${x.section}\u0000${x.partType}\u0000${x.partIndex}`, { section: x.section, partType: x.partType, partIndex: x.partIndex });
+      const id = `${x.section}\u0000${x.partType}\u0000${x.partIndex}`;
+      if (x.orig === e.value) locs.set(id, { section: x.section, partType: x.partType, partIndex: x.partIndex });
+      else if (localMeasurement(e.role, e.prop)) conflicts.add(id);
     }
+    for (const id of conflicts) locs.delete(id);
     return [...locs.values()];
   };
   const slots = new Map<string, Slot>();
@@ -403,6 +415,7 @@ export function toV1(
     const done = new Map(exceptions.map((e) => [[e.card, e.width, e.role, e.prop].join("\u0000"), e.value] as const)); // a card value already set
     const groups = new Map<string, { e: Exception; rows: Observation[]; off: Observation[] }>();
     for (const x of obs) {
+      if (localMeasurement(x.role, x.prop)) continue; // already resolved per owner, never by the card majority
       if (x.width !== phoneW && x.width !== deskW) continue;
       const kind = x.prop === "space.above" ? BELOW.exec(x.role)?.[1] : undefined;
       const role = x.role.replace(BELOW, ""), prop = kind ? AFTER + kind : x.prop;

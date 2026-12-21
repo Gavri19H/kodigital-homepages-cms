@@ -54,12 +54,11 @@ function bandOf(inv: Inv, z: InvRow): InvRow | undefined {
   const colW = Math.max(0, ...around.filter(x => x.box[3] >= 0.5 * inv.ih).map(x => x.box[2])) || inv.iw;
   return small(around.filter(x => x.box[3] <= 120 && x.box[2] >= 0.9 * colW));
 }
-const pageBg = (inv: Inv) => { const big = inv.rows.filter(r => !r.pseudo && r.bg && r.box[2] >= inv.iw * 0.95 && r.box[3] >= inv.ih * 0.5); return big.length ? big[big.length - 1]!.bg : (inv.bodyBg !== 'none' ? inv.bodyBg : inv.htmlBg); };
 
 // ---------- where our element is stored: section, part type, part index ----------
 /** Same-type stored index within the section, or DOM order for historical captures. */
 export interface Loc { section?: string; partType?: string; partIndex?: number }
-const SEC = /data-lg-section-id=([^,\]\s|]+)/, CT = /data-component-type=([A-Za-z]+)/;
+const SEC = /data-lg-section-id=([^,\]\s|]+)/, CT = /(?:data-component-type=|data-lg-dyn=(?=Visual\b))([A-Za-z]+)/;
 const MARK = /(?:^|[\s,\[])data-lg-part=([^,\]\s]*)/g;
 /** Outer root first, including wrappers with no inventory row. Never infer a marked section by geometry. */
 export function markedPath(r: InvRow) {
@@ -151,20 +150,179 @@ function locIn(inv: Inv, r?: InvRow | null): Loc | undefined {
 }
 
 type Add = (role: Role, prop: string, ov: unknown, uv: unknown, item: string, noise?: string | null, at?: Loc) => void;
+type Match = [InvRow, InvRow];
+const sameLoc = (a?: Loc, b?: Loc) => !!a?.partType && a.partIndex !== undefined && a.section === b?.section && a.partType === b?.partType && a.partIndex === b.partIndex;
+const media = (z: InvRow) => /^(img|svg|canvas|video)$/.test(z.tag);
+const pinned = (z: InvRow) => /fixed|sticky|absolute/.test(z.pos || '') || z.role === 'dialog';
+const painted = (z: InvRow) => !!z.bg && !/^(none|transparent|#[\da-f]{6}(00|@0))$/i.test(z.bg);
+
+/** A marked image wrapper owns the dimensions, including both layers of a comparison.
+ * Older inventories sometimes kept its marker only on the wrapper itself. */
+function pictureRoot(inv: Inv, r: InvRow): InvRow {
+  const parent = r.anc?.split(' < ').find(p => p.includes('data-component-type=ImageBlock'));
+  if (!parent) return r;
+  const node = parent.match(/data-lg-node=([^,\]\s]+)/)?.[1], loc = locIn(inv, r);
+  const roots = inv.rows.filter(z => !z.pseudo && z.da?.includes('data-component-type=ImageBlock') &&
+    (parent.includes('data-lg-part=') ? sameLoc(loc, locIn(inv, z)) :
+      node ? z.da.split(' ').includes('data-lg-node=' + node) : inBox(r, z) && r.anc?.match(SEC)?.[1] === locIn(inv, z)?.section));
+  return roots.length === 1 ? roots[0]! : r;
+}
+
+function diskAround(inv: Inv, svg: InvRow) {
+  const disks = inv.rows.filter(z => !z.pseudo && !z.t && !pinned(z) && /^(div|span)$/.test(z.tag) &&
+    (painted(z) || nb(z.b) !== 'none') && radN(z.br) >= z.box[2] / 2 && z.box[2] === z.box[3] && inBox(svg, z) &&
+    !inv.rows.some(r => r !== svg && ((r.t || media(r)) && inBox(r, z) || media(r) && inBox(z, r))));
+  return disks.length === 1 ? disks[0] : undefined;
+}
+
+/** Match visual owners in document order between the same two paired text rows.
+ * A page edge may replace one anchor. Artwork in a different interval is never a fallback. */
+function visuals(io: Inv, iu: Inv, matched: Match[], add: Add): Match[] {
+  const pics = (inv: Inv) => {
+    const hosts = inv.rows.filter(r => !r.pseudo && !pinned(r) && !r.t && r.role === 'img' && !media(r));
+    return inv.rows.filter(r => !r.pseudo && !pinned(r) && !/data-lg-compare-handle=|data-lg-dyn-bars=/.test(r.anc || '') &&
+      (hosts.includes(r) || (media(r) && !hosts.some(h => inBox(r, h)) &&
+        ((r.box[2] >= 24 && r.box[3] >= 24) || (r.tag === 'svg' && diskAround(inv, r))))));
+  };
+  const po = pics(io), pu = pics(iu);
+  const anchors = matched.filter(([r, x]) => norm(r.t) && !po.some(a => inBox(r, a)) && !pu.some(a => inBox(x, a)) &&
+    !/data-lg-compare/.test(x.anc || ''));
+  const intervals = (inv: Inv, list: InvRow[], side: 0 | 1) => {
+    const order = new Map(inv.rows.map((r, i) => [r, i]));
+    const bounds = anchors.map((m, id) => ({ id, i: order.get(m[side])! })).sort((a, b) => a.i - b.i);
+    const groups = new Map<string, InvRow[]>();
+    for (const r of list) {
+      const i = order.get(r)!;
+      const key = [bounds.filter(b => b.i < i).at(-1)?.id, bounds.find(b => b.i > i)?.id].join('/');
+      const group = groups.get(key) ?? [];
+      group.push(r); groups.set(key, group);
+    }
+    return groups;
+  };
+  const orig = intervals(io, po, 0), ours = intervals(iu, pu, 1);
+  const pairs: Match[] = [], usedO = new Set<InvRow>(), usedU = new Set<InvRow>(), reserved = new Set<InvRow>();
+  const pair = (a: InvRow, b: InvRow, outer = a) => {
+    const root = pictureRoot(iu, b), at = locIn(iu, root);
+    const mapped = roleOf(b, iu.rows);
+    const role = mapped.el === 'chart box' && b.role === 'img'
+      ? { ...mapped, el: 'chart drawing', key: mapped.part + ' › chart drawing' } : mapped;
+    const item = (a.src || a.tag) + '↔' + (b.src || b.tag);
+    const [, , w, h] = outer.box;
+    const size = (z: InvRow, side: 0 | 1, inv: Inv) => {
+      const [x, , width, height] = z.box;
+      const fill = role.el === 'chart drawing' && width !== height && (width === inv.iw ||
+        anchors.some(m => m[side].box[0] === x && m[side].box[2] === width));
+      return (fill ? 'fill' : width) + 'x' + height;
+    };
+    add(role, 'picture.size', size(outer, 0, io), size(root, 1, iu), item,
+      Math.abs(w - root.box[2]) > 2 || Math.abs(h - root.box[3]) > 2 ? null : 'within 2 px', at);
+    usedO.add(a); usedU.add(b); pairs.push([outer, root]);
+    if (outer !== a || !media(a)) return; // no crop or corner inference from a composed graphic
+    const ra = radN(a.br), rb = radN(b.br);
+    add(role, 'picture.corners', a.br || '0', b.br || '0', item, ra === rb ? 'same radius' : ra >= a.box[2] / 2 && rb >= b.box[2] / 2 ? 'both fully round' : null, locIn(iu, b));
+    if (a.tag === 'img' && b.tag === 'img') add(role, 'picture.fit', a.fit, b.fit, item, (a.fit || '') !== (b.fit || '') ? null : 'same fit', locIn(iu, b));
+  };
+  for (const [key, us] of ours) {
+    const b = us[0]!, role = roleOf(b, iu.rows);
+    if (!us.some(z => /^(picture|answer icon\/picture|chart drawing|chart box)$/.test(roleOf(z, iu.rows).el))) continue;
+    if (!anchors.length && us.every(z => roleOf(z, iu.rows).el === 'answer icon/picture')) continue;
+    const os = orig.get(key) ?? [];
+    for (const z of [...os, ...us]) reserved.add(z);
+    const a = os[0]; if (!a) continue;
+    // A chart can have coincident text and plot SVGs. A compare slider has two
+    // source pictures of identical extent and a single stored ImageBlock.
+    const compare = /data-lg-compare=/.test(b.anc || '');
+    const chart = role.el === 'chart drawing' || role.el === 'chart box';
+    if (us.length > 1 || os.length > 1) {
+      if (!(chart || compare) || !us.every(z => sameLoc(locIn(iu, pictureRoot(iu, z)), locIn(iu, pictureRoot(iu, b))) &&
+        (compare ? /data-lg-compare=/.test(z.anc || '') : z.box.join() === b.box.join())) ||
+        !os.every(z => z.tag === a.tag && z.box.join() === a.box.join())) continue;
+    }
+    let outer = a;
+    if (a.tag === 'svg' && b.tag === 'img') {
+      const disk = diskAround(io, a);
+      if (!disk || !anchors.length) continue;
+      outer = disk;
+    } else if (a.tag !== b.tag && !(chart && (a.role === 'img' || /^(svg|canvas)$/.test(a.tag)))) continue;
+    pair(a, b, outer);
+    os.forEach(z => usedO.add(z)); us.forEach(z => usedU.add(z));
+  }
+  // Keep the existing proximity and same-kind reading-order comparison for unanchored media.
+  const left = (rs: InvRow[]) => rs.filter(z => !reserved.has(z) && !usedO.has(z) && !usedU.has(z));
+  for (const a of left(po)) {
+    const dist = (b: InvRow) => Math.hypot(b.box[0] - a.box[0] + (b.box[2] - a.box[2]) / 2, b.box[1] - a.box[1] + (b.box[3] - a.box[3]) / 2);
+    const best = left(pu).filter(b => b.tag === a.tag).sort((p, q) => dist(p) - dist(q))[0];
+    if (best && dist(best) <= 80) pair(a, best);
+  }
+  const rd = (p: InvRow, q: InvRow) => p.box[1] - q.box[1] || p.box[0] - q.box[0];
+  for (const tag of new Set(left(po).map(a => a.tag))) {
+    const ko = left(po).filter(a => a.tag === tag).sort(rd), ku = left(pu).filter(b => b.tag === tag).sort(rd);
+    if (ko.length === ku.length) ko.forEach((a, i) => pair(a, ku[i]!));
+  }
+  for (const a of po) if (!usedO.has(a)) add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag);
+  for (const b of pu) if (!usedU.has(b)) add(PIC, 'picture.only-in-ours', '—', `${b.tag} ${b.box[2]}x${b.box[3]} ${b.src || ''}`, b.src || b.tag, null, locIn(iu, b));
+  return pairs;
+}
+
+// A sheet can be as wide or as tall as the page. A photo crossing its top edge
+// and the same enclosed text on both pages distinguish it from a page fill.
+function sheets(io: Inv, iu: Inv, matched: Match[], pictures: Match[], add: Add): Match[] {
+  const out: Match[] = [];
+  const flow = matched.filter(([r, x]) => !pinned(r) && !pinned(x));
+  for (const [photo, image] of pictures) {
+    if (roleOf(image, iu.rows).el !== 'picture') continue;
+    const gap = (z: InvRow, p: InvRow) => z.box[1] - p.box[1] - p.box[3];
+    const below = (z: InvRow, p: InvRow) => !z.pseudo && !pinned(z) && !z.t && z.box[1] > p.box[1] &&
+      z.box[0] < p.box[0] + p.box[2] && p.box[0] < z.box[0] + z.box[2] && gap(z, p) + z.box[3] > 0;
+    const candidates = io.rows.filter(z => below(z, photo) && gap(z, photo) <= 0 &&
+      (z.box[2] >= photo.box[2] || z.box[3] >= 400) &&
+      ((painted(z) && (z.br || z.pad)) || nb(z.b) !== 'none' || shAlpha(z.sh) >= 0.05));
+    for (const o of candidates) {
+      const children = flow.filter(([r]) => inBox(r, o));
+      if (children.length < 2 || candidates.some(z => z !== o && flow.every(([r]) => inBox(r, o) === inBox(r, z)))) continue;
+      const panels = iu.rows.filter(z => below(z, image) && /^(info card|group box)$/.test(roleOf(z, iu.rows).el) &&
+        locIn(iu, z)?.partType && flow.every(([r, x]) => inBox(r, o) === inBox(x, z)));
+      if (panels.length !== 1 || out.some(([r, x]) => r === o || x === panels[0])) continue;
+      const u = panels[0]!, role = roleOf(u, iu.rows), loc = locIn(iu, u), label = children[0]![0].t!.slice(0, 30);
+      add(role, 'sheet.width', o.box[2] + 'px', u.box[2] + 'px', label, null, loc);
+      add(role, 'sheet.above', gap(o, photo) + 'px', gap(u, image) + 'px', label, null, loc);
+      add(role, 'sheet.padding', o.pad || '0', u.pad || '0', label, null, loc);
+      out.push([o, u]);
+    }
+  }
+  return out;
+}
+
+// The first text range may be an inline child of the actual heading. Its
+// parent's padding stays inside the part, outside the preceding flow gap.
+function outerBlock(inv: Inv, z: InvRow): InvRow {
+  const roots = inv.rows.filter(r => !r.pseudo && !r.t && /^(h[1-6]|p)$/.test(r.tag) && inBox(z, r));
+  return roots.length === 1 ? roots[0]! : z;
+}
+
+function firstInFlow(inv: Inv, first: InvRow): boolean {
+  const y = first.box[1];
+  if (pinned(first) || inv.sy || y < 0 || y > inv.ih / 4) return false;
+  return !inv.rows.some(z => {
+    if (z === first || z.pseudo || z.box[1] > y + 1 || z.box[2] <= 1 || z.box[3] <= 1 ||
+        /data-frame-region=background\b/.test(z.da || '')) return false;
+    // A reserved but empty band has no resolved bottom yet. Real, paired bands
+    // already own their following gap in the regular X42 measurement.
+    if (pinned(z) || /data-frame-region=(progress|header)\b/.test(z.da || '')) return true;
+    if (inBox(first, z)) {
+      const disp = (z as InvRow & { disp?: string }).disp || '';
+      return /column/.test(disp) ? /j:(center|end|flex-end|space-around|space-evenly)/.test(disp) : /a:(center|end|flex-end)/.test(disp);
+    }
+    return !inBox(z, first) && !!(z.t || media(z) || decorated(z) || /^(button|input|select|textarea)$/.test(z.tag) ||
+      /data-(lg-part|component-type)=/.test(z.da || ''));
+  });
+}
 
 // ---------- properties of the settled page ----------
 function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   const PG: Role = { part: 'theme-frame', el: 'page/column', key: 'theme-frame › page/column' };
-  const pbo = pageBg(io), pbu = pageBg(iu);
   const L = (r?: InvRow | null) => locIn(iu, r);
-  add(PG, 'page.bg', pbo, pbu, 'page', dE(pbo, pbu) < 2.3 ? 'colour difference below 2.3 dE (not visible)' : null);
-  const col = (inv: Inv) => { const c = inv.rows.filter(r => !r.pseudo && !r.t && (r.bg || r.sh || r.b) && r.box[2] >= 280 && r.box[2] <= inv.iw * 0.9 && r.box[3] >= inv.ih * 0.5).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0]; return c ? { x: c.box[0], w: c.box[2], bg: c.bg || 'none', sh: ns(c.sh) } : null; };
-  if (W >= 700) {
-    const co = col(io), cu = col(iu); const fmt = (c: ReturnType<typeof col>) => c ? `${c.w}px wide at x${c.x} ${c.bg}${c.sh !== 'none' ? ' shadow' : ''}` : 'no column box';
-    add(PG, 'column.box', fmt(co), fmt(cu), 'content column', !co !== !cu || (co && cu && (Math.abs(co.w - cu.w) > 2 || co.bg !== cu.bg)) ? null : 'column width within 2 px and same fill');
-  }
-  add(PG, 'page.sideways-scroll', io.sw + '/' + io.iw, iu.sw + '/' + iu.iw, 'page', iu.sw > iu.iw + 1 ? null : 'our page is not wider than the screen');
-  const tu = iu.rows.filter(r => r.t && !r.pseudo), to = io.rows.filter(r => r.t && !r.pseudo);
+  const tu = iu.rows.filter(r => r.t && !r.pseudo && !/data-lg-compare-handle=/.test(r.anc || '')), to = io.rows.filter(r => r.t && !r.pseudo);
   const used = new Set<InvRow>(); const matched: [InvRow, InvRow][] = [];
   for (const r of to) {
     const k = norm(r.t); let best = tu.find(x => !used.has(x) && norm(x.t) === k);
@@ -173,6 +331,17 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     else add(TEXT, 'text.only-in-original', r.t!.slice(0, 50), '—', r.t!.slice(0, 30), EMOJI.test(r.t!) ? 'colour emoji only' : null);
   }
   for (const x of tu) if (!used.has(x)) add(TEXT, 'text.only-in-ours', '—', x.t!.slice(0, 50), x.t!.slice(0, 30), /lg-runtime-notice|lg-label/.test(x.lc || '') ? 'runtime notice or hidden label' : EMOJI.test(x.t!) ? 'colour emoji only' : x.box[2] <= 1 && x.box[3] <= 1 ? 'element at most 1 px' : null, L(x));
+  const pictures = visuals(io, iu, matched, add);
+  const panels = sheets(io, iu, matched, pictures, add), sheet = new Set(panels.flat());
+  const pageBg = (inv: Inv) => inv.rows.filter(r => !sheet.has(r) && !r.pseudo && r.bg && r.box[2] >= inv.iw * 0.95 && r.box[3] >= inv.ih * 0.5).at(-1)?.bg ?? (inv.bodyBg !== 'none' ? inv.bodyBg : inv.htmlBg);
+  const pbo = pageBg(io), pbu = pageBg(iu);
+  add(PG, 'page.bg', pbo, pbu, 'page', dE(pbo, pbu) < 2.3 ? 'colour difference below 2.3 dE (not visible)' : null);
+  const colRow = (inv: Inv) => inv.rows.filter(r => !sheet.has(r) && !r.pseudo && !r.t && (r.bg || r.sh || r.b) && r.box[2] >= 280 && r.box[2] <= inv.iw * 0.9 && r.box[3] >= inv.ih * 0.5).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
+  if (W >= 700) {
+    const co = colRow(io), cu = colRow(iu); const fmt = (c?: InvRow) => c ? `${c.box[2]}px wide at x${c.box[0]} ${c.bg || 'none'}${ns(c.sh) !== 'none' ? ' shadow' : ''}` : 'no column box';
+    add(PG, 'column.box', fmt(co), fmt(cu), 'content column', !co !== !cu || (co && cu && (Math.abs(co.box[2] - cu.box[2]) > 2 || co.bg !== cu.bg)) ? null : 'column width within 2 px and same fill');
+  }
+  add(PG, 'page.sideways-scroll', io.sw + '/' + io.iw, iu.sw + '/' + iu.iw, 'page', iu.sw > iu.iw + 1 ? null : 'our page is not wider than the screen');
   const usedBox = new Set<string>();
   for (const [r, x] of matched) {
     const role = roleOf(x, iu.rows); const el = r.t!.slice(0, 30); const emoji = EMOJI.test(r.t!);
@@ -196,6 +365,7 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     const ctr = left(r.al) === 'center' && left(x.al) === 'center'; const ex0 = ctr ? r.box[0] + r.box[2] / 2 : r.box[0], ex1 = ctr ? x.box[0] + x.box[2] / 2 : x.box[0];
     const kind = r.al && x.al && left(r.al) !== left(x.al) ? 'pos.x.alignment' : bo && bu && Math.abs(bo.box[0] - bu.box[0]) <= 2 ? 'pos.x.inner-layout' : 'pos.x.column';
     chk(kind, Math.round(ex0) + 'px' + (ctr ? ' (centre)' : ''), Math.round(ex1) + 'px' + (ctr ? ' (centre)' : ''), Math.abs(ex0 - ex1) > 2 ? null : 'within 2 px');
+    if ((bo && sheet.has(bo)) || (bu && sheet.has(bu))) continue;
     // A frame band the original draws with no box at all is a measured fact (our frame draws a default band).
     // (named after the frame region around the element, so it and the region's own box rows at other widths are one role)
     if (!bo && !bu) {
@@ -267,7 +437,7 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   // own box: holds no other drawing box that holds an endpoint (so a card owns its icon and words, a grid or column
   // owns nothing), and is not page-sized (taller than half the screen).
   const own = (inv: Inv, leaf: InvRow, leaves: InvRow[]) => {
-    const boxes = inv.rows.filter(z => draws(inv, z) && leaves.some(o => inside(z.box, o.box)));
+    const boxes = inv.rows.filter(z => !sheet.has(z) && draws(inv, z) && leaves.some(o => inside(z.box, o.box)));
     return boxes.filter(z => z !== leaf && inside(z.box, leaf.box) && z.box[3] <= inv.ih * 0.5 && !boxes.some(y => y !== z && area(y) < area(z) && inside(z.box, y.box) && !inside(y.box, leaf.box) && leaves.some(o => inside(y.box, o.box))))
       .reduce<InvRow>((best, z) => (area(z) > area(best) ? z : best), leaf);
   };
@@ -291,6 +461,15 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   const cand = bo.flatMap(z => bu.filter(y => like(z, y)).map(y => ({ z, y, d: Math.hypot(ctr(z)[0]! - ctr(y)[0]!, ctr(z)[1]! - ctr(y)[1]!) })))
     .filter(c => c.d <= io.iw * 0.25).sort((p, q) => p.d - q.d);
   const takenO = new Map<InvRow, InvRow>(), takenU = new Set<InvRow>();
+  // A confirmed photo still separates its heading and caption when its size
+  // changes enough to fail the proximity test. Keep nested artwork inside its unit.
+  for (const [o, u] of pictures) {
+    if (!bo.includes(o) || roleOf(u, iu.rows).el !== 'picture') continue;
+    const layers = bu.filter(y => y === u || pictureRoot(iu, y) === u);
+    if (!layers.length) continue;
+    takenO.set(o, u);
+    layers.forEach(y => takenU.add(y));
+  }
   for (const c of cand) if (!takenO.has(c.z) && !takenU.has(c.y)) { takenO.set(c.z, c.y); takenU.add(c.y); }
   for (const [z, y] of takenO) units.push({ o: z, u: y, t: '(' + z.tag + ')' });
   // Progress steps (X34): per step label, the thin bars just below it. Two bars: the wider is the track, the narrower
@@ -375,23 +554,31 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
   for (const a of ms) {
     const b = above(a);
     if (!b || !b.u || !a.u) continue;
+    if (panels.some(([o]) => inBox(a.o, o) && !inBox(b.o, o))) continue;
     // X30: an upper endpoint that draws nothing (a plain text line box) ends at its content: its bottom padding is
     // invisible space and belongs to the gap.
     const bottom = (inv: Inv, z: InvRow) => z.box[1] + z.box[3] - (draws(inv, z) ? 0 : Number((z.pad || '0').split('/')[2] ?? 0) || 0);
     // X42: after an element of a frame band (fixed height), the gap runs from the band's bottom edge
     const bo = roleOf(b.u, iu.rows).part.startsWith('theme-') ? [bandOf(io, b.o), bandOf(iu, b.u)] : [];
-    const go = a.o.box[1] - (bo[0] && bo[1] ? bo[0].box[1] + bo[0].box[3] : bottom(io, b.o)), gu = a.u.box[1] - (bo[0] && bo[1] ? bo[1].box[1] + bo[1].box[3] : bottom(iu, b.u));
+    const go = bo[0] && bo[1] ? outerBlock(io, a.o).box[1] - bo[0].box[1] - bo[0].box[3] : a.o.box[1] - bottom(io, b.o);
+    const gu = bo[0] && bo[1] ? outerBlock(iu, a.u).box[1] - bo[1].box[1] - bo[1].box[3] : a.u.box[1] - bottom(iu, b.u);
     // X32: space above after <kind> is per preceding drawn kind (S2 draws it by drawn order across wrappers).
     const role0 = roleOf(a.u, iu.rows);
     // inside one frame region (e.g. the progress bar below its labels) the layout is the frame's own, not a stored gap
     if (role0.part.startsWith('theme-') && roleOf(b.u, iu.rows).part === role0.part) continue;
     add({ ...role0, key: role0.key + ' (below ' + roleOf(b.u, iu.rows).el + ')' }, 'space.above', go + 'px', gu + 'px', a.t.slice(0, 30), Math.abs(go - gu) > 2 ? null : 'within 2 px', L(a.u));
   }
-  if (ms.length) { const { o: r, u: x, t } = ms[0]!; add(roleOf(x!, iu.rows), 'space.first-top', r.box[1] + 'px', x!.box[1] + 'px', t.slice(0, 30), Math.abs(r.box[1] - x!.box[1]) > 2 ? null : 'within 2 px', L(x)); }
+  const first = ms[0];
+  if (first?.u) {
+    const r = outerBlock(io, first.o), x = outerBlock(iu, first.u), role = roleOf(x, iu.rows), at = L(x);
+    if (at?.partType && /^(headline|sub-line|body text|chip|helper text|legal text|picture|info card|group box)$/.test(role.el) &&
+        markedPath(x).length <= 1 && firstInFlow(io, r) && firstInFlow(iu, x) &&
+        (x === first.u || sameLoc(at, L(first.u))) && !ms.slice(1).some(v => v.o.box[1] <= r.box[1] + 1 || v.u!.box[1] <= x.box[1] + 1))
+      add(role, 'space.first-top', r.box[1] + 'px', x.box[1] + 'px', first.t.slice(0, 30), Math.abs(r.box[1] - x.box[1]) > 2 ? null : 'within 2 px', at);
+  }
   // Desktop column side padding: column box to its leftmost / rightmost endpoints (right/left). Top and bottom are not
   // padding: the frame rows sit at the column top and the column runs to the screen bottom.
   if (W >= 700) {
-    const colRow = (inv: Inv) => inv.rows.filter(r => !r.pseudo && !r.t && (r.bg || r.sh || r.b) && r.box[2] >= 280 && r.box[2] <= inv.iw * 0.9 && r.box[3] >= inv.ih * 0.5).sort((a, b) => area(b) - area(a))[0];
     const padOf = (c: InvRow | undefined, ends: InvRow[]) => {
       const e = c ? ends.filter(z => inside(c.box, z.box)) : [];
       if (!c || !e.length) return 'no column box';
@@ -410,30 +597,6 @@ function diffInv(io: Inv, iu: Inv, W: number, add: Add): [InvRow, InvRow][] {
     if (!/^answer (icon\/picture|other picture)$/.test(role.el) || !EMOJI.test(r.t!)) continue;
     add(role, 'picture.size', r.box[2] + 'x' + r.box[3], x.box[2] + 'x' + x.box[3], r.t!.slice(0, 30), Math.abs(r.box[2] - x.box[2]) > 2 || Math.abs(r.box[3] - x.box[3]) > 2 ? null : 'within 2 px', L(x));
   }
-  const pics = (inv: Inv) => inv.rows.filter(r => !r.pseudo && /^(img|svg|canvas|video)$/.test(r.tag) && r.box[2] >= 24 && r.box[3] >= 24);
-  const po = pics(io), pu = pics(iu); const usedP = new Set<InvRow>(); const leftO: InvRow[] = [];
-  for (const a of po) {
-    const ca = [a.box[0] + a.box[2] / 2, a.box[1] + a.box[3] / 2] as const; let best: InvRow | null = null, bd = 1e9;
-    for (const b of pu) { if (usedP.has(b)) continue; const d = Math.hypot(b.box[0] + b.box[2] / 2 - ca[0], b.box[1] + b.box[3] / 2 - ca[1]); if (d < bd) { bd = d; best = b; } }
-    if (!best || bd > 80) { leftO.push(a); continue; }
-    pairPic(a, best);
-  }
-  // r4 B5': pictures left unpaired by place (e.g. the whole list sits lower on one page) pair in reading order, kind by kind
-  // (img, svg, ...), only when both pages have the same number of that kind left; else each is named as only on one page
-  const leftU = pu.filter(b => !usedP.has(b)), rd = (p: InvRow, q: InvRow) => p.box[1] - q.box[1] || p.box[0] - q.box[0];
-  for (const tag of new Set(leftO.map(a => a.tag))) {
-    const ko = leftO.filter(a => a.tag === tag).sort(rd), ku = leftU.filter(b => b.tag === tag).sort(rd);
-    if (ko.length === ku.length) ko.forEach((a, i) => pairPic(a, ku[i]!));
-    else for (const a of ko) add(PIC, 'picture.only-in-original', `${a.tag} ${a.box[2]}x${a.box[3]} ${a.src || ''}`, '—', a.src || a.tag);
-  }
-  function pairPic(a: InvRow, best: InvRow) {
-    usedP.add(best); const role = roleOf(best, iu.rows); const el = (a.src || a.tag) + '↔' + (best.src || best.tag);
-    add(role, 'picture.size', a.box[2] + 'x' + a.box[3], best.box[2] + 'x' + best.box[3], el, Math.abs(a.box[2] - best.box[2]) > 2 || Math.abs(a.box[3] - best.box[3]) > 2 ? null : 'within 2 px', L(best));
-    const ra = radN(a.br), rb = radN(best.br);
-    add(role, 'picture.corners', a.br || '0', best.br || '0', el, ra === rb ? 'same radius' : ra >= a.box[2] / 2 && rb >= best.box[2] / 2 ? 'both fully round' : null, L(best));
-    if (a.tag === 'img' && best.tag === 'img') add(role, 'picture.fit', a.fit, best.fit, el, (a.fit || '') !== (best.fit || '') ? null : 'same fit', L(best));
-  }
-  for (const b of pu) if (!usedP.has(b)) add(PIC, 'picture.only-in-ours', '—', `${b.tag} ${b.box[2]}x${b.box[3]} ${b.src || ''}`, b.src || b.tag, null, L(b));
   const fx = (inv: Inv) => inv.rows.filter(r => !r.pseudo && r.pos && /fixed|sticky/.test(r.pos) && r.box[3] > 8 && r.box[3] < inv.ih * 0.9).map(r => r.pos!.split(' ')[0] + ' ' + ((r.box[1] - (inv.sy || 0)) < 200 ? 'top' : 'bottom') + ' h' + r.box[3]).sort().join('; ');
   add({ part: 'theme-header', el: 'pinned rows', key: 'theme-header › pinned rows' }, 'pinned.layers', fx(io) || 'none', fx(iu) || 'none', 'pinned');
   return matched;
@@ -476,7 +639,28 @@ function lookAt(inv: Inv, text: string, W: number) {
 const around = (rows: InvRow[], b: InvRow) => rows.filter(z => z !== b && !z.pseudo && decorated(z) && z.box[3] < 400 && z.box[0] <= b.box[0] + 1 && z.box[1] <= b.box[1] + 1
   && z.box[0] + z.box[2] >= b.box[0] + b.box[2] - 1 && z.box[1] + z.box[3] >= b.box[1] + b.box[3] - 1 && z.box[2] * z.box[3] > b.box[2] * b.box[3]).sort((p, q) => p.box[2] * p.box[3] - q.box[2] * q.box[3])[0];
 const esc = (s: string) => s.replace(/[.*+?()[\]{}|^$\\]/g, '\\$&');
-function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add: (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null, at?: Loc) => void) {
+/** A round child alone might be artwork. Require repeated rings in the same
+ * single-choice group and an empty-to-filled change on the picked answer. */
+function circleAt(inv: Inv, label: InvRow) {
+  const buttons = inv.rows.filter(z => !z.pseudo && z.tag === 'button' && z.role !== 'checkbox' && inBox(label, z));
+  if (buttons.length !== 1) return;
+  const button = buttons[0]!;
+  const kids = inv.rows.filter(z => z !== button && !z.pseudo && inBox(z, button));
+  if (kids.some(z => z.tag === 'input')) return;
+  const round = (z: InvRow) => !z.t && /^(div|span|i)$/.test(z.tag) &&
+    Math.abs(z.box[2] - z.box[3]) <= 1 && radN(z.br) >= Math.min(z.box[2], z.box[3]) / 2;
+  const rings = kids.filter(z => round(z) && nb(z.b) !== 'none' && z.box[3] < button.box[3]);
+  if (rings.length !== 1) return;
+  const ring = rings[0]!, size = ring.box[2];
+  const side = ring.box[0] + size / 2 < button.box[0] + button.box[2] / 2 ? 'left' : 'right';
+  if (Math.abs(ring.box[1] + size / 2 - button.box[1] - button.box[3] / 2) > 2) return;
+  if (label !== button && (side === 'left' ? ring.box[0] + size > label.box[0] : ring.box[0] < label.box[0] + label.box[2])) return;
+  const dot = kids.some(z => z !== ring && round(z) && painted(z) && z.bg !== ring.bg && inBox(z, ring) &&
+    z.box[2] < size && [0, 1].every(i => Math.abs(z.box[i]! + z.box[i + 2]! / 2 - ring.box[i]! - size / 2) <= 1));
+  return { button, ring, size, side, dot };
+}
+
+function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, matched: Match[], W: number, add: (role: Role, prop: string, ov: unknown, uv: unknown, item: string, state: string, noise?: string | null, at?: Loc) => void) {
   const pk = (c: CaptureCard) => {
     const p = c.picks && c.picks[0]; if (!p || !/^click |^option /.test(p.what)) return null;
     const t = p.what.replace(/^(click|option) /, '').replace(/\\s\*|\\s\+/g, ' ').replace(/[\^$\\]/g, '').split(/\n|\|/)[0]!.trim();
@@ -491,6 +675,33 @@ function states(o: CaptureCard, u: CaptureCard, io: Inv, iu: Inv, W: number, add
     for (const k of LOOKKEYS) add(role, 'state.picked.' + k, po.after[k], pu.after[k], po.t.slice(0, 30), 'picked', (k === 'fill' || k === 'text') && dE(po.after[k], pu.after[k]) < 2.3 ? 'colour difference below 2.3 dE' : null, at);
     // X61 (c): where the words sit in an inner band, the answer card's own box is measured picked too
     const oinv = (o.picks![0]!.inv || o.picks![0]!.inv150)!, bo = po.after.boxRow, bu = pu.after.boxRow;
+    if (at?.partType === 'ButtonAnswerGroup' && role.part === 'part-choice' && pu.after.row.role !== 'checkbox' &&
+        !iu.rows.some(z => sameLoc(at, locIn(iu, z)) && (z.tag === 'input' || z.role === 'checkbox' ||
+          /data-l2-look=(list_ticks|pills)\b/.test((z.da || '') + ' ' + (z.anc || ''))))) {
+      const labels = matched.filter(([, x]) => sameLoc(at, locIn(iu, x)) && /^answer (card|text)/.test(roleOf(x, iu.rows).el));
+      const selected = labels.filter(([r, x]) => norm(r.t) === norm(po.t) && norm(x.t) === norm(pu.t));
+      const before = selected.length === 1 && circleAt(io, selected[0]![0]);
+      const after = circleAt(oinv, po.after.row);
+      if (before && after && !before.dot && before.side === after.side && Math.abs(before.size - after.size) <= 1 &&
+          (after.dot || (painted(after.ring) && after.ring.bg !== before.ring.bg))) {
+        const group = labels.map(([r]) => circleAt(io, r));
+        // A recolour of the whole group doesn't identify a selection mark.
+        const unchanged = labels.some(([r], i) => {
+          const g = group[i];
+          if (!g || g.button === before.button) return false;
+          const sibling = oinv.rows.find(z => !z.pseudo && z.t && norm(z.t) === norm(r.t));
+          const next = sibling && circleAt(oinv, sibling);
+          return next && next.side === g.side && next.size === g.size && next.dot === g.dot && next.ring.bg === g.ring.bg;
+        });
+        if (unchanged && group.every(g => g && g.side === before.side && g.size === before.size)) {
+          const tick = { part: role.part, el: 'answer tick/circle', key: role.part + ' › answer tick/circle' };
+          const ours = circleAt(iu, selected[0]![1]), item = po.t.slice(0, 30);
+          add({ part: role.part, el: 'answer card', key: role.part + ' › answer card' }, 'circle.variant', 'list', ours ? 'list' : 'none', item, 'settled', null, at);
+          add(tick, 'circle.side', before.side, ours?.side ?? 'none', item, 'settled', null, at);
+          add(tick, 'circle.size', before.size + 'px', ours ? ours.size + 'px' : 'none', item, 'settled', null, at);
+        }
+      }
+    }
     const co = bo && around(oinv.rows, bo), cu = bu && around(pinv.rows, bu), crole = cu && roleOf(cu, pinv.rows);
     if (co && cu && crole && /^answer card/.test(crole.el) && !/^answer card/.test(role.el)) {
       const CK: [string, (z: InvRow) => string][] = [['fill', z => z.bg || 'none'], ['border', z => nb(z.b)], ['shadow', z => ns(z.sh)], ['tf', z => z.tf || '']];
@@ -561,7 +772,7 @@ export function observePair(o: CaptureCard, u: CaptureCard, width: number): ObsR
   };
   const matched = diffInv(io, iu, width, (role, prop, ov, uv, item, noise, at) => put(role, prop, ov, uv, item, 'settled', noise, at));
   motionDiff(o, u, matched, iu, (role, prop, ov, uv, item, noise, at) => put(role, prop, ov, uv, item, 'enter', noise, at));
-  states(o, u, io, iu, width, put);
+  states(o, u, io, iu, matched, width, put);
   const ms = (c: CaptureCard) => c.autoLeftMs ? c.autoLeftMs + 'ms' : 'waits for tap';
   put({ key: 'section-settings › timing', part: 'section-settings', el: 'timing' }, 'timing.auto-advance', ms(o), ms(u), 'card', 'timing', Math.abs((o.autoLeftMs || 0) - (u.autoLeftMs || 0)) > 300 ? null : 'within 300 ms');
   return rows;
