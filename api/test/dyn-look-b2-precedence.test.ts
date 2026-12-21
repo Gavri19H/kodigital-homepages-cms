@@ -19,11 +19,13 @@ import { markupRecord } from "../src/public/leadgen/look/reader";
 import type { Looks, LookValues } from "../src/public/leadgen/look/shape";
 
 type Obj = Record<string, unknown>;
-const SAMPLES: unknown[] = [12, 20, 400, "12px", "own_123456", "brand_primary"];
+const COLOURS = ["own_123456", "brand_primary"];
 const setPath = (o: Obj, path: string, v: unknown) => {
   const segs = path.split(".");
   let at = o;
-  for (const k of segs.slice(0, -1)) at = (at[k] ??= {}) as Obj;
+  for (const [i, k] of segs.slice(0, -1).entries()) {
+    at = (at[k] ??= /^\d+$/.test(segs[i + 1]!) ? [] : {}) as Obj;
+  }
   at[segs.at(-1)!] = v;
   return o;
 };
@@ -34,9 +36,14 @@ function nodeOf(entry: string) {
     const [type, kind] = base!.split(":");
     const node: { type: string; props?: Obj } = { type: type! };
     if (kind) node.props = { kind };
-    if (path) setPath(node, path, true);
+    for (const clause of path?.split("&") ?? []) {
+      if (clause.startsWith("!")) continue;
+      const [field, value] = clause.split("=");
+      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
+    }
     if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
   }
+  throw new Error(`No matching node for ${entry}`);
 }
 function oneValuePreset(row: MapRow): boolean {
   if (row.look_kind !== "preset") return false;
@@ -50,7 +57,13 @@ function twoValues(row: MapRow, node: Obj = {}, scope: "part" | "funnel"): [Obj,
   const single = oneValuePreset(row);
   const keys = Object.keys(row.options);
   const options = keys.length ? keys : row.binding.valueMap.map(v => v.stored);
-  for (const v of single ? options : [...options, ...SAMPLES]) {
+  const bounds = row.look.flatMap(key => {
+    const spec = lookSpecOf(key);
+    if (typeof spec !== "object") return [];
+    return (spec.oneOf ?? [spec]).flatMap(s => typeof s === "object" ? s.int ?? s.num ?? s.px ?? [] : []);
+  });
+  const samples = bounds.map(n => n / (row.factor ?? 1));
+  for (const v of single ? options : [...options, ...samples, ...COLOURS]) {
     const record = setPath(structuredClone(node), path, v);
     const look = oldFieldOf(row, record)?.look;
     if (!look || !Object.keys(look).length || validateLook({ [row.role]: look }, scope).length) continue;
