@@ -8,6 +8,7 @@
 //   and the full-name box adds `span.lg-label` (dynamic/l1/client/inputs-text.ts:31). No other element carries the class.
 // - Address sub-field captions `label.lg-address-field-label` :4568 (multi-field address; same type as .lg-label,
 //   mirrored rule styles.ts:2446).
+// - Number unit suffixes in dynamic/l2/units.ts and dynamic/l2/client/units.ts. Only the styled suffix has a span.
 // Contact (Stack) and question group (QuestionGrid :5861) draw their questions through the same renderers, so their
 // labels sit inside those parts' roots. Not declared: part-create-account (a view over the section's own field parts,
 // no root of its own).
@@ -25,5 +26,6 @@ export const role: RoleDef = {
   elements: [
     ...PARTS.map(part => ({ part, selector: LABEL })),
     { part: "part-address", selector: "label.lg-address-field-label" },
+    { part: "part-number", selector: "span.l2-unit-label" },
   ],
 };
