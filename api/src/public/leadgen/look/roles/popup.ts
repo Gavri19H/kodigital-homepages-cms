@@ -1,4 +1,19 @@
-// Look role "popup" (draw-api v1 §5). Stub: S5 fills its elements after G1. Example of a filled role: ./_template.ts.
+// Look role "popup" (draw-api v1 §5, S5-4). Owner: "the sections are, in the CMS logic, a designless card, and the
+// theme define the design language" — a pop-up is a designless surface; the theme draws it, nothing here is a default.
+// Page-level surfaces, theme scope only in v1 (draw-api §10 CR-S5-2). The pop-up box: the section moved into the
+// fixed host inside #lg-funnel-root (dynamic/l7/client/popup.ts open: its corners, shadow and Panel colour are drawn on
+// this section, dynamic/l7/theme-popups.ts too); the host itself is a see-through full-screen layer and the backdrop
+// is not the box. The exit offer is a pop-up section in the same host (dynamic/r6-p13/client/pack.ts). The answer
+// toast (dynamic/l2/client/after-answer.ts); the r6-p11 toast copy ([data-r6-toast], r6-p11/client/pack.ts) carries
+// data-l2-toast too, so one selector draws both. No states: a pop-up is never picked or hovered.
+// CR-S5-3: none of the built-in `#lg-funnel-root …!important` rules (default-funnel/styles.ts, l9,
+// dyn-legacy.generated.ts) targets these elements.
 import type { RoleDef } from "../roles";
 
-export const role: RoleDef = { id: "popup", label: "Pop-up", owner: "S5", elements: [] };
+export const role: RoleDef = {
+  id: "popup", label: "Pop-up", owner: "S5",
+  elements: [
+    { part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]" },
+    { part: "page", selector: "[data-l2-toast]" },
+  ],
+};
