@@ -56,7 +56,7 @@ function bar(parent: HTMLElement, height: string, fillColour = themeColor("line"
 function hide(region: HTMLElement, hidden: boolean) {
   region.hidden = hidden;
   const apply = () => {
-    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back => !back.hidden);
+    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back => !back.hidden && !back.closest('[data-frame-region="back"]:is([hidden],[data-lg-screen-hidden])'));
     region.style.display = region.hidden && !backShown ? "none" : "";
   };
   apply();
@@ -249,7 +249,7 @@ function screenHeaderVisibility(header: HTMLElement | null, rows: HeaderScreen[]
 // [hidden] attribute set below. A hidden row keeps a showing Back button only.
 export const HIDDEN_PROGRESS_ROW_CSS =
   '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}' +
-  '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]))){display:none!important}';
+  '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]):not([data-frame-region="back"]:is([hidden],[data-lg-screen-hidden]) .lg-back))){display:none!important}';
 
 export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "progress"> {
   let draw: (() => void) | undefined;
