@@ -62,59 +62,6 @@ function addCss(css: string): void {
   if (style && !style.textContent?.includes(css)) style.textContent += css;
 }
 
-// CR-S5-6: only override an existing arrival or hide. Keep the default sheet
-// intact when unset, and keep per-pin values in the look's own CSS variables.
-const motionAttr = "data-lg-stick-motion";
-function stickMotion(el: HTMLElement, phase: "in" | "out", edge: Edge) {
-  const css = getComputedStyle(el);
-  const prefix = `--lg-look-motion-${phase}-`;
-  const read = (key: string) => css.getPropertyValue?.(prefix + key).trim();
-  const type = read("type"), distance = read("distance"), duration = read("duration_ms"), delay = read("delay_ms");
-  if (!type && !distance && !duration && !delay && !read("curve")) return;
-  const enter = phase === "in";
-  // A pending part becomes eligible here when l5 has already waited for its entrance.
-  const scheduled = enter && !!delay && el.getAttribute("data-lg-motion") === "in";
-  const ms = parseFloat(duration || css.getPropertyValue("--lg-dyn-motion-ms") || "300ms")
-    + (scheduled ? 0 : parseFloat(delay || "0ms"));
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-  // A missing look keeps the legacy arrival. An explicit instant arrival skips it.
-  if (type === "none" || !ms || reduced?.matches) return null;
-
-  const slide = type === "slide" || (!type && (enter || !!distance));
-  let effect = "fade", frame = "opacity:0";
-  if (type === "scale" || type === "pop") {
-    effect = "scale";
-    frame += ";transform:scale(.92)";
-  } else if (slide || type === "fade_up" || type === "fade_down") {
-    const top = slide ? edge === "top" : type === (enter ? "fade_down" : "fade_up");
-    const offset = `var(${prefix}distance,${slide ? "100%" : "16px"})`;
-    effect = (slide ? "slide-" : "fade-") + (top ? "top" : "bottom");
-    frame = (slide ? "" : "opacity:0;") + `transform:translateY(${top ? `calc(-1 * ${offset})` : offset})`;
-  }
-  const name = `lg-stick-${phase}-${effect}${scheduled ? "-scheduled" : ""}`;
-  const target = enter ? "[data-lg-stick-arriving]" : "[data-lg-stick-hide]";
-  const timing = `var(${prefix}duration_ms,var(--lg-dyn-motion-ms,300ms)) var(${prefix}curve,var(--lg-dyn-motion-ease,ease-out))`;
-  const wait = scheduled ? "0ms" : `var(${prefix}delay_ms,0ms)`;
-  addCss(`
-@keyframes ${name}{${enter ? "from" : "to"}{${frame}}}
-@media (prefers-reduced-motion:no-preference){
-${target}[${motionAttr}=${name}]{animation:${name} ${timing} ${wait} both${enter ? "" : ";pointer-events:none!important"}}
-}`);
-  return { name, ms, reduced };
-}
-
-function clearArrival(el: HTMLElement) {
-  el.removeEventListener("animationend", onArrivalEnd);
-  el.removeEventListener("animationcancel", onArrivalEnd);
-  el.removeAttribute("data-lg-stick-arriving");
-  el.removeAttribute(motionAttr);
-}
-
-function onArrivalEnd(this: HTMLElement, event: AnimationEvent) {
-  const name = this.getAttribute(motionAttr) ?? "lg-stick-in-" + this.getAttribute("data-lg-stick-arriving");
-  if (event.target === this && (!event.animationName || event.animationName === name)) clearArrival(this);
-}
-
 function applyScreenFrame(screen: ScreenLook, root: HTMLElement): () => void {
   const frame = root.closest("#lg-funnel-root");
   const rules: string[] = [];
@@ -208,7 +155,6 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
   const added = { top: 0, bottom: 0 };
   const arrived = new Set<HTMLElement>();
   const hiding = parts.filter(el => el.hasAttribute("data-lg-stick-hide"));
-  const leaving = new Map<HTMLElement, () => void>();
   let active = true;
   const delayed = parts.filter(el => el !== timer && el.dataset.lgStick === "bottom_after_first");
   const first = delayed.length ? root.querySelector("[data-component-type],[data-lg-dyn]") : null;
@@ -265,8 +211,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       let fadeHeight = 0;
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
-        // A scale effect changes the painted rectangle, never the room in the stack.
-        const size = el.getAttribute(motionAttr)?.includes("-scale") ? el.offsetHeight : el.getBoundingClientRect().height;
+        const size = el.getBoundingClientRect().height;
         height += size;
         if (el.hasAttribute("data-lg-pin-fade") && !el.hasAttribute("data-lg-stick-hidden") && size) {
           fadeHeight = size + (parseFloat(getComputedStyle(el).bottom) || 0);
@@ -286,49 +231,14 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     }
   }
 
-  function atEnd() {
-    return root.getBoundingClientRect().bottom - added.bottom <= window.innerHeight + 1;
-  }
-
-  // Keep the pin's room until its exit finishes. Scrolling back or leaving
-  // the screen cancels the exit without ever applying the hidden state.
-  function startExit(el: HTMLElement): boolean {
-    const motion = stickMotion(el, "out", el.getAttribute("data-lg-stick-active") === "top" ? "top" : "bottom");
-    if (motion || el.hasAttribute(motionAttr)) clearArrival(el);
-    if (!motion) return false;
-    el.setAttribute(motionAttr, motion.name);
-    const finish = () => {
-      cancel();
-      if (!active || root.hidden || !el.hasAttribute("data-lg-stick-active") || !atEnd()) return;
-      el.setAttribute("data-lg-stick-hidden", "");
-      layout();
-    };
-    const timeout = setTimeout(finish, motion.ms);
-    const cancel = () => {
-      clearTimeout(timeout);
-      motion.reduced?.removeEventListener?.("change", finish);
-      leaving.delete(el);
-      el.removeAttribute(motionAttr);
-    };
-    motion.reduced?.addEventListener?.("change", finish);
-    leaving.set(el, cancel);
-    return true;
-  }
-
   // L6a-28 K6a-33: hidden while the bottom of the screen's content is in view.
   function checkEnd() {
     if (!active || root.hidden) return;
-    const endVisible = atEnd();
+    const atEnd = root.getBoundingClientRect().bottom - added.bottom <= window.innerHeight + 1;
     let changed = false;
     for (const el of hiding) {
-      const hide = endVisible && el.hasAttribute("data-lg-stick-active");
-      const cancel = leaving.get(el);
-      if (cancel) {
-        if (!hide) cancel();
-        continue;
-      }
+      const hide = atEnd && el.hasAttribute("data-lg-stick-active");
       if (el.hasAttribute("data-lg-stick-hidden") === hide) continue;
-      if (hide && startExit(el)) continue;
       el.toggleAttribute("data-lg-stick-hidden", hide);
       changed = true;
     }
@@ -360,7 +270,6 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     fixed.top.length = fixed.bottom.length = 0;
     nested.clear();
     if (root.hidden) {
-      for (const cancel of leaving.values()) cancel();
       reservePageEnd(0);
       window.removeEventListener("scroll", checkNested);
       if (hiding.length) window.removeEventListener("scroll", checkEnd);
@@ -398,16 +307,10 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     // L6a-28 K6a-32: Slides in, once per screen visit, when the part is first fixed to its edge.
     for (const edge of edges) {
       for (const el of fixed[edge]) {
-        if (arrived.has(el) || leaving.has(el) || !el.hasAttribute("data-lg-stick-arrive")) continue;
+        if (arrived.has(el) || !el.hasAttribute("data-lg-stick-arrive")) continue;
         arrived.add(el);
-        const motion = stickMotion(el, "in", edge);
-        if (motion === null) continue;
-        if (motion) {
-          el.setAttribute(motionAttr, motion.name);
-          el.addEventListener("animationcancel", onArrivalEnd);
-        }
         el.setAttribute("data-lg-stick-arriving", edge);
-        el.addEventListener("animationend", onArrivalEnd);
+        el.addEventListener("animationend", () => el.removeAttribute("data-lg-stick-arriving"), { once: true });
       }
     }
     layout();
@@ -447,8 +350,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     window.removeEventListener("scroll", checkNested);
     if (hiding.length) window.removeEventListener("scroll", checkEnd);
     for (const el of parts) {
-      leaving.get(el)?.();
-      clearArrival(el);
+      el.removeAttribute("data-lg-stick-arriving");
       el.removeAttribute("data-lg-stick-hidden");
     }
     reset();
