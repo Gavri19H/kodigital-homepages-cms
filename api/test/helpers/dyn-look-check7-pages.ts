@@ -1,6 +1,6 @@
 // Check 7 (S2 slice 3.7) drawing harness: one look saved through the real admin handler, one place drawn. Owner: "the
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — the look is saved on
-// the funnel's saved theme (the design language) and the same card is drawn in the place under test.
+// the funnel's saved theme (the design language) or the chart part that owns the setting.
 // The I4 approach (test/dyn-look-i4-four-places.test.ts setup / saveLook / drawAll), copied here because the I4 test
 // exports none of it: sqlite seeded from the committed production-config fixture, one newer-engine funnel with a saved
 // theme picked at run time (no ids written here), the theme saved by PATCH /api/admin/leadgen/themes/:id {looks}
@@ -30,12 +30,16 @@ import { progressArea } from "../../src/public/leadgen/dynamic/l6/progress-area"
 import { projectCheckout } from "../../src/public/leadgen/dynamic/l9/model";
 import { valueCanvasScript } from "../../src/public/leadgen/dynamic/r6-p06/preview-values";
 import { paintLayoutCanvas } from "../../src/public/leadgen/dynamic/r6-p07/canvas";
-import { LOOK_SCOPE, ROLES, lookKeyOffered, roleById, roleSelectors } from "../../src/public/leadgen/look/index";
+import { bindChartCanvas } from "../../src/public/leadgen/dynamic/r6-p10/canvas";
+import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
+import { LOOK_SCOPE, ROLES, lookKeyOffered, lookSaveRequests, planLookSave, roleById, roleSelectors,
+  type LookValues } from "../../src/public/leadgen/look/index";
+import { MAP_ROWS } from "../../src/public/leadgen/look/map/index";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
 import themes from "../fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 import { todayRenderer, type Renderer } from "./dyn-look-base";
-import { parts as charts } from "./dyn-look-check7-charts";
+import { chartDrawing, parts as charts } from "./dyn-look-check7-charts";
 import { parts as indicators } from "./dyn-look-check7-indicators";
 import { makePart, parts as inputs } from "./dyn-look-check7-inputs";
 import { parts as surfaces } from "./dyn-look-check7-surfaces";
@@ -247,9 +251,9 @@ function shellFor(today: Renderer, variant: Row, section: Row): string {
     { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string });
 }
 
-// Studio paints comparisons and slides from the saved draft outside the script-free iframe.
+// Studio paints comparisons, slides and charts from the saved draft outside the script-free iframe.
 // Use its actual painters on the admin reply, including the Preview pane's own load path.
-const ASSEMBLE_COMPARISON = `(async ({ html, canvas, state, slides }) => {
+const ASSEMBLE_STUDIO = `(async ({ html, canvas, state, slides, chart }) => {
   const pane = document.createElement("iframe");
   pane.setAttribute("sandbox", "allow-same-origin");
   if (canvas) pane.id = "lg-studio-canvas-frame";
@@ -258,7 +262,17 @@ const ASSEMBLE_COMPARISON = `(async ({ html, canvas, state, slides }) => {
   const loaded = new Promise(resolve => pane.onload = resolve);
   document.body.appendChild(pane);
   await loaded;
-  if (slides) {
+  if (chart) {
+    // Feed Studio's helper frame the real runtime reply for the same section.
+    window.__LG_INSPECTOR__ = { studio: { state: () => state, draftSection: () => state } };
+    pane.chartRequest = chart.request;
+    pane.chartAnswers = chart.reply.preview.chart_answers;
+    const fetch = async () => ({ ok: true, json: async () => chart.reply });
+    const done = Promise.all(Array.from(pane.contentDocument.querySelectorAll('[data-lg-dyn="Visual"]'),
+      host => new Promise(resolve => host.addEventListener("${EVENT_VISUAL_FINISHED}", resolve, { once: true }))));
+    ${bindChartCanvas}
+    await Promise.race([done, new Promise(resolve => setTimeout(resolve, 3000))]);
+  } else if (slides) {
     const drawLayout = ${embedFn(paintLayoutCanvas)};
     drawLayout(pane.contentDocument, state.content.components, {}, ${embedFn(rankBarWidth)}, ${JSON.stringify(rankBarCss)});
   } else {
@@ -278,8 +292,15 @@ function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page
     const hasSlides = (node: LeadgenComponentNode): boolean =>
       entryForNode(node) === "part-slides" || !!node.children?.some(hasSlides);
     const slides = content.components.some(hasSlides);
-    if (!slides && (stage !== h.everyPart || section.section_name !== "part-beforeafter")) return html;
-    return assemble(ASSEMBLE_COMPARISON, { html, canvas: place === "canvas", slides,
+    let chart;
+    if (stage === h.everyPart && section.section_name === triggerPart.chart_drawing) {
+      const { funnel, variant } = stage;
+      const request = { ...playBody(section, funnel, variant), studio_canvas: true,
+        studio_funnel: funnel.public_id, studio_variant: variant.public_id };
+      chart = { request, reply: JSON.parse(await h.admin.preview(h.env.DB, h.env, request)) };
+    }
+    if (!chart && !slides && (stage !== h.everyPart || section.section_name !== "part-beforeafter")) return html;
+    return assemble(ASSEMBLE_STUDIO, { html, canvas: place === "canvas", slides, chart,
       state: { public_id: section.public_id, content } });
   });
 }
@@ -292,7 +313,7 @@ async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, 
     return canvasDocument(shell, await h.admin.preview(h.env.DB, h.env, body));
   }
   const body = playBody(section, funnel, variant, place === "preview");
-  if (stage === h.everyPart && /"Checkout"/.test(String(section.content_json))) {
+  if (stage === h.everyPart && /"(Checkout|Visual)"/.test(String(section.content_json))) {
     if (place === "preview") body.studio_preview = true;
     else Object.assign(body, { studio_funnel: funnel.public_id, studio_variant: variant.public_id });
   }
@@ -343,9 +364,10 @@ async function roleIn(doc: string, role: string): Promise<{ n: number; after: bo
 }
 
 // These targets need a particular stored example: the staying toast, a required field,
-// two placed neighbours, or a picture following the answer text for place.above_after.
+// two placed neighbours, a picture after the answer text, or both kinds of segmented chart.
 const triggerPart: Readonly<Record<string, string>> = {
   popup: "part-group", error_text: "part-email", slot: "part-card", answer_picture: "part-multi-select",
+  chart_drawing: "part-bars-chart",
 };
 
 // Several tiles can share a selector. Prefer the variant the group made usable for this role.
@@ -416,21 +438,49 @@ function stageOfPage(h: Check7Harness, role: string): Promise<Stage> {
   return pending;
 }
 
+// Put both targets on one screen: Studio draws one section and the visitor
+// client only starts a Visual's fill when its screen is entered.
+function chartSection(stage: Stage): Row {
+  const bars = stage.sections.find(s => s.section_name === triggerPart.chart_drawing);
+  const scale = stage.sections.find(s => s.section_name === "part-scale");
+  if (!bars || !scale) throw new Error("Missing check 7 bars or scale tile");
+  const content = parse(bars.content_json) as { components: Obj[] };
+  const other = parse(scale.content_json) as { components: Obj[] };
+  chartDrawing(content.components[1]!, other.components[1]!);
+  content.components.push(other.components[1]!);
+  const { errors } = validateSectionContent(content, "button");
+  if (errors.length) throw new Error(`Invalid check 7 charts: ${JSON.stringify(errors)}`);
+  return { ...bars, content_json: JSON.stringify(content) };
+}
+
 /** Keep the fixture where it draws the role, including both X34 progress drawings. The visitor page
  *  draws the entire selected version, the other places draw one of that version's sections. */
 export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
   progress: Progress | null = progressOf(role)): Promise<string> {
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
+  const chart = role === "chart_drawing" && h.everyPart;
+  const savedPart = chart && isObj(record.stored) && isObj(record.draft);
+  const paired = chart && (savedPart ? (place === "page" ? record.stored : record.draft) as Row : chartSection(chart));
   if (place === "page") {
     const stage = role === undefined || progress !== null ? h : await stageOfPage(h, role);
     for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
+    if (paired) {
+      const input = structuredClone(stage.input);
+      // Move the scale, keeping the rest of the catalogue and the cached version intact.
+      const scale = input.sections.find(s => s.section.section_name === "part-scale")!.section;
+      const content = parse(scale.content_json) as { components: Obj[] };
+      content.components.pop();
+      scale.content_json = JSON.stringify(content);
+      input.sections.find(s => s.section.id === paired.id)!.section.content_json = String(paired.content_json);
+      return h.today.page(input, savedPart ? h.record : record);
+    }
     return h.today.page(progress === null ? stage.input : h.progress[progress].input, record);
   }
   if (role === undefined) return drawSection(h, h, place, h.section, progress);
   const own = await sectionFor(h, h, place, role, progress);
   if (own || progress !== null || !h.everyPart) return drawSection(h, h, place, own ?? h.section, progress);
-  const every = await sectionFor(h, h.everyPart, place, role, null);
+  const every = paired || await sectionFor(h, h.everyPart, place, role, null);
   return drawSection(h, h.everyPart, place, every ?? h.everyPart.section);
 }
 
@@ -613,10 +663,45 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
   return pending;
 }
 
-/** Saves `look` for `role` on the funnel's saved theme through the real PATCH /themes/:id handler (from the fixture's
- *  themes each time); the stored record, or why not. */
+/** The two tiles own their modes and counts, which would override a theme save.
+ *  Plan the edit on that tile so the corresponding old fields are cleared. */
+async function saveChartLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
+  if (!h.everyPart) return "Missing check 7 every-part fixture";
+  const { Records, saveControl } = await import("./dyn-look-editor-save");
+  const section = chartSection(h.everyPart);
+  const variant = look["place.variant"];
+  const index = variant === "smooth" || variant === "blocks" || variant === "one_colour" ? 2 : 1;
+  const node = (parse(section.content_json) as { components: Obj[] }).components[index]!;
+  const target = { scope: "part" as const, section, path: [index], qid: String(node.question_id), type: String(node.type) };
+  const plan = planLookSave({ scope: "part", targetId: String(section.public_id), rows: MAP_ROWS, role, changes: look as LookValues,
+    current: { section, nodePath: target.path } });
+  const { content_json } = lookSaveRequests(plan)[0]!.body as { content_json: { components: Obj[] } };
+  const records = new Records({ ...h, ...h.everyPart });
+  records.remember(section);
+  try {
+    h.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE id=?").run(section.content_json, section.id);
+    const error = await saveControl(h, target, () => content_json.components[index]!);
+    if (error) return error;
+    const stored = records.stored(target, role).look;
+    if (!isDeepStrictEqual({ [role]: stored }, plan.looks) ||
+        Object.keys(look).some(key => !isDeepStrictEqual(stored[key], look[key]))) {
+      return `the part save kept ${JSON.stringify(stored)} instead of ${JSON.stringify(look)}`;
+    }
+    // Studio opens the mapped read-back view (ui-sections.ts). The visitor gets
+    // the stored row, without any of the inspector's draft fields.
+    const opened = await adminCall(h.env, "GET", `/sections/${section.public_id}?look_view=1`);
+    if (opened.status !== 200) return `the saved chart could not be reopened (${opened.status})`;
+    return { stored: records.section(target), draft: { ...section, content_json: JSON.stringify(JSON.parse(opened.text).content_json) } };
+  } finally { records.reset(); }
+}
+
+/** Save through the real admin handler from the original fixture each time.
+ *  The bar widget and chart variants (including the count round) belong to the part. */
 export async function saveLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
   h.store.set(THEMES_KEY, h.themesJson);
+  if (role === "chart_drawing" && ("box.bar_colour" in look || "box.bar_colour_mode" in look || "place.variant" in look)) {
+    return saveChartLook(h, role, look);
+  }
   const res = await adminCall(h.env, "PATCH", `/themes/${encodeURIComponent(h.themeId)}`, { looks: { [role]: look } });
   if (res.status !== 200) return `the theme save was refused (${res.status} ${res.text.slice(0, 160)})`;
   const record = (JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>)[h.themeId];

@@ -60,7 +60,7 @@ it("SC14 keeps every unresolved catalogue id in G2 and catches a visual control 
   const parity = i5.checkParity(all, rows, shapeKeys, "G2");
   const unresolved = census.unclassified.map(c => "not mapped (G2): " + c.control);
   console.log(`SC14 census listed=${parity.listed} mapped=${parity.mapped} G2_unresolved=${unresolved.length}`);
-  expect(parity.listed).toBe(1703);
+  expect(parity.listed).toBe(1710);
   expect(parity.mapped + unresolved.length).toBe(parity.listed);
   expect(parity.problems.slice().sort()).toEqual(unresolved.sort());
   const visual = find("theme-frame/logos/images/alignment").row!;

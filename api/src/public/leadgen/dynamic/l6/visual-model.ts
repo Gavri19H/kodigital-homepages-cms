@@ -397,7 +397,9 @@ const segmentFields = object<Partial<Segments>>("Segment settings", () => ({}), 
   corner_px: segmentPixels,
 });
 const readSegments: Reader<Segments> = (value, path, issues) => {
-  const { count, gap_px, corner_px } = segmentFields(value, path, issues) ?? {};
+  // Match the inspector's absent options while still validating every supplied value.
+  const settings = isRecord(value) ? { gap_px: 2, corner_px: 2, ...value } : value;
+  const { count, gap_px, corner_px } = segmentFields(settings, path, issues) ?? {};
   if (count !== undefined && gap_px !== undefined && corner_px !== undefined) return { count, gap_px, corner_px };
 };
 

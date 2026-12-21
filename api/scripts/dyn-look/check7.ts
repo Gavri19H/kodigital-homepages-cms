@@ -19,7 +19,7 @@ import {
   type LookValue, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
-import { isRowMembership } from "../../src/public/leadgen/look/binding-fields";
+import { bindingFields, isRowMembership } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { bindingHomes } from "../../src/public/leadgen/look/project";
 import { endsWithSelector, splitSelectorList } from "../../src/public/leadgen/look/roles";
@@ -212,6 +212,28 @@ const markup = (prop: string, drawings: Record<string, string>): Check => ({
   markup: true, props: [prop], samples: Object.keys(drawings), want: v => drawings[String(v)],
 });
 
+// Q11(b): keep the host checks below. In the count save, measure these lengths again on the cells.
+const CELL_EXPECT: Readonly<Record<string, Check>> = {
+  "place.gap": { ...pxOf("cell gap", [7, 4]), markup: true },
+  "box.corners.all": { ...pxOf("cell radius", [6, 3]), markup: true },
+};
+const BAR_PART = "part-bars-chart", SCALE_PART = "part-scale";
+// Two different item colours make both a broadcast and a swapped pair observable.
+const barColour: Check = {
+  markup: true, props: ["bar fills"],
+  samples: [{ items: { 0: "#276591", 1: "#B5179E" } }, { items: { 0: "#A53860", 1: "#2D6A4F" } }],
+  want: (v, el, c) => {
+    // On the unsorted bars fixture each unselected row must retain its fill.
+    const fills = baseline(el, c)?.["bar fills"]?.split(" | ") ?? [];
+    const items = (v as { items: Record<string, string> }).items;
+    for (const [index, colour] of Object.entries(items)) {
+      if (+index >= fills.length) return `${colourRgb(colour, el)} on missing bar ${+index + 1}`;
+      fills[+index] = colourRgb(colour, el);
+    }
+    return fills.join(" | ");
+  },
+};
+
 /** A direct value, a preset (keyed by the old stored value), or an option with its own path.
  *  An empty action row, a desktop twin or a choice outside the binding cannot prove a base key. */
 function bindsMarkup(row: MapRow, key: string, value: LookValue): boolean {
@@ -221,7 +243,9 @@ function bindsMarkup(row: MapRow, key: string, value: LookValue): boolean {
   const homes = bindingHomes(row);
   const run = row.role === "slot" && key === "place.row" && b.kind === "action";
   if (run && (!isRowMembership(b) || homes.length !== 2 || !row.look.includes(key) || !lookKeyOffered(row.role, key))) return false;
-  const home = run || homes.length === 1 || Object.values(b.typePaths ?? {}).some(Boolean);
+  // The bar widget has two independent destinations. Only the field for this key can prove its binding.
+  const home = b.fields ? bindingFields(row).some(s => s.fields.some(f => f.role === row.role && f.key === key))
+    : run || homes.length === 1 || Object.values(b.typePaths ?? {}).some(Boolean);
   const options = Object.entries(row.options).filter(([, values]) => values[key] === value);
   if (options.length) return options.some(([name]) => {
     const entries = b.valueMap.filter(e => (typeof e.stored === "string" ? e.stored : JSON.stringify(e.stored)) === name);
@@ -233,6 +257,10 @@ function bindsMarkup(row: MapRow, key: string, value: LookValue): boolean {
 
 /** Base keys and motion pairs → what the element shows. Samples are distinct across keys that share a property. */
 export const EXPECT: Readonly<Record<string, Check>> = {
+  "box.bar_colour_mode": markup("bar fill pattern", {
+    one: "one fill across bars", position: "fills blended by position", per_bar: "individual bar fills",
+  }),
+  "box.bar_colour": barColour,
   "box.fill.type": one("background-image", ["gradient"], gradient),
   "box.fill.colour": one("background-color", ["#13579B", "#2D6A4F"], (v, el) => colourRgb(v, el)),
   "box.fill.colour2": one("background-image", ["#6E2C91", "#8A5A00"], gradient),
@@ -333,7 +361,10 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     pills: "rounded pill", buttons: "plain answer button",
     no_label: "hidden step label", label: "visible step label",
     row: "wrapping logo row", grid: "four-column logo grid",
+    continuous: "continuous bars", segments: "segmented bars",
+    smooth: "smooth scale gradient", blocks: "scale blocks", one_colour: "solid scale track",
   }),
+  "place.segment_count": { markup: true, props: ["cells per track"], samples: [5, 7], want: String },
   "place.content_align": {
     props: ["justify-content", "align-items", "text-align", "flex-direction"], samples: ["right", "left", "center"],
     drawn: (css, el) => {
@@ -705,6 +736,95 @@ function measureInPage(arg: MeasureArg): Measured[] {
     if (between.every(s => top(row) < top(s))) return "directly below header";
     return between.every(s => top(row) > top(s)) ? "above section" : "";
   };
+  // l6 draws the fill as the track's first child. A label, value or tick can be
+  // on either side of the track, and behind-label bars can have an extra wrapper.
+  const hasArea = (e: DomEl | null): e is DomEl => {
+    if (!shown(e)) return false;
+    const box = e.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
+  };
+  const solid = (e: DomEl) => {
+    const image = style(e, "background-image"), colour = style(e, "background-color");
+    return (image && image !== "none") || colour === "transparent" || /^rgba\(.*,\s*0\)$/.test(colour) ? "" : colour;
+  };
+  const painted = (e: DomEl) => hasArea(e) && (!!solid(e) || style(e, "background-image").startsWith("linear-gradient("));
+  const barFill = (row: DomEl) => {
+    const children = Array.from(row.children);
+    for (const track of [...children, ...children.flatMap(child => Array.from(child.children))]) {
+      const fill = track.children[0];
+      if (!fill || !hasArea(track) || !["flex", "grid"].includes(style(track, "display"))) continue;
+      if (fill.children[0]?.matches("[data-lg-dyn-bar-seg]") || (!fill.children.length && painted(fill))) return fill;
+    }
+    return null;
+  };
+  const uniform = (values: string[]) => values.every(v => v === values[0]) ? values[0] ?? "" : "mixed: " + [...new Set(values)].join(", ");
+  const barPattern = (el: DomEl, fills: string[]) => {
+    if (fills.length < 2) return "a single bar cannot show a colour pattern";
+    if (fills.some(f => !f)) return "missing or mixed bar fill";
+    if (fills.every(f => f === fills[0])) return "one fill across bars";
+    const ink = (role: string) => toRgb(style(el, `--lg-dyn-role-${role}`));
+    // Distinct witnesses for the two indexed items in the per-bar save.
+    if (fills[0] === ink("accent") && fills[1] === ink("error")) return "individual bar fills";
+    // Default position endpoints. Chromium can report the intermediate sRGB mix as color(srgb …).
+    const other = `unexpected fills (${fills.join(", ")})`;
+    if (fills[0] !== ink("brand_primary") || fills.at(-1) !== ink("success")) return other;
+    const channels = (colour: string) => {
+      const scale = colour.startsWith("color(srgb ") ? 255 : 1;
+      return (colour.match(/[\d.]+/g) ?? []).map(v => Number(v) * scale);
+    };
+    const start = channels(fills[0]!), end = channels(fills.at(-1)!);
+    const blended = fills.every((f, i) => {
+      const actual = channels(f);
+      return actual.length === 3 && actual.every((v, k) =>
+        Math.abs(v - (start[k]! + (end[k]! - start[k]!) * i / (fills.length - 1))) <= 0.5);
+    });
+    return blended ? "fills blended by position" : other;
+  };
+  const chartDrawing = (el: DomEl): Record<string, string> => {
+    if (!shown(el)) return {};
+    const scale = el.querySelector("[data-lg-dyn-scale-bar]"), bars = el.querySelector("[data-lg-dyn-bars]");
+    const tracks: DomEl[] = [];
+    if (hasArea(scale)) tracks.push(scale);
+    else if (shown(bars)) {
+      for (const row of Array.from(bars.children)) {
+        const fill = barFill(row);
+        if (!shown(row) || !hasArea(fill)) return {};
+        tracks.push(fill);
+      }
+    }
+    if (!tracks.length) return {};
+    const groups = tracks.map(track => Array.from(track.children).filter(c =>
+      c.matches(scale ? "[data-lg-dyn-scale-block]" : "[data-lg-dyn-bar-seg]")));
+    const cells = groups.flat();
+    const out: Record<string, string> = {};
+    if (cells.length) {
+      if (!cells.every(painted) || groups.some(g => g.length < 2)) return {};
+      out["cells per track"] = uniform(groups.map(g => String(g.length)));
+      if (groups.every(g => g.length === groups[0]!.length)) out["drawing kind"] = scale ? "scale blocks" : "segmented bars";
+      out["cell radius"] = uniform(cells.map(cell => style(cell, "border-radius")));
+      // Measure edge to edge, including reversed columns and RTL. l6 can reduce a declared gap with negative margins.
+      out["cell gap"] = uniform(groups.flatMap(group => group.slice(1).map((cell, i) => {
+        const a = group[i]!.getBoundingClientRect(), b = cell.getBoundingClientRect();
+        const across = Math.max(a.left - b.left - b.width, b.left - a.left - a.width);
+        const down = Math.max(a.top - b.top - b.height, b.top - a.top - a.height);
+        if (across >= 0 && down >= 0) return "cells on different lines";
+        return `${Number(Math.max(across, down).toFixed(3))}px`;
+      })));
+    } else if (scale) {
+      if (style(scale, "background-image").startsWith("linear-gradient(")) out["drawing kind"] = "smooth scale gradient";
+      else if (solid(scale)) out["drawing kind"] = "solid scale track";
+    } else if (tracks.every(painted)) out["drawing kind"] = "continuous bars";
+    if (!scale) {
+      const fills = tracks.map((track, i) => {
+        if (!cells.length) return solid(track);
+        const filled = groups[i]!.filter(c => c.matches("[data-lg-dyn-filled]")).map(solid);
+        return filled.every(f => f === filled[0]) ? filled[0] ?? "" : "";
+      });
+      if (fills.every(Boolean)) out["bar fills"] = fills.join(" | ");
+      out["bar fill pattern"] = barPattern(el, fills);
+    }
+    return out;
+  };
   const variant = (el: DomEl) => {
     if (arg.role === "brand_strip") {
       const strip = el.querySelector(".lg-logo-strip");
@@ -772,6 +892,7 @@ function measureInPage(arg: MeasureArg): Measured[] {
     return border !== fill && style(choice, "border-top-width") === "2px" && style(choice, "border-top-style") === "solid"
       ? "outlined selection" : "";
   };
+  const chartProps = ["drawing kind", "cells per track", "cell gap", "cell radius", "bar fills", "bar fill pattern"];
   const read = (el: DomEl, sel: string, pseudo: string) => {
     if (el.getAttribute("data-check7") === null) el.setAttribute("data-check7", String(count++));
     const n = Number(el.getAttribute("data-check7"));
@@ -779,7 +900,13 @@ function measureInPage(arg: MeasureArg): Measured[] {
     const cs = w.getComputedStyle(el, pseudo || null);
     const own = w.getComputedStyle(el);
     const css: Record<string, string> = {};
+    let chart: Record<string, string> | undefined;
     for (const p of arg.props) {
+      if (arg.role === "chart_drawing" && chartProps.includes(p)) {
+        chart ??= chartDrawing(el);
+        css[p] = chart[p] ?? "";
+        continue;
+      }
       if (p === "part row") { css[p] = partRow(el); continue; }
       if (p === "position in frame or answer") { css[p] = region(el); continue; }
       if (p === "frame alignment") { css[p] = frameAlign(el); continue; }
@@ -951,8 +1078,8 @@ export interface LoadResult {
 export interface LoadInput {
   page: Page;
   role: RoleDef;
-  /** The place's document: without a look (null), or after saving `look` for the role through the real handler. Throws a
-   *  plain-English reason when the save is refused. */
+  /** The place's document: without a look (null), or after saving `look` for the role through the real handler.
+   *  Indexed bar colours require a part save. Throws a plain-English reason when the save is refused. */
   draw(look: Record<string, LookValue> | null): Promise<string>;
   /** Samples tried before the table's own, per key (X34: a fill colour with alpha 0); the table's `want` still says
    *  what they must draw. */
@@ -1130,8 +1257,11 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   const { keys, skipped } = phaseKeys(role);
   const markupKeys = keys.filter(key => checkOf(key)?.markup);
   const markupProps = markupKeys.flatMap(key => checkOf(key)!.props);
+  const chart = role.id === "chart_drawing";
+  if (chart) markupProps.push(...Object.values(CELL_EXPECT).flatMap(check => check.props));
   const rows = MAP_ROWS.filter(row => row.role === role.id && row.kind === "look");
-  const bound = (key: string, v: LookValue) => rows.some(row => bindsMarkup(row, key, v));
+  const bound = (key: string, v: LookValue, part?: string) =>
+    rows.some(row => (!part || row.entry === part) && bindsMarkup(row, key, v));
   const states = PHASE_STATES.filter(name => !skipped.includes(name));
   const results = new Map<string, KeyResult>();
   const fail = (key: string, message: string) => results.set(key, { ok: false, message });
@@ -1150,7 +1280,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   const bleedReference = role.id === "answer_picture" ? "--check7-media-inset" : "--check7-inline-size";
   const base = await measure(page, role, { ...arg, props: [...arg.props, bleedReference, ...markupProps] }, states);
   if (!base.all.length) {
-    for (const key of keys) fail(key, `no ${role.id} element is drawn in this place`);
+    for (const key of keys) fail(key, `${key}: no ${role.id} element is drawn in this place`);
     return { results, elements: 0 };
   }
   // place.above_after: the first role (shape order) whose element sits right before one of this role's elements.
@@ -1160,11 +1290,17 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   const unseen = afterRole === null ? ROLES.find(r => base.all.some(m => m.sib === r.id))?.id ?? null : null;
   const baseCss = new Map(base.all.map(m => [`${m.n}${m.pseudo}`, m.css]));
   const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole ?? unseen}` : key;
-  const valid = (key: string, v: LookValue) => validateLook({ [role.id]: { [stored(key)]: v } }, "theme").length === 0;
-  const candidates = (key: string, check: Check) => {
+  const valid = (key: string, v: LookValue) => {
+    // The bar widget addresses items at part scope. A scalar theme colour cannot select a bar.
+    const indexed = key === "box.bar_colour";
+    if (indexed && !(typeof v === "object" && "items" in v)) return false;
+    const scope = indexed || key === "box.bar_colour_mode" ? "part" : "theme";
+    return validateLook({ [role.id]: { [stored(key)]: v } }, scope).length === 0;
+  };
+  const candidates = (key: string, check: Check, part?: string) => {
     const samples = [...(first?.[key] ?? []), ...samplesOf(key, check)].filter(v => valid(key, v));
     if (!check.markup) return samples;
-    const mapped = samples.filter(v => bound(key, v));
+    const mapped = samples.filter(v => bound(key, v, part));
     // Keep the save and the measurement even for a role with no binding. Report that gap below.
     return mapped.length ? mapped : samples;
   };
@@ -1178,7 +1314,6 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
 
   // Samples, per save: every key's first valid sample, then per key the valid sample that differs from the baseline on
   // the most elements it can show on (the first such). A key whose every sample equals the baseline proves nothing.
-  const blind = new Map<string, string>();
   // place.above can never show beside place.above_after when every element of the role follows the same role (the
   // after value wins by design), so it gets the later save, where place.above_after is not set.
   // X29/X30: a gap is measured on the page as drawn, so the spacing keys get saves of their own, apart from sizes and
@@ -1206,35 +1341,53 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
   const rounds = Array.from({ length: 6 + separate.length }, (_, i) => keys.filter(k => roundOf(k) === i));
   // A state's border shows only on a border that is drawn: the state save keeps the border style (measured again there).
   if (rounds[5]!.some(k => STATE_KEY.exec(k)?.[2]?.startsWith("border_")) && keys.includes("box.border.style")) rounds[5]!.push("box.border.style");
-  const looks = rounds.map(round => {
+  // The two chart kinds share a role, but their markup choices are disjoint. Measure each present
+  // kind in its own save. Without a suitable chart the comparison must still run and fail.
+  const onPart = (el: Measured, part: string) => role.elements.some(e => e.part === part && e.selector === el.sel);
+  const parts = chart ? [BAR_PART, SCALE_PART].filter(part => base.all.some(el => onPart(el, part))) : [];
+  const saves = rounds.flatMap((round): { round: string[]; part?: string }[] => {
+    if (!chart) return [{ round }];
+    if (round.includes("box.bar_colour") || round.includes("box.bar_colour_mode")) return [{ round, part: BAR_PART }];
+    if (!round.includes("place.variant") && !round.includes("place.segment_count")) return [{ round }];
+    if (round.includes("place.segment_count")) round = [...round, ...Object.keys(CELL_EXPECT)];
+    return (parts.length ? parts : [BAR_PART]).map(part => ({ round, part }));
+  });
+  for (const { round, part } of saves) {
+    const checkFor = (key: string) => (part ? CELL_EXPECT[key] : undefined) ?? checkOf(key);
+    const targets = (m: Measures) => part ? { ...m, all: m.all.filter(el => onPart(el, part)) } : m;
+    const original = targets(base);
+    const blind = new Map<string, string>();
     const look: Record<string, LookValue> = {};
     for (const key of round) {
-      const check = checkOf(key);
+      const check = checkFor(key);
       if (!check) { fail(key, "check7.ts has no expectation for this key"); continue; }
       if (key === AFTER_KEY && afterRole === null && unseen === null) { fail(key, `no element of a look role sits right before a ${role.id} element here, so it cannot show`); continue; }
-      const samples = candidates(key, check);
+      const samples = candidates(key, check, part);
       if (!samples.length) { fail(key, `validateLook refuses every sample (${check.samples.map(show).join(", ")})`); continue; }
       look[key] = samples[0]!;
     }
     for (const key of Object.keys(look)) {
-      const check = checkOf(key)!;
-      const els = elementsFor(key, base);
+      const check = checkFor(key)!;
+      const els = elementsFor(key, original);
       if (typeof els === "string") continue;
       const score = (v: LookValue) => els.filter(el => {
         const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss });
         return want !== undefined && want !== drawnOf(check, el, v);
       }).length;
-      const scored = candidates(key, check).map(v => ({ v, n: score(v) }));
+      const scored = candidates(key, check, part).map(v => ({ v, n: score(v) }));
       const best = scored.reduce((a, b) => b.n > a.n ? b : a);
       look[key] = best.v;
       if (best.n === 0 && els.length) blind.set(key, drawnOf(check, els[0]!, best.v));
     }
-    return look;
-  });
-
-  for (const look of looks) {
     if (!Object.keys(look).length) continue;
     const toSave = Object.fromEntries(Object.entries(look).map(([key, v]) => [stored(key), v]));
+    if (part) {
+      // A segmented bar needs both mode and count. These companions are inputs, never observations.
+      if ("place.segment_count" in look) toSave["place.variant"] = part === BAR_PART ? "segments" : "blocks";
+      if (look["place.variant"] === "segments" || look["place.variant"] === "blocks") toSave["place.segment_count"] = 5;
+      if ("box.bar_colour" in look) toSave["box.bar_colour_mode"] = "per_bar";
+      if (look["box.bar_colour_mode"] === "per_bar") toSave["box.bar_colour"] = { items: { 0: "accent", 1: "error" } };
+    }
     if ("box.border.sides" in look) Object.assign(toSave, SIDE_BORDER);
     // Base offsets deliberately reset at the phone breakpoint. Exercise the same coordinates at either width.
     for (const key of ["place.offset_x", "place.offset_y"]) if (key in look) toSave[key + LOOK_SHAPE.phone.suffix] = look[key]!;
@@ -1243,22 +1396,33 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
       await load(page, await draw(toSave), role.id);
       const savedStates = states.filter(name => Object.keys(look).some(key => key.startsWith(`state.${name}.`)));
       const markupKey = markupKeys.find(key => key in look);
-      const props = markupKey ? [...checkOf(markupKey)!.props] : arg.props;
+      const props = markupKey ? round.flatMap(k => checkFor(k)!.props) : arg.props;
       // Keep measure's choice of picked element the same as on the baseline (X56).
       if (markupKey && savedStates.length && arg.props.includes(TICK_PROP)) props.push(TICK_PROP);
-      drawn = await measure(page, role, { ...arg, props }, savedStates);
+      drawn = targets(await measure(page, role, { ...arg, props }, savedStates));
     } catch (e) { drawn = (e as Error).message; }
     const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss };
     for (const [key, v] of Object.entries(look)) {
       const what = `${stored(key)} = ${show(v)}`;
       const els = typeof drawn === "string" ? drawn : elementsFor(key, drawn);
-      const missing = markupKeys.includes(key) && !bound(key, v) ? `no markup binding for ${role.id} ${what}. ` : "";
+      const check = checkFor(key)!;
+      const missing = check.markup && !bound(key, v, part) ? `no markup binding for ${role.id} ${what}. ` : "";
       if (typeof els === "string") { fail(key, `${missing}saved ${what}, but ${els}`); continue; }
       // A successful redraw cannot prove a change if the state was unreachable on the original page.
-      const before = elementsFor(key, base);
+      const before = elementsFor(key, original);
       if (typeof before === "string") { fail(key, `${missing}saved ${what}, but on the baseline ${before}`); continue; }
-      const result = compare(role.id, what, checkOf(key)!, v, els, c);
+      const result = compare(role.id, what, check, v, els, c);
       if (missing) { fail(key, missing + result.message); continue; }
+      // A second chart kind or the cell measurement cannot erase an earlier failure on this key.
+      if (part && results.get(key)?.ok === false) continue;
+      if (part && els.length !== before.length) {
+        fail(key, `saved ${what}, but the place draws ${els.length} ${part} element(s) instead of ${before.length}`);
+        continue;
+      }
+      if (part && els.length && els.every((el, i) => drawnOf(check, el, v) === drawnOf(check, before[i]!, v))) {
+        fail(key, result.message + ". Unchanged from the drawing without the look, so the check proves nothing");
+        continue;
+      }
       const same = blind.get(key);
       results.set(key, result.ok && same !== undefined
         ? { ok: false, message: `saved ${what}, but every sample equals what the place draws without the look ("${same}"), so the check proves nothing` }

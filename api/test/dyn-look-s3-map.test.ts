@@ -58,7 +58,7 @@ export function parityProblems(rows: Row[], universe: string[]): string[] {
 
 type Shape = { values: Record<string, unknown>; states: { names: string[]; values: Record<string, unknown> };
   motion: { phases: string[]; values: Record<string, unknown> }; roles: { id: string }[]; desktop: { suffix: string } };
-const shape = (): Shape => JSON.parse(readFileSync(`${lookDir}shape.v1.json`, "utf8"));
+const shape = (): Shape => JSON.parse(readFileSync(`${lookDir}shape.v2.json`, "utf8"));
 
 export function badKeys(row: Row, s: Shape): string[] {
   const roles = s.roles.map(r => r.id);
@@ -111,7 +111,7 @@ describe("dyn-look-s3-map", () => {
       .filter(p => !g1Open.has(p.replace(/^row without kind: /, "")))).toEqual([]));
   });
 
-  describe("every look row targets a key in look-shape.v1.json", () => {
+  describe("every look row targets a key in look-shape.v2.json", () => {
     it("planted: a misspelled key is caught", () => {
       expect(badKeys({ control: "a", entry: "x", kind: "look", role: "body_text", look: ["text.sizee"] }, shape())).toEqual(["text.sizee"]);
     });

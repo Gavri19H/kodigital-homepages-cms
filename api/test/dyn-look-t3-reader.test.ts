@@ -40,6 +40,19 @@ const samples = [
   { row: label, value: "label", stored: true },
   { row: label, value: "no_label", stored: false },
   { row: marker, value: "outline", stored: "outline" },
+  { row: mapping("chart_drawing", "box.bar_colour", colour.binding), value: "#Ab12Cd", stored: "own_Ab12Cd" },
+  { row: mapping("chart_drawing", "box.bar_colour_mode", { owner: "part", path: "props.dyn.chart.bar_colour", valueMap: [] }),
+    value: "per_bar", stored: "per_bar" },
+  { row: mapping("brand_strip", "place.brand_slot", { owner: "frame", path: "brand_logos.slot", valueMap: [] }),
+    value: "above_header", stored: "above_header" },
+  { row: mapping("brand_strip", "place.frame_align", { owner: "frame", path: "brand_logos.align", valueMap: [] }),
+    value: "center", stored: "center" },
+  { row: mapping("chart_drawing", "place.segment_count", { owner: "part", path: "props.bars.segments.count", valueMap: [] }),
+    value: 6, stored: 6 },
+  { row: mapping("footer_row", "text.list_style", { owner: "part", path: "props.dyn.icon_list_style.marker", valueMap: [] },
+    { tick: { "text.list_style": "check" } }), value: "check", stored: "tick" },
+  { row: mapping("chart_drawing", "place.variant", { owner: "part", path: "props.bars.look", valueMap: [] },
+    { segments: { "place.variant": "segments" } }), value: "segments", stored: "segments" },
 ];
 
 describe("markupRecord", () => {

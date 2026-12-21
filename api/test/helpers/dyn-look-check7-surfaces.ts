@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import type { LeadgenChoice } from "../../src/public/leadgen/components/content-schema";
+import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
 import { MEDIA_PENDING_REF } from "../../src/public/view-models/media-url";
 import { makePart } from "./dyn-look-check7-inputs";
 
@@ -107,6 +108,23 @@ async function showStateTarget(page: Page, selector: string, hover = true): Prom
 
 /** Called on each fresh drawing, before check 7 takes its measurements. */
 export async function prepareSurface(page: Page, role: string): Promise<void> {
+  if (role === "chart_drawing") {
+    // Enter the paired screen through the visitor client. Its fills use animation
+    // frames, which document.getAnimations() doesn't wait for. Studio has already
+    // painted its script-free frames before serialising them.
+    return page.evaluate<void>(`(async () => {
+      if (!window.__LG_DYN__) return;
+      const screen = document.querySelector(".lg-dyn-visual--bars")?.closest("[data-lg-section]");
+      const done = Promise.all(Array.from((screen || document).querySelectorAll('[data-lg-dyn="Visual"]'),
+        host => new Promise(resolve => host.addEventListener("${EVENT_VISUAL_FINISHED}", resolve, { once: true }))));
+      if (screen?.hidden) {
+        let engine;
+        window.__LG_DYN__.register("check7", { boot(api) { engine = api; } });
+        engine.goTo(Number(screen.dataset.lgIndex));
+      }
+      await Promise.race([done, new Promise(resolve => setTimeout(resolve, 3000))]);
+    })()`);
+  }
   if (role === "slot") return showStateTarget(page, ".lg-el-row > .lg-el", false);
   if (role === "slide_control") return showStateTarget(page, "[data-lg-slide-nav] > button", false);
   if (role === "answer_picture") return showStateTarget(page, ".lg-card-title + .lg-l2-media", false);

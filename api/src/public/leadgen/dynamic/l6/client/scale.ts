@@ -262,7 +262,13 @@ registerDrawer("scale", ctx => {
   Object.assign(bar.style, { position: "relative", height: "10px", borderRadius: "var(--lg-radius-full)" });
   if (blocks) bar.style.display = "flex";
   else bar.style.backgroundColor = track;
-  if (settings) bar.style.gap = `${settings.gap_px}px`;
+  let gap = "", corners = "";
+  if (settings) {
+    const style = getComputedStyle(root);
+    gap = style.getPropertyValue("--lg-dyn-visuals-segment-gap").trim() || `${settings.gap_px}px`;
+    corners = style.getPropertyValue("--lg-dyn-visuals-segment-corners").trim() || `${settings.corner_px}px`;
+    bar.style.gap = gap;
+  }
   const ticks = scale.numbers_under_zone !== false ? chart.appendChild(part("ticks")) : undefined;
   if (ticks) {
     Object.assign(ticks.style, { position: "relative", height: "1.4em", fontSize: "0.85em", marginTop: "var(--lg-space-xs)" });
@@ -289,15 +295,15 @@ registerDrawer("scale", ctx => {
   let drawn = 0;
   function blocksThrough(right: number, color: string) {
     if (!settings) return;
-    const { count, gap_px, corner_px } = settings;
+    const { count } = settings;
     // Round cumulative zone edges so each block takes its centre's tone and the total stays exact.
     const end = Math.round(right / 100 * count);
     // As on bars, reduce the gap only if the blocks would shrink below one pixel.
-    const gapAdjustment = `clamp(-${gap_px}px, (100% - ${count}px) / ${count - 1} - ${gap_px}px, 0px)`;
+    const gapAdjustment = `clamp(-${gap}, (100% - ${count}px) / ${count - 1} - ${gap}, 0px)`;
     for (; drawn < end; drawn++) {
       const block = bar.appendChild(part("block"));
-      Object.assign(block.style, { flex: "1", borderRadius: `${corner_px}px`, backgroundColor: color });
-      if (drawn && gap_px) block.style.marginInlineStart = gapAdjustment;
+      Object.assign(block.style, { flex: "1", borderRadius: corners, backgroundColor: color });
+      if (drawn && gap !== "0px") block.style.marginInlineStart = gapAdjustment;
     }
   }
   tick(min, 0, props.min);

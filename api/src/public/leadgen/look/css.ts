@@ -158,7 +158,11 @@ export const LOOK_CSS_TABLE: {
       keys: ["box.corners.all", ...CORNERS.map(([k]) => k)],
       write: c => {
         const all = c.has("box.corners.all");
-        const out: Decl[] = all ? [["border-radius", px(c.get("box.corners.all"))]] : [];
+        const out: Decl[] = [];
+        if (all) {
+          const radius = px(c.get("box.corners.all"));
+          out.push(["border-radius", radius], ...visual(c, "chart_drawing", "--lg-dyn-visuals-segment-corners", radius));
+        }
         for (const [key, property] of CORNERS) {
           if (c.has(key) || (all && c.get(key) !== undefined)) out.push([property, px(c.get(key))]);
         }
@@ -252,7 +256,13 @@ export const LOOK_CSS_TABLE: {
     one("place.left", "margin-left", sideMargin),
     one("place.right", "margin-right", sideMargin),
     one("place.align", "align-items", String),
-    one("place.gap", "gap", px),
+    {
+      keys: ["place.gap"],
+      write: c => {
+        const gap = px(c.get("place.gap"));
+        return [["gap", gap], ...visual(c, "chart_drawing", "--lg-dyn-visuals-segment-gap", gap)];
+      },
+    },
     {
       keys: ["place.layout"],
       write: c => {

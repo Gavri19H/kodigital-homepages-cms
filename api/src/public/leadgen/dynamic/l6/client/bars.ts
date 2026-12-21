@@ -34,24 +34,23 @@ function div(parent: HTMLElement): HTMLDivElement {
   return parent.appendChild(document.createElement("div"));
 }
 
-function segmentBar(track: HTMLElement, bar: HTMLElement, settings: NonNullable<Bars["segments"]>, up: boolean) {
-  const { count, gap_px, corner_px } = settings;
+function segmentBar(track: HTMLElement, bar: HTMLElement, count: number, gap: string, corners: string, up: boolean) {
   const empty = track.style.backgroundColor;
   const { backgroundColor: fill, backgroundImage: gradient } = bar.style;
   // The cells own the paint so the gaps show the surface behind the track.
   track.style.backgroundColor = "transparent";
   Object.assign(bar.style, {
-    display: "flex", flexDirection: track.style.flexDirection, gap: `${gap_px}px`, width: "100%", height: "100%",
+    display: "flex", flexDirection: track.style.flexDirection, gap, width: "100%", height: "100%",
     backgroundColor: "transparent", backgroundImage: "none",
   });
   // Give back only the gap space needed to keep a pixel per cell on a short track.
   const extent = up ? `${columnHeightEm}em` : "100%";
-  const gapAdjustment = `clamp(-${gap_px}px, (${extent} - ${count}px) / ${count - 1} - ${gap_px}px, 0px)`;
+  const gapAdjustment = `clamp(-${gap}, (${extent} - ${count}px) / ${count - 1} - ${gap}, 0px)`;
   const cells = Array.from({ length: count }, (_, index) => {
     const cell = div(bar);
     cell.setAttribute("data-lg-dyn-bar-seg", "");
-    Object.assign(cell.style, { flex: "1", borderRadius: `${corner_px}px`, backgroundColor: empty });
-    if (index && gap_px) cell.style[up ? "marginBottom" : "marginInlineStart"] = gapAdjustment;
+    Object.assign(cell.style, { flex: "1", borderRadius: corners, backgroundColor: empty });
+    if (index && gap !== "0px") cell.style[up ? "marginBottom" : "marginInlineStart"] = gapAdjustment;
     return cell;
   });
   let filled = 0;
@@ -181,6 +180,12 @@ registerDrawer("bars", ctx => {
   });
 
   const root = visualRoot(ctx.host);
+  let gap = "", corners = "";
+  if (segments) {
+    const style = getComputedStyle(root);
+    gap = style.getPropertyValue("--lg-dyn-visuals-segment-gap").trim() || `${segments.gap_px}px`;
+    corners = style.getPropertyValue("--lg-dyn-visuals-segment-corners").trim() || `${segments.corner_px}px`;
+  }
   const showPercent = fill.show === "percent";
   const showTip = fill.show !== "none";
   // A moving percent beside the fill otherwise reserves 5ch of the track, even on a single loader.
@@ -331,7 +336,7 @@ registerDrawer("bars", ctx => {
       }
     }
     effects?.sizeTrack(track, options, bars?.direction ?? "across", position === "inside_bar");
-    const fillSegments = segments && segmentBar(track, bar, segments, up);
+    const fillSegments = segments && segmentBar(track, bar, segments.count, gap, corners, up);
     const countUp = tip && numbers && source.value !== undefined
       ? ctx.countUp?.(tip, ctx.format(source.value, source.item.value, undefined, numbers.format(source.value))) : undefined;
     return { index, bar, tip, tick, countUp, fillSegments, lastShown: undefined as number | undefined };
