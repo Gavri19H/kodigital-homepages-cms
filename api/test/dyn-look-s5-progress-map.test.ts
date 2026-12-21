@@ -9,10 +9,30 @@ const rows = rowsFor("theme-progress");
 it("classifies all 25 progress controls and requires a mapping for every unblocked visual", () => {
   const content = ["style/step-names-named-steps", "style/marker-icon-on-track", "style/marker-image"];
   const behaviour = [
-    "style/fills-by", "style/count-the-current-screen-as-done",
+    "style/style", "style/fills-by", "style/count-the-current-screen-as-done",
     "look/track-same-colour-as-chart-colours-track", "look/stays-on-top-while-scrolling",
   ];
   expect(rows).toHaveLength(25);
+  const unresolved = [
+    {
+      control: "theme-progress/style/step-look", role: "progress_row", kind: "", look: [], look_kind: "",
+      why: "X20: progress.ts:86 selects the segmented step look (v1 key absent: place.variant)",
+    },
+    {
+      control: "theme-progress/style/segment-gap", role: "progress_row", kind: "", look: [], look_kind: "",
+      why: "X20: progress.ts:99 sets the gap between segments (v1 key absent: place.variant)",
+    },
+    {
+      control: "theme-progress/style/segment-corners", role: "progress_track", kind: "", look: [], look_kind: "",
+      why: "X20: progress.ts:106 sets each segment’s corner radius (v1 key absent: place.variant)",
+    },
+    {
+      control: "theme-progress/style/step-labels", role: "progress_label", kind: "", look: [], look_kind: "",
+      why: "X20: progress.ts:96 creates one centred label above the segments (v1 key absent: place.variant)",
+    },
+  ];
+  const unresolvedControls = new Set(unresolved.map(row => row.control));
+  expect(rows.filter(row => unresolvedControls.has(row.control))).toMatchObject(unresolved);
   for (const row of rows) {
     const id = row.control.slice("theme-progress/".length);
     if (content.includes(id) || behaviour.includes(id)) {
@@ -30,6 +50,7 @@ it("classifies all 25 progress controls and requires a mapping for every unblock
       });
       continue;
     }
+    if (unresolvedControls.has(row.control)) continue;
     expect(row.kind, id).toBe("look");
     expect(row.why, id).toBe("");
     expect(row.role, id).toMatch(/^progress_(row|label|track|fill)$/);
