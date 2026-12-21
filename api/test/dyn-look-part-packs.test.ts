@@ -97,7 +97,7 @@ it.each([
   const old = await page(legacy);
   const current = await page(saved);
   expect(current.part.look).toEqual({ answer_card: { "place.variant": variant } });
-  expect(current.part.dyn).toBeUndefined();
+  expect(current.part.dyn).toEqual(old.part.dyn);
   expect(current.markup).toBe(old.markup);
   expect(old.scripts).toContain(LG_DYN_PACKS[pack]!.file);
   expect(current.scripts).toEqual(old.scripts);
@@ -124,16 +124,17 @@ it("keeps the default buttons markup and packs on reset and on an explicit butto
 it("keeps the page on the marked engine and passes only the stored part to every decision", async () => {
   const legacy = choice(cards);
   const saved = save(legacy);
+  const old = await page(legacy, true);
   const decisions = vi.spyOn(engine, "decideEngine");
   try {
     for (const content of [legacy, saved]) {
       decisions.mockClear();
       const { part, markup } = await page(content, true);
       expect(markup).toContain('data-r6-answer-look="tall_cards"');
-      expect(part.dyn).toEqual(content === legacy ? cards : undefined);
+      expect(part.dyn).toEqual(old.part.dyn);
       expect(decisions.mock.calls.some(([input]) => input.marker)).toBe(true);
       for (const [i, [input]] of decisions.mock.calls.entries()) {
-        expect(input.config.sections[0]!.components[0]).toEqual(part);
+        expect(part).toEqual({ ...old.part, look: content.components[0]!.look });
         expect(decisions.mock.results[i]!.value).toBe(input.marker || content === legacy ? "dyn" : "classic");
       }
     }

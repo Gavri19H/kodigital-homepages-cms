@@ -105,14 +105,22 @@ it("preview draws all markup choices on visible nested parts and resolves progre
   expect(themed.html).toContain('data-frame-region="section_slot"><div class="lg-frame-region lg-frame-progress ');
 });
 
-it("Play draws the same choices in the runtime document without publishing their fields or packs", async () => {
+it("Play draws the same choices in the runtime document publishing the same fields and packs as the old-field twin", async () => {
   const play = await draw("play");
   expect(drawn(play.unit)).toEqual(keys);
   expect(drawn(play.unit)).toEqual(drawn((await draw("preview")).unit));
   const config = /id="lg-config">([^<]+)<\/script>/.exec(play.events_html!)![1]!;
-  expect(JSON.parse(config).sections[0].components[0].props.selected_marker).toBe("wash");
-  expect(config).not.toMatch(/"answer_style"|"answer_media"/);
-  expect(play.events_html!.match(/<script data-lg-dyn-pack="(?:r6-p01|l2-media)"/g)).toBeNull();
+  configure(false, true);
+  // Keep the same part.look metadata in the DTO. Only the old fields can draw the twin.
+  const twin = content(true);
+  Object.assign(twin.components[0]!.children[0]!, {
+    layout: { row: "pair" }, props: { selected_marker: "mark", dyn: { answer_style: { look: "tall_cards" } } },
+  });
+  vi.spyOn(reader, "markupRecord").mockImplementation(record => record);
+  const old = (await draw("play", false, { content_json: twin })).events_html!;
+  const packs = (html: string) => Array.from(html.matchAll(/<script data-lg-dyn-pack="([^"]+)"/g), m => m[1]);
+  expect(packs(play.events_html!)).toEqual(packs(old));
+  expect(JSON.parse(config).sections).toEqual(JSON.parse(/id="lg-config">([^<]+)<\/script>/.exec(old)![1]!).sections);
 });
 
 it("all four choices leave live and draft engine inputs, results and pack requests unchanged", async () => {

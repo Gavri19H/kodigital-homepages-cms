@@ -70,7 +70,13 @@ async function get(path: string) {
 async function page() {
   const html = await get("/lg");
   const config: LeadgenPublicConfig = JSON.parse(/id="lg-config">([^<]+)/.exec(html)![1]!);
-  expect(JSON.parse(await get("/lg/config/" + config.funnel_variant_id))).toEqual(config);
+  const { buildPublicConfig, loadAnswerMapVersions } = await import("../src/public/leadgen/config-dto");
+  const { getFunnelDesign } = await import("../src/public/leadgen/designs/registry");
+  const { resolveActivatedFunnelByVariant } = await import("../src/public/leadgen/resolver");
+  const resolved = (await resolveActivatedFunnelByVariant(env(db), site, config.funnel_variant_id))!;
+  const stored = buildPublicConfig(resolved, getFunnelDesign(resolved.variant.funnel_design_id),
+    await loadAnswerMapVersions(env(db).DB, resolved.sections));
+  expect(JSON.parse(await get("/lg/config/" + config.funnel_variant_id))).toEqual(stored);
   const scripts = Array.from(html.matchAll(/<script src="\/lg\/runtime\/dyn\/([^"]+)"/g), m => m[1]!).sort();
   return { html, config, scripts };
 }
@@ -93,11 +99,14 @@ const files = (...packs: string[]) => [LG_DYN_ENGINE_FILE, ...packs.map(name => 
 const digest = (html: string) => createHash("sha256").update(html).digest("hex");
 
 it("keeps the dynamic config and all five scripts when a look save clears the last answer style", async () => {
-  await saveLastGroup();
+  const saved = await saveLastGroup();
   const { html, config, scripts } = await page();
   expect.soft(scripts).toEqual(files("r6-p01", ...always));
   expect(html).toContain('data-r6-answer-look="tall_cards"');
-  expect(config.sections[0]!.components[0]!.dyn).toBeUndefined();
+  const { look, props, ...choice } = saved.components[0];
+  setContent({ components: [{ ...choice, props: { ...props, dyn: { answer_style: { look: "tall_cards" } } } }] });
+  const old = await page();
+  expect(config.sections[0]!.components[0]!.dyn).toEqual(old.config.sections[0]!.components[0]!.dyn);
   expect(config.dyn?.quote?.flow).toMatchObject({
     screens: expect.arrayContaining([expect.objectContaining({ section: SEC.a, report_name: "Synthetic 0" })]),
   });

@@ -2640,8 +2640,8 @@ function previewObject(raw: unknown): Record<string, unknown> | null {
   return typeof raw === "string" ? parseObjectColumn(raw) : isRecord(raw) ? raw : null;
 }
 
-// T-d2: only the drawing gets these old fields. A binding can create props.dyn, so keep the
-// draft tree for the engine, packs and Play config. nodesWithOldLooks has already lifted part overrides.
+// A binding can create props.dyn. Use the result for drawing, hydration and pack selection,
+// keeping the draft for engine decisions. nodesWithOldLooks has already lifted part overrides.
 function previewMarkupNodes(nodes: LeadgenComponentNode[], theme?: Looks): LeadgenComponentNode[] {
   let out: LeadgenComponentNode[] | undefined;
   for (const [i, node] of nodes.entries()) {
@@ -2702,6 +2702,7 @@ function previewDynRoleCss(
 
 async function previewRuntimeScripts(
   config: LeadgenPublicConfig, nodes: LeadgenComponentNode[], draftDyn: Record<string, unknown> | null,
+  markupParts: PublicSectionComponent[] | undefined,
   themeDyn?: Record<string, unknown> | null,
   // C-34/C-37: the saved theme's groups with the funnel's own under them choose packs; only themeDyn makes it dynamic.
   packDyn: Record<string, unknown> | null | undefined = themeDyn,
@@ -2725,11 +2726,8 @@ async function previewRuntimeScripts(
     import("../../public/leadgen/dynamic/client/dyn-engine.generated"),
     import("../../public/leadgen/dynamic/packs.generated"),
   ]);
-  // A section preview has exactly one screen, so all its packs are first-screen packs.
-  const names = new Set([
-    ...packsFor(config, packDyn, undefined, marker).first,
-    ...packsFor(draftConfig, packDyn, undefined, marker).first,
-  ]);
+  // One screen. The registry visits stored and drawn options together, before the always packs.
+  const names = packsFor(config, packDyn, markupParts && [markupParts], marker).first;
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
@@ -2989,8 +2987,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // A header's parts never participate in the page's engine decision.
   const headerDraft = editingHeader || body.display_mode === "header";
   const dynPage = framePageDyn || (!headerDraft && draftUsesDynamic(body, nodes, pageEngine));
-  // S2-B2: keep old part fields at part precedence in the sheet and in the drawing. All draft
-  // projections (including the config and packs in the runtime document) keep the original nodes.
+  // S2-B2: keep old part fields at part precedence in the sheet and in the drawing.
   const levels = { saved: ((pickedThemeRecord ?? frame?.themeRecord) as ThemeRecord | null | undefined)?.looks,
     funnel: frame?.funnelLooks ?? pickedFunnelLooks };
   const lookNodes = dynPage || (frame === null && inspector) ? nodesWithOldLooks(nodes, levels) : nodes;
@@ -3328,6 +3325,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         if (projected !== undefined) dyn[field.key] = projected;
       }
     }
+    const containerRules = interactivePlay || body.studio_play === true;
     const previewConfig: LeadgenPublicConfig = {
       quote_id: "lgq_preview" as LeadgenPublicConfig["quote_id"],
       funnel_id: "lgf_preview" as LeadgenPublicConfig["funnel_id"],
@@ -3361,30 +3359,37 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           // each QuestionGrid keeps its children together (R2 P1 §①).
           // Studio Play (R7-X1) and rule-driven Play screens (R7-X4) both
           // carry the visitor's live layout rules.
-          components: projectSectionComponents(nodes, interactivePlay || body.studio_play === true),
+          components: projectSectionComponents(nodes, containerRules),
         },
       ],
     };
+    const stored = previewConfig.sections[0]!;
+    const drawn = renderNodes === lookNodes ? undefined
+      : { ...stored, components: projectSectionComponents(renderNodes, containerRules) };
+    const projections = drawn ? [stored, drawn] : previewConfig.sections;
     if (interactivePlay) {
       const rule = parseSectionContinueVisibleWhen(typeof rawContent === "string" ? rawContent : JSON.stringify(rawContent));
-      if (rule) previewConfig.sections[0]!.continue_visible_when = rule;
-      applyDynamicSectionRules(previewConfig.sections);
+      if (rule) for (const section of projections) section.continue_visible_when = rule;
+      applyDynamicSectionRules(projections);
     } else if (body.studio_play === true) {
       // Later screens and Ask me still need the visitor's live layout rules.
-      applyContainerRules(previewConfig.sections);
+      applyContainerRules(projections);
     }
-    const configJson = JSON.stringify(previewConfig).replace(/</g, "\\u003c");
+    // Play assembles this section into the client document. Keep previewConfig on stored inputs.
+    const hydrationConfig = drawn ? { ...previewConfig, sections: [drawn] } : previewConfig;
+    const configJson = JSON.stringify(hydrationConfig).replace(/</g, "\\u003c");
     const screenLabel = `01 · ${headline}`;
     // One shell-shaped srcdoc builder for BOTH preview documents. With
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
-    const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, pickedThemeRecord?.dyn,
+    const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, drawn?.components, pickedThemeRecord?.dyn,
       effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
       ? dynamicPageCss(previewConfig, pickedThemeRecord as (ThemeRecord & ThemeRecordDyn) | null,
-        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, levels, undefined, themeEngineMarker)
+        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, levels,
+        drawn ? [{ nodes: renderNodes, answers: drawn.components }] : undefined, themeEngineMarker)
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
     const shellDoc = (extraRootAttrs: string, scripts: string): string =>

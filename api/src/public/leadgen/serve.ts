@@ -17,8 +17,8 @@
 //       <section data-lg-section data-lg-section-id data-lg-index
 //       data-screen-label hidden> with the FIRST section visible — the first
 //       question renders without JS (03 §3.11);
-//   (b) <script type="application/json" id="lg-config"> carries the SAME
-//       LeadgenPublicConfig JSON /lg/config serves (buildPublicConfig in-request
+//   (b) <script type="application/json" id="lg-config"> carries the public
+//       render projection of the sections (buildPublicConfig in-request
 //       — variant/test-scoped, ZERO per-visitor fields, so it may ride the
 //       visitor-invariant cached body; `<` is <-escaped);
 //   (c) <script src="/lg/runtime/{LEADGEN_TEMPLATE_VERSION}.js" defer> — the
@@ -1024,7 +1024,7 @@ export async function resolveThemeRecordFor(env: Env, source: LeadgenFrameSource
 }
 
 // T-d2: old fields have already been lifted at their own level. Each part overlays the page looks
-// independently, including inside a container. The HTML, answer CSS and part packs use these copies.
+// independently, including inside a container. HTML, hydration, answer CSS and part packs use these copies.
 function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): LeadgenComponentNode[] {
   let out: LeadgenComponentNode[] | undefined;
   nodes.forEach((node, i) => {
@@ -1370,17 +1370,46 @@ function renderFunnelShell(
   // continue placement fields from the effective frame's section_slot.
   const page = { themeDyn: themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!composition?.frame.header.enabled };
   const marker = readEngineMarker(resolved.funnel.theme_json);
-  const plainConfig = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null, page, marker);
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const dynamicPage = decideEngine({ config: plainConfig.header ? { ...plainConfig, header: undefined } : plainConfig,
-    themeDyn: page.themeDyn, framePacks: page.framePacks, marker }) === "dyn";
-  // S2-B2: on a page that draws the look sheet, an old field draws at its level's precedence where another level
-  // stores the same key (look/precedence.ts; in memory only, looks never pick the engine). Else the same bundle.
   const looks = { saved: themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(resolved.funnel.theme_json),
     themeRecord?.looks, resolved.funnel.theme_json, resolved.funnel.frame_config_json) };
-  const themeLooks = dynamicPage && (looks.saved || looks.funnel) ? mergeThemeLooks(looks.saved, looks.funnel) : undefined;
+  // Render input = look-inverted old field. Engine decisions = stored config + marker.
+  // Keep the stored config for the registry and style sheets. Only #lg-config gets the render projection.
+  let config!: LeadgenPublicConfig;
+  let dynamicPage = false;
+  let drawn = resolved;
+  let themeLooks: Looks | undefined;
+  let markup: PageMarkup[] | undefined;
+  const project = (source: ResolvedActivatedFunnel) => buildPublicConfig(source, effectiveDesign, answerMapVersions,
+    vehicle?.snapshot ?? null, page, marker, stored => {
+      config = stored;
+      if (source === resolved) {
+        dynamicPage = decideEngine({ config: stored.header ? { ...stored, header: undefined } : stored,
+          themeDyn: page.themeDyn, framePacks: page.framePacks, marker }) === "dyn";
+        if (!dynamicPage) return;
+        themeLooks = looks.saved || looks.funnel ? mergeThemeLooks(looks.saved, looks.funnel) : undefined;
+        // S2-B2: lift old fields at their own precedence before preparing the final drawing.
+        drawn = sectionsWithOldLooks(resolved, looks);
+        if (stored.header && drawn.header) {
+          const header = sectionsWithOldLooks({ sections: drawn.header }, looks).sections;
+          if (header !== drawn.header) drawn = { ...drawn, header };
+        }
+        if (drawn !== resolved) return;
+      }
+      const changed: LeadgenComponentNode[][] = [];
+      markup = [...source.sections, ...(source.popups ?? [])].map(({ section }, i) => {
+        const original = parseSectionComponents(section.content_json);
+        const nodes = markupNodes(original, themeLooks);
+        if (nodes === original) return { nodes };
+        changed[i] = nodes;
+        return { nodes, answers: projectSectionComponents(nodes) };
+      });
+      return changed.length ? changed : undefined;
+    });
+  const initial = project(resolved);
+  const hydrationConfig = drawn === resolved ? initial : project(drawn);
   // Read the progress labels first, then invert frame choices on the funnel layer, below variant overrides.
   // A style selected by a look never changes the frame packs chosen above.
   const storedFrame = resolved.funnel.frame_config_json;
@@ -1396,21 +1425,7 @@ function renderFunnelShell(
     composition = resolveFrameComposition({ ...frameSourceOf(resolved, savedTemplateDefaults), frame_config_json: shownFrame },
       design, themeRecord);
   }
-  let drawn = dynamicPage ? sectionsWithOldLooks(resolved, looks) : resolved;
-  if (dynamicPage && plainConfig.header && drawn.header) {
-    const header = sectionsWithOldLooks({ sections: drawn.header }, looks).sections;
-    if (header !== drawn.header) drawn = { ...drawn, header };
-  }
-  const config = drawn === resolved ? plainConfig : buildPublicConfig(drawn, effectiveDesign, answerMapVersions,
-    vehicle?.snapshot ?? null, page, marker);
-  // buildPublicConfig and packsFor both consult decideEngine. Keep their config and the hydration JSON
-  // separate from the render input, even when a mapping writes a props.dyn option.
   const sections = [...drawn.sections, ...(drawn.popups ?? [])];
-  const markup = dynamicPage ? sections.map(({ section }) => {
-    const source = parseSectionComponents(section.content_json);
-    const nodes = markupNodes(source, themeLooks);
-    return { nodes, answers: nodes === source ? undefined : projectSectionComponents(nodes) };
-  }) : undefined;
   const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
     sections,
@@ -1442,11 +1457,11 @@ function renderFunnelShell(
     headerSlots = renderHeaderSlots(parts, config.header.slots);
   }
 
-  // (b) the SAME LeadgenPublicConfig JSON /lg/config serves, baked in-request
+  // (b) the client render config, baked in-request
   // (the frame path bakes the EFFECTIVE design tokens — the ones this page
   // renders with, 09 §9.2). `<` → < (the injectAssignment pattern) so an
   // authored value can never forge </script> out of the JSON block.
-  const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
+  const configJson = JSON.stringify(hydrationConfig).replace(/</g, "\\u003c");
   const connectors = config.dyn?.quote?.connectors;
   const fbOwned = typeof connectors === "object" && connectors !== null && "fb_owned" in connectors && connectors.fb_owned === true;
 

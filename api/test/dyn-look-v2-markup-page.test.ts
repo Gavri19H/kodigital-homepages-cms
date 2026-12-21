@@ -96,6 +96,7 @@ describe("visitor markup after the page engine decision", () => {
       expect([old.body, old.sheet], sample.key).not.toEqual([bare.body, bare.sheet]);
       expect(view.body, sample.key).toBe(old.body);
       expect(view.sheet, sample.key).toBe(old.sheet);
+      expect(engine.stripLooks(view.config).sections, sample.key).toEqual(old.config.sections);
     }
   });
 
@@ -133,7 +134,7 @@ describe("visitor markup after the page engine decision", () => {
     expect((await page(variant)).body).toBe(inherited.body);
   });
 
-  it("leaves every engine and pack input, stored bundle, client config and classic drawing alone", async () => {
+  it("leaves every engine and pack input, stored bundle and classic drawing alone", async () => {
     const decisions = vi.spyOn(engine, "decideEngine");
     const packs = vi.spyOn(registry, "packsFor");
     const reads = vi.spyOn(reader, "markupRecord");
@@ -145,9 +146,10 @@ describe("visitor markup after the page engine decision", () => {
       const result = await page(input);
       expect(JSON.stringify(input)).toBe(before);
       expect(decisions.mock.calls.some(([i]) => "framePacks" in i)).toBe(true);
+      const { sections, ...metadata } = engine.stripLooks(result.config);
       return { inputs: decisions.mock.calls.map(([i]) => ({ ...i, config: engine.stripLooks(i.config) })),
         packInputs: packs.mock.calls.map(([config, dyn]) => [engine.stripLooks(config), dyn]),
-        scripts: result.scripts, config: engine.stripLooks(result.config), classic: result.sheet ? undefined : result.body };
+        scripts: result.scripts, config: result.sheet ? metadata : { ...metadata, sections }, classic: result.sheet ? undefined : result.body };
     }
     try {
       for (const mode of ["marked", "classic"] as const) {
