@@ -630,5 +630,9 @@
   "theme-header/header/counter-side": "chromium / enter / counter",
   "theme-header/header/counter-total": "chromium / enter / text",
   "theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header": "chromium / enter / text",
-  "theme-progress/style/count-the-current-screen-as-done": "chromium / enter / progress"
+  "theme-progress/style/count-the-current-screen-as-done": "chromium / enter / progress",
+  "theme-progress/style/segment-corners": "chromium / enter / progress",
+  "theme-progress/style/segment-gap": "chromium / enter / progress",
+  "theme-progress/style/step-labels": "chromium / enter / progress",
+  "theme-progress/style/step-look": "chromium / enter / progress"
 }

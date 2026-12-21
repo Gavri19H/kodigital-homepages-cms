@@ -6,13 +6,13 @@ import { lookKeyOffered, validateLook } from "../src/public/leadgen/look/shape";
 
 const rows = rowsFor("theme-progress");
 
-it("classifies all 21 progress controls and requires a mapping for every unblocked visual", () => {
+it("classifies all 25 progress controls and requires a mapping for every unblocked visual", () => {
   const content = ["style/step-names-named-steps", "style/marker-icon-on-track", "style/marker-image"];
   const behaviour = [
     "style/fills-by", "style/count-the-current-screen-as-done",
     "look/track-same-colour-as-chart-colours-track", "look/stays-on-top-while-scrolling",
   ];
-  expect(rows).toHaveLength(21);
+  expect(rows).toHaveLength(25);
   for (const row of rows) {
     const id = row.control.slice("theme-progress/".length);
     if (content.includes(id) || behaviour.includes(id)) {

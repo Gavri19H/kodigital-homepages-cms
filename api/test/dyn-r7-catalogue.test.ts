@@ -101,13 +101,13 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
     "theme": 1
   });
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
-    .toEqual({ checked: 2979, kept: 2979, cases: 9510, otherWidgets: 274 });
+    .toEqual({ checked: 2983, kept: 2983, cases: 9514, otherWidgets: 274 });
   if (!withBrowser) return;
   expect(runtime).toEqual(runtimeCases);
   expect({
     checked: checked.size, kept: byId.size, drawn, runtime: Object.keys(runtime).length,
     cases: rows.length, otherWidgets: excluded.length,
-  }).toEqual({ checked: 2979, kept: 2979, drawn: 2196, runtime: 541, cases: 9510, otherWidgets: 274 });
+  }).toEqual({ checked: 2983, kept: 2983, drawn: 2196, runtime: 545, cases: 9514, otherWidgets: 274 });
 }
 
 function output(before: ReturnType<typeof visitor>, after: ReturnType<typeof visitor>): Channel {

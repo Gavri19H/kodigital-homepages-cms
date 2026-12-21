@@ -754,5 +754,9 @@
   "theme-header/header/counter-side": 1,
   "theme-header/header/counter-total": 1,
   "theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header": 1,
-  "theme-progress/style/count-the-current-screen-as-done": 1
+  "theme-progress/style/count-the-current-screen-as-done": 1,
+  "theme-progress/style/segment-corners": 1,
+  "theme-progress/style/segment-gap": 1,
+  "theme-progress/style/step-labels": 1,
+  "theme-progress/style/step-look": 1
 }
