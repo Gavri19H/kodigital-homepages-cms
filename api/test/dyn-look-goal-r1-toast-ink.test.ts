@@ -1,13 +1,10 @@
-import { existsSync } from "node:fs";
 import { buildSync } from "esbuild";
 import { chromium } from "playwright";
 import { expect, it } from "vitest";
 import { register } from "../src/public/leadgen/dynamic/looks-css";
 import { funnelLooksOf, LOOK_SCOPE, themeLookSheet } from "../src/public/leadgen/look/css";
 
-const hasBrowser = existsSync(chromium.executablePath());
-
-it.skipIf(!hasBrowser).each([
+it.each([
   // 2ef357bdc uses max(1rem, safe area) and currentColor at 16% opacity.
   { name: "keeps the base drawing without a look", styled: false, inset: 18, marker: "", colour: "rgb(222, 250, 188)", opacity: "0.16" },
   { name: "uses the look inset and tint", styled: true, inset: 37, marker: "tint", colour: "rgba(55, 107, 165, 0.2)", opacity: "1" },
