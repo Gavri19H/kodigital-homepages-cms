@@ -41,6 +41,7 @@ export class MiniNode {
   childNodes: MiniNode[] = [];
   parentNode: MiniNode | null = null;
   private readonly creatingDocument?: MiniDocument;
+  private assignedDocument?: MiniDocument;
   text = "";
   listeners = new Map<string, Listener[]>();
   content: MiniNode | null = null; // <template>
@@ -59,7 +60,10 @@ export class MiniNode {
   }
 
   get ownerDocument(): MiniDocument | undefined {
-    return this.creatingDocument;
+    return this.assignedDocument ?? this.creatingDocument;
+  }
+  set ownerDocument(doc: MiniDocument | undefined) {
+    this.assignedDocument = doc;
   }
 
   // --- attributes -----------------------------------------------------------
