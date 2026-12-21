@@ -20,6 +20,16 @@ const stores = (looks: Looks | undefined, role: string, key: string) => isObj(lo
  *  of `others` stores; the same object when there is none. */
 function liftOldFields(own: Looks | undefined, level: LookScope, others: readonly (Looks | undefined)[],
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
+  // part-text maps exact size to body_text. Match renderTextBlock's other targets (heading by default)
+  // only when a shared size would override the inline size. Keep the catalogue and other controls intact.
+  const node = src.old?.part?.node;
+  if (isObj(node) && node.type === "TextBlock" && isObj(node.props) && node.props.role !== "body") {
+    const kind = node.props.role;
+    const role = kind === "helper" ? "helper_text" : kind === "category_label" ? "chip" : "headline";
+    if (others.some(o => stores(o, role, "text.size"))) {
+      rows = rows.map(r => r.entry === "part-text" && r.look.includes("text.size") ? { ...r, role } : r);
+    }
+  }
   let out = own;
   for (const role of new Set(rows.flatMap(rowRoles))) {
     if (!others.some(o => isObj(o?.[role]))) continue;
