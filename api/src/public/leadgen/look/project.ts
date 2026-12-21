@@ -302,12 +302,17 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     if (!old) continue;
     const join = level === "part" && role === "slot" && old.section && !out.has("place.row")
       && rows.some(row => isRowMembership(row.binding)) ? legacyJoin(old.node, old.section) : undefined;
-    // The panel passes all entries. Prefer the selected part's membership control when present.
-    const entry = join && isObj(old.node) ? lookEntryOf(PART_ENTRIES, old.node) : null;
-    const scoped = entry && rows.some(r => r.entry === entry && isRowMembership(r.binding));
+    // The panel passes all entries. Shared paths can have different presets on different parts.
+    const entry = level === "part" && isObj(old.node) ? lookEntryOf(PART_ENTRIES, old.node) : null;
+    const hasOwnJoin = join && entry && rows.some(r => r.entry === entry && isRowMembership(r.binding));
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]!;
-      if (scoped && row.entry !== entry && isRowMembership(row.binding)) continue;
+      if (entry && row.binding?.owner === "part" && row.entry !== entry) {
+        // An isolated binding can explicitly target this type without the node's subtype selector.
+        const typeOverride = src.rows.length === 1 && primaryPath(row.binding, old.node) !== row.binding.path;
+        const sharedJoin = !hasOwnJoin && isRowMembership(row.binding);
+        if (!typeOverride && !sharedJoin) continue;
+      }
       const field = OWNERS[level][row.binding?.owner ?? ""];
       if (!field) continue;
       const record = old[field];

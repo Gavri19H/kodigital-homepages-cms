@@ -52,6 +52,10 @@ const KIND_LINKS: readonly { entry?: string; role?: string; control?: RegExp; ki
   { entry: "theme-header", kind: "header_row" },
   { entry: "theme-fonts", kind: "headline" },
   { entry: "part-text", kind: "headline" },
+  // Inline highlights inherit the heading size scaled by the body text controls.
+  { entry: "theme-fonts", control: /^theme-fonts\/sizes\/body-text-size(?:-exact)?$/, kind: "highlight" },
+  // Only the buttons draw this role. The switch background belongs to the container.
+  { entry: "part-number", control: /^part-number\/style\/(selected-unit-background|switch-text-size|switch-text-weight)$/, kind: "unit_switch" },
   // The page background group's own rows (not its content-area or back-button sub-groups).
   { entry: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
   { role: "frame_background", control: /^theme-frame\/background\/(colour|style)$/, kind: "page" },
