@@ -168,7 +168,7 @@ it("A7 A8 Walk Icon cards save explicit edge, height and Filled and reload witho
     ui.option("style/card-shadow", "Soft").click();
     ui.option("style/picked-answer-looks", "Filled").click();
     ui.colour("style/picked-answer-colour", "accent");
-  }, { look: { answer_card: { "size.min_height": 96, "box.border.style": "none", "box.shadow.x": 0, "box.shadow.y": 2,
+  }, { design_overrides: { size: { height: "large" } }, look: { answer_card: { "box.border.style": "none", "box.shadow.x": 0, "box.shadow.y": 2,
     "box.shadow.blur": 10, "box.shadow.spread": 0, "box.shadow.colour": "#1C2F4D1F", "state.picked.fill": "accent",
     "state.picked.marker": "fill" } } }, ui => {
     expect(ui.option("style/border", "None").getAttribute("aria-pressed")).toBe("true");
