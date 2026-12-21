@@ -10,6 +10,7 @@
 // describe("planted"): a panel whose quote-editor Save PATCHes the saved theme → the quote-editor check goes red.
 import { isDeepStrictEqual } from "node:util";
 import { runInNewContext } from "node:vm";
+import { parse } from "postcss";
 import { describe, expect, it } from "vitest";
 
 import admin from "../src/admin/router";
@@ -25,6 +26,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { adminCall, b3Setup } from "./helpers/dyn-look-b3";
+import { computedStyle, parseDom, specIfMatches, type Rule } from "./helpers/leadgen-visible-paint";
+import { resolveTokens } from "../src/public/leadgen/designs/theme";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
@@ -531,6 +534,8 @@ const KIND_TABLE: { file?: string; role?: string; control?: RegExp; kind: string
   { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "sub_line" }, // subheadline.fontSize before the 15px override
   { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "field_label" }, // subheadline.fontSize on both label selectors
   { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "helper_text" }, // validation.errorFontSize
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "highlight" },
+  { file: "part-number", control: /^part-number\/style\/(selected-unit-background|switch-text-size|switch-text-weight)$/, kind: "unit_switch" },
   // primaryButton.fontSize on .lg-btn covers answer buttons and a pinned Continue button.
   { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_card" },
   { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_text" }, // also iconCard.titleFontSize on both title spans
@@ -597,6 +602,36 @@ function kindReport(role: string, rows: ReadRow[], docs: MiniDocument[]) {
     + `(drawn ${drawn.length}) failing=${failing.length}: ${failing.join(" ")}`, failing };
 }
 
+function drawnKindValues(html: string) {
+  const elements = parseDom(html);
+  const rules: Rule[] = [];
+  for (const sheet of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
+    // Desktop canvas. The paint helper expects quoted attribute values in selectors.
+    for (const rule of parse(sheet[1]!).nodes) {
+      if (rule.type !== "rule") continue;
+      const decls = new Map<string, string>();
+      rule.walkDecls(d => { decls.set(d.prop, d.value + (d.important ? "!important" : "")); });
+      rules.push({ selectors: rule.selectors.map(s => s.replace(/=([\w-]+)\]/g, '="$1"]')), decls });
+    }
+  }
+  const styles = (selector: string) => {
+    const matches = elements.filter(el => specIfMatches(selector, el, elements));
+    expect(matches, selector).toHaveLength(1);
+    return computedStyle(rules, matches[0]!, elements);
+  };
+  const word = styles("h1.lg-headline strong.lg-text-hl");
+  const button = styles('[data-l2-units] > button[aria-pressed="true"]');
+  const units = styles("[data-l2-units]");
+  // A strong inherits size by default. A button needs the switch's explicit font inheritance.
+  expect(button.get("font")?.value).toBe("inherit");
+  return {
+    highlight: word.get("font-size")?.value ?? styles("h1.lg-headline").get("font-size")?.value,
+    background: button.get("background")?.value,
+    size: button.get("font-size")?.value ?? units.get("font-size")?.value,
+    weight: button.get("font-weight")?.value ?? units.get("font-weight")?.value,
+  };
+}
+
 describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
   it("the class: the offered kinds and the map rows read at run time", () => {
     const rows = KINDS.flatMap(rowsOf);
@@ -618,7 +653,7 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
   });
 
   it("the class: each kind using a scaled font-size token receives both global size rows", () => {
-    const roles = ["headline", "sub_line", "helper_text", "field_label", "answer_card", "answer_text", "pinned_bar"];
+    const roles = ["headline", "sub_line", "helper_text", "field_label", "answer_card", "answer_text", "pinned_bar", "highlight"];
     for (const [control, path] of [
       ["theme-fonts/sizes/body-text-size", "typography.size"],
       ["theme-fonts/sizes/body-text-size-exact", "typography.base_px"],
@@ -628,6 +663,34 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
       for (const role of roles) expect(rowsOf(role), `${role} ${control}`).toContain(row);
     }
   });
+
+  it("the linked controls change the drawn highlight and picked unit_switch button", async () => {
+    const h = await b3Setup();
+    h.reset();
+    const design = h.today.design();
+    const defaults = { switch_active: "own_112233", switch_size: 13, switch_weight: 400 };
+    const draw = (size: "s" | "l", appearance = defaults) => {
+      h.db.prepare("UPDATE leadgen_funnels SET theme_json=? WHERE id=?")
+        .run(JSON.stringify({ typography: { size } }), h.a.id);
+      const theme = resolveTokens(design, h.themeJson(h.a));
+      return drawnKindValues(h.today.canvas({ components: [
+        { type: "QuestionHeadline", question_id: "heading", props: { text: "Choose units", dyn: { highlight: { words: ["units"] } } } },
+        { type: "NumberInputQuestion", question_id: "length", internal_field: "length", props: { min: 0, max: 100, dyn: {
+          units: { pair: "cm_ftin", start: "a" }, field_appearance: appearance,
+        } } },
+      ] }, design, undefined, theme));
+    };
+    try {
+      const before = draw("s");
+      expect([before.highlight, draw("l").highlight], "body-text-size").toEqual(["27.9px", "34.1px"]);
+      expect([before.background, draw("s", { ...defaults, switch_active: "own_445566" }).background],
+        "selected-unit-background").toEqual(["#112233", "#445566"]);
+      expect([before.size, draw("s", { ...defaults, switch_size: 19 }).size], "switch-text-size").toEqual(["13px", "19px"]);
+      expect([before.weight, draw("s", { ...defaults, switch_weight: 700 }).weight], "switch-text-weight").toEqual(["400", "700"]);
+    } finally {
+      h.reset();
+    }
+  }, 120_000);
 
   for (const role of KINDS) {
     it(`${role}: every old control writing its values is a look row, an R-b behaviour row, or hidden while a look for it is stored`, async () => {
