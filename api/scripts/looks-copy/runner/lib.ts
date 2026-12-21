@@ -58,18 +58,6 @@ export const INVENTORY: string = String.raw`() => {
   const eop = e => { let o = 1; for (let x = e; x && x.nodeType === 1; x = x.parentElement) o *= parseFloat(getComputedStyle(x).opacity); return Math.round(o * 100) / 100; };
   const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
   const rows = [];
-  // Reserve space for the stored identity and its hydration type before truncating hints.
-  const hints = (el, ancestor) => {
-    const identity = a => /^(data-lg-part|data-lg-section-id)$/.test(a.name);
-    const attrs = [...el.attributes].filter(a => identity(a) || a.value.length < (ancestor ? 50 : 60) &&
-      (ancestor ? /^data-(component-type|part|block|kind|type|lg|role|id|screen|section|answer-type|question-key)/ : /^data-/).test(a.name));
-    const limit = ancestor ? 2 : 6;
-    if (attrs.length > limit && attrs.some(identity)) {
-      const priority = a => identity(a) ? 2 : /^(data-component-type|data-lg-dyn)$/.test(a.name) ? 1 : 0;
-      attrs.sort((a, b) => priority(b) - priority(a));
-    }
-    return attrs.slice(0, limit).map(a => a.name + '=' + a.value).join(ancestor ? ',' : ' ');
-  };
   const all = [...document.querySelectorAll('body *')];
   for (const e of all) {
     if (rows.length > 1300) break;
@@ -112,17 +100,10 @@ export const INVENTORY: string = String.raw`() => {
     if (e.getAttribute('aria-checked') === 'true' || e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-pressed') === 'true' || e.checked) row.sel = 1;
     if (cs.cursor === 'pointer') row.ptr = 1;
     if (t && styled) row.self = 1; // v2: the text's own element carries its box (R5 self-box)
-    // Keep hints for eight ancestors, then only part roots and their section.
+    // v2: part markers -- every lg-* / data-* hint on the element and its 8 nearest ancestors
     { const lc = typeof e.className === 'string' ? e.className.split(/\s+/).filter(x => /^(lg|l2|l4)[-_]/.test(x)) : []; if (lc.length) row.lc = lc.slice(0, 8).join(' ');
-      const da = hints(e, false); if (da) row.da = da;
-      const anc = [];
-      for (let x = e.parentElement, k = 0; x && x !== document.body; x = x.parentElement, k++) {
-        if (k >= 8 && x.getAttribute('data-lg-part') == null && x.getAttribute('data-lg-section-id') == null) continue;
-        const c2 = typeof x.className === 'string' ? x.className.split(/\s+/).filter(y => /^(lg|l2|l4)[-_]/.test(y)).slice(0, 3).join('.') : '';
-        const d2 = hints(x, true);
-        if (c2 || d2) anc.push(c2 + (d2 ? '[' + d2 + ']' : ''));
-      }
-      if (anc.length) row.anc = anc.join(' < '); }
+      const da = [...e.attributes].filter(a => /^data-/.test(a.name) && a.value.length < 60).map(a => a.name + '=' + a.value); if (da.length) row.da = da.slice(0, 6).join(' ');
+      const anc = []; for (let x = e.parentElement, k = 0; x && x !== document.body && k < 8; x = x.parentElement, k++) { const c2 = typeof x.className === 'string' ? x.className.split(/\s+/).filter(y => /^(lg|l2|l4)[-_]/.test(y)).slice(0, 3).join('.') : ''; const d2 = [...x.attributes].filter(a => /^data-(component-type|part|block|kind|type|lg|role|id|screen|section|answer-type|question-key)/.test(a.name) && a.value.length < 50).map(a => a.name + '=' + a.value).slice(0, 2).join(','); if (c2 || d2) anc.push(c2 + (d2 ? '[' + d2 + ']' : '')); } if (anc.length) row.anc = anc.join(' < '); }
     rows.push(row);
     // v2: ::before / ::after (ticks, radio dots, bullets, overlays)
     for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps); const ct = q.content; if (!ct || ct === 'none' || ct === 'normal') continue; if (q.display === 'none' || q.visibility === 'hidden') continue;

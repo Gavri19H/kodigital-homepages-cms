@@ -57,30 +57,9 @@ function bandOf(inv: Inv, z: InvRow): InvRow | undefined {
 const pageBg = (inv: Inv) => { const big = inv.rows.filter(r => !r.pseudo && r.bg && r.box[2] >= inv.iw * 0.95 && r.box[3] >= inv.ih * 0.5); return big.length ? big[big.length - 1]!.bg : (inv.bodyBg !== 'none' ? inv.bodyBg : inv.htmlBg); };
 
 // ---------- where our element is stored: section, part type, part index ----------
-/** Same-type stored index within the section, or DOM order for historical captures. */
+/** Section id, part type (data-component-type of the part root) and 0-based index of that part among the section's parts of the same type, in DOM order. Empty on frame elements. */
 export interface Loc { section?: string; partType?: string; partIndex?: number }
 const SEC = /data-lg-section-id=([^,\]\s|]+)/, CT = /data-component-type=([A-Za-z]+)/;
-const MARK = /(?:^|[\s,\[])data-lg-part=([^,\]\s]*)/g;
-/** Outer root first, including wrappers with no inventory row. Never infer a marked section by geometry. */
-export function markedPath(r: InvRow) {
-  if (r.pseudo || !(r.da?.includes('data-lg-part=') || r.anc?.includes('data-lg-part='))) return [];
-  const chain = [r.da ?? '', ...(r.anc?.split(' < ') ?? [])];
-  const end = chain.findIndex(g => SEC.test(g));
-  const section = chain[end]?.match(SEC)?.[1] ?? '';
-  const path: { section: string; partType: string; partIndex?: number; own: boolean }[] = [];
-  for (const [i, g] of chain.entries()) {
-    const marks = [...g.matchAll(MARK)];
-    const type = g.match(/(?:^|[\s,\[])data-(?:component-type|lg-dyn)=([^,\]\s]*)/)?.[1];
-    if (marks.length || type) {
-      const m = marks[0]?.[1]?.match(/^([A-Za-z][\w-]*):(0|[1-9]\d*)$/);
-      const index = Number(m?.[2]);
-      const valid = section && marks.length === 1 && Number.isSafeInteger(index) && (type === undefined || m?.[1] === type);
-      path.push({ section, partType: type ?? m?.[1] ?? '', partIndex: valid ? index : undefined, own: i === 0 });
-    }
-    if (i === end) break;
-  }
-  return path.reverse();
-}
 const FRAME_ROOT = /^lg-frame\.lg-frame--[\w-]+\[data-lg-ready=1\]$/;
 const inBox = (r: InvRow, o: InvRow) => { const [x, y, w, h] = r.box, [X, Y, W, H] = o.box; return x >= X - 2 && x + w <= X + W + 2 && y >= Y - 2 && y + h <= Y + H + 2; };
 const clsKey = (r: InvRow) => (r.lc || (r.cls || '').replace(/\./g, ' ')).trim().split(/\s+/).join('.');
@@ -90,8 +69,7 @@ export function locateAll(inv: Inv): Map<InvRow, Loc> {
   const rows = inv.rows, n = rows.length, out = new Map<InvRow, Loc>();
   const area = (j: number) => rows[j]!.box[2] * rows[j]!.box[3];
   const direct = rows.map(r => r.da?.match(SEC)?.[1] ?? r.anc?.match(SEC)?.[1]);
-  const marked = rows.map(r => markedPath(r).at(-1));
-  const own = rows.map((r, i) => r.pseudo || marked[i] ? undefined : r.da?.match(CT)?.[1]);
+  const own = rows.map(r => r.pseudo ? undefined : r.da?.match(CT)?.[1]);
   const sec = direct.slice();
   // ancestor chain cut short, or inside the content mount without a section id: the smallest enclosing row that carries one
   for (let i = 0; i < n; i++) {
@@ -109,7 +87,7 @@ export function locateAll(inv: Inv): Map<InvRow, Loc> {
   const rowFor = (i: number, cls: string, type?: string) => { for (let j = i - 1; j >= 0; j--) if (sec[j] === sec[i] && own[j] && (!type || own[j] === type) && inBox(rows[i]!, rows[j]!) && clsKey(rows[j]!) === cls) return j; return -1; };
   const rootIdx: (number | undefined)[] = [];
   for (let i = 0; i < n; i++) {
-    const s = sec[i]; if (!s || rows[i]!.pseudo || marked[i]) continue;
+    const s = sec[i]; if (!s || rows[i]!.pseudo) continue;
     if (own[i]) { rowRoot.set(i, addRoot(s, own[i]!)); rootIdx[i] = rowRoot.get(i); }
     const chain = rows[i]!.anc ? rows[i]!.anc!.split(' < ') : [];
     const cut = chain.findIndex(g => SEC.test(g)); const near = cut < 0 ? chain : chain.slice(0, cut);
@@ -130,21 +108,13 @@ export function locateAll(inv: Inv): Map<InvRow, Loc> {
   const index = roots.map((r, k) => roots.slice(0, k).filter(q => q.section === r.section && q.type === r.type).length);
   for (let i = 0; i < n; i++) {
     const s = sec[i], k = rootIdx[i]; if (!s || rows[i]!.pseudo) continue;
-    const position = marked[i];
-    if (position) {
-      const { section, partType, partIndex } = position;
-      if (partIndex !== undefined) out.set(rows[i]!, { section, partType, partIndex });
-      continue;
-    }
     out.set(rows[i]!, k === undefined ? { section: s } : { section: s, partType: roots[k]!.type, partIndex: index[k]! });
   }
   locCache.set(inv, out); return out;
 }
-/** Hover rows carry their own marker. Historical hover rows need a match in the settled inventory. */
+/** Where a row of `inv` is stored; a row from a side capture (hover) is matched to the same element of `inv`. */
 function locIn(inv: Inv, r?: InvRow | null): Loc | undefined {
   if (!r) return undefined; const all = locateAll(inv); const hit = all.get(r); if (hit || inv.rows.includes(r)) return hit;
-  const position = markedPath(r).at(-1);
-  if (position) return position.partIndex === undefined ? undefined : position;
   const same = inv.rows.filter(z => !z.pseudo && z.tag === r.tag && z.lc === r.lc && z.da === r.da && z.anc === r.anc);
   const d = (z: InvRow) => Math.hypot(z.box[0] - r.box[0], z.box[1] - r.box[1]);
   const best = same.sort((a, b) => d(a) - d(b))[0]; return best && all.get(best);
@@ -536,17 +506,6 @@ export function fillLocations<T extends Located>(rows: T[], locate: Located[]): 
     if (!l || (r.section && r.section !== l.section)) return r;
     return { ...r, section: l.section, ...(l.partType ? { partType: l.partType, partIndex: l.partIndex } : {}) };
   });
-}
-
-/** Stored sections in our settled picture, including rows with no differing properties. */
-export function cardSections(card: CaptureCard): string[] {
-  const inv = card.inv || card.inv400;
-  if (!inv) return [];
-  const sections = new Set<string>();
-  for (const { section } of locateAll(inv).values()) {
-    if (section) sections.add(section);
-  }
-  return [...sections];
 }
 
 /** Every compared look property of one paired card (original `o`, ours `u`) at screen width `width`. */

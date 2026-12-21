@@ -5,8 +5,8 @@
 // Nothing is written before the confirm: the view only reads (the compare route, GET /sections/:id) and draws
 // (POST /sections/preview with draw-api §7's engine override, which only draws and is never stored).
 // Drawing matches the Studio preview (studio/preview.ts): the same request body builder, the reply's css + html put
-// into a srcdoc iframe with sandbox="allow-same-origin" and no scripts. The operator's remaining.json supplies the
-// picture differences locally, independently of the first-paint comparison.
+// into a srcdoc iframe with sandbox="allow-same-origin" and no scripts. Each card's picture difference stays pending
+// until the operator measurement is available, independently of the first-paint comparison.
 // S9-m3: once both frames of a card have loaded, the card says "Identical" or lists its differences element by element
 // (compare-diff.ts). A card whose frames do not load within LOOKS_MOVE_COMPARE_TIMEOUT_MS says it could not be
 // compared and, like a card that failed to draw, keeps the move button hidden.
@@ -29,7 +29,6 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
   var diffDocs = ${looksMoveDiffScript};
   var id = String(funnelId == null ? '' : funnelId);
   var older = ${JSON.stringify(LOOKS_MOVE_OLDER_LABEL)}, newer = ${JSON.stringify(LOOKS_MOVE_NEWER_LABEL)};
-  var pendingPicture = 'Picture difference: not measured yet';
   var run = (host.__lgCompareRun || 0) + 1;
   host.__lgCompareRun = run;
   function current() { return host.__lgCompareRun === run; }
@@ -60,59 +59,6 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     again.addEventListener('click', function () { looksMoveCompare(host, id, onMoved); });
     area.appendChild(again);
   }
-  // Validate the whole report before replacing any slots. A settled picture can cover several sections.
-  function readPictures(text) {
-    var report = JSON.parse(text), bySection = Object.create(null);
-    if (!report || !Array.isArray(report.cards)) throw new Error('Missing cards');
-    report.cards.forEach(function (card) {
-      if (!card || !Array.isArray(card.sections) || (card.width !== 390 && card.width !== 1280) ||
-          (card.pixelPct !== null && (!Number.isFinite(card.pixelPct) || card.pixelPct < 0 || card.pixelPct > 100))) {
-        throw new Error('Invalid picture difference');
-      }
-      card.sections.forEach(function (section) {
-        if (typeof section !== 'string' || !section) throw new Error('Invalid section');
-        if (card.pixelPct === null) return;
-        if (!bySection[section]) bySection[section] = {};
-        bySection[section][card.width] = card.pixelPct;
-      });
-    });
-    return bySection;
-  }
-  function showPictures(bySection) {
-    cardsBox.querySelectorAll('[data-lg-looks-compare-card]').forEach(function (row) {
-      var values = bySection[row.getAttribute('data-lg-looks-compare-card')], parts = [];
-      [390, 1280].forEach(function (width) {
-        if (values && values[width] !== undefined) parts.push(values[width] + ' % at ' + width);
-      });
-      row.querySelector('[data-lg-looks-compare-picture-diff]').textContent =
-        parts.length ? 'Picture difference: ' + parts.join(', ') : pendingPicture;
-    });
-  }
-  function pictureInput() {
-    var label = el('label', {}, 'Load picture differences from remaining.json ');
-    var input = el('input', { type: 'file', accept: '.json,application/json', 'data-lg-looks-compare-picture-file': '' });
-    var error = el('p', { role: 'alert', 'data-lg-looks-compare-picture-error': '', style: 'margin:4px 0' });
-    label.appendChild(input);
-    cardsBox.appendChild(label);
-    cardsBox.appendChild(error);
-    input.addEventListener('change', function () {
-      var file = input.files[0];
-      error.textContent = '';
-      if (!file) { showPictures(Object.create(null)); return; }
-      var reader = new FileReader();
-      function failed() {
-        if (current() && input.files[0] === file) error.textContent = 'Could not read remaining.json. Choose a valid file from the copy tool.';
-      }
-      reader.onerror = failed;
-      reader.onload = function () {
-        if (!current() || input.files[0] !== file) return;
-        var bySection;
-        try { bySection = readPictures(reader.result); } catch (e) { failed(); return; }
-        showPictures(bySection);
-      };
-      reader.readAsText(file);
-    });
-  }
   // One card: a heading and two labelled frames, older engine left, newer engine right.
   function cardRow(card, index) {
     var node = el('section', { 'data-lg-looks-compare-card': String(card.section_public_id),
@@ -133,7 +79,8 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     var diff = el('div', { 'data-lg-looks-compare-diff': '', style: 'margin:4px 0 0' });
     node.appendChild(row);
     node.appendChild(note);
-    node.appendChild(el('p', { 'data-lg-looks-compare-picture-diff': '', style: 'margin:4px 0 0' }, pendingPicture));
+    node.appendChild(el('p', { 'data-lg-looks-compare-picture-diff': '', style: 'margin:4px 0 0' },
+      'Picture difference: not measured yet'));
     node.appendChild(diff);
     return { node: node, frames: frames, note: note, diff: diff };
   }
@@ -259,7 +206,6 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     }
     var cards = body.cards, failed = 0, uncompared = 0, compares = [], chain = Promise.resolve();
     status.textContent = 'Drawing ' + cards.length + ' card' + (cards.length === 1 ? '' : 's') + ' in both engines…';
-    pictureInput();
     cards.forEach(function (card, index) {
       var row = cardRow(card, index);
       cardsBox.appendChild(row.node);
