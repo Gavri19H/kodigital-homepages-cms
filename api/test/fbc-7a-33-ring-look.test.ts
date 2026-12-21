@@ -58,7 +58,7 @@ beforeAll(async () => { packs = (await buildDynamicRuntime()).packs; });
 
 function draw(settings?: Record<string, unknown>, percent = 50, assets = packs) {
   const node = savedRing(settings, percent);
-  const doc = miniDocument(`<html><body><section data-lg-section-id="results">
+  const doc = miniDocument(`<html><head></head><body><section data-lg-section-id="results">
     <div data-lg-dyn="Visual" data-lg-dyn-id="loader">${visualDef.renderServer!(node)}</div></section></body></html>`);
   const screen = doc.querySelector("section")!;
   const host = screen.children[0]!;

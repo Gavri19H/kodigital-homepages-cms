@@ -206,10 +206,19 @@ registerDrawer("line", ctx => {
   const count = root.querySelector<HTMLElement>("[data-lg-dyn-count]");
   if (count) count.hidden = (!!running_value && ctx.chart?.running_position === "below") ||
     (ctx.props.fill.show === "number" && (!!running_value || labels === "ends" || labels === "every"));
+  // Contain the chart's top margin without overriding the chart look's display rule.
+  if (calloutIndex >= 0) {
+    if (document.head && !document.getElementById("lg-dyn-line-layout")) {
+      const style = document.createElement("style");
+      style.setAttribute("id", "lg-dyn-line-layout");
+      style.textContent = "[data-lg-line-flow]{display:flow-root}";
+      document.head.appendChild(style);
+    }
+    root.setAttribute("data-lg-line-flow", "");
+  } else root.removeAttribute("data-lg-line-flow");
   // The callout's containing block ends with the chart, above shared captions.
   let frame = root;
   if (calloutIndex >= 0 || hasSideLabel) {
-    if (calloutIndex >= 0) root.style.display = "flow-root"; // Keep the chart's top margin inside the visual.
     frame = root.appendChild(document.createElement("div"));
   }
   frame.style.position = "relative";
