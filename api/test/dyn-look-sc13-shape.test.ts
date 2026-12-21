@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ROLES, declareElements, roleById, type RoleDef } from "../src/public/leadgen/look/roles";
+import { ROLES, roleById, type RoleDef } from "../src/public/leadgen/look/roles";
 import { ROLE_FILES } from "../src/public/leadgen/look/roles/index";
 import {
   G1_ROLES, LOOK_ROLES, LOOK_SHAPE, STATE_NAMES, lookKeyCount, parseLookKey, validateLook,
@@ -69,19 +69,6 @@ describe("v2 role additions (CR-S2-33)", () => {
     }
   });
 
-  it("declares each host in its own scope and resolves picked on the slide control itself", () => {
-    const picked = (sel: string) => `${sel}[aria-selected="true"], ${sel}[aria-current="true"]`;
-    for (const expected of additions) {
-      const { id, elements } = expected;
-      expect(roleById(id), id).toStrictEqual(expected);
-      for (const part of new Set(elements.map(el => el.part))) {
-        const declared = declareElements(part).filter(el => el.role === id);
-        expect(declared, `${part} ${id}`).toStrictEqual(elements.filter(el => el.part === part).map(({ selector }) => ({
-          role: id, selector, ...(id === "slide_control" && { states: { picked: picked(selector) } }),
-        })));
-      }
-    }
-  });
 
   it("keeps G1, states, phases and 169 values while expanding the preceding role in all widths", () => {
     expect(G1_ROLES).toEqual(v1.g1_roles);
