@@ -132,6 +132,8 @@ interface Check {
   props: readonly string[];
   /** A change of markup can move or replace the target. Save it alone. */
   markup?: true;
+  /** Fixed inputs for this check's own round. Only the dependent key is scored and compared. */
+  needs?: Readonly<Record<string, LookValue>>;
   /** Candidate samples, in order; the first valid one that differs from the baseline is saved. */
   samples: readonly LookValue[];
   /** What the element shows for the key; default: the props' values joined by a space. */
@@ -403,6 +405,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     drawn: css => /flex$/.test(css.display ?? "") ? `flex ${css["flex-direction"]}` : css.display ?? "",
     want: (v, el) => el.selfHidden ? undefined : v === "grid" ? "grid" : v === "row" ? "flex row" : "flex column" },
   "place.columns": { props: ["grid-template-columns"], samples: [3, 2], drawn: columnCount,
+    needs: { "place.layout": "grid" },
     want: (v, el, c) => el.selfHidden || c.look["place.layout"] !== "grid" ? undefined : `${Number(v)} columns` },
   // Saved as place.above_after.<the role found right before this role's elements in the place>.
   [AFTER_KEY]: one("--x29-above", [21, 25], (v, el, c) => c.afterRole !== null && el.after.includes(c.afterRole) ? px(v)
@@ -1331,6 +1334,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     ["box.visible"],
     ["state.no_step.visible"],
     ...markupKeys.map(key => [key]),
+    ...keys.filter(key => checkOf(key)?.needs).map(key => [key]),
   ];
   const roundOf = (k: string): number => {
     const extra = separate.findIndex(round => round.includes(k));
@@ -1366,8 +1370,12 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
       if (!samples.length) { fail(key, `validateLook refuses every sample (${check.samples.map(show).join(", ")})`); continue; }
       look[key] = samples[0]!;
     }
-    for (const key of Object.keys(look)) {
+    // Keep fixed inputs in the look for scoring, saving and comparison, outside the observations.
+    const observed = Object.keys(look);
+    if (!observed.length) continue;
+    for (const key of observed) {
       const check = checkFor(key)!;
+      if (check.needs) Object.assign(look, check.needs);
       const els = elementsFor(key, original);
       if (typeof els === "string") continue;
       const score = (v: LookValue) => els.filter(el => {
@@ -1379,7 +1387,6 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
       look[key] = best.v;
       if (best.n === 0 && els.length) blind.set(key, drawnOf(check, els[0]!, best.v));
     }
-    if (!Object.keys(look).length) continue;
     const toSave = Object.fromEntries(Object.entries(look).map(([key, v]) => [stored(key), v]));
     if (part) {
       // A segmented bar needs both mode and count. These companions are inputs, never observations.
@@ -1394,15 +1401,16 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     let drawn: Measures | string;
     try {
       await load(page, await draw(toSave), role.id);
-      const savedStates = states.filter(name => Object.keys(look).some(key => key.startsWith(`state.${name}.`)));
-      const markupKey = markupKeys.find(key => key in look);
+      const savedStates = states.filter(name => observed.some(key => key.startsWith(`state.${name}.`)));
+      const markupKey = markupKeys.find(key => observed.includes(key));
       const props = markupKey ? round.flatMap(k => checkFor(k)!.props) : arg.props;
       // Keep measure's choice of picked element the same as on the baseline (X56).
       if (markupKey && savedStates.length && arg.props.includes(TICK_PROP)) props.push(TICK_PROP);
       drawn = targets(await measure(page, role, { ...arg, props }, savedStates));
     } catch (e) { drawn = (e as Error).message; }
     const c: Context = { look, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss };
-    for (const [key, v] of Object.entries(look)) {
+    for (const key of observed) {
+      const v = look[key]!;
       const what = `${stored(key)} = ${show(v)}`;
       const els = typeof drawn === "string" ? drawn : elementsFor(key, drawn);
       const check = checkFor(key)!;
