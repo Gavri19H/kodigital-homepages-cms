@@ -6300,7 +6300,7 @@ export function renderComposedVariantPreview(
     config.header = liveConfig.header;
     headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding);
   }
-  // Play draws the visitor's frame slot for every frame composition. Only the dynamic frame CSS depends on frameLayout.
+  // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
   const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
@@ -6380,7 +6380,7 @@ export function renderComposedVariantPreview(
       html: renderBody(LG_SLOT_PLACEHOLDER_HTML, 1),
       section_count: input.sections.length,
       config,
-      ...(composition ? { playFrame: true } : {}),
+      ...(frameLayout ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
     };
   }
