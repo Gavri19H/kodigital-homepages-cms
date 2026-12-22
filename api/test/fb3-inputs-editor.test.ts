@@ -219,8 +219,8 @@ it("P2.33 saves an exact box and native email label", async () => {
     const link = ui.input("style/link-the-label-to-the-email-box");
     link.checked = true;
     link.fire("change");
-  }, { props: { dyn: { label_for_input: true, field_appearance: { border_opacity: 10, label_size: 13, label_weight: 600 } } },
-    look: { input: { "box.fill.colour": "#ffffff", "size.height": "56px", "size.min_height": 0, "box.corners.all": 14,
+  }, { props: { dyn: { label_for_input: true, field_appearance: { box_height: 56, border_opacity: 10, label_size: 13, label_weight: 600 } } },
+    look: { input: { "box.fill.colour": "#ffffff", "box.corners.all": 14,
       "box.border.width": 2, "box.border.style": "solid", "box.border.colour": "#0f1f3d" } } },
   ui => expect(ui.input("style/link-the-label-to-the-email-box").checked).toBe(true));
 });
@@ -229,7 +229,7 @@ it("P2.60 saves the individual account field styling", async () => {
   await roundTrip(100, "part-free-text", ui => {
     ui.enter("style/box-corner-radius", "12");
     ui.colour("style/box-fill", "#F3F4F6");
-  }, { look: { input: { "box.fill.colour": "#f3f4f6", "box.corners.all": 12 } } },
+  }, { props: { dyn: { field_appearance: { box_fill: "own_f3f4f6", box_radius: 12 } } } },
   ui => expect(ui.input("style/box-corner-radius").value).toBe("12"));
 });
 
@@ -237,7 +237,7 @@ it("P1.45 P4.15 stores the wait on the section and the disabled colour on the Bu
   await roundTrip(127, "part-button", ui => {
     ui.enter("action/wait-after-the-button-appears", "0.6");
     ui.colour("style/disabled-fill", "#F9B3B0");
-  }, { look: { button: { "state.off.fill": "#f9b3b0", "state.off.opacity": 1 } } },
+  }, { props: { dyn: { button_look: { disabled_fill: "own_f9b3b0" } } } },
   ui => expect(ui.input("action/wait-after-the-button-appears").value).toBe("0.6"), { continue_delay_s: 0.6 });
 });
 

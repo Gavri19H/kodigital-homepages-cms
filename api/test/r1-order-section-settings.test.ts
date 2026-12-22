@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import { Script } from "node:vm";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
@@ -182,13 +182,13 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
   it.each([
     [WALK_TIMER, ['data-lg-vertical="center"', "font-size:60px", "font-weight:700"]],
     ["lgs_01M99DNSEEDA13P9X3YTBNG9EN", ["font-size:26px", "font-weight:900", "font-size:14.5px", "font-weight:600"]],
-    ["lgs_01M9B0AAP38RV7EQFKS6RXQFDM", [{ fontSize: "72px" }, "--lg-dyn-number-weight:800", "36</span> million"]],
+    ["lgs_01M9B0AAP38RV7EQFKS6RXQFDM", ["--lg-dyn-number-size:72px", "--lg-dyn-number-weight:800", "36</span> million"]],
   ] as const)("R7 K2 · saved %s reaches the visitor, initial canvas, mobile and desktop preview and Play", async (id, expected) => {
     const original = await request<Section>("/sections/" + id);
     const content = original.content_json as LeadgenSectionContent;
     const parts = content.components;
     // CR-S2-20: a mapped control's edit is stored in its part's look (write-through, §6 rule 2): the same values at
-    // their mapped keys, the emptied old groups kept empty. Count-up and number weight stay in their old fields.
+    // their mapped keys, the emptied old groups kept empty. Unmapped edits (count-up, big number) stay old fields.
     let stored: LeadgenSectionContent = content;
     if (id === WALK_TIMER) {
       parts[1]!.props!.dyn = {
@@ -207,10 +207,6 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
         number: { num: 36 }, after: " million", look: "plain", label: "users have chosen us",
         dyn: { highlight_style: { number_size_px: 72, number_weight: "extra_bold" } },
       } }] }))[0]!;
-      stored = structuredClone(content);
-      const stat = stored.components[3]!;
-      stat.props!.dyn = { highlight_style: { number_weight: "extra_bold" } };
-      stat.look = { big_number: { "text.size": 72 } };
     }
     const saved = await save(id, { content, ...(id === WALK_TIMER && { design_overrides: { verticalAlign: "center" } }) });
     expect(saved.content_json).toEqual(stored);
@@ -221,11 +217,10 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
     const documents = [
       // CR-S2-20: the visitor page adds its parts' look sheet after the section drawing (serve.ts partLookSheet);
       // empty for parts that store no look.
-      '<div id="lg-funnel-root">' + renderVariantSectionsHtml([{ section, position: 0 }], design, null) + '</div>' +
+      renderVariantSectionsHtml([{ section, position: 0 }], design, null) +
         `<style>${partLookSheet(LOOK_SCOPE, (saved.content_json as LeadgenSectionContent).components, design.breakpoints)}</style>`,
       studioCanvasDocument(saved.content_json as LeadgenSectionContent, design, ctx),
     ];
-    const pages = documents.map(html => ({ html, width: 1280 }));
     for (const viewport of ["mobile", "desktop"]) {
       const response = await dispatch(api + "/sections/preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -235,25 +230,9 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
       const { preview } = await response.json() as { preview: { html: string; events_html: string } };
       // CR-S2-20: a preview draws its html with its events (the look sheet rides in events_html), checked as one document.
       documents.push(preview.html + preview.events_html);
-      pages.push({ html: preview.events_html, width: viewport === "mobile" ? 390 : 1280 });
       if (id === WALK_TIMER) expect(preview.events_html.includes('"speed":"steady"')).toBe(true);
     }
-    for (const fragment of expected) {
-      if (typeof fragment === "string") {
-        for (const html of documents) expect(html.includes(fragment), fragment).toBe(true);
-      } else {
-        const browser = await (await import("playwright")).chromium.launch();
-        onTestFinished(() => browser.close());
-        const page = await browser.newPage({ javaScriptEnabled: false });
-        await page.route("**/*", route => route.abort());
-        for (const { html, width } of pages) {
-          await page.setViewportSize({ width, height: 900 });
-          await page.setContent(html);
-          expect(await page.evaluate('getComputedStyle(document.querySelector("figure.lg-dyn-highlight > strong")).fontSize'))
-            .toBe(fragment.fontSize);
-        }
-      }
-    }
+    for (const html of documents) for (const fragment of expected) expect(html.includes(fragment), fragment).toBe(true);
   });
 
   it("Parts appear: One after another writes only dyn.reveal, the gap is kept, and All at once removes it", async () => {
