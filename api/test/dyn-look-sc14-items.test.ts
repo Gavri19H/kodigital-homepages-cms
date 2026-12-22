@@ -50,7 +50,7 @@ it.each(cases)("writes and inverts only the selected $path", c => {
   const verify = (view: unknown) => expect(view).toEqual(record([old[0], item("b", c.edit), item("c", first)], looks));
   verify(drawn);
   expect(markupRecord(record(old, looks), looks, [row])).toEqual(drawn);
-  expect(markupRecord(saved, { [c.role]: { [c.key]: c.value } }, [row])).toBe(saved);
+  expect(() => c.save(kept, { role: c.role, changes: { [c.key]: c.value } }, looks)).toThrow(/must be set per item/);
   expect(() => verify(record([old[0], item("b", first), item("c", first)], looks))).toThrow();
   expect(saved).toEqual(record(kept, looks));
 });

@@ -95,9 +95,14 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
       for (const role of LOOK_ROLES) {
         const allowed = byRole[role] ?? [];
         expect(lookKeyOffered(role, key), `${role} ${key}`).toBe(allowed.length > 0);
+        const field = indexed.find(f => f.role === role && f.key === key);
         for (const value of samples) {
-          const issues = validateLook({ [role]: { [key]: value } }, "part");
+          const input = field ? { items: { 0: value } } : value;
+          const issues = validateLook({ [role]: { [key]: input } }, field?.scope ?? "part");
           expect(issues, `${role} ${key} ${value}`).toHaveLength(allowed.includes(value) ? 0 : 1);
+          if (field) for (const scope of ["part", "funnel", "theme"] as const) {
+            expect(validateLook({ [role]: { [key]: value } }, scope), `${role} ${key} scalar on ${scope}`).toHaveLength(1);
+          }
         }
       }
     }

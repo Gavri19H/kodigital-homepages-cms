@@ -178,7 +178,13 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
       if (!field || !same(field.stored, t.stored) || !Object.keys(field.look).length) continue;
       expected = withCompanions(row, field.look, scope);
     }
-    if ((source || row.factor !== undefined || row.companions) && validateLook(expected, scope).length) continue;
+    // Validate the selected leaf in its stored form. Compare the scalar below, independently of its siblings.
+    let candidate = expected;
+    if (member && firstField) {
+      const { role, key } = firstField, keys = expected[role]!;
+      candidate = { ...expected, [role]: { ...keys, [key]: { items: { [member.index]: keys[key] } } } };
+    }
+    if ((source || row.factor !== undefined || row.companions) && validateLook(candidate, scope).length) continue;
     if (Object.entries(expected).every(([role, keys]) => {
       const stored = roleLooks(looks, role);
       return stored && Object.entries(keys).every(([k, x]) => Object.hasOwn(stored, k)
