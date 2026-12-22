@@ -37,7 +37,7 @@ import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
-import { PAGE_TARGETS, lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
+import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
@@ -408,9 +408,14 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
+  only?: readonly string[]; sizedItem?: "shrink" | "share";
+  listItem?: string;
 }
 /** R-k: a listed element as its row-based container (`<list>:has(> <the element's own compound>)`). */
-const asList = (el: El): El => ({ sel: `${el.list}:has(> ${el.sel.slice(lastCompoundStart(el.sel))})`, pseudo: "" });
+const asList = (el: El): El => {
+  const item = el.listItem ?? el.sel;
+  return { sel: `${el.list}:has(> ${item.slice(lastCompoundStart(item))})`, pseudo: "" };
+};
 /** R-k: the elements an above_after.<before> value is drawn on: listed elements as their container (after another role)
  *  or none (after their own role: the container's row-gap draws it, roleRules); the others as they are. */
 const afterTargets = (els: readonly El[], before: string, role: string): El[] =>
@@ -419,13 +424,24 @@ const afterTargets = (els: readonly El[], before: string, role: string): El[] =>
 /** The role's elements drawn at this scope: "frame" / "page" elements only without a part scope; a `within` element
  *  once per element of its container role (none when the container has none; a pseudo-element holds nothing). */
 function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, partScope: string | undefined): El[] {
-  return (def.elements ?? []).flatMap(({ part, selector: sel, pseudo: suffix, within, tick, list, ...flags }): El[] => {
+  const els = (def.elements ?? []).flatMap(({ part, selector: sel, pseudo: suffix, within, tick, list, ...flags }): El[] => {
     if (partScope && THEME_ONLY_PARTS.has(part)) return [];
     const pseudo = suffix === "::before" || suffix === "::after" ? suffix : "";
     if (within === undefined) return [{ sel, pseudo, ...flags, tick, list: pseudo ? undefined : list }];
-    return (registry.get(within)?.elements ?? []).filter(c => !c.pseudo)
+    return (registry.get(within)?.elements ?? []).filter(c => !c.pseudo && !("only" in c && c.only))
       .map(c => ({ sel, pseudo, ...flags, container: c.selector }));
   });
+  // The union of an item with its own layout and the same item with :not(that layout)
+  // is the plain list item. Use it for relations, where :has() cannot contain another :has().
+  for (const flow of els) {
+    if (!flow.list || flow.ownLayout) continue;
+    const at = flow.sel.indexOf(":not(", lastCompoundStart(flow.sel));
+    if (at < 0) continue;
+    const own = els.find(el => el.ownLayout && !el.listItem && el.list === flow.list &&
+      flow.sel === `${el.sel.slice(0, at)}:not(${el.sel.slice(at)})`);
+    if (own) flow.listItem = own.listItem = flow.sel.slice(0, at);
+  }
+  return els;
 }
 /** The element itself, `tag` on its part root: the container when there is one (`:where(<container>)<tag> <sel>`), else
  *  the element's first compound. */
@@ -452,7 +468,8 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
 function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, includeEmptyTitle = false): { at: string; prev: string; r: string } | null {
   const def = registry.get(before);
   if (!def) return null;
-  const sels = [...new Set(drawnElements(def, registry, undefined).filter(p => !p.pseudo && !p.inner).map(p => p.sel))];
+  const sels = [...new Set(drawnElements(def, registry, undefined)
+    .filter(p => !p.pseudo && !p.inner && !p.only).map(p => p.listItem ?? p.sel))];
   if (!sels.length) return null;
   const r = `:is(${sels.join(",")})`;
   const { open, box } = boxesOf(registry);
@@ -552,6 +569,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
+    if (!base.size && !twins.size && !phones.size) continue;
     // Automatic values follow the surface and the column count at the drawing width.
     if (base.get("text.colour") === "auto") {
       for (const pass of [twins, phones]) {
@@ -613,17 +631,29 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       }
       return themeTextSize(design, role, selector, phone);
     };
-    const context = { role, textBase, design: opts.design, baseWrap: base.get("place.layout") === "wrap" };
-    write(mobile, scope, def, registry, opts.partScope, { ...context, has: k => base.has(k), get: k => base.get(k) });
-    write(desktop, scope, def, registry, opts.partScope,
-      { ...context, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
-    if (phones.size || (base.size && breakpoints?.mobileMax)) {
-      write(phone, scope, def, registry, opts.partScope,
-        { ...context, phone: true, textBase: sel => textBase(sel, true),
-          has: k => phones.has(k), get: k => phones.has(k) ? phones.get(k) : base.get(k) });
-    }
+    const elements = drawnElements(def, registry, opts.partScope);
+    // A separate backdrop owns blur instead of the surface. Other keys (e.g. gap) can draw on both.
+    const backdrop = elements.some(el => el.only?.includes("box.backdrop_blur"));
     const roleExtras = extras ? lookRoleExtras(role) : [];
-    if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, registry, opts.partScope, values, bad));
+    // Restrict the stored keys before any writer runs, including responsive fallbacks, states and side resets.
+    for (const only of new Set(elements.map(el => el.only))) {
+      if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
+      const els = elements.filter(el => el.only === only);
+      const allows = (k: string) => only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur";
+      const pass = (out: string[], stored: Map<string, LookValue>) => {
+        const mobileOnly = stored === phones;
+        write(out, scope, def, registry, opts.partScope, els, {
+          role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
+          baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
+          has: k => allows(k) && stored.has(k),
+          get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
+        });
+      };
+      pass(mobile, base);
+      pass(desktop, twins);
+      if (phones.size || (base.size && breakpoints?.mobileMax)) pass(phone, phones);
+      if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, els, opts.partScope, values, bad, allows));
+    }
   }
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
   const min = breakpoints?.desktopMin;
@@ -649,14 +679,22 @@ function safe(write: () => string): string {
   } catch { return ""; }
 }
 
-/** CR-S9-8: `def`'s role extras at this level, called with its valid stored values (as stored, @desktop twins
- *  included) and the selectors of its base rule; "" when no value is valid or no element is drawn at this scope. */
-function roleExtraCss(extras: readonly LookRoleExtra[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
-  partScope: string | undefined, values: Record<string, unknown>, bad: ReadonlySet<string>): string {
-  const valid = Object.entries(values).filter(([key]) => !bad.has(`${def.id}.${key}`) && parseLookKey(key));
-  const selectors = [...new Set(drawnElements(def, registry, partScope).flatMap(el => forms(scope, el, partScope)))];
-  if (!valid.length || !selectors.length) return "";
-  return extras.map(extra => safe(() => extra.css(Object.fromEntries(valid) as LookValues, [...selectors]))).join("");
+/** CR-S9-8: role extras get the valid stored values (twins included) for the elements at this scope.
+ *  A list extra needs the scoped roots before any item or layout predicates are attached. */
+function roleExtraCss(extras: readonly LookRoleExtra[], scope: string, def: RoleDef, els: El[],
+  partScope: string | undefined, values: Record<string, unknown>, bad: ReadonlySet<string>, allows: (key: string) => boolean): string {
+  const valid = Object.entries(values).filter(([key]) => {
+    const info = parseLookKey(key);
+    return info && !bad.has(`${def.id}.${key}`) && allows(info.base);
+  });
+  if (!valid.length) return "";
+  return extras.map(extra => safe(() => {
+    const list = extra.list;
+    if (list && !els.some(el => el.list === list)) return "";
+    const selectors = list ? forms(scope, { sel: list, pseudo: "" }, partScope)
+      : [...new Set(els.flatMap(el => forms(scope, el, partScope)))];
+    return extra.css(Object.fromEntries(valid) as LookValues, selectors);
+  })).join("");
 }
 
 /** CR-S9-2: each sheet extra's CSS for its key's text, when validateLook (the shape's check and every sheet extra's)
@@ -672,16 +710,10 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
 const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
 /** One role's rules for one pass (base, desktop or phone), appended to `out`. */
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
-  partScope: string | undefined, c: Ctx): void {
-  const els = drawnElements(def, registry, partScope);
-  if (!els.length) return;
+  partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
   baseDecls.push(...writeBox(c), ...writePlacement(c));
-  const page = !partScope ? PAGE_TARGETS[def.id] : undefined;
-  if (page?.gap && c.has("place.gap")) {
-    const rows = els.flatMap(el => forms(scope, el, partScope)).map(s => `${s} ${page.gap}`);
-    out.push(rule(rows, baseDecls.filter(([property]) => property === "gap")));
-  }
+  if (c.has("box.visible") && c.get("box.visible") === false) baseDecls.push(["--lg-look-off", "1"]);
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
@@ -690,24 +722,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   }
   if (c.has("box.backdrop_blur")) {
     const blur = `blur(${px(c.get("box.backdrop_blur"))})`;
-    const filters: Decl[] = [["-webkit-backdrop-filter", blur], ["backdrop-filter", blur]];
-    // A dialog has a separate full-page backdrop, a sibling of the panel. A toast has none.
-    if (page?.backdrop) out.push(rule([scoped(scope, page.backdrop)], filters));
-    else baseDecls.push(...filters);
-  }
-  // The plain stroke shares the divider's fixed width. Its wrapper's borders and the
-  // stroke's margins must not shrink it. The two strokes beside a word still share the row.
-  if (def.id === "divider" && c.has("size.width")) {
-    const stroke = els.find(el => el.sel.endsWith("> span:not(.lg-divider-row)"));
-    const shrink = String(c.get("size.width")).endsWith("px") ? "0" : "1";
-    if (stroke) out.push(rule(forms(scope, stroke, partScope), [["flex-shrink", shrink]]));
-  }
-  // Unit inputs normally divide the row from a zero flex basis. Use their own width
-  // when given one, including a bleed width, unless the author set the row share.
-  if (def.id === "input" && c.get("size.basis") === undefined &&
-      (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
-    const field = els.find(el => el.sel === ".lg-input");
-    if (field) out.push(rule(forms(scope, { ...field, sel: field.sel + ":where([data-l2-proxy])" }, partScope), [["flex", "none"]]));
+    baseDecls.push(["-webkit-backdrop-filter", blur], ["backdrop-filter", blur]);
   }
   // S2-T3u: an answer's title is a span, inline where its card or button is a block, and a width draws nothing on an
   // inline span: a stored px or % width also makes the title inline-block (a flex or grid item ignores it). The titles
@@ -727,6 +742,14 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
+    // Keep a fixed width against shrink. A share of a flex row also has to release its
+    // growth and default basis to use an authored width, unless the author set a basis.
+    if (el.sizedItem === "shrink" && c.has("size.width")) {
+      decls = [...decls, ["flex-shrink", String(c.get("size.width")).endsWith("px") ? "0" : "1"]];
+    } else if (el.sizedItem === "share" && c.get("size.basis") === undefined &&
+        (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
+      decls = [...decls, ["flex", "none"]];
+    }
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
@@ -861,21 +884,24 @@ const BOX_ROLES: readonly RoleId[] = ["answer_card"];
 /** The box roles' elements, each known by its own (last) compound (shorter, and a superset of its elements: stopping
  *  early is safe): `box` lists them, `open` is "not one of them" ("" when there is none). */
 function boxesOf(registry: ReadonlyMap<string, RoleDef>): { box: string; open: string } {
-  const boxes = [...new Set(BOX_ROLES.flatMap(r => registry.get(r)?.elements ?? []).filter(e => !e.pseudo)
-    .map(e => e.selector.slice(lastCompoundStart(e.selector))))];
+  const boxes = [...new Set(BOX_ROLES.flatMap(r => {
+    const def = registry.get(r);
+    return def ? drawnElements(def, registry, undefined) : [];
+  }).filter(e => !e.pseudo && !e.only).map(e => e.listItem ?? e.sel).map(sel => sel.slice(lastCompoundStart(sel))))];
   return boxes.length ? { box: `:is(${boxes.join(",")})`, open: `:not(${boxes.join(",")})` } : { box: "", open: "" };
 }
 
 /** lookSideCss for one role and pass, appended to `out`. */
 function sideRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
-  partScope: string | undefined, c: Ctx): void {
+  partScope: string | undefined, elements: El[], c: Ctx): void {
   const above = c.has("place.above"), below = c.has("place.below");
   const afterRoles = LOOK_ROLES.filter(r => c.has(AFTER + r));
   const afterRole = afterRoles.length > 0;
   const pads = def.id === "column" ? (["top", "right", "bottom", "left"] as const).filter(s => c.has(`box.pad.${s}`)) : [];
   const fills = def.id === "column" && (c.has("box.fill.colour") || c.has("box.fill.type"));
   if (!above && !below && !afterRole && !pads.length && !fills) return;
-  const els = drawnElements(def, registry, partScope).filter(el => !el.pseudo && !(el.fixedEdge && (above || below)));
+  const els = elements.filter(el => !el.pseudo && !(el.fixedEdge && (above || below)))
+    .map(el => el.listItem ? { ...el, sel: el.listItem } : el);
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
   const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;
@@ -962,9 +988,17 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const targets = afterTargets(els, r, def.id);
     if (!s || !targets.length) continue;
     const me = `:is(${[...new Set(targets.flatMap(el => forms("", el, partScope)))].join(",")})`;
-    // From the element before the block to this element (a relative selector: inside :has, so no :has in it).
-    const chain = (skips: typeof SKIPS) => skips.flatMap(([skip, then]) => [0, ...levels].filter(u => u || !then)
-      .map(u => `+ ${skip}${u ? `*${open}${then} ${path(u, FIRST, outer)}` : me}`));
+    // Inside :has, "+ list > item" makes the same test as "+ list:has(> item)" without nesting.
+    const adjacent = r !== def.id && els.some(el => el.list)
+      ? [...new Set(els.filter(el => !el.inner).map(el => {
+        const root = el.list ? { sel: el.list, pseudo: "" } : el;
+        const selector = `:is(${forms("", root, partScope).join(",")})`;
+        return el.list ? `${selector} > ${el.sel.slice(lastCompoundStart(el.sel))}` : selector;
+      }))] : [me];
+    const chain = (skips: typeof SKIPS) => skips.flatMap(([skip, then]) => [
+      ...(then ? [] : adjacent.map(sel => `+ ${skip}${sel}`)),
+      ...levels.map(u => `+ ${skip}*${open}${then} ${path(u, FIRST, outer)}`),
+    ]);
     const toMe = chain(SKIPS);
     inBlock(`@scope (${s.prev}:has(${toMe.join(",")}))`, "", () => {
       zero([":scope"], ["margin-bottom"]);
@@ -976,8 +1010,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // In an @scope as well (the page root), like every X32 rule: a browser without @scope then draws none of them.
     inBlock("@scope (:root)", ":where(:scope *)", () => {
       // This match is inside :has, so exclude the hidden-label pair from the field side.
-      const next = r === "field_label" ? `${me}:not(${LABEL} + ${HIDES_LABEL})` : me;
-      const pair = `:has(> ${s.r} + ${next},> ${s.r} + ${HIDDEN} + ${me})`;
+      const shown = r === "field_label" ? `:not(${LABEL} + ${HIDES_LABEL})` : "";
+      const pair = `:has(${adjacent.map(sel => `> ${s.r} + ${shown}${sel},> ${s.r} + ${HIDDEN} + ${sel}`).join(",")})`;
       zero([`*${pair}${visible}`], ["row-gap"]);
       if (!above) answerEdge("top", pair);
       // X41: a skipped element that draws nothing keeps no margin there (an empty one's collapses into the gap).

@@ -26,17 +26,12 @@ export interface LookSheetExtra {
 
 export interface LookRoleExtra {
   role: RoleId;
+  /** For a rule on a declared list, pass the scoped list roots once, across all its item layouts. */
+  list?: string;
   /** CSS written right after `role`'s rules at one level (theme sheet or one part): `values` = the role's valid stored
-   *  values at that level, as stored (@desktop twins included); `selectors` = the selectors of the role's base rule. */
+   *  values at that level, as stored (@desktop twins included); `selectors` = the list roots or the role's base selectors. */
   css(values: LookValues, selectors: string[]): string;
 }
-
-// These page surfaces take just one property of their role. Declaring them as full role
-// elements would also resize the backdrop and put the progress row's padding on each segment row.
-export const PAGE_TARGETS: Readonly<Record<RoleId, { backdrop?: string; gap?: string }>> = {
-  popup: { backdrop: ".lg-dyn-popup-host > .lg-dyn-popup-backdrop" },
-  progress_row: { gap: "[data-lg-dyn-progress] > :has(> [data-lg-dyn-seg])" },
-};
 
 type Registry = { sheet: Set<LookSheetExtra>; role: Set<LookRoleExtra> };
 const realm = globalThis as typeof globalThis & { __lgLookExtras?: Registry };
