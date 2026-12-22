@@ -141,62 +141,46 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
     return { ok: true, wrote };
   };
 
-  // 1. every GET before any write; the snapshot is what an undo restores
-  const targets = new Map<string, Target>();
-  for (const ch of plan) {
-    if (targets.has(key(ch))) continue;
-    const t = await read(ch, false);
-    if (!t) return { ok: false, sent, retry: plan, skipped };
-    targets.set(key(ch), t);
+  // A proposal can include several parts and the funnel. Keep one retry list and one transaction for all of them.
+  const retry = plan.map(ch => ({ ...ch, changes: { ...ch.changes } }));
+  const result = await saveLooks(plan, {
+    scope: 'funnel', admin: base, fetch: o.fetch, dryRun: o.dryRun,
+    onRefused(index, { role, key, reason }, phase) {
+      const ch = plan[index]!;
+      const precheck = phase === 'check';
+      if (precheck) {
+        skipped.push({ change: { ...ch, changes: { [key]: ch.changes[key]! } }, reason });
+        delete retry[index]!.changes[key];
+      }
+      o.log({ refused: true, ...(precheck && { skipped: true }), scope: ch.scope, target: ch.targetId,
+        ...(ch.part && { part: ch.part }), role, key, reason });
+    },
+    onResponse(q, status, undo) {
+      if (q.method === 'GET') {
+        o.log({ method: q.method, path: q.url, body: null, status, read: true, ...(undo && { undo: true }) });
+      } else {
+        sent++;
+        o.log({ method: q.method, path: q.url, if_match: q.headers['If-Match'], body: q.body, status, ...(undo && { undo: true }) });
+      }
+    },
+  });
+  if ((p as ProposalV1 & { shape?: string }).shape !== shapeHash()) {
+    const count = plan.reduce((n, ch) => n + Object.keys(ch.changes).length, 0);
+    const names = result.refused.map(r => `${r.role}.${r.key}`);
+    o.log({ message: `measured before the looks changed: ${count} settings re-checked, ${names.length} not copied: ${names.join(', ') || 'none'}` });
   }
-  const snapshot = new Map([...targets].map(([k, t]) => [k, structuredClone(t.body)]));
-
-  // 2. S2's plan for every change, in order, over the state the earlier changes leave; a refusal is skipped (S2's message)
-  const sim = new Map([...targets].map(([k, t]) => [k, { body: structuredClone(t.body), etag: t.etag } as Target]));
-  const run: LookChange[] = [];
-  const planned: { ch: LookChange; q: Req; etag?: string }[] = [];
-  for (const ch of plan) {
-    const t = sim.get(key(ch))!;
-    let reqs: Req[];
-    try { reqs = o.build(ch, builderCurrent(ch, t.body)); } catch (e) {
-      const reason = e instanceof Error ? e.message : String(e);
-      skipped.push({ change: ch, reason });
-      o.log({ skipped: true, scope: ch.scope, target: ch.targetId, role: ch.role, ...(ch.part && { part: ch.part }), reason });
-      continue;
+  if (o.dryRun && result.ok) {
+    for (const q of result.requests) {
+      o.log({ dry: true, method: q.method, path: q.url, if_match: q.headers['If-Match'], body: q.body, status: null });
     }
-    run.push(ch);
-    for (const q of reqs) { planned.push({ ch, q, etag: t.etag }); simulate(ch, t, q); }
   }
-
-  // 3. dry run: the planned requests, nothing sent
-  if (o.dryRun) {
-    for (const { ch, q, etag } of planned) {
-      o.log({ dry: true, method: q.method, path: q.url, ...(ch.scope === 'part' && etag !== undefined && { if_match: etag }), body: q.body, status: null });
-    }
-    return { ok: true, sent: 0, retry: [], skipped };
+  if (!result.ok) {
+    for (const path of new Set(result.written.map(w => w.url))) o.log({ undo_failed: true, path });
   }
-
-  // 4. write in plan order; on a refusal put every target this run wrote back to its snapshot, newest first
-  const written: LookChange[] = [];
-  for (const ch of run) {
-    const t = targets.get(key(ch))!;
-    let w: { ok: boolean; wrote: number };
-    try { w = await send(ch, t, o.build(ch, builderCurrent(ch, t.body)), false); } catch (e) {
-      o.log({ refused: true, scope: ch.scope, target: ch.targetId, role: ch.role, reason: e instanceof Error ? e.message : String(e) });
-      w = { ok: false, wrote: 0 };
-    }
-    if (w.wrote > 0 && !written.some((x) => key(x) === key(ch))) written.push(ch);
-    if (w.ok) continue;
-    for (const done of [...written].reverse()) {
-      const now = await read(done, true);
-      const undone = now !== undefined
-        && (await send(done, now, restoreRequests(done, snapshot.get(key(done)), now.body), true)).ok;
-      if (!undone) o.log({ undo_failed: true, scope: done.scope, target: done.targetId });
-    }
-    return { ok: false, sent, retry: run, skipped };
-  }
-  return { ok: true, sent, retry: [], skipped };
+  return { ok: result.ok, sent, retry: result.ok ? [] : retry.filter(ch => Object.keys(ch.changes).length), skipped };
 }
+import { saveLooks } from '../../src/public/leadgen/look/save';
+import { shapeHash } from '../../src/public/leadgen/look/shape';
 
 async function main(argv: string[]) {
   const arg = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
@@ -214,7 +198,10 @@ async function main(argv: string[]) {
   writeFileSync(out, '');
   const res = await applyProposal(p, {
     funnelId, admin, dryRun: argv.includes('--dry-run'), build: lookSaveBuilder, fetch,
-    log: (line) => appendFileSync(out, JSON.stringify(line) + '\n'),
+    log: (line) => {
+      appendFileSync(out, JSON.stringify(line) + '\n');
+      if ('message' in line) console.log(line.message);
+    },
   });
   for (const s of res.skipped) console.log(`skipped ${s.change.scope} ${s.change.targetId} ${s.change.role}: ${s.reason}`);
   console.log(`ok ${res.ok}; write requests sent ${res.sent}; retry ${res.retry.length}; skipped ${res.skipped.length}`);

@@ -173,19 +173,24 @@ export function buildProposalV1(rows: Observation[], o: BuildOptions): { proposa
 
 // Every key goes through S2's own validator (the one the save runs): a key S2 refuses becomes a named residual with
 // S2's message, so one refused key never blocks the rest of its role at save time.
-function s2Check(v1: ProposalV1): void {
+import { saveLooks } from '../../src/public/leadgen/look/save';
+import { shapeHash } from '../../src/public/leadgen/look/shape';
+
+function s2Check(v1: ProposalV1 & { shape?: string }): void {
+  v1.shape = shapeHash();
   for (const [role, vals] of Object.entries(v1.theme)) {
-    for (const [key, value] of Object.entries(vals)) {
-      const issue = validateLook({ [role]: { [key]: value } }, 'funnel')[0];
-      if (!issue) continue;
+    const { refused } = saveLooks([{ scope: 'funnel', targetId: v1.funnel, role, changes: vals }],
+      { scope: 'funnel', dryRun: true });
+    for (const { key, reason } of refused) {
+      v1.unmapped.push({ role, prop: key, value: JSON.stringify(vals[key]), where: 'rule', reason, n: 1 });
       delete vals[key];
-      v1.unmapped.push({ role, prop: key, value: JSON.stringify(value), where: 'rule', reason: issue.message, n: 1 });
     }
     if (!Object.keys(vals).length) delete v1.theme[role];
   }
   v1.parts = v1.parts.filter(pt => {
-    const issue = validateLook({ [pt.role]: { [pt.key]: pt.value } }, 'part')[0];
-    if (issue) v1.unmapped.push({ role: pt.role, prop: pt.key, value: JSON.stringify(pt.value), where: 'exception', reason: issue.message, n: 1 });
+    const [issue] = saveLooks([{ scope: 'part', targetId: pt.section, role: pt.role, changes: { [pt.key]: pt.value } }],
+      { scope: 'part', dryRun: true }).refused;
+    if (issue) v1.unmapped.push({ role: pt.role, prop: pt.key, value: JSON.stringify(pt.value), where: 'exception', reason: issue.reason, n: 1 });
     return !issue;
   });
   v1.unmapped.sort((a, b) => (a.role + a.prop + a.reason).localeCompare(b.role + b.prop + b.reason));
