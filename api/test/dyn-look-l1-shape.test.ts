@@ -360,8 +360,13 @@ describe("parseLookKey", () => {
 describe("validateLook table", () => {
   it("table size", () => {
     console.log(`l1_cases=${TABLE.length} l1_valid=${TABLE.filter(c => c.valid).length} l1_invalid=${TABLE.filter(c => !c.valid).length}`);
-    // Every key has rejection cases. Only the unoffered footer enum has no accepted value.
-    expect(unoffered).toEqual(["text.list_style"]);
+    // Every key has rejection cases. These 15 keys have no accepted value on any role.
+    expect(unoffered).toEqual([
+      "place.anchor", "text.list_style",
+      "state.picked.effect", "state.hover.effect", "state.pressed.effect", "state.off.effect", "state.wrong.effect",
+      "state.stuck.effect", "state.stuck.left", "state.stuck.right", "state.stuck.below", "state.stuck.max_width",
+      "state.upcoming.effect", "state.no_step.effect", "state.open.effect",
+    ]);
     for (const { key } of KEYS) {
       expect(TABLE.some(c => c.group === key && c.valid && c.name.startsWith(`${key} accepts`)), key).toBe(!unoffered.includes(key));
       expect(TABLE.some(c => c.group === key && !c.valid && c.name.startsWith(`${key} rejects`)), key).toBe(true);

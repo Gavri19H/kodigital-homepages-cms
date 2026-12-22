@@ -58,8 +58,32 @@
         359
       ]
     },
-    "box.fit": { "enum": ["cover", "contain"] },
-    "box.backdrop_blur": { "px": [0, 200] },
+    "box.fit": {
+      "enum": ["cover", "contain"],
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_tick", "chip",
+        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
+        "info_card", "info_card_text", "group_box", "review_card", "review_text", "divider", "slot",
+        "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+        "brand_strip"
+      ]
+    },
+    "box.backdrop_blur": {
+      "px": [0, 200],
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "pinned_bar", "footer_row", "frame_background", "back_button", "headline", "sub_line", "body_text",
+        "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text", "chart_label",
+        "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
+        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
+        "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider",
+        "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle",
+        "compare_label", "frame_image", "brand_strip"
+      ]
+    },
     "box.overlay.colour": {
       "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
       "v2": "adds a tint preset"
@@ -447,7 +471,17 @@
     },
     "place.anchor": {
       "enum": ["tl", "tr", "bl", "br"],
-      "reader": "markup"
+      "reader": "markup",
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
+        "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
+        "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
+        "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
+        "compare_handle", "compare_label", "frame_image", "brand_strip"
+      ]
     },
     "place.segment_count": {
       "int": [
@@ -571,30 +605,19 @@
     },
     "place.variant": {
       "enum_per_role": {
-        "popup": ["card", "sheet", "full", "sheet_card", "toast", "side_drawer"],
-        "button": ["fill", "outline", "soft", "text_link"],
-        "slider": ["ruler", "single", "dual_range", "stepper", "from_to", "radial"],
-        "picture": ["big_text", "full_screen_photo", "card"],
-        "answer_list": ["side_by_side", "stacked", "big_cards", "pills"],
         "answer_card": [
           "buttons",
           "list",
           "cards",
           "icon_cards",
           "picture_right",
-          "pills",
-          "photo_band", "round_pop", "label_over", "label_under", "small_icon"
+          "pills"
         ],
-        "answer_text": ["plain", "pill", "band"],
-        "progress_row": ["continuous", "segments"],
         "progress_track": ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"],
-        "progress_fill": ["tick", "filled", "number"],
         "progress_label": [
           "label",
-          "no_label",
-          "centred_label"
+          "no_label"
         ],
-        "frame_image": ["s", "m", "l"],
         "brand_strip": [
           "row",
           "grid"
@@ -773,7 +796,17 @@
       "curve": "curve",
       "effect": {
         "enum": ["pop", "glow", "tick", "shake", "pulse"],
-        "note": "Plays once on entering the state."
+        "note": "Plays once on entering the state.",
+        "not_on": [
+          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
+          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
+          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
+          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
+          "compare_handle", "compare_label", "frame_image", "brand_strip"
+        ]
       },
       "marker": {
         "enum_per_role": {
@@ -799,10 +832,62 @@
         ],
         "v2": "space above while pinned"
       },
-      "left": { "px": [0, 160], "only_on": ["stuck"] },
-      "right": { "px": [0, 160], "only_on": ["stuck"] },
-      "below": { "px": [0, 160], "only_on": ["stuck"] },
-      "max_width": { "px": [44, 1600], "only_on": ["stuck"] },
+      "left": {
+        "px": [0, 160],
+        "only_on": ["stuck"],
+        "not_on": [
+          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
+          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
+          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
+          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
+          "compare_handle", "compare_label", "frame_image", "brand_strip"
+        ]
+      },
+      "right": {
+        "px": [0, 160],
+        "only_on": ["stuck"],
+        "not_on": [
+          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
+          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
+          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
+          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
+          "compare_handle", "compare_label", "frame_image", "brand_strip"
+        ]
+      },
+      "below": {
+        "px": [0, 160],
+        "only_on": ["stuck"],
+        "not_on": [
+          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
+          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
+          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
+          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
+          "compare_handle", "compare_label", "frame_image", "brand_strip"
+        ]
+      },
+      "max_width": {
+        "px": [44, 1600],
+        "only_on": ["stuck"],
+        "not_on": [
+          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
+          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
+          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
+          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
+          "compare_handle", "compare_label", "frame_image", "brand_strip"
+        ]
+      },
       "min_height": {
         "px": [
           0,
@@ -1346,7 +1431,6 @@
     "indexed_markup": [
       { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
       { "path": "images.$row.slot", "scope": "funnel", "role": "frame_image", "key": "place.region" },
-      { "path": "images.$row.size", "scope": "funnel", "role": "frame_image", "key": "place.variant" },
       { "path": "free_text.$row.align", "scope": "funnel", "role": "body_text", "key": "place.frame_align" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
     ],
