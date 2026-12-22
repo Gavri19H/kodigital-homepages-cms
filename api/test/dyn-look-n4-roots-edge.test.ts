@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
 import type { LeadgenComponentNode as Part } from "../src/public/leadgen/components/content-schema";
@@ -59,7 +60,9 @@ it("EDGE preserves no-look bytes for framed and standalone screens with every pi
   try { expect(current).toEqual(render()); } finally { restore(); }
 });
 
-it("EDGE borrows the two saved gutters only on outer edge pictures and preserves inset and phone placement", async () => {
+const itWithBrowser = it.skipIf(!existsSync(chromium.executablePath()));
+
+itWithBrowser("EDGE borrows the two saved gutters only on outer edge pictures and preserves inset and phone placement", async () => {
   const browser = await chromium.launch();
   onTestFinished(() => browser.close());
   const page = await browser.newPage();

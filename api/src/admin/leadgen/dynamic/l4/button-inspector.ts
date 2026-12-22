@@ -100,8 +100,7 @@ const iconChips: Record<string, string> = {
 };
 const moreIcons = "More icons…";
 
-// X5: only the full editor has catalogue disclosures. Keep the classic script byte-identical.
-const scriptFor = (v2: boolean) => String.raw`(function () {
+const script = String.raw`(function () {
   var key = '${L4_KEYS.action}';
   var secretKey = '${L4_KEYS.secret}';
   var devices = ['ios', 'android', 'other'];
@@ -520,14 +519,7 @@ const scriptFor = (v2: boolean) => String.raw`(function () {
         Array.prototype.forEach.call(position.querySelectorAll('label'), function (choice) { choice.hidden = true; });
         found.list.push({ row: found.position, shownBy: [position] });
       }
-${v2 ? `      // showAction has updated the rows. Reveal the new choice's settings only on an explicit change.
-      var settings = panel.querySelector('[data-insp-group="' + base.slice(0, -1) + '"]');
-      if (settings) action.addEventListener('change', function () {
-        settings.open = found.list.some(function (item) {
-          return item.row.parentNode === settings && !item.row.hidden;
-        });
-      });
-` : ""}      return found;
+      return found;
     }
     function own(object, name) { return Object.prototype.hasOwnProperty.call(object, name); }
     function press(target, choice) {
@@ -665,5 +657,5 @@ ${VAR_PICKER_SCRIPT}`.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).to
 
 export const groups: DynInspectorGroup[] = [{
   lane: "l4", key: L4_KEYS.action, target: { kind: "component", forTypes: ["ContinueButton"] },
-  tab: "content", title: "Button action", html, script: scriptFor(false), v2Script: scriptFor(true),
+  tab: "content", title: "Button action", html, script,
 }];
