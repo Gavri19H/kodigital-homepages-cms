@@ -12,6 +12,9 @@ import type { RoleDef } from "../roles";
 
 const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
 const BUTTON = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
+// choice-look-css.ts supplies the picture-right grid. media-markup.ts stacks only tiles with a visible photo.
+const OWN = ":where([data-l2-look=picture_right] > button,[data-l2-tile] > :is(:has(> [data-l2-media=picture]),:has(> .lg-card-img):not(:has(> .lg-l2-media))))";
+const FLOW = `:not(${OWN})`;
 const PLAN = "[data-l9-plan]";
 // R-k (fix1e): the row-based containers the cards sit in (designs/default-funnel/styles.ts `.lg-card-grid` and
 // `.lg-answer-group`: display grid; r6-p02/multi-css.ts: the stacked flex column; l9/plan-css.ts `.l9-plans`: flex wrap,
@@ -26,13 +29,20 @@ const PICTURE_LABEL = ':where([data-component-type="ImageCardAnswerGrid"] > *) >
 export const role: RoleDef = {
   id: "answer_card", label: "Answer card", owner: "S2",
   elements: [
-    { part: "part-choice", selector: CARD, list: CARD_LIST },
-    { part: "part-choice", selector: BUTTON, list: BUTTON_LIST },
-    { part: "part-picture-answers", selector: CARD, tick: PICTURE_LABEL, list: CARD_LIST },
-    { part: "part-multi-select", selector: CARD, list: CARD_LIST },
-    { part: "part-yes-no", selector: BUTTON, list: BUTTON_LIST },
-    { part: "part-car", selector: BUTTON, list: BUTTON_LIST },
-    { part: "part-car", selector: CARD, list: CARD_LIST },
+    { part: "part-choice", selector: CARD + FLOW, list: CARD_LIST },
+    { part: "part-choice", selector: CARD + OWN, list: CARD_LIST, ownLayout: true },
+    { part: "part-choice", selector: BUTTON + FLOW, list: BUTTON_LIST },
+    { part: "part-choice", selector: BUTTON + OWN, list: BUTTON_LIST, ownLayout: true },
+    { part: "part-picture-answers", selector: CARD + FLOW, tick: PICTURE_LABEL, list: CARD_LIST },
+    { part: "part-picture-answers", selector: CARD + OWN, tick: PICTURE_LABEL, list: CARD_LIST, ownLayout: true },
+    { part: "part-multi-select", selector: CARD + FLOW, list: CARD_LIST },
+    { part: "part-multi-select", selector: CARD + OWN, list: CARD_LIST, ownLayout: true },
+    { part: "part-yes-no", selector: BUTTON + FLOW, list: BUTTON_LIST },
+    { part: "part-yes-no", selector: BUTTON + OWN, list: BUTTON_LIST, ownLayout: true },
+    { part: "part-car", selector: BUTTON + FLOW, list: BUTTON_LIST },
+    { part: "part-car", selector: BUTTON + OWN, list: BUTTON_LIST, ownLayout: true },
+    { part: "part-car", selector: CARD + FLOW, list: CARD_LIST },
+    { part: "part-car", selector: CARD + OWN, list: CARD_LIST, ownLayout: true },
     { part: "part-plan-cards", selector: PLAN, list: PLAN_LIST },
     { part: "part-checkout", selector: PLAN, list: PLAN_LIST },
   ],
