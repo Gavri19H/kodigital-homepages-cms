@@ -221,7 +221,7 @@ it("staggers visible items with no legacy reveal and waits for the last item bef
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("feeds the saved interval to the existing answer and group reveals for this visit only", async () => {
+it("applies the saved answer interval for this visit only and preserves the L3 group gap", async () => {
   const group = { reveal: "one_by_one" as const, gap_s: 0.6, max: 2 };
   const page = visit([
     { list: "answer_list", limit: { reveal: "one_by_one", gap_s: 0.5 }, look: { "motion.in.stagger_ms": 0 } },
@@ -230,13 +230,13 @@ it("feeds the saved interval to the existing answer and group reveals for this v
   ]);
   await Promise.resolve();
   const answers = page.hosts[0]!, rows = page.hosts[1]!.children;
-  vi.advanceTimersByTime(46);
+  vi.advanceTimersByTime(599);
   expect(answers.style[ANSWER_GAP]).toBe("0ms");
   expect(rows.map(row => row.getAttribute("data-lg-reveal"))).toEqual(["shown", "wait", null]);
   vi.advanceTimersByTime(1);
   expect(rows[1]!.getAttribute("data-lg-reveal")).toBe("shown");
   vi.advanceTimersByTime(400);
-  expect(page.entries[2]).toEqual([447]);
+  expect(page.entries[2]).toEqual([1000]);
   page.leave();
   expect(answers.style[ANSWER_GAP]).toBe("0.5s");
   expect(group.gap_s).toBe(0.6);
