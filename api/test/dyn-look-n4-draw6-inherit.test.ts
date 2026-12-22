@@ -1,10 +1,11 @@
+import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LOOK_SCOPE, lookAttrs, partLookSheet, themeLookSheet } from "../src/public/leadgen/look";
 
 const bp = { desktopMin: "760px", mobileMax: "490px" };
 
-describe("element-local look properties", () => {
+describe.skipIf(!existsSync(chromium.executablePath()))("element-local look properties", () => {
   let browser: Browser;
   let page: Page;
   beforeAll(async () => {
