@@ -101,7 +101,7 @@ it("tags and deduplicates nested scale-only parts and keeps absent or invalid sc
   expect(sheet).toBe(lookCss(".root", node.look, bp, { partScope, design }));
   expect(sheet).toContain(`${headline}${partScope},.root ${partScope} ${headline}{${size("28.5px")}}`);
   const old = { "text.weight": 700 };
-  const bad = { "text.scale": 0.49, "text.scale@phone": "1.25", "text.scale@desktop": 2.01 };
+  const bad = { "text.scale": 0.49, "text.scale@phone": "1.25", "text.scale@desktop": 2.51 };
   expect(lookAttrs({ look: { headline: bad } })).toEqual({});
   expect(partLookSheet(".root", { look: { headline: bad } }, bp, { design })).toBe("");
   expect(draw({ ...old, ...bad })).toBe(draw(old));
