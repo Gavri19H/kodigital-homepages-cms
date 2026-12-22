@@ -185,6 +185,111 @@ describe("§6.6 date format matrix (B11) — formatDate through buildPayload", (
 });
 
 // ---------------------------------------------------------------------------
+// "Change before sending" on values the CMS fills itself (computed + macro)
+// ---------------------------------------------------------------------------
+
+describe("transforms on computed and macro fields — through buildPayload", () => {
+  const LENDZI_FORMAT = "YYYY-MM-DDTHH:mm:ss+00:00";
+  const consentTime = (extra: Partial<LeadgenPayloadNode> = {}): LeadgenPayloadSchema =>
+    schemaWith([
+      {
+        path: "consent_timestamp",
+        name: "consent_timestamp",
+        type: "string",
+        source: "computed",
+        computed: "iso_timestamp",
+        transform: [{ kind: "formatDate", format: LENDZI_FORMAT }],
+        ...extra,
+      },
+    ]);
+  const computed = { iso_timestamp: "2026-12-18T06:36:42.046Z" };
+
+  it("a computed time is sent in the field's date format (Lendzi: no thousandths)", () => {
+    expect(buildPayload(consentTime(), { answers: {}, computed })).toEqual({
+      consent_timestamp: "2026-12-18T06:36:42+00:00",
+    });
+  });
+
+  it("a computed field without a format is sent exactly as before", () => {
+    expect(buildPayload(consentTime({ transform: undefined }), { answers: {}, computed })).toEqual({
+      consent_timestamp: "2026-12-18T06:36:42.046Z",
+    });
+  });
+
+  it("an invalid computed date takes the fallback; an absent one takes the default, unformatted", () => {
+    const schema = consentTime({ fallback: "bad", default: "none" });
+    expect(buildPayload(schema, { answers: {}, computed: { iso_timestamp: "not a date" } })).toEqual({
+      consent_timestamp: "bad",
+    });
+    expect(buildPayload(schema, { answers: {}, computed: {} })).toEqual({ consent_timestamp: "none" });
+  });
+
+  it("the transform runs before the type coercion (a formatted time cannot be a number)", () => {
+    expect(
+      buildPayload(consentTime({ type: "number", fallback: 0 }), { answers: {}, computed }),
+    ).toEqual({ consent_timestamp: 0 });
+  });
+
+  it("a date format on a timestamp in seconds or milliseconds gives the real date, not 1970", () => {
+    const computedTimes = {
+      request_timestamp: 1783468800,
+      unix_timestamp: 1783468800,
+      request_timestamp_ms: 1783468800000,
+    };
+    for (const key of Object.keys(computedTimes)) {
+      expect(buildPayload(consentTime({ computed: key }), { answers: {}, computed: computedTimes })).toEqual({
+        consent_timestamp: "2026-07-08T00:00:00+00:00",
+      });
+    }
+    // Without a date format the seconds are sent as they are.
+    expect(
+      buildPayload(consentTime({ computed: "unix_timestamp", type: "number", transform: undefined }), {
+        answers: {},
+        computed: computedTimes,
+      }),
+    ).toEqual({ consent_timestamp: 1783468800 });
+    expect(
+      buildPayload(consentTime({ computed: "unix_timestamp", transform: [{ kind: "toString" }] }), {
+        answers: {},
+        computed: computedTimes,
+      }),
+    ).toEqual({ consent_timestamp: "1783468800" });
+  });
+
+  it("a macro field runs its transform; without one it is sent as is", () => {
+    const macroNode = (extra: Partial<LeadgenPayloadNode> = {}): LeadgenPayloadSchema =>
+      schemaWith([{ path: "zip", name: "zip", type: "string", source: "macro", macro: "zip", ...extra }]);
+    const ctx = { answers: {}, macros: { zip: "90210-1234" } };
+    expect(buildPayload(macroNode({ transform: [{ kind: "removeSpecial" }] }), ctx)).toEqual({
+      zip: "902101234",
+    });
+    expect(buildPayload(macroNode(), ctx)).toEqual({ zip: "90210-1234" });
+  });
+
+  it("a static value still ignores a transform (unchanged)", () => {
+    const schema = schemaWith([
+      { path: "s", name: "s", type: "string", source: "static", value: "a-b", transform: [{ kind: "removeSpecial" }] },
+    ]);
+    expect(buildPayload(schema, { answers: {} })).toEqual({ s: "a-b" });
+  });
+
+  it("save rejects a broken transform on computed and macro fields, and accepts a good one", () => {
+    const codes = (schema: LeadgenPayloadSchema): string[] =>
+      validatePayloadSchema(schema).errors.map((e) => e.code);
+    const broken = [{ kind: "formatDate", format: " " }];
+    expect(codes(consentTime({ transform: broken as never }))).toContain("transform_invalid");
+    expect(
+      codes(
+        schemaWith([
+          { path: "zip", name: "zip", type: "string", source: "macro", macro: "zip", transform: [{ kind: "nope" }] as never },
+        ]),
+      ),
+    ).toContain("transform_invalid");
+    expect(codes(consentTime())).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // §6.9 default / fallback typed emission + looseJson normalization
 // ---------------------------------------------------------------------------
 

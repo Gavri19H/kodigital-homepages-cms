@@ -129,6 +129,12 @@ function isRuleTime(n: unknown): boolean {
 // alias of request_timestamp; current_date_utc of today_date_utc) — aliases
 // can never drift because they ARE the same function.
 const resolveRequestTimestamp = (ctx: LeadgenComputedInput): number => Math.floor(ctx.now / 1000);
+// The computed values that are epoch SECONDS. A date format reads a number as
+// epoch milliseconds, so payload.ts scales these before formatting them.
+export const LEADGEN_COMPUTED_EPOCH_SECONDS_KEYS: ReadonlySet<string> = new Set([
+  "request_timestamp",
+  "unix_timestamp",
+]);
 const resolveTodayDateUtc = (ctx: LeadgenComputedInput): string =>
   new Date(ctx.now).toISOString().slice(0, 10);
 
