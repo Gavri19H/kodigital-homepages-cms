@@ -430,3 +430,47 @@ export function lookKeyOffered(role: string, key: string): boolean {
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);
 }
+
+export interface Refused { role: RoleId; key: LookKey; reason: string }
+
+/** Check each setting independently so one refusal never removes a valid sibling. */
+export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; refused: Refused[] } {
+  const kept: Looks = {};
+  const refused: Refused[] = [];
+  for (const [role, settings] of Object.entries(looks)) {
+    // The reserved sheet key holds one string, not a group of settings.
+    if (role === CUSTOM_STYLING) {
+      const [issue] = validateLook({ [role]: settings }, scope);
+      if (issue) refused.push({ role, key: role, reason: "Custom styling is invalid here." });
+      else kept[role] = settings;
+      continue;
+    }
+    for (const [key, value] of Object.entries(settings)) {
+      const [issue] = validateLook({ [role]: { [key]: value } }, scope);
+      if (!issue) {
+        (kept[role] ??= {})[key] = value;
+        continue;
+      }
+      const hit = SHIPPED.resolve(key);
+      const reason = !hit ? "This setting is unknown."
+        : issue.path === role ? `${hit.label} is unavailable on this element.`
+        : lookSpecOn(hit.spec, role) === null ? issue.message
+        : `${hit.label} needs a valid value.`;
+      refused.push({ role, key, reason });
+    }
+  }
+  return { kept, refused };
+}
+
+/** Fingerprint the shipped JSON before runtime normalisation. Arrays retain their order. */
+export function shapeHash(): string {
+  const canonical = JSON.stringify(shapeJson, (_key, value: unknown) => isObj(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+    : value);
+  // FNV-1a over the canonical UTF-8 bytes, with 64-bit wraparound.
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(canonical)) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  }
+  return hash.toString(16).padStart(16, "0");
+}
