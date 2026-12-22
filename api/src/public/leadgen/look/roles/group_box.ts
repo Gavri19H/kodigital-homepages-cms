@@ -11,12 +11,13 @@
 // foldout `[data-lg-show-as="collapsible"]` (l3/client/collapsible.ts:152; part-foldout :100), sticky `[data-lg-stick]`
 // (l3/client/stick.ts:377; part-sticky :101), scratch card, whose cover canvas is a direct child
 // `[data-lg-scratch-cover]` (l3/client/scratch.ts:443 + :475; part-scratch :112). Parts sit in block flow (no list).
-// No state: neither container exposes one in its markup.
+// A foldout exposes its body separately from the stack that holds all its items.
 import type { RoleDef } from "../roles";
 
 const STACK = '.lg-stack[data-component-type="Stack"]' +
   ":not([data-lg-show-as]):not([data-lg-stick]):not(:has(> [data-lg-scratch-cover]))";
 const QUESTION_GRID = '.lg-qgrid[data-component-type="QuestionGrid"]';
+const FOLD_BODY = "[data-lg-fold-body]";
 
 export const role: RoleDef = {
   id: "group_box", label: "Group box", owner: "S4",
@@ -24,5 +25,10 @@ export const role: RoleDef = {
     { part: "part-group", selector: STACK },
     { part: "part-contact", selector: STACK },
     { part: "part-question-group", selector: QUESTION_GRID },
+    { part: "part-foldout", selector: FOLD_BODY },
   ],
+  states: {
+    // collapsible.ts places the body immediately after its toggle in every foldout style.
+    open: `[data-lg-fold-toggle][aria-expanded="true"] + ${FOLD_BODY}`,
+  },
 };

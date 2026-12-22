@@ -35,6 +35,12 @@ export interface RoleElement {
    *  element. place.above_after.<this role> is then drawn as that container's row-gap, and place.above_after.<another
    *  role> on the container, never on one item: items of a row keep one top. Absent: drawn on the element (block flow). */
   list?: string;
+  /** Draw only these look keys on this element. Omit for the full role. */
+  only?: string[];
+  sizedItem?: "shrink" | "share";
+  inner?: boolean;
+  ownLayout?: boolean;
+  fixedEdge?: "bottom" | "top";
 }
 
 export interface RoleDef {

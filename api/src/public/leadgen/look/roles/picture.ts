@@ -9,17 +9,18 @@
 // one copies the left's class, in a slider and side by side). Story: the slide's picture (dynamic/story/render.ts),
 // not the logo shown on a photo slide. No states: a picture is never picked or hovered.
 // CR-S5-3: none of the built-in `#lg-funnel-root …!important` rules targets the part elements above.
-// The frame header logo can sit inside a <picture>. Its max-height rules live in default-funnel/styles.ts.
+// An auto-logo ImageBlock and the frame can each wrap their own logo in a <picture> (presets.ts siteLogoImage).
 import type { RoleDef } from "../roles";
 
 export const role: RoleDef = {
   id: "picture", label: "Picture", owner: "S5",
   elements: [
     { part: "part-picture", selector: ".lg-image-block" },
-    { part: "part-picture", selector: ".lg-image-block-img" },
+    { part: "part-picture", selector: ".lg-image-block-img", inner: true },
+    { part: "part-picture", selector: ".lg-image-block-logo img.lg-logo-img", inner: true },
     { part: "part-beforeafter", selector: ".lg-image-block" },
-    { part: "part-beforeafter", selector: "[data-lg-compare]" },
-    { part: "part-beforeafter", selector: ".lg-image-block-img" },
+    { part: "part-beforeafter", selector: "[data-lg-compare]", inner: true },
+    { part: "part-beforeafter", selector: ".lg-image-block-img", inner: true },
     { part: "part-story", selector: "[data-lg-story-slide] > img:not([data-lg-story-logo])" },
     { part: "frame", selector: ".lg-frame-header img.lg-logo-img" },
   ],

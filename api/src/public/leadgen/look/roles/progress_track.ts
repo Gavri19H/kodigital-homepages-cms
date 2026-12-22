@@ -7,5 +7,6 @@ export const role: RoleDef = {
   elements: [
     { part: "frame", selector: ".lg-progress-track", within: "progress_row" },
     { part: "frame", selector: "[data-lg-progress-track]", within: "progress_row" },
+    { part: "part-in-page-progress", selector: "[data-lg-inpage-progress]", only: ["place.variant"] },
   ],
 };
