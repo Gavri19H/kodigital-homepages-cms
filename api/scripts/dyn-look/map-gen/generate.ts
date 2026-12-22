@@ -1,0 +1,105 @@
+// P05 W17 (PLAN-P05 §2.4, §5.1): the one writer of look/map/*.json. Sources, all beside this file:
+//   base-rows.json   what no family spec says: kind, element, owner and reason of every control that has no rule
+//   families/*.json  the rules (spec.ts)
+//   landed.json      the rows a proof run passed: { "<control>": { "hash", "run" } }; a missing file = none
+//   failed.json      the rows a proof run refused: { "<control>": { "hash", "run", "difference", "owner" } }; may be missing
+//
+//   npx tsx scripts/dyn-look/map-gen/generate.ts                the map files: a new rule is mapped only with a passing hash
+//   … --candidates   every rule mapped, so the proof can draw it; never commit this output
+//   … --check        writes nothing; exit 1 and the file names when a map file is not this generator's output
+//   … --report       writes nothing; what is held, unproven or left out, and where the code states another binding
+//   … --score [--census <reds>] [--run <id>]   score.ts, and one line in $P05_STATE/score.tsv
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { rowRoles } from "../../../src/public/leadgen/look/project";
+import type { MapRow } from "../../../src/public/leadgen/look/map/index";
+import { codeBinding, compile, controls, matches, rowHash, validateFamilySpec, type BaseRow, type FamilyRule, type FamilySpec } from "./spec";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const LOOK = fileURLToPath(new URL("../../../src/public/leadgen/look/", import.meta.url));
+/** Their look-changing behaviour rows are refiled only together with their mapping row (S0 line 1399). */
+const GUARDED = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
+
+type Proof = { hash: string; run: string; difference?: string; owner?: string };
+const json = <T>(file: string, none?: T): T => none !== undefined && !existsSync(file) ? none : JSON.parse(readFileSync(file, "utf8")) as T;
+const text = (rows: readonly unknown[]) => rows.length ? `[\n${rows.map(r => JSON.stringify(r)).join(",\n")}\n]\n` : "[]\n";
+const listed = (base: BaseRow, row: MapRow, why: string): MapRow => ({
+  control: row.control, entry: row.entry, binding: codeBinding(controls().find(u => u.control === row.control)!),
+  kind: "", look_kind: "", role: base.kind === "" ? base.role ?? "" : "", look: [], options: {}, desktop: false, why, owner: base.owner,
+});
+
+export const passes = (row: MapRow, landed: Record<string, Proof>) => landed[row.control]?.hash === rowHash(row);
+export const landedRows = () => json<Record<string, Proof>>(join(HERE, "landed.json"), {});
+
+export function generate(candidates: boolean) {
+  const base = json<Record<string, BaseRow>>(join(HERE, "base-rows.json"));
+  const specs = readdirSync(join(HERE, "families")).filter(f => f.endsWith(".json")).sort().map(f => json<FamilySpec>(join(HERE, "families", f)));
+  const landed = landedRows(), failed = json<Record<string, Proof>>(join(HERE, "failed.json"), {});
+  const faults = validateFamilySpec(specs), report: string[] = [], rows: MapRow[] = [];
+  let count = 0;
+  const rules = new Map<string, FamilyRule>();
+  if (!faults.length) for (const rule of specs.flatMap(s => s.rules)) for (const u of matches(rule).hit) rules.set(u.control, rule);
+  for (const u of faults.length ? [] : controls()) {
+    const was = base[u.control], rule = rules.get(u.control);
+    if (!was) { faults.push(`${u.control}: no row in base-rows.json`); continue; }
+    const carried = was.kind === "look";
+    if (was.binding) report.push(`binding ${u.control}: the map file says ${was.binding.kind}, the code says ${codeBinding(u).kind || "none"}`);
+    const today: MapRow = { control: u.control, entry: u.entry, binding: codeBinding(u), kind: was.kind, look_kind: "", role: was.role ?? "",
+      look: [], options: {}, desktop: false, why: was.why ?? "", owner: was.owner };
+    if (!rule) {
+      if (carried) faults.push(`${u.control}: a carried row without a rule; a mapped row is never un-mapped`);
+      rows.push(today);
+      continue;
+    }
+    const { row, held, dropped } = compile(rule, u, was);
+    for (const option of dropped) report.push(`option ${u.control}: the control has no "${option}", left out`);
+    const proven = passes(row, landed), guarded = GUARDED.includes(u.entry) && was.kind === "behaviour";
+    if (!carried) count++;
+    if (carried) {
+      if (!proven) report.push(`carried ${u.control}: mapped, no passing proof of this row`);
+      rows.push(row);
+    } else if (held) {
+      report.push(`held ${u.control}: ${held}`);
+      rows.push(guarded ? today : listed(was, row, held));
+    } else if (candidates || proven) rows.push(row);
+    else if (guarded) faults.push(`${u.control}: a guarded behaviour row is refiled only by the run that lands its mapping row, and nothing proves it`);
+    else {
+      const no = failed[u.control];
+      const why = no?.hash === rowHash(row) ? `Drawn unlike the old setting: ${no.difference}. Owner: ${no.owner}.` : "A rule exists, but no proof run has passed it yet.";
+      report.push(`unproven ${u.control}: ${why}`);
+      rows.push(listed(was, row, why));
+    }
+  }
+  for (const control of Object.keys(base)) if (!controls().some(u => u.control === control)) faults.push(`${control}: base-rows.json names no control of the catalogue`);
+  const files = new Map<string, string>();
+  for (const entry of new Set(controls().map(u => u.entry))) files.set(join(LOOK, "map", `${entry}.json`), text(rows.filter(r => r.entry === entry)));
+  // W20: an element kind saves for the whole funnel once every row of every entry that draws it has landed.
+  // ponytail: a row ruled behaviour or content still blocks its entry; mark the ruling in base-rows.json when S0 gives it.
+  const open = new Set(rows.filter(r => r.kind !== "look" || !passes(r, landed)).map(r => r.entry));
+  const kinds = (entry: (e: string) => boolean) => new Set(rows.filter(r => entry(r.entry)).flatMap(r => r.kind === "look" ? rowRoles(r) : r.role ? [r.role] : []));
+  const blocked = kinds(e => open.has(e));
+  if (!candidates) files.set(join(LOOK, "funnel-look-roles.json"), JSON.stringify([...kinds(e => !open.has(e))].filter(r => !blocked.has(r)).sort()) + "\n");
+  return { faults, report, rows, files, candidates: count };
+}
+
+if (process.argv[1] && /generate\.ts$/.test(process.argv[1])) {
+  const flags = process.argv.slice(2);
+  const wrong = flags.filter(f => f.startsWith("--") && !["--candidates", "--check", "--report", "--score", "--census", "--run"].includes(f));
+  if (wrong.length) throw new Error(`unknown option ${wrong.join(", ")}`);
+  const { faults, report, files } = generate(flags.includes("--candidates"));
+  if (faults.length) {
+    console.error(faults.join("\n") + `\n${faults.length} faults, nothing written`);
+    process.exit(1);
+  }
+  if (flags.includes("--report")) console.log(report.join("\n"));
+  else if (flags.includes("--check")) {
+    const differs = [...files].filter(([file, out]) => !existsSync(file) || readFileSync(file, "utf8") !== out).map(([file]) => file.slice(LOOK.length));
+    if (differs.length) console.error(`not the generator's output: ${differs.join(", ")}`);
+    process.exitCode = differs.length ? 1 : 0;
+  } else if (flags.includes("--score")) {
+    const value = (flag: string) => flags.includes(flag) ? flags[flags.indexOf(flag) + 1] : undefined;
+    const { record } = await import("./score");
+    process.exitCode = record(value("--census"), value("--run"));
+  } else for (const [file, out] of files) if (!existsSync(file) || readFileSync(file, "utf8") !== out) writeFileSync(file, out);
+}
