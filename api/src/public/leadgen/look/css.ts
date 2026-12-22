@@ -18,15 +18,15 @@
 // validateLook first; a failing value is skipped, nothing throws.
 // Choices the interface leaves open: box.fill.type "solid" writes nothing of its own (no background-image:none, so a
 // design's built-in background images such as the dropdown chevron stay); a gradient's missing colour is
-// transparent and its missing angle 180deg; box.overlay.* has no CSS without new markup, so it is written as the custom
-// properties --lg-look-overlay-colour / --lg-look-overlay-direction (no runtime yet); state time_ms / curve are the
+// transparent and its missing angle 180deg; box.overlay.* is written as --lg-look-overlay-* on the bar
+// (the fade itself belongs to pinFadeExtra); state time_ms / curve are the
 // transition-duration / transition-timing-function longhands (the built-in transition property list stays);
 // text.decoration is text-decoration-line; place.align is align-items; motion values are custom properties with
 // their CSS unit (px, ms). Pure: no I/O; runs in the Worker, the editor and tests.
 // Extension points (draw-api §10, look/extras.ts): a role's registered role extras (CR-S9-8) are written right after
 // that role's rules at the same level; the sheet extras of custom_styling (CR-S9-2) right after all of lookCss's own
 // rules, theme scope only. Nothing registered → the same bytes as without them.
-import { funnelColourCss, isFunnelColour } from "../designs/colour";
+import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour";
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
@@ -37,7 +37,7 @@ import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
-import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
+import { PAGE_TARGETS, lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
@@ -65,6 +65,8 @@ export interface LookCssContext {
   textBase?(selector: string): string;
   /** Phone writers can reset a base value even when this pass has no stored twins. */
   phone?: true;
+  /** A row or stack must cancel wrapping set by the base layout. */
+  baseWrap?: boolean;
   /** The key is stored in this pass (base keys, or the @desktop / @phone twins without their suffix). */
   has(key: string): boolean;
   /** In either responsive pass a key without a twin falls back to its base value so a rule that rewrites a whole
@@ -81,7 +83,8 @@ const DESKTOP_MIN = /^\d+(?:\.\d+)?(?:px|em|rem)$/;
 const AFTER = "place.above_after.";
 const AFTER_KEY = "place.above_after.<role>";
 
-const px = (v: LookValue | undefined) => typeof v === "string" && v.startsWith("var(--lg-") ? v : `${Number(v ?? 0)}px`;
+// The shape admits numbers in px and complete lengths (em/rem or a resolved theme step).
+const px = (v: LookValue | undefined) => typeof v === "string" ? v : `${Number(v ?? 0)}px`;
 const sideMargin = (v: LookValue) => v === "auto" ? v : px(v);
 // The fixed caps in presets.ts WIDTH_PRESET_CSS. Full leaves the original part root alone.
 const PART_WIDTH = { s: "300px", m: "384px", l: "480px" };
@@ -96,13 +99,17 @@ const STEP_KIND: ReadonlyMap<string, { kind: "space" | "radius"; steps: readonly
       : alts.includes("radius_step") ? [[key, { kind: "radius" as const, steps: RADIUS_STEPS }]] : [];
   }));
 const stepped = (key: string, v: LookValue): LookValue => {
+  if (key === "place.above" && typeof v === "string" && v.startsWith("-")) return `calc(-1 * var(--lg-space-${v.slice(1)}))`;
   const step = STEP_KIND.get(key);
   return step && typeof v === "string" && step.steps.includes(v) ? `var(--lg-${step.kind}-${v})` : v;
 };
 /** Colour: a theme colour role → var(--lg-dyn-role-<role>) and an own_RRGGBB pick → #RRGGBB (designs/colour.ts
  *  funnelColourCss), a hex colour as given. */
-const colour = (v: LookValue | undefined, missing = "currentColor") =>
-  typeof v !== "string" ? missing : isFunnelColour(v) ? funnelColourCss(v) : v;
+const colour = (v: LookValue | undefined, missing = "currentColor", base = "transparent"): string =>
+  isObj(v) ? `color-mix(in srgb,${colour(v.colour as string)} ${v.strength}%,${base})`
+    : typeof v !== "string" ? missing : isFunnelColour(v) ? funnelColourCss(v) : v;
+// The card and its border use the same backing colour as cardTint in dynamic/l3/options.ts.
+const CARD_BASE = "var(--lg-dyn-role-card_background,#fff)";
 const curve = (v: LookValue) => Array.isArray(v) ? `cubic-bezier(${v.join(",")})` : String(v);
 const font = (v: LookValue) => isThemeRecordFontName(v) ? THEME_RECORD_FONT_STACKS[v] : "inherit";
 const one = (key: string, property: string, css: (v: LookValue) => string): Entry =>
@@ -131,23 +138,25 @@ export const LOOK_CSS_TABLE: {
       write: c => {
         const out: Decl[] = [];
         if (c.has("box.fill.colour")) {
-          const fill = colour(c.get("box.fill.colour"));
+          const fill = colour(c.get("box.fill.colour"), "transparent", CARD_BASE);
           out.push(["background-color", fill], ...visual(c, "chart_drawing", "--lg-dyn-visuals-fill", fill));
         }
         if (c.get("box.fill.type") === "gradient") {
           out.push(["background-image", `linear-gradient(${Number(c.get("box.fill.angle") ?? 180)}deg, `
-            + `${colour(c.get("box.fill.colour"), "transparent")}, ${colour(c.get("box.fill.colour2"), "transparent")})`]);
+            + `${colour(c.get("box.fill.colour"), "transparent", CARD_BASE)}, ${colour(c.get("box.fill.colour2"), "transparent", CARD_BASE)})`]);
         }
         return out;
       },
     },
     one("box.overlay.colour", "--lg-look-overlay-colour", v => colour(v)),
     one("box.overlay.direction", "--lg-look-overlay-direction", String),
+    one("box.overlay.height", "--lg-look-overlay-height", px),
+    one("box.overlay.stop", "--lg-look-overlay-stop", px),
     one("box.border.width", "border-width", px),
     {
       keys: ["box.border.colour"],
       write: c => {
-        const line = colour(c.get("box.border.colour"));
+        const line = colour(c.get("box.border.colour"), "currentColor", CARD_BASE);
         return [["border-color", line], ...visual(c, "chart_drawing", "--lg-dyn-visuals-line", line)];
       },
     },
@@ -172,7 +181,8 @@ export const LOOK_CSS_TABLE: {
     {
       // One box-shadow; a missing part is 0 (offsets, blur, spread) or currentColor (colour).
       keys: SHADOW,
-      write: c => [["box-shadow", `${SHADOW.slice(0, 4).map(k => px(c.get(k))).join(" ")} ${colour(c.get("box.shadow.colour"))}`]],
+      write: c => c.has("box.shadow.step") ? [] :
+        [["box-shadow", `${SHADOW.slice(0, 4).map(k => px(c.get(k))).join(" ")} ${colour(c.get("box.shadow.colour"))}`]],
     },
     one("box.pad.top", "padding-top", px),
     one("box.pad.right", "padding-right", px),
@@ -184,7 +194,14 @@ export const LOOK_CSS_TABLE: {
     {
       keys: ["text.colour"],
       write: c => {
-        const ink = colour(c.get("text.colour"));
+        const text = c.get("text.colour");
+        let ink = colour(text);
+        if (text === "auto") {
+          const fill = c.get("box.fill.colour") ?? "card_background";
+          const surface = colour(fill, "transparent", CARD_BASE);
+          ink = isFunnelColour(fill) ? `var(--lg-dyn-ink-on-${fill},contrast-color(${surface}))`
+            : ownColourInk(surface.replace(/^#/, "own_")) ?? `contrast-color(${surface})`;
+        }
         // X40: the steps script dims a step label that has no colour of its own (l6/progress-colours.ts stepLabelColours,
         // opacity 0.6); a stored label colour is that label's own colour, as the frame's upcoming colour was before X34.
         return [["color", ink], ...visual(c, "chart_label", "--lg-dyn-visuals-labels", ink), ...visual(c, "progress_label", "opacity", "1")];
@@ -214,7 +231,7 @@ export const LOOK_CSS_TABLE: {
         ? [["-webkit-font-smoothing", "antialiased"], ["-moz-osx-font-smoothing", "grayscale"]]
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
-    one("size.width", "width", v => v === "fill" ? "100%" : String(v)),
+    one("size.width", "width", pick({ fill: "100%", fit: "fit-content" })),
     {
       // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
       // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
@@ -245,6 +262,7 @@ export const LOOK_CSS_TABLE: {
         const width = c.get("size.max_width");
         if (width === "full") return [];
         if (width === "content") return [["max-width", getFunnelDesign().content.maxWidth]];
+        if (typeof width === "string" && width.endsWith("%")) return [["max-width", width]];
         if (width === "none" || typeof width === "number") return [["max-width", width === "none" ? width : px(width)]];
         // FORM has already constrained custom widths to resolveFieldSize's 4px grid and bounds.
         const cap = isObj(width) ? px(width.custom_px as number) : PART_WIDTH[width as keyof typeof PART_WIDTH];
@@ -267,16 +285,31 @@ export const LOOK_CSS_TABLE: {
       keys: ["place.layout"],
       write: c => {
         const layout = c.get("place.layout");
-        return layout === "grid" ? [["display", "grid"]] : [["display", "flex"], ["flex-direction", layout === "row" ? "row" : "column"]];
+        if (layout === "grid") return [["display", "grid"]];
+        const out: Decl[] = [["display", "flex"], ["flex-direction", layout === "stack" ? "column" : "row"]];
+        if (layout === "wrap" || c.baseWrap) out.push(["flex-wrap", layout === "wrap" ? "wrap" : "nowrap"]);
+        return out;
       },
     },
-    one("place.columns", "grid-template-columns", v => `repeat(${Number(v)},minmax(0,1fr))`),
+    {
+      keys: ["place.columns"],
+      write: c => {
+        const cols = c.get("place.columns");
+        if (cols === "auto") {
+          // Automatic sizing preserves the grid's column count at each width.
+          const count = c.phone ? "var(--lg-gc-cols-m,1)" : "var(--lg-gc-cols-d,3)";
+          return [["grid-template-columns", `repeat(${count},auto)`], ["justify-content", "center"]];
+        }
+        return [["grid-template-columns", typeof cols === "string" ? cols.split(":").map(n => n + "fr").join(" ")
+          : `repeat(${cols},minmax(0,1fr))`]];
+      },
+    },
     // Drawn inside an @scope (afterScope, X32: where r's element is drawn right above), never in the element's own rule.
     one(AFTER_KEY, "margin-top", px),
   ],
   states: {
-    fill: v => [["background-color", colour(v)]],
-    border_colour: v => [["border-color", colour(v)]],
+    fill: v => [["background-color", colour(v, "transparent", CARD_BASE)]],
+    border_colour: v => [["border-color", colour(v, "currentColor", CARD_BASE)]],
     border_width: v => [["border-width", px(v)]],
     shadow: v => [["box-shadow", isObj(v)
       ? `${px(v.x as number)} ${px(v.y as number)} ${px(v.blur as number)} ${px(v.spread as number)} ${colour(v.colour as LookValue)}`
@@ -519,6 +552,13 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
+    // Automatic values follow the surface and the column count at the drawing width.
+    if (base.get("text.colour") === "auto") {
+      for (const pass of [twins, phones]) {
+        if (pass.has("box.fill.colour") && !pass.has("text.colour")) pass.set("text.colour", "auto");
+      }
+    }
+    if (base.get("place.columns") === "auto" && !phones.has("place.columns")) phones.set("place.columns", "auto");
     // Full normally emits nothing. A responsive Full must also lift the cap from this part's base rule.
     const cap = base.get("size.max_width");
     if (cap !== undefined && cap !== "full" && cap !== "none") {
@@ -573,7 +613,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       }
       return themeTextSize(design, role, selector, phone);
     };
-    const context = { role, textBase, design: opts.design };
+    const context = { role, textBase, design: opts.design, baseWrap: base.get("place.layout") === "wrap" };
     write(mobile, scope, def, registry, opts.partScope, { ...context, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
       { ...context, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
@@ -637,6 +677,24 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (!els.length) return;
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
   baseDecls.push(...writeBox(c), ...writePlacement(c));
+  const page = !partScope ? PAGE_TARGETS[def.id] : undefined;
+  if (page?.gap && c.has("place.gap")) {
+    const rows = els.flatMap(el => forms(scope, el, partScope)).map(s => `${s} ${page.gap}`);
+    out.push(rule(rows, baseDecls.filter(([property]) => property === "gap")));
+  }
+  if (c.has("box.fit")) {
+    // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
+    const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
+      .flatMap(s => [`${s}:where(img,video)`, `${s} > :where(img,video)`]);
+    if (media.length) out.push(rule(media, [["object-fit", String(c.get("box.fit"))]]));
+  }
+  if (c.has("box.backdrop_blur")) {
+    const blur = `blur(${px(c.get("box.backdrop_blur"))})`;
+    const filters: Decl[] = [["-webkit-backdrop-filter", blur], ["backdrop-filter", blur]];
+    // A dialog has a separate full-page backdrop, a sibling of the panel. A toast has none.
+    if (page?.backdrop) out.push(rule([scoped(scope, page.backdrop)], filters));
+    else baseDecls.push(...filters);
+  }
   // The plain stroke shares the divider's fixed width. Its wrapper's borders and the
   // stroke's margins must not shrink it. The two strokes beside a word still share the row.
   if (def.id === "divider" && c.has("size.width")) {
@@ -654,7 +712,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // S2-T3u: an answer's title is a span, inline where its card or button is a block, and a width draws nothing on an
   // inline span: a stored px or % width also makes the title inline-block (a flex or grid item ignores it). The titles
   // only: answer_text's plain answer button (the button itself) keeps its own flex layout.
-  const titleDecls = def.id === "answer_text" && c.has("size.width") && /^[\d.]+(?:px|%)$/.test(String(c.get("size.width")))
+  const titleDecls = def.id === "answer_text" && c.has("size.width") && /^(?:fit|[\d.]+(?:px|%))$/.test(String(c.get("size.width")))
     ? [...baseDecls, ["display", "inline-block"] as const] : baseDecls;
   // A phone inherits the factor, but its theme size can change without a stored twin. The effective
   // exact size wins even when it came from the base pass. Avoid rounding a precise token at identity.
@@ -671,7 +729,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     let decls = scaled ? [...common, scaled(el.sel)] : common;
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
     if (el.ownLayout && c.get("place.layout") !== undefined) {
-      decls = decls.filter(([p, v]) => p !== "flex-direction" && (p !== "display" || v === "none"));
+      decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
     }
     const edge = el.fixedEdge;
@@ -679,7 +737,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       // A fixed element measures from its viewport edge, with no flow margin on either side.
       decls = decls.flatMap(([p, v]): Decl[] => {
         if (p !== "margin-top" && p !== "margin-bottom") return [[p, v]];
-        if (p !== `margin-${edge}` || v.startsWith("-")) return [];
+        if (p !== `margin-${edge}` || v.startsWith("-") || v.startsWith("calc(-")) return [];
         return [[edge, `max(${v},env(safe-area-inset-${edge}))`]];
       });
     }
@@ -695,7 +753,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
     // rows); the item keeps none, so an after value drawn on the container replaces it instead of adding to it.
     out.push(rule(forms(scope, el, partScope), decls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
-    out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", above[1]]]));
+    // Pull-up overlaps the preceding part, never the rows of the list (gaps cannot be negative).
+    const gap = above[1].startsWith("calc(-") ? "0" : above[1];
+    out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", gap]]));
   }
   // One role selector can cover several theme rules. Keep their specificity equal so an exact size
   // in a later pass or on a part can still replace the scaled size.
@@ -752,6 +812,12 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     return decls;
   });
   if (motion.length) out.push(rule(els.flatMap(el => forms(scope, el, partScope)), motion));
+  if (c.has("motion.loop.repeat")) {
+    // Only the active loop repeats. Shine runs on its pseudo-element (l5/theme-motion.ts).
+    const loops = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
+      .flatMap(s => [`${s}[data-lg-loop]:not([data-lg-loop=shine])`, `${s}[data-lg-loop=shine]::after`]);
+    if (loops.length) out.push(rule(loops, [["animation-iteration-count", c.get("motion.loop.repeat") === "once" ? "1" : "infinite"]]));
+  }
 }
 
 // Shown: not hidden, and not an empty element (an empty subheadline paragraph draws nothing; a picture is never empty).
@@ -789,7 +855,7 @@ const CLIMB = 4;
 const DOWN = 2;
 /** Keys that make an element draw a box (fill, border, shadow): its inner space is then visible, never zeroed. */
 const DRAW_KEYS = ["box.fill.type", "box.fill.colour", "box.border.width", "box.border.colour", "box.shadow.colour",
-  "box.shadow.blur", "box.shadow.spread"];
+  "box.shadow.blur", "box.shadow.spread", "box.shadow.step"];
 // ponytail: the one role drawn as a box around other roles at G1; S3–S5 add theirs (info cards, tiles) here.
 const BOX_ROLES: readonly RoleId[] = ["answer_card"];
 /** The box roles' elements, each known by its own (last) compound (shorter, and a superset of its elements: stopping

@@ -12,6 +12,8 @@ export function write(c: LookCssContext, phase: string): LookCssDecl[] {
     add("stagger_ms", "ms");
   } else if (phase === "loop") {
     add("effect");
+    // Preserve until_touch for the client. The iteration count applies only to the active loop.
+    add("repeat");
   } else if (phase === "count") {
     add("from");
     add("in_turn");

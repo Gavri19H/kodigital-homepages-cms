@@ -31,6 +31,13 @@ export interface LookRoleExtra {
   css(values: LookValues, selectors: string[]): string;
 }
 
+// These page surfaces take just one property of their role. Declaring them as full role
+// elements would also resize the backdrop and put the progress row's padding on each segment row.
+export const PAGE_TARGETS: Readonly<Record<RoleId, { backdrop?: string; gap?: string }>> = {
+  popup: { backdrop: ".lg-dyn-popup-host > .lg-dyn-popup-backdrop" },
+  progress_row: { gap: "[data-lg-dyn-progress] > :has(> [data-lg-dyn-seg])" },
+};
+
 type Registry = { sheet: Set<LookSheetExtra>; role: Set<LookRoleExtra> };
 const realm = globalThis as typeof globalThis & { __lgLookExtras?: Registry };
 const registry: Registry = realm.__lgLookExtras ?? { sheet: new Set(), role: new Set() };
