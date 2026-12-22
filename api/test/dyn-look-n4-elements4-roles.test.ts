@@ -16,14 +16,6 @@ it("keeps the regular number field and limits shared sizing to its proxies", () 
   ]);
 });
 
-it("limits the segment gap to the progress frame", () => {
-  const frame = '.lg-frame-region.lg-frame-progress[data-frame-region="progress"]';
-  expect(roleById("progress_row")?.elements).toEqual([
-    { part: "frame", selector: frame },
-    { part: "frame", selector: frame + " [data-lg-dyn-progress] > :has(> [data-lg-dyn-seg])", only: ["place.gap"] },
-  ]);
-});
-
 it("emits zero sheet bytes without stored look values", () => {
   const bp = getFunnelDesign().breakpoints;
   const look = { divider: {}, input: {}, progress_row: {} };

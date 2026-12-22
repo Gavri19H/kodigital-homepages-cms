@@ -29,7 +29,7 @@ export const role: RoleDef = {
       part: "page",
       selector: `:is([data-lg-section],.lg-preview:not(#lg-funnel-root)):has(${BOTTOM_BUTTON}${VISIBLE_FADE})`,
       pseudo: "::before",
-      only: ["box.overlay.height", "box.overlay.stop", "box.overlay.colour"],
+      only: ["box.overlay.height", "box.overlay.stop"],
     },
     { part: "frame", selector: STICKY_PROGRESS },
   ],

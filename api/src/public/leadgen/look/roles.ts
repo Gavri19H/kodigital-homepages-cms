@@ -38,6 +38,8 @@ export interface RoleElement {
   /** Draw only these look keys on this element. Omit for the full role. */
   only?: string[];
   sizedItem?: "shrink" | "share";
+  /** Sibling selector for decorations preceding the first in-flow child. Used only for its parent's top padding. */
+  outOfFlowBefore?: string;
   inner?: boolean;
   ownLayout?: boolean;
   fixedEdge?: "bottom" | "top";

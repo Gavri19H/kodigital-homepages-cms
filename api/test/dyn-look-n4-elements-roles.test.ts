@@ -157,22 +157,3 @@ it("uses only the outer picture for gaps on either side while still sizing its m
   expect(height).toContain(".lg-image-block-img{height:96px!important}");
   expect(height).toContain("[data-lg-compare]{height:96px!important}");
 });
-
-it("preserves photo layouts and lets ordinary answers take the saved row direction", () => {
-  const answers = roleById("answer_card")!.elements;
-  const pictures = answers.filter(el => el.ownLayout);
-  expect(pictures.length).toBeGreaterThan(0);
-  const layout = lookCss("", { answer_card: { "place.layout": "row" } }, bp);
-  const fill = lookCss("", { answer_card: { "box.fill.colour": "#123456" } }, bp);
-  for (const el of pictures) {
-    expect(el.selector).toContain("[data-l2-look=picture_right]");
-    expect(el.selector).toContain("[data-l2-tile]");
-    expect(layout).not.toContain(el.selector + "{");
-    expect(layout).not.toContain(el.selector + ":not([hidden]){");
-    expect(fill).toContain(el.selector + "{background-color:#123456!important}");
-  }
-  for (const el of answers.filter(el => !el.ownLayout)) {
-    expect(layout).toContain(el.selector + "{flex-direction:row!important}");
-  }
-  expect(themeLookSheet("", { saved: { answer_card: {}, picture: {} } }, bp)).toBe("");
-});

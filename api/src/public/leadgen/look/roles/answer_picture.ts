@@ -8,9 +8,9 @@ import type { RoleDef } from "../roles";
 export const role: RoleDef = {
   id: "answer_picture", label: "Answer picture", owner: "S2",
   elements: [
-    { part: "part-choice", selector: ".lg-card-icon" },
-    { part: "part-picture-answers", selector: ".lg-card-img" },
-    { part: "part-picture-answers", selector: ".lg-card-img-placeholder" },
-    { part: "part-picture-answers", selector: ".lg-card-icon" },
+    { part: "part-choice", selector: ".lg-card-icon", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
+    { part: "part-picture-answers", selector: ".lg-card-img", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
+    { part: "part-picture-answers", selector: ".lg-card-img-placeholder", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
+    { part: "part-picture-answers", selector: ".lg-card-icon", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
   ],
 };
