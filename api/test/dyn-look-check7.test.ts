@@ -23,6 +23,7 @@ import type { ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { AFTER_KEY, WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
+import type { FixedEdge } from "../scripts/dyn-look/visible-gap";
 import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { sectionDynPartId } from "../src/public/leadgen/config-dto";
 import { LOOK_SCOPE, LOOK_SHAPE, ROLES, effectiveLook, parseLookKey, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
@@ -75,13 +76,18 @@ let browser: Promise<Browser> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 type Plant = (html: string, look: Record<string, LookValue>) => string;
 /** X34: the progress row's drawing (default: the role's, progressOf) and samples tried first (LoadInput.first). */
-type More = { progress?: Progress | null; batches?: Batch[] } & Pick<LoadInput, "first" | "predecessor">;
+type More = { progress?: Progress | null; batches?: Batch[]; safeArea?: Record<FixedEdge, number> } &
+  Pick<LoadInput, "first" | "predecessor">;
 
 /** One page load for role × place × width, run one at a time (the saves share one fixture store). */
 function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: More = {}): Promise<LoadResult> {
   const next = queue.then(async () => {
     const page = await (await (browser ??= chromium.launch())).newPage({ viewport: VIEWPORTS[width] });
     try {
+      if (more.safeArea) {
+        const session = await page.context().newCDPSession(page);
+        await session.send("Emulation.setSafeAreaInsetsOverride", { insets: more.safeArea });
+      }
       // No network: every request the documents make is answered 404.
       await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
       const h = await setup();
@@ -100,11 +106,19 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
           if (node.props?.dyn || node.type === "ImageBlock") partNodes.set(`${section.public_id}/${partId(node)}`, node);
         }
       }
-      const draw = async (look: Record<string, LookValue> | null, before?: string) => {
-        if (!look) return drawPlace(h, place, h.record, role.id, more.progress, before);
-        const record = await saveLook(h, role.id, look);
+      const draw = async (look: Record<string, LookValue> | null, edge?: FixedEdge, before?: string) => {
+        let stage = h;
+        // The answer-message trigger reads the theme position before creating the element. Use the same
+        // position on the baseline and on the real PATCH/readback, leaving the shared theme untouched.
+        if (edge) {
+          const dyn = h.record.dyn as { toast?: { place?: string } };
+          const record = { ...h.record, dyn: { ...dyn, toast: { ...dyn?.toast, place: edge } } };
+          stage = { ...h, record, themesJson: JSON.stringify({ ...JSON.parse(h.themesJson), [h.themeId]: record }) };
+        }
+        if (!look) return drawPlace(stage, place, stage.record, role.id, more.progress, before);
+        const record = await saveLook(stage, role.id, look);
         if (typeof record === "string") throw new Error(record);
-        const html = await drawPlace(h, place, record, role.id, more.progress, before);
+        const html = await drawPlace(stage, place, record, role.id, more.progress, before);
         return plant ? plant(html, look) : html;
       };
       const result = await checkLoad({ page, role, partLooks, partNodes, draw, first: more.first, predecessor: more.predecessor });
@@ -112,7 +126,7 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
         const inactive = (suffix === LOOK_SHAPE.desktop.suffix && width === 390) ||
           (suffix === LOOK_SHAPE.phone.suffix && width === 1280);
         try {
-          const batch = await checkLoad({ page, role, partLooks, partNodes, predecessor, draw: look => draw(look, predecessor),
+          const batch = await checkLoad({ page, role, partLooks, partNodes, predecessor, draw: (look, edge) => draw(look, edge, predecessor),
             exact: { keys: [...names.keys()], suffix, inactive } });
           for (const [key, raw] of names) {
             result.results.set(raw, batch.results.get(key) ?? { ok: false, message: `${raw} not measured` });
@@ -236,6 +250,26 @@ describe("planted", () => {
   }
 });
 
+describe("planted delayed pin", () => {
+  const role = ROLES.find(r => r.id === "button")!;
+  const key = "place.layout";
+  let control: LoadResult | undefined;
+  for (const [state, failure] of [
+    ["[data-lg-stick-wait]", "hidden before pin activation"],
+    ['[data-lg-stick-fixed="bottom"]', 'draws "block"'],
+  ] as const) {
+    test(`a wrong display on the delayed button ${state} turns ${key} red`, async () => {
+      const real = (control ??= await run(role, "page", 390)).results.get(key);
+      expect(real?.ok, real?.message).toBe(true);
+      const plant: Plant = (html, look) => key in look
+        ? `${html}<style>${LOOK_SCOPE} [data-lg-pin="bottom_after_first"]${state}{display:block!important}</style>` : html;
+      const red = (await run(role, "page", 390, plant)).results.get(key);
+      expect(red?.ok, red?.message).toBe(false);
+      expect(red?.message).toContain(failure);
+    }, TIMEOUT);
+  }
+});
+
 // X29/X30 (S0): a stored space draws as exactly that measured visible gap, in every place, because the drawing
 // function zeroes our built-in spacing on the side a look sets (look/css.ts lookSideCss: rules whose every declaration
 // is a unit-less 0). A canvas drawn without those rules must turn the headline's place.above red (the card's built-in
@@ -256,6 +290,25 @@ describe("planted X30", () => {
     }, TIMEOUT);
   }
 });
+
+test("fixed gaps respect the safe area and catch a shift that changes neither margin", async () => {
+  const edges = ["top", "bottom"] as const;
+  const role = ROLES.find(r => edges.every(edge => r.elements.some(e => "fixedEdge" in e && e.fixedEdge === edge)));
+  expect(role, "a role with both viewport positions").toBeDefined();
+  const selectors = role!.elements.flatMap(e => "fixedEdge" in e ? [`${LOOK_SCOPE} ${e.selector}`] : []);
+  const more = { safeArea: { top: 9, bottom: 11 }, first: { "place.above": [2], "place.below": [3] } };
+  const plant: Plant = (html, look) => "place.above" in look || "place.below" in look
+    ? `${html}<style>${selectors.join(",")}{translate:0 6px!important}</style>` : html;
+  const real = await run(role!, "page", 390, undefined, more);
+  const shifted = await run(role!, "page", 390, plant, more);
+  for (const [key, expected, moved] of [["place.above", 9, 15], ["place.below", 11, 5]] as const) {
+    const good = real.results.get(key), bad = shifted.results.get(key);
+    expect(good?.ok, good?.message).toBe(true);
+    expect(good?.message).toContain(`is "${expected}px"`);
+    expect(bad?.ok, bad?.message).toBe(false);
+    expect(bad?.message).toContain(`should be "${expected}px", but the place draws "${moved}px"`);
+  }
+}, TIMEOUT);
 
 // X32 (S0, CONTRACT §7): place.above_after.<role> is the gap below the element drawn right above, across wrappers. A
 // canvas whose above_after drawing never climbs out of the element's own row (X29's sibling rule: each afterScope
