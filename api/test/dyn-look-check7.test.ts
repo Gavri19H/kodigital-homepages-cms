@@ -1,6 +1,6 @@
 // Check 7 (CONTRACT §9; S2 slice 3.7): "every control draws what it saves", measured in a real browser. Owner: "the
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — a look saved on the
-// theme for a role must show on that role's elements in all four drawing places (page, canvas, preview, Play).
+// theme for a role must show in each drawing place. Report the Studio pop-up limitation separately from drawings.
 // For each role × place × width, ONE browser page (scripts/dyn-look/check7.ts checkLoad): the place without the look
 // is measured, a look holding a sample for every key of the phase is saved through the real admin handler
 // (PATCH /themes/:id), the place is redrawn and every element of the role is measured. One test per
@@ -17,12 +17,19 @@
 // `<role> <place> <width> <key> (named steps)` (the page and Play leave named steps to the steps script, whose host
 // stays empty in check 7's pages). describe("planted X34"): a lookCss copy without progress_fill's rules turns every
 // progress_fill key on the page red; describe("X34 no fill"): a fill colour with alpha 0 draws as no fill.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { planProposal } from "../src/admin/leadgen/looks-copy/save-plan";
+import type { ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
-import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
-import { LOOK_SCOPE, ROLES, lookCss, type LookValue, type RoleDef } from "../src/public/leadgen/look/index";
-import { PLACES, drawPlace, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
+import { AFTER_KEY, WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
+import type { FixedEdge } from "../scripts/dyn-look/visible-gap";
+import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { sectionDynPartId } from "../src/public/leadgen/config-dto";
+import { LOOK_SCOPE, LOOK_SHAPE, ROLES, effectiveLook, parseLookKey, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
+import { rowsForRole } from "../src/public/leadgen/look/map/index";
+import { partLookRows } from "../src/public/leadgen/look/write-through";
+import { PLACES, drawPlace, placeLimitation, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
 
 const TIMEOUT = 300_000;
 const hasBrowser = existsSync(chromium.executablePath());
@@ -39,30 +46,96 @@ for (const role of tested) {
   if (skipped.length) console.log(`check7 skipped by design (${role.id} has no such state): ${skipped.join(", ")}`);
 }
 
+// The private proposal supplies key spellings only. Always keep the ordinary phase matrix.
+// Keys with the same suffix and predecessor can share the existing checkLoad save rounds.
+type Batch = { suffix: string; predecessor?: string; names: Map<string, string> };
+const extras = new Map<string, Batch[]>();
+const file = process.env.LOOKS_CHECK7_PROPOSAL;
+if (file) {
+  const proposal: ProposalV1 = JSON.parse(readFileSync(file, "utf8"));
+  for (const { role, changes } of planProposal(proposal, { funnelId: proposal.funnel })) {
+    const def = ROLES.find(r => r.id === role);
+    if (!def?.elements.length) throw new Error(`No check 7 target for ${role}`);
+    const { keys } = phaseKeys(def);
+    for (const raw of Object.keys(changes)) {
+      if (keys.includes(raw)) continue; // Already has this exact ordinary title.
+      const info = parseLookKey(raw);
+      const key = info?.afterRole ? AFTER_KEY : info?.base;
+      if (!info || !key || !keys.includes(key)) throw new Error(`No check 7 phase for ${role} ${raw}`);
+      const suffix = raw.slice(info.base.length);
+      const groups = extras.get(role) ?? [];
+      let batch = groups.find(g => g.suffix === suffix && g.predecessor === info.afterRole);
+      if (!batch) groups.push(batch = { suffix, predecessor: info.afterRole, names: new Map() });
+      batch.names.set(key, raw);
+      extras.set(role, groups);
+    }
+  }
+}
+
 let browser: Promise<Browser> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 type Plant = (html: string, look: Record<string, LookValue>) => string;
 /** X34: the progress row's drawing (default: the role's, progressOf) and samples tried first (LoadInput.first). */
-type More = { progress?: Progress | null; first?: LoadInput["first"] };
+type More = { progress?: Progress | null; batches?: Batch[]; safeArea?: Record<FixedEdge, number> } &
+  Pick<LoadInput, "first" | "predecessor">;
 
 /** One page load for role × place × width, run one at a time (the saves share one fixture store). */
 function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: More = {}): Promise<LoadResult> {
   const next = queue.then(async () => {
     const page = await (await (browser ??= chromium.launch())).newPage({ viewport: VIEWPORTS[width] });
     try {
+      if (more.safeArea) {
+        const session = await page.context().newCDPSession(page);
+        await session.send("Emulation.setSafeAreaInsetsOverride", { insets: more.safeArea });
+      }
       // No network: every request the documents make is answered 404.
       await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
-      return await checkLoad({
-        page, role, first: more.first,
-        async draw(look) {
-          const h = await setup();
-          if (!look) return drawPlace(h, place, h.record, role.id, more.progress);
-          const record = await saveLook(h, role.id, look);
-          if (typeof record === "string") throw new Error(record);
-          const html = await drawPlace(h, place, record, role.id, more.progress);
-          return plant ? plant(html, look) : html;
-        },
-      });
+      const h = await setup();
+      // Resolve only the part's own stored values (including mapped controls), before any theme save.
+      const partLooks = new Map<string, LookValues>();
+      const partNodes = new Map<string, LeadgenComponentNode>();
+      const rows = rowsForRole(role.id);
+      for (const section of [...h.sections, ...(h.everyPart?.sections ?? [])]) {
+        const { components } = JSON.parse(String(section.content_json)) as LeadgenSectionContent;
+        const partId = sectionDynPartId(components);
+        const nodes = [...components];
+        for (const node of nodes) {
+          if (node.children) nodes.push(...node.children);
+          const own = effectiveLook(role.id, { node: node.look, old: { part: { node } }, rows: partLookRows(node, rows) });
+          if (Object.keys(own).length) partLooks.set(`${section.public_id}/${node.question_id}`, own);
+          if (node.props?.dyn || node.type === "ImageBlock") partNodes.set(`${section.public_id}/${partId(node)}`, node);
+        }
+      }
+      const draw = async (look: Record<string, LookValue> | null, edge?: FixedEdge, before?: string) => {
+        let stage = h;
+        // The answer-message trigger reads the theme position before creating the element. Use the same
+        // position on the baseline and on the real PATCH/readback, leaving the shared theme untouched.
+        if (edge) {
+          const dyn = h.record.dyn as { toast?: { place?: string } };
+          const record = { ...h.record, dyn: { ...dyn, toast: { ...dyn?.toast, place: edge } } };
+          stage = { ...h, record, themesJson: JSON.stringify({ ...JSON.parse(h.themesJson), [h.themeId]: record }) };
+        }
+        if (!look) return drawPlace(stage, place, stage.record, role.id, more.progress, before);
+        const record = await saveLook(stage, role.id, look);
+        if (typeof record === "string") throw new Error(record);
+        const html = await drawPlace(stage, place, record, role.id, more.progress, before);
+        return plant ? plant(html, look) : html;
+      };
+      const result = await checkLoad({ page, role, partLooks, partNodes, draw, first: more.first, predecessor: more.predecessor });
+      for (const { names, predecessor, suffix } of more.batches ?? []) {
+        const inactive = (suffix === LOOK_SHAPE.desktop.suffix && width === 390) ||
+          (suffix === LOOK_SHAPE.phone.suffix && width === 1280);
+        try {
+          const batch = await checkLoad({ page, role, partLooks, partNodes, predecessor, draw: (look, edge) => draw(look, edge, predecessor),
+            exact: { keys: [...names.keys()], suffix, inactive } });
+          for (const [key, raw] of names) {
+            result.results.set(raw, batch.results.get(key) ?? { ok: false, message: `${raw} not measured` });
+          }
+        } catch (e) {
+          for (const raw of names.values()) result.results.set(raw, { ok: false, message: `${raw}: ${String(e)}` });
+        }
+      }
+      return result;
     } finally { await page.close(); }
   });
   queue = next.catch(() => undefined);
@@ -70,31 +143,56 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
 }
 
 const loads = new Map<string, Promise<LoadResult>>();
+const limitations: { role: string; place: Place; width: Width; keys: string[]; reason: string }[] = [];
 const loadOf = (role: RoleDef, place: Place, width: Width, progress?: Progress) => {
   const id = `${role.id} ${place} ${width}${progress ? ` ${progress}` : ""}`;
   let pending = loads.get(id);
-  if (!pending) loads.set(id, pending = run(role, place, width, undefined, { progress }));
+  if (!pending) loads.set(id, pending = run(role, place, width, undefined,
+    { progress, batches: progress ? undefined : extras.get(role.id) }));
   return pending;
 };
 
 afterAll(async () => {
-  let passed = 0, total = 0;
+  let passed = 0, measured = 0;
+  const partLevel = { count: 0, byReason: {} as Record<string, number> };
   for (const [id, pending] of loads) {
     const result = await pending.catch(() => undefined);
     if (!result) { console.log(`check7 ${id} load failed`); continue; }
-    const ok = [...result.results.values()].filter(r => r.ok).length;
-    passed += ok; total += result.results.size;
-    console.log(`check7 ${id} ${ok}/${result.results.size} (${result.elements} elements)`);
+    let ok = 0, parts = 0;
+    for (const [key, r] of result.results) {
+      if (r.partLevel) console.log(`check7 ${id} ${key} part-level ${JSON.stringify(r.partLevel)}`);
+      if (!r.ok) continue;
+      if (!r.partLevel) { ok++; continue; }
+      // Count a successful cell once by writer or stored key. Keep individual values in the evidence above.
+      const reasons = Object.values(r.partLevel).map(detail => detail.split(" = ")[0]);
+      const reason = [...new Set(reasons)].sort().join(" + ");
+      partLevel.byReason[reason] = (partLevel.byReason[reason] ?? 0) + 1;
+      parts++;
+    }
+    passed += ok; measured += result.results.size; partLevel.count += parts;
+    console.log(`check7 ${id} ${ok}/${result.results.size} (${result.elements} elements, ${parts} part-level)`);
   }
-  console.log(`check7_json ${JSON.stringify({ passed, total, loads: loads.size })}`);
+  for (const [reason, count] of Object.entries(partLevel.byReason)) console.log(`check7 part-level (${count} cases) — ${reason}`);
+  let limited = 0;
+  for (const { role, place, width, keys, reason } of limitations) {
+    limited += keys.length;
+    console.log(`check7 ${role} ${place} ${width} place limitation (${keys.length} cases) — ${reason}`);
+  }
+  console.log(`check7_json ${JSON.stringify({ passed, total: measured + limited, measured, limited, partLevel, limitations, loads: loads.size })}`);
   await (await browser?.catch(() => undefined))?.close();
   await teardown();
 }, TIMEOUT);
 
 for (const role of tested) {
   const { keys } = phaseKeys(role);
+  for (const batch of extras.get(role.id) ?? []) keys.push(...batch.names.values());
   for (const place of PLACES) {
+    const reason = placeLimitation(role.id, place);
     for (const width of WIDTHS) {
+      if (reason) {
+        limitations.push({ role: role.id, place, width, keys, reason });
+        continue;
+      }
       for (const key of keys) {
         test(`${role.id} ${place} ${width} ${key}`, async () => {
           const result = (await loadOf(role, place, width)).results.get(key);
@@ -152,6 +250,26 @@ describe("planted", () => {
   }
 });
 
+describe("planted delayed pin", () => {
+  const role = ROLES.find(r => r.id === "button")!;
+  const key = "place.layout";
+  let control: LoadResult | undefined;
+  for (const [state, failure] of [
+    ["[data-lg-stick-wait]", "hidden before pin activation"],
+    ['[data-lg-stick-fixed="bottom"]', 'draws "block"'],
+  ] as const) {
+    test(`a wrong display on the delayed button ${state} turns ${key} red`, async () => {
+      const real = (control ??= await run(role, "page", 390)).results.get(key);
+      expect(real?.ok, real?.message).toBe(true);
+      const plant: Plant = (html, look) => key in look
+        ? `${html}<style>${LOOK_SCOPE} [data-lg-pin="bottom_after_first"]${state}{display:block!important}</style>` : html;
+      const red = (await run(role, "page", 390, plant)).results.get(key);
+      expect(red?.ok, red?.message).toBe(false);
+      expect(red?.message).toContain(failure);
+    }, TIMEOUT);
+  }
+});
+
 // X29/X30 (S0): a stored space draws as exactly that measured visible gap, in every place, because the drawing
 // function zeroes our built-in spacing on the side a look sets (look/css.ts lookSideCss: rules whose every declaration
 // is a unit-less 0). A canvas drawn without those rules must turn the headline's place.above red (the card's built-in
@@ -172,6 +290,25 @@ describe("planted X30", () => {
     }, TIMEOUT);
   }
 });
+
+test("fixed gaps respect the safe area and catch a shift that changes neither margin", async () => {
+  const edges = ["top", "bottom"] as const;
+  const role = ROLES.find(r => edges.every(edge => r.elements.some(e => "fixedEdge" in e && e.fixedEdge === edge)));
+  expect(role, "a role with both viewport positions").toBeDefined();
+  const selectors = role!.elements.flatMap(e => "fixedEdge" in e ? [`${LOOK_SCOPE} ${e.selector}`] : []);
+  const more = { safeArea: { top: 9, bottom: 11 }, first: { "place.above": [2], "place.below": [3] } };
+  const plant: Plant = (html, look) => "place.above" in look || "place.below" in look
+    ? `${html}<style>${selectors.join(",")}{translate:0 6px!important}</style>` : html;
+  const real = await run(role!, "page", 390, undefined, more);
+  const shifted = await run(role!, "page", 390, plant, more);
+  for (const [key, expected, moved] of [["place.above", 9, 15], ["place.below", 11, 5]] as const) {
+    const good = real.results.get(key), bad = shifted.results.get(key);
+    expect(good?.ok, good?.message).toBe(true);
+    expect(good?.message).toContain(`is "${expected}px"`);
+    expect(bad?.ok, bad?.message).toBe(false);
+    expect(bad?.message).toContain(`should be "${expected}px", but the place draws "${moved}px"`);
+  }
+}, TIMEOUT);
 
 // X32 (S0, CONTRACT §7): place.above_after.<role> is the gap below the element drawn right above, across wrappers. A
 // canvas whose above_after drawing never climbs out of the element's own row (X29's sibling rule: each afterScope
@@ -201,15 +338,17 @@ describe("planted R-k", () => {
   const role = ROLES.find(r => r.id === "answer_card");
   const KEY = "place.above_after.<role>";
   const width = WIDTHS[0];
-  const after = (look: Record<string, LookValue>) => Object.entries(look).find(([k]) => k.startsWith("place.above_after."))?.[1];
+  const more = { predecessor: role?.id };
+  let control: LoadResult | undefined;
   test(`(a) a row-gap other than the stored value turns answer_card canvas ${width} ${KEY} red`, async () => {
     expect(role, "the answer_card role").toBeDefined();
     let changed = 0;
     const plant: Plant = (html, look) => {
-      const v = after(look);
+      const v = look[`place.above_after.${role!.id}`];
       return typeof v === "number" ? html.replaceAll(`row-gap:${v}px!important`, () => { changed++; return `row-gap:${v + 6}px!important`; }) : html;
     };
-    const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+    const real = control ??= await run(role!, "canvas", width, undefined, more);
+    const planted = await run(role!, "canvas", width, plant, more);
     expect(changed, "the canvas draws the stored value as a row-gap").toBeGreaterThan(0);
     expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
     const red = planted.results.get(KEY);
@@ -219,7 +358,8 @@ describe("planted R-k", () => {
   test(`(b) the second card of a row drawn lower turns answer_card canvas ${width} ${KEY} red`, async () => {
     expect(role, "the answer_card role").toBeDefined();
     const plant: Plant = html => `${html}<style>${LOOK_SCOPE} .lg-card-grid > .lg-card[data-lg-choice]:nth-child(2n){margin-top:9px!important}</style>`;
-    const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+    const real = control ??= await run(role!, "canvas", width, undefined, more);
+    const planted = await run(role!, "canvas", width, plant, more);
     expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
     const red = planted.results.get(KEY);
     console.log(`planted R-k (b) red: ${red?.message}`);

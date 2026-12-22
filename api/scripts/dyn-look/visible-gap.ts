@@ -14,11 +14,13 @@
 type Doc = any;
 type El = any;
 export interface GapEntry { el: El; kind: string; got: number | null; anchor: El }
+export type FixedEdge = "top" | "bottom";
 
 /** In the page: reports the gap above ("margin-top"), the gap below ("margin-bottom") and the inset of each side
  *  ("padding-*") of every drawn element of `els`. `boxes`: the box roles' elements (the climb stops at their inside
- *  edge). Self-contained (its source is sent to the page as text). */
-export function visibleGaps(doc: Doc, els: El[], report: (entry: GapEntry) => void, boxes = ""): void {
+ *  edge). A declared fixed edge measures against the viewport. Self-contained (sent to the page as text). */
+export function visibleGaps(doc: Doc, els: El[], report: (entry: GapEntry) => void, boxes = "",
+  fixedEdges?: ReadonlyMap<El, FixedEdge>): void {
   const win = doc.defaultView;
   const cs = (e: El) => win.getComputedStyle(e);
   const px = (e: El, k: string) => parseFloat(cs(e).getPropertyValue(k)) || 0;
@@ -73,6 +75,10 @@ export function visibleGaps(doc: Doc, els: El[], report: (entry: GapEntry) => vo
   let anchor: El = null; // the box the last gap was measured against
   const gap = (el: El, s: "top" | "bottom"): number | null => {
     anchor = null;
+    if (fixedEdges?.get(el) === s) {
+      if (cs(el).position !== "fixed") return null;
+      return s === "top" ? rect(el).top : win.innerHeight - rect(el).bottom;
+    }
     if (floating(el)) return null;
     const at = edgeOf(el, s);
     for (let x = el; ;) {
