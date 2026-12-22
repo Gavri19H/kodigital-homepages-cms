@@ -34,6 +34,7 @@ const enums = {
 const row = ["own", "with_next", "with_next_keep"];
 const offers: Record<string, Record<string, readonly string[]>> = {
   ...enums,
+  "place.frame_align": { frame_image: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS },
   "text.list_style": {}, // The footer enum remains in the shape, but not_on excludes its only role.
   "box.bar_colour": { chart_drawing: [...FUNNEL_TOKEN_ROLES, "#Ab12Cd", "#ab12cd80"] },
   "place.row": { slot: row },
@@ -41,7 +42,6 @@ const offers: Record<string, Record<string, readonly string[]>> = {
 const indexed = [
   { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align" },
   { path: "images.$row.slot", scope: "funnel", role: "frame_image", key: "place.region" },
-  { path: "free_text.$row.align", scope: "funnel", role: "body_text", key: "place.frame_align" },
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour" },
 ] as const;
 

@@ -521,13 +521,17 @@
       ],
       "v2": "which sides box.border.* draws on; absent = all"
     },
-    "box.visible": "bool",
+    "box.visible": {
+      "oneOf": ["bool"],
+      "not_on": ["divider", "review_card"]
+    },
     "text.scale": {
       "num": [
         0.5,
         2.5
       ],
       "step": 0.01,
+      "not_on": ["back_button"],
       "v2": "a factor of the theme's own size for this role (e.g. 0.9 / 1.1); text.size wins when both are stored"
     },
     "size.box_sizing": {
@@ -652,6 +656,7 @@
         "body_text": ["left", "center", "right"],
         "brand_strip": ["left", "center", "right"]
       },
+      "not_on": ["body_text"],
       "reader": "markup"
     },
     "text.list_style": {
@@ -1431,7 +1436,6 @@
     "indexed_markup": [
       { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
       { "path": "images.$row.slot", "scope": "funnel", "role": "frame_image", "key": "place.region" },
-      { "path": "free_text.$row.align", "scope": "funnel", "role": "body_text", "key": "place.frame_align" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
     ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."
