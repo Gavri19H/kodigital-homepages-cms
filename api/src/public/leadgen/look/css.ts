@@ -372,23 +372,26 @@ function scoped(scope: string, sel: string): string {
 }
 /** One drawn element: its selector, its pseudo-element ("" for none) and, for a `within` element, one container
  *  element selector. */
-interface El { sel: string; pseudo: string; container?: string; tick?: string; list?: string }
+interface El {
+  sel: string; pseudo: string; container?: string; tick?: string; list?: string;
+  inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
+}
 /** R-k: a listed element as its row-based container (`<list>:has(> <the element's own compound>)`). */
 const asList = (el: El): El => ({ sel: `${el.list}:has(> ${el.sel.slice(lastCompoundStart(el.sel))})`, pseudo: "" });
 /** R-k: the elements an above_after.<before> value is drawn on: listed elements as their container (after another role)
  *  or none (after their own role: the container's row-gap draws it, roleRules); the others as they are. */
 const afterTargets = (els: readonly El[], before: string, role: string): El[] =>
-  els.flatMap(el => el.list === undefined ? [el] : before === role ? [] : [asList(el)]);
+  els.filter(el => !el.inner).flatMap(el => el.list === undefined ? [el] : before === role ? [] : [asList(el)]);
 
 /** The role's elements drawn at this scope: "frame" / "page" elements only without a part scope; a `within` element
  *  once per element of its container role (none when the container has none; a pseudo-element holds nothing). */
 function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, partScope: string | undefined): El[] {
-  return (def.elements ?? []).flatMap((e): El[] => {
-    if (partScope && THEME_ONLY_PARTS.has(e.part)) return [];
-    const pseudo = e.pseudo === "::before" || e.pseudo === "::after" ? e.pseudo : "";
-    if (e.within === undefined) return [{ sel: e.selector, pseudo, ...(e.tick && { tick: e.tick }), ...(e.list && !pseudo && { list: e.list }) }];
-    return (registry.get(e.within)?.elements ?? []).filter(c => !c.pseudo)
-      .map(c => ({ sel: e.selector, pseudo, container: c.selector }));
+  return (def.elements ?? []).flatMap(({ part, selector: sel, pseudo: suffix, within, tick, list, ...flags }): El[] => {
+    if (partScope && THEME_ONLY_PARTS.has(part)) return [];
+    const pseudo = suffix === "::before" || suffix === "::after" ? suffix : "";
+    if (within === undefined) return [{ sel, pseudo, ...flags, tick, list: pseudo ? undefined : list }];
+    return (registry.get(within)?.elements ?? []).filter(c => !c.pseudo)
+      .map(c => ({ sel, pseudo, ...flags, container: c.selector }));
   });
 }
 /** The element itself, `tag` on its part root: the container when there is one (`:where(<container>)<tag> <sel>`), else
@@ -414,7 +417,9 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
  *  browser without @scope (Safari < 17.4, Chrome < 118) skips every block, lookSideCss's X32 zeroes too: the element
  *  keeps the spacing it has without the value (L1 "X32 fallback"). */
 function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, includeEmptyTitle = false): { at: string; prev: string; r: string } | null {
-  const sels = [...new Set((registry.get(before)?.elements ?? []).filter(p => !p.pseudo).map(p => p.selector))];
+  const def = registry.get(before);
+  if (!def) return null;
+  const sels = [...new Set(drawnElements(def, registry, undefined).filter(p => !p.pseudo && !p.inner).map(p => p.sel))];
   if (!sels.length) return null;
   const r = `:is(${sels.join(",")})`;
   const { open, box } = boxesOf(registry);
@@ -442,14 +447,15 @@ const stateForms = (scope: string, el: El, part: string, partScope: string | und
   part.includes("&") ? forms(scope, el, partScope, s => part.replaceAll("&", s))
     : endsWithSelector(part, el.sel) ? forms(scope, { sel: part, pseudo: el.pseudo }, partScope) : [];
 
-// Only box.visible=false makes display important. Layout must respect [hidden] and a script's inline display:none.
+// `display` is the one declaration without !important, on elements that are not [hidden]: the hidden
+// attribute and a script's inline display:none must keep hiding a laid-out element (~72 such places in public/leadgen).
 // :not([hidden]) goes before a trailing pseudo-element (nothing is ever written after one). Repeated selectors once.
 const PSEUDO_END = /(::before|::after)?$/;
 const rule = (list: readonly string[], decls: readonly Decl[]) => {
   const selectors = [...new Set(list)];
   const rest = decls.filter(([p]) => p !== "display");
   // Visibility can hide a laid-out element. Otherwise keep layout ahead of the inline-block fallback.
-  const display = decls.find(([p, v]) => p === "display" && v.startsWith("none")) ?? decls.find(([p]) => p === "display");
+  const display = decls.find(([p, v]) => p === "display" && v === "none") ?? decls.find(([p]) => p === "display");
   return (rest.length ? `${selectors.join(",")}{${rest.map(([p, v]) => `${p}:${v}!important`).join(";")}}` : "") +
     (display ? `${selectors.map(sel => sel.replace(PSEUDO_END, ":not([hidden])$1")).join(",")}{display:${display[1]}}` : "");
 };
@@ -501,8 +507,6 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
   const mobile: string[] = [];
   const desktop: string[] = [];
   const phone: string[] = [];
-  const min = breakpoints?.desktopMin;
-  const max = breakpoints?.mobileMax;
   for (const role of LOOK_ROLES) {
     const values = Object.hasOwn(looks, role) ? looks[role] : undefined;
     const def = registry.get(role);
@@ -523,21 +527,53 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       }
     }
     // The unqualified rule also covers the gap between mobileMax and desktopMin.
-    const textBase = (selector: string, phone = false) => themeTextSize(opts.design ?? getFunnelDesign(), role, selector, phone);
-    const context = { role, textBase, design: opts.design };
-    // A normal responsive show cannot undo an important hide. Limit the base hide to the widths it owns.
-    if (extras && base.get("box.visible") === false) {
-      const widths = [];
-      if (twins.get("box.visible") === true && typeof min === "string" && DESKTOP_MIN.test(min)) widths.push(`(width < ${min})`);
-      if (phones.get("box.visible") === true && typeof max === "string" && DESKTOP_MIN.test(max)) widths.push(`(width > ${max})`);
-      if (widths.length) {
-        const hide: string[] = [];
-        write(hide, scope, def, registry, opts.partScope,
-          { ...context, has: k => k === "box.visible", get: k => k === "box.visible" ? false : undefined });
-        if (hide.length) mobile.push(`@container lg-page ${widths.join(" and ")}{${hide.join("")}}`);
-        base.delete("box.visible");
+    const textBase = (selector: string, phone = false) => {
+      const design = opts.design ?? getFunnelDesign();
+      // Selector-specific bases belong to the look sheet, outside the shared visitor packs.
+      switch (role) {
+        case "info_card_text":
+        case "highlight":
+          if (selector.startsWith("h1.lg-headline")) return phone ? design.headline.fontSizeMobile : design.headline.fontSizeDesktop;
+          if (selector.startsWith("h2.lg-text-heading")) return role === "highlight" ? "1.5rem" : "1.5em";
+          if (selector.startsWith("p.lg-subheadline")) return "15px";
+          if (selector === "div.lg-legal") return "0.75rem";
+          break;
+        case "body_text":
+          if (selector === "span.lg-badge-text") return design.reassuranceBadge.fontSize;
+          if (selector === "span.lg-secure-badge-text") return design.secureFormBadge.fontSize;
+          if (selector === "span.lg-trustbar-text") return design.trustBar.fontSize;
+          break;
+        case "chip": return selector === ".lg-category" ? design.categoryLabel.fontSize : "0.8em";
+        case "big_number":
+          if (selector === "figure.lg-dyn-highlight > strong") return "var(--lg-dyn-number-size,var(--lg-space-xxl))";
+          break;
+        case "chart_label":
+          // The chart host also scales. Resolve its nested labels from the root just once.
+          if (selector === "div.lg-dyn-visual--line svg > text") return "0.8rem";
+          if (selector === "div[data-lg-dyn-line-note]") return "0.75rem";
+          if (selector === "span[data-lg-ring-word]") return "0.6875rem";
+          if (selector.includes("scale-ticks") || selector.includes("scale-reference-mark")) return "0.74375rem"; // .875 × .85
+          if (selector.includes("data-lg-dyn-scale-") || selector === "div.lg-dyn-visual--cycle > div > span" ||
+              selector === "div[data-lg-dyn-line-callout]") return "0.875rem";
+          break;
+        case "answer_tick":
+          if (selector === ".lg-card-check") return "0.75rem";
+          if (selector.includes("button[data-lg-choice]")) return "1em";
+          break;
+        case "pinned_bar":
+        case "answer_card":
+          if (selector.startsWith(".lg-card-grid > .lg-card[")) return "10pt"; // Native button, no .lg-btn font.
+          break;
+        case "back_button":
+          if (selector.includes(".lg-frame-back--round_icon")) return "0px";
+          break;
+        case "input":
+          if (selector.includes("[data-l2-look=big]")) return "var(--lg-dyn-number-size,var(--lg-space-xxl))";
+          break;
       }
-    }
+      return themeTextSize(design, role, selector, phone);
+    };
+    const context = { role, textBase, design: opts.design };
     write(mobile, scope, def, registry, opts.partScope, { ...context, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
       { ...context, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
@@ -550,6 +586,8 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, registry, opts.partScope, values, bad));
   }
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
+  const min = breakpoints?.desktopMin;
+  const max = breakpoints?.mobileMax;
   // v2 @phone: built like the desktop block at mobileMax, only for phone declarations (including resets).
   const phoneBlock = phone.length && typeof max === "string" && DESKTOP_MIN.test(max)
     ? `@container lg-page (max-width: ${max}){${phone.join("")}}` : "";
@@ -630,7 +668,22 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
-    const decls = scaled ? [...common, scaled(el.sel)] : common;
+    let decls = scaled ? [...common, scaled(el.sel)] : common;
+    // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
+    if (el.ownLayout && c.get("place.layout") !== undefined) {
+      decls = decls.filter(([p, v]) => p !== "flex-direction" && (p !== "display" || v === "none"));
+      if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
+    }
+    const edge = el.fixedEdge;
+    if (edge && (c.has("place.above") || c.has("place.below"))) {
+      // A fixed element measures from its viewport edge, with no flow margin on either side.
+      decls = decls.flatMap(([p, v]): Decl[] => {
+        if (p !== "margin-top" && p !== "margin-bottom") return [[p, v]];
+        if (p !== `margin-${edge}` || v.startsWith("-")) return [];
+        return [[edge, `max(${v},env(safe-area-inset-${edge}))`]];
+      });
+    }
+    if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
     if (trackHeight !== undefined && trackHeight !== "auto" && el.sel === ".lg-progress-track" && el.container) {
       const row = { sel: `:where(${el.container}).lg-frame-progress--icon_on_track`, pseudo: "" };
@@ -672,7 +725,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // list's items), never a margin on an item (which would push the later items of a row down). In an @scope like
     // every X32 rule (`:scope` outranks place.above's row-gap, and a browser without @scope keeps the gap it has).
     if (before === def.id) {
-      const lists = els.filter(el => el.list !== undefined).flatMap(el => inScope(scope, asList(el), partScope));
+      const lists = els.filter(el => !el.inner && el.list !== undefined).flatMap(el => inScope(scope, asList(el), partScope));
       if (lists.length) out.push(`@scope (:root){${rule(lists, decls.map(([p, v]) => [p === "margin-top" ? "row-gap" : p, v] as const))}}`);
     }
   }
@@ -756,7 +809,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const pads = def.id === "column" ? (["top", "right", "bottom", "left"] as const).filter(s => c.has(`box.pad.${s}`)) : [];
   const fills = def.id === "column" && (c.has("box.fill.colour") || c.has("box.fill.type"));
   if (!above && !below && !afterRole && !pads.length && !fills) return;
-  const els = drawnElements(def, registry, partScope).filter(el => !el.pseudo);
+  const els = drawnElements(def, registry, partScope).filter(el => !el.pseudo && !(el.fixedEdge && (above || below)));
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
   const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;
@@ -776,12 +829,12 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (body) out.push(`${at}{${body}}`);
   };
   // From wrapper k levels up down to the element, each step the first (last) shown child, never through a box.
-  const path = (k: number, edge: string) => `> ${`*${edge}${open} > `.repeat(k - 1)}${me}${edge}`;
+  const path = (k: number, edge: string, target = me) => `> ${`*${edge}${open} > `.repeat(k - 1)}${target}${edge}`;
   const levels = Array.from({ length: CLIMB }, (_, i) => i + 1);
   // An empty title's margins collapse into the gap. Follow the same first shown path from the card (above)
   // or the block after the preceding role (above_after), and only clear titles before the card's first shown child.
-  const resetLeadingTitle = (from: string) => {
-    const paths = levels.map(k => `${path(k, FIRST)}:is(${BLEED} *)`);
+  const resetLeadingTitle = (from: string, target = me) => {
+    const paths = levels.map(k => `${path(k, FIRST, target)}:is(${BLEED} *)`);
     zero([`${from}:has(${paths.join(",")}) :is(${EMPTY_TITLE}):has(~ ${FIRST})`], ["margin-top", "margin-bottom"]);
   };
   // The wrappers that open (close) `from` on `side`, k levels down: their margin, and their padding when they hold
@@ -834,6 +887,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // there: the margin of the element (or of the wrapper ending with it) before the block and the margins its last shown
   // descendants close it with; the gap between the two; the margin and padding of every wrapper the block opens down
   // to this element; this element's own inner space when it draws nothing.
+  // Wrapper paths inside :has need the flow elements themselves, before asList adds its own :has.
+  const outer = afterRole && els.some(el => el.inner)
+    ? `:is(${els.flatMap(el => el.inner ? [] : forms("", el, partScope)).join(",")})` : me;
   for (const r of afterRoles) {
     const s = afterScope(r, registry, !above);
     // R-k: listed elements as their container (after another role) or not at all (after their own role).
@@ -842,7 +898,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const me = `:is(${[...new Set(targets.flatMap(el => forms("", el, partScope)))].join(",")})`;
     // From the element before the block to this element (a relative selector: inside :has, so no :has in it).
     const chain = (skips: typeof SKIPS) => skips.flatMap(([skip, then]) => [0, ...levels].filter(u => u || !then)
-      .map(u => `+ ${skip}${u ? `*${open}${then} ${path(u, FIRST)}` : me}`));
+      .map(u => `+ ${skip}${u ? `*${open}${then} ${path(u, FIRST, outer)}` : me}`));
     const toMe = chain(SKIPS);
     inBlock(`@scope (${s.prev}:has(${toMe.join(",")}))`, "", () => {
       zero([":scope"], ["margin-bottom"]);
@@ -862,8 +918,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       zero([`${s.prev} + ${HIDDEN}:has(${chain(SKIPS.filter(([skip]) => !skip.startsWith(HIDDEN))).join(",")})`], ["margin-top", "margin-bottom"]);
     });
     inBlock(s.at, ":where(:scope,:scope *)", () => {
-      if (!above) resetLeadingTitle(":scope");
-      zero(levels.map(k => `*:has(${path(k, FIRST)})`), ["padding-top", "margin-top"]);
+      if (!above) resetLeadingTitle(":scope", outer);
+      zero(levels.map(k => `*:has(${path(k, FIRST, outer)})`), ["padding-top", "margin-top"]);
       if (!draws && !above) {
         zero([`${me}${open}:has(> *)`], ["padding-top"]);
         inside(`${me}${open}`, "top", true);

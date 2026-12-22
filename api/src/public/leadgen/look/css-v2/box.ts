@@ -24,8 +24,7 @@ export function write(c: LookCssContext): LookCssDecl[] {
   const visible = c.get("box.visible");
   const titleWidth = c.role === "answer_text" && c.has("size.width");
   if (visible === false && (c.has("box.visible") || c.has("place.layout") || titleWidth)) {
-    // A stored hide must beat inline flex/grid. It can never reveal a runtime-hidden element.
-    out.push(["display", "none!important"]);
+    out.push(["display", "none"]);
   } else if (c.has("box.visible") && !c.has("place.layout")) {
     const layout = c.get("place.layout");
     out.push(["display", layout === "grid" ? "grid" : layout ? "flex" : "revert"]);

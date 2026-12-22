@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  LOOK_SCOPE, lookAttrs, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks, type LookValues,
+  LOOK_SCOPE, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks, type LookValues,
 } from "../src/public/leadgen/look/index";
 
 // Reuse I4's normalisation of scoped selectors, declarations and container blocks without collecting its tests.
@@ -85,6 +85,25 @@ describe("box and size declarations in the page, canvas, preview and Play sheets
     for (const target of [`.lg-input${tag}`, `${tag} .lg-input`]) {
       expect(rules.get(`input: ${target}:not([hidden])`)).toBe("display:revert");
     }
+  });
+
+  it("turns only a fixed element's matching spacing into a safe-area inset", () => {
+    const elements = [
+      { part: "page", selector: ".lower", fixedEdge: "bottom" as const },
+      { part: "page", selector: ".upper", fixedEdge: "top" as const },
+      { part: "page", selector: ".inline" },
+    ];
+    const roles = [{ id: "sub_line" as const, label: "Message", owner: "S3" as const, elements }];
+    expect(themeLookSheet(LOOK_SCOPE, undefined, BP, { roles })).toBe("");
+    const saved = { sub_line: { "place.above": 12, "place.below": 24 } };
+    const css = lookCss(LOOK_SCOPE, saved, BP, { roles });
+    expect(css).toBe(
+      `${LOOK_SCOPE} .lower{bottom:max(24px,env(safe-area-inset-bottom))!important}` +
+      `${LOOK_SCOPE} .upper{top:max(12px,env(safe-area-inset-top))!important}` +
+      `${LOOK_SCOPE} .inline{margin-top:12px!important;margin-bottom:24px!important}`);
+    const resets = themeLookSheet(LOOK_SCOPE, { saved }, BP, { roles }).slice(css.length);
+    expect(resets).toContain(".inline");
+    expect(resets).not.toMatch(/\.(lower|upper)/);
   });
 
   it("maps size.box_sizing to the content and border boxes", () => {
