@@ -79,6 +79,8 @@ export interface Check7Harness extends Stage {
   db: SqliteDb; env: Env; store: Map<string, string>; themesJson: string; themeId: string;
   /** A second funnel on the same saved theme, for targets the original fixture cannot draw. */
   everyPart?: Stage;
+  /** A state can require a different tile from the ordinary drawing of its role. */
+  trigger?: string;
   /** X34: per progress drawing, its frame config (put over the funnel's stored one while a place is drawn with it) and
    *  the visitor page's input resolved with it. */
   progress: Record<Progress, { frame: string; input: ResolvedActivatedFunnel }>;
@@ -403,10 +405,10 @@ const chosen = new Map<Stage, Map<string, Promise<Row | null>>>();
 function sectionFor(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, role: string, progress: Progress | null): Promise<Row | null> {
   let cache = chosen.get(stage);
   if (!cache) chosen.set(stage, cache = new Map());
-  const key = `${place} ${role} ${progress}`;
+  const key = `${place} ${role} ${progress} ${h.trigger ?? ""}`;
   let pending = cache.get(key);
   if (!pending) cache.set(key, pending = (async () => {
-    const trigger = triggerPart[role];
+    const trigger = h.trigger ?? triggerPart[role];
     if (trigger && h.everyPart) return stage === h.everyPart ? stage.sections.find(s => s.section_name === trigger) ?? null : null;
     const candidates = candidatesFor(stage, role, stage === h.everyPart);
     if (stage === h.everyPart && candidates.length === 1) return candidates[0]!;
@@ -432,7 +434,7 @@ function stageOfPage(h: Check7Harness, role: string): Promise<Stage> {
   if (!cache) pageStage.set(h, cache = new Map());
   let pending = cache.get(role);
   if (!pending) cache.set(role, pending = (async () => {
-    if (triggerPart[role]) return every;
+    if (h.trigger || triggerPart[role]) return every;
     return (await roleIn(h.today.page(h.input, h.record), role)).n ? h : every;
   })());
   return pending;
@@ -465,11 +467,9 @@ function slotSection(stage: Stage, look: Obj): Row {
   const picture = makePart("part-picture", 0);
   surfaces["part-picture"]!(picture);
   picture.question_id = children[0]!.question_id;
-  // Join two separate parts or split the fixture pair. A lone part with
-  // only a markup setting needs a placement width to retain its .lg-el.
+  // Keep the lone part's placement width (and thus its .lg-el) the same before and after bleed.
   if (look["place.row"] === "own") {
-    const markupOnly = !("size.width" in look || "place.bleed" in look);
-    picture.layout = { ...children[0]!.layout, ...(markupOnly && { width: "s" }) };
+    picture.layout = { ...children[0]!.layout, ...(!("size.width" in look) && { width: "s" }) };
   } else delete children[1]!.layout;
   children[0] = picture as LeadgenComponentNode;
   return { ...card, content_json: JSON.stringify(content) };
@@ -644,19 +644,19 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
     if (!picked) throw new Error("no newer-engine funnel with a saved theme in the fixture");
     const { themeId } = picked;
     // Every frame role needs a role element before it for place.above_after (check 7, no "not applicable"): the fixture
-    // funnel hides its header and puts the progress row first, so nothing precedes the progress row. Its frame shows
-    // the header with the progress row under it here — the Frame settings Header on, Progress "Under the header".
+    // funnel hides its header and puts the progress row first. Use the frame default (under the header).
+    // An explicit funnel position would take precedence over the theme's place.region.
     const config = parse(picked.funnel.frame_config_json) as Obj;
     db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(JSON.stringify({ ...config,
-      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: "under_header" } }), picked.funnel.id);
+      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: undefined } }), picked.funnel.id);
     const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(picked.funnel.id) as Row;
     // X34: the roles inside the progress row are drawn on this frame with Back in the header, so their bar opens the
     // row right under the header row (Back beside it is no look role's element, and place.above_after needs one right
-    // before; no "not applicable"): "steps" keeps the funnel's named steps, "bar" turns on Progress "Bar" + "Show label".
+    // before; no "not applicable"). The classic label is selected at theme scope, like its no_label alternative.
     const stored = parse(funnel.frame_config_json) as Obj;
     const frameOf = (progress: Obj) => JSON.stringify({ ...stored, progress: { ...(stored.progress as Obj), ...progress },
       back: { ...(stored.back as Obj), position: "in_header" } });
-    const frames: Record<Progress, string> = { bar: frameOf({ style: "bar", show_label: true }), steps: frameOf({}) };
+    const frames: Record<Progress, string> = { bar: frameOf({ style: "bar", show_label: undefined }), steps: frameOf({}) };
     const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id=? ORDER BY status='active' DESC, id").get(funnel.id) as Row;
     const sections = db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections v JOIN leadgen_sections s ON s.id=v.section_id
       WHERE v.variant_id=? ORDER BY v.position, v.id`).all(variant.id) as Row[];
@@ -729,8 +729,7 @@ export async function saveLook(h: Check7Harness, role: string, look: Obj): Promi
     return savePartLook(h, role, look);
   }
   if (role === "slot" && SLOT_PART_KEYS.some(key => key in look)) {
-    // Width shares a save round with ordinary theme keys. Only the slot's own
-    // width and bleed need to leave the flex row, where size.basis sets its share.
+    // Measure width and bleed outside the flex row, where size.basis sets the slot's share.
     const part: Obj = { "place.row": "own" }, rest = { ...look };
     for (const key of SLOT_PART_KEYS) {
       if (key in rest) { part[key] = rest[key]; delete rest[key]; }

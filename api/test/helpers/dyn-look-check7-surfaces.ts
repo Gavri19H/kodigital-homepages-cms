@@ -63,10 +63,8 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
   "part-columns": withCopy,
   "part-grid": withCopy,
   "part-slides": withCopy,
-  "part-foldout": node => {
-    withCopy(node);
-    (dyn(node).show_as as Obj).first_open = true;
-  },
+  // Start closed so the visitor's click, including the expanded state, is observable.
+  "part-foldout": withCopy,
   "part-sticky": withCopy,
   "part-reviews": node => {
     props(node).reviews = [
