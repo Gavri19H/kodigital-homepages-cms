@@ -1,3 +1,6 @@
+import { defaultFunnelDesign } from "../../designs/default-funnel/tokens";
+import { registerLookRoleExtra, type LookRoleExtra } from "../../look/extras";
+
 // The visitor and framed canvas have a section inside a slot. Play may have
 // the section alone, and the standalone canvas puts the card directly in main.
 function activeRoot(...paths: string[]): string {
@@ -110,3 +113,34 @@ export const edgePictureCss =
   `${top} .lg-question-card>${first}{margin-top:0}` +
   `${top} .lg-frame-progress{position:absolute;inset:0 0 auto;width:100%;z-index:30;background:transparent}` +
   `${top} .lg-frame-progress--sticky{position:fixed}`;
+
+// cqi measures the slot's content box. Borrow each saved gutter once on a
+// full-column picture. Auto width fills between those edges, and :where keeps
+// a picture's own dimensions and margins ahead of the column's defaults.
+const realm = globalThis as typeof globalThis & { __lgEdgePictureExtra?: LookRoleExtra };
+registerLookRoleExtra(realm.__lgEdgePictureExtra ??= {
+  role: "column",
+  css(values, selectors) {
+    const slot = '.lg-frame-region[data-frame-region="section_slot"]';
+    const frame = selectors.find(s => s.endsWith(slot));
+    if (!frame) return "";
+    const outer = `:is(.lg-question-card,.lg-question-card>.lg-el)>:is(${edge},.lg-image-block[data-lg-picture-column=edge])`;
+    const boxes = `${frame.slice(0, -slot.length)}:where(${slot} ${outer})`;
+    const { desktopMin, mobileMax } = defaultFunnelDesign.breakpoints;
+    let css = "";
+    for (const suffix of ["", "@desktop", "@phone"]) {
+      let margins = "";
+      for (const side of ["left", "right"]) {
+        const pad = values[`box.pad.${side}${suffix}`];
+        if (pad === undefined) continue;
+        const gutter = typeof pad === "number" ? `${pad}px` : `var(--lg-space-${pad})`;
+        margins += `margin-${side}:calc(50% - 50cqi - ${gutter} + ${sideSpace})!important;`;
+      }
+      if (!margins) continue;
+      const rule = `${boxes}{${margins}width:auto!important}`;
+      const query = suffix === "@phone" ? `max-width: ${mobileMax}` : `min-width: ${desktopMin}`;
+      css += suffix ? `@container lg-page (${query}){${rule}}` : rule;
+    }
+    return css;
+  },
+});
