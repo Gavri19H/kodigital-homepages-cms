@@ -190,22 +190,26 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   function context(key: string, raw: any, holder: any, onDesktop: boolean, twin: any): any {
     var full = onDesktop ? key + DESKTOP : key;
     var all: any[] = raw.kind === "switch" ? raw.alts : [raw];
-    function numberOf(unit: string | undefined): any {
-      var numbers = all.filter(function (alt: any) { return alt.kind === "number"; });
-      return numbers.filter(function (alt: any) { return alt.unit === unit; })[0] || numbers[0] || {};
+    var numbers = all.filter(function (alt: any) { return alt.kind === "number"; });
+    // The number form a value is written in: "50%" is the % form, a plain number the form stored without its unit.
+    function formOf(v: unknown): any {
+      return numbers.filter(function (alt: any) {
+        return typeof v === "number" ? !alt.text : typeof v === "string" && alt.text && /^-?[\d.]+/.test(v) && v.replace(/^-?[\d.]+/, "") === alt.unit;
+      })[0];
     }
-    var number = numberOf(undefined);
+    var number = formOf(values[full]) || formOf(grey[full]) || numbers[0] || {};
     var options = raw.kind === "toggle" ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
       : all.flatMap(function (alt: any) { return alt.options || []; }).map(function (name: string) { return { value: name, label: words(name) }; });
-    var roles = all.flatMap(function (alt: any) { return alt.roles || []; });
+    var roles = all.flatMap(function (alt: any) { return alt.roles || Object.keys(alt.fields || {}).flatMap(function (name) { return alt.fields[name].roles || []; }); });
     var helpers = {
       el: el,
       field: function (ctx: any): void { ctx.field.appendChild(input(raw, ctx.value, ctx.themeValue, ctx.onChange)); },
       numberInput: function (ctx: any, more?: { unit?: string }): any {
         var unit = more && more.unit !== undefined ? more.unit : ctx.control.unit;
-        var from = numberOf(unit);
-        return input({ kind: "number", unit: unit || "", text: from.text, min: ctx.control.min ?? from.min ?? "",
-          max: ctx.control.max ?? from.max ?? "", step: ctx.control.step ?? from.step ?? "any" }, ctx.value, ctx.themeValue, ctx.onChange);
+        var form = numbers.filter(function (alt: any) { return alt.unit === unit; })[0];
+        var range = unit === ctx.control.unit ? ctx.control : form || {};
+        return input({ kind: "number", unit: unit || "", text: !!form && form.text, min: range.min ?? "", max: range.max ?? "",
+          step: range.step ?? "any" }, formOf(ctx.value) === form ? ctx.value : undefined, ctx.themeValue, ctx.onChange);
       },
       select: function (ctx: any): any {
         var list = ctx.control.options || [];
@@ -244,9 +248,13 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
 
   // With kinds given, "field" is the only fallback: a page that lost it shows no control instead of a stale one.
   function kindOf(control: any): any { return o.kinds && (o.kinds[control.kind] || o.kinds.field); }
+  // One faulty kind or hook must not take the other rows away; its value falls back to the built-in input and words.
+  function guarded(run: () => any, otherwise?: () => any): any {
+    try { return run(); } catch (error) { console.error("Look panel:", error); return otherwise && otherwise(); }
+  }
   function said(value: unknown, control: any): string {
     var kind = kindOf(control);
-    return (kind && kind.summary(value)) || show(value, control);
+    return (kind && guarded(function () { return kind.summary(value); })) || show(value, control);
   }
   var hooks: any[] = (o.kinds && o.kinds.$hooks) || [];
 
@@ -260,6 +268,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   var openGroup: string = host.getAttribute("data-look-open") || "";
   if (!groups.some(function (group) { return group === openGroup; })) openGroup = groups[0] || "";
   var openers: Array<() => void> = [];
+  var heads: any[] = [];
 
   clear(host);
   host.appendChild(tabRow);
@@ -284,6 +293,16 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       host.setAttribute("data-look-open", openGroup);
       openers.forEach(function (fn) { fn(); });
     });
+    heads.push(head);
+    // The open body stands between two tabs in the page, so the arrow keys walk the row.
+    head.addEventListener("keydown", function (event: any) {
+      var step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      var next = heads[(heads.indexOf(head) + step + heads.length) % heads.length];
+      event.preventDefault();
+      next.focus();
+      next.click();
+    });
     [head, line, body].forEach(function (node) { section.appendChild(node); });
     tabRow.appendChild(section);
 
@@ -303,7 +322,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     function tell(): void { line.textContent = summary(); place(); }
     refreshers.push(tell);
     tell();
-    hooks.forEach(function (hook) { hook.beforeGroup(body, o.role); });
+    hooks.forEach(function (hook) { guarded(function () { hook.beforeGroup(body, o.role); }); });
 
     tab.presets.forEach(function (preset) {
       var row = el("div", { "data-look-preset": preset.control });
@@ -336,13 +355,20 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var onDesktop = false;
       function key(): string { return onDesktop ? k.key + DESKTOP : k.key; }
       function draw(): void {
-        clear(holder);
-        if (o.kinds) {
-          // A kind that placed the desktop switch in its field gives it back before each drawing.
+        // A kind that placed the desktop switch in its field gives it back before each drawing.
+        function empty(): void {
           if (desktop.parentNode !== row) row.insertBefore(desktop, reset);
+          clear(holder);
+        }
+        function builtIn(): void {
+          empty();
+          holder.appendChild(input(k.control, values[key()], grey[key()], function (v) { set(key(), v); }));
+        }
+        if (o.kinds) {
+          empty();
           var kind = kindOf(k.control);
-          if (kind) kind.render(context(k.key, k.control, holder, onDesktop, desktop));
-        } else holder.appendChild(input(k.control, values[key()], grey[key()], function (v) { set(key(), v); }));
+          if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
+        } else builtIn();
         reset.hidden = values[key()] === undefined;
         row.setAttribute("data-look-editing", key());
       }
@@ -350,6 +376,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
         onDesktop = !onDesktop;
         desktop.setAttribute("aria-pressed", String(onDesktop));
         draw();
+        if (desktop.parentNode !== row) desktop.focus(); // moving it lost the focus
       });
       reset.addEventListener("click", function () { set(key(), null); });
       refreshers.push(draw);
@@ -357,6 +384,6 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       draw();
       body.appendChild(row);
     });
-    hooks.forEach(function (hook) { hook.afterGroup(body, o.role); });
+    hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
 }

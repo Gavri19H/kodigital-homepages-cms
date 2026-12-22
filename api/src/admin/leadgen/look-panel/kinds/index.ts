@@ -25,9 +25,10 @@ export interface KindCtx {
   /** The box the kind draws into. */
   field: any;
   value: unknown;
-  /** Reports the new value; null = back to not set. */
+  /** Reports the new value; null = back to not set. It redraws the field, so call it on "change", not on "input". */
   onChange(next: unknown): void;
   control: {
+    /** unit, min, max, step: of the unit the value is stored in now, else of the first one. */
     key: string; options?: { value: unknown; label: string }[]; unit?: string; min?: number; max?: number; step?: number;
     colourRoles?: string[];
   };
@@ -82,7 +83,7 @@ export function registerKind(k: LookKind): void {
   kinds.set(k.kind, k);
 }
 
-/** P08 F2: draws around a group of the look panel. */
+/** P08 F2: draws around a group of the look panel. Call it from this file: the Studio's script is built when it loads. */
 export function registerStyleHook(h: StyleHook): void {
   hooks.push(h);
 }
