@@ -53,10 +53,11 @@ function bar(parent: HTMLElement, height: string, fillColour = themeColor("line"
 // unless a showing Back button sits in that row: then only Back stays (W2-A,
 // HIDDEN_PROGRESS_ROW_CSS). The engine sets Back's visibility after the screen enters,
 // so the inline rule is re-read once that settles.
-function hide(region: HTMLElement, hidden: boolean) {
+function hide(region: HTMLElement, hidden: boolean, hiddenByLook: boolean) {
   region.hidden = hidden;
   const apply = () => {
-    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back => !back.hidden);
+    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back =>
+      !back.hidden && (!hiddenByLook || !back.closest('[data-frame-region="back"][hidden],[data-frame-region="back"][data-lg-screen-hidden]')));
     region.style.display = region.hidden && !backShown ? "none" : "";
   };
   apply();
@@ -75,7 +76,7 @@ function stepPassed(positions: number[], end: number): boolean {
 
 function sectionsProgress(
   host: HTMLElement, region: HTMLElement, screens: Screen[], settings: NonNullable<ProgressSettings["sections"]>,
-  config: LgPublicConfig, bySteps: boolean,
+  config: LgPublicConfig, bySteps: boolean, hiddenByLook: boolean,
 ): Draw {
   const line = themeColor("line");
   const colours = progressColours(region.className || "", line);
@@ -112,7 +113,7 @@ function sectionsProgress(
   host.setAttribute("aria-valuemax", String(bySteps ? segments.length : total));
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
-    hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped));
+    hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped), hiddenByLook);
     if (active < 0 && !allAssignmentsMissing) region.setAttribute("data-lg-no-step", "");
     else region.removeAttribute("data-lg-no-step");
     if (position < 0) return;
@@ -147,7 +148,7 @@ function sectionsProgress(
 
 function counterProgress(
   host: HTMLElement, region: HTMLElement, screens: Screen[], settings: ProgressSettings | undefined, stepSettings: ProgressSettings["sections"],
-  numbering: (position: number) => ReturnType<typeof headerCount>,
+  numbering: (position: number) => ReturnType<typeof headerCount>, hiddenByLook: boolean,
 ): Draw {
   const steps = stepSettings?.segments.map(segment => screenPositions(screens, segment.screens)) ?? [];
   const total = steps.length || screens.length;
@@ -171,7 +172,7 @@ function counterProgress(
     if (header) header.style.display = hideCount || position < 0 ? "none" : "inline";
     counter.hidden = hideCount;
     fill.track.hidden = hideBar;
-    hide(region, position < 0 || hideRow);
+    hide(region, position < 0 || hideRow, hiddenByLook);
     if (position < 0) return;
     const n = steps.length
       ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length
@@ -247,8 +248,8 @@ function screenHeaderVisibility(header: HTMLElement | null, rows: HeaderScreen[]
 // W2-A: Back beside the progress makes the progress row a flex box
 // (designs/default-funnel/styles.ts frameBackExtrasRules), which outranks the
 // [hidden] attribute set below. A hidden row keeps a showing Back button only.
-export const HIDDEN_PROGRESS_ROW_CSS =
-  '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}' +
+const hiddenBars = '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}';
+export const HIDDEN_PROGRESS_ROW_CSS = hiddenBars +
   '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]))){display:none!important}';
 
 export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "progress"> {
@@ -306,9 +307,14 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
       const hosts = document.querySelectorAll<HTMLElement>(selector);
       // Only a row with Back beside it is a flex box (the frame's --with-back class); other
       // frames' [hidden] already hides the row, so their head keeps its sheets (R6-INT).
-      if (Array.from(hosts).some(host => host.closest(".lg-frame-progress--with-back"))) {
+      const row = Array.from(hosts, host => host.closest<HTMLElement>(".lg-frame-progress--with-back")).find(Boolean);
+      // Only the look writer marks box.visible=false. Frame CSS can also hide the row at boot.
+      const hiddenByLook = row && getComputedStyle(row).getPropertyValue("--lg-look-off").trim() === "1" ? row : null;
+      if (row) {
         const rowStyle = document.createElement("style");
-        rowStyle.textContent = HIDDEN_PROGRESS_ROW_CSS;
+        rowStyle.textContent = hiddenByLook ? hiddenBars +
+          '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]):not([data-frame-region="back"]:is([hidden],[data-lg-screen-hidden]) .lg-back))){display:none!important}'
+          : HIDDEN_PROGRESS_ROW_CSS;
         (document.head ?? document.documentElement).appendChild(rowStyle);
       }
       hosts.forEach(host => {
@@ -322,10 +328,10 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
             segments: [{ label: "Progress", screens: screens.map(screen => screen.section_public_id) }],
             hide_on: [], hide_unmapped: false,
           };
-          updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps));
+          updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps, region === hiddenByLook));
         } else {
           const stepSettings = bySteps ? settings?.sections : undefined;
-          updates.push(counterProgress(host, region, screens, settings, stepSettings, numbering));
+          updates.push(counterProgress(host, region, screens, settings, stepSettings, numbering, region === hiddenByLook));
         }
         // Auto side margins in the reordered mobile frame would otherwise shrink the bars to their labels.
         region.style.width = "100%";

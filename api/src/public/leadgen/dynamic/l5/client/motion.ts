@@ -1,5 +1,6 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynSection, LgDynSectionHost } from "../../client/hooks";
+import { ANSWER_GAP } from "../../l2/shared/choice-look-css";
 import { EVENT_PART_ENTER } from "../../shared/actions";
 import { scheduleParts, type SchedulePart } from "./schedule";
 
@@ -27,10 +28,13 @@ type InitialPage = { anchor?: number; firstSection?: number; active: boolean };
 type MotionSection = LgDynSection & { dyn?: { reveal?: { reveal: "one_by_one"; gap_s?: number } } };
 type EntryLook = {
   enter?: Exclude<SchedulePart["enter"], "theme">;
+  start?: SchedulePart["start"];
   distance?: string;
   durationMs?: number;
   delayMs?: number;
+  staggerMs?: number;
   curve?: string;
+  loop?: "none" | "pulse" | "shine" | "float";
 };
 
 // Part Fade changes only opacity. Follow theme inherits the theme's transform.
@@ -69,7 +73,7 @@ function partHost(part: Part, root: HTMLElement): HTMLElement | null {
   return el;
 }
 
-function entryLook(el: HTMLElement): EntryLook | undefined {
+function entryLook(el: HTMLElement, part: Part): EntryLook | undefined {
   const style = getComputedStyle(el);
   const read = (name: string) => style.getPropertyValue("--lg-look-motion-in-" + name).trim();
   const milliseconds = (value: string) => /^\d+ms$/.test(value) ? parseFloat(value) : undefined;
@@ -77,12 +81,21 @@ function entryLook(el: HTMLElement): EntryLook | undefined {
   const distance = read("distance");
   const durationMs = milliseconds(read("duration_ms"));
   const delayMs = milliseconds(read("delay_ms"));
+  // L3 owns its one-by-one queue and has no interval input on the enter event.
+  // Answers use the CSS interval instead. Other lists use the motion timeline.
+  const staggerMs = part.dyn?.limit?.reveal === "one_by_one" && !el.hasAttribute("data-l2-motion")
+    ? undefined : milliseconds(read("stagger_ms"));
   const curve = read("curve");
+  const trigger = read("start");
+  const start = trigger === "show" || trigger === "delay" || trigger === "after_prev" || trigger === "scroll" ? trigger : undefined;
+  const effect = style.getPropertyValue("--lg-look-motion-loop-effect").trim();
+  const loop = effect === "none" || effect === "pulse" || effect === "shine" || effect === "float" ? effect : undefined;
   // A v1 slide has a signed vertical distance. The older part Slide is horizontal.
   const enter = type === "slide" ? "fade_up" : type === "scale" ? "pop" :
-    type === "fade" || type === "none" ? type : undefined;
-  if (!enter && !distance && durationMs === undefined && delayMs === undefined && !curve) return;
-  return { enter, distance, curve, durationMs, delayMs };
+    type === "fade" || type === "fade_up" || type === "fade_down" || type === "pop" || type === "none" ? type : undefined;
+  if (!enter && !start && !distance && durationMs === undefined && delayMs === undefined &&
+      staggerMs === undefined && !curve && !loop) return;
+  return { enter, start, distance, curve, durationMs, delayMs, staggerMs, loop };
 }
 
 // Feed the existing lg-dyn-enter keyframes for this visit only. A later visit can
@@ -98,12 +111,15 @@ function applyEntryLook(el: HTMLElement, look: EntryLook, theme: CSSStyleDeclara
     const from = effect ? enterFrom[effect] :
       (el.style.getPropertyValue(fromProperty) || theme.getPropertyValue(fromProperty)).trim();
     const axis = /^translate([XY])\(/.exec(from);
-    if (axis && look.distance) set(fromProperty, `translate${axis[1]}(${look.distance})`);
-    else if (effect) set(fromProperty, from);
+    if (axis && look.distance) {
+      const distance = effect === "fade_down" ? -parseFloat(look.distance) + "px" : look.distance;
+      set(fromProperty, `translate${axis[1]}(${distance})`);
+    } else if (effect) set(fromProperty, from);
   }
   if (effect) set(opacityProperty, effect === "none" ? "1" : "0");
   if (look.durationMs !== undefined) set(durationProperty, look.durationMs + "ms");
   if (look.curve) set(easeProperty, look.curve);
+  if (look.staggerMs !== undefined && el.hasAttribute("data-l2-motion")) set(ANSWER_GAP, look.staggerMs + "ms");
   return () => {
     for (const [key, value] of prior) {
       if (value) el.style.setProperty(key, value);
@@ -112,10 +128,10 @@ function applyEntryLook(el: HTMLElement, look: EntryLook, theme: CSSStyleDeclara
   };
 }
 
-function arm(el: HTMLElement, part: Part): void {
+function arm(el: HTMLElement, part: Part, start = part.dyn?.motion?.start): void {
   el.setAttribute(stateAttribute, "pending");
   // A scroll entrance must keep a box for IntersectionObserver even in a centred section.
-  el.setAttribute("data-lg-motion-armed", part.dyn?.motion?.start === "scroll" ? "scroll" : "");
+  el.setAttribute("data-lg-motion-armed", start === "scroll" ? "scroll" : "");
 }
 
 function armSectionParts(section: LgDynSection, root: HTMLElement): Part[] {
@@ -162,20 +178,28 @@ function timing(part: Part, index: number, enterMs: number, sectionEnter?: "them
   const input: SchedulePart = {
     id: part.dyn_id ?? part.question_id ?? `p${index}`,
     enter: enter && enter !== "theme" ? enter : sectionEnter ?? (motion || look ? "theme" : "none"),
-    start: motion?.start ?? "show",
-    delay: look?.delayMs !== undefined ? look.delayMs / 1000 : motion?.delay_s ?? 0,
+    start: look?.start ?? motion?.start ?? "show",
+    delay: look?.delayMs !== undefined ? look.delayMs / 1000 : look?.start === "show" ? 0 : motion?.delay_s ?? 0,
   };
   const durationMs = input.enter === "none" ? 0 : look?.durationMs ?? enterMs;
   const countUp = part.dyn?.count_up;
   if (countUp) input.countUp = countUp.seconds ?? 1.5;
   const limit = part.dyn?.limit;
   const el = hosts.get(part);
-  if (limit?.reveal === "one_by_one" && el) {
-    const visible = Array.from(el.children).filter(passesLimit).length;
-    const count = Math.min(visible, limit.max ?? visible);
-    input.reveal = count > 0 ? (count - 1) * (limit.gap_s ?? 0.4) + durationMs / 1000 : 0;
+  const stagger = look?.staggerMs;
+  let items: Element[] | undefined;
+  if (el && (limit?.reveal === "one_by_one" || stagger !== undefined)) {
+    const visible = Array.from(el.children).filter(passesLimit);
+    let count = Math.min(visible.length, limit?.max ?? visible.length);
+    if (stagger !== undefined && limit?.reveal !== "one_by_one") {
+      // A nested part with its own entrance already belongs to the scheduler.
+      items = visible.slice(0, count).filter(item => !item.hasAttribute(stateAttribute));
+      count = items.length;
+    }
+    const gap = stagger !== undefined ? stagger / 1000 : limit?.gap_s ?? 0.4;
+    input.reveal = count > 0 ? (count - 1) * gap + durationMs / 1000 : 0;
   }
-  return { ...input, durationMs, look };
+  return { ...input, durationMs, look, items };
 }
 
 function leave(index: number): void {
@@ -360,15 +384,19 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
   for (const part of parts) {
     const el = partHost(part, root);
     if (!el) continue;
-    const look = entryLook(el);
+    const look = entryLook(el, part);
     if (!look) continue;
     looks.set(part, look);
     if (gap === undefined && !entryMotion(part)) {
-      arm(el, part);
+      arm(el, part, look.start);
       cleanup.push(() => {
         el.removeAttribute(stateAttribute);
         el.removeAttribute("data-lg-motion-armed");
+        if (look.loop) el.removeAttribute(loopAttribute);
       });
+    } else if (look.start) {
+      arm(el, part, look.start);
+      cleanup.push(() => arm(el, part));
     }
   }
   const reduced = (gap !== undefined || looks.size > 0) && typeof matchMedia === "function"
@@ -445,13 +473,15 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
     if (!active) return;
     let sectionEnter: "theme" | "none" | undefined;
     if (gap !== undefined) sectionEnter = style.getPropertyValue(opacityProperty).trim() === "1" ? "none" : "theme";
-    const customTimes = Array.from(looks.values()).some(look => look.delayMs !== undefined || look.durationMs !== undefined);
+    const customTimes = Array.from(looks.values()).some(look =>
+      look.delayMs !== undefined || look.durationMs !== undefined || look.staggerMs !== undefined);
     const inputs = parts.map((part, index) => {
       const input = timing(part, index, enterMs, sectionEnter, looks.get(part));
       if (input.look && reduceLooks) {
         input.enter = "none";
         input.start = "show";
         input.delay = input.durationMs = 0;
+        if (input.look.staggerMs !== undefined) input.reveal = 0;
       }
       if (customTimes) {
         // scheduleParts has one shared entrance duration. Use its per-part
@@ -474,7 +504,8 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
       const precise = scheduleParts(steps, 0, 0);
       let exact = false;
       steps.forEach(({ look, start }, i) => {
-        exact = look?.delayMs !== undefined || look?.durationMs !== undefined || (exact && start === "after_prev");
+        exact = look?.delayMs !== undefined || look?.durationMs !== undefined || look?.staggerMs !== undefined ||
+          (exact && start === "after_prev");
         if (exact) rows[i]!.start = precise[i]!.start;
       });
       return rows;
@@ -507,10 +538,13 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
         cleanup.push(() => releaseOpacity?.());
       }
 
+      let releaseItems: (() => void) | undefined;
       const finish = () => {
+        releaseItems?.();
         el.setAttribute(stateAttribute, "done");
-        if (motion?.loop) el.setAttribute(loopAttribute, motion.loop);
-        if (motion?.loop === "pulse" && motion.pulse_s) {
+        const loop = reduceLooks && look?.loop ? undefined : look?.loop ?? motion?.loop;
+        if (loop && loop !== "none") el.setAttribute(loopAttribute, loop);
+        if (loop === "pulse" && motion?.pulse_s) {
           const prior = el.style.animationDuration;
           el.style.animationDuration = motion.pulse_s + "s";
           cleanup.push(() => { el.style.animationDuration = prior; });
@@ -523,13 +557,35 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
           ? applyRootEnter(el) : undefined;
         if (look && !reduceLooks) cleanup.push(applyEntryLook(el, look, style));
         if (releaseTheme) cleanup.push(releaseTheme);
+        const stagger = look?.staggerMs;
+        if (stagger && input.durationMs && input.items && input.items.length > 1) {
+          // Without a reveal queue, play the same entrance on the items instead of the whole box.
+          const name = el.style.animationName;
+          el.style.animationName = "none";
+          const restore = input.items.map((item, i) => {
+            const child = item as HTMLElement;
+            const delay = child.style.animationDelay;
+            child.style.animationDelay = i * stagger + "ms";
+            child.setAttribute(stateAttribute, "in");
+            return () => {
+              child.removeAttribute(stateAttribute);
+              child.style.animationDelay = delay;
+            };
+          });
+          releaseItems = () => {
+            el.style.animationName = name;
+            for (const reset of restore) reset();
+            releaseItems = undefined;
+          };
+          cleanup.push(() => releaseItems?.());
+        }
         el.setAttribute(stateAttribute, "in");
         if (motion?.line_draws === "left" || motion?.line_draws === "centre") {
           const cancel = drawDivider(el, motion.line_draws, look?.durationMs ?? enterMs, look ? getComputedStyle(el) : style);
           if (cancel) cleanup.push(cancel);
         }
         const instant = input.enter === "none" || look?.durationMs === 0;
-        if (!instant) later(input.durationMs, finish);
+        if (!instant) later(stagger && input.reveal ? Math.round(input.reveal * 1000) : input.durationMs, finish);
         el.dispatchEvent(new CustomEvent(EVENT_PART_ENTER));
         if (instant && active) finish();
       };
