@@ -27,6 +27,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { mapUniverse } from "../scripts/dyn-look/map-list";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
+import { popupLookCss, type PopupPart } from "../src/public/leadgen/dynamic/r6-p09/model";
 import { assertBindingFields, type MapRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook } from "../src/public/leadgen/look/project";
 import { mergedLooks, planLookSave } from "../src/public/leadgen/look/save";
@@ -76,6 +77,23 @@ const slide: Rule = {
 const count: Rule = {
   match: { control: re(COUNT), binding_path: "props.dyn.count_up.seconds" }, role: "body_text", look_kind: "motion", look: ["motion.count.duration_ms"],
   factor: 1000, old_writes: { "1.5": { "props.dyn.count_up": { seconds: 1.5 } } }, desktop: false,
+};
+
+/** `with` as a list (REQUESTS line 1717): the corners as above, and a clear border as long as the box has no border colour of its own. */
+const fillList: Rule = { ...fill, companions: undefined, with: [fill.with, { path: "design_overrides.border_color", absent: { "input:box.border.colour": "#FFFFFF00" } }] };
+/** `with.sum` (line 1694): a pop-up stands at its nudge minus its pull up. Each control's rule states the same total. */
+const POPUP = "part-popup/style/more-placement", PULL = `${POPUP}/pull-up-over-the-part-above`, NUDGE = `${POPUP}/fine-tune-position-up-to-48-px-each-way`;
+const pull = (more: Obj = {}): Rule => ({
+  match: { control: re(PULL), binding_path: "dyn.popup_part.pull_up" }, role: "popup", look_kind: "preset", look: ["place.offset_y"],
+  options: { sm: { "place.offset_y": -8 }, md: { "place.offset_y": -16 }, lg: { "place.offset_y": -32 } },
+  with: { path: "dyn.popup_part.nudge.y", any: { "popup:place.offset_y": "$with" }, sum: true }, desktop: false, ...more,
+});
+const nudge: Rule = {
+  match: { control: re(NUDGE), binding_path: "dyn.popup_part" }, role: "popup", look_kind: "value", look: ["place.offset_x", "place.offset_y"],
+  fields: [{ path: "dyn.popup_part.nudge.x", role: "popup", key: "place.offset_x" }, { path: "dyn.popup_part.nudge.y", role: "popup", key: "place.offset_y" }],
+  with: { path: "dyn.popup_part.pull_up", sum: true,
+    values: { sm: { "popup:place.offset_y": -8 }, md: { "popup:place.offset_y": -16 }, lg: { "popup:place.offset_y": -32 } } },
+  old_writes: { "0,4": { "dyn.popup_part.nudge": { x: 0, y: 4 } } }, desktop: false,
 };
 
 /** A form of the plan, not an old drawing: the answer card's height control also sets the weight of the answer text. */
@@ -164,6 +182,20 @@ describe("validateFamilySpec refuses a spec that cannot be right (§3.2)", () =>
   it("\"same\" is accepted in companions and in with", async () => {
     expect(await faults(spec({ ...fill, companions: { "input:box.border.colour": "same" },
       with: { ...fill.with, values: { rounded: { "input:box.border.colour": "same" } } } }))).toEqual([]);
+  });
+
+  it("`with` as a list and `with.sum` are accepted", async () => {
+    expect(await faults(spec(fillList, pull(), nudge))).toEqual([]);
+  });
+
+  it.each<[string, Rule, string]>([
+    ["a list whose second entry holds a value the look check refuses", { ...fillList, with: [fill.with, { path: "design_overrides.border_color", absent: { "input:box.border.colour": 7 } }] }, FILL],
+    ["a list in which two entries can write one key", { ...fillList, with: [fill.with, { path: "design_overrides.border_color", any: { "input:box.corners.all": 20 } }] }, FILL],
+    ["the same, with the role left out of one of them", { ...fillList, with: [fill.with, { path: "design_overrides.border_color", any: { "box.corners.all": 20 } }] }, FILL],
+    ["sum on a key that takes no number", { ...fill, companions: undefined, with: { path: "design_overrides.border_color", any: { "input:box.fill.colour": "$with" }, sum: true } }, FILL],
+    ["sum on a word, for a key that takes a number", pull({ with: { path: "dyn.popup_part.nudge.y", any: { "popup:place.offset_y": "big" }, sum: true } }), PULL],
+  ])("refused: %s", async (_name, rule, control) => {
+    await refused(control, spec(rule));
   });
 
   it("two rules on one control are refused, in one file and across files", async () => {
@@ -307,14 +339,23 @@ describe("generate.ts is the one writer of the map files (§2.4)", () => {
   }, TIMEOUT);
 
   it.skipIf(!HELD)("a rule with `with` is listed, never mapped, while the product cannot read it", () => {
-    family(cornersWithFill, slide);
+    family(cornersWithFill, slide, fillList, pull());
     for (const flags of [["--candidates"], []]) {
       ok("generate", ...flags);
-      expect(rowOf(CORNERS), flags.join()).toMatchObject({ kind: "", look: [], options: {} });
-      expect(rowOf(CORNERS).why.trim(), "says why it is not mapped").not.toBe("");
+      for (const control of [CORNERS, FILL, PULL]) {
+        expect(rowOf(control), `${control} ${flags.join()}`).toMatchObject({ kind: "", look: [], options: {} });
+        expect(rowOf(control).why.trim(), "says why it is not mapped").not.toBe("");
+      }
     }
     ok("generate", "--candidates");
     expect(rowOf(SLIDE).kind, "a rule beside it is not held").toBe("look");
+  }, TIMEOUT);
+
+  it("--report names a sum that can leave the key's range, with the total", () => {
+    family(pull());
+    ok("generate", "--candidates");
+    // Nudge goes from -48 to 48 and "lg" pulls up 32, so the lowest total is -80; place.offset_y takes -48 to 48.
+    expect(ok("generate", "--report").split("\n").filter(l => l.includes(PULL) && /-80\b/.test(l))).not.toEqual([]);
   }, TIMEOUT);
 
   it("an option the matched control does not have is left out of its row, and --report names it", () => {
@@ -511,5 +552,47 @@ describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what t
     const rounded = await after("rounded"), pill = await after("pill");
     expect(rounded.border).toBe(rounded.fill);
     expect(pill.border).not.toBe(pill.fill);
+  }, TIMEOUT);
+
+  itWithBrowser.each<[string, string | undefined, string | undefined]>([
+    ["both entries apply", undefined, undefined], ["only the first applies", "rounded", "accent"], ["only the second applies", "pill", undefined], ["none applies", "pill", "accent"],
+  ])("a list: %s", async (_name, corner, border) => {
+    built();
+    const node = dropdown(corner, true);
+    if (border) node.design_overrides = { ...node.design_overrides, border_color: border };
+    expect(await drawn(pressed(candidates(fillList)(FILL), node, "props.dyn.field_appearance.box_fill"), SELECT)).toEqual(await drawn(node, SELECT));
+  }, TIMEOUT);
+
+  // The expected place is the old pop-up drawing's own (r6-p09/model.ts), never this file's arithmetic.
+  const oldPlace = (part: PopupPart) => {
+    const at = /translate:(-?\d+)px (-?\d+)px/.exec(popupLookCss("#p", part));
+    return { x: Number(at?.[1] ?? 0), y: Number(at?.[2] ?? 0) };
+  };
+  const newPlace = (rows: MapRow[], part: PopupPart) => {
+    const section = { dyn: { popup_part: part } };
+    return effectiveLook("popup", { old: { part: { node: section, section } }, rows }) as Obj;
+  };
+
+  it("sum: a nudge and a pull up give the old total, whichever row comes first; one alone gives its own value", () => {
+    built();
+    family(pull(), nudge);
+    ok("generate", "--candidates");
+    const rows = [rowOf(NUDGE), rowOf(PULL)];
+    expect(oldPlace({ nudge: { x: 0, y: 4 }, pull_up: "sm" }).y).toBe(-4);
+    const parts: PopupPart[] = [{ nudge: { x: 0, y: 4 }, pull_up: "sm" }, { nudge: { x: 6, y: -10 }, pull_up: "lg" }, { nudge: { x: 0, y: 40 }, pull_up: "md" },
+      { nudge: { x: 0, y: 4 } }, { pull_up: "sm" }, { nudge: { x: 6, y: 0 }, pull_up: "md" }];
+    for (const part of parts) for (const order of [rows, [...rows].reverse()]) {
+      expect(newPlace(order, part)["place.offset_y"] ?? 0, `${JSON.stringify(part)} ${order[0]!.control}`).toBe(oldPlace(part).y);
+      expect(newPlace(order, part)["place.offset_x"] ?? 0, JSON.stringify(part)).toBe(oldPlace(part).x);
+    }
+  }, TIMEOUT);
+
+  it("sum: a total outside the key's range gives no look value, and is never cut to fit", () => {
+    built();
+    family(pull(), nudge);
+    ok("generate", "--candidates");
+    const part: PopupPart = { nudge: { x: 0, y: -48 }, pull_up: "lg" };
+    expect(oldPlace(part).y).toBe(-80);
+    for (const rows of [[rowOf(NUDGE), rowOf(PULL)], [rowOf(PULL), rowOf(NUDGE)]]) expect(newPlace(rows, part)).not.toHaveProperty(["place.offset_y"]);
   }, TIMEOUT);
 });
