@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import type { LeadgenChoice } from "../../src/public/leadgen/components/content-schema";
 import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
+import { roleSelectors } from "../../src/public/leadgen/look/roles";
 import { MEDIA_PENDING_REF } from "../../src/public/view-models/media-url";
 import { makePart } from "./dyn-look-check7-inputs";
 
@@ -141,10 +142,15 @@ export async function prepareSurface(page: Page, role: string, hidden = false): 
   }
   if (role === "slot") return showStateTarget(page, ".lg-card-panel .lg-el", false);
   if (role === "slide_control") return showStateTarget(page, "[data-lg-slide-nav] > button", false);
-  if (role === "answer_picture") return showStateTarget(page, ".lg-card-title + .lg-l2-media", false);
+  if (role === "answer_picture") return showStateTarget(page, roleSelectors(role).join(","), false);
   if (role === "button") return showStateTarget(page, ".lg-btn.lg-continue, .lg-btn[data-l9-add], .lg-get-app-badge");
   if (role === "button_text") return showStateTarget(page, ".lg-btn-label");
   if (role === "chip") {
+    // A Text category can be the gap target on a screen with no plan. Stay on that screen.
+    const standalone = await page.evaluate<boolean>(`[...document.querySelectorAll(".lg-category")].some(el =>
+      el.getClientRects().length && !(el.closest("[data-lg-section]") || document)
+        .querySelector('[data-lg-dyn="Checkout"], [data-l9-mode="one_tap"]'))`);
+    if (standalone) return;
     // The picked plan stays reachable even on a redraw that hides its badge.
     const plan = '[data-l9-mode="one_tap"] [data-l9-plan][aria-checked="true"]';
     const badge = page.locator(plan + " .l9-ribbons > [data-l9-badge]").filter({ hasText: /\S/ });

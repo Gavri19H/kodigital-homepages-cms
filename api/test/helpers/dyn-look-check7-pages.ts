@@ -23,7 +23,7 @@ import { previewRequestBody } from "../../src/admin/leadgen/studio/preview";
 import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
 import admin from "../../src/admin/router";
 import { PUBLIC_ID_PREFIXES, ULID_LENGTH } from "../../src/leadgen/ids";
-import { validateSectionContent, type LeadgenComponentNode } from "../../src/public/leadgen/components/content-schema";
+import { validateSectionContent, type LeadgenChoice, type LeadgenComponentNode } from "../../src/public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../src/public/leadgen/components/registry";
 import { variablesArea } from "../../src/public/leadgen/dynamic/l1/area";
 import { rankBarCss, rankBarWidth } from "../../src/public/leadgen/dynamic/l3/rank-bar";
@@ -313,7 +313,7 @@ function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page
       entryForNode(node) === "part-slides" || !!node.children?.some(hasSlides);
     const slides = content.components.some(hasSlides);
     let chart;
-    if (stage === h.everyPart && section.section_name === triggerPart.chart_drawing) {
+    if (stage === h.everyPart && content.components.some(node => entryForNode(node) === triggerPart.chart_drawing)) {
       const { funnel, variant } = stage;
       const request = { ...playBody(section, funnel, variant), studio_canvas: true,
         studio_funnel: funnel.public_id, studio_variant: variant.public_id };
@@ -385,9 +385,9 @@ async function roleIn(doc: string, role: string): Promise<{ n: number; after: bo
 }
 
 // These targets need a particular stored example: the staying toast, a required field,
-// two placed neighbours, a picture after the answer text, or both kinds of segmented chart.
+// two placed neighbours, a picture after a mark, or both kinds of segmented chart.
 const triggerPart: Readonly<Record<string, string>> = {
-  popup: "part-group", error_text: "part-email", slot: "part-card", answer_picture: "part-multi-select",
+  popup: "part-group", error_text: "part-email", slot: "part-card", answer_picture: "part-picture-answers",
   chart_drawing: "part-bars-chart", chip: "part-addon-offer", back_button: "part-choice",
 };
 
@@ -498,12 +498,52 @@ function slotSection(stage: Stage, look: Obj): Row {
   return { ...card, content_json: JSON.stringify(content) };
 }
 
+// A named above_after needs both roles on the same screen. The catalogue normally puts only
+// a heading or subheading before each tile. Use the same Studio seeds and validate the new order.
+function neighbourContent(ids: readonly string[]): string {
+  const components = ids.map((id, i) => {
+    const elements = roleById(id)?.elements.filter(e => !e.pseudo && Object.hasOwn(ADD_PART_TYPES, e.part));
+    // The bars tile has a Studio painter. Highlighted copy is seeded on the Text tile.
+    const preferred = id === "highlight" ? "part-text" : triggerPart.chart_drawing;
+    const part = elements?.find(e => e.part === preferred)?.part ?? elements?.[0]?.part;
+    if (!part) throw new Error(`Missing check 7 tile for ${id}`);
+    const node = seededPart(part, 2 * Object.keys(ADD_PART_TYPES).length + i + 1);
+    if (node.type === "TextBlock" && (id === "chip" || id === "helper_text")) {
+      node.props = { role: id === "chip" ? "category_label" : "helper", text: "More details" };
+    }
+    // A section can have only one binding per heading kind. Use the tile's own copy.
+    if (node.bind) {
+      delete node.bind;
+      node.props = { text: "Sample heading" };
+    }
+    return node;
+  });
+  const content = { components };
+  const { errors } = validateSectionContent(content, "button");
+  if (errors.length) throw new Error(`Invalid check 7 neighbours: ${JSON.stringify(errors)}`);
+  return JSON.stringify(content);
+}
+
 /** Keep the fixture where it draws the role, including both X34 progress drawings. The visitor page
  *  draws the entire selected version, the other places draw one of that version's sections. */
 export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
-  progress: Progress | null = progressOf(role)): Promise<string> {
+  progress: Progress | null = progressOf(role), predecessor?: string): Promise<string> {
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
+  if (role && predecessor) {
+    // The progress row belongs to the frame. Its first content tile must open the screen.
+    const frame = predecessor === "progress_row";
+    const stage = frame ? h : h.everyPart;
+    if (!stage) throw new Error("Missing check 7 every-part fixture");
+    const content_json = neighbourContent(frame ? [role] : [predecessor, role]);
+    if (place !== "page") {
+      const section = { ...stage.sections[0]!, content_json, continue_mode: "button" };
+      return drawSection(h, stage, place, section, frame ? "bar" : null);
+    }
+    const input = structuredClone(frame ? h.progress.bar.input : stage.input);
+    Object.assign(input.sections[0]!.section, { content_json, continue_mode: "button" });
+    return h.today.page(input, record);
+  }
   const chart = role === "chart_drawing" && h.everyPart;
   const savedPart = (chart || role === "slot") && isObj(record.stored) && isObj(record.draft);
   let replacement = savedPart ? (place === "page" ? record.stored : record.draft) as Row : chart && chartSection(chart);
@@ -564,6 +604,14 @@ const EVERY_PART = {
   section: (serial: number) => PUBLIC_ID_PREFIXES.section + String(serial).padStart(ULID_LENGTH, "0"),
 };
 
+function seededPart(id: string, serial: number): Obj {
+  const owners = [inputs, indicators, charts, surfaces].filter(group => Object.hasOwn(group, id));
+  if (owners.length !== 1) throw new Error(`${id} has ${owners.length} check 7 groups, expected one`);
+  const node = makePart(id, serial);
+  owners[0]![id]!(node);
+  return node;
+}
+
 /** One saved section per Studio tile. The name identifies the tile even when several tiles store the same type. */
 function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly string[]) {
   const insert = (table: string, row: Row): Row => {
@@ -614,11 +662,10 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
     ["QuestionHeadline", "Subheadline"].includes(ADD_PART_TYPES[e.part]?.type ?? ""));
   for (const [index, id] of Object.keys(ADD_PART_TYPES).entries()) {
     if (without.includes(id)) continue;
-    const owners = [inputs, indicators, charts, surfaces].filter(group => Object.hasOwn(group, id));
-    if (owners.length !== 1) throw new Error(`${id} has ${owners.length} check 7 groups, expected one`);
     const serial = index + 1;
-    const node = makePart(id, 2 * serial);
-    owners[0]![id]!(node);
+    const node = seededPart(id, 2 * serial);
+    // Exercise the native image and the unpicked slot on the same marked grid.
+    if (node.type === "ImageCardAnswerGrid") (node.choices as LeadgenChoice[])[0]!.imageMediaId = "check7/option-0.webp";
     // A single slider puts an unregistered readout between its label and track.
     if (node.type === "NumberRangeQuestion") {
       node.answer_type = "object";
