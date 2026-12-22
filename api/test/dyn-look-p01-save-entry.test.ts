@@ -1,0 +1,183 @@
+// D-97 / RG-01. The theme supplies the design language. Reject one setting
+// in preview, then save every accepted setting where edited, all or nothing.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-proposal";
+import type { LookValue, ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
+import admin from "../src/admin/router";
+import { LEADGEN_THEMES_KV_KEY, getThemeRecord } from "../src/public/leadgen/designs/theme-store";
+import { saveLooks } from "../src/public/leadgen/look/save";
+import { validateLook } from "../src/public/leadgen/look/shape";
+import shape from "../src/public/leadgen/look/shape.v2.json";
+import { ADMIN, FUNNEL, SEC, routerFetch, seed, storedState } from "./helpers/dyn-look-s6-apply";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+// Synthetic values, independent of the pre-check. All 30 belong to ONE role.
+const accepted = {
+  "box.fill.type": "solid", "box.fill.colour": "#315478",
+  "box.border.width": 3, "box.border.colour": "#152839", "box.border.style": "dashed",
+  "box.corners.all": 13,
+  "box.shadow.x": 2, "box.shadow.y": 5, "box.shadow.blur": 7,
+  "box.shadow.spread": 1, "box.shadow.colour": "#384961",
+  "box.pad.top": 9, "box.pad.right": 17, "box.pad.bottom": 11, "box.pad.left": 19,
+  "text.size": 17, "text.weight": 600, "text.colour": "#fafbfc",
+  "text.letter_spacing": 0.3, "text.line_height": "23px",
+  "size.width": "83%", "size.height": "59px", "size.min_height": 47, "size.max_width": 367,
+  "place.above": 21, "place.below": 15, "place.left": 6, "place.right": 8, "place.align": "center",
+} satisfies Partial<Record<keyof typeof shape.values, LookValue>>;
+
+function proposal(): ProposalV1 & { shape: string } {
+  const button = { ...accepted, "place.layout": shape.values["place.layout"].enum[0]! };
+  return {
+    version: 1, funnel: FUNNEL, shape: "0".repeat(64), // measured against an earlier shape
+    theme: { button }, parts: [], unmapped: [],
+    counts: { rules: 30, exceptions: 0, themeKeys: 30, partKeys: 0, unmapped: 0 },
+  };
+}
+
+let db: SqliteDb;
+beforeEach(() => { db = seed(); });
+afterEach(() => { db.close(); });
+
+function funnelTheme() {
+  const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?")
+    .get(FUNNEL) as { theme_json: string | null };
+  return JSON.parse(row.theme_json ?? "{}");
+}
+
+async function apply(dryRun: boolean) {
+  const lines: Record<string, unknown>[] = [];
+  const result = await applyProposal(proposal(), {
+    admin: ADMIN, funnelId: FUNNEL, dryRun, build: lookSaveBuilder, fetch: routerFetch(db),
+    log: line => lines.push(JSON.parse(JSON.stringify(line))),
+  });
+  return { result, lines };
+}
+
+function expectLayoutRefusal(lines: Record<string, unknown>[]) {
+  // REQUESTS 1133: the pre-check flag and the named refusal share one JSONL line.
+  expect(lines.filter(l => l.refused === true || l.skipped === true)).toEqual([
+    expect.objectContaining({ refused: true, skipped: true, role: "button", key: "place.layout" }),
+  ]);
+}
+
+describe("B1 · Save where edited, all or nothing", () => {
+  it("RG-01 preview names just Layout and still plans the button without writing", async () => {
+    const before = storedState(db);
+    const { result, lines } = await apply(true);
+    expect(storedState(db)).toEqual(before);
+    expect(result).toMatchObject({ ok: true, sent: 0 });
+    expectLayoutRefusal(lines);
+    expect(lines.filter(l => l.dry === true && l.method === "PUT").map(l => l.body))
+      .toEqual([{ looks: { button: accepted } }]);
+  });
+
+  it("RG-01 apply stores all 29 siblings and logs the one refused key", async () => {
+    expect(Object.keys(accepted)).toHaveLength(29);
+    expect(validateLook({ button: accepted }, "funnel")).toEqual([]);
+    const { result, lines } = await apply(false);
+    expect(funnelTheme().looks).toEqual({ button: accepted });
+    expect(result.ok).toBe(true);
+    expectLayoutRefusal(lines);
+  });
+
+  it("INT §10.1 returns the key and its reason to a dry-run caller without dropping the role", async () => {
+    const before = storedState(db);
+    const preview = await saveLooks([{
+      scope: "funnel", targetId: FUNNEL, role: "button", changes: proposal().theme.button!,
+    }], { scope: "funnel", admin: ADMIN, fetch: routerFetch(db), dryRun: true });
+    expect(storedState(db)).toEqual(before);
+    expect(preview.ok).toBe(true);
+    expect(preview.written).toEqual([]);
+    expect(preview.refused).toEqual([
+      expect.objectContaining({ role: "button", key: "place.layout", reason: expect.stringMatching(/\S/) }),
+    ]);
+    expect(preview.requests).toContainEqual(expect.objectContaining({
+      method: "PUT", body: { looks: { button: accepted } },
+    }));
+  });
+
+  it("restores both earlier records on a stale third revision and keeps the concurrent edit", async () => {
+    // Start with a stored look, so undo has to restore a value as well as remove a new one.
+    db.prepare(`UPDATE leadgen_sections SET content_json = json_set(
+      json_remove(content_json, '$.components[0].props.dyn'), '$.components[0].look',
+      json('{"headline":{"text.size":27}}')) WHERE public_id = ?`).run(SEC.a);
+    const send = routerFetch(db);
+    const ids = [SEC.a, SEC.b, SEC.c];
+    const section = (id: string) => `${ADMIN}/api/admin/leadgen/sections/${id}`;
+    const versions: Record<string, string> = {};
+    for (const id of ids) {
+      const read = await send(section(id));
+      expect(read.status).toBe(200);
+      versions[id] = read.headers.get("ETag")!;
+    }
+    const before = storedState(db, { versions: false });
+    const writes: number[] = [];
+    const revisions = new Map(ids.map(id => [section(id), versions[id]]));
+    let concurrent: unknown;
+    const race = async (url: string, init: RequestInit) => {
+      if (init.method !== "PATCH") return send(url, init);
+      expect(new Headers(init.headers).get("If-Match")).toBe(revisions.get(url));
+      if (url === section(SEC.c) && !concurrent) {
+        const during = storedState(db, { versions: false });
+        expect(during.sections.slice(0, 2).map(row =>
+          JSON.parse(String(row.content_json)).components[0].look.headline["text.size"])).toEqual([31, 32]);
+        const edit = await send(url, {
+          method: "PATCH", headers: { "Content-Type": "application/json", "If-Match": versions[SEC.c]! },
+          body: JSON.stringify({ content_json: { components: [{
+            id: "sc1", question_id: "sc1", type: "QuestionHeadline", props: { text: "Edited elsewhere" },
+          }] } }),
+        });
+        expect(edit.status).toBe(200);
+        expect(edit.headers.get("ETag")).not.toBe(versions[SEC.c]);
+        concurrent = storedState(db, { versions: false }).sections[2];
+      }
+      const response = await send(url, init);
+      if (response.ok) revisions.set(url, response.headers.get("ETag")!);
+      writes.push(response.status);
+      return response;
+    };
+    const result = await saveLooks(ids.map((targetId, i) => ({
+      scope: "part" as const, targetId, role: "headline", changes: { "text.size": 31 + i },
+      part: { partType: "QuestionHeadline", partIndex: 0 },
+    })), { scope: "part", admin: ADMIN, fetch: race, versions });
+
+    const after = storedState(db, { versions: false });
+    expect(after.funnels).toEqual(before.funnels);
+    expect(after.sections).toEqual([before.sections[0], before.sections[1], concurrent, before.sections[3]]);
+    expect(writes).toEqual([200, 200, 412, 200, 200]);
+    expect(result).toMatchObject({ ok: false, conflict: { status: 412, restored: 2 } });
+  });
+
+  it("REQUESTS 1474 saves beside theme_id and never writes the shared theme", async () => {
+    const { kv, store } = makeKvStub();
+    const shared = {
+      id: "sample", name: "Sample",
+      roles: { brand_primary: "#357", accent: "#568", page_bg: "#fff", card: "#eee", text: "#222", success: "#070", error: "#900" },
+      typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
+      controls: { field_height: "medium", button_size: "m", corners: "rounded" },
+      looks: { button: { "box.fill.colour": "#325679" } },
+    };
+    store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [shared.id]: shared }));
+    expect(await getThemeRecord(kv, shared.id)).toEqual(shared);
+    const put = vi.spyOn(kv, "put"), remove = vi.spyOn(kv, "delete");
+    const context = { ...env(db), CACHE: kv };
+    const local = async (url: string, init: RequestInit) => {
+      const target = new URL(url);
+      expect(target.origin).toBe(ADMIN);
+      return admin.request(target.pathname + target.search, init, context);
+    };
+    const own = { "box.pad.top": 12 };
+    db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
+      .run(JSON.stringify({ theme_id: shared.id, looks: { button: own } }), FUNNEL);
+    const changes = { "box.fill.colour": "#612748" };
+    const result = await saveLooks([{ scope: "funnel", targetId: FUNNEL, role: "button", changes }],
+      { scope: "funnel", admin: ADMIN, fetch: local });
+
+    expect(funnelTheme()).toMatchObject({ theme_id: shared.id, looks: { button: { ...own, ...changes } } });
+    expect(await getThemeRecord(kv, shared.id)).toEqual(shared);
+    expect(put.mock.calls.map(([key]) => key)).not.toContain(LEADGEN_THEMES_KV_KEY);
+    expect(remove.mock.calls.map(([key]) => key)).not.toContain(LEADGEN_THEMES_KV_KEY);
+    expect(result).toMatchObject({ ok: true, refused: [] });
+  });
+});
