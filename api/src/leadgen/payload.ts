@@ -932,6 +932,11 @@ export function validatePayloadSchema(raw: unknown): LeadgenPayloadSchemaValidat
         });
       }
     }
+    // Computed and macro values run the same "Change before sending" steps as
+    // answers (resolveNode), so their steps are checked at save too.
+    if ((nodeSource === "computed" || nodeSource === "macro") && node["transform"] !== undefined) {
+      validateTransformSteps(node["transform"], path, errors);
+    }
     if (nodeSource === "token") {
       // The token node is the §11.5 `auth.api_token` pattern: a string leaf
       // whose value is the server-resolved secret. It carries no mapping
@@ -1708,9 +1713,18 @@ function resolveNode(node: LeadgenPayloadNode, ctx: LeadgenPayloadBuildContext):
         value = own(value) ? map[String(value)] : undefined;
       }
     }
-    if (value !== undefined && node.transform !== undefined) {
-      value = applyTransformPipeline(value, node.transform);
-    }
+  }
+  // "Change before sending" runs on every value that is only known per lead:
+  // a visitor answer, a computed value, or a macro. (Until 2026-12-22 it ran on
+  // answers only, so a date format saved on e.g. iso_timestamp was ignored.)
+  if (
+    value !== undefined &&
+    node.transform !== undefined &&
+    (node.source === "answer" || node.source === "computed" || node.source === "macro")
+  ) {
+    value = applyTransformPipeline(value, node.transform);
+  }
+  if (node.source === "answer") {
     // §6.5 free-text constraints (B12): ONLY nodes carrying the additive
     // free_text_* fields take this leg — sanitize (strip control chars +
     // trim) then enforce max length / pattern; a violation is INVALID →
