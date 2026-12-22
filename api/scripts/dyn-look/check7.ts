@@ -16,7 +16,7 @@ import type { Page } from "playwright";
 import {
   lookKeyOffered, parseLookKey,
   LOOK_SCOPE, LOOK_SHAPE, ROLES, STATE_NAMES, roleById, validateLook,
-  type LookValue, type RoleDef, type StateName,
+  type LookValue, type LookValues, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
 import { bindingFields, isRowMembership } from "../../src/public/leadgen/look/binding-fields";
@@ -110,6 +110,10 @@ export interface Measured {
   visible: boolean;
   /** Hidden by its own `hidden` attribute or an inline display:none (stays hidden whatever its look, by design). */
   selfHidden: boolean;
+  /** Nearest component's section and question, never an enclosing component's look. */
+  part?: string;
+  /** Inline !important declarations by measured property. */
+  important?: Record<string, string>;
   /** The look roles of the element drawn right above it (X32, as look/css.ts afterScope finds it; an element can be
    *  two roles' element), [] when none. */
   after: string[];
@@ -401,9 +405,11 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     want: v => `${layered(v) ? "relative " : ""}${v === "before" || v === "behind" ? -1 : 1}`,
   },
   "place.gap": { props: ["row-gap", "column-gap"], samples: [13, 19], want: v => `${px(v)} ${px(v)}` },
+  // A waiting control can be hidden by a stylesheet. A hide introduced by the save must still fail.
   "place.layout": { props: ["display", "flex-direction"], samples: ["grid", "row", "stack"],
     drawn: css => /flex$/.test(css.display ?? "") ? `flex ${css["flex-direction"]}` : css.display ?? "",
-    want: (v, el) => el.selfHidden ? undefined : v === "grid" ? "grid" : v === "row" ? "flex row" : "flex column" },
+    want: (v, el, c) => el.selfHidden || (el.css.display === "none" && baseline(el, c)?.display === "none") ? undefined
+      : v === "grid" ? "grid" : v === "row" ? "flex row" : "flex column" },
   "place.columns": { props: ["grid-template-columns"], samples: [3, 2], drawn: columnCount,
     needs: { "place.layout": "grid" },
     want: (v, el, c) => el.selfHidden || c.look["place.layout"] !== "grid" ? undefined : `${Number(v)} columns` },
@@ -477,6 +483,14 @@ function samplesOf(key: string, check: Check): readonly LookValue[] {
 export const drawnOf = (check: Check, el: Measured, v: LookValue) =>
   check.drawn ? check.drawn(el.css, el, v) : check.props.map(p => el.css[p] ?? "").join(" ");
 
+// scaleCssLength rounds to 0.001 of the source unit before px conversion. Use the same tolerance
+// when choosing a sample and checking its drawing, so rounding alone cannot prove a change.
+function differs(check: Check, drawn: string, want: string): boolean {
+  if (check !== EXPECT["text.scale"]) return drawn !== want;
+  const actual = pixels(drawn), expected = pixels(want);
+  return actual === undefined || expected === undefined || actual < expected - 0.01 || actual > expected + 0.01;
+}
+
 // --- the page (code that runs in the browser; the api tsconfig has no DOM types, so the few used are named here) -------
 
 interface DomEl {
@@ -490,7 +504,7 @@ interface DomEl {
   readonly children: ArrayLike<DomEl>;
   readonly parentElement: DomEl | null;
   hidden: boolean;
-  readonly style: { display: string; color: string; width: string };
+  readonly style: ArrayLike<string> & { display: string; color: string; width: string; getPropertyPriority(name: string): string };
   readonly classList: { add(name: string): void; remove(name: string): void; contains(name: string): boolean };
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
@@ -584,13 +598,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
   // before it is drawn below what the row's first item is drawn below; its gap is the container's.
   const lists = arg.elements.flatMap(e => e.list ? [e.list] : []).join(",");
   const listed = (e: DomEl) => !!lists && !!e.parentElement?.matches(lists);
-  const drawnAbove = (el: DomEl): string[] => {
-    let a = el;
-    if (listed(el) && el.getClientRects().length) {
-      const top = el.getBoundingClientRect().top;
-      for (let q = el.previousElementSibling; q && q.getClientRects().length && Math.abs(q.getBoundingClientRect().top - top) < 1;
-        q = q.previousElementSibling) a = q;
-    }
+  const drawnAbove = (a: DomEl): string[] => {
     for (let u = 0; a.matches(`:nth-child(1 of ${o.shown})`); u++) {
       const w = a.parentElement;
       if (!w || u >= o.climb || isBox(w)) return [];
@@ -903,6 +911,12 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     const cs = w.getComputedStyle(el, pseudo || null);
     const own = w.getComputedStyle(el);
     const css: Record<string, string> = {};
+    let rowStart = el;
+    if (listed(el) && el.getClientRects().length) {
+      const top = el.getBoundingClientRect().top;
+      for (let q = el.previousElementSibling; q && q.getClientRects().length && Math.abs(q.getBoundingClientRect().top - top) < 1;
+        q = q.previousElementSibling) rowStart = q;
+    }
     let chart: Record<string, string> | undefined;
     for (const p of arg.props) {
       if (arg.role === "chart_drawing" && chartProps.includes(p)) {
@@ -938,18 +952,28 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       // No drawn neighbour (or not a column for padding): the stored value is the property itself.
       const isPad = real.startsWith("padding-");
       const got = pseudo || (isPad && !arg.columns.some(s => el.matches(s))) ? null : gapped.get(el)?.[real] ?? null;
-      // R-k: a listed item with no measured gap (not on screen) shows its container's: margin-top above the first
-      // item, row-gap above any later one.
+      // R-k: the container's margin-top applies to the entire first row. Only later rows use row-gap.
       const box = got === null && real === "margin-top" && !pseudo && listed(el) ? w.getComputedStyle(el.parentElement!) : null;
       css[p] = got !== null ? `${Math.round(got) || 0}px`
-        : box ? box.getPropertyValue(el.matches(`:nth-child(1 of ${o.shown})`) ? "margin-top" : "row-gap").trim() : cs.getPropertyValue(real).trim();
+        : box ? box.getPropertyValue(rowStart.matches(`:nth-child(1 of ${o.shown})`) ? "margin-top" : "row-gap").trim() : cs.getPropertyValue(real).trim();
     }
     const roles: Record<string, string> = {};
     for (const r of arg.colourRoles) roles[r] = toRgb(own.getPropertyValue(`--lg-dyn-role-${r}`).trim());
-    const after = drawnAbove(el);
+    const after = drawnAbove(rowStart);
     const prev = el.previousElementSibling;
     const sib = prev ? arg.roles.find(r => r.selectors.some(s => prev.matches(s)))?.role ?? null : null;
+    const root = el.closest?.("[data-component-type],[data-lg-dyn]");
+    const section = root?.closest("[data-lg-section-id]")?.getAttribute("data-lg-section-id");
+    const question = root?.getAttribute("data-lg-look") && root.getAttribute("data-question-id");
+    const important: Record<string, string> = {};
+    if (!pseudo) for (const name of Array.from(el.style)) {
+      if (el.style.getPropertyPriority(name) !== "important") continue;
+      const prop = name === "margin-block-start" ? "margin-top" : name;
+      important[Object.keys(X29).find(p => X29[p] === prop) ?? prop] = name;
+    }
     out.push({ role: arg.role, sel: sel + pseudo, n, pseudo,
+      part: section && question ? `${section}/${question}` : undefined,
+      ...(Object.keys(important).length && { important }),
       visible: el.getClientRects().length > 0 && (!pseudo || cs.getPropertyValue("display") !== "none"),
       selfHidden: el.hidden || el.style.display === "none", after, sib, css, roles });
   };
@@ -1071,7 +1095,7 @@ function pointInPage(n: number): { x: number; y: number } | null {
 
 // --- the runner ------------------------------------------------------------------------------------------------------
 
-export interface KeyResult { ok: boolean; message: string }
+export interface KeyResult { ok: boolean; message: string; partLevel?: Record<string, string> }
 export interface LoadResult {
   /** Phase key → result (AFTER_KEY under its pattern name). */
   results: Map<string, KeyResult>;
@@ -1081,6 +1105,10 @@ export interface LoadResult {
 export interface LoadInput {
   page: Page;
   role: RoleDef;
+  /** Request a specific predecessor for a spacing proof. It must also occur in the drawing. */
+  predecessor?: string;
+  /** Part-only values by section/question, matched to the measured DOM root. */
+  partLooks?: ReadonlyMap<string, LookValues>;
   /** The place's document: without a look (null), or after saving `look` for the role through the real handler.
    *  Indexed bar colours require a part save. Throws a plain-English reason when the save is refused. */
   draw(look: Record<string, LookValue> | null): Promise<string>;
@@ -1159,7 +1187,7 @@ const revertInPage = () => {
 export const GAP_DEFINE = visibleGapSource();
 const ORIGIN = "https://lg-check7.invalid";
 const documents = new WeakMap<Page, string>();
-export async function load(page: Page, html: string, role: string): Promise<void> {
+export async function load(page: Page, html: string, role: string, hidden = false): Promise<void> {
   if (!documents.has(page)) {
     // Registered after run's catch-all. Unknown files still go to its 404 handler.
     await page.route(url => url.href === ORIGIN + "/" || url.href.startsWith(ORIGIN + DYN_PATH), route => {
@@ -1173,7 +1201,7 @@ export async function load(page: Page, html: string, role: string): Promise<void
   await page.mouse.move(0, 0);
   await page.goto(ORIGIN + "/", { waitUntil: "load" });
   await page.evaluate(GAP_DEFINE);
-  await prepareSurface(page, role);
+  await prepareSurface(page, role, hidden);
   await inPage(page, settleInPage, SETTLE_MS);
 }
 
@@ -1185,14 +1213,12 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
   for (const name of states) {
     const patterns = statePatterns(role, name);
     let found: Measured | string = `no visible ${role.id} element can be put in the ${name} state here`;
-    // X56: an element with a tick label first (stable), so the tick can show on the one element put in the state.
-    // On a page whose shown screen has no such element (the visitor page shows its first screen), the first one on a
-    // later screen, with that screen shown as the visitor reaches it.
+    // Keep X56's tick-label priority. Within each group try the current screen before later screens.
     const ticked = (m: Measured) => m.css[TICK_PROP] ? 0 : 1;
-    const shown = all.filter(m => m.visible).sort((a, b) => ticked(a) - ticked(b));
+    const candidates = [...all].sort((a, b) => ticked(a) - ticked(b) || Number(b.visible) - Number(a.visible));
     // A page already in no_step can lose its only row to the very setting being checked. Use the reading
     // before state entry only if that hidden row actually matches the declared selector.
-    if (name === "no_step" && !shown.length) {
+    if (name === "no_step" && !all.some(m => m.visible)) {
       for (const el of all) {
         const parts = patterns.get(el.sel.slice(0, el.sel.length - el.pseudo.length)) ?? [];
         if (!el.selfHidden && parts.length && await inPage(page, inStateInPage, [{ n: el.n, parts }])) {
@@ -1201,12 +1227,12 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
         }
       }
     }
-    const later = arg.ticks.length && !shown.some(m => ticked(m) === 0) ? all.filter(m => !m.visible && ticked(m) === 0).slice(0, 1) : [];
-    for (const el of [...later, ...shown]) {
+    for (const el of candidates) {
+      if (typeof found !== "string") break;
       const parts = patterns.get(el.sel.slice(0, el.sel.length - el.pseudo.length)) ?? [];
       if (!parts.length) continue;
-      const screen = later.includes(el) && await inPage(page, showScreenInPage, el.n);
-      if (later.includes(el) && !screen) continue;
+      const screen = !el.visible && await inPage(page, showScreenInPage, el.n);
+      if (!el.visible && !screen) continue;
       // Follow the selector, including an ancestor's :active or :hover. Keep the button down through the
       // reading, then move off the target before releasing so the press does not click the answer.
       const press = parts.some(p => /:active\b/.test(p));
@@ -1227,7 +1253,7 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
         }
         await inPage(page, settleInPage, SETTLE_MS);
         const [reading] = await inPage(page, measureInPage, { ...arg, only: { n: el.n, pseudo: el.pseudo, parts } });
-        if (reading) { found = reading; break; }
+        if (reading && (!screen || reading.visible)) { found = reading; break; }
         found = `the ${name} state of ${el.sel} did not match "${parts.join(", ")}" at measurement`;
       } finally {
         if (pointer) await page.mouse.move(0, 0);
@@ -1243,17 +1269,38 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
 }
 
 /** Compares one key on the elements it can show on: ok, or expected vs drawn in plain words. */
-function compare(role: string, saved: string, check: Check, v: LookValue, els: readonly Measured[], c: Context): KeyResult {
+function compare(role: string, key: string, check: Check, v: LookValue, els: readonly Measured[], c: Context,
+  before: readonly Measured[], partLooks: LoadInput["partLooks"]): KeyResult {
+  const saved = `${key} = ${show(v)}`;
   const what = check.props.join(" / ");
+  const partLevel: Record<string, string> = {};
   const rows = els.flatMap(el => {
-    const want = check.want(v, el, c);
-    return want === undefined ? [] : [{ el, want, drawn: drawnOf(check, el, v) }];
+    let want = check.want(v, el, c);
+    if (want === undefined) return [];
+    const id = `${el.n}${el.pseudo}`;
+    const own = el.part ? partLooks?.get(el.part) : undefined;
+    const inline = el.important?.[what];
+    const original = inline && before.find(m => m.n === el.n && m.pseudo === el.pseudo && m.important?.[what] === inline);
+    // Require the original inline drawing or the part's actual value, even when every target has an override.
+    let value = v;
+    if (original) {
+      want = drawnOf(check, original, v);
+      partLevel[id] = `inline ${inline} !important`;
+    } else if (own?.[key] !== undefined) {
+      value = own[key];
+      want = check.want(value, el, { ...c, look: { ...c.look, ...own } }) ?? want;
+      partLevel[id] = `own part stores ${key} = ${show(value)}`;
+    }
+    return [{ el, want, drawn: drawnOf(check, el, value) }];
   });
   if (!rows.length) return { ok: false, message: `saved ${saved}, but no ${role} element here can show it` };
-  const bad = rows.filter(r => r.drawn !== r.want);
-  if (!bad.length) return { ok: true, message: `saved ${saved}: ${what} is "${rows[0]!.want}" on ${rows.length} ${role} element(s)` };
+  const bad = rows.filter(r => differs(check, r.drawn, r.want));
+  if (Object.keys(partLevel).length && !bad.length) {
+    return { ok: true, message: `saved ${saved}: ${what} checked on ${rows.length} ${role} element(s) including part-level values`, partLevel };
+  }
+  if (!bad.length) return { ok: true, message: `saved ${saved}: ${what} is "${rows[0]!.drawn}" on ${rows.length} ${role} element(s)` };
   const first = bad.find(r => r.el.visible) ?? bad[0]!;
-  return { ok: false, message: `saved ${saved}, so ${what} should be "${first.want}", but the place draws ` +
+  return { ok: false, ...(Object.keys(partLevel).length && { partLevel }), message: `saved ${saved}, so ${what} should be "${first.want}", but the place draws ` +
     `${first.drawn.trim() ? `"${first.drawn}"` : "nothing"} on ${bad.length} of ${rows.length} ${role} element(s) ` +
     `(e.g. ${first.el.sel}${first.el.visible ? "" : ", not on screen"})` };
 }
@@ -1270,7 +1317,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
  * One load: baseline, sample choice, save + redraw + measure (once per save round: the spacing keys apart, roundOf). Every phase
  * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
  */
-export async function checkLoad({ page, role, draw, first }: LoadInput): Promise<LoadResult> {
+export async function checkLoad({ page, role, draw, first, predecessor, partLooks }: LoadInput): Promise<LoadResult> {
   const { keys, skipped } = phaseKeys(role);
   const markupKeys = keys.filter(key => checkOf(key)?.markup);
   const markupProps = markupKeys.flatMap(key => checkOf(key)!.props);
@@ -1291,11 +1338,13 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     for (const key of keys) fail(key, `${key}: no ${role.id} element is drawn in this place`);
     return { results, elements: 0 };
   }
-  // place.above_after: the first role (shape order) whose element sits right before one of this role's elements.
-  const afterRole = ROLES.find(r => base.all.some(m => m.after.includes(r.id)))?.id ?? null;
+  // Prefer pairs on the shown screen, keeping shape order. A requested predecessor must occur in the drawing.
+  const pairs = base.all.filter(m => m.visible && m.after.length);
+  const afterRole = ROLES.find(r => (predecessor === undefined || r.id === predecessor) &&
+    (pairs.length ? pairs : base.all).some(m => m.after.includes(r.id)))?.id ?? null;
   // X32: nothing drawn above any element here is a role's element: the value is saved after the role whose element
   // sits right before one without being drawn (an empty header region), and must change nothing.
-  const unseen = afterRole === null ? ROLES.find(r => base.all.some(m => m.sib === r.id))?.id ?? null : null;
+  const unseen = afterRole === null && predecessor === undefined ? ROLES.find(r => base.all.some(m => m.sib === r.id))?.id ?? null : null;
   const baseCss = new Map(base.all.map(m => [`${m.n}${m.pseudo}`, m.css]));
   const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole ?? unseen}` : key;
   const valid = (key: string, v: LookValue) => {
@@ -1385,7 +1434,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
       if (typeof els === "string") continue;
       const score = (v: LookValue) => els.filter(el => {
         const want = check.want(v, el, { look: { ...look, [key]: v }, afterRole: AFTER_KEY in look ? afterRole : null, unseen, base: baseCss });
-        return want !== undefined && want !== drawnOf(check, el, v);
+        return want !== undefined && differs(check, drawnOf(check, el, v), want);
       }).length;
       const scored = candidates(key, check, part).map(v => ({ v, n: score(v) }));
       const best = scored.reduce((a, b) => b.n > a.n ? b : a);
@@ -1405,7 +1454,7 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
     for (const key of ["place.offset_x", "place.offset_y"]) if (key in look) toSave[key + LOOK_SHAPE.phone.suffix] = look[key]!;
     let drawn: Measures | string;
     try {
-      await load(page, await draw(toSave), role.id);
+      await load(page, await draw(toSave), role.id, toSave["box.visible"] === false);
       const savedStates = states.filter(name => observed.some(key => key.startsWith(`state.${name}.`)));
       const markupKey = markupKeys.find(key => observed.includes(key));
       const props = markupKey ? round.flatMap(k => checkFor(k)!.props) : arg.props;
@@ -1424,21 +1473,23 @@ export async function checkLoad({ page, role, draw, first }: LoadInput): Promise
       // A successful redraw cannot prove a change if the state was unreachable on the original page.
       const before = elementsFor(key, original);
       if (typeof before === "string") { fail(key, `${missing}saved ${what}, but on the baseline ${before}`); continue; }
-      const result = compare(role.id, what, check, v, els, c);
+      const result = compare(role.id, stored(key), check, v, els, c, before, partLooks);
       if (missing) { fail(key, missing + result.message); continue; }
       // A second chart kind or the cell measurement cannot erase an earlier failure on this key.
       if (part && results.get(key)?.ok === false) continue;
-      if (part && els.length !== before.length) {
-        fail(key, `saved ${what}, but the place draws ${els.length} ${part} element(s) instead of ${before.length}`);
+      // A bleed save must change the measured geometry of the original targets.
+      const compareBefore = part || key === "place.bleed";
+      if (compareBefore && els.length !== before.length) {
+        fail(key, `saved ${what}, but the place draws ${els.length} ${part ?? role.id} element(s) instead of ${before.length}`);
         continue;
       }
-      if (part && els.length && els.every((el, i) => drawnOf(check, el, v) === drawnOf(check, before[i]!, v))) {
+      if (compareBefore && els.length && els.every((el, i) => drawnOf(check, el, v) === drawnOf(check, before[i]!, v))) {
         fail(key, result.message + ". Unchanged from the drawing without the look, so the check proves nothing");
         continue;
       }
       const same = blind.get(key);
       results.set(key, result.ok && same !== undefined
-        ? { ok: false, message: `saved ${what}, but every sample equals what the place draws without the look ("${same}"), so the check proves nothing` }
+        ? { ...result, ok: false, message: `saved ${what}, but every sample equals what the place draws without the look ("${same}"), so the check proves nothing` }
         : result);
     }
   }

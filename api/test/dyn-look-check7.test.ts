@@ -1,6 +1,6 @@
 // Check 7 (CONTRACT §9; S2 slice 3.7): "every control draws what it saves", measured in a real browser. Owner: "the
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — a look saved on the
-// theme for a role must show on that role's elements in all four drawing places (page, canvas, preview, Play).
+// theme for a role must show in each drawing place. Report the Studio pop-up limitation separately from drawings.
 // For each role × place × width, ONE browser page (scripts/dyn-look/check7.ts checkLoad): the place without the look
 // is measured, a look holding a sample for every key of the phase is saved through the real admin handler
 // (PATCH /themes/:id), the place is redrawn and every element of the role is measured. One test per
@@ -21,8 +21,11 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
-import { LOOK_SCOPE, ROLES, lookCss, type LookValue, type RoleDef } from "../src/public/leadgen/look/index";
-import { PLACES, drawPlace, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
+import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { LOOK_SCOPE, ROLES, effectiveLook, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
+import { rowsForRole } from "../src/public/leadgen/look/map/index";
+import { partLookRows } from "../src/public/leadgen/look/write-through";
+import { PLACES, drawPlace, placeLimitation, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
 
 const TIMEOUT = 300_000;
 const hasBrowser = existsSync(chromium.executablePath());
@@ -43,7 +46,7 @@ let browser: Promise<Browser> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 type Plant = (html: string, look: Record<string, LookValue>) => string;
 /** X34: the progress row's drawing (default: the role's, progressOf) and samples tried first (LoadInput.first). */
-type More = { progress?: Progress | null; first?: LoadInput["first"] };
+type More = { progress?: Progress | null } & Pick<LoadInput, "first" | "predecessor">;
 
 /** One page load for role × place × width, run one at a time (the saves share one fixture store). */
 function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: More = {}): Promise<LoadResult> {
@@ -52,10 +55,21 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
     try {
       // No network: every request the documents make is answered 404.
       await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
+      const h = await setup();
+      // Resolve only the part's own stored values (including mapped controls), before any theme save.
+      const partLooks = new Map<string, LookValues>();
+      const rows = rowsForRole(role.id);
+      for (const section of [...h.sections, ...(h.everyPart?.sections ?? [])]) {
+        const nodes = (JSON.parse(String(section.content_json)) as LeadgenSectionContent).components;
+        for (const node of nodes) {
+          if (node.children) nodes.push(...node.children);
+          const own = effectiveLook(role.id, { node: node.look, old: { part: { node } }, rows: partLookRows(node, rows) });
+          if (Object.keys(own).length) partLooks.set(`${section.public_id}/${node.question_id}`, own);
+        }
+      }
       return await checkLoad({
-        page, role, first: more.first,
+        page, role, partLooks, first: more.first, predecessor: more.predecessor,
         async draw(look) {
-          const h = await setup();
           if (!look) return drawPlace(h, place, h.record, role.id, more.progress);
           const record = await saveLook(h, role.id, look);
           if (typeof record === "string") throw new Error(record);
@@ -70,6 +84,7 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
 }
 
 const loads = new Map<string, Promise<LoadResult>>();
+const limitations: { role: string; place: Place; width: Width; keys: string[]; reason: string }[] = [];
 const loadOf = (role: RoleDef, place: Place, width: Width, progress?: Progress) => {
   const id = `${role.id} ${place} ${width}${progress ? ` ${progress}` : ""}`;
   let pending = loads.get(id);
@@ -78,15 +93,26 @@ const loadOf = (role: RoleDef, place: Place, width: Width, progress?: Progress) 
 };
 
 afterAll(async () => {
-  let passed = 0, total = 0;
+  let passed = 0, total = 0, partLevel = 0;
   for (const [id, pending] of loads) {
     const result = await pending.catch(() => undefined);
     if (!result) { console.log(`check7 ${id} load failed`); continue; }
     const ok = [...result.results.values()].filter(r => r.ok).length;
     passed += ok; total += result.results.size;
     console.log(`check7 ${id} ${ok}/${result.results.size} (${result.elements} elements)`);
+    for (const [key, r] of result.results) {
+      if (r.partLevel) {
+        partLevel++;
+        console.log(`check7 ${id} ${key} part-level ${JSON.stringify(r.partLevel)}`);
+      }
+    }
   }
-  console.log(`check7_json ${JSON.stringify({ passed, total, loads: loads.size })}`);
+  let limited = 0;
+  for (const { role, place, width, keys, reason } of limitations) {
+    limited += keys.length;
+    console.log(`check7 ${role} ${place} ${width} place limitation (${keys.length} cases) — ${reason}`);
+  }
+  console.log(`check7_json ${JSON.stringify({ passed, total: total + limited, measured: total, partLevel, limited, limitations, loads: loads.size })}`);
   await (await browser?.catch(() => undefined))?.close();
   await teardown();
 }, TIMEOUT);
@@ -94,7 +120,12 @@ afterAll(async () => {
 for (const role of tested) {
   const { keys } = phaseKeys(role);
   for (const place of PLACES) {
+    const reason = placeLimitation(role.id, place);
     for (const width of WIDTHS) {
+      if (reason) {
+        limitations.push({ role: role.id, place, width, keys, reason });
+        continue;
+      }
       for (const key of keys) {
         test(`${role.id} ${place} ${width} ${key}`, async () => {
           const result = (await loadOf(role, place, width)).results.get(key);
@@ -201,15 +232,17 @@ describe("planted R-k", () => {
   const role = ROLES.find(r => r.id === "answer_card");
   const KEY = "place.above_after.<role>";
   const width = WIDTHS[0];
-  const after = (look: Record<string, LookValue>) => Object.entries(look).find(([k]) => k.startsWith("place.above_after."))?.[1];
+  const more = { predecessor: role?.id };
+  let control: LoadResult | undefined;
   test(`(a) a row-gap other than the stored value turns answer_card canvas ${width} ${KEY} red`, async () => {
     expect(role, "the answer_card role").toBeDefined();
     let changed = 0;
     const plant: Plant = (html, look) => {
-      const v = after(look);
+      const v = look[`place.above_after.${role!.id}`];
       return typeof v === "number" ? html.replaceAll(`row-gap:${v}px!important`, () => { changed++; return `row-gap:${v + 6}px!important`; }) : html;
     };
-    const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+    const real = control ??= await run(role!, "canvas", width, undefined, more);
+    const planted = await run(role!, "canvas", width, plant, more);
     expect(changed, "the canvas draws the stored value as a row-gap").toBeGreaterThan(0);
     expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
     const red = planted.results.get(KEY);
@@ -219,7 +252,8 @@ describe("planted R-k", () => {
   test(`(b) the second card of a row drawn lower turns answer_card canvas ${width} ${KEY} red`, async () => {
     expect(role, "the answer_card role").toBeDefined();
     const plant: Plant = html => `${html}<style>${LOOK_SCOPE} .lg-card-grid > .lg-card[data-lg-choice]:nth-child(2n){margin-top:9px!important}</style>`;
-    const [real, planted] = [await loadOf(role!, "canvas", width), await run(role!, "canvas", width, plant)];
+    const real = control ??= await run(role!, "canvas", width, undefined, more);
+    const planted = await run(role!, "canvas", width, plant, more);
     expect(real.results.get(KEY)?.ok, real.results.get(KEY)?.message).toBe(true);
     const red = planted.results.get(KEY);
     console.log(`planted R-k (b) red: ${red?.message}`);
