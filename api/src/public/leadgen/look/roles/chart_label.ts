@@ -29,7 +29,9 @@ const count = (kind: string) => `div.lg-dyn-visual--${kind} > div[data-lg-dyn-co
 export const role: RoleDef = {
   id: "chart_label", label: "Chart label", owner: "S3",
   elements: [
-    { part: "part-line-chart", selector: "div.lg-dyn-visual--line svg > text" },
+    { part: "part-line-chart", selector: "div.lg-dyn-visual--line svg > text",
+      only: ["box.visible", "text.font", "text.size", "text.scale", "text.weight", "text.colour", "text.letter_spacing",
+        "text.case", "text.italic", "text.decoration", "text.smoothing", "place.offset_x", "place.offset_y"] },
     { part: "part-line-chart", selector: "div[data-lg-dyn-line-note]" },
     { part: "part-line-chart", selector: "div[data-lg-dyn-line-running]" },
     { part: "part-line-chart", selector: "div[data-lg-dyn-line-callout]" },
@@ -55,7 +57,7 @@ export const role: RoleDef = {
     { part: "part-ring-loader", selector: "div[data-lg-ring-caption]" },
     { part: "part-ring-loader", selector: "div[data-lg-dyn-message]" },
     { part: "part-plan-stages", selector: 'div.lg-plan-tabs > button[role="tab"]' },
-    { part: "part-loading-steps", selector: "span[data-lg-step-label]" },
+    { part: "part-loading-steps", selector: "span[data-lg-step-label]", sizedItem: "share" },
     { part: "part-loading-steps", selector: "span[data-lg-step-status]" },
     // CR-S3-3 (S2 answer): the chart host too, where css.ts writes --lg-dyn-visuals-labels for the drawers to read.
     ...(["line", "bars", "scale", "cycle", "ring"] as const).map(kind =>
