@@ -1,0 +1,415 @@
+// P05 W17 (PLAN-P05 §2.4, §3.2, §5.1): the map generator, the family spec format and the four counts. Written from the
+// plan before the build; expectations come from the plan and from the old controls' own drawings, never from map files.
+//
+// The generator runs as a command in a scratch copy of src/ and scripts/ (never in this checkout), with a specs folder
+// that holds only the carry spec and this file's own specs. What the plan leaves open is fixed here:
+//   spec.ts      validateFamilySpec(specs: FamilySpec[]) → string[], one line per fault naming the control; [] = clean
+//                rowHash(row: MapRow) → string, the content hash of a generated row
+//   landed.json  { "<control>": { "hash": rowHash(row), "run": "<run id>" } }
+//   generate.ts  a refused spec: exit 1, the control named, no file written
+//   P05_STATE, P05_CLASSIFICATION  the state folder and the classification file (neither is in this repo)
+//   score.ts     prints the four counts as name=value
+//
+// The `with` forms are compared by drawing: the part with its old fields, then the part with the generated row's look
+// values in place of the control's own field (the second field stays, as after a press). A form the generator ignores
+// draws something else. Needs Chromium; without it those cases skip, as in the other look tests.
+import { spawnSync } from "node:child_process";
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Browser, type Page } from "playwright";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mapUniverse } from "../scripts/dyn-look/map-list";
+import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
+import type { MapRow } from "../src/public/leadgen/look/map/index";
+import { effectiveLook } from "../src/public/leadgen/look/project";
+import { LOOK_ROLES, type Looks } from "../src/public/leadgen/look/shape";
+import { makePart } from "./helpers/dyn-look-check7-inputs";
+import { teardown } from "./helpers/dyn-look-check7-pages";
+import { drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
+
+type Obj = Record<string, any>;
+type Rule = Obj & { match: { control: string; binding_path?: string } };
+const API = fileURLToPath(new URL("..", import.meta.url));
+const GEN = "scripts/dyn-look/map-gen", MAP = "src/public/leadgen/look/map";
+const CARRY = "p05-carry.json";
+const TIMEOUT = 300_000;
+const itWithBrowser = it.skipIf(!existsSync(chromium.executablePath()));
+
+const re = (control: string) => `^${control.replace(/[/]/g, "\\/")}$`;
+const spec = (...rules: Rule[]) => ({ plan: "P05", family: "ta1", version: 1, rules });
+
+// ---- the rules under test: real controls, today's look keys ----------------------------------------------------------
+const CORNERS = "part-dropdown/style/corners", FILL = "part-dropdown/style/box-fill", STRENGTH = "part-text/style/box-strength",
+  COLOUR = "part-text/style/box-colour", SLIDE = "part-story/animation/slide-change-takes", COUNT = "part-text/animation/count-up-when-shown";
+const corners = (more: Obj = {}): Rule => ({
+  match: { control: re(CORNERS), binding_path: "design_overrides.corners" }, role: "input", look_kind: "preset", look: ["box.corners.all"],
+  options: { sharp: { "box.corners.all": 0 }, rounded: { "box.corners.all": 8 }, pill: { "box.corners.all": 20 } }, desktop: false, ...more,
+});
+/** Rounded draws 8 px, and 16 px once the box has a fill; Square and Pill keep their size. */
+const cornersWithFill = corners({ with: { path: "props.dyn.field_appearance.box_fill", any: { "input:box.corners.all": 16 }, for_options: ["rounded"] } });
+/** A fill also hides the border, and rounds a box that has no corners of its own to 16 px. */
+const fill: Rule = {
+  match: { control: re(FILL), binding_path: "props.dyn.field_appearance.box_fill" }, role: "input", look_kind: "value", look: ["box.fill.colour"],
+  with: { path: "design_overrides.corners", values: { rounded: { "input:box.corners.all": 16 } }, absent: { "input:box.corners.all": 16 } },
+  companions: { "input:box.border.colour": "#FFFFFF00" }, desktop: false,
+};
+const strength: Rule = {
+  match: { control: re(STRENGTH), binding_path: "props.dyn.text_look.box_strength" }, role: "body_text", look_kind: "preset", look: ["box.fill.colour"],
+  options: { solid: { "box.fill.colour": "$with" } }, with: { path: "props.dyn.text_look.box_colour", any: {} }, desktop: false,
+};
+const slide: Rule = {
+  match: { control: re(SLIDE) }, role: "picture", look_kind: "motion", look: ["motion.in.duration_ms"], factor: 1000,
+  item_path: "props.dyn.$row.transition_s", rows: ["show_as", "story_settings"], scope: "part",
+  old_writes: { "0.5": { "props.dyn.show_as.transition_s": 0.5 } }, desktop: false,
+};
+const count: Rule = {
+  match: { control: re(COUNT), binding_path: "props.dyn.count_up.seconds" }, role: "body_text", look_kind: "motion", look: ["motion.count.duration_ms"],
+  factor: 1000, old_writes: { "1.5": { "props.dyn.count_up": { seconds: 1.5 } } }, desktop: false,
+};
+
+async function specModule(): Promise<{ validateFamilySpec(specs: unknown[]): readonly string[]; rowHash(row: MapRow): string }> {
+  const file = join(API, GEN, "spec.ts");
+  if (!existsSync(file)) throw new Error(`W17 is not built: ${GEN}/spec.ts is missing`);
+  return import(/* @vite-ignore */ file);
+}
+const faults = async (...specs: unknown[]) => (await specModule()).validateFamilySpec(specs);
+/** Refused, and the fault names the control. */
+async function refused(control: string, ...specs: unknown[]) {
+  const found = await faults(...specs);
+  expect(found.length, `no fault for ${control}`).toBeGreaterThan(0);
+  expect(found.join("\n")).toContain(control);
+  return found.join("\n");
+}
+
+describe("validateFamilySpec refuses a spec that cannot be right (§3.2)", () => {
+  it("accepts the published format: options, with, companions, factor, item_path with rows, old_writes", async () => {
+    expect(await faults(spec(cornersWithFill, fill, strength, slide, count))).toEqual([]);
+  });
+
+  it("B244: tests every value against the look check; letter spacing \"normal\" is refused, 0 is accepted", async () => {
+    const tiles = (spacing: unknown) => spec({
+      match: { control: re("part-highlight/style/tile-labels") }, role: "helper_text", look_kind: "preset", look: ["text.case", "text.letter_spacing"],
+      options: { normal: { "text.case": "none", "text.letter_spacing": spacing }, caps_spaced: { "text.case": "upper", "text.letter_spacing": "0.1em" } },
+      old_writes: { normal: { "props.dyn.highlight_style.tile_labels": "normal" }, caps_spaced: { "props.dyn.highlight_style.tile_labels": "caps_spaced" } },
+      desktop: false,
+    });
+    expect(await faults(tiles(0))).toEqual([]);
+    await refused("part-highlight/style/tile-labels", tiles("normal"));
+  });
+
+  it.each<[string, Rule]>([
+    ["options", corners({ options: { sharp: { "box.corners.all": "round" } } })],
+    ["options_by_entry", corners({ options_by_entry: { "part-dropdown": { sharp: { "box.corners.all": "round" } } } })],
+    ["companions", { ...fill, companions: { "input:box.border.colour": 7 } }],
+    ["with.values", { ...fill, with: { ...fill.with, values: { rounded: { "input:box.corners.all": "round" } } } }],
+    ["with.absent", { ...fill, with: { ...fill.with, absent: { "input:box.corners.all": "round" } } }],
+    ["with.any", corners({ with: { ...cornersWithFill.with, any: { "input:box.corners.all": "round" } } })],
+    ["fields", corners({ fields: [{ path: "design_overrides.corners", role: "input", key: "box.corners.all", options: { sharp: "round" } }] })],
+  ])("a value the look check refuses inside %s is a fault", async (_where, rule) => {
+    await refused(rule.match.control === fill.match.control ? FILL : CORNERS, spec(rule));
+  });
+
+  it("row 1569: look_kind must match the key family, with or without fields", async () => {
+    const tick = "part-picture-answers/style/tick-on-the-picked-tile";
+    const state: Rule = { match: { control: re(tick) }, role: "answer_card", look_kind: "state", look: ["state.picked.tick"],
+      options: { true: { "state.picked.tick": "show" }, false: { "state.picked.tick": "hide" } }, desktop: false };
+    expect(await faults(spec(state, count))).toEqual([]);
+    await refused(COUNT, spec({ ...count, look_kind: "state" }));
+    await refused(COUNT, spec({ ...count, look_kind: "value" }));
+    await refused(tick, spec({ ...state, look_kind: "preset" }));
+    await refused(CORNERS, spec(corners({ look_kind: "motion" })));
+    const field = { path: "props.dyn.count_up", role: "body_text", key: "motion.count.duration_ms" };
+    await refused(COUNT, spec({ ...count, look_kind: "state", fields: [field] }));
+  });
+
+  it("two rules on one control are refused, in one file and across files", async () => {
+    await refused(CORNERS, spec(corners(), corners()));
+    await refused(CORNERS, spec(corners()), { ...spec({ ...corners(), match: { control: "^part-dropdown\\/style\\/corn" } }), plan: "P02" });
+  });
+
+  it("a rule that matches no control is refused, and so is a file without a version", async () => {
+    await refused("part-dropdown/style/no-such", spec(corners({ match: { control: "^part-dropdown/style/no-such$" } })));
+    const { version: _version, ...unversioned } = spec(corners());
+    expect((await faults(unversioned)).join("\n")).toMatch(/version/);
+  });
+
+  it("a widget row and an unbound row need old_writes", async () => {
+    const { old_writes: _writes, ...bare } = count;
+    expect(await refused(COUNT, spec(bare as Rule))).toMatch(/old_writes/);
+    const unbound = "part-multi-select/style/picked-answer-looks";
+    expect(mapUniverse().find(u => u.control === unbound)!.binding, "the control has no binding in the code").toBeNull();
+    const rule: Rule = { match: { control: re(unbound) }, role: "answer_card", look_kind: "state", look: ["state.picked.marker"],
+      options: { outline: { "state.picked.marker": "outline" } }, desktop: false };
+    expect(await refused(unbound, spec(rule))).toMatch(/old_writes/);
+    expect(await faults(spec({ ...rule, old_writes: { outline: { "props.selected_marker": "outline" } } }))).toEqual([]);
+  });
+
+  it("binding_path matches an owned path or a path below it, and nothing outside", async () => {
+    const at = (binding_path: string) => spec({ ...count, match: { control: re(COUNT), binding_path } });
+    expect(await faults(at("props.dyn.count_up"))).toEqual([]);
+    expect(await faults(at("props.dyn.count_up.seconds"))).toEqual([]);
+    for (const outside of ["props.dyn.motion", "props.dyn", "props.dyn.count_up_from"]) await refused(COUNT, at(outside));
+  });
+});
+
+// ---- the generator as a command, in a scratch copy ---------------------------------------------------------------------
+let root = "", state = "", classification = "";
+const at = (...p: string[]) => join(root, ...p);
+const read = (file: string) => readFileSync(at(file), "utf8");
+const mapFiles = () => readdirSync(at(MAP)).filter(f => f.endsWith(".json") && !f.startsWith("_")).sort();
+const rowsIn = (files = mapFiles()) => files.flatMap(f => JSON.parse(read(`${MAP}/${f}`)) as MapRow[]);
+const rowOf = (control: string) => rowsIn().find(r => r.control === control)!;
+let clean: Record<string, string> = {};
+
+function run(script: string, ...flags: string[]) {
+  const r = spawnSync(process.execPath, [join(API, "node_modules/tsx/dist/cli.mjs"), `${GEN}/${script}.ts`, ...flags],
+    { cwd: root, encoding: "utf8", env: { ...process.env, P05_STATE: state, P05_CLASSIFICATION: classification } });
+  return { code: r.status, out: r.stdout + r.stderr };
+}
+function ok(script: string, ...flags: string[]) {
+  const r = run(script, ...flags);
+  expect(r.code, `${script}.ts ${flags.join(" ")}\n${r.out}`).toBe(0);
+  return r.out;
+}
+const land = (rows: Record<string, string>) => writeFileSync(at(GEN, "landed.json"),
+  JSON.stringify(Object.fromEntries(Object.entries(rows).map(([control, hash]) => [control, { hash, run: "ta1" }])), null, 2) + "\n");
+const family = (...rules: Rule[]) => writeFileSync(at(GEN, "families", "p99-ta1.json"), JSON.stringify(spec(...rules)));
+/** The candidate rows of these rules, by control. */
+function candidates(...rules: Rule[]) {
+  family(...rules);
+  ok("generate", "--candidates");
+  return rowOf;
+}
+
+beforeAll(() => {
+  if (!existsSync(join(API, GEN, "generate.ts"))) return;
+  root = mkdtempSync(join(tmpdir(), "p05-generator-"));
+  state = at("state");
+  mkdirSync(state);
+  for (const dir of ["src", "scripts"]) cpSync(join(API, dir), at(dir), { recursive: true, mode: constants.COPYFILE_FICLONE });
+  for (const file of ["package.json", "tsconfig.json"]) cpSync(join(API, file), at(file));
+  symlinkSync(join(API, "node_modules"), at("node_modules"));
+  // Only the carry spec, and nothing proven: later families and landings cannot change these cases.
+  for (const f of readdirSync(at(GEN, "families"))) if (f !== CARRY) rmSync(at(GEN, "families", f));
+  classification = at("classification.json");
+  // The shape of behaviour-classification-2026-12-22.json, over this copy's own behaviour rows.
+  const behaviour = rowsIn().filter(r => r.kind === "behaviour");
+  writeFileSync(classification, JSON.stringify({ meta: {}, rows: behaviour.map(r => ({ control: r.control, entry: r.entry,
+    verdict: r.control === GUARDED || PENDING.includes(r.control) ? "MISFILED-LOOK" : "TRUE-BEHAVIOUR" })) }));
+  land({});
+  ok("generate");
+  for (const f of [...mapFiles().map(f => `${MAP}/${f}`), `${GEN}/families/${CARRY}`]) clean[f] = read(f);
+}, TIMEOUT);
+beforeEach(() => {
+  if (!root) return;
+  for (const [f, text] of Object.entries(clean)) writeFileSync(at(f), text);
+  rmSync(at(GEN, "families", "p99-ta1.json"), { force: true });
+  land({});
+});
+afterAll(async () => {
+  if (root) rmSync(root, { recursive: true, force: true });
+  await teardown();
+});
+const built = () => { if (!root) throw new Error(`W17 is not built: ${GEN}/generate.ts is missing`); };
+
+/** A behaviour row of a guarded file (§5.1 W18 names it), and two others the classification calls a look. */
+const GUARDED = "part-choice/style/circle-side";
+const PENDING = ["part-headline/animation/count-up-when-shown", "part-trust/style/box-colour"];
+
+describe("generate.ts is the one writer of the map files (§2.4)", () => {
+  beforeEach(built);
+
+  it("--check passes on its own output, and a hand edit to a map file fails it and is named", () => {
+    ok("generate", "--check");
+    const file = `${MAP}/part-dropdown.json`;
+    const edited = clean[file]!.replace(/("owner":\s*)"S2"/, '$1"S3"');
+    expect(edited, "the edit changes the file").not.toBe(clean[file]);
+    writeFileSync(at(file), edited);
+    const r = run("generate", "--check");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("part-dropdown");
+    expect(read(file), "--check writes nothing").toBe(edited);
+  }, TIMEOUT);
+
+  it("every universe control keeps exactly one row", () => {
+    family(cornersWithFill);
+    ok("generate");
+    expect(rowsIn().map(r => r.control).sort()).toEqual(mapUniverse().map(u => u.control).sort());
+  }, TIMEOUT);
+
+  it("a refused spec stops the run: exit 1, the control named, no file written", () => {
+    family(corners(), corners());
+    for (const flags of [["--candidates"], []]) {
+      const r = run("generate", ...flags);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(CORNERS);
+      for (const [f, text] of Object.entries(clean)) expect(read(f), f).toBe(text);
+    }
+  }, TIMEOUT);
+
+  it("a new candidate is mapped only with a passing hash for that exact row", async () => {
+    const { rowHash } = await specModule();
+    const row = candidates(corners())(CORNERS);
+    expect(row).toMatchObject({ kind: "look", role: "input", look_kind: "preset", look: ["box.corners.all"] });
+    ok("generate");
+    expect(rowOf(CORNERS).kind, "no proof run").toBe("");
+    land({ [CORNERS]: rowHash({ ...row, options: { ...row.options, sharp: { "box.corners.all": 4 } } }) });
+    ok("generate");
+    expect(rowOf(CORNERS).kind, "the proof is of another version of the row").toBe("");
+    land({ [CORNERS]: rowHash(row) });
+    ok("generate");
+    expect(rowOf(CORNERS)).toEqual(row);
+    ok("generate", "--check");
+  }, TIMEOUT);
+
+  it("a carried row without a passing hash stays mapped, and --report names it", () => {
+    const carried = rowsIn().filter(r => r.kind === "look");
+    expect(carried.length).toBeGreaterThan(300);
+    ok("generate");
+    expect(rowsIn().filter(r => r.kind === "look")).toEqual(carried);
+    const report = ok("generate", "--report");
+    for (const control of ["part-choice/style/corners", "part-dropdown/style/border"]) {
+      expect(carried.map(r => r.control)).toContain(control);
+      expect(report.split("\n").filter(line => line.includes(control)).join("\n"), control).toMatch(/carried/i);
+    }
+  }, TIMEOUT);
+
+  it("a guarded behaviour row is refiled only by the run that lands its mapping row", async () => {
+    const { rowHash } = await specModule();
+    const before = rowOf(GUARDED);
+    expect(before.kind).toBe("behaviour");
+    const row = candidates({ match: { control: re(GUARDED), binding_path: "props.dyn.choice_look.circle_side" }, role: "answer_tick",
+      look_kind: "preset", look: ["place.order"], options: { right: { "place.order": "after" } }, desktop: false })(GUARDED);
+    expect(row.kind).toBe("look");
+    for (const [f, text] of Object.entries(clean)) writeFileSync(at(f), text);
+    const r = run("generate");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(GUARDED);
+    expect(rowOf(GUARDED), "the row is untouched").toEqual(before);
+    land({ [GUARDED]: rowHash(row) });
+    ok("generate");
+    expect(rowOf(GUARDED)).toEqual(row);
+  }, TIMEOUT);
+
+  it("the list of kinds for the whole-funnel look stands beside the map folder, never in it", () => {
+    expect(JSON.parse(read("src/public/leadgen/look/funnel-look-roles.json"))).toBeInstanceOf(Array);
+    expect(mapFiles()).toEqual([...new Set(mapUniverse().map(u => `${u.entry}.json`))].sort());
+  });
+});
+
+describe("score.ts: four counts that add up (S0 row 1400)", () => {
+  beforeEach(built);
+  const counts = (out: string) => Object.fromEntries([...out.matchAll(/\b(p05_\w+)=(\d+)/g)].map(m => [m[1], Number(m[2])]));
+
+  it("counts proven, listed and refiled rows once each, and exits 1 when one row is in none of them", async () => {
+    const { rowHash } = await specModule();
+    const rows = rowsIn(), look = rows.filter(r => r.kind === "look");
+    const refiled = [GUARDED, ...PENDING].length;
+    expect(refiled).toBe(rows.filter(r => r.kind === "behaviour" && [GUARDED, ...PENDING].includes(r.control)).length);
+    const listed = rows.filter(r => r.kind === "").length;
+    const all = Object.fromEntries(look.map(r => [r.control, rowHash(r)]));
+    land(all);
+    expect(counts(ok("score"))).toMatchObject({ p05_looks: look.length + listed + refiled, p05_proven: look.length, p05_listed: listed, p05_refiled: refiled });
+    // A mapped row nothing proves: neither proven, listed nor refiled.
+    land({ ...all, [look[0]!.control]: "not-this-row" });
+    const r = run("score");
+    expect(r.code).toBe(1);
+    expect(counts(r.out)).toMatchObject({ p05_looks: look.length + listed + refiled, p05_proven: look.length - 1 });
+  }, TIMEOUT);
+});
+
+// ---- every accepted `with` form, by drawing ------------------------------------------------------------------------------
+let browser: Browser | undefined, page: Page | undefined, html = "";
+afterAll(() => browser?.close());
+
+/** What the visitor sees of the element: colour, border and corners. A fully clear colour is one colour. */
+async function drawn(part: Obj, selector: string) {
+  if (!page) {
+    browser = await chromium.launch();
+    page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+    const js = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
+    await page.route("**/*", route => {
+      const { pathname } = new URL(route.request().url()), script = js.get(pathname.split("/").pop()!);
+      return pathname === "/" ? route.fulfill({ contentType: "text/html", body: html })
+        : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
+    });
+  }
+  html = (await drawFourPlaces(lookFixture({ parts: [part] }), 390)).page;
+  await page.goto("https://p05.invalid/", { waitUntil: "load" });
+  await page.waitForTimeout(300);
+  const found = await page.locator(selector).evaluateAll(els => els.map(el => {
+    const css = (globalThis as Obj).getComputedStyle(el) as Record<string, string>;
+    return { corners: css.borderTopLeftRadius!, fill: css.backgroundColor!, border: css.borderTopColor! };
+  }));
+  expect(found, selector).toHaveLength(1);
+  const clear = (c: string) => /, 0\)$/.test(c) ? "clear" : c;
+  return { corners: found[0]!.corners, fill: clear(found[0]!.fill), border: clear(found[0]!.border) };
+}
+const dropdown = (corner?: string, filled = false): Obj => ({ ...makePart("part-dropdown", 1),
+  ...(corner && { design_overrides: { corners: corner } }), ...(filled && { props: { dyn: { field_appearance: { box_fill: "surface_wash" } } } }) });
+const SELECT = 'select[data-question-id="q_check7_1"]', TEXT = '[data-question-id="t1"]';
+const text = (solid: boolean): Obj => ({ type: "TextBlock", question_id: "t1", props: { role: "body", text: "Some words",
+  dyn: { text_look: { background: "soft_box_theme_colour", box_colour: "accent", ...(solid && { box_strength: "solid" }) } } } });
+
+function looksOf(row: MapRow, node: Obj): Looks {
+  const looks = LOOK_ROLES.map(role => [role, effectiveLook(role, { old: { part: { node } }, rows: [row] })] as const);
+  return Object.fromEntries(looks.filter(([, values]) => Object.keys(values).length));
+}
+/** The part after the control was used: its own field gone, the row's look values stored, everything else kept. */
+function pressed(row: MapRow, node: Obj, path: string): Obj {
+  const next: Obj = { ...structuredClone(node), look: looksOf(row, node) };
+  const keys = path.split("."), leaf = keys.pop()!;
+  delete keys.reduce((o, k) => o[k], next)[leaf];
+  return next;
+}
+
+describe("each accepted form of with draws what the old fields drew (rows 1514, 1570)", () => {
+  // The old drawings themselves, so a case below can never pass on two pages that both ignore the fields.
+  itWithBrowser("the old fields draw what these rules say", async () => {
+    const corner = async (part: Obj) => (await drawn(part, SELECT)).corners;
+    expect([await corner(dropdown("rounded")), await corner(dropdown("rounded", true)), await corner(dropdown("pill", true)),
+      await corner(dropdown(undefined, true)), await corner(dropdown())]).toEqual(["8px", "16px", "20px", "16px", "12px"]);
+    expect((await drawn(text(true), TEXT)).fill).not.toBe((await drawn(text(false), TEXT)).fill);
+  }, TIMEOUT);
+
+  const cases: [string, Rule, string, Obj, string, string][] = [
+    ["any: a second field that is stored with a value the rule does not list", cornersWithFill, CORNERS, dropdown("rounded", true), "design_overrides.corners", SELECT],
+    ["for_options: the other options keep their own value", cornersWithFill, CORNERS, dropdown("pill", true), "design_overrides.corners", SELECT],
+    ["any does not apply when the second field stores nothing", cornersWithFill, CORNERS, dropdown("rounded"), "design_overrides.corners", SELECT],
+    ["absent: a second field that stores nothing", fill, FILL, dropdown(undefined, true), "props.dyn.field_appearance.box_fill", SELECT],
+    ["absent does not apply when the second field is stored", fill, FILL, dropdown("pill", true), "props.dyn.field_appearance.box_fill", SELECT],
+    ["$with: the second field's own value", strength, STRENGTH, text(true), "props.dyn.text_look.box_strength", TEXT],
+  ];
+  itWithBrowser.each(cases)("%s", async (_name, rule, control, node, path, selector) => {
+    built();
+    const row = candidates(rule)(control);
+    expect(row.kind).toBe("look");
+    expect(await drawn(pressed(row, node, path), selector)).toEqual(await drawn(node, selector));
+  }, TIMEOUT);
+
+  it("$with: a second value the look check refuses never reaches the page", () => {
+    built();
+    const node = text(true);
+    node.props.dyn.text_look.box_colour = "not a colour";
+    expect(looksOf(candidates(strength)(STRENGTH), node)).toEqual({});
+  }, TIMEOUT);
+
+  // Its first users, the Yes and No buttons, need P02's per-answer key before they can be drawn (PLAN-P02 A2-2).
+  it("rows as a list: the rule is applied once per name", () => {
+    built();
+    const row = candidates(slide)(SLIDE);
+    expect(JSON.stringify(row)).not.toContain("$row");
+    for (const name of ["show_as", "story_settings"]) {
+      expect(looksOf(row, { type: "Story", question_id: "s1", props: { dyn: { [name]: { transition_s: 0.5 } } } }), name)
+        .toEqual({ picture: { "motion.in.duration_ms": 500 } });
+    }
+  }, TIMEOUT);
+
+  // PLAN-P05 §3.2 "Three more requested forms": the P05 desk accepts or refuses each before W17 merges.
+  it.todo("\"same\" inside with values: accepted or refused by the desk");
+  it.todo("\"<role>:<key>\" inside options: accepted or refused by the desk");
+  it.todo("the option key \"null\": accepted or refused by the desk");
+});
