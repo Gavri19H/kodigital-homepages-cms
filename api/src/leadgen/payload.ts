@@ -27,7 +27,11 @@ import type {
   LeadgenConditionOp,
   LeadgenRequestExecutionMode,
 } from "../admin/leadgen/db-types";
-import { isLeadgenComputedKey, LEADGEN_COMPUTED_KEYS } from "./computed";
+import {
+  isLeadgenComputedKey,
+  LEADGEN_COMPUTED_EPOCH_SECONDS_KEYS,
+  LEADGEN_COMPUTED_KEYS,
+} from "./computed";
 import { isCanonicalMacro } from "./macros";
 
 // ---------------------------------------------------------------------------
@@ -1722,6 +1726,14 @@ function resolveNode(node: LeadgenPayloadNode, ctx: LeadgenPayloadBuildContext):
     node.transform !== undefined &&
     (node.source === "answer" || node.source === "computed" || node.source === "macro")
   ) {
+    if (
+      node.source === "computed" &&
+      typeof value === "number" &&
+      LEADGEN_COMPUTED_EPOCH_SECONDS_KEYS.has(node.computed ?? "") &&
+      node.transform.some((step) => step.kind === "formatDate")
+    ) {
+      value = value * 1000; // epoch seconds → the milliseconds formatDate reads
+    }
     value = applyTransformPipeline(value, node.transform);
   }
   if (node.source === "answer") {

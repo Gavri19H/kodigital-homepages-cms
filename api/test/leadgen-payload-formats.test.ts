@@ -230,6 +230,32 @@ describe("transforms on computed and macro fields — through buildPayload", () 
     ).toEqual({ consent_timestamp: 0 });
   });
 
+  it("a date format on a timestamp in seconds or milliseconds gives the real date, not 1970", () => {
+    const computedTimes = {
+      request_timestamp: 1783468800,
+      unix_timestamp: 1783468800,
+      request_timestamp_ms: 1783468800000,
+    };
+    for (const key of Object.keys(computedTimes)) {
+      expect(buildPayload(consentTime({ computed: key }), { answers: {}, computed: computedTimes })).toEqual({
+        consent_timestamp: "2026-07-08T00:00:00+00:00",
+      });
+    }
+    // Without a date format the seconds are sent as they are.
+    expect(
+      buildPayload(consentTime({ computed: "unix_timestamp", type: "number", transform: undefined }), {
+        answers: {},
+        computed: computedTimes,
+      }),
+    ).toEqual({ consent_timestamp: 1783468800 });
+    expect(
+      buildPayload(consentTime({ computed: "unix_timestamp", transform: [{ kind: "toString" }] }), {
+        answers: {},
+        computed: computedTimes,
+      }),
+    ).toEqual({ consent_timestamp: "1783468800" });
+  });
+
   it("a macro field runs its transform; without one it is sent as is", () => {
     const macroNode = (extra: Partial<LeadgenPayloadNode> = {}): LeadgenPayloadSchema =>
       schemaWith([{ path: "zip", name: "zip", type: "string", source: "macro", macro: "zip", ...extra }]);
