@@ -320,7 +320,7 @@ describe("lookCss (L1)", () => {
     }
   });
 
-  it("every one of the 109 shape keys has a writer that changes the sheet", () => {
+  it("every one of the 107 shape keys has a writer that changes the sheet", () => {
     // The table covers exactly the shape's value, state and motion lists.
     expect(LOOK_CSS_TABLE.values.flatMap(e => e.keys).sort()).toEqual(Object.keys(RAW.values).sort());
     expect(Object.keys(LOOK_CSS_TABLE.states).sort()).toEqual(Object.keys(RAW.states.values).sort());
@@ -330,7 +330,7 @@ describe("lookCss (L1)", () => {
       ...RAW.states.names.flatMap(n => Object.entries(RAW.states.values).map(([v, s]) => [`state.${n}.${v}`, s] as const)),
       ...RAW.motion.phases.flatMap(p => Object.entries(RAW.motion.values).map(([v, s]) => [`motion.${p}.${v}`, s] as const)),
     ];
-    expect(keys).toHaveLength(109);
+    expect(keys).toHaveLength(107);
     // Parts of the gradient are drawn with the gradient type.
     const context = (key: string): Record<string, unknown> =>
       key === "box.fill.colour2" || key === "box.fill.angle" ? { "box.fill.type": "gradient" } : {};
@@ -338,14 +338,12 @@ describe("lookCss (L1)", () => {
     for (const [key, spec] of keys) {
       const value = sample(spec);
       const look = { ...context(key), [key]: value };
-      const role = key === "box.overlay.height" || key === "box.overlay.stop" ? "pinned_bar" : "answer_card";
-      const opts = { roles: role === "pinned_bar" ? SHIPPED : roles };
-      expect(validateLook({ [role]: look }, "theme"), `${key}=${JSON.stringify(value)}`).toEqual([]);
-      const sheet = css({ [role]: look }, opts);
-      if (sheet === css({ [role]: context(key) }, opts)) missing.push(key);
+      expect(validateLook({ answer_card: look }, "theme"), `${key}=${JSON.stringify(value)}`).toEqual([]);
+      const sheet = css({ answer_card: look });
+      if (sheet === css({ answer_card: context(key) })) missing.push(key);
       missing.push(...[...importantProblems(sheet), ...displayProblems(sheet), ...rootProblems(sheet)].map(p => `${key}: ${p}`));
       // and its desktop twin goes into the desktop block
-      if (!css({ [role]: { [`${key}@desktop`]: value, ...context(key) } }, opts).includes(DESKTOP)) missing.push(`${key}@desktop`);
+      if (!css({ answer_card: { [`${key}@desktop`]: value, ...context(key) } }).includes(DESKTOP)) missing.push(`${key}@desktop`);
     }
     expect(missing).toEqual([]);
   });

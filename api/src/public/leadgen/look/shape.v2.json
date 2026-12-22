@@ -88,38 +88,6 @@
         "none"
       ]
     },
-    "box.overlay.height": {
-      "px": [
-        0,
-        2000
-      ],
-      "not_on": [
-        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
-        "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
-        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
-        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
-        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
-        "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot",
-        "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "frame_image", "brand_strip"
-      ]
-    },
-    "box.overlay.stop": {
-      "px": [
-        0,
-        2000
-      ],
-      "not_on": [
-        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
-        "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
-        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
-        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
-        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
-        "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot",
-        "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "frame_image", "brand_strip"
-      ]
-    },
     "box.border.width": {
       "px": [
         0,
@@ -968,13 +936,13 @@
     ]
   },
   "count": {
-    "box": 32,
+    "box": 30,
     "text": 13,
     "size": 7,
     "place": 21,
     "states": 104,
     "motion": 19,
-    "total": 196
+    "total": 194
   },
   "roles": [
     {
@@ -1350,5 +1318,5 @@
     "box.visible": "false = the element is not drawn (display none); absent = as today",
     "place.bleed": "the element reaches its container's edge (no inner padding on that side)"
   },
-  "count_v1": 109
+  "count_v1": 107
 }

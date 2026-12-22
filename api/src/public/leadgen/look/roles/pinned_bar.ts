@@ -13,9 +13,6 @@
 import type { RoleDef } from "../roles";
 
 const STICKY_PROGRESS = ".lg-frame-progress.lg-frame-progress--sticky";
-// The fade belongs to the section or preview, outside the pinned button (default-funnel/styles.ts:814,829).
-const BOTTOM_BUTTON = ':is([data-lg-pin="bottom"],[data-lg-pin][data-lg-stick-fixed="bottom"])';
-const VISIBLE_FADE = '[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-l4-wait-hidden],[data-l4-answer-hidden],[data-lg-motion="pending"])';
 
 export const role: RoleDef = {
   id: "pinned_bar", label: "Pinned bar", owner: "S5",
@@ -25,12 +22,6 @@ export const role: RoleDef = {
     { part: "part-sticky", selector: ".lg-columns[data-lg-stick]" },
     { part: "part-sticky", selector: ".lg-card-panel[data-lg-stick]" },
     { part: "part-button", selector: ".lg-continue[data-lg-stick]" },
-    {
-      part: "page",
-      selector: `:is([data-lg-section],.lg-preview:not(#lg-funnel-root)):has(${BOTTOM_BUTTON}${VISIBLE_FADE})`,
-      pseudo: "::before",
-      only: ["box.overlay.height", "box.overlay.stop"],
-    },
     { part: "frame", selector: STICKY_PROGRESS },
   ],
   states: {

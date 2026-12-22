@@ -26,8 +26,6 @@
     "box.fill.angle": {"int": [0, 359]},
     "box.overlay.colour": "colour",
     "box.overlay.direction": {"enum": ["top", "bottom", "left", "right", "none"]},
-    "box.overlay.height": {"px": [0, 2000], "not_on": ["page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line", "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text", "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label", "frame_image", "brand_strip"]},
-    "box.overlay.stop": {"px": [0, 2000], "not_on": ["page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line", "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text", "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label", "frame_image", "brand_strip"]},
     "box.border.width": {"px": [0, 20]},
     "box.border.colour": "colour",
     "box.border.style": {"enum": ["solid", "dashed", "dotted", "none"]},
@@ -99,7 +97,7 @@
     }
   },
   "curve": {"oneOf": [{"enum": ["linear", "ease", "ease-in", "ease-out", "ease-in-out"]}, {"cubicBezier": "array [x1,y1,x2,y2]; x1,x2 in [0,1]; y1,y2 in [-2,3]"}]},
-  "count": {"box": 25, "text": 11, "size": 4, "place": 9, "states": 50, "motion": 10, "total": 109},
+  "count": {"box": 23, "text": 11, "size": 4, "place": 9, "states": 50, "motion": 10, "total": 107},
   "roles": [
     {"id": "page", "owner": "S2"}, {"id": "column", "owner": "S2"}, {"id": "header_row", "owner": "S5"}, {"id": "progress_row", "owner": "S2"}, {"id": "progress_track", "owner": "S2"}, {"id": "progress_fill", "owner": "S2"}, {"id": "progress_label", "owner": "S2"},
     {"id": "pinned_bar", "owner": "S5"}, {"id": "popup", "owner": "S5"}, {"id": "footer_row", "owner": "S5", "added": "M0 scout"},

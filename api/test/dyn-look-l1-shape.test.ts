@@ -324,12 +324,12 @@ describe("shape file and constants", () => {
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 196 per role (v2; v1 was 109): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 194 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(196);
-    expect(lookKeyCount()).toBe(196);
-    expect(RAW.count.total).toBe(196);
+    expect(KEYS).toHaveLength(194);
+    expect(lookKeyCount()).toBe(194);
+    expect(RAW.count.total).toBe(194);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;

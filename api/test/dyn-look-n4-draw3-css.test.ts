@@ -93,15 +93,6 @@ it.each(["top", "bottom"] as const)("uses the %s toast's own edge for its stored
   expect(lookCss(".root", { popup: {} }, bp, { roles })).toBe("");
 });
 
-it.each(["height", "stop"])("writes the pinned fade %s only on pinned_bar", field => {
-  const key = `box.overlay.${field}`;
-  const css = draw({ [key]: 0, [key + "@desktop"]: 80 }, "pinned_bar");
-  expect(css).toContain(`.lg-continue[data-lg-stick]{--lg-look-overlay-${field}:0px!important}`);
-  expect(css.split(desktop)[1]).toContain(`--lg-look-overlay-${field}:80px!important`);
-  expect(draw({ [key]: 80 }, "button")).toBe("");
-  expect(draw({}, "pinned_bar")).toBe("");
-});
-
 it("tints both gradient stops and keeps the first when only the second changes", () => {
   const base = { "box.fill.type": "gradient", "box.fill.colour": tint };
   const second = { colour: "#112233", strength: 25 };
