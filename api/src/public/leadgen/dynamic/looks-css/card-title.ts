@@ -13,9 +13,10 @@ const centered = (values: LookValues) => Object.entries(values).some(([key, valu
 
 export const cardTitleExtra: LookRoleExtra = {
   role: "answer_card",
-  css(values, selectors) {
-    const cards = selectors.filter(s => s.endsWith(card));
-    if (!cards.length) return "";
+  list: ".lg-card-grid",
+  css(values, grids) {
+    if (!grids.length) return "";
+    const cards = grids.map(grid => grid + card);
     // A row can inherit centered alignment from the theme.
     if (centered(values)) return keepTitle(cards);
     // A part can override a theme row without specifying its own padding.
@@ -29,7 +30,7 @@ export const cardTitleExtra: LookRoleExtra = {
     if (typeof values["box.pad.left"] === "number") sides.push("[data-l2-place=right]");
     if (!sides.length) return "";
     const grid = `:is(${sides.join(",")}):not([data-l2-tile],[data-r6-answer-look])`;
-    const titles = cards.map(s => `${s.slice(0, -card.length)}${grid}${card}:not([data-p02-media-hidden]):has(> ${media}) > .lg-card-title`);
+    const titles = grids.map(s => `${s}${grid}${card}:not([data-p02-media-hidden]):has(> ${media}) > .lg-card-title`);
     return `${titles.join(",")}{flex-grow:var(--lg-l2-title-grow,1)!important}`;
   },
 };
