@@ -13,6 +13,8 @@
 // attributes on the element or its ancestor. The selector must still match after transitions settle. Pure Node + Playwright; no
 // network (the caller routes every request to 404).
 import type { Page } from "playwright";
+import type { LeadgenComponentNode } from "../../src/public/leadgen/components/content-schema";
+import { isPictureRadius, L3_CONTAINER_TYPES } from "../../src/public/leadgen/dynamic/l3/options";
 import {
   lookKeyOffered, parseLookKey,
   LOOK_SCOPE, LOOK_SHAPE, ROLES, STATE_NAMES, roleById, validateLook,
@@ -112,8 +114,8 @@ export interface Measured {
   selfHidden: boolean;
   /** Nearest component's section and question, never an enclosing component's look. */
   part?: string;
-  /** Inline !important declarations by measured property. */
-  important?: Record<string, string>;
+  /** Only inline declarations matched to the stored option on their own part. */
+  important?: Record<string, { part: string; writer: string }>;
   /** The look roles of the element drawn right above it (X32, as look/css.ts afterScope finds it; an element can be
    *  two roles' element), [] when none. */
   after: string[];
@@ -504,7 +506,8 @@ interface DomEl {
   readonly children: ArrayLike<DomEl>;
   readonly parentElement: DomEl | null;
   hidden: boolean;
-  readonly style: ArrayLike<string> & { display: string; color: string; width: string; getPropertyPriority(name: string): string };
+  readonly style: ArrayLike<string> & { display: string; color: string; width: string; getPropertyPriority(name: string): string;
+    getPropertyValue(name: string): string; setProperty(name: string, value: string): void };
   readonly classList: { add(name: string): void; remove(name: string): void; contains(name: string): boolean };
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
@@ -538,6 +541,7 @@ interface MeasureArg {
   elements: { selector: string; pseudo: string; container?: string; list?: string }[];
   roles: { role: string; selectors: string[] }[];
   props: string[];
+  inline?: Record<string, { type: string; writer: string; name: string; value: string; target: "root" | "space" | "media" | "image" }[]>;
   colourRoles: string[];
   /** X30: whether this role's spacing keys are measured as visible gaps (GAP_ROLES), else as the property itself. */
   gaps: boolean;
@@ -965,11 +969,45 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     const root = el.closest?.("[data-component-type],[data-lg-dyn]");
     const section = root?.closest("[data-lg-section-id]")?.getAttribute("data-lg-section-id");
     const question = root?.getAttribute("data-lg-look") && root.getAttribute("data-question-id");
-    const important: Record<string, string> = {};
-    if (!pseudo) for (const name of Array.from(el.style)) {
-      if (el.style.getPropertyPriority(name) !== "important") continue;
-      const prop = name === "margin-block-start" ? "margin-top" : name;
-      important[Object.keys(X29).find(p => X29[p] === prop) ?? prop] = name;
+    const important: NonNullable<Measured["important"]> = {};
+    if (!pseudo && arg.inline && el.style.length) {
+      // The placement client moves the authored edge to the outer slot, caption or helper.
+      // Its other writes (resets on children and neighbours, restored gutters) have no part value.
+      const wrappers = ".lg-el,.lg-qgrid-q,.lg-field-box,.lg-field-boxed,.lg-continue-slot,[data-selection-wrap]";
+      const owner = el === root ? root : el.matches(wrappers) ? el.querySelector("[data-lg-part-space]")
+        : el.matches(".lg-label") ? el.nextElementSibling : el.matches(".lg-field-help") ? el.previousElementSibling : root;
+      const sectionId = owner?.closest("[data-lg-section-id]")?.getAttribute("data-lg-section-id");
+      const id = owner?.getAttribute("data-question-id") || owner?.getAttribute("data-lg-dyn-id");
+      const part = sectionId && id && `${sectionId}/${id}`;
+      const image = el.matches("img.lg-image-block-img") && owner?.querySelector("img.lg-image-block-img") === el;
+      if (owner && part) for (const { type, writer, name, value, target } of arg.inline[part] ?? []) {
+        if (type !== (owner.getAttribute("data-component-type") || owner.getAttribute("data-lg-dyn")) ||
+          el.style.getPropertyPriority(name) !== "important") continue;
+        if (target === "root" && el !== owner) continue;
+        if (target === "image" && !image) continue;
+        if (target === "media" && !image && !(el === owner && el.matches(".lg-image-block-placeholder"))) continue;
+        if (target === "space") {
+          if (owner.getAttribute("data-lg-part-space") !== value) continue;
+          let edge = owner;
+          if (name !== "margin-block") {
+            if (name === "margin-top" && edge.previousElementSibling?.matches(".lg-label")) edge = edge.previousElementSibling;
+            if (name === "margin-bottom" && edge.nextElementSibling?.matches(".lg-field-help")) edge = edge.nextElementSibling;
+            while (edge.parentElement?.matches(wrappers)) edge = edge.parentElement;
+          }
+          if (edge !== el) continue;
+        }
+        // Compare the actual declaration in the browser's own serialization (e.g. box-shadow).
+        const expected = doc.createElement("span").style;
+        expected.setProperty(name, value);
+        if (el.style.getPropertyValue(name) !== expected.getPropertyValue(name)) continue;
+        const evidence = { part, writer };
+        if (name === "margin-block-start" || name === "margin-block") {
+          if (el.style.getPropertyPriority("margin-top") !== "important") important["margin-top"] = evidence;
+          if (name === "margin-block" && el.style.getPropertyPriority("margin-bottom") !== "important") important["margin-bottom"] = evidence;
+        } else if (name === "margin-top" || name === "margin-bottom") {
+          if (el.style.getPropertyPriority(name === "margin-top" ? "margin-block-start" : "margin-block-end") !== "important") important[name] = evidence;
+        } else important[name] = evidence;
+      }
     }
     out.push({ role: arg.role, sel: sel + pseudo, n, pseudo,
       part: section && question ? `${section}/${question}` : undefined,
@@ -1109,6 +1147,8 @@ export interface LoadInput {
   predecessor?: string;
   /** Part-only values by section/question, matched to the measured DOM root. */
   partLooks?: ReadonlyMap<string, LookValues>;
+  /** Inline writers also read unmapped options on parts without a look marker. */
+  partNodes?: ReadonlyMap<string, LeadgenComponentNode>;
   /** The place's document: without a look (null), or after saving `look` for the role through the real handler.
    *  Indexed bar colours require a part save. Throws a plain-English reason when the save is refused. */
   draw(look: Record<string, LookValue> | null): Promise<string>;
@@ -1273,19 +1313,22 @@ function compare(role: string, key: string, check: Check, v: LookValue, els: rea
   before: readonly Measured[], partLooks: LoadInput["partLooks"]): KeyResult {
   const saved = `${key} = ${show(v)}`;
   const what = check.props.join(" / ");
+  const prop = what === "--x29-above" ? "margin-top" : what === "--x29-below" ? "margin-bottom"
+    : !check.markup && key.startsWith("box.corners.") ? "border-radius" : what;
   const partLevel: Record<string, string> = {};
   const rows = els.flatMap(el => {
     let want = check.want(v, el, c);
     if (want === undefined) return [];
     const id = `${el.n}${el.pseudo}`;
     const own = el.part ? partLooks?.get(el.part) : undefined;
-    const inline = el.important?.[what];
-    const original = inline && before.find(m => m.n === el.n && m.pseudo === el.pseudo && m.important?.[what] === inline);
-    // Require the original inline drawing or the part's actual value, even when every target has an override.
+    const inline = el.important?.[prop];
+    const original = inline && before.find(m => m.n === el.n && m.pseudo === el.pseudo &&
+      m.important?.[prop]?.part === inline.part && m.important[prop]?.writer === inline.writer);
+    // A priority flag alone proves nothing. Recheck the same part's authored drawing across the save.
     let value = v;
-    if (original) {
+    if (inline && original) {
       want = drawnOf(check, original, v);
-      partLevel[id] = `inline ${inline} !important`;
+      partLevel[id] = `inline ${inline.writer}`;
     } else if (own?.[key] !== undefined) {
       value = own[key];
       want = check.want(value, el, { ...c, look: { ...c.look, ...own } }) ?? want;
@@ -1317,7 +1360,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
  * One load: baseline, sample choice, save + redraw + measure (once per save round: the spacing keys apart, roundOf). Every phase
  * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
  */
-export async function checkLoad({ page, role, draw, first, predecessor, partLooks }: LoadInput): Promise<LoadResult> {
+export async function checkLoad({ page, role, draw, first, predecessor, partLooks, partNodes }: LoadInput): Promise<LoadResult> {
   const { keys, skipped } = phaseKeys(role);
   const markupKeys = keys.filter(key => checkOf(key)?.markup);
   const markupProps = markupKeys.flatMap(key => checkOf(key)!.props);
@@ -1330,6 +1373,39 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
   const results = new Map<string, KeyResult>();
   const fail = (key: string, message: string) => results.set(key, { ok: false, message });
   const arg = measureArgs(role, [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))].filter(p => !markupProps.includes(p)));
+
+  // H6. Only these writers put a stored part option inline with !important. Send just the
+  // authored declarations to the page. An option such as pull_up alone has no data-lg-look.
+  const spaces = new Map([["none", "0px"], ["xs", "var(--lg-space-xs)"], ["s", "var(--lg-space-sm)"],
+    ["m", "var(--lg-space-md)"], ["l", "var(--lg-space-lg)"], ["xl", "var(--lg-space-xl)"]]);
+  for (const [part, node] of partNodes ?? []) {
+    const dyn = node.props?.dyn as { pull_up?: { step?: string }; spacing?: { space_above_below?: string };
+      button_style?: { shadow?: string }; picture_radius_px?: number } | undefined;
+    const step = dyn?.pull_up?.step, shadow = dyn?.button_style?.shadow;
+    const space = spaces.get(dyn?.spacing?.space_above_below ?? "");
+    const picture = node.type === "ImageBlock", radius = dyn?.picture_radius_px, fit = node.props?.image_fit;
+    const media = picture && node.props?.source !== "auto_logo";
+    const corners = node.design_overrides?.corners;
+    if (!step && !space && !shadow && !picture) continue;
+    const INLINE_PART_WRITERS = [
+      ["dynamic/l3/options.ts:707 props.dyn.pull_up.step", "margin-block-start", "root",
+        L3_CONTAINER_TYPES.some(t => t === node.type) && (step === "sm" || step === "md" || step === "lg") && `calc(-1 * var(--lg-space-${step}))`],
+      ["dynamic/l3/options.ts:739 props.dyn.spacing.space_above_below", "margin-block", "space", space],
+      // Only the length taken from data-lg-part-space (:139), never a neighbour reset or gutter adjustment.
+      ["dynamic/l3/client/place.ts:185 props.dyn.spacing.space_above_below", "margin-top", "space", space],
+      ["dynamic/l3/client/place.ts:185 props.dyn.spacing.space_above_below", "margin-bottom", "space", space],
+      ["dynamic/r6-p04/index.ts:128 props.dyn.button_style.shadow", "box-shadow", "root",
+        node.type === "ContinueButton" && (shadow === "soft" ? "0 3px 12px rgb(0 0 0 / 18%)" : shadow === "none" && "none")],
+      ["components/presets.ts:5464 props.dyn.picture_radius_px", "border-radius", "media",
+        media && isPictureRadius(radius) && px(radius)],
+      ["components/presets.ts:5485 props.image_fit", "object-fit", "image", media && (fit === "cover" || fit === "contain") && fit],
+      ["dynamic/r6-p05/picture-display.ts:42 design_overrides.corners", "border-radius", "root",
+        picture && typeof radius !== "number" && (corners === "sharp" ? "0px" : corners === "rounded" ? "8px" : corners === "pill" && "20px")],
+    ] as const;
+    for (const [writer, name, target, value] of INLINE_PART_WRITERS) {
+      if (value) ((arg.inline ??= {})[part] ??= []).push({ type: node.type, writer, name, target, value });
+    }
+  }
 
   await load(page, await draw(null), role.id);
   const bleedReference = role.id === "answer_picture" ? "--check7-media-inset" : "--check7-inline-size";

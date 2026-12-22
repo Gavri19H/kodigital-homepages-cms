@@ -21,7 +21,8 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
-import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { sectionDynPartId } from "../src/public/leadgen/config-dto";
 import { LOOK_SCOPE, ROLES, effectiveLook, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
 import { rowsForRole } from "../src/public/leadgen/look/map/index";
 import { partLookRows } from "../src/public/leadgen/look/write-through";
@@ -58,17 +59,21 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
       const h = await setup();
       // Resolve only the part's own stored values (including mapped controls), before any theme save.
       const partLooks = new Map<string, LookValues>();
+      const partNodes = new Map<string, LeadgenComponentNode>();
       const rows = rowsForRole(role.id);
       for (const section of [...h.sections, ...(h.everyPart?.sections ?? [])]) {
-        const nodes = (JSON.parse(String(section.content_json)) as LeadgenSectionContent).components;
+        const { components } = JSON.parse(String(section.content_json)) as LeadgenSectionContent;
+        const partId = sectionDynPartId(components);
+        const nodes = [...components];
         for (const node of nodes) {
           if (node.children) nodes.push(...node.children);
           const own = effectiveLook(role.id, { node: node.look, old: { part: { node } }, rows: partLookRows(node, rows) });
           if (Object.keys(own).length) partLooks.set(`${section.public_id}/${node.question_id}`, own);
+          if (node.props?.dyn || node.type === "ImageBlock") partNodes.set(`${section.public_id}/${partId(node)}`, node);
         }
       }
       return await checkLoad({
-        page, role, partLooks, first: more.first, predecessor: more.predecessor,
+        page, role, partLooks, partNodes, first: more.first, predecessor: more.predecessor,
         async draw(look) {
           if (!look) return drawPlace(h, place, h.record, role.id, more.progress);
           const record = await saveLook(h, role.id, look);
@@ -93,26 +98,32 @@ const loadOf = (role: RoleDef, place: Place, width: Width, progress?: Progress) 
 };
 
 afterAll(async () => {
-  let passed = 0, total = 0, partLevel = 0;
+  let passed = 0, measured = 0;
+  const partLevel = { count: 0, byReason: {} as Record<string, number> };
   for (const [id, pending] of loads) {
     const result = await pending.catch(() => undefined);
     if (!result) { console.log(`check7 ${id} load failed`); continue; }
-    const ok = [...result.results.values()].filter(r => r.ok).length;
-    passed += ok; total += result.results.size;
-    console.log(`check7 ${id} ${ok}/${result.results.size} (${result.elements} elements)`);
+    let ok = 0, parts = 0;
     for (const [key, r] of result.results) {
-      if (r.partLevel) {
-        partLevel++;
-        console.log(`check7 ${id} ${key} part-level ${JSON.stringify(r.partLevel)}`);
-      }
+      if (r.partLevel) console.log(`check7 ${id} ${key} part-level ${JSON.stringify(r.partLevel)}`);
+      if (!r.ok) continue;
+      if (!r.partLevel) { ok++; continue; }
+      // Count a successful cell once by writer or stored key. Keep individual values in the evidence above.
+      const reasons = Object.values(r.partLevel).map(detail => detail.split(" = ")[0]);
+      const reason = [...new Set(reasons)].sort().join(" + ");
+      partLevel.byReason[reason] = (partLevel.byReason[reason] ?? 0) + 1;
+      parts++;
     }
+    passed += ok; measured += result.results.size; partLevel.count += parts;
+    console.log(`check7 ${id} ${ok}/${result.results.size} (${result.elements} elements, ${parts} part-level)`);
   }
+  for (const [reason, count] of Object.entries(partLevel.byReason)) console.log(`check7 part-level (${count} cases) — ${reason}`);
   let limited = 0;
   for (const { role, place, width, keys, reason } of limitations) {
     limited += keys.length;
     console.log(`check7 ${role} ${place} ${width} place limitation (${keys.length} cases) — ${reason}`);
   }
-  console.log(`check7_json ${JSON.stringify({ passed, total: total + limited, measured: total, partLevel, limited, limitations, loads: loads.size })}`);
+  console.log(`check7_json ${JSON.stringify({ passed, total: measured + limited, measured, limited, partLevel, limitations, loads: loads.size })}`);
   await (await browser?.catch(() => undefined))?.close();
   await teardown();
 }, TIMEOUT);
