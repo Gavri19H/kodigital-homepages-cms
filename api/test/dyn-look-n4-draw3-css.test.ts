@@ -201,12 +201,12 @@ it.each(states)("writes state.%s = %j only on the declared state", (key, value, 
   expect(lookCss(".root", { [role]: {} }, bp, { roles })).toBe("");
 });
 
-it.each([
+it.each<[string, string, string | number]>([
   ["pinned_bar", "stuck.left", 0],
   ["pinned_bar", "stuck.right", 12],
   ["pinned_bar", "stuck.below", 16],
   ["pinned_bar", "stuck.max_width", 448],
-  ...["pop", "glow", "tick", "shake", "pulse"].map(effect => ["group_box", "open.effect", effect]),
+  ...["pop", "glow", "tick", "shake", "pulse"].map<[string, string, string]>(effect => ["group_box", "open.effect", effect]),
 ])("refuses %s state.%s = %j", (role, key, value) => {
   expect(validateLook({ [role]: { [`state.${key}`]: value } }, "theme"))
     .toMatchObject([{ path: `${role}.state.${key}`, code: "invalid_look" }]);
