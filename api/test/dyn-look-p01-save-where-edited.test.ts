@@ -92,7 +92,7 @@ it("R7-121 · Templates › Card around the questions › None survives reload a
     background: { role: "surface_wash", style: "flat" },
   } });
   expect(initial.status, JSON.stringify(initial.json)).toBe(200);
-  addSite(db, "visitor", "Example", "life");
+  addSite(db, "visitor", "Example", "finance");
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', ?, 1)").run(quote);
 
