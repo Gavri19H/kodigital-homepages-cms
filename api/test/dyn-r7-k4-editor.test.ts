@@ -266,7 +266,7 @@ it("A14 Walk year saves and reloads large bold box text", async () => {
     ui.option("style/width", "Medium").click();
     ui.option("style/corners", "Rounded").click();
   }, { design_overrides: { size: { width: "m", height: "large" }, corners: "rounded" },
-    props: { dyn: { field_appearance: { box_fill: "surface_wash", text_size: 28, text_weight: 700 } } } },
+    props: { dyn: { field_appearance: { box_fill: "surface_wash" } } }, look: { input: { "text.size": 28, "text.weight": 700 } } },
   ui => {
     expect(ui.option("style/look", "Box with arrow").getAttribute("aria-pressed")).toBe("true");
     expect(ui.input("style/box-text-size").value).toBe("28");
