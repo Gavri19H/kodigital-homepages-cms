@@ -13,10 +13,11 @@ import { isDeepStrictEqual } from "node:util";
 import { chromium, type Browser } from "playwright";
 import { vi } from "vitest";
 import { snapshotToSql } from "../../scripts/dyn-guard/seed-sql";
-import { load } from "../../scripts/dyn-look/check7";
+import { load, measureArgs, measureInPage } from "../../scripts/dyn-look/check7";
 import { embedFn } from "../../src/admin/leadgen/embed-fn";
 import { entryForNode } from "../../src/admin/leadgen/inspector/engine";
 import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
+import { studioDrawing } from "../../src/admin/leadgen/studio/dynamic-preview";
 import { studioOffersScript } from "../../src/admin/leadgen/studio/play";
 import { previewRequestBody } from "../../src/admin/leadgen/studio/preview";
 import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
@@ -32,7 +33,7 @@ import { valueCanvasScript } from "../../src/public/leadgen/dynamic/r6-p06/previ
 import { paintLayoutCanvas } from "../../src/public/leadgen/dynamic/r6-p07/canvas";
 import { bindChartCanvas } from "../../src/public/leadgen/dynamic/r6-p10/canvas";
 import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
-import { LOOK_SCOPE, ROLES, lookKeyOffered, lookSaveRequests, planLookSave, roleById, roleSelectors,
+import { ROLES, lookKeyOffered, lookSaveRequests, planLookSave, roleById,
   type LookValues } from "../../src/public/leadgen/look/index";
 import { MAP_ROWS } from "../../src/public/leadgen/look/map/index";
 import type { Env } from "../../src/env";
@@ -53,6 +54,13 @@ const THEMES_KEY = "lg-funnel-themes";
 
 export const PLACES = ["page", "canvas", "preview", "play"] as const;
 export type Place = (typeof PLACES)[number];
+/** Count each limited cell separately in the check 7 summary. The Studio stills contain only the trigger. */
+export function placeLimitation(role: string, place: Place): string | undefined {
+  if (role === "popup" && (place === "canvas" || place === "preview")) {
+    return "pop-up style shows in Play, not the Studio canvas";
+  }
+}
+
 /** X34: the two drawings of the bar and labels inside the progress row. "bar" = the classic bar with its step label
  *  shown (drawn by the server in every place, designs/frame.ts renderProgressBar: .lg-progress-track,
  *  .lg-progress-fill, the label [data-lg-progress-label]); "steps" = the fixture funnel's own named steps
@@ -164,10 +172,21 @@ function canvasDocument(shell: string, text: string): string {
 // funnel's frame reply (POST /variants/:id/preview {mode: "frame", play_header: true}, play.ts:1012-1014) put around it
 // — play.ts:736 (body style), :771-784 + :807-821 (headerPreview: the frame's css, root class, the draft mount in the
 // slot placeholder, the frame's style / header / back / progress / slot children) and :842-861 (frameLayout: slot and
-// background). Not mirrored: the still Back of earlier screens (:785-806) and the config, packs and bridge scripts
-// (:822-841, :862-879), except Play's own local prices for the synthetic checkout screens.
-const ASSEMBLE_PLAY = `(({ events, header, layout }) => {
+// background). Back plays two screens (:749-771) so the engine owns the real history and control.
+const ASSEMBLE_PLAY = `(({ events, header, layout, previous }) => {
   const doc = new DOMParser().parseFromString(events, "text/html"), mount = doc.querySelector("[data-lg-mount]");
+  if (previous) {
+    // The preceding Continue screen needs no additional packs. Keep the second screen's engine and styles.
+    const first = new DOMParser().parseFromString(previous, "text/html");
+    const config = doc.getElementById("lg-config"), data = JSON.parse(config.textContent);
+    const next = mount.querySelector("[data-lg-section]");
+    next.hidden = true;
+    next.dataset.lgIndex = "1";
+    data.sections[0].section_index = 1;
+    data.sections.unshift(JSON.parse(first.getElementById("lg-config").textContent).sections[0]);
+    config.textContent = JSON.stringify(data).replace(/</g, "\\\\u003c");
+    mount.insertBefore(first.querySelector("[data-lg-section]"), next);
+  }
   doc.head.appendChild(doc.createElement("style")).textContent = "body{margin:0;overflow-wrap:anywhere}";
   if (header) {
     const frame = new DOMParser().parseFromString(header.html, "text/html").getElementById("lg-funnel-root");
@@ -219,7 +238,7 @@ async function assemble(script: string, data: Obj): Promise<string> {
   } finally { await page.close(); }
 }
 
-async function playDocument(h: Check7Harness, stage: Stage, screen: string): Promise<string> {
+async function playDocument(h: Check7Harness, stage: Stage, screen: string, previous?: Row): Promise<string> {
   const preview = (JSON.parse(screen) as { preview?: Obj }).preview;
   let events = preview?.events_html;
   if (typeof events !== "string") throw new Error("Play's screen reply has no runtime document");
@@ -232,7 +251,8 @@ async function playDocument(h: Check7Harness, stage: Stage, screen: string): Pro
     { mode: "frame", play_header: true });
   if (res.status !== 200) throw new Error(`Play's frame reply ${res.status} ${res.text.slice(0, 160)}`);
   const reply = JSON.parse(res.text) as { preview: Obj; play_header?: unknown; play_frame?: boolean };
-  return assemble(ASSEMBLE_PLAY, { events, header: reply.play_header ? reply.preview : null,
+  const earlier = previous && await h.admin.play(h.env.DB, h.env, playBody(previous, stage.funnel, stage.variant));
+  return assemble(ASSEMBLE_PLAY, { events, previous: earlier && replyDocument(earlier), header: reply.play_header ? reply.preview : null,
     layout: reply.play_frame ? reply.preview : null });
 }
 
@@ -304,20 +324,24 @@ function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page
       state: { public_id: section.public_id, content } });
   });
 }
-async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row): Promise<string> {
+async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, section: Row, previous?: Row): Promise<string> {
   for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
   const { funnel, variant } = stage;
+  const body = place === "canvas" ? canvasRequestBody(section, funnel, variant, Number(funnel.quote_id), h.themeId)
+    : playBody(section, funnel, variant, place === "preview");
+  // Both Studio stills draw validation on the server. Play validates the same empty field on Continue.
+  if (place !== "play" && stage === h.everyPart && section.section_name === triggerPart.error_text) {
+    body.sim = { state: "error", answers: {} };
+  }
   if (place === "canvas") {
-    const body = canvasRequestBody(section, funnel, variant, Number(funnel.quote_id), h.themeId);
     const shell = section === stage.section ? stage.canvasShell : shellFor(h.today, variant, section);
     return canvasDocument(shell, await h.admin.preview(h.env.DB, h.env, body));
   }
-  const body = playBody(section, funnel, variant, place === "preview");
   if (stage === h.everyPart && /"(Checkout|Visual)"/.test(String(section.content_json))) {
     if (place === "preview") body.studio_preview = true;
     else Object.assign(body, { studio_funnel: funnel.public_id, studio_variant: variant.public_id });
   }
-  if (place === "play") return playDocument(h, stage, await h.admin.play(h.env.DB, h.env, body));
+  if (place === "play") return playDocument(h, stage, await h.admin.play(h.env.DB, h.env, body), previous);
   return replyDocument(await h.admin.preview(h.env.DB, h.env, body));
 }
 
@@ -325,21 +349,20 @@ async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, 
 // can remain hidden, and some elements only exist after the client starts.
 async function roleIn(doc: string, role: string): Promise<{ n: number; after: boolean }> {
   const def = roleById(role);
-  const own = def?.elements.map(e => e.within
-    ? `:is(${roleSelectors(e.within).join(",")}) ${e.selector}` : e.selector).join(",");
-  if (!own) return { n: 0, after: false };
-  const others = ROLES.flatMap(r => r.elements.filter(e => !e.pseudo).map(e => e.selector)).join(",");
+  if (!def?.elements.length) return { n: 0, after: false };
   const page = await (await (assembler ??= chromium.launch())).newPage();
   try {
     await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
     await load(page, doc, role);
     return await page.evaluate(`(() => {
-      const targets = [...document.querySelectorAll(${JSON.stringify(own)})].filter(el =>
-        el.closest(${JSON.stringify(LOOK_SCOPE)}) && !el.hidden);
+      // Use check 7's registered selectors and drawn order, including rows and wrappers.
+      const read = () => ${embedFn(measureInPage)}(${JSON.stringify(measureArgs(def, []))});
+      let readings = read();
+      const targets = [...document.querySelectorAll("[data-check7]")].filter(el => !el.hidden);
       const visible = el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
       const usable = el => {
         if (!visible(el)) return false;
-        if (!${!!def?.states?.hover}) return true;
+        if (!${!!def.states?.hover}) return true;
         el.scrollIntoView({ block: "center", inline: "center" });
         const r = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
@@ -353,12 +376,10 @@ async function roleIn(doc: string, role: string): Promise<{ n: number; after: bo
           if (sibling.matches("[data-lg-section]")) sibling.hidden = sibling !== screen;
         }
         els = targets.filter(usable);
-        if (els.length) break;
+        if (els.length) { readings = read(); break; }
       }
-      return { n: els.length, after: els.some(el => {
-        const prev = el.previousElementSibling;
-        return prev && visible(prev) && prev.matches(${JSON.stringify(others)});
-      }) };
+      const after = new Set(readings.filter(m => m.after.length).map(m => String(m.n)));
+      return { n: els.length, after: els.some(el => after.has(el.dataset.check7)) };
     })()`) as { n: number; after: boolean };
   } finally { await page.close(); }
 }
@@ -367,12 +388,12 @@ async function roleIn(doc: string, role: string): Promise<{ n: number; after: bo
 // two placed neighbours, a picture after the answer text, or both kinds of segmented chart.
 const triggerPart: Readonly<Record<string, string>> = {
   popup: "part-group", error_text: "part-email", slot: "part-card", answer_picture: "part-multi-select",
-  chart_drawing: "part-bars-chart",
+  chart_drawing: "part-bars-chart", chip: "part-addon-offer", back_button: "part-choice",
 };
 
 // Several tiles can share a selector. Prefer the variant the group made usable for this role.
 const preferredPart: Readonly<Record<string, string>> = {
-  chip: "part-addon-offer", pinned_bar: "part-sticky", unit_switch: "part-number",
+  pinned_bar: "part-sticky", unit_switch: "part-number",
   button: "part-button", button_text: "part-button", answer_tick: "part-picture-answers",
 };
 
@@ -417,6 +438,8 @@ function sectionFor(h: Check7Harness, stage: Stage, place: Exclude<Place, "page"
       if (found.after || (found.n > 0 && !afterOffered)) return section;
       if (found.n > 0) first ??= section;
     }
+    // A matching element alone cannot exercise above_after. Try the seeded pair when available.
+    if (first && stage === h && progress === null && h.everyPart && candidatesFor(h.everyPart, role, true).length) return null;
     // Some targets are created only by the client. Keep the eligible tile for the real measurement,
     // even if this place failed to draw it, so check 7 reports that failure on the intended section.
     return first ?? (stage === h.everyPart ? candidates[0] ?? null : null);
@@ -483,7 +506,26 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
   const chart = role === "chart_drawing" && h.everyPart;
   const savedPart = (chart || role === "slot") && isObj(record.stored) && isObj(record.draft);
-  const replacement = savedPart ? (place === "page" ? record.stored : record.draft) as Row : chart && chartSection(chart);
+  let replacement = savedPart ? (place === "page" ? record.stored : record.draft) as Row : chart && chartSection(chart);
+  let prices = "";
+  if (role === "chip" && h.everyPart) {
+    // Keep the category chip alongside the badge. Only a badge has a pickable plan ancestor.
+    const { sections, funnel, variant } = h.everyPart;
+    const addon = sections.find(s => s.section_name === triggerPart.chip);
+    if (!addon) throw new Error("Missing check 7 add-on offer");
+    const content = parse(addon.content_json) as { components: LeadgenComponentNode[] };
+    const category = makePart("part-text", 0);
+    category.props = { role: "category_label", text: "Extras" };
+    content.components.splice(1, 0, category as LeadgenComponentNode);
+    const { errors } = validateSectionContent(content, "button");
+    if (errors.length) throw new Error(`Invalid check 7 chips: ${JSON.stringify(errors)}`);
+    replacement = { ...addon, content_json: JSON.stringify(content) };
+    if (place === "page") {
+      // The offline visitor pack needs the same local prices as Play to build the plan cards.
+      const { offers } = await studioDrawing(h.env.DB, content.components, {}, funnel.public_id, variant.public_id);
+      prices = studioOffersScript(offers);
+    }
+  }
   if (place === "page") {
     const stage = role === undefined || progress !== null ? h : await stageOfPage(h, role);
     for (const key of [...h.store.keys()]) if (key !== THEMES_KEY) h.store.delete(key);
@@ -497,7 +539,8 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
         scale.content_json = JSON.stringify(content);
       }
       input.sections.find(s => s.section.id === replacement.id)!.section.content_json = String(replacement.content_json);
-      return h.today.page(input, savedPart ? record.theme ?? h.record : record);
+      const html = h.today.page(input, savedPart ? record.theme ?? h.record : record);
+      return prices ? html.replace("</head>", () => prices + "</head>") : html;
     }
     return h.today.page(progress === null ? stage.input : h.progress[progress].input, record);
   }
@@ -505,6 +548,11 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
   const own = await sectionFor(h, h, place, role, progress);
   if (own || progress !== null || !h.everyPart) return drawSection(h, h, place, own ?? h.section, progress);
   const every = replacement || await sectionFor(h, h.everyPart, place, role, null);
+  if (role === "back_button" && place === "play") {
+    const first = h.everyPart.sections.find(s => s.section_name === "part-button");
+    if (!first || !every) throw new Error("Missing check 7 Back screens");
+    return drawStored(h, h.everyPart, place, every, first);
+  }
   return drawSection(h, h.everyPart, place, every ?? h.everyPart.section);
 }
 
@@ -544,11 +592,14 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
       ...frame,
       header: { ...(frame.header as Obj), logo_source: "manual", logo_media_id: "check7/logo.webp" },
       progress: { ...(frame.progress as Obj), show_label: false },
-      brand_logos: { enabled: true, layout: "row", slot: "below_section", items: [
+      // Keep the registered section slot immediately above the footer.
+      brand_logos: { enabled: true, layout: "row", slot: "below_footer", items: [
         { media_id: "check7/brand-a.webp", alt: "Brand A" }, { media_id: "check7/brand-b.webp", alt: "Brand B" },
       ] },
-      images: [{ id: "sample", slot: "below_section", media_id: "check7/frame.webp", alt: "Sample image" }],
-      footer: { ...(frame.footer as Obj), enabled: true, show_on: "all" },
+      images: [{ id: "sample", slot: "below_footer", media_id: "check7/frame.webp", alt: "Sample image" }],
+      // Block footers have built-in side padding for place.bleed to remove.
+      footer: { ...(frame.footer as Obj), enabled: true, show_on: "all",
+        blocks: [{ type: "list", items: ["About us", "Contact"] }] },
     }),
   });
   const v = insert("leadgen_funnel_variants", {
@@ -558,6 +609,9 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
   let offer: Row | undefined;
   const products = new Set<string>();
   const sections: Row[] = [];
+  // Both section bindings draw real roles. Avoid binding the target itself twice.
+  const headings = ROLES.flatMap(r => r.elements).filter(e => !e.pseudo &&
+    ["QuestionHeadline", "Subheadline"].includes(ADD_PART_TYPES[e.part]?.type ?? ""));
   for (const [index, id] of Object.keys(ADD_PART_TYPES).entries()) {
     if (without.includes(id)) continue;
     const owners = [inputs, indicators, charts, surfaces].filter(group => Object.hasOwn(group, id));
@@ -565,8 +619,14 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
     const serial = index + 1;
     const node = makePart(id, 2 * serial);
     owners[0]![id]!(node);
-    // Give place.above_after a real preceding role without binding the same headline twice.
-    const before = makePart(id === "part-headline" ? "part-subheadline" : "part-headline", 2 * serial - 1);
+    // A single slider puts an unregistered readout between its label and track.
+    if (node.type === "NumberRangeQuestion") {
+      node.answer_type = "object";
+      Object.assign(node.props as Obj, { slider_type: "dual_range", label: "Range" });
+    }
+    const heading = headings.find(e => e.part !== id);
+    if (!heading) throw new Error(`Missing check 7 preceding role for ${id}`);
+    const before = makePart(heading.part, 2 * serial - 1);
     const content = { components: [before, node] };
     const { errors } = validateSectionContent(content, "button");
     if (errors.length) throw new Error(`Invalid check 7 section ${id}: ${JSON.stringify(errors)}`);
