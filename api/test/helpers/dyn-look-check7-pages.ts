@@ -1,6 +1,6 @@
 // Check 7 (S2 slice 3.7) drawing harness: one look saved through the real admin handler, one place drawn. Owner: "the
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — the look is saved on
-// the funnel's saved theme (the design language) or on the part that owns the chart or slot setting.
+// the funnel's saved theme (the design language) or on the part that owns the setting.
 // The I4 approach (test/dyn-look-i4-four-places.test.ts setup / saveLook / drawAll), copied here because the I4 test
 // exports none of it: sqlite seeded from the committed production-config fixture, one newer-engine funnel with a saved
 // theme picked at run time (no ids written here), the theme saved by PATCH /api/admin/leadgen/themes/:id {looks}
@@ -87,6 +87,8 @@ export interface Check7Harness extends Stage {
   db: SqliteDb; env: Env; store: Map<string, string>; themesJson: string; themeId: string;
   /** A second funnel on the same saved theme, for targets the original fixture cannot draw. */
   everyPart?: Stage;
+  /** A state can require a different tile from the ordinary drawing of its role. */
+  trigger?: string;
   /** X34: per progress drawing, its frame config (put over the funnel's stored one while a place is drawn with it) and
    *  the visitor page's input resolved with it. */
   progress: Record<Progress, { frame: string; input: ResolvedActivatedFunnel }>;
@@ -288,10 +290,21 @@ const ASSEMBLE_STUDIO = `(async ({ html, canvas, state, slides, chart }) => {
     pane.chartRequest = chart.request;
     pane.chartAnswers = chart.reply.preview.chart_answers;
     const fetch = async () => ({ ok: true, json: async () => chart.reply });
-    const done = Promise.all(Array.from(pane.contentDocument.querySelectorAll('[data-lg-dyn="Visual"]'),
-      host => new Promise(resolve => host.addEventListener("${EVENT_VISUAL_FINISHED}", resolve, { once: true }))));
+    const pending = Array.from(pane.contentDocument.querySelectorAll('[data-lg-dyn="Visual"]'),
+      host => new Promise(resolve => host.addEventListener("${EVENT_VISUAL_FINISHED}", resolve, { once: true })));
+    // The same painter hydrates InPageProgress. It marks the populated list without emitting Visual's event.
+    const progress = pane.contentDocument.querySelector('[data-lg-dyn="InPageProgress"]');
+    if (progress) pending.push(new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (progress.querySelector("[data-lg-inpage-progress][data-p10-painted]")) {
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(progress, { subtree: true, attributeFilter: ["data-p10-painted"] });
+    }));
     ${bindChartCanvas}
-    await Promise.race([done, new Promise(resolve => setTimeout(resolve, 3000))]);
+    await Promise.race([Promise.all(pending), new Promise(resolve => setTimeout(resolve, 3000))]);
   } else if (slides) {
     const drawLayout = ${embedFn(paintLayoutCanvas)};
     drawLayout(pane.contentDocument, state.content.components, {}, ${embedFn(rankBarWidth)}, ${JSON.stringify(rankBarCss)});
@@ -313,7 +326,10 @@ function drawSection(h: Check7Harness, stage: Stage, place: Exclude<Place, "page
       entryForNode(node) === "part-slides" || !!node.children?.some(hasSlides);
     const slides = content.components.some(hasSlides);
     let chart;
-    if (stage === h.everyPart && content.components.some(node => entryForNode(node) === triggerPart.chart_drawing)) {
+    if (stage === h.everyPart && content.components.some(node => {
+      const entry = entryForNode(node);
+      return entry === triggerPart.chart_drawing || entry === "part-in-page-progress";
+    })) {
       const { funnel, variant } = stage;
       const request = { ...playBody(section, funnel, variant), studio_canvas: true,
         studio_funnel: funnel.public_id, studio_variant: variant.public_id };
@@ -337,7 +353,7 @@ async function drawStored(h: Check7Harness, stage: Stage, place: Exclude<Place, 
     const shell = section === stage.section ? stage.canvasShell : shellFor(h.today, variant, section);
     return canvasDocument(shell, await h.admin.preview(h.env.DB, h.env, body));
   }
-  if (stage === h.everyPart && /"(Checkout|Visual)"/.test(String(section.content_json))) {
+  if (stage === h.everyPart && /"(Checkout|Visual|InPageProgress)"/.test(String(section.content_json))) {
     if (place === "preview") body.studio_preview = true;
     else Object.assign(body, { studio_funnel: funnel.public_id, studio_variant: variant.public_id });
   }
@@ -424,10 +440,10 @@ const chosen = new Map<Stage, Map<string, Promise<Row | null>>>();
 function sectionFor(h: Check7Harness, stage: Stage, place: Exclude<Place, "page">, role: string, progress: Progress | null): Promise<Row | null> {
   let cache = chosen.get(stage);
   if (!cache) chosen.set(stage, cache = new Map());
-  const key = `${place} ${role} ${progress}`;
+  const key = `${place} ${role} ${progress} ${h.trigger ?? ""}`;
   let pending = cache.get(key);
   if (!pending) cache.set(key, pending = (async () => {
-    const trigger = triggerPart[role];
+    const trigger = h.trigger ?? triggerPart[role];
     if (trigger && h.everyPart) return stage === h.everyPart ? stage.sections.find(s => s.section_name === trigger) ?? null : null;
     const candidates = candidatesFor(stage, role, stage === h.everyPart);
     if (stage === h.everyPart && candidates.length === 1) return candidates[0]!;
@@ -455,7 +471,7 @@ function stageOfPage(h: Check7Harness, role: string): Promise<Stage> {
   if (!cache) pageStage.set(h, cache = new Map());
   let pending = cache.get(role);
   if (!pending) cache.set(role, pending = (async () => {
-    if (triggerPart[role]) return every;
+    if (h.trigger || triggerPart[role]) return every;
     return (await roleIn(h.today.page(h.input, h.record), role)).n ? h : every;
   })());
   return pending;
@@ -488,11 +504,9 @@ function slotSection(stage: Stage, look: Obj): Row {
   const picture = makePart("part-picture", 0);
   surfaces["part-picture"]!(picture);
   picture.question_id = children[0]!.question_id;
-  // Join two separate parts or split the fixture pair. A lone part with
-  // only a markup setting needs a placement width to retain its .lg-el.
+  // Keep the lone part's placement width (and thus its .lg-el) the same before and after bleed.
   if (look["place.row"] === "own") {
-    const markupOnly = !("size.width" in look || "place.bleed" in look);
-    picture.layout = { ...children[0]!.layout, ...(markupOnly && { width: "s" }) };
+    picture.layout = { ...children[0]!.layout, ...(!("size.width" in look) && { width: "s" }) };
   } else delete children[1]!.layout;
   children[0] = picture as LeadgenComponentNode;
   return { ...card, content_json: JSON.stringify(content) };
@@ -545,7 +559,9 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
     return h.today.page(input, record);
   }
   const chart = role === "chart_drawing" && h.everyPart;
-  const savedPart = (chart || role === "slot") && isObj(record.stored) && isObj(record.draft);
+  const inpage = h.trigger === "part-in-page-progress";
+  if (inpage) progress = null; // The frame's bar/steps are a different part.
+  const savedPart = (chart || role === "slot" || inpage) && isObj(record.stored) && isObj(record.draft);
   let replacement = savedPart ? (place === "page" ? record.stored : record.draft) as Row : chart && chartSection(chart);
   let prices = "";
   if (role === "chip" && h.everyPart) {
@@ -565,6 +581,19 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
       const { offers } = await studioDrawing(h.env.DB, content.components, {}, funnel.public_id, variant.public_id);
       prices = studioOffersScript(offers);
     }
+  } else if (h.trigger === "part-button" || h.trigger === "part-text") {
+    // Both drawings need the same active surface. Keep the ordinary button and toast fixtures intact.
+    const section = h.everyPart?.sections.find(s => s.section_name === h.trigger);
+    if (!section) throw new Error(`Missing check 7 ${h.trigger} section`);
+    if (h.trigger === "part-text") replacement = { ...section, display_mode: "popup" };
+    else {
+      const content = parse(section.content_json) as { components: LeadgenComponentNode[] };
+      const button = content.components[1]!;
+      button.props = { ...button.props, dyn: { stick: { to: "bottom" }, button_look: { fade: true } } };
+      const { errors } = validateSectionContent(content, "button");
+      if (errors.length) throw new Error(`Invalid check 7 pinned button: ${JSON.stringify(errors)}`);
+      replacement = { ...section, content_json: JSON.stringify(content) };
+    }
   }
   if (place === "page") {
     const stage = role === undefined || progress !== null ? h : await stageOfPage(h, role);
@@ -578,7 +607,12 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
         content.components.pop();
         scale.content_json = JSON.stringify(content);
       }
-      input.sections.find(s => s.section.id === replacement.id)!.section.content_json = String(replacement.content_json);
+      const section = input.sections.find(s => s.section.id === replacement.id)!.section;
+      if (replacement.display_mode === "popup") {
+        // Resolved popups are additional sections outside the ordered page plan (resolver.ts).
+        input.popups = [{ position: input.sections.length,
+          section: { ...section, public_id: EVERY_PART.section(0), display_mode: "popup" } }];
+      } else section.content_json = String(replacement.content_json);
       const html = h.today.page(input, savedPart ? record.theme ?? h.record : record);
       return prices ? html.replace("</head>", () => prices + "</head>") : html;
     }
@@ -751,19 +785,19 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
     if (!picked) throw new Error("no newer-engine funnel with a saved theme in the fixture");
     const { themeId } = picked;
     // Every frame role needs a role element before it for place.above_after (check 7, no "not applicable"): the fixture
-    // funnel hides its header and puts the progress row first, so nothing precedes the progress row. Its frame shows
-    // the header with the progress row under it here — the Frame settings Header on, Progress "Under the header".
+    // funnel hides its header and puts the progress row first. Use the frame default (under the header).
+    // An explicit funnel position would take precedence over the theme's place.region.
     const config = parse(picked.funnel.frame_config_json) as Obj;
     db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(JSON.stringify({ ...config,
-      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: "under_header" } }), picked.funnel.id);
+      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: undefined } }), picked.funnel.id);
     const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(picked.funnel.id) as Row;
     // X34: the roles inside the progress row are drawn on this frame with Back in the header, so their bar opens the
     // row right under the header row (Back beside it is no look role's element, and place.above_after needs one right
-    // before; no "not applicable"): "steps" keeps the funnel's named steps, "bar" turns on Progress "Bar" + "Show label".
+    // before; no "not applicable"). The classic label is selected at theme scope, like its no_label alternative.
     const stored = parse(funnel.frame_config_json) as Obj;
     const frameOf = (progress: Obj) => JSON.stringify({ ...stored, progress: { ...(stored.progress as Obj), ...progress },
       back: { ...(stored.back as Obj), position: "in_header" } });
-    const frames: Record<Progress, string> = { bar: frameOf({ style: "bar", show_label: true }), steps: frameOf({}) };
+    const frames: Record<Progress, string> = { bar: frameOf({ style: "bar", show_label: undefined }), steps: frameOf({}) };
     const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id=? ORDER BY status='active' DESC, id").get(funnel.id) as Row;
     const sections = db.prepare(`SELECT s.* FROM leadgen_funnel_variant_sections v JOIN leadgen_sections s ON s.id=v.section_id
       WHERE v.variant_id=? ORDER BY v.position, v.id`).all(variant.id) as Row[];
@@ -796,11 +830,13 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
 
 /** Plan on the part that owns the value. Save its whole tile so a row edit
  *  also writes the planner's changes to the neighbouring part. */
-async function savePartLook(h: Check7Harness, role: "slot" | "chart_drawing", look: Obj): Promise<Obj | string> {
+async function savePartLook(h: Check7Harness, role: "slot" | "chart_drawing" | "progress_track", look: Obj): Promise<Obj | string> {
   if (!h.everyPart) return "Missing check 7 every-part fixture";
   const { Records, saveControl } = await import("./dyn-look-editor-save");
   const slot = role === "slot";
-  const section = slot ? slotSection(h.everyPart, look) : chartSection(h.everyPart);
+  const section = role === "progress_track" ? h.everyPart.sections.find(s => s.section_name === "part-in-page-progress")
+    : slot ? slotSection(h.everyPart, look) : chartSection(h.everyPart);
+  if (!section) return "Missing check 7 in-page progress section";
   const variant = look["place.variant"];
   const index = variant === "smooth" || variant === "blocks" || variant === "one_colour" ? 2 : 1;
   const node = (parse(section.content_json) as { components: Obj[] }).components[index]!;
@@ -832,12 +868,14 @@ async function savePartLook(h: Check7Harness, role: "slot" | "chart_drawing", lo
 /** Save through the real admin handler from the original fixture each time. */
 export async function saveLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
   h.store.set(THEMES_KEY, h.themesJson);
+  if (role === "progress_track" && h.trigger === "part-in-page-progress" && "place.variant" in look) {
+    return savePartLook(h, role, look);
+  }
   if (role === "chart_drawing" && ("box.bar_colour" in look || "box.bar_colour_mode" in look || "place.variant" in look)) {
     return savePartLook(h, role, look);
   }
   if (role === "slot" && SLOT_PART_KEYS.some(key => key in look)) {
-    // Width shares a save round with ordinary theme keys. Only the slot's own
-    // width and bleed need to leave the flex row, where size.basis sets its share.
+    // Measure width and bleed outside the flex row, where size.basis sets the slot's share.
     const part: Obj = { "place.row": "own" }, rest = { ...look };
     for (const key of SLOT_PART_KEYS) {
       if (key in rest) { part[key] = rest[key]; delete rest[key]; }

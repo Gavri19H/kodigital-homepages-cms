@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import type { LeadgenChoice } from "../../src/public/leadgen/components/content-schema";
-import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
+import { ACTION_OPEN_POPUP, EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
 import { roleSelectors } from "../../src/public/leadgen/look/roles";
 import { MEDIA_PENDING_REF } from "../../src/public/view-models/media-url";
 import { makePart } from "./dyn-look-check7-inputs";
@@ -64,10 +64,8 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
   "part-columns": withCopy,
   "part-grid": withCopy,
   "part-slides": withCopy,
-  "part-foldout": node => {
-    withCopy(node);
-    (dyn(node).show_as as Obj).first_open = true;
-  },
+  // Start closed so the visitor's click, including the expanded state, is observable.
+  "part-foldout": withCopy,
   "part-sticky": withCopy,
   "part-reviews": node => {
     // Start each card with its quote so the previous card can supply the gap.
@@ -123,13 +121,14 @@ export async function prepareSurface(page: Page, role: string, hidden = false): 
       }
     })()`);
   }
-  if (role === "chart_drawing") {
+  if (role === "chart_drawing" || role === "fade" || role === "inpage") {
     // Enter the paired screen through the visitor client. Its fills use animation
     // frames, which document.getAnimations() doesn't wait for. Studio has already
     // painted its script-free frames before serialising them.
+    const selector = role === "fade" ? "[data-lg-pin-fade]" : role === "inpage" ? "[data-lg-inpage-progress]" : ".lg-dyn-visual--bars";
     return page.evaluate<void>(`(async () => {
       if (!window.__LG_DYN__) return;
-      const screen = document.querySelector(".lg-dyn-visual--bars")?.closest("[data-lg-section]");
+      const screen = document.querySelector(${JSON.stringify(selector)})?.closest("[data-lg-section]");
       const done = Promise.all(Array.from((screen || document).querySelectorAll('[data-lg-dyn="Visual"]'),
         host => new Promise(resolve => host.addEventListener("${EVENT_VISUAL_FINISHED}", resolve, { once: true }))));
       if (screen?.hidden) {
@@ -138,6 +137,16 @@ export async function prepareSurface(page: Page, role: string, hidden = false): 
         engine.goTo(Number(screen.dataset.lgIndex));
       }
       await Promise.race([done, new Promise(resolve => setTimeout(resolve, 3000))]);
+    })()`);
+  }
+  if (role === "backdrop") {
+    // Open the delivered popup via the same action as Studio Play. A toast has no backdrop.
+    return page.evaluate<void>(`(() => {
+      const config = document.getElementById("lg-config");
+      const popup = config && JSON.parse(config.textContent).sections.find(section => section.display_mode === "popup");
+      const open = window.__LG_DYN__?.actions?.["${ACTION_OPEN_POPUP}"];
+      if (!popup || !open) throw new Error("Missing check 7 popup section or open action");
+      open({ section: popup.section_public_id, via: "preview" });
     })()`);
   }
   if (role === "slot") return showStateTarget(page, ".lg-card-panel .lg-el", false);
