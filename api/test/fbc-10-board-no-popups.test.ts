@@ -5,6 +5,7 @@ import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 let db: SqliteDb;
@@ -105,6 +106,7 @@ it.each(["funnel", "shared"])("keeps an existing pop-up placement and writes zer
   const url = shared ? api + "/quotes/" + quoteId + "/shared-page" : api + "/variants/" + variantId;
   const placed = await call(db, "PUT", url, shared ? { slots } : { pages: [{ name: "First page", slots }] });
   expect(placed.status).toBe(200);
+  await markNewerEngine(db); // CR-S2-6: a pop-up section is a newer-engine feature
   const changed = await call(db, "PATCH", api + "/sections/" + offer, { display_mode: "popup" });
   expect(changed.json.display_mode).toBe("popup");
 

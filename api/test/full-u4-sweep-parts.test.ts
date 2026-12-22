@@ -21,6 +21,7 @@ import { inputLook } from "../src/public/leadgen/dynamic/l1/inputs";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 vi.setConfig({ testTimeout: 120_000 });
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
@@ -70,6 +71,7 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
         pages: [screen, next].map(row => ({ slots: [{ kind: "fixed", section_id: row.public_id }] })),
       });
       const flowPath = "/dyn/l12/flow?quote_id=" + quote.id, flow = { v: 1, screens: [{ section: next.public_id, report_name: "Next" }] };
+      await markNewerEngine(db); // CR-S2-8: Flow screen settings (Show when) are a newer-engine feature
       await request("PUT", flowPath, flow);
       const found = CATALOGUE.find(item => item.id === "section-settings")!.controls.find(item => item.label === "Show this section when")!;
       const document = miniDocument(renderInspectorV2({ sectionPublicId: screen.public_id, quoteId: quote.id, live: true }, { entries: ["section-settings"] }));

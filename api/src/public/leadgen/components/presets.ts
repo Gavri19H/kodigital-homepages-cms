@@ -42,6 +42,9 @@ import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPic
 import { isPictureRadius, stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
+import { lookAttrs } from "../look/css";
+import { effectiveLook } from "../look/project";
+import type { Looks } from "../look/shape";
 import { withPartHeight } from "../dynamic/r6-m04/height";
 import { COMPONENT_CATALOG } from "./registry";
 import { isTextSizePx } from "./typography";
@@ -62,6 +65,7 @@ import {
   isQuestionGridType,
   LEADGEN_GAP_TOKENS,
   LEADGEN_MAX_CONTAINER_DEPTH,
+  LEADGEN_MAX_ROW_MEMBERS,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
   LEADGEN_PANEL_BACKGROUNDS,
@@ -326,6 +330,10 @@ export interface LeadgenSectionDesignOverrides {
 // it renders byte-identically to the pre-v2.5 output.
 export interface LeadgenSectionRenderCtx {
   preview?: DynPreviewContext;
+  /** Set only by the visitor shell when decideEngine chose the newer engine. */
+  dynamicVisitor?: boolean;
+  /** Original roots when the frame omits some parts from the rendered list. */
+  storedComponents?: readonly LeadgenComponentNode[];
   /** Inside a solid Group card, uncoloured text uses the card's ink. */
   inheritCardInk?: boolean;
   /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
@@ -400,6 +408,7 @@ export interface LeadgenSectionRenderCtx {
 // byte-identically.
 interface SectionRenderState {
   ctx: LeadgenSectionRenderCtx | undefined;
+  partMarkers?: ReadonlyMap<DynamicComponentNode, string>;
   suppressContinue: boolean;
   deferContinue: boolean;
   continueSeen: boolean;
@@ -425,6 +434,28 @@ interface SectionRenderState {
 }
 
 type SectionPartId = ReturnType<typeof sectionDynPartId>;
+type SiblingPlacement = "lone" | "row";
+
+// Match locatePart's per-type pre-order, including containers and every hidden subtree.
+// Keep the original nodes as keys even when drawing a wrapper or a button in a different slot.
+function storedPartMarkers(nodes: readonly LeadgenComponentNode[], ctx?: LeadgenSectionRenderCtx) {
+  if (!ctx?.dynamicVisitor) return;
+  const markers = new Map<DynamicComponentNode, string>();
+  const counts = new Map<string, number>();
+  const pending = [...(ctx.storedComponents ?? nodes)].reverse();
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (!node || typeof node !== "object" || Array.isArray(node) || markers.has(node)) continue;
+    if (typeof node.type === "string") {
+      const index = counts.get(node.type) ?? 0;
+      markers.set(node, `${node.type}:${index}`);
+      counts.set(node.type, index + 1);
+    }
+    const children = containerChildren(node);
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
+  }
+  return markers;
+}
 
 // ---------------------------------------------------------------------------
 // PC-A2 / PC-6 (P4b) — error visibility by DEFAULT (zero extra authoring)
@@ -4862,18 +4893,19 @@ function renderQuestionCard(
 // frame/theme chrome CSS can key on it; it deliberately carries NO
 // data-lg-* attribute (the control inside is the engine hook).
 function renderContinueSlot(
-  node: LeadgenComponentNode | undefined,
+  state: SectionRenderState,
   design: DefaultFunnelDesign,
-  ctx: LeadgenSectionRenderCtx | undefined,
 ): string {
   // ctx threads through so the slot control honours the §9.5 Section palette.
+  const { deferredContinue: node, ctx } = state;
   const button: LeadgenComponentNode = node ?? { type: "ContinueButton", question_id: "" };
-  const html = withServerAttrs(button, renderContinueButton(button, design, ctx), ctx?.preview, ctx?.classic_studio);
+  const html = withServerAttrs(button, renderContinueButton(button, design, ctx), state.partMarkers?.get(button), ctx);
   const control = exactButtonSize(design, ctx)?.minHeight ? withButtonHeight(button, html, design, ctx) : html;
   // R6 C-26: the Button's "Fine-tune position" (layout.nudge_x / nudge_y) rides the same lone `.lg-el` wrapper as any
-  // placed part (`--lg-el-nudge`, neutralized on phones). No nudge → the slot is byte-identical to before.
-  const nudge = node === undefined ? undefined : placementNudgeVar(placementOf(node) ?? {});
-  const placed = nudge === undefined ? control : `<div class="lg-el"${style({ "--lg-el-nudge": nudge })}>${control}</div>`;
+  // placed part (`--lg-el-nudge`, neutralized on phones). A slot look uses that same wrapper.
+  const nudge = placementNudgeVar(button);
+  const scope = slotScope(button);
+  const placed = nudge === undefined && !scope ? control : `<div class="lg-el"${scope}${style({ "--lg-el-nudge": nudge })}>${control}</div>`;
   return (
     `<div class="lg-continue-slot"` +
     attr("data-continue-style-role", ctx?.continue_style_role) +
@@ -5851,8 +5883,8 @@ function renderQuestionGridChildren(
   state: SectionRenderState | undefined,
   partId = sectionDynPartId(children),
 ): string {
-  return renderPlacedSiblings(children, state?.ctx, (child) =>
-    wrapGridQuestion(child, renderComponent(child, design, depth, state, partId)),
+  return renderPlacedSiblings(children, state?.ctx, (child, placement) =>
+    wrapGridQuestion(child, renderComponent(child, design, depth, state, partId, placement)),
   );
 }
 
@@ -5997,24 +6029,41 @@ function mergePartAttr(name: string, current: string | undefined, value: string)
   return current + (name === "class" ? " " : ";") + value;
 }
 
-function withServerAttrs(node: DynamicComponentNode, html: string, context?: DynPreviewContext, classicStudio = false): string {
-  const options = node.props?.dyn;
-  if (!html || typeof options !== "object" || options === null || Array.isArray(options)) return html;
+// A drawable slot makes .lg-el the part root for the whole look. Other roles
+// still match inside it. A markup-only row choice has no CSS scope of its own.
+function scopeOnSlot(look?: Looks): boolean {
+  if (!look?.slot) return false;
+  return Object.keys(look).length === 1 || lookAttrs({ look: { slot: look.slot } })["data-lg-look"] !== undefined;
+}
+
+function slotScope(node: LeadgenComponentNode): string {
+  return scopeOnSlot(node.look) ? attr("data-lg-look", lookAttrs(node)["data-lg-look"]) : "";
+}
+
+function withServerAttrs(node: DynamicComponentNode, html: string, marker?: string, ctx?: LeadgenSectionRenderCtx): string {
+  // The stored part marker always stays on the hydration root.
+  const part = node as { look?: Looks };
+  const look = scopeOnSlot(part.look) ? {} : lookAttrs(part);
+  const dyn = node.props?.dyn;
+  const options = typeof dyn === "object" && dyn !== null && !Array.isArray(dyn) ? dyn : {};
+  if (!html || (marker === undefined && options !== dyn && !Object.keys(look).length)) return html;
 
   const attrs = new Map<string, string>();
   const preview = inPlainMediaScope();
+  const classicStudio = ctx?.classic_studio ?? false;
+  const groups = options === dyn ? dynOptionGroups() : [];
   // A group's own markup redraw (legal rich text) runs before any preview wrapper changes the part's markup.
-  for (const group of dynOptionGroups()) {
+  for (const group of groups) {
     if (!group.markup || !Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     html = group.markup((options as Record<string, unknown>)[group.key], node, html, classicStudio);
   }
-  for (const group of dynOptionGroups()) {
+  for (const group of groups) {
     if (!Object.hasOwn(options, group.key)) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     const value = (options as Record<string, unknown>)[group.key];
     // A script-free admin preview also draws what the visitor pack adds after boot.
-    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, context);
+    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, ctx?.preview);
     if (!group.serverAttrs) continue;
     for (const [key, raw] of Object.entries(group.serverAttrs(value, node, classicStudio))) {
       const name = key.toLowerCase();
@@ -6023,6 +6072,8 @@ function withServerAttrs(node: DynamicComponentNode, html: string, context?: Dyn
       attrs.set(name, mergePartAttr(name, attrs.get(name), esc(raw)));
     }
   }
+  for (const [name, value] of Object.entries(look)) attrs.set(name, esc(value));
+  if (marker !== undefined) attrs.set("data-lg-part", esc(marker));
   if (attrs.size === 0) return html;
 
   // Presets can place a label or field wrapper before their hydration root.
@@ -6085,22 +6136,25 @@ export function renderComponent(
   depth = 1,
   state?: SectionRenderState,
   partId?: SectionPartId,
+  placement?: SiblingPlacement,
 ): string {
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
+  const marker = state?.partMarkers?.get(raw);
+  const node = raw as LeadgenComponentNode;
+  const markup = renderComponentMarkup(raw, design, depth, state, partId, placement === "row");
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
   // cap it again with field sizes or snap a typed pixel value to the drag grid.
-  if (raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined) {
-    return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId), state?.ctx?.preview, state?.ctx?.classic_studio);
-  }
+  const picture = raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined;
   // R6 M04 (withPartHeight: Style › Height) and M05 (withOwnWidth: Style › Width); both return the markup unchanged
   // when the part stores no such size or its own renderer already draws it.
-  const markup = withOwnWidth(raw, renderComponentMarkup(raw, design, depth, state, partId));
-  const html = withServerAttrs(raw, markup, state?.ctx?.preview, state?.ctx?.classic_studio);
-  return withPreviewAnswerMedia(raw, raw.type === "ContinueButton"
-    ? withButtonHeight(raw as LeadgenComponentNode, html, design, state?.ctx)
+  const html = withServerAttrs(raw, picture ? markup : withOwnWidth(raw, markup), marker, state?.ctx);
+  const content = picture ? html : withPreviewAnswerMedia(raw, raw.type === "ContinueButton"
+    ? withButtonHeight(node, html, design, state?.ctx)
     : withPartHeight(raw, html));
+  // Standalone parts (e.g. header content) have no sibling walk to finish the slot.
+  return placement === undefined && node.look?.slot ? finishLonePlacement(node, content, state?.ctx) : content;
 }
 
 // R6 M05: Style › Width (design_overrides.size.width) on the parts whose own renderer does not read it. A fixed width
@@ -6125,6 +6179,7 @@ function renderComponentMarkup(
   depth: number,
   state?: SectionRenderState,
   partId?: SectionPartId,
+  inRow = false,
 ): string {
   ensureDynamicRegistered();
   const dynamicPart = dynComponents().find(def => def.type === raw.type);
@@ -6225,7 +6280,7 @@ function renderComponentMarkup(
         return renderContinueButton(node, design, state.ctx).replace(/^<button\b/, "<button data-lg-dyn-button");
       }
       state.continueSeen = true;
-      if (state.deferContinue && continueInRow(node)) {
+      if (state.deferContinue && (inRow || continueInRow(node))) {
         state.continueKeptInRow = true;
         return renderContinueButton(node, design, state.ctx);
       }
@@ -6323,11 +6378,8 @@ function renderComponentMarkup(
 // ---------------------------------------------------------------------------
 // P3a (register PC-2 / D1 / R-B) — STRUCTURED PLACEMENT render layer.
 // ---------------------------------------------------------------------------
-// A node's OPTIONAL `layout` groups contiguous same-`row` siblings into a flex
-// `.lg-el-row` (2-3 slots) and gives each element an `align`, a slot/box
-// `width` (the SAME size-width resolver), and a bounded `nudge`. A node
-// carrying NO placement renders byte-identically to pre-P3a (the fast path
-// below is the EXACT pre-P3a `nodes.map(...).join("")`).
+// A part's layout and slot look share one .lg-el placement box. Contiguous
+// row members sit in a flex .lg-el-row. Unplaced siblings keep their bytes.
 
 // The node's placement bag IFF it carries at least one meaningful key — an
 // absent / empty `{}` layout is `undefined` (byte-identical). Null-safe (the
@@ -6335,7 +6387,7 @@ function renderComponentMarkup(
 function placementOf(node: LeadgenComponentNode): LeadgenPlacementLayout | undefined {
   if (node === null || typeof node !== "object") return undefined;
   const l = node.layout;
-  if (l === undefined || typeof l !== "object") return undefined;
+  if (!l || typeof l !== "object") return undefined;
   if (
     l.row === undefined &&
     l.align === undefined &&
@@ -6349,7 +6401,7 @@ function placementOf(node: LeadgenComponentNode): LeadgenPlacementLayout | undef
 }
 
 function hasPlacement(node: LeadgenComponentNode): boolean {
-  return placementOf(node) !== undefined;
+  return placementOf(node) !== undefined || node?.look?.slot !== undefined;
 }
 
 // The grouping key: a non-empty string row-id (render-defensive — validation is
@@ -6371,9 +6423,14 @@ function placementNudge(n: number | undefined): number {
 // Emitted as the `--lg-el-nudge` custom property (styles.ts reads it into
 // `transform`) so the ≤480px stack can neutralize it — nudges are a desktop
 // refinement.
-function placementNudgeVar(layout: LeadgenPlacementLayout): string | undefined {
-  const x = placementNudge(layout.nudge_x);
-  const y = placementNudge(layout.nudge_y);
+function placementNudgeVar(node: LeadgenComponentNode): string | undefined {
+  const layout = placementOf(node);
+  if (!layout?.nudge_x && !layout?.nudge_y) return undefined;
+  // CSS translate and the old transform add together. Keep only the axes
+  // without a valid stored offset, including when the new offset is zero.
+  const slot = node.look?.slot && effectiveLook("slot", { node: node.look, rows: [] });
+  const x = slot?.["place.offset_x"] === undefined ? placementNudge(layout.nudge_x) : 0;
+  const y = slot?.["place.offset_y"] === undefined ? placementNudge(layout.nudge_y) : 0;
   if (x === 0 && y === 0) return undefined;
   return `translate(${x}px, ${y}px)`;
 }
@@ -6393,7 +6450,7 @@ function placementWidthCss(
 
 // Finish a LONE (not-in-a-row) node: a no-placement node renders raw
 // (byte-identical); a placed node is wrapped in `.lg-el` ONLY when it needs a
-// fixed-width box (+ align margins) or a nudge — align-only stays raw (its
+// fixed-width box (+ align margins), a nudge or a slot look — align-only stays raw (its
 // align threads into the node's OWN size-centering via widthCenteringEntries).
 function finishLonePlacement(
   node: LeadgenComponentNode,
@@ -6401,18 +6458,18 @@ function finishLonePlacement(
   ctx: LeadgenSectionRenderCtx | undefined,
 ): string {
   if (html === "") return "";
-  const layout = placementOf(node);
-  if (layout === undefined) return html;
+  const scope = slotScope(node);
+  const layout = placementOf(node) ?? {};
   const wCss = placementWidthCss(layout, ctx);
   const fixedW = wCss !== undefined && wCss !== "100%" ? wCss : undefined;
-  const nudge = placementNudgeVar(layout);
-  if (fixedW === undefined && nudge === undefined) return html;
+  const nudge = placementNudgeVar(node);
+  if (fixedW === undefined && nudge === undefined && !scope) return html;
   const styleAttr = style({
     width: fixedW,
     ...widthCenteringEntries(fixedW, { align: layout.align }),
     "--lg-el-nudge": nudge,
   });
-  return `<div class="lg-el"${styleAttr}>${html}</div>`;
+  return `<div class="lg-el"${scope}${styleAttr}>${html}</div>`;
 }
 
 // Wrap ONE row member in its `.lg-el` slot: the slot basis rides `--lg-el-basis`
@@ -6442,14 +6499,16 @@ function wrapRowMember(
   const layout = placementOf(node) ?? {};
   const wCss = placementWidthCss(layout, ctx);
   const fixedW = wCss !== undefined && wCss !== "100%" ? wCss : undefined;
+  // The look sheet supplies flex-basis. Use the same fixed-share rule as a layout width.
+  const basis = node.look?.slot && effectiveLook("slot", { node: node.look, rows: [] })["size.basis"];
   const styleAttr = style({
     "--lg-el-basis": fixedW,
-    "--lg-el-nudge": placementNudgeVar(layout),
+    "--lg-el-nudge": placementNudgeVar(node),
   });
   return (
-    `<div class="lg-el"` +
+    `<div class="lg-el"` + slotScope(node) +
     attr("data-align", isPlacementAlign(layout.align) ? layout.align : undefined) +
-    attr("data-el-basis", fixedW !== undefined ? "1" : undefined) +
+    attr("data-el-basis", fixedW !== undefined || basis !== undefined ? "1" : undefined) +
     attr("data-el-leaf", isLayoutContainerType(node.type) ? undefined : "1") +
     styleAttr +
     `>${html}</div>`
@@ -6466,11 +6525,11 @@ function isPlacementAlign(v: unknown): v is LeadgenPlacementAlign {
 function renderElementRow(
   members: readonly LeadgenComponentNode[],
   ctx: LeadgenSectionRenderCtx | undefined,
-  renderOne: (node: LeadgenComponentNode) => string,
+  renderOne: (node: LeadgenComponentNode, placement: SiblingPlacement) => string,
 ): string {
   const rendered: Array<{ node: LeadgenComponentNode; html: string }> = [];
   for (const m of members) {
-    const html = renderOne(m);
+    const html = renderOne(m, "row");
     if (html !== "") rendered.push({ node: m, html });
   }
   if (rendered.length === 0) return "";
@@ -6479,34 +6538,49 @@ function renderElementRow(
     return finishLonePlacement(only.node, only.html, ctx);
   }
   const slots = rendered.map((r) => wrapRowMember(r.node, r.html, ctx)).join("");
-  const keep = !ctx?.classic_studio && members.some(m => m.layout?.mobile === "keep");
+  // A slot choice belongs to the join it starts. A blocked join after this row
+  // must not keep it on phones. Legacy mobile can live on any member, even the last.
+  const keep = !ctx?.classic_studio && members.some((m, i) => m.layout?.mobile === "keep" ||
+    (i + 1 < members.length && m.look?.slot?.["place.row"] === "with_next_keep"));
   return `<div class="lg-el-row" data-row-cols="${rendered.length}"${keep ? ' data-mobile="keep"' : ""}>${slots}</div>`;
 }
 
 // The shared sibling walk both renderNodes and renderVisibleNodes drive.
 // `renderOne` turns ONE node into its markup ("" when suppressed/hidden). When
-// no sibling carries placement this is the EXACT pre-P3a `map(...).join("")`
+// no sibling carries placement this is the pre-P3a `map(...).join("")`
 // (byte-identical); otherwise it groups contiguous same-row runs into
 // `.lg-el-row` and wraps lone placed elements in `.lg-el`.
 function renderPlacedSiblings(
   nodes: readonly LeadgenComponentNode[],
   ctx: LeadgenSectionRenderCtx | undefined,
-  renderOne: (node: LeadgenComponentNode) => string,
+  renderOne: (node: LeadgenComponentNode, placement: SiblingPlacement) => string,
 ): string {
-  if (!nodes.some(hasPlacement)) return nodes.map(renderOne).join("");
+  if (!nodes.some(hasPlacement)) return nodes.map(node => renderOne(node, "lone")).join("");
   let out = "";
   let i = 0;
   while (i < nodes.length) {
     const node = nodes[i] as LeadgenComponentNode;
-    const rowId = placementRowId(node);
-    if (rowId !== undefined) {
-      let j = i + 1;
-      while (j < nodes.length && placementRowId(nodes[j] as LeadgenComponentNode) === rowId) j++;
+    let j = i + 1;
+    while (j < nodes.length) {
+      const left = nodes[j - 1]!;
+      const right = nodes[j]!;
+      const choice = left?.look?.slot?.["place.row"];
+      if (choice === "own" || right?.look?.slot?.["place.row"] === "own") break;
+      // Keep existing row ids together. A stored join can also take the next
+      // ungrouped sibling without inventing a row id or changing either node.
+      const row = placementRowId(right);
+      const sameRow = row !== undefined && row === placementRowId(left);
+      const join = row === undefined && (choice === "with_next" || choice === "with_next_keep") &&
+        j - i < LEADGEN_MAX_ROW_MEMBERS;
+      if (!sameRow && !join) break;
+      j++;
+    }
+    if (j > i + 1) {
       out += renderElementRow(nodes.slice(i, j), ctx, renderOne);
       i = j;
       continue;
     }
-    out += finishLonePlacement(node, renderOne(node), ctx);
+    out += finishLonePlacement(node, renderOne(node, "lone"), ctx);
     i++;
   }
   return out;
@@ -6527,7 +6601,7 @@ function renderNodes(
   // CONDUCTOR FIX (P4b regression): the auto error slot is now threaded INSIDE
   // renderComponent's own producer-renderer calls (its own last child) —
   // renderComponent(...) alone is byte-complete; no external append.
-  return renderPlacedSiblings(nodes, state?.ctx, (n) => renderComponent(n, design, depth, state, partId));
+  return renderPlacedSiblings(nodes, state?.ctx, (n, placement) => renderComponent(n, design, depth, state, partId, placement));
 }
 
 // Ordered render of a full Section: each component's preset markup, in order.
@@ -6575,10 +6649,9 @@ function planContinueRender(
     : { suppressContinue: false, forceSlot: true };
 }
 
-// R6 C-13: the Button joined side by side with the next part (Studio row action) carries layout.row.
+// R6 C-13: keep a stored row position even if the other member is missing.
 function continueInRow(node: LeadgenComponentNode): boolean {
-  const row = (node as { layout?: { row?: unknown } }).layout?.row;
-  return typeof row === "string" && row !== "";
+  return node.look?.slot?.["place.row"] !== "own" && placementRowId(node) !== undefined;
 }
 
 export function renderSectionComponents(
@@ -6591,6 +6664,7 @@ export function renderSectionComponents(
   const suppressContinue = plan.suppressContinue;
   const state: SectionRenderState = {
     ctx: sectionCtx,
+    partMarkers: storedPartMarkers(nodes, sectionCtx),
     suppressContinue,
     deferContinue:
       !suppressContinue && (sectionCtx?.continue_placement === "below_unit" || plan.forceSlot),
@@ -6616,7 +6690,7 @@ export function renderSectionComponents(
   // else the theme-default copy renders (a below_unit Section always shows
   // exactly one control unless it is auto_advance).
   if (depth === 1 && state.deferContinue && state.continueKeptInRow !== true) {
-    out += renderContinueSlot(state.deferredContinue, design, sectionCtx);
+    out += renderContinueSlot(state, design);
   }
   // R2 P1 §① (owner A.1 #4 / probe 4a): "" for every section that never opts a
   // question into the ✓ marker — see selectedMarkStyleBlock.
@@ -6654,6 +6728,7 @@ export function renderSectionComponentsVisible(
     const suppressContinue = plan.suppressContinue;
     state = {
       ctx: sectionCtx,
+      partMarkers: storedPartMarkers(nodes, sectionCtx),
       suppressContinue,
       deferContinue:
         !suppressContinue && (sectionCtx.continue_placement === "below_unit" || plan.forceSlot),
@@ -6675,7 +6750,7 @@ export function renderSectionComponentsVisible(
   // — the Section's first VISIBLE ContinueButton provides props when present,
   // else the theme-default copy renders (same rule as renderSectionComponents).
   if (depth === 1 && state !== undefined && state.deferContinue && state.continueKeptInRow !== true) {
-    out += renderContinueSlot(state.deferredContinue, design, sectionCtx);
+    out += renderContinueSlot(state, design);
   }
   // Same demand-driven ✓ block as renderSectionComponents (§12 parity: the two
   // surfaces must never disagree on the marker's styling).
@@ -6700,7 +6775,7 @@ function renderVisibleNodes(
   // dependency preview; a member hidden by a conditional renders "" and drops
   // out of its row. With NO placement this is byte-for-byte the pre-P3a loop
   // (renderPlacedSiblings' fast path === map(renderOne).join("")).
-  const renderOne = (node: LeadgenComponentNode): string => {
+  const renderOne = (node: LeadgenComponentNode, placement: SiblingPlacement): string => {
     if (typeof node !== "object" || node === null) return "";
     if (isHiddenPart(node)) return hiddenPartMarkup(node, state);
     // R2 P1 §① the QUESTION grid: a real component (unlike a §8.5 layout
@@ -6713,15 +6788,15 @@ function renderVisibleNodes(
     // gets by hiding `.lg-qgrid-q`), the visible ones keep their blocks.
     if (isQuestionGridType(node.type)) {
       if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return ""; // defensive (validator is the gate)
-      const inner = renderPlacedSiblings(containerChildren(node), state?.ctx, (child) =>
+      const inner = renderPlacedSiblings(containerChildren(node), state?.ctx, (child, childPlacement) =>
         typeof child === "object" &&
         child !== null &&
         typeof child.question_id === "string" &&
         (visibleIds.has(child.question_id) || (state?.ctx?.studio_hidden_buttons === true && isHiddenPart(child)))
-          ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state, partId))
+          ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state, partId, childPlacement))
           : "",
       );
-      return renderContainerWrapper(node, design, depth, inner);
+      return renderContainerWrapper(node, design, depth, inner, state);
     }
     if (isLayoutContainerType(node.type)) {
       if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return ""; // defensive (validator is the gate)
@@ -6740,7 +6815,7 @@ function renderVisibleNodes(
     if (typeof node.question_id === "string" && visibleIds.has(node.question_id)) {
       // CONDUCTOR FIX (P4b regression): same as renderNodes above — the slot
       // is now INSIDE renderComponent's own return, no external append.
-      return renderComponent(node, design, depth, state, partId);
+      return renderComponent(node, design, depth, state, partId, placement);
     }
     return "";
   };
@@ -6762,7 +6837,7 @@ function renderContainerWrapper(
   state?: SectionRenderState,
 ): string {
   if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
-  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth, state));
+  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth, state), state?.partMarkers?.get(node));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";
   if (!empty.endsWith(closer)) return empty; // defensive: unexpected shape

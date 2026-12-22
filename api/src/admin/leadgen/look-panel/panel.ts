@@ -1,0 +1,179 @@
+// The theme look panel (CONTRACT §8 F1; S2 spec decision 2, host corrected at 3.6b). Owner: "the sections are, in the
+// CMS logic, a designless card, and the theme define the design language" — the theme defines the design language:
+// one look per element kind, edited on the Themes page (the saved theme, scope "theme") and in the quote editor (the
+// funnel's own looks beside theme_id, scope "funnel", D9/B3; the saved theme is untouched).
+// Host: themeScreenClientScript (screens-theme.ts) appends lookPanelScript(), so the panel shows on both pages, at the
+// top of Part defaults › Answers. It is drawn in the browser only (a note row draws no markup, and a binding would
+// change the inspector bootstrap of every editor page), so the served HTML changes by this script alone.
+// Every read and every save plan comes from POST /api/admin/leadgen/looks/plan (plan-route.ts); Save sends exactly the
+// requests that route returns, in order — nothing else writes. An older-engine funnel shows one plain sentence and
+// nothing to edit.
+// Mounts (draw-api §10 CR-S9-7): "theme-look-top" and "theme-look-end", two empty boxes at the top and the end of the
+// panel. registerLookPanelMount adds a script that runs once per page with (box, { scope, targetId, engine }).
+import { embedFn } from "../embed-fn";
+import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { lookPanelKinds } from "./model";
+import { lookTabs } from "./shell";
+
+export type LookPanelMountName = "theme-look-top" | "theme-look-end";
+export const LOOK_PANEL_MOUNTS: readonly LookPanelMountName[] = ["theme-look-top", "theme-look-end"];
+
+export interface LookPanelMount {
+  mount: LookPanelMountName;
+  /** Unique per mount use (S9: e.g. "looks-move"). */
+  key: string;
+  /** Browser code, run as the body of function (box, ctx) { … } once the panel knows its scope. */
+  script: string;
+}
+
+const mounts: LookPanelMount[] = [];
+/** CR-S9-7: puts a script into one of the panel's mounts. Nothing registered = the panel's bytes are unchanged. */
+export function registerLookPanelMount(mount: LookPanelMount): void {
+  if (!LOOK_PANEL_MOUNTS.includes(mount.mount)) throw new Error(`Unknown look panel mount "${mount.mount}".`);
+  if (mounts.some(m => m.key === mount.key)) throw new Error(`Look panel mount "${mount.key}" is registered twice.`);
+  mounts.push(mount);
+}
+
+/** The sentence an older-engine funnel shows instead of the panel. */
+export const LOOK_PANEL_OLDER_ENGINE_TEXT =
+  "Looks are drawn only by the newer page engine. This funnel still runs on the older engine, so there is nothing to change here.";
+
+/** The panel's browser script (the host appends it to themeScreenClientScript). */
+export function lookPanelScript(): string {
+  const mountCode = mounts.map(m =>
+    `{ mount: ${jsonForScriptTag(m.mount)}, run: function (box, ctx) {\n${m.script.replace(/<\/script/gi, "<\\/script")}\n} }`);
+  return `;(function () {
+  var inspector = window.__LG_INSPECTOR__;
+  var section = document.querySelector('[data-insp-entry="part-defaults"] [data-insp-tab="Answers"]');
+  // Feature check: a page (or a test's small DOM) without these draws no panel and is left exactly as it was.
+  if (!inspector || !section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
+  var lookTabs = ${embedFn(lookTabs)};
+  var kinds = ${jsonForScriptTag(lookPanelKinds())};
+  var mounts = [${mountCode.join(", ")}];
+  var olderEngine = ${jsonForScriptTag(LOOK_PANEL_OLDER_ENGINE_TEXT)};
+  var api = '/api/admin/leadgen';
+  function el(tag, attrs, text) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (name) { node.setAttribute(name, attrs[name]); });
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  var root = el('div', { 'data-look-panel': '' });
+  var top = el('div', { 'data-look-mount': 'theme-look-top' });
+  var message = el('p', { 'data-look-message': '', role: 'status' });
+  var list = el('div', { 'data-look-kinds': '' });
+  var end = el('div', { 'data-look-mount': 'theme-look-end' });
+  [el('h3', {}, 'Looks of the page elements'), top, message, list, end].forEach(function (node) { root.appendChild(node); });
+  message.hidden = true;
+  if (section.firstChild) section.insertBefore(root, section.firstChild); else section.appendChild(root);
+  function say(text) { message.textContent = text; message.hidden = !text; }
+  function read(reply) {
+    return reply.text().then(function (text) {
+      var body = null;
+      try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+      if (!reply.ok) throw new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
+      return body;
+    });
+  }
+  function call(method, url, body) {
+    return fetch(url, { method: method, credentials: 'same-origin',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(read);
+  }
+  var ctx = null;
+  function plan(body) { return call('POST', api + '/looks/plan', Object.assign({ scope: ctx.scope, targetId: ctx.targetId }, body)); }
+  function sendAll(requests) {
+    return requests.reduce(function (chain, r) {
+      return chain.then(function () {
+        return fetch(r.url, { method: r.method, credentials: 'same-origin',
+          headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json' }, r.headers || {}),
+          body: JSON.stringify(r.body) }).then(read);
+      });
+    }, Promise.resolve());
+  }
+  function kind(k) {
+    var item = el('div', { 'data-look-kind': k.role });
+    var head = el('button', { type: 'button', 'data-look-kind-toggle': k.role, 'aria-expanded': 'false' }, k.label);
+    var body = el('div', { 'data-look-kind-body': '' });
+    var tabs = el('div');
+    var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
+    var status = el('output', { 'data-look-status': '' });
+    var pending = {}, loaded = false, open = false;
+    body.hidden = true;
+    save.disabled = true;
+    [tabs, save, status].forEach(function (node) { body.appendChild(node); });
+    item.appendChild(head);
+    item.appendChild(body);
+    function load() {
+      return plan({ role: k.role }).then(function (reply) {
+        pending = {};
+        save.disabled = true;
+        loaded = true;
+        lookTabs(tabs, { role: k.role, model: reply.model, values: reply.values || {}, onChange: function (key, value) {
+          pending[key] = value;
+          save.disabled = false;
+          status.textContent = '';
+        } });
+      });
+    }
+    head.addEventListener('click', function () {
+      open = !open;
+      body.hidden = !open;
+      head.setAttribute('aria-expanded', String(open));
+      if (open && !loaded) load().catch(function (error) { status.textContent = error.message; });
+    });
+    save.addEventListener('click', function () {
+      var changes = pending;
+      if (!Object.keys(changes).length) return;
+      save.disabled = true;
+      status.textContent = 'Saving…';
+      plan({ role: k.role, changes: changes }).then(function (reply) { return sendAll(reply.requests || []); })
+        .then(load).then(function () { status.textContent = 'Saved.'; })
+        .catch(function (error) { save.disabled = false; status.textContent = error.message; });
+    });
+    return item;
+  }
+  function start(scope, targetId) {
+    ctx = { scope: scope, targetId: targetId, engine: null };
+    plan({}).then(function (reply) {
+      ctx.engine = reply.engine;
+      ctx.targetId = reply.targetId;
+      mounts.forEach(function (m) {
+        try { m.run(m.mount === 'theme-look-top' ? top : end, { scope: ctx.scope, targetId: ctx.targetId, engine: ctx.engine }); }
+        catch (error) { if (typeof console !== 'undefined') console.error('Look panel mount', m.mount, error); }
+      });
+      if (reply.engine === 'classic') { say(olderEngine); return; }
+      kinds.forEach(function (k) { list.appendChild(kind(k)); });
+    }).catch(function (error) { say(error.message); });
+  }
+  var started = false;
+  function boot(record) {
+    if (started) return;
+    // The Themes page lists the funnels that use the theme (ui-theme-manager.ts themePageFunnelsScript).
+    if (Array.isArray(window.__LG_THEME_FUNNELS__)) {
+      var themeId = record && typeof record.id === 'string' ? record.id : window.__LG_THEME_ID__;
+      if (typeof themeId !== 'string') return;
+      started = true;
+      start('theme', themeId);
+      return;
+    }
+    if (typeof inspector.funnelContext !== 'function') return;
+    started = true;
+    inspector.funnelContext().then(function (row) {
+      if (row && row.public_id) start('funnel', row.public_id);
+      else say('Open a funnel to change its looks.');
+    }).catch(function (error) { say(error.message); });
+  }
+  ['populate', 'openView'].forEach(function (method) {
+    var open = inspector[method];
+    if (typeof open !== 'function') return;
+    inspector[method] = function (entry, record) {
+      var result = open.apply(inspector, arguments);
+      // The panel never breaks the editor: a failure stays in the panel.
+      if (entry === 'part-defaults') {
+        try { boot(record); } catch (error) { if (typeof console !== 'undefined') console.error('Look panel', error); }
+      }
+      return result;
+    };
+  });
+}());`;
+}

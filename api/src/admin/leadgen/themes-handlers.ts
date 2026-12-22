@@ -43,6 +43,8 @@ import {
   type ThemeRecordButtonDefaults,
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
+import { validateLook, type Looks } from "../../public/leadgen/look";
+import { engineSwitchRefusal } from "../../public/leadgen/look/engine-guard";
 import {
   LEADGEN_THEMES_KV_KEY,
   getThemeRecord,
@@ -204,9 +206,54 @@ export function mergeThemeDyn(
   return merged.size > 0 ? Object.fromEntries(merged) : undefined;
 }
 
+// Looks (draw-api v1 §2): a save sends only the look values it changes and they MERGE per element and key into the
+// stored ones. A value set to null is removed (an entry set to null — a whole element, or custom_styling — too), an
+// element left with no values is removed, and looks left empty are removed (undefined). What is set is checked by
+// validateLook at its place; nothing else is touched. Also the funnel's own looks (frame-handlers.ts
+// PUT /funnels/:id/theme) — one rule for both places.
+export function mergeLooks(
+  patch: unknown,
+  current: unknown,
+  where: "theme" | "funnel",
+  errors: FieldErrors,
+): Looks | undefined {
+  const stored = isRecord(current) ? (current as Looks) : undefined;
+  if (patch === undefined) return stored;
+  if (!isRecord(patch)) {
+    errors.looks = "Looks must be a set of page elements, each with its own look settings.";
+    return stored;
+  }
+  const set: Record<string, unknown> = {};
+  for (const [role, values] of Object.entries(patch)) {
+    if (values === null) continue;
+    set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
+  }
+  for (const issue of validateLook(set, where)) {
+    errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
+  }
+  const merged: Record<string, unknown> = { ...stored };
+  for (const [role, values] of Object.entries(patch)) {
+    if (values === null) {
+      delete merged[role];
+    } else if (!isRecord(values)) {
+      merged[role] = values;
+    } else {
+      const kept: Record<string, unknown> = isRecord(merged[role]) ? { ...merged[role] } : {};
+      for (const [key, value] of Object.entries(values)) {
+        if (value === null) delete kept[key];
+        else kept[key] = value;
+      }
+      if (Object.keys(kept).length > 0) merged[role] = kept;
+      else delete merged[role];
+    }
+  }
+  return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
+}
+
 // Validate a create/update BODY (id is assigned/kept separately — never part
 // of the body). On update, validate the merged base theme and only the dynamic
-// groups supplied by this caller. Other groups keep their stored values.
+// groups supplied by this caller. Other groups keep their stored values. Looks
+// merge per element and key (mergeLooks); a body without looks keeps them.
 export function validateThemeBody(
   body: unknown,
   current?: ThemeRecord & ThemeRecordDyn,
@@ -217,6 +264,7 @@ export function validateThemeBody(
   }
   const raw = current ? mergeThemeBody(current, body) : body;
   const dyn = mergeThemeDyn(body.dyn, current, errors);
+  const looks = mergeLooks(body.looks, current?.looks, "theme", errors);
 
   const name = raw["name"];
   if (typeof name !== "string" || name.trim() === "") {
@@ -512,6 +560,7 @@ export function validateThemeBody(
   if (outGroups.card_defaults !== undefined) value.card_defaults = outGroups.card_defaults;
   if (outGroups.scales !== undefined) value.scales = outGroups.scales;
   if (dyn !== undefined) value.dyn = dyn;
+  if (looks !== undefined) value.looks = looks;
   return { value, errors };
 }
 
@@ -703,6 +752,10 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const existing = await readThemeRecords(c.env.CACHE);
   const id = mintThemeId(value.name, new Set(Object.keys(existing)));
   const record: ThemeRecord = { id, ...value };
+  // Fix round 2 (fix1d R-h, CONTRACT §6 rule 4): imported funnels may already name this id, so a new record that would
+  // switch one of their engines is refused, as through PATCH /themes/:id.
+  const refused = await engineSwitchRefusal(c.env, { themes: [{ id, record }] });
+  if (refused) return c.json(refused, 409);
   const next = { ...existing, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);
   // A missing KV record may already have references in imported funnels.
@@ -729,6 +782,9 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   if (JSON.stringify(current) === JSON.stringify(record)) {
     return c.json({ item: current, items: Object.values(existing) });
   }
+  // Slice 3.1c: a save that would switch a funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { themes: [{ id, record }] });
+  if (refused) return c.json(refused, 409);
 
   const next = { ...existing, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);

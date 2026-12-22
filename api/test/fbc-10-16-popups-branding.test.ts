@@ -6,6 +6,7 @@ import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import { miniDocument } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: { variants: Entity[] }[] };
@@ -36,6 +37,7 @@ async function newQuote(...screens: Entity[]) {
     quote_name: "Membership", activity: "quote_funnel", verticals: ["finance"],
   }, 201);
   const variant = quote.funnels[0]!.variants[0]!;
+  await markNewerEngine(db); // CR-S2-8: screens whose parts open pop-ups (linked words, button actions, scratch cards) are newer-engine features; every funnel here comes from newQuote
   await request("PUT", "/variants/" + variant.public_id, {
     pages: screens.map(screen => ({ slots: [{ kind: "fixed", section_id: screen.public_id }] })),
   });

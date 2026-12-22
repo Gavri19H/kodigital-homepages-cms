@@ -358,6 +358,10 @@ async function putFlow(c: AdminContext): Promise<Response> {
   // A stored Flow row turns the dynamic engine on for a live classic funnel.
   // Saving the absent default without a row never creates one.
   if (!stored && isEmptyFlow(settings as L12Settings)) return c.json({ settings });
+  // Slice 3.1d: a save that would switch a funnel's engine is refused.
+  const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
+  const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: quote.id, area: L12_AREA, json }] });
+  if (refused) return c.json(refused, 409);
   const write = await c.env.DB.prepare(`
     INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
     ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at

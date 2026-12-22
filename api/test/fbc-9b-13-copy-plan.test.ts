@@ -9,6 +9,7 @@ import { validateConnectorsForSave } from "../src/public/leadgen/dynamic/l11/sha
 import { __resetDynamicRegistryForTests, type DynIssue } from "../src/public/leadgen/dynamic/registry";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: { variants: Entity[] }[] };
@@ -72,6 +73,7 @@ beforeEach(async () => {
   ctx = ctxCapture().ctx;
   source = await quote("Saved membership");
   target = await quote("New membership");
+  await markNewerEngine(sql); // CR-S2-8: Funnel connections (event plans) and saved values are newer-engine features
   copyPath = connectors(target) + "/copy-from/" + source.public_id;
 });
 afterEach(() => {

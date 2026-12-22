@@ -27,11 +27,17 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators, usesDynamic } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/index";
+import { MAP_ROWS } from "../../public/leadgen/look/map/index";
+import { markupRecord } from "../../public/leadgen/look/reader";
+import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
+import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
+import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
-import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
+import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
 // through (parity by construction — the admin structure panel and the live
@@ -141,22 +147,23 @@ import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 // (resolveFrameComposition + renderVariantSectionsHtml + renderQuoteFrame —
 // parity by construction, never a fork), and the activation preflight adopts
 // the 03 §3.6 problems[] projection over the frozen frame/theme validators.
+import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } from "../../public/leadgen/serve";
+import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
-  renderVariantSectionsHtml, resolveFrameComposition,
-} from "../../public/leadgen/serve";
-import {
-  renderLegacyShell,
-  renderQuoteFrame,
-  LG_BANNERS_MOUNT_HTML,
-} from "../../public/leadgen/designs/frame";
-import { validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks, registeredFrameProgressStyle, hasQuestionCardChoice, type EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
+  validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
+  registeredFrameProgressStyle, hasQuestionCardChoice,
+  type EffectiveFrameConfig, type StoredFrameConfig,
+} from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import {
   contrastRatioAA,
+  editorThemeJson,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
   winningThemeId,
+  withFunnelOwnValues,
+  withoutFunnelOwnValues,
   WCAG_AA_MIN_CONTRAST,
   WINNER_CARD_MIN_CONTRAST,
 } from "../../public/leadgen/designs/theme";
@@ -184,7 +191,7 @@ import type {
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
 import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
-import { dynRoleVarsCss, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
+import { dynRoleVarsCss, funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
@@ -513,13 +520,14 @@ async function effectiveQuoteStatus(db: D1Database, quote: LeadgenQuoteRow): Pro
 // 0041 v2.5 columns (frame_config_json / theme_json) parse defensively like
 // every *_json column, and the stable funnel_id (lgf_) is stamped via the
 // branded constructor (G4). `?? null` keeps pre-0041 test harnesses (rows
-// without the columns) mapping to the same explicit nulls.
+// without the columns) mapping to the same explicit nulls. S2-R7: theme_json is the editor's view (editorThemeJson —
+// no looks / engine marker; a looks-only value reads as null).
 function funnelRowToApi(row: LeadgenFunnelRow): Record<string, unknown> {
   return {
     ...row,
     funnel_id: toFunnelId(row.public_id) as string,
     frame_config_json: parseJsonColumn(row.frame_config_json ?? null),
-    theme_json: parseJsonColumn(row.theme_json ?? null),
+    theme_json: editorThemeJson(parseJsonColumn(row.theme_json ?? null)),
   };
 }
 
@@ -1930,6 +1938,11 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
     }
   }
   status = storedQuoteStatus(status);
+  // Slice 3.1e: a default template draws every funnel of the quote that has no template of its own (nor its version);
+  // a change that would switch one's engine is refused.
+  const refused = defaultTemplateAction.kind === "none" ? null : await engineSwitchRefusal(c.env, { quoteDefaultTemplates: [{
+    quoteId: existing.id, templateId: defaultTemplateAction.kind === "set" ? defaultTemplateAction.frameTemplateId : null }] });
+  if (refused) return c.json(refused, 409);
 
   let templateWrite: D1PreparedStatement | undefined;
   if (defaultTemplateAction.kind === "set") {
@@ -2562,6 +2575,10 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
     const variants = await readFunnelVariants(c.env.DB, existing.id);
     return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
   }
+  // Slice 3.1c: a save that would switch the funnel's engine is refused.
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(existing, { funnel_name: funnelName, status,
+    meta_pixel_id: metaPixelId, bot_check: botCheck, show_prior_answers: showPrior })] });
+  if (refused) return c.json(refused, 409);
 
   const funnelWrite = c.env.DB.prepare(
     "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
@@ -3179,6 +3196,10 @@ async function createSharedPage(c: AdminContext): Promise<Response> {
     if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
     checkedVersions = check.versions;
   }
+  // Slice 3.1e: a new shared page that would switch a funnel's engine is refused (it is on all the quote's funnels).
+  const refused = await engineSwitchRefusal(c.env, { pages: [{ quoteId: quote.id,
+    plan: [{ slots: sectionItems.map(item => ({ candidateSectionIds: [item.section_id] })) }] }] });
+  if (refused) return c.json(refused, 409);
 
   const pagePublicId = mintPublicId("funnel_page");
   const statements: D1PreparedStatement[] = [
@@ -3256,6 +3277,10 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
     if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
     checkedVersions = check.versions;
   }
+  // Slice 3.1d: a placement save that would switch a funnel's engine is refused (the shared page is on all its funnels).
+  const refused = await engineSwitchRefusal(c.env, { pages: sectionsProvided || replaceSlots ? [{ quoteId: quote.id,
+    plan: [{ slots: sectionsProvided ? sectionItems.map(item => ({ candidateSectionIds: [item.section_id] })) : preparedSharedSlots }] }] : [] });
+  if (refused) return c.json(refused, 409);
 
   const statements: D1PreparedStatement[] = [];
   if (existing === null) {
@@ -3338,6 +3363,9 @@ export async function deleteSharedPageHandler(c: AdminContext): Promise<Response
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const existing = await readSharedPageRow(c.env.DB, quote.id);
   if (existing === null) return c.json({ error: "Not Found" }, 404);
+  // Slice 3.1e: removing the shared page is refused when it would switch a funnel's engine.
+  const refused = await engineSwitchRefusal(c.env, { pages: [{ quoteId: quote.id, plan: [] }] });
+  if (refused) return c.json(refused, 409);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE quote_id = ?").bind(quote.id),
     c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE quote_id = ?").bind(quote.id),
@@ -3456,6 +3484,13 @@ async function createVariantUnderFunnel(
   const label = trimmedString(body["variant_label"]) ?? String.fromCharCode(65 + existing.length); // A, B, C…
   const designId = trimmedString(body["funnel_design_id"]) ?? "default";
   const variantPublicId = mintPublicId("funnel_variant");
+  // G2 (S2-T3w, R-h): the new blank version must draw with the engine of the funnel's last archived version.
+  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: funnel.id, blank: {
+    id: 0, public_id: variantPublicId, funnel_id: funnel.id, ab_test_id: null, variant_label: label, traffic_allocation_bp: 10000,
+    funnel_design_id: designId, auction_id: null, lander_enabled: 0, lander_headline: null, lander_subheadline: null,
+    lander_body_json: null, lander_hero_media_id: null, lander_hero_media_url: null, lander_cta_json: null, content_version: 1,
+    status: "active", created_at: 0, frame_overrides_json: null, frame_template_id: null } }] });
+  if (refused) return c.json(refused, 409);
   await c.env.DB.prepare(
     `INSERT INTO leadgen_funnel_variants
        (public_id, funnel_id, variant_label, traffic_allocation_bp, funnel_design_id, status)
@@ -4579,6 +4614,9 @@ export async function placeFunnelSectionHandler(c: AdminContext): Promise<Respon
   const pageIndex = page === "new" ? oldPages.length : page - 1;
   if (page !== "new" && !oldPages[pageIndex]) return invalid({ page: "Choose an existing page or a new page at the end." });
   if (!source) return invalid({ [`pages.${pageIndex}.slots.${oldPages[pageIndex]?.slots.length ?? 0}.section_id`]: describeUnknownSectionRef(sectionId) });
+  // Slice 3.1c: a placement that would switch the funnel's engine is refused (a copy draws as its source).
+  const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, section: source }] });
+  if (refused) return c.json(refused, 409);
 
   // A fresh clone id can be retried. Keep the chosen version and page snapshot
   // throughout: a concurrent board change must never redirect a placement.
@@ -5005,6 +5043,16 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     ]);
     return c.json({ ...detail, activation_preflight: preflight });
   }
+  // Slice 3.1d: a save that would switch the funnel's engine is refused (a library placement has its own guard).
+  const refused = placement ? null : await engineSwitchRefusal(c.env, {
+    variants: [rowAfterSave(variant, { variant_label: variantLabel, traffic_allocation_bp: trafficBp, funnel_design_id: designId,
+      auction_id: auctionId, lander_enabled: landerEnabled, lander_headline: landerHeadline, lander_subheadline: landerSub,
+      lander_body_json: landerBody, lander_hero_media_url: landerHeroUrl, lander_cta_json: landerCta,
+      frame_template_id: frameTemplateId, frame_overrides_json: overridesProvided ? overridesJson : undefined })],
+    pages: pagesProvided || sectionsProvided ? [{ variantId: variant.id, plan: pagesProvided ? preparedPages
+      : sectionItems.map(item => ({ slots: [{ candidateSectionIds: [item.section_id] }] })) }] : [],
+  });
+  if (refused) return c.json(refused, 409);
 
   // --- one atomic replace-set batch -----------------------------------------
   // Rework M1: no is_control column. frame_template_id (Rework M5 A/B override)
@@ -5230,6 +5278,10 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   if (activeExisting.length > 0 && !canBootstrapArm) {
     return c.json({ error: SINGLE_ACTIVE_VARIANT_MESSAGE }, 409);
   }
+  // Slice 3.1e: the fork is a new active version drawn as its source is; with a running test it is an arm visitors get,
+  // so a source drawn with another engine is refused (a funnel with no active version has no page to switch).
+  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: source.funnel_id, copyOf: source.id }] });
+  if (refused) return c.json(refused, 409);
 
   // §4.3-10 "equal arms, Σbp=10000": bootstrapping the 2nd arm rebalances BOTH
   // now-active arms to an even split (always a 1→2 transition here — a 3rd+ is
@@ -5388,6 +5440,13 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
         { error: "Can't delete this variant: a funnel must have at least one active variant." },
         409,
       );
+    }
+    // Slice 3.1e: with no running test the page serves the first active version (resolver.ts
+    // getControlVariantForFunnel); deleting it serves the next one, refused when that one draws with another engine. A
+    // later active version is not served (a running test refuses above), and an archived one never is.
+    if (activeSiblings[0]?.id === variant.id) {
+      const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: variant.funnel_id, drop: variant.id }] });
+      if (refused) return c.json(refused, 409);
     }
   }
 
@@ -5805,20 +5864,23 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // branded funnel_id≠funnel_variant_id constructors on the preview path.
   const config: LeadgenPublicConfig = buildPublicConfig(resolved, design);
 
-  const classic = !usesDynamic(config);
-  let previewDesign: EffectiveFunnelDesign = design;
-  if (!classic) {
-    const { frame_config_json, theme_json } = owner.funnel;
-    const { frame_overrides_json } = variant;
-    const themeId = winningThemeId(parseJsonColumn(theme_json ?? null), parseJsonColumn(frame_overrides_json ?? null));
-    const themeRecord = themeId === null ? null : await getThemeRecord(c.env.CACHE, themeId);
-    const saved_template_defaults = await loadSavedFrameTemplateDefaults(
-      c.env.DB, variant.frame_template_id ?? owner.funnel.frame_template_id, owner.quote.public_id,
-    );
-    previewDesign = resolveFrameComposition(
-      { frame_config_json, theme_json, frame_overrides_json, saved_template_defaults }, design, themeRecord,
-    )?.effectiveTokens.design ?? design;
-  }
+  // R-h′ (§6 rule 4): the version's engine with the page's own inputs, as serve.ts renderFunnelShell decides it: the
+  // winning saved theme's dyn groups, the frame's progress packs and the funnel's marker. The theme and frame reads are
+  // the ones the newer-engine branch made; a classic page decides as before and keeps the base design.
+  const { frame_config_json, theme_json } = owner.funnel;
+  const { frame_overrides_json } = variant;
+  const themeId = winningThemeId(parseJsonColumn(theme_json ?? null), parseJsonColumn(frame_overrides_json ?? null));
+  // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
+  const themeRecord = withFunnelOwnValues(themeId === null ? null : await getThemeRecord(c.env.CACHE, themeId), theme_json);
+  const saved_template_defaults = await loadSavedFrameTemplateDefaults(
+    c.env.DB, variant.frame_template_id ?? owner.funnel.frame_template_id, owner.quote.public_id,
+  );
+  const composition = resolveFrameComposition(
+    { frame_config_json, theme_json, frame_overrides_json, saved_template_defaults }, design, themeRecord);
+  const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+  const classic = decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length,
+    marker: readEngineMarker(theme_json) }) !== "dyn";
+  const previewDesign: EffectiveFunnelDesign = classic ? design : composition?.effectiveTokens.design ?? design;
 
   const maxPosition = auctionEntryPosition(resolved.sections.map((s) => ({ position: s.position })));
   // F18: Vehicle database questions preview the real list (Year / Model with
@@ -5972,10 +6034,11 @@ export interface ComposedVariantPreviewInput {
   funnel: LeadgenFunnelRow;
   variant: LeadgenFunnelVariantRow;
   sections: LeadgenSectionRow[]; // ordered (variant section order)
+  header?: ResolvedActivatedFunnel["header"];
   siteBranding?: SiteBranding | null;
   progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
   // R6-INT3: the quote's saved dyn as the live config carries it (readPreviewQuoteDyn); absent = none saved.
-  quoteDyn?: Record<string, unknown>;
+  quoteDyn?: LeadgenPublicConfig["dyn"];
   // --- v2.5 13 §13.4 additive (Phase B) --------------------------------------
   mode?: "frame" | "section" | "all";
   visibleIndex?: number; // mode:"section" — the ordered index shown (default 0)
@@ -6045,6 +6108,7 @@ export interface ComposedVariantPreview {
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
+  dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
 // Advance the baked step-1 frame progress markup to `step` (§13.4 "correct
@@ -6154,60 +6218,95 @@ export function renderComposedVariantPreview(
   const design = getFunnelDesign(input.variant.funnel_design_id);
   // C5 + DEV-58 draft substitution — the resolver consumes strings exactly as
   // serve does; the stored columns are never written.
-  const composition = resolveFrameComposition(
-    {
-      frame_config_json:
-        input.draftFrameConfig === undefined
-          ? input.funnel.frame_config_json
-          : input.draftFrameConfig === null
-            ? null
-            : JSON.stringify(input.draftFrameConfig),
-      theme_json:
-        input.draftTheme === undefined
-          ? input.funnel.theme_json
-          : input.draftTheme === null
-            ? null
-            : JSON.stringify(input.draftTheme),
-      frame_overrides_json:
-        input.draftFrameOverrides === undefined
-          ? input.variant.frame_overrides_json
-          : input.draftFrameOverrides === null
-            ? null
-            : JSON.stringify(input.draftFrameOverrides),
-      saved_template_defaults: input.savedTemplateDefaults ?? null,
-    },
-    design,
-    input.themeRecord ?? null,
-  );
+  const frameSource = {
+    frame_config_json:
+      input.draftFrameConfig === undefined
+        ? input.funnel.frame_config_json
+        : input.draftFrameConfig === null
+          ? null
+          : JSON.stringify(input.draftFrameConfig),
+    theme_json:
+      input.draftTheme === undefined
+        ? input.funnel.theme_json
+        : input.draftTheme === null
+          ? null
+          : JSON.stringify(input.draftTheme),
+    frame_overrides_json:
+      input.draftFrameOverrides === undefined
+        ? input.variant.frame_overrides_json
+        : input.draftFrameOverrides === null
+          ? null
+          : JSON.stringify(input.draftFrameOverrides),
+    saved_template_defaults: input.savedTemplateDefaults ?? null,
+  };
+  const plainComposition = resolveFrameComposition(frameSource, design, input.themeRecord ?? null);
   // Phase-A contract: a mode-less call still reports "no composed frame".
-  if (composition === null && input.mode === undefined) return null;
+  if (plainComposition === null && input.mode === undefined) return null;
 
-  const resolvedSections: ResolvedFunnelSection[] = input.sections.map((section, index) => ({
-    position: index,
-    section,
-  }));
-  const effectiveDesign = composition === null ? design : composition.effectiveTokens.design;
+  const resolved = buildPreviewResolved(input.quote, input.funnel, input.variant, input.sections);
+  const effectiveDesign = plainComposition === null ? design : plainComposition.effectiveTokens.design;
   const scope = `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`;
   const chromeCss =
-    composition === null
+    plainComposition === null
       ? funnelChromeCss(design, scope)
-      : funnelChromeCss(composition.effectiveTokens.design, scope, { frameRegions: true });
+      : funnelChromeCss(plainComposition.effectiveTokens.design, scope, { frameRegions: true });
   // The same §15.4 config echo the legacy preview carries — over the EFFECTIVE
   // design tokens on the frame path, exactly like the served shell (09 §9.2).
-  const config: LeadgenPublicConfig = buildPublicConfig(
-    buildPreviewResolved(input.quote, input.funnel, input.variant, input.sections),
-    effectiveDesign as FunnelDesign,
-  );
+  const config = buildPublicConfig(resolved, effectiveDesign);
   // R6-INT3: serve.ts renderFunnelShell's dyn-page check — the live config carries the quote's saved dyn as
   // config.dyn — over the winning theme and the frame's progress packs; a dyn page serves the touch-safe answer
   // hover (W2-D). The echoed config keeps its bytes.
-  const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
-  const liveConfig = input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
-  const dynamicPage = usesDynamic(liveConfig, input.themeRecord?.dyn) || framePacks.length > 0;
-  // The Templates canvas and Play have no visitor head to load the dynamic frame sheet.
+  const framePacks = registeredFrameProgressStyle(plainComposition?.frame.progress?.style)?.packs ?? [];
+  const page = { themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!plainComposition?.frame.header.enabled };
+  const storedFrame = frameSource.frame_config_json;
+  const looks = { saved: input.themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(frameSource.theme_json),
+    input.themeRecord?.looks, frameSource.theme_json, storedFrame) };
+  const header = input.header && sectionsWithOldLooks({ sections: input.header }, looks).sections;
+  // The visitor projection removes the header setting (including empty dyn parents)
+  // and publishes only the detached parts on a page already using the newer engine.
+  const liveConfig = input.quoteDyn?.quote?.header !== undefined
+    ? buildPublicConfig({ ...resolved, dyn: input.quoteDyn, header }, effectiveDesign, undefined, null, page)
+    : input.quoteDyn === undefined ? config : { ...config, dyn: input.quoteDyn };
+  const dynamicPage = decideEngine({ config: liveConfig.header ? { ...liveConfig, header: undefined } : liveConfig,
+    themeDyn: page.themeDyn, framePacks: page.framePacks,
+    marker: readEngineMarker(input.funnel.theme_json) }) === "dyn";
+  // As in serve.ts, recover colours and strip layout first, then draw markup at funnel precedence.
+  // The original style has already chosen the packs. Variant overrides still apply last.
+  let shownFrame = storedFrame;
+  let playProgress = false;
+  if (dynamicPage && (looks.saved || looks.funnel)) {
+    const parsed = parseJsonColumn(storedFrame);
+    // A saved template supplies its own defaults. A theme alone keeps its minimal frame and header visibility.
+    const fallback = plainComposition && !input.savedTemplateDefaults
+      ? { template: plainComposition.frame.template, header: { enabled: plainComposition.frame.header.enabled } }
+      : {};
+    const source: StoredFrameConfig = isRecord(parsed) ? parsed : fallback;
+    const recovered = frameConfigWithLooks(source, looks) as StoredFrameConfig;
+    const view = plainComposition ? markupRecord(recovered, mergeThemeLooks(looks.saved, looks.funnel),
+      MAP_ROWS.filter(row => row.binding?.owner === "frame")) : recovered;
+    if (view !== source) {
+      // Play mounts progress through playHeader. A supplied field can equal the template default.
+      playProgress = view.progress?.style !== source.progress?.style ||
+        view.progress?.position !== source.progress?.position ||
+        view.progress?.show_label !== source.progress?.show_label ||
+        view.mobile?.progress_position !== source.mobile?.progress_position;
+      shownFrame = JSON.stringify(view);
+    }
+  }
+  const composition = shownFrame === storedFrame ? plainComposition
+    : resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame }, design, input.themeRecord ?? null);
+  let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
+  if (dynamicPage && composition?.frame.header.enabled && header?.[0] && liveConfig.header) {
+    config.header = liveConfig.header;
+    headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding);
+  }
+  // Play draws the visitor's frame slot for every frame composition. Only the dynamic frame CSS depends on frameLayout.
   const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
+  const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
-    (frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign) : "") +
+    (hasHeaderParts && composition ? dynamicPageCss(liveConfig, input.themeRecord ?? null, composition.effectiveTokens.roles,
+      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
+      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign) : "") +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 
@@ -6230,6 +6329,7 @@ export function renderComposedVariantPreview(
       frame: composition.frame,
       siteBranding: input.siteBranding ?? null,
       progressCounter: input.progressCounter,
+      headerSlots,
       headerScreen: headerScreenFor(liveConfig, input.mode === "frame" ? undefined : input.sections[step - 1]?.public_id),
       // Round-4 P5b (10B admin leg, conductor-granted): the no-logo hint
       // (frame.ts renderNoLogoHint, [data-admin-preview-hint="1"]) is gated
@@ -6264,7 +6364,8 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    const customHeader = frame && (framePacks.length || frame.header.brand_name_mode || frame.header.row_height_px ||
+    const customHeader = frame && (hasHeaderParts || framePacks.length || playProgress ||
+      frame.header.brand_name_mode || frame.header.row_height_px ||
       counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
       frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||
       counter?.total || counter?.start_offset !== undefined || screens.some(s => s.logo_align || s.counter_number || s.back_button === "arrow_only"));
@@ -6279,7 +6380,8 @@ export function renderComposedVariantPreview(
       html: renderBody(LG_SLOT_PLACEHOLDER_HTML, 1),
       section_count: input.sections.length,
       config,
-      ...(frameLayout ? { playFrame: true } : {}),
+      ...(composition ? { playFrame: true } : {}),
+      ...(dynamicPage ? { dynEngine: true } : {}),
     };
   }
 
@@ -6289,7 +6391,7 @@ export function renderComposedVariantPreview(
   // Shell), so "runtime, quote preview, and section-in-frame preview share
   // identical resolution" holds for the §7 field-size tier as well.
   const allSectionsHtml = renderVariantSectionsHtml(
-    resolvedSections,
+    resolved.sections,
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
@@ -6415,7 +6517,8 @@ async function composedVariantPreviewResponse(
     } else if (!isRecord(raw)) {
       fields["draft_frame_config"] = "draft_frame_config must be a JSON object or null";
     } else {
-      const v = validateFrameConfig(raw);
+      const theme = body["draft_theme"] === undefined ? owner.funnel.theme_json : body["draft_theme"];
+      const v = validateFrameConfig(frameForValidation(raw, theme));
       problems.push(...v.problems);
       if (v.config !== null) draftFrameConfig = raw;
     }
@@ -6565,7 +6668,7 @@ async function composedVariantPreviewResponse(
     // what is about to render.
     const previewFrame = resolveEffectiveFrameOnly({
       frame_config_json: draftFrameConfig === undefined ? owner.funnel.frame_config_json : draftFrameConfig === null ? null : JSON.stringify(draftFrameConfig),
-      theme_json: owner.funnel.theme_json,
+      theme_json: draftTheme === undefined ? owner.funnel.theme_json : draftTheme === null ? null : JSON.stringify(draftTheme),
       frame_overrides_json: draftFrameOverrides === undefined ? variant.frame_overrides_json : draftFrameOverrides === null ? null : JSON.stringify(draftFrameOverrides),
       // R2 P3 BLOCKER FIX: without this a template-seeded funnel resolved NO
       // frame here, so footerLegalPagePicks saw nothing and the canvas fell
@@ -6629,7 +6732,9 @@ async function composedVariantPreviewResponse(
   const effectiveOverridesForTheme: unknown =
     draftFrameOverrides === undefined ? parseJsonColumn(variant.frame_overrides_json ?? null) : draftFrameOverrides;
   const winningId = winningThemeId(effectiveThemeJsonForTheme, effectiveOverridesForTheme);
-  const themeRecord: ThemeRecord | null = winningId !== null ? await getThemeRecord(c.env.CACHE, winningId) : null;
+  // D9/B3: with the funnel's own values beside theme_id on top, as the live page draws it.
+  const themeRecord: ThemeRecord | null = withFunnelOwnValues(
+    winningId !== null ? await getThemeRecord(c.env.CACHE, winningId) : null, effectiveThemeJsonForTheme);
 
   // F18: "Preview in a quote" shows the real vehicle list (Year / Model with
   // the sample make). Reads nothing when no Section has a vehicle question.
@@ -6639,6 +6744,7 @@ async function composedVariantPreviewResponse(
     { sample: true },
   );
   const quoteDyn = await readPreviewQuoteDyn(c.env.DB, { quoteId: owner.quote.id, funnelId: owner.funnel.id, variantId: variant.id });
+  const header = await loadPreviewHeader(c.env.DB, quoteDyn, sections);
   // M02: the composed preview draws the funnel's part looks (in-memory rows only).
   applyQuotePartLooks(sections.map(section => ({ section })), quoteDyn);
   const progressCounter = previewProgressCounter(quoteDyn);
@@ -6647,6 +6753,7 @@ async function composedVariantPreviewResponse(
     funnel: owner.funnel,
     variant,
     sections,
+    header,
     siteBranding,
     progressCounter,
     quoteDyn,
@@ -6699,6 +6806,8 @@ async function composedVariantPreviewResponse(
     const backgrounds = flow?.screens?.flatMap(({ section, background, background_role }) =>
       background === "role" && background_role ? [{ section, background, background_role }] : []);
     if (backgrounds?.length) payload.play_backgrounds = backgrounds;
+    // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
+    payload.dyn_engine = preview.dynEngine === true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
@@ -8146,10 +8255,11 @@ function readFunnelV25State(
     const parsed = parseJsonColumn(frameRaw);
     if (isRecord(parsed)) {
       state.frameConfigured = true;
-      state.rawFrame = parsed;
+      // Both effective-frame checks and computeFunnelV25Problems validate this same funnel layer.
+      state.rawFrame = frameForValidation(parsed, funnel.theme_json);
       const compat = parsed["compat"];
       state.allowSectionChrome = isRecord(compat) && compat["allow_section_chrome"] === true;
-      const validation = validateFrameConfig(parsed);
+      const validation = validateFrameConfig(state.rawFrame);
       if (validation.config !== null) {
         state.effectiveFrameConfig = effectiveFrame(validation.config, null, null, savedTemplateDefaults).frame;
       }
@@ -8157,7 +8267,8 @@ function readFunnelV25State(
   }
   const themeRaw = funnel.theme_json;
   if (typeof themeRaw === "string" && themeRaw.trim() !== "") {
-    const parsed = parseJsonColumn(themeRaw);
+    // S2-R7: looks / the engine marker are not theme data — a looks-only funnel gains no theme lint.
+    const parsed = editorThemeJson(parseJsonColumn(themeRaw));
     if (isRecord(parsed)) state.theme = validateTheme(parsed).theme;
   }
   return state;
@@ -8241,7 +8352,8 @@ async function computeFunnelV25Problems(
         fix_url: fixQuote,
       });
     } else {
-      const validation = validateTheme(parsed);
+      // D9/B3: the funnel's own values beside theme_id passed the saved theme's own gate when saved.
+      const validation = validateTheme(withoutFunnelOwnValues(parsed));
       for (const p of validation.problems) {
         problems.push({
           ...p,

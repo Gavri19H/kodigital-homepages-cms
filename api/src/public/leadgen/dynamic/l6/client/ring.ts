@@ -44,8 +44,14 @@ registerDrawer("ring", ctx => {
     viewBox: `0 0 ${viewWidth} ${viewHeight}`, width, height: viewHeight * width / viewWidth,
     style: `grid-area:${centre && !half ? "1 / 1 / 6" : "1 / 1"};max-width:100%;height:auto`,
   });
-  root.style.display = "grid";
-  root.style.placeItems = "center";
+  // Keep the default layout below the chart look's display rule, including on a fallback host.
+  if (document.head && !document.getElementById("lg-dyn-ring-layout")) {
+    const style = document.createElement("style");
+    style.setAttribute("id", "lg-dyn-ring-layout");
+    style.textContent = "[data-lg-ring-grid]{display:grid;place-items:center}";
+    document.head.appendChild(style);
+  }
+  root.setAttribute("data-lg-ring-grid", "");
   // The server reserves space for a full, large ring.
   if (half || width < viewWidth) root.style.minHeight = "0";
   if (half) root.style.gridTemplateColumns = "minmax(0, 1fr)";

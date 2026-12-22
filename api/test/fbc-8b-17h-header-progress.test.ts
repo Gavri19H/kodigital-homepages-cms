@@ -114,7 +114,7 @@ it("accounts for every catalogue control and gives each remaining dependency a l
   const pendingReasons = Object.fromEntries(Object.entries(spec.pendingReasons!).filter(([id]) => owned(id)));
   // K5 adds Brand name, Header row height, Counter total and Start offset. K1 adds two progress label colours.
   expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(21);
-  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(21);
+  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(25);
   // contract theme-progress Step names, L8b-42: bound to the sections.segments list (conductor ruling round 44).
   // P15 (integrator H2/H3/H4): Logo (incl. No logo) and the logo's screen-reader description have storage now.
   expect(pending).toEqual([]);

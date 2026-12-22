@@ -77,6 +77,10 @@ export const addTimerPopupRoute: DynAdminRoute = {
     const issues = validatePopups(settings);
     if (issues.length) return c.json({ error: issues[0]!.message }, 400);
     const json = JSON.stringify(settings);
+    // Slice 3.1d: a save that would switch a funnel's engine is refused.
+    const { engineSwitchRefusal } = await import("../../look/engine-guard");
+    const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: row.id, area: "popups", json }] });
+    if (refused) return c.json(refused, 409);
     const write = row.json === null
       ? db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'popups', ?) ON CONFLICT DO NOTHING").bind(row.id, json)
       : db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ?, updated_at = datetime('now') WHERE quote_id = ? AND area = 'popups' AND json = ?").bind(json, row.id, row.json);

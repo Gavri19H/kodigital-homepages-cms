@@ -195,6 +195,9 @@ export interface RenderQuoteFrameInput {
   adminPreview?: boolean;
   // An admin preview can supply the site's settings URL alongside the chip.
   siteSettingsHref?: string | null;
+  // CR-S9-4 (draw-api v1 §10, S9's header area): HTML put in the header row — left first, centre after the logo (and
+  // step counter), right last. Absent or "" → bytes unchanged. Drawn only where the header row is (header enabled).
+  headerSlots?: { left?: string; centre?: string; right?: string };
 }
 
 export interface RenderLegacyShellInput {
@@ -622,8 +625,10 @@ function renderHeaderRegion(
     ? headerBackStyle(counter?.side, h.logo_align === "center")
     : "";
   const align = input.headerScreen?.logo_align;
+  const slots = input.headerSlots;
   return brandStyle + (counter?.style ?? "") + backStyle + headerRowStyle(input, design, !!backHtml, counter?.side) +
-    region(TEMPLATE_HEADER_REGION[frame.template], classes, backHtml + logo + (counter?.html ?? "") + extrasHtml + headerRightHtml,
+    region(TEMPLATE_HEADER_REGION[frame.template], classes, (slots?.left ?? "") + backHtml + logo + (counter?.html ?? "") +
+      (slots?.centre ?? "") + extrasHtml + headerRightHtml + (slots?.right ?? ""),
       align ? ` data-lg-logo-align="${escapeHtml(align)}"` : "");
 }
 
@@ -804,6 +809,10 @@ function brandingMarkUrl(branding: SiteBranding | null): string | null {
   return cssSafeMarkUrl(branding.logo_url);
 }
 
+const BACK_ROUND_CHEVRON_SVG =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M11 4L6 9L11 14" ' +
+  'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 // 11 §11.2 back — one affordance per frame_config.back; the BackButton preset
 // emits the engine's [data-lg-back] hook. Initial visibility is engine-owned
 // (setBackVisible hides it while back_stack is empty ⇒ hidden on the first
@@ -833,7 +842,8 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
   // Round icons already hide the original label via CSS. Only omit its
   // markup when the operator explicitly cleared it, retaining an accessible name.
   const round = back.style === "round_icon" && !back.label.trim() && registeredFrameProgressStyle(progress.style);
-  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
+  let btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
+  if (back.style === "round_icon") btn = btn.replace(/<\/button>$/, `${BACK_ROUND_CHEVRON_SVG}</button>`);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }

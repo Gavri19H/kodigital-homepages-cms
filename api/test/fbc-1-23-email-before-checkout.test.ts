@@ -11,6 +11,7 @@ import { DEFAULT_OFFER_SETTINGS, type OfferDoc } from "../src/public/leadgen/dyn
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Funnel = Id & { variants: Id[] };
@@ -85,6 +86,7 @@ beforeEach(async () => {
   quote = await newQuote("Membership");
   funnel = quote.funnels[0]!;
   variant = funnel.variants[0]!;
+  await markNewerEngine(db, funnel.public_id); // CR-S2-8: Checkout and Plan cards parts are newer-engine features
 });
 afterEach(() => {
   try { expect(fetch).not.toHaveBeenCalled(); }
@@ -130,6 +132,7 @@ it("checks each active arm independently and never counts an email beside or aft
   await place([[pay]], variant);
   expect(await emailRows()).toEqual([expected(pay, "pay")]);
   const second = await save<Funnel>("POST", "/quotes/" + quote.public_id + "/funnels", { funnel_name: "Second" });
+  await markNewerEngine(db, second.public_id); // CR-S2-8: the second funnel places the same Checkout
   await place([[pay]], second.variants[0]);
   expect((await emailRows()).map(row => row.key).sort()).toEqual([expected(pay, "pay").key, expected(pay, "pay", second).key].sort());
   await save("PATCH", "/funnels/" + second.public_id, { status: "archived" });
@@ -160,6 +163,7 @@ it("returns only the requested section's findings across shared pages, variant p
   const account = await offer("Club", "app_account");
   const pay = await section("Checkout", [checkout("pay", { offer: account.id })]);
   const other = await newQuote("Renewals");
+  await markNewerEngine(db, other.funnels[0]!.public_id); // CR-S2-8: the other quote's funnel places the same Checkout
   const copy = { type: "TextBlock", question_id: "copy", props: { text: "{{unknown}}" } };
   const unrelated = await section("More information", [copy]);
   const unplaced = await section("Library only", [copy]);
@@ -189,6 +193,7 @@ it("includes older shared pages with direct section placements in the section an
   const account = await offer("Club", "app_account");
   const pay = await section("Payment", [checkout("pay", { offer: account.id })]);
   const other = await newQuote("Earlier import");
+  await markNewerEngine(db, other.funnels[0]!.public_id); // CR-S2-8: the other quote's funnel shares the Checkout page
   await shared(pay, other);
   // Represent a saved pre-slot placement (resolver.ts:2173-2186) using the API-created rows.
   db.prepare("UPDATE leadgen_funnel_variant_sections SET quote_id = NULL, variant_id = ?, slot_id = NULL WHERE quote_id = ?")

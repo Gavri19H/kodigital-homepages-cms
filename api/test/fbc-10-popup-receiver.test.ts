@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -53,6 +54,7 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
       quote_name: "Membership", activity: "quote_funnel", verticals: ["life"],
     }, 201);
     quote = created.public_id as string;
+    await markNewerEngine(db); // CR-S2-8 (fix round 2): pop-ups are a newer-engine feature (the pop-up rules save is guarded; its area is an engine input)
   });
   afterEach(() => { vi.unstubAllGlobals(); db.close(); });
 

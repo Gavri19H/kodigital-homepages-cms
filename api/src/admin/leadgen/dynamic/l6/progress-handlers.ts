@@ -140,6 +140,10 @@ export const progressPutRoute: DynAdminRoute = {
     // A stored area turns the dynamic engine on for a live classic funnel. Saving the
     // no-row default (neither style on), or the stored bytes again, never writes.
     if (snapshot.json === null ? Object.keys(settings).length === 0 : snapshot.json === json) return c.json(settings);
+    // Slice 3.1d: a save that would switch a funnel's engine is refused.
+    const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
+    const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: snapshot.id, area: "progress", json }] });
+    if (refused) return c.json(refused, 409);
     const result = await c.env.DB.prepare(`
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
       SELECT q.id, 'progress', ?, datetime('now') FROM leadgen_quotes q WHERE q.id = ? AND ${guard}

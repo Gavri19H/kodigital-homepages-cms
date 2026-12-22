@@ -17,6 +17,10 @@
 //   - validateTheme — typed, path-precise `problems[]` per 03 §3.6.
 
 import type { FunnelDesign } from "./registry";
+// Type only: look/shape.ts reads this module's font list when it loads.
+// ponytail: look/shape.ts `Looks`, written out here: dynamic/*/client imports this file into the browser-only
+// tsconfig.runtime.json program, and look/shape reaches the Worker modules (dynamic/registry → handlers).
+type Looks = Record<string, Record<string, string | number | boolean | number[] | Record<string, unknown>>>;
 
 // ---------------------------------------------------------------------------
 // 03 §3.6 validation problem shape (shared by frame + theme validators; the
@@ -804,19 +808,133 @@ export interface VariantThemeOverrides {
 
 // A theme_json value that references a theme RECORD by id rather than
 // carrying inline settings. Mutually exclusive with the legacy ThemeJson keys
-// (§10.1 "NULL ⇒ legacy default look" — a {theme_id} value is the ONLY key
-// present; validateTheme rejects a mix of theme_id + legacy keys).
+// (§10.1 "NULL ⇒ legacy default look" — validateTheme rejects a mix of
+// theme_id + legacy keys). Looks (draw-api v1 §2, D9/B3): beside theme_id it
+// may also hold the funnel's own `looks` and the engine marker `engine`; they
+// are not theme settings, so a reference stays a reference (the funnel keeps
+// its saved theme and its engine). D9/B3 (owner decision, 12-17: "the funnel's
+// own edit wins for values edited after the release"): beside theme_id it may
+// also hold the funnel's OWN values of its saved theme's settings, each at the
+// saved theme record's own place (roles.page_bg, dyn.popups…) — what was edited
+// in that funnel's editor (THEME_OWN_VALUE_KEYS; a group holding no value is
+// none). A reference with own values is still a reference.
 export interface ThemeIdRef {
   theme_id: string;
 }
+
+const THEME_REF_KEYS: ReadonlySet<string> = new Set(["theme_id", "looks", "engine"]);
+
+// D9/B3: the saved theme record's settings a funnel can hold its own value of — not the name (the saved theme's
+// own) nor looks (the funnel's own looks keep their own key).
+export const THEME_OWN_VALUE_KEYS = [
+  "roles", "typography", "controls", "spacing", "extra_roles", "button_style", "button_defaults", "card_defaults",
+  "scales", "dyn",
+] as const;
+const OWN_VALUE_KEYS: ReadonlySet<string> = new Set(THEME_OWN_VALUE_KEYS);
+const holdsValue = (value: unknown): boolean =>
+  isRecord(value) ? Object.values(value).some(holdsValue) : value !== null && value !== undefined;
 
 export function isThemeIdRef(value: unknown): value is ThemeIdRef {
   return (
     isRecord(value) &&
     typeof value["theme_id"] === "string" &&
     value["theme_id"].trim() !== "" &&
-    Object.keys(value).length === 1
+    Object.keys(value).every(key => THEME_REF_KEYS.has(key) || (OWN_VALUE_KEYS.has(key) && holdsValue(value[key])))
   );
+}
+
+function ownValuesOf(themeJson: unknown): { themeId: string; own: Record<string, unknown> } | null {
+  let value = themeJson;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!isThemeIdRef(value)) return null;
+  const own = Object.fromEntries(Object.entries(value).filter(([key]) => OWN_VALUE_KEYS.has(key)));
+  return Object.keys(own).length > 0 ? { themeId: value.theme_id, own } : null;
+}
+
+// D9/B3: a funnel's own values beside theme_id (stored text or parsed value), or null (none — every funnel today).
+export function funnelOwnThemeValues(themeJson: unknown): Record<string, unknown> | null {
+  return ownValuesOf(themeJson)?.own ?? null;
+}
+
+// D9/B3: a parsed theme_json as a theme check (validateTheme) reads it — without the funnel's own values beside
+// theme_id; the value itself when it holds none.
+export function withoutFunnelOwnValues<T>(value: T): T {
+  if (ownValuesOf(value) === null) return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => !OWN_VALUE_KEYS.has(key))) as T;
+}
+
+// D9/B3: the saved theme record a funnel draws with — its own values beside theme_id on top, merged the way a saved
+// theme's PATCH merges a body (themes-handlers.ts: each group key by key, a null clears it; each named dyn group
+// whole), so the funnel draws exactly as its saved theme would with the same edit, and no other funnel moves. Only on
+// the funnel's own saved theme (a variant's theme_id is a clean switch, §10.1). No own value: the record itself.
+export function withFunnelOwnValues<T extends ThemeRecord | null | undefined>(record: T, funnelThemeJson: unknown): T {
+  if (!record) return record;
+  const found = ownValuesOf(funnelThemeJson);
+  if (found === null || found.themeId !== record.id) return record;
+  const next: Record<string, unknown> = { ...record };
+  for (const [key, value] of Object.entries(found.own)) {
+    if (!isRecord(value)) {
+      next[key] = value;
+      continue;
+    }
+    const base = next[key];
+    const group: Record<string, unknown> = { ...(isRecord(base) ? base : {}), ...value };
+    for (const field of Object.keys(group)) if (group[field] === null) delete group[field];
+    next[key] = group;
+  }
+  return next as T;
+}
+
+// What a funnel's theme_json (stored text or parsed value) holds, ignoring `looks` and `engine` (not theme settings,
+// draw-api v1 §2): "none" = no theme of its own (NULL, unreadable, {} or only looks/engine), "ref" = theme_id plus
+// only looks/engine (a saved theme) or its own values of that saved theme (D9/B3, isThemeIdRef), "inline" = any other
+// key (its own theme). Storing a look or the engine marker on a funnel with no theme_json never makes it read as
+// having its own theme.
+export type ThemeJsonKind = "none" | "ref" | "inline";
+
+export function themeJsonKind(value: unknown): ThemeJsonKind {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return "none";
+    }
+  }
+  if (!isRecord(parsed)) return "none";
+  const keys = Object.keys(parsed).filter(key => key !== "looks" && key !== "engine");
+  if (keys.length === 0) return "none";
+  return (keys.length === 1 && keys[0] === "theme_id") || isThemeIdRef(parsed) ? "ref" : "inline";
+}
+
+// What the editor reads of a funnel's theme_json (S2-R7): the value without `looks` and `engine` (stored there by
+// draw-api v1 §2, but not theme settings — the look panel reads looks through its own field), and null when nothing
+// else is left, so a funnel holding only looks reads exactly like one with no theme. Stored text in → text out (the
+// same text when it holds neither key); a parsed value in → a parsed value out. Serve and draw paths read the stored
+// value, never this. D9/B3: nor the funnel's own values beside theme_id — every editor keeps reading {theme_id} (a
+// funnel on a saved theme); the saved theme's rows read them through GET /funnels/:id/theme `own`.
+export function editorThemeJson<T>(value: T): T | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+  if (!isRecord(parsed)) return value;
+  const ref = isThemeIdRef(parsed);
+  const drop = (key: string) => key === "looks" || key === "engine" || (ref && OWN_VALUE_KEYS.has(key));
+  if (!Object.keys(parsed).some(drop)) return value;
+  const rest = Object.fromEntries(Object.entries(parsed).filter(([key]) => !drop(key)));
+  if (Object.keys(rest).length === 0) return null;
+  return (typeof value === "string" ? JSON.stringify(rest) : rest) as T;
 }
 
 // §10.4 record example's 7 authoring roles — a CURATED subset of the 14
@@ -1503,6 +1621,8 @@ export interface ThemeRecord {
   // Absent => byte-identical.
   card_defaults?: ThemeCardDefaults;
   scales?: ThemeRecordScales;
+  // Looks (draw-api v1 §2): the saved theme's look values per page element. Absent => byte-identical.
+  looks?: Looks;
 }
 
 export interface ThemeRecordScales {
@@ -2851,6 +2971,42 @@ function scaleDisplayFontSizes(design: EffectiveFunnelDesign, factor: number): v
   }
 }
 
+/** The size before a text look, following funnelChromeCss (including its later fixed-size overrides).
+ * A Text heading keeps the h2 size. Surfaces without a type token use the page's root size, so nested
+ * elements of the same role don't compound the factor. */
+export function themeTextSize(design: EffectiveFunnelDesign, role: string, selector: string, phone: boolean): string {
+  switch (role) {
+    case "headline":
+      if (selector === "h2.lg-text-heading") return "1.5em";
+      return phone ? design.headline.fontSizeMobile : design.headline.fontSizeDesktop;
+    case "sub_line": return "15px";
+    case "helper_text":
+    case "error_text": return design.validation.errorFontSize;
+    case "legal_text": return "0.75rem";
+    case "field_label":
+      return selector.includes(":has(") && readFieldDefaults(design)?.label === "inside_field"
+        ? "0.75rem" : design.subheadline.fontSize;
+    case "progress_label":
+      if (selector.includes("[data-lg-dyn-progress]")) return "10px"; // l6 progress and progress-preview
+      return selector.includes(".lg-frame-progress-") ? "0.75rem" : "0.7rem";
+    case "answer_text":
+      if (selector === ".lg-tscard-title" && phone) return "14.5px";
+      return selector === ".lg-card-title" || selector === ".lg-tscard-title"
+        ? design.iconCard.titleFontSize : design.primaryButton.fontSize;
+    case "answer_picture":
+      if (selector === ".lg-card-icon") return design.iconCard.iconSize;
+      return selector === ".lg-card-img-placeholder" ? "0.75rem" : "1em";
+    case "pinned_bar":
+    case "answer_card":
+      return selector.includes(".lg-continue") || selector.includes(".lg-btn-answer") ? design.primaryButton.fontSize : "1rem";
+    case "button":
+    case "button_text": return design.primaryButton.fontSize;
+    case "back_button": return design.backButton.fontSize;
+    case "input": return design.input.fontSize;
+    default: return "1rem";
+  }
+}
+
 // Exported for X07 (presets.ts "Answer text" size step): the SAME scaler the
 // theme's own s/m/l text ramp uses, so a choice's S/L text lands on the same
 // arithmetic as the theme's (px/rem/em; anything else passes through).
@@ -2949,7 +3105,8 @@ export { compositeHexOver, parseHexColor, relativeLuminance };
 // but flagged (legacy-literal rule, §9.3/§9.4). `theme` is non-null iff no
 // error-severity problem was found (warnings alone keep the theme). v3.1
 // §10.1: a `{theme_id}` reference is ALSO accepted — structurally only (a
-// non-empty string, alone); the referenced id's EXISTENCE is a KV lookup this
+// non-empty string, alone or beside `looks` / `engine`, isThemeIdRef); the
+// referenced id's EXISTENCE is a KV lookup this
 // pure validator cannot perform (the write-path handler checks it, §10.1).
 //
 // `theme` KEEPS the `ThemeJson | null` declared shape (not widened to
@@ -2982,6 +3139,10 @@ const THEME_TOP_KEYS: ReadonlySet<string> = new Set([
   "field_defaults",
   // C-34: the funnel's own dyn group (groups are checked by the admin PUT; here only its shape).
   "dyn",
+  // Looks (draw-api v1 §2): the funnel's own look values and the engine marker are not theme settings. They are
+  // checked where they are saved (the admin PUT); here they never make the inline theme invalid.
+  "looks",
+  "engine",
 ]);
 
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -3149,12 +3310,16 @@ export function validateTheme(raw: unknown): ThemeValidation {
   // shape from the legacy inline theme below — checked FIRST so a theme_id
   // value never falls through to the legacy per-key checks (which would
   // otherwise reject `theme_id` as an unrecognised top-level key).
+  // D9/B3: a funnel's own values beside theme_id are not theme_json settings
+  // here (a mix stays refused): the funnel PUT checks them with the saved
+  // theme's own gate, and every theme check reads the value without them
+  // (withoutFunnelOwnValues).
   if ("theme_id" in raw) {
-    if (!isThemeIdRef(raw)) {
+    if (!isThemeIdRef(raw) || Object.keys(raw).some(key => !THEME_REF_KEYS.has(key))) {
       push(
         "error",
         "theme.theme_id",
-        Object.keys(raw).length > 1
+        Object.keys(raw).some(key => !THEME_REF_KEYS.has(key))
           ? "theme_id can't be combined with other theme settings."
           : "theme_id must be a non-empty string.",
       );

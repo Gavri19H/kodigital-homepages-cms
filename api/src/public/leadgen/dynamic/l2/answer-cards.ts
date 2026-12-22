@@ -21,16 +21,20 @@ const picked = ':is(.lg-selected,[aria-checked="true"],[aria-pressed="true"],[da
 const words = ":is(.lg-btn-label,.lg-card-title,.lg-card-desc,.lg-tscard-title,.lg-tscard-subtitle,.lg-l2-sub,.lg-answer-label)";
 const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,#1b3a5c)))";
 
+// The picked tick is on when the look shows it, or when no look hides it and the theme field is on.
+const pickedTick = (field: unknown, tick: unknown) => tick === "show" || (tick !== "hide" && field === true);
+
 // The dynamic page sheet is also used by the Studio preview and Play. The theme's
 // classic card rules stay byte-stable. A band with its own tick already marks the
 // selection, and a rising photo over a pill already carries its circular crop.
-export function photoCardCss(setting: unknown): string {
+// `tick` = the effective answer_card state.picked.tick look value: "show" / "hide" overrides the theme field.
+export function photoCardCss(setting: unknown, tick?: unknown): string {
   const look = record(setting);
   const grid = '.lg-card-grid[data-component-type="ImageCardAnswerGrid"]';
   if (look.picture === "round_pop" && look.label === "pill") {
     return `${grid} > button.lg-card:has(> .lg-card-img)::before{content:none}`;
   }
-  if (look.label === "band" && look.selected_tick === true) {
+  if (look.label === "band" && pickedTick(look.selected_tick, tick)) {
     return `${grid}:not([data-r6-answer-picked]) > button.lg-card${picked}:has(> .lg-card-img){` +
       "border-color:transparent;box-shadow:none;background:var(--lg-answer-bg,var(--lg-dyn-role-card_background,#fff))}";
   }
@@ -56,7 +60,7 @@ function liveValueCss(root: string, look: Record<string, unknown>, design: Effec
 // Size and selected_marker predate dynamic option groups. Read the same fields in the
 // public DTO and in Studio, without adding a pack or changing the classic renderer.
 export function answerCardCss(
-  nodes: unknown, theme: EffectiveFunnelDesign = defaultFunnelDesign, sectionId?: string, themeDyn?: ThemeDyn,
+  nodes: unknown, theme: EffectiveFunnelDesign = defaultFunnelDesign, sectionId?: string, themeDyn?: ThemeDyn, tick?: unknown,
 ): string {
   if (!Array.isArray(nodes)) return "";
   // Copied screens can retain the same question ids. The Studio canvas contains a single section.
@@ -64,7 +68,7 @@ export function answerCardCss(
   let css = "";
   for (const value of nodes) {
     const node = record(value);
-    css += answerCardCss(node.children, theme, sectionId, themeDyn);
+    css += answerCardCss(node.children, theme, sectionId, themeDyn, tick);
     if (!node.question_id) continue;
     const root = attr("data-component-type", node.type) + attr("data-question-id", node.question_id);
     const design = record(node.design_overrides);
@@ -229,7 +233,7 @@ export function answerCardCss(
         // Only a filled selection replaces the surface. A row's own marker overrides
         // the part, which in turn overrides the theme, including its outline ring.
         const themeMark = readButtonStyle(theme)?.selected === "mark" ||
-          (node.type === "ImageCardAnswerGrid" && themeDyn?.card_look?.selected_tick === true);
+          (node.type === "ImageCardAnswerGrid" && pickedTick(themeDyn?.card_look?.selected_tick, tick));
         const marker = props.selected_marker ?? record(dyn.field_appearance).marker ?? record(dyn.answer_style).picked ??
           record(dyn.multi_style).picked_look ?? record(dyn.binary_look).picked ?? (themeMark ? "mark" : themeDyn?.motion?.selected);
         let state = `:not(${picked})`;

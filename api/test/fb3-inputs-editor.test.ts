@@ -157,8 +157,8 @@ it("P4.27-colour P4.28 P4.29 saves five-bar icons with separate ink and no type 
     ui.colour("style/more-style/icon-colour", "#DC4B4B");
     ui.levels();
   }, {
-    type: "ButtonAnswerGroup", design_overrides: { iconColor: "own_dc4b4b" },
-    props: { dyn: { choice_look: { look: "picture_right", min_height: 84 }, answer_media: { items: {
+    type: "ButtonAnswerGroup", look: { answer_picture: { "text.colour": "#dc4b4b" }, answer_card: { "place.variant": "picture_right" } },
+    props: { dyn: { choice_look: { min_height: 84 }, answer_media: { items: {
       beginner: { kind: "icon", icon: "signal-5-1" }, intermediate: { kind: "icon", icon: "signal-5-3" },
       advanced: { kind: "icon", icon: "signal-5-5" },
     } } } },
@@ -219,10 +219,10 @@ it("P2.33 saves an exact box and native email label", async () => {
     const link = ui.input("style/link-the-label-to-the-email-box");
     link.checked = true;
     link.fire("change");
-  }, { props: { dyn: { label_for_input: true, field_appearance: {
-    box_fill: "own_ffffff", box_height: 56, box_radius: 14, border_width: 2, border_opacity: 10, border_colour: "own_0f1f3d",
-    label_size: 13, label_weight: 600,
-  } } } }, ui => expect(ui.input("style/link-the-label-to-the-email-box").checked).toBe(true));
+  }, { props: { dyn: { label_for_input: true, field_appearance: { box_height: 56, border_opacity: 10, label_size: 13, label_weight: 600 } } },
+    look: { input: { "box.fill.colour": "#ffffff", "box.corners.all": 14,
+      "box.border.width": 2, "box.border.style": "solid", "box.border.colour": "#0f1f3d" } } },
+  ui => expect(ui.input("style/link-the-label-to-the-email-box").checked).toBe(true));
 });
 
 it("P2.60 saves the individual account field styling", async () => {

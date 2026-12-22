@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, afterEach, expect, it, vi } 
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { openCatalogue } from "./helpers/catalogue-store";
 import { carrierBody } from "./helpers/leadgen-analytics-harness";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { evaluateRegionRules } from "../src/leadgen/rules";
 import { pickWaterfall, evaluateOfferRules } from "../src/leadgen/auction-rules";
 import { loadAuctionBundle } from "../src/public/leadgen/auction/engine";
@@ -27,6 +28,7 @@ let lead: string, split: string;
 const calls: { url: string; init?: RequestInit }[] = [], blocked: string[] = [];
 beforeAll(async () => {
   db = await openCatalogue();
+  await markNewerEngine(db.db, db.quote.funnels[0].public_id); // CR-S2-8: the catalogue screen's answer-to-offer map and splits are newer-engine features
   Object.assign(db.environment, { LEADGEN_OFFER_TOKEN_KEY: crypto.randomUUID(), LEADGEN_CONFIG_SIGNING_KEY: crypto.randomUUID() });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const target = String(url);

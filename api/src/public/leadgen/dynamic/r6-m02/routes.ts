@@ -180,6 +180,10 @@ export const partLooksPutRoute: DynAdminRoute = {
     const json = JSON.stringify(next);
     // The stored bytes again: no write, no cache purge.
     if (row.json === json) return c.json({ funnels: [funnelOf(row)] });
+    // Slice 3.1d: a save that would switch a funnel's engine is refused.
+    const { engineSwitchRefusal } = await import("../../look/engine-guard");
+    const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: row.quote_id, area: PART_LOOKS_AREA, json }] });
+    if (refused) return c.json(refused, 409);
     await c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
       VALUES (?, ?, ?, datetime('now'))
       ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`)

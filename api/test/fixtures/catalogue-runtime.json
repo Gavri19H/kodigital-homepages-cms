@@ -201,17 +201,27 @@
     "SearchableDropdownQuestion / Closed box",
     "SearchableDropdownQuestion / Scroll wheel"
   ],
-  "part-bars-chart/animation/bars-grow": 1,
-  "part-bars-chart/animation/each-bar-takes": 1,
-  "part-bars-chart/animation/gap-between-bars": 1,
-  "part-bars-chart/animation/numbers-count-up-with-the-bars": 1,
-  "part-bars-chart/animation/speed": 1,
-  "part-bars-chart/content/answer-whose-taps-set-the-order": 1,
-  "part-bars-chart/content/number-in-the-headline-follows-the-bars-shown": 1,
-  "part-bars-chart/content/order": 1,
-  "part-bars-chart/content/show-at-least-fills-with-the-first-hidden-bars": 1,
-  "part-bars-chart/content/show-at-most": 1,
-  "part-bars-chart/content/values-from-answers": 1,
+  "part-bars-chart/animation/bars-grow": 2,
+  "part-bars-chart/animation/each-bar-takes": 2,
+  "part-bars-chart/animation/gap-between-bars": 2,
+  "part-bars-chart/animation/numbers-count-up-with-the-bars": 2,
+  "part-bars-chart/animation/speed": 2,
+  "part-bars-chart/content/answer-whose-taps-set-the-order": 2,
+  "part-bars-chart/content/number-in-the-headline-follows-the-bars-shown": 2,
+  "part-bars-chart/content/order": 2,
+  "part-bars-chart/content/show-at-least-fills-with-the-first-hidden-bars": 2,
+  "part-bars-chart/content/show-at-most": 2,
+  "part-bars-chart/content/values-from-answers": 2,
+  "part-bars-chart/style/look": 1,
+  "part-bars-chart/style/segment-corners": [
+    "Visual:bars"
+  ],
+  "part-bars-chart/style/segment-count": [
+    "Visual:bars"
+  ],
+  "part-bars-chart/style/segment-gap": [
+    "Visual:bars"
+  ],
   "part-beforeafter/animation/handle-hint": [
     "ImageBlock?props.dyn.compare / Side by side"
   ],
@@ -608,6 +618,9 @@
   "part-scale/animation/takes": 1,
   "part-scale/content/show-the-title-on-the-page": 1,
   "part-scale/content/values-from-answers": 1,
+  "part-scale/style/segment-corners": 1,
+  "part-scale/style/segment-count": 1,
+  "part-scale/style/segment-gap": 1,
   "part-scratch/action/pop-up": 5,
   "part-scratch/action/price-list": 5,
   "part-scratch/action/saved-as": 5,
@@ -741,5 +754,9 @@
   "theme-header/header/counter-side": 1,
   "theme-header/header/counter-total": 1,
   "theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header": 1,
-  "theme-progress/style/count-the-current-screen-as-done": 1
+  "theme-progress/style/count-the-current-screen-as-done": 1,
+  "theme-progress/style/segment-corners": 1,
+  "theme-progress/style/segment-gap": 1,
+  "theme-progress/style/step-labels": 1,
+  "theme-progress/style/step-look": 1
 }

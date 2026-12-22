@@ -6,6 +6,7 @@ import type { Env } from "../src/env";
 import * as theme from "../src/public/leadgen/designs/theme";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Funnel = Id & { variants: Id[] };
@@ -57,6 +58,7 @@ beforeEach(async () => {
   quote = await save<Quote>("POST", "/quotes", { quote_name: "Timer contrast", activity: "quote_funnel", verticals: ["life"] });
   funnel = quote.funnels[0]!;
   variant = funnel.variants[0]!;
+  await markNewerEngine(sqlite, funnel.public_id); // CR-S2-8: Timer parts and Values timers are newer-engine features
 });
 afterEach(() => {
   try { expect(fetch).not.toHaveBeenCalled(); }

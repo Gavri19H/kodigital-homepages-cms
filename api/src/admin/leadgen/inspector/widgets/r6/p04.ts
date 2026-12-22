@@ -61,9 +61,15 @@ registerInspectorWidget({
     return name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, ' ');
   }
   var drawings = ${jsonForScriptTag(variantDrawings())};
+  // ui-sections passes decideEngine's result to renderSectionStudio, which emits this mount
+  // exactly on newer-engine pages (even when hidden). Only change this page's parsed binding.
+  var carMarker = data.bindings[${jsonForScriptTag(variantIds["car-marker"])}];
+  if (carMarker && document.querySelector('[data-studio-module="header-part"]')) {
+    carMarker.forTypes = carMarker.config.forTypes;
+  }
   function variantFields(mode, node) {
     var appearance = 'props.dyn.field_appearance.';
-    var card = ['ButtonAnswerGroup','IconCardAnswerGrid','ImageCardAnswerGrid'].indexOf(node.type) >= 0;
+    var card = mode === 'car-marker' && carMarker.config.forTypes.indexOf(node.type) >= 0;
     if (mode === 'button-shadow') return [['None','props.dyn.button_style.shadow','none'], ['Soft','props.dyn.button_style.shadow','soft']];
     if (mode === 'name-boxes') return [
       ['First and last'], ['First only', appearance + 'boxes', 'first'], ['Full name in one box','props.dyn.input_look.name_full',true]
@@ -85,6 +91,12 @@ registerInspectorWidget({
   }
   function variant(slot, ctx, node) {
     var mode = ctx.config.use;
+    // Only make and year draw choice buttons. The engine resets hidden on each forTypes match.
+    if (mode === 'car-marker' && carMarker.forTypes && ['make','year'].indexOf(readPath(node, 'props.vehicle_asks')) < 0) {
+      slot.closest('[data-insp-control]').hidden = true;
+      slot.collectField = function () {};
+      return;
+    }
     var options = variantFields(mode, node);
     var initial = options.find(function (item) { return item[1] && readPath(node, item[1]) === item[2]; });
     var fallback = mode === 'dropdown-look' ? 'Box with arrow' : mode === 'car-marker' ? 'Funnel default' : options[0][0];

@@ -11,6 +11,7 @@ import { defaultFunnelDesign as design } from "../src/public/leadgen/designs/def
 import { __resetDynamicRegistryForTests, registerDynOptionGroup } from "../src/public/leadgen/dynamic/registry";
 import { parseHtml } from "./helpers/mini-dom";
 import { call, createDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const question: LeadgenComponentNode = {
   type: "TwoButtonYesNo", question_id: "ready", question_key: "ready", internal_field: "ready", answer_type: "boolean",
@@ -111,6 +112,7 @@ describe("additional ContinueButton actions", () => {
     });
     expect(quote.status).toBe(201);
     const [funnel] = quote.json.funnels as [{ id: number; variants: [{ id: number }] }];
+    await markNewerEngine(db, funnel.id); // CR-S2-8: a button action (the lane option group "action") is a newer-engine feature
     const frame = await call(db, "PUT", `${api}/funnels/${funnel.id}/frame`, {
       frame_config_json: { version: 1, template: "centered" },
     });

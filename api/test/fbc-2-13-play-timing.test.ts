@@ -6,6 +6,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const timer = (seconds: number) => ({ mode: "timer", seconds, fill: false });
@@ -154,6 +155,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     "K5 plays Back %s and keeps the selected version's header counter on a later screen", async position => {
     const quote = await save<Quote>("/quotes", { quote_name: "Play header", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-6: the counter/back frame is a newer-engine feature
     const first = await saveSection("Welcome"), current = await saveSection("Goals");
     await save("/variants/" + variant.public_id, { sections: [first, current].map(s => ({ section_id: s.id })) }, "PUT");
     const frame = { version: 1, template: "centered", header: { logo_source: "manual", logo_media_id: "brand.png",
@@ -190,6 +192,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     const frame = JSON.parse(fixtures.find(f => f.quote_id === 16)!.frame_config_json!);
     const quote = await save<Quote>("/quotes", { quote_name: "Walk Back", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-6: the walk frame draws on the newer engine
     const first = await saveSection("Before"), current = await saveSection("Plan");
     await save("/variants/" + variant.public_id, { sections: [first, current].map(s => ({ section_id: s.id })) }, "PUT");
     await save("/funnels/" + funnel.public_id + "/frame", { frame_config_json: frame }, "PUT");
@@ -280,6 +283,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("A21 Play keeps the named steps and their authored colours when starting at a later screen", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Step colours", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-6: named steps are a newer-engine feature
     const first = await saveSection("Start"), current = await saveSection("Details"), last = await saveSection("Next");
     await save("/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: first.id }] });
     await save("/variants/" + version.public_id, { sections: [{ section_id: current.id }, { section_id: last.id }] }, "PUT");
@@ -306,6 +310,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("starts at the picked funnel's shared first screen, keeps the later draft and includes its real timed pop-up", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Play timings", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: timers, a reveal and a pop-up rule are newer-engine features
     const first = await saveSection("Welcome", { continue_timing: timer(5) });
     const current = await saveSection("Details", { continue_timing: timer(12), dyn: reveal(2) });
     const popup = await saveSection("Reminder", { display_mode: "popup" });
@@ -352,6 +357,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("FULL-FD step 16: playing a pop-up opens it with its own rule (Shape, Panel colour) and no trigger fires it again", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Pop-up shape", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: a pop-up rule (quote pop-up settings) is a newer-engine feature
     const first = await saveSection("Welcome");
     const popup = await saveSection("Reminder", { display_mode: "popup" });
     await save("/variants/" + version.public_id, { sections: [{ section_id: first.id }] }, "PUT");
@@ -373,6 +379,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
 
   it("FULL-FD step 16: with no funnel picked, the pop-up opened from its funnel (quote_id) still plays with its own rule", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Pop-up alone", activity: "quote_funnel", verticals: ["finance"] });
+    await markNewerEngine(db, quote.funnels[0]!.public_id); // CR-S2-8: a pop-up rule (quote pop-up settings) is a newer-engine feature
     const first = await saveSection("Welcome");
     const popup = await saveSection("Reminder", { display_mode: "popup" });
     await save("/variants/" + quote.funnels[0]!.variants[0]!.public_id, { sections: [{ section_id: first.id }] }, "PUT");
@@ -396,6 +403,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("FULL-FK: a played pop-up with no look of its own shows the picked funnel's pop-up look (part_looks); its own keys win", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Pop-up look", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, version = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: a pop-up rule and the funnel's pop-up look are newer-engine features
     const first = await saveSection("Welcome");
     const popup = await saveSection("Reminder", { display_mode: "popup" });
     await save("/variants/" + version.public_id, { sections: [{ section_id: first.id }] }, "PUT");
@@ -421,6 +429,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
 
   it("FULL-FK: with no funnel picked, a pop-up opened from its funnel (quote_id) plays with that funnel's pop-up look", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Pop-up look alone", activity: "quote_funnel", verticals: ["finance"] });
+    await markNewerEngine(db, quote.funnels[0]!.public_id); // CR-S2-8: the funnel's pop-up look (part_looks) is a newer-engine feature
     const popup = await saveSection("Reminder", { display_mode: "popup" });
     await save("/dyn/r6-m02/part-looks?quote=" + quote.public_id,
       { entry: "part-popup", look: { "dyn.popup_part.width": "l" } }, "PUT");
@@ -438,6 +447,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("starts on the edited screen and shows the following screen when the draft's five seconds expire", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Middle screen", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    await markNewerEngine(db, funnel.public_id); // CR-S2-8: a timed screen (continue_timing) is a newer-engine feature
     const first = await saveSection("First"), edited = await saveSection("Wait", { continue_timing: timer(12) });
     const last = await saveSection("Last");
     await save("/variants/" + variant.public_id, { sections: [first, edited, last].map(s => ({ section_id: s.id })) }, "PUT");
@@ -461,8 +471,11 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
     const first = await saveSection("Offer"), next = await saveSection("Review");
     await save("/variants/" + variant.public_id, { sections: [{ section_id: first.id }, { section_id: next.id }] }, "PUT");
-    await save("/dyn/l1/variables?quote_id=" + quote.public_id, { v: 1, calcs: [], samples: {},
-      timers: [{ id: "t1", label: "Switch", start: first.public_id, seconds: 2, at_zero: "go_screen", at_zero_screen: next.public_id }] }, "PUT");
+    // CR-S2-8 (S0 X24): a classic funnel with a quote timer can no longer be saved (the engine guard refuses it), but
+    // stored ones keep drawing as today (§6 rule 5): the timer goes straight into the test database, as the save stores it.
+    db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) SELECT id, 'variables', ? FROM leadgen_quotes WHERE public_id = ?")
+      .run(JSON.stringify({ v: 1, calcs: [], samples: {},
+        timers: [{ id: "t1", label: "Switch", start: first.public_id, seconds: 2, at_zero: "go_screen", at_zero_screen: next.public_id }] }), quote.public_id);
     const view = mountPlay(first.public_id, { content, display_mode: "screen" }, async (url, init) => {
       const reply = await fetch(url, init);
       if (url === api + "/sections/preview") {

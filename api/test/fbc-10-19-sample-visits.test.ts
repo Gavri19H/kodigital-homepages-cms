@@ -12,6 +12,7 @@ import * as l12 from "../src/public/leadgen/dynamic/l12";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const quoteId = 41;
 const dyn = "/api/admin/leadgen/dyn/";
@@ -229,6 +230,7 @@ it("round-trips the GET bytes on Save and changes only the edited screen field o
   const variant = sqlite.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label, status) VALUES (?, ?, ?, ?)");
   variant.run(active, funnel.lastInsertRowid, "A", "active");
   variant.run(archived, funnel.lastInsertRowid, "B", "archived");
+  await markNewerEngine(sqlite, Number(funnel.lastInsertRowid)); // S2 verdict (guard round): this save writes an engine input (the quote area makes the page newer-engine), so the funnel runs the newer engine
   const settings = {
     screens: [
       { keep_on_top: "progress", background_role: "surface_wash", section: second, background: "role", header: "hide",

@@ -280,6 +280,10 @@ export const putPopupSettingsRoute: DynAdminRoute = {
     if (!rules.length) {
       const stored = await storedPopupRow(db, id);
       if (stored && stored.json !== json) {
+        // Slice 3.1d: a save that would switch a funnel's engine is refused.
+        const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
+        const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: id, area: "popups", json: null }] });
+        if (refused) return c.json(refused, 409);
         const deletion = await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ? AND json <> ?")
           .bind(id, "popups", json).run();
         if (deletion.meta.changes) c.set("l7SavedQuoteId", id);
@@ -307,6 +311,10 @@ export const putPopupSettingsRoute: DynAdminRoute = {
     }
     if (issues.length) return c.json({ error, issues }, 400);
     if ((await storedPopupRow(db, id))?.json !== json) {
+      // Slice 3.1d: a save that would switch a funnel's engine is refused.
+      const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
+      const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: id, area: "popups", json }] });
+      if (refused) return c.json(refused, 409);
       const write = await db.prepare(`
         INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
         ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')

@@ -23,13 +23,15 @@ function css(entries: Record<string, string>): string {
   return Object.entries(entries).map(([key, value]) => `${key}:${value}`).join(";");
 }
 
-function bar(height: string, done: number, total: number, colours: PreviewColours | undefined): string {
-  const track = css({ width: "100%", height, "border-radius": "999px", overflow: "hidden", "background-color": colour("track", colours) });
+function bar(height: string, done: number, total: number, colours: PreviewColours | undefined, cornerPx = 999): string {
+  const track = css({
+    width: "100%", height, "border-radius": `${cornerPx}px`, overflow: "hidden", "background-color": colour("track", colours),
+  });
   const fill = css({
     height: "100%", "border-radius": "inherit", "background-color": colour("line", colours),
     width: `${total ? done / total * 100 : 0}%`,
   });
-  return `<div style="${escapeHtml(track)}"><div style="${escapeHtml(fill)}"></div></div>`;
+  return `<div data-lg-progress-track style="${escapeHtml(track)}"><div data-lg-progress-fill style="${escapeHtml(fill)}"></div></div>`;
 }
 
 function positionsOf(screens: readonly string[], ids: readonly string[]): number[] {
@@ -49,21 +51,38 @@ export type DynProgressPreview = { inner: string; attrs: Record<string, string>;
  */
 export function dynProgressPreview(
   style: "dyn_sections" | "dyn_counter", settings: ProgressSettings | undefined, screens: readonly string[],
-  current: string, colours?: PreviewColours, counterNumber?: number,
+  current: string, colours?: PreviewColours, counterNumber?: number, thickness?: string,
 ): DynProgressPreview {
   const position = screens.indexOf(current);
+  const height = thickness === "s" ? "4px" : thickness === "l" ? "12px" : undefined;
   const bySteps = settings?.fill?.fills === "steps_passed";
   const attrs: Record<string, string> = { role: "progressbar", "aria-valuemin": "0" };
   if (style === "dyn_sections") {
     const sections = settings?.sections ?? {
       segments: [{ label: "Progress", screens: [...screens] }], hide_on: [], hide_unmapped: false,
     };
+    const look = sections.look === "segments" ? sections : undefined;
+    const centred = look?.label === "centred";
     const segments = sections.segments.map(segment => ({ segment, positions: positionsOf(screens, segment.screens) }));
     const total = segments.reduce((sum, { positions }) => sum + positions.length, 0);
     const allMissing = total === 0 && sections.segments.some(segment => segment.screens.length > 0);
     const active = segments.findIndex(({ positions }) => positions.includes(position));
     const hidden = position < 0 || sections.hide_on.includes(current) || (active < 0 && sections.hide_unmapped && !allMissing);
     const end = position + (sections.count_current ? 1 : 0);
+
+    function renderLabel(text: string, isActive: boolean, earlier = false) {
+      const on = isActive || earlier;
+      const ink = stepLabelColours(on, colour("labels", colours), colours);
+      const style = css({
+        "flex-grow": "1", "overflow-wrap": "anywhere", "font-size": "10px", "text-transform": "uppercase",
+        "letter-spacing": ".5px", color: ink.color,
+        "font-weight": isActive ? "700" : earlier ? "600" : "500", opacity: ink.opacity,
+        ...(centred && { "text-align": "center", "margin-bottom": "4px" }),
+      });
+      const state = on ? " data-lg-step-on" : centred ? " hidden" : "";
+      return `<div data-lg-progress-label${state} style="${escapeHtml(style)}">${escapeHtml(text)}</div>`;
+    }
+
     let done = 0;
     let activeLabel = "";
     const cells = segments.map(({ segment, positions }, i) => {
@@ -73,20 +92,16 @@ export function dynProgressPreview(
       const filled = bySteps ? Number(stepPassed(positions, end)) : completed;
       done += filled;
       const earlier = completed > 0 && (active < 0 || i < active);
-      const ink = stepLabelColours(i === active || earlier, colour("labels", colours), colours);
-      const label = css({
-        "flex-grow": "1", "overflow-wrap": "anywhere", "font-size": "10px", "text-transform": "uppercase",
-        "letter-spacing": ".5px", color: ink.color,
-        "font-weight": i === active ? "700" : earlier ? "600" : "500", opacity: ink.opacity,
-      });
       const cell = css({ flex: "1 1 0", "min-width": "0", display: "flex", "flex-direction": "column", gap: "4px" });
-      return `<div data-lg-dyn-seg style="${escapeHtml(cell)}"><div style="${escapeHtml(label)}">${escapeHtml(text)}</div>` +
-        bar("5px", filled, bySteps ? 1 : positions.length, colours) + `</div>`;
+      return `<div data-lg-dyn-seg style="${escapeHtml(cell)}">${centred ? "" : renderLabel(text, i === active, earlier)}` +
+        bar(height ?? "5px", filled, bySteps ? 1 : positions.length, colours, look?.corner_px) + `</div>`;
     });
     attrs["aria-valuemax"] = String(bySteps ? segments.length : total);
     attrs["aria-label"] = activeLabel || "Progress";
     attrs["aria-valuenow"] = String(done);
-    return { inner: `<div style="display:flex;gap:8px">${cells.join("")}</div>`, attrs, hidden };
+    const centredLabel = centred ? renderLabel(activeLabel, active >= 0) : "";
+    const row = css({ display: "flex", gap: `${look?.gap_px ?? 8}px` });
+    return { inner: `${centredLabel}<div style="${escapeHtml(row)}">${cells.join("")}</div>`, attrs, hidden };
   }
   const steps = bySteps ? settings?.sections?.segments.map(segment => positionsOf(screens, segment.screens)) ?? [] : [];
   const authored = headerCount(settings?.counter, position + 1, screens.length, counterNumber);
@@ -101,7 +116,7 @@ export function dynProgressPreview(
   const inner = (hideCount ? "" : `<div data-lg-dyn-counter style="text-align:right;margin-bottom:4px">` +
     `<span style="font-weight:700">${n}</span>` +
     `<span style="${escapeHtml(css({ color: colour("labels", colours) }))}"> / ${total}</span></div>`) +
-    (hideBar ? "" : bar("6px", n, total, colours));
+    (hideBar ? "" : bar(height ?? "6px", n, total, colours));
   return { inner, attrs, hidden };
 }
 
@@ -125,9 +140,10 @@ export function withDynProgressPreview(
   const region = pageHtml.lastIndexOf('data-frame-region="progress"', match.index);
   const classes = region < 0 ? "" : pageHtml.slice(pageHtml.lastIndexOf("<", region), region).match(/class="([^"]+)"/)?.[1] ?? "";
   const frame = progressColours(classes, colour("line", colours));
+  const thickness = /(?:^|\s)lg-frame-progress--th-([sl])(?:\s|$)/.exec(classes)?.[1];
   const drawn = dynProgressPreview(style, settings, screens, current, {
     ...colours, active: frame.active, upcoming: frame.upcoming, line: frame.line ?? colours?.line,
-  }, counterNumber);
+  }, counterNumber, thickness);
   // client/progress.ts hides the whole row (Back beside it included) and otherwise widens it: auto side
   // margins would shrink the bars to their labels.
   const regionStyle = drawn.hidden ? "display:none" : "width:100%";

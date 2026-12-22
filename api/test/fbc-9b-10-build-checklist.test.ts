@@ -16,6 +16,7 @@ import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { addSite, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const unreadable = "Couldn't check — open the step";
@@ -284,6 +285,7 @@ describe("Build checklist", () => {
         { moment: "screen_seen", cells: [] },
       ],
     };
+    await markNewerEngine(db); // CR-S2-8: the Event plan (Funnel connections) is a newer-engine feature
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
     const { MutationObserver, repainted } = mutationDelivery();
     const ui = openChecklist("topbar", quote.public_id, html, { MutationObserver });

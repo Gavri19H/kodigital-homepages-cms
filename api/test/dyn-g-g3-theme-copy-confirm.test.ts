@@ -18,6 +18,7 @@ import { renderThemesTabPanel } from "../src/admin/leadgen/quotes-tabs/themes";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { Env } from "../src/env";
 import { createDb, env as sqliteEnv, hasSqlite } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const API = "/api/admin/leadgen";
 // contract C28, L10-02
@@ -210,6 +211,7 @@ async function setup(dyn: Record<string, Record<string, unknown>> | null): Promi
     "create quote",
   );
   const funnel = created.funnels[0]!.public_id;
+  if (dyn !== null) await markNewerEngine(sdb, funnel); // CR-S2-6: a saved theme with these groups draws on the newer engine
   const variant = created.funnels[0]!.variants[0]!.public_id;
   const theme = await json<{ item: { id: string } }>(
     await admin.request(`${API}/themes`, req("POST", {

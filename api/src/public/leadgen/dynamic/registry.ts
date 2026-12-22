@@ -2,11 +2,14 @@ import type { Context } from "hono";
 import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
+import { decideEngine } from "../look/engine";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
 export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page"
   // S0: one lane per full-editor slice.
-  | "r6-m01" | "r6-m02" | "r6-m03" | "r6-m04" | "r6-m05" | "r6-m06" | "r6-m07" | "r6-m08" | "r6-p01" | "r6-p02" | "r6-p03" | "r6-p04" | "r6-p05" | "r6-p06" | "r6-p07" | "r6-p08" | "r6-p09" | "r6-p10" | "r6-p11" | "r6-p12" | "r6-p13" | "r6-p14" | "r6-p15" | "r6-p16" | "r6-p17";
+  | "r6-m01" | "r6-m02" | "r6-m03" | "r6-m04" | "r6-m05" | "r6-m06" | "r6-m07" | "r6-m08" | "r6-p01" | "r6-p02" | "r6-p03" | "r6-p04" | "r6-p05" | "r6-p06" | "r6-p07" | "r6-p08" | "r6-p09" | "r6-p10" | "r6-p11" | "r6-p12" | "r6-p13" | "r6-p14" | "r6-p15" | "r6-p16" | "r6-p17"
+  // S9 (draw-api v1 §10 CR-S9-1): the look sheet extras, the header area and "Move to the new engine".
+  | "looks-css" | "header-area" | "looks-move";
 
 export interface DynIssue {
   path: string;
@@ -345,22 +348,36 @@ function dynFields(node: object): Record<string, unknown> | undefined {
   return "dyn" in node && isRecord(node.dyn) ? node.dyn : undefined;
 }
 
-function* sectionPacks(section: PublicSectionConfig, themeDyn?: Record<string, unknown> | null): Generator<string> {
+function* sectionPacks(
+  section: PublicSectionConfig,
+  themeDyn?: Record<string, unknown> | null,
+  markupParts?: PublicSectionComponent[],
+): Generator<string> {
+  const markup = markupParts && componentsIn(markupParts);
+  let next: PublicSectionComponent | undefined = markup?.next().value;
   for (const component of componentsIn(section.components)) {
+    // The stored projection can also include rule-only layouts. Consume the drawing
+    // copy only at its matching part, including children of question grids.
+    const view = next?.type === component.type && next.question_id === component.question_id ? next : undefined;
+    if (view) next = markup?.next().value;
     const definition = dynComponents().find(def => def.type === component.type);
     if (definition) yield* definition.packs;
 
     const options = dynFields(component);
-    if (!options && !themeDyn) continue;
+    const drawn = view && dynFields(view);
+    if (!options && !drawn && !themeDyn) continue;
+    // Keep registry order even when a look restores an earlier group on this part.
     for (const group of dynOptionGroups()) {
       const onPart = options && Object.hasOwn(options, group.key);
+      const onView = drawn && Object.hasOwn(drawn, group.key);
       const onTheme = themeDyn && Object.hasOwn(themeDyn, group.key) &&
         dynThemeGroups().some(theme => theme.key === group.key);
-      if (!onPart && !onTheme) continue;
+      if (!onPart && !onView && !onTheme) continue;
       if (group.forTypes !== "*" && !group.forTypes.includes(component.type)) continue;
       if (group.valuePacks) {
         const part = component as unknown as Record<string, unknown>;
         if (onPart) yield* group.valuePacks(options[group.key], part);
+        if (onView) yield* group.valuePacks(drawn[group.key], view as unknown as Record<string, unknown>);
         if (onTheme) yield* group.valuePacks(themeDyn[group.key], part);
       }
       yield* group.packs;
@@ -379,13 +396,15 @@ function* sectionPacks(section: PublicSectionConfig, themeDyn?: Record<string, u
 export function packsFor(
   config: LeadgenPublicConfig,
   themeDyn?: Record<string, unknown> | null,
+  markupParts?: readonly (PublicSectionComponent[] | undefined)[],
+  marker?: boolean,
 ): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
   const choiceTypes = dynOptionGroups().find(group => group.key === "answer_order")?.forTypes;
   for (const [index, section] of config.sections.entries()) {
     const target = index === 0 ? first : later;
-    for (const pack of sectionPacks(section, themeDyn)) target.add(pack);
+    for (const pack of sectionPacks(section, themeDyn, markupParts?.[index])) target.add(pack);
     // Choices share the container limit setting but draw the reveal in l2-choice.
     if (Array.isArray(choiceTypes) && target.has("l3-layout") && !target.has("l2-choice")) {
       for (const component of componentsIn(section.components)) {
@@ -414,7 +433,7 @@ export function packsFor(
     }
   }
   const always = dynAlwaysPacks();
-  if (always.length > 0 && usesDynamic(config, themeDyn)) {
+  if (always.length > 0 && decideEngine({ config, themeDyn, marker }) === "dyn") {
     for (const { pack } of always) first.add(pack);
   }
   if (dynFields(config)?.prior_answers === true) first.add("l1-prior"); // #14: only funnels with "Show earlier answers in later boxes" on
@@ -423,7 +442,7 @@ export function packsFor(
   // data-lg-maps only on these two question types. It joins the first list so
   // every engine host (served page, studio preview) has it before boot wires
   // the fields, exactly where the classic runtime does.
-  if (!first.has("l1-inputs") && !later.has("l1-inputs") && usesDynamic(config, themeDyn) &&
+  if (!first.has("l1-inputs") && !later.has("l1-inputs") && decideEngine({ config, themeDyn, marker }) === "dyn" &&
     config.sections.some(section => [...componentsIn(section.components)]
     .some(component => component.type === "AddressAutocompleteQuestion" || component.type === "ZIPInputQuestion"))) {
     first.add("l1-maps");

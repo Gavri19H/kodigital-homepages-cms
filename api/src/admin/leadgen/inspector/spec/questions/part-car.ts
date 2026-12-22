@@ -1,6 +1,6 @@
 import { exactTextSize } from "../typography";
 import { iconColour, questionField } from "../../widgets/r6/p04-ids";
-import { VEHICLE_SOURCE_TYPES } from "../../../../../leadgen/vehicles/props";
+import { VEHICLE_CARD_TYPES, VEHICLE_SOURCE_TYPES } from "../../../../../leadgen/vehicles/props";
 import { getFunnelDesign } from "../../../../../public/leadgen/designs/registry";
 import { L2_CHOICE_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared/types";
 import { allControlsOf, std } from "../../engine";
@@ -42,6 +42,8 @@ const vehicleRows = {
 };
 
 const layout = control("on-phones");
+const picked = control("picked-answer-looks");
+const marker = questionField(picked, "car-marker", "props.dyn.field_appearance", ["props.selected_marker"]);
 const requiredWhen = control("must-be-answered-only-when");
 const mapping = control("where-the-answer-goes");
 const sendAs = control("send-the-make-to-offers-as");
@@ -53,7 +55,8 @@ const spacing = getFunnelDesign(null).spacing; // Studio's curatedTokenOptions, 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
   ...answerCardSettings(control),
-  [control("picked-answer-looks")]: questionField(control("picked-answer-looks"), "car-marker", "props.dyn.field_appearance", ["props.selected_marker"]),
+  // The bootstrap is shared with classic funnels. P04 applies forTypes to the newer Studio's binding before selection.
+  [picked]: { ...marker, config: { ...marker.config, forTypes: [...VEHICLE_CARD_TYPES] } },
   [control("question-label-on-the-page")]: questionField(control("question-label-on-the-page"), "car-label", "props.dyn.choice_look"),
   [control("show-each-answer-s-small-line-under-its-label")]: questionField(control("show-each-answer-s-small-line-under-its-label"), "car-subtitles",
     "props.dyn.field_appearance", ["props.dyn.choice_look"]),

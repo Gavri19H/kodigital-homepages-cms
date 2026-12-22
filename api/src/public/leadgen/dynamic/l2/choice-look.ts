@@ -1,4 +1,7 @@
 import { isFunnelColour, type FunnelColour } from "../../designs/colour";
+import { MAP_ROWS } from "../../look/map/index";
+import { validateLook } from "../../look/shape";
+import { partLookRows, shownField } from "../../look/write-through";
 import { escapeHtml } from "../../../../editor/sanitize";
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
@@ -28,10 +31,22 @@ function isLookForPart(type: unknown, value: unknown): value is AnswerLook {
     (type === "MultiChoiceCardGroup" && value === "list_ticks"));
 }
 
-function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): ChoiceLook | undefined {
-  if (!isRecord(raw)) {
+function readChoiceLook(value: unknown, node: Record<string, unknown>, issues: DynIssue[]): ChoiceLook | undefined {
+  if (!isRecord(value)) {
     issues.push(invalid("", "Choose the answer layout settings or clear them."));
     return undefined;
+  }
+  // A mapped save moves only the look leaf. Keep any explicit value, even an invalid one.
+  let raw = value;
+  if (isRecord(node.look)) {
+    for (const row of partLookRows(node, MAP_ROWS)) {
+      if (row.binding.kind !== "widget" || row.binding.path !== "" || !Object.hasOwn(node.look, row.role)) continue;
+      const field = shownField(row, node, node.look);
+      if (!field || field.path !== "props.dyn.choice_look.look" || Object.hasOwn(raw, "look")) continue;
+      if (validateLook({ [row.role]: field.look }, "part").length || !isLookForPart(node.type, field.stored)) continue;
+      raw = { ...raw, look: field.stored };
+      break;
+    }
   }
   const look: ChoiceLook = {};
   const { label, phone_cols, subtitles, car_look } = raw;

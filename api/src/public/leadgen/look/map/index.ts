@@ -1,0 +1,234 @@
+// Mapping rows (draw-api v1 §6; look-shape.v1.json `mapping_row`). Owner: "the sections are, in the CMS logic, a
+// designless card, and the theme define the design language" — each existing editor control is a row that says which
+// look value it means. One file per catalogue entry, `<entry>.json`: a JSON array of that entry's rows in catalogue
+// order, one row per line (S3–S5 edit rows in place). Every Style/Animation control of the part entries and every
+// theme-level look control (CONTRACT §22 X8: every theme-frame group, screen-settings Look + Flow) has exactly one
+// row: 1,703 (universe: scripts/dyn-look/map-list.ts; rule tests dyn-look-i5-parity and dyn-look-l1-map). A row with
+// kind "" is listed, not mapped yet.
+// `_`-prefixed files (_template.json) are examples, not rows: never imported here.
+//
+// The import list below was generated once from the universe. A NEW ENTRY FILE (a catalogue entry added after G1)
+// needs one import line here and its name in FILES — dyn-look-l1-map fails until it is added.
+import { rowDestinations, rowLookKey } from "../binding-fields";
+import { rowRoles } from "../project";
+import {
+  indexedLookOffered, lookKeyOffered, parseLookKey, validateLook, type LookKey, type LookValue, type LookValues, type RoleId,
+} from "../shape";
+import partButton from "./part-button.json";
+import partChoice from "./part-choice.json";
+import partPictureAnswers from "./part-picture-answers.json";
+import partMultiSelect from "./part-multi-select.json";
+import partYesNo from "./part-yes-no.json";
+import partDropdown from "./part-dropdown.json";
+import partNumber from "./part-number.json";
+import partSlider from "./part-slider.json";
+import partDate from "./part-date.json";
+import partEmail from "./part-email.json";
+import partPhone from "./part-phone.json";
+import partName from "./part-name.json";
+import partAddress from "./part-address.json";
+import partZip from "./part-zip.json";
+import partFreeText from "./part-free-text.json";
+import partAmount from "./part-amount.json";
+import partCar from "./part-car.json";
+import partTickBox from "./part-tick-box.json";
+import partAnswersTable from "./part-answers-table.json";
+import partQuestionGroup from "./part-question-group.json";
+import partContact from "./part-contact.json";
+import partHeadline from "./part-headline.json";
+import partSubheadline from "./part-subheadline.json";
+import partText from "./part-text.json";
+import partHighlight from "./part-highlight.json";
+import partPicture from "./part-picture.json";
+import partBeforeafter from "./part-beforeafter.json";
+import partTable from "./part-table.json";
+import partDivider from "./part-divider.json";
+import partIconlist from "./part-iconlist.json";
+import partTrust from "./part-trust.json";
+import partLegal from "./part-legal.json";
+import partCard from "./part-card.json";
+import partGroup from "./part-group.json";
+import partColumns from "./part-columns.json";
+import partGrid from "./part-grid.json";
+import partSlides from "./part-slides.json";
+import partFoldout from "./part-foldout.json";
+import partSticky from "./part-sticky.json";
+import partLoadingSteps from "./part-loading-steps.json";
+import partRingLoader from "./part-ring-loader.json";
+import partLineChart from "./part-line-chart.json";
+import partBarsChart from "./part-bars-chart.json";
+import partCycle from "./part-cycle.json";
+import partScale from "./part-scale.json";
+import partRating from "./part-rating.json";
+import partReviews from "./part-reviews.json";
+import partTimer from "./part-timer.json";
+import partInPageProgress from "./part-in-page-progress.json";
+import partAnswerToast from "./part-answer-toast.json";
+import partScratch from "./part-scratch.json";
+import partPopup from "./part-popup.json";
+import partPlanStages from "./part-plan-stages.json";
+import partStory from "./part-story.json";
+import partPlanCards from "./part-plan-cards.json";
+import partCheckout from "./part-checkout.json";
+import partExitOffer from "./part-exit-offer.json";
+import partAddonOffer from "./part-addon-offer.json";
+import partCreateAccount from "./part-create-account.json";
+import partGetApp from "./part-get-app.json";
+import themeFonts from "./theme-fonts.json";
+import themeCharts from "./theme-charts.json";
+import partDefaults from "./part-defaults.json";
+import themeHeader from "./theme-header.json";
+import themeProgress from "./theme-progress.json";
+import themeFrame from "./theme-frame.json";
+import themePopups from "./theme-popups.json";
+import screenSettings from "./screen-settings.json";
+
+/** "" = listed, not mapped yet. */
+export type MapKind = "" | "look" | "behaviour" | "content";
+/** look rows only: value = the control's value is the look value; preset = `options` maps each option to look values. */
+export type MapLookKind = "" | "value" | "preset" | "state" | "motion";
+export type MapOwner = "" | "S2" | "S3" | "S4" | "S5";
+
+/** The inspector binding kind (inspector/types.ts Binding); "" = the control has no binding. */
+export type MapBindingKind = "" | "scalar" | "widget" | "action" | "readonly";
+
+/** Today's binding of the control (read from the inspector bindings by map-list.ts), cut to what says which stored
+ *  fields the control writes (look-shape `mapping_row`.binding). owns / clears / typePaths only when the binding has
+ *  them. */
+export interface MapBinding {
+  /** Every map file row has it (dyn-look-l1-map); optional only for rows built by hand. */
+  kind?: MapBindingKind;
+  owner: string;
+  /** "" for a widget (its paths are `owns`). */
+  path: string;
+  /** `option` = the editor label, `stored` = the value in the data (C6 `path`: stored there instead). */
+  valueMap: readonly { option: string; stored: unknown; path?: string }[];
+  /** widget: the paths the widget owns (WidgetBinding.owns). */
+  owns?: readonly string[];
+  /** scalar: sibling paths a touched edit removes (inspector/types.ts ScalarBinding.clears): the array form (WC-3) or
+   *  the per-option record (WC-4: option label → paths). Readers branch on Array.isArray. */
+  clears?: readonly string[] | Readonly<Record<string, readonly string[]>>;
+  /** scalar: part type → the path that type stores the value at (ScalarBinding.typePaths). */
+  typePaths?: Readonly<Record<string, string>>;
+  /** v2.2: one source per destination. Several destinations may read the same leaf. */
+  fields?: readonly { path: string; role: RoleId; key: LookKey; options?: Readonly<Record<string, LookValue>> }[];
+}
+
+/** One mapping row = look-shape.v2.json `mapping_row`. */
+export interface MapRow {
+  control: string;
+  entry: string;
+  binding: MapBinding;
+  kind: MapKind;
+  look_kind: MapLookKind;
+  role: RoleId | "";
+  look: readonly LookKey[];
+  /** preset rows: option key → the look values its chip writes. The key is the STORED value of the old field (the
+   *  valueMap `stored`; its JSON text for a non-string), never the editor label (the valueMap `option`). */
+  options: Readonly<Record<string, LookValues>>;
+  /** X64: constants written with the primary value. A bare key belongs to this role, "<role>:<key>" to that role. */
+  companions?: Readonly<Record<string, LookValue>>;
+  /** X64: multiply an old number by this factor for the look unit. Options already use look units. */
+  factor?: number;
+  /** true: the row's keys carry "@desktop". */
+  desktop: boolean;
+  /** behaviour/content rows only. */
+  why: string;
+  owner: MapOwner;
+}
+
+const FILES: readonly (readonly unknown[])[] = [
+  partButton, partChoice, partPictureAnswers, partMultiSelect, partYesNo, partDropdown, partNumber, partSlider,
+  partDate, partEmail, partPhone, partName, partAddress, partZip, partFreeText, partAmount, partCar, partTickBox,
+  partAnswersTable, partQuestionGroup, partContact, partHeadline, partSubheadline, partText, partHighlight,
+  partPicture, partBeforeafter, partTable, partDivider, partIconlist, partTrust, partLegal, partCard, partGroup,
+  partColumns, partGrid, partSlides, partFoldout, partSticky, partLoadingSteps, partRingLoader, partLineChart,
+  partBarsChart, partCycle, partScale, partRating, partReviews, partTimer, partInPageProgress, partAnswerToast,
+  partScratch, partPopup, partPlanStages, partStory, partPlanCards, partCheckout, partExitOffer, partAddonOffer,
+  partCreateAccount, partGetApp, themeFonts, themeCharts, partDefaults, themeHeader, themeProgress, themeFrame,
+  themePopups, screenSettings,
+];
+
+/** CR-S2-35. Check the declaration before indexing. I5 independently proves the binding paths against the inspector. */
+export function assertBindingFields(row: MapRow): void {
+  const b = row.binding;
+  if (!Object.hasOwn(b, "fields")) return;
+  const fail = (reason: string): never => { throw new Error(`${row.control} binding.fields: ${reason}`); };
+  const scope = b.owner === "part" || b.owner === "section" ? "part"
+    : b.owner === "frame" || b.owner === "funnel-theme" ? "funnel" : b.owner === "theme" ? "theme" : undefined;
+  if (!scope || row.kind !== "look" || !["value", "preset", "state", "motion"].includes(row.look_kind)
+    || (b.kind !== undefined && !["scalar", "widget", "action"].includes(b.kind))) {
+    return fail("expected a writable look binding");
+  }
+  if (b.kind === "widget" && (b.path !== "" || !b.owns)) return fail("a widget must use owned paths");
+  if (!Array.isArray(b.fields) || !b.fields.length) return fail("expected a non-empty array");
+  const paths = new Set([b.path, ...(b.owns ?? []), ...b.valueMap.map(e => e.path)]);
+  const destinations = new Set<string>();
+  for (const field of b.fields) {
+    if (!field || typeof field !== "object" || Array.isArray(field)
+      || Object.keys(field).some(k => !["path", "role", "key", "options"].includes(k))) return fail("unsupported field");
+    const { path, role, key, options } = field;
+    if (typeof path !== "string" || !path || !paths.has(path)) return fail(`undeclared source ${path}`);
+    if (typeof role !== "string" || typeof key !== "string") return fail("expected a role and look key");
+    const target = rowLookKey(row, key);
+    const destination = `${role}:${target}`;
+    if (!lookKeyOffered(role, target)) return fail(`unavailable destination ${destination}`);
+    const group = parseLookKey(target)!.group;
+    if ((group === "state") !== (row.look_kind === "state") || (group === "motion") !== (row.look_kind === "motion")) {
+      return fail(`${destination} does not match ${row.look_kind}`);
+    }
+    if (destinations.has(destination)) return fail(`duplicate destination ${destination}`);
+    destinations.add(destination);
+    const indexed = path.split(".").includes("$row");
+    if (indexed && !indexedLookOffered(role, target, scope, path)) {
+      return fail(`unsupported item path ${path} for ${destination}`);
+    }
+    if (!Object.hasOwn(field, "options")) continue;
+    if (!options || typeof options !== "object" || Array.isArray(options) || !Object.keys(options).length) {
+      return fail(`expected options for ${destination}`);
+    }
+    for (const [stored, value] of Object.entries(options)) {
+      if (b.valueMap.length && !b.valueMap.some(e => (e.path ?? (b.path || path)) === path
+        && (typeof e.stored === "string" ? e.stored : JSON.stringify(e.stored)) === stored)) {
+        return fail(`unknown option ${stored} for ${path}`);
+      }
+      // An indexed option supplies one item. The outer items record belongs to the stored look.
+      const [issue] = validateLook({ [role]: { [target]: indexed ? { items: { 0: value } } : value } }, scope);
+      if (issue) return fail(`${destination} option ${stored}: ${issue.message}`);
+    }
+  }
+}
+
+/** Every mapping row, entry files in catalogue order. */
+export const MAP_ROWS: readonly MapRow[] = FILES.flat() as MapRow[];
+
+/** One index entry per destination, including options and companions that share a key. */
+function rowKeys(r: MapRow): string[] {
+  return [...new Set(rowDestinations(r).map(t => `${t.role} ${t.key}`))];
+}
+
+function group(rows: readonly MapRow[], keysOf: (r: MapRow) => readonly string[]): ReadonlyMap<string, readonly MapRow[]> {
+  const out = new Map<string, MapRow[]>();
+  for (const r of rows) for (const k of keysOf(r)) {
+    const list = out.get(k);
+    if (list) list.push(r);
+    else out.set(k, [r]);
+  }
+  return out;
+}
+
+export function lookIndexes(rows: readonly MapRow[]) {
+  for (const row of rows) assertBindingFields(row);
+  const look = rows.filter(r => r.kind === "look" && r.role !== "");
+  return { byRole: group(look, rowRoles), byKey: group(look, rowKeys) };
+}
+const BY_ENTRY = group(MAP_ROWS, r => [r.entry]);
+const { byRole: BY_ROLE, byKey: BY_KEY } = lookIndexes(MAP_ROWS);
+const NONE: readonly MapRow[] = [];
+
+/** The rows of one catalogue entry (= map/<entry>.json), in catalogue order. */
+export const rowsFor = (entry: string): readonly MapRow[] => BY_ENTRY.get(entry) ?? NONE;
+/** The look rows of one role. */
+export const rowsForRole = (role: RoleId): readonly MapRow[] => BY_ROLE.get(role) ?? NONE;
+/** The look rows of one role that write `key` (a shape key, "@desktop" twin for desktop rows). */
+export const rowsForKey = (role: RoleId, key: LookKey): readonly MapRow[] => BY_KEY.get(`${role} ${key}`) ?? NONE;

@@ -17,9 +17,13 @@ function control(leaf: string): ControlId {
   return matches[0]!;
 }
 
+/** G2 (S2-T3v): the classic page engine never draws this saved value (a classic page, the preview and Play), so the
+ *  Studio hides the row on a classic funnel (studio-records.ts hideDynOnlyRows). */
+type ClassicHidden = { classicHidden?: true };
+
 function existing(
-  path: string, source: string, options: Pick<ScalarBinding, "absentOption" | "valueMap" | "colour">,
-): ScalarBinding {
+  path: string, source: string, options: Pick<ScalarBinding, "absentOption" | "valueMap" | "colour"> & ClassicHidden,
+): ScalarBinding & ClassicHidden {
   return { kind: "scalar", owner: "part", path, key: `existing:${path} (${source})`, ...options };
 }
 
@@ -70,7 +74,9 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Text link", stored: "text_link" },
     ],
   },
+  // components/presets.ts:4732: only the newer engine (and the classic canvas) draws saved corners.
   [control("corners")]: existing("design_overrides.corners", "components/content-schema.ts:561", {
+    classicHidden: true,
     absentOption: "Funnel default",
     valueMap: [
       { option: "Square", stored: "sharp" },

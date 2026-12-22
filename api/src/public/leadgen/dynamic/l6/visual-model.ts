@@ -56,9 +56,12 @@ type Bar = {
   label: string; value: ValueRef; icon?: string; conditional?: ItemConditional;
   colour?: FunnelColour; tap_value?: string;
 };
+type Segments = { count: number; gap_px: number; corner_px: number };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
   direction: "across" | "up" | "behind_label";
+  look?: "continuous" | "segments";
+  segments?: Segments;
   // Only the public projection supplies SVG for a chosen Button icon.
   items: (Bar & { icon_svg?: string })[];
   shares: boolean;
@@ -75,6 +78,7 @@ type Scale = {
   bubble?: "after_marker" | "with_marker";
   marker?: "slides" | "at_value";
   track?: "smooth" | "blocks" | "one_colour";
+  blocks?: Segments;
   marker_look?: "dot_bubble" | "pin" | "line";
   reference_mark?: string;
   show_title_page?: boolean;
@@ -384,8 +388,25 @@ const readBarItems = list(1, 8, "Bars need between 1 and 8 items.", object<Bar>(
     ? value : invalid(path, "Choose an answer option for the bar.", issues)),
 }));
 
+const segmentPixels: Reader<number> = (value, path, issues) => isNumber(value) && value >= 0 && value <= 24
+  ? value : invalid(path, "Enter a size between 0 and 24 pixels.", issues);
+const segmentFields = object<Partial<Segments>>("Segment settings", () => ({}), {
+  count: (value, path, issues) => isNumber(value) && Number.isInteger(value) && value >= 2 && value <= 20
+    ? value : invalid(path, "Choose a whole number of segments between 2 and 20.", issues),
+  gap_px: segmentPixels,
+  corner_px: segmentPixels,
+});
+const readSegments: Reader<Segments> = (value, path, issues) => {
+  // Match the inspector's absent options while still validating every supplied value.
+  const settings = isRecord(value) ? { gap_px: 2, corner_px: 2, ...value } : value;
+  const { count, gap_px, corner_px } = segmentFields(settings, path, issues) ?? {};
+  if (count !== undefined && gap_px !== undefined && corner_px !== undefined) return { count, gap_px, corner_px };
+};
+
 const readBars = object("Bar settings", defaultBars, {
   direction: choice("bar direction", ["across", "up", "behind_label"]),
+  look: optional(choice("bar look", ["continuous", "segments"])),
+  segments: optional(readSegments),
   items: (raw, path, issues) => {
     const items = readBarItems(raw, path, issues);
     // Omit a row with a malformed stored rule when projecting its preview.
@@ -455,6 +476,7 @@ const scaleFields: Fields<Omit<Scale, "zone_messages">> = {
   bubble: optional(choice("scale bubble timing", ["after_marker", "with_marker"])),
   marker: optional(choice("scale marker motion", ["slides", "at_value"])),
   track: optional(choice("scale track", ["smooth", "blocks", "one_colour"])),
+  blocks: optional(readSegments),
   marker_look: optional(choice("scale marker look", ["dot_bubble", "pin", "line"])),
   reference_mark: optional(text("The scale reference mark", 80)),
   show_title_page: optional(flag("Show the title on the page")),

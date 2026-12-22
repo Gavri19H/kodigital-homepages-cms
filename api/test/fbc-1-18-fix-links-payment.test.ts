@@ -10,6 +10,7 @@ import { DEFAULT_OFFER_SETTINGS, type OfferDoc } from "../src/public/leadgen/dyn
 import type { CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
 import { __resetDynamicRegistryForTests, dynProductOfferReader } from "../src/public/leadgen/dynamic/registry";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Id = { id: number; public_id: string };
 type Funnel = Id & { variants: Id[] };
@@ -43,6 +44,7 @@ beforeEach(async () => {
   quote = await create<Quote>("/quotes", {
     quote_name: "Checkout checks", activity: "quote_funnel", verticals: ["life"],
   });
+  await markNewerEngine(sqlite, quote.funnels[0]!.public_id); // CR-S2-8: Checkout and Plan cards parts are newer-engine features
 });
 afterEach(() => {
   try {
@@ -130,6 +132,7 @@ it("checks both Stripe keys per offer and reports each part once across repeated
   ] }]);
   await place([s]);
   const other = await create<Funnel>("/quotes/" + quote.public_id + "/funnels", { funnel_name: "Second" });
+  await markNewerEngine(sqlite, other.public_id); // CR-S2-8: the second funnel places the same Checkout parts
   await place([s], other.variants[0]!);
 
   const model = storedModel();

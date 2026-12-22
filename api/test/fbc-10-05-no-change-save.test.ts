@@ -12,6 +12,7 @@ import { leadgenPublicChange } from "../src/edge/leadgen-change";
 import * as presets from "../src/public/leadgen/components/presets";
 import * as invalidation from "../src/public/leadgen/invalidate";
 import { addSite, call, createDb, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 // The reference request uses the same registered admin route with the original
 // PATCH implementation. Load that implementation from git without a checkout.
@@ -152,6 +153,7 @@ describe.skipIf(!hasSqlite)("section PATCH on an enabled quote", () => {
 
   it("keeps legacy JSON bytes when the Studio serializes the same values again", async () => {
     const { path, detail } = await seed(db);
+    await markNewerEngine(db); // CR-S2-6: a pop-up screen with a timer is a newer-engine feature
     await request(db, "PATCH", path, {
       display_mode: "popup", continue_timing: { mode: "timer", seconds: 2, fill: false },
     });

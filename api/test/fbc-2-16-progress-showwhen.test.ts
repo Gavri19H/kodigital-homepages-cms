@@ -11,6 +11,7 @@ import admin from "../src/admin/router";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const liveSections = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
@@ -81,6 +82,7 @@ async function fixture() {
     },
     counter: { hide_on: [section.public_id] }, fill: { fills: "steps_passed" },
   };
+  await markNewerEngine(db); // CR-S2-8: progress steps and the step counter (quote progress settings) are newer-engine features; the fixture's one funnel is the only one
   await request("PUT", progressPath, progress);
   return { section, next, quote, progress, progressPath, flowPath: "/dyn/l12/flow?quote_id=" + quote.id };
 }

@@ -17,8 +17,8 @@
 //       <section data-lg-section data-lg-section-id data-lg-index
 //       data-screen-label hidden> with the FIRST section visible — the first
 //       question renders without JS (03 §3.11);
-//   (b) <script type="application/json" id="lg-config"> carries the SAME
-//       LeadgenPublicConfig JSON /lg/config serves (buildPublicConfig in-request
+//   (b) <script type="application/json" id="lg-config"> carries the public
+//       render projection of the sections (buildPublicConfig in-request
 //       — variant/test-scoped, ZERO per-visitor fields, so it may ride the
 //       visitor-invariant cached body; `<` is <-escaped);
 //   (c) <script src="/lg/runtime/{LEADGEN_TEMPLATE_VERSION}.js" defer> — the
@@ -79,6 +79,8 @@ import {
   buildPublicConfig,
   parseSectionComponents,
   parseSectionDesignOverrides,
+  projectSectionComponents,
+  sectionDynPartId,
   loadAnswerMapVersions,
   type LeadgenPublicConfig,
 } from "./config-dto";
@@ -90,15 +92,23 @@ import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { timerBarCss } from "./dynamic/l3/timer-bar";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
-import { packsFor, usesDynamic } from "./dynamic/registry";
-import { flattenComponents } from "./components/content-schema";
+import { packsFor } from "./dynamic/registry";
+import { renderHeaderSlots } from "./dynamic/header-area/render";
+import { decideEngine, readEngineMarker } from "./look/engine";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
+import { MAP_ROWS } from "./look/map/index";
+import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
+import { markupRecord } from "./look/reader";
+import { partLookRows } from "./look/write-through";
+import { flattenComponents, LEADGEN_MAX_CONTAINER_DEPTH } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
 // warning (frame_scope_component) already reads.
 import { COMPONENT_CATALOG } from "./components/registry";
 import { getFunnelDesign, type FunnelDesign } from "./designs/registry";
 import { dynamicPartCss, dynamicControlCss, funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "./designs/default-funnel/styles";
-import { LEADGEN_FONT_FACE_CSS } from "./designs/fonts.generated";
+import { LEADGEN_FONT_FACE_CSS, onDemandFontFaceCss } from "./designs/fonts.generated";
+import { TEXT_WEIGHTS } from "./components/typography";
 // 03 §3.2a / 09 §9.1: the ONE shared renderer — the same presets that power
 // admin preview, quote preview, and persisted content_html render the live
 // shell sections. Pure over (nodes, design) with a pinned en-US locale, so the
@@ -108,6 +118,7 @@ import {
   foreignAnswerKeysIn,
   isNewMapsShape,
   leadgenAddressAnswerFields,
+  renderComponent,
   renderSectionComponents,
   type LeadgenSectionRenderCtx,
 } from "./components/presets";
@@ -124,10 +135,12 @@ import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
 // over resolveTokens + effectiveFrame (13 §13.1 "same functions, never a
 // fork"). Cache keys / sentinels / config blob mechanics are UNCHANGED — a
 // frame/theme edit reaches visitors via the 03 §3.1 content_version bump.
-import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "./designs/frame";
+import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML, type RenderQuoteFrameInput } from "./designs/frame";
 import { headerScreenFor } from "./dynamic/l6/progress-types";
 import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig, type EffectiveFrameConfig, type FrameOverrides, type StoredFrameConfig } from "./designs/frames";
-import { followTheme, resolveTokens, validateTheme, winningThemeId } from "./designs/theme";
+import {
+  followTheme, resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, withoutFunnelOwnValues,
+} from "./designs/theme";
 import type {
   EffectiveFunnelDesign,
   EffectiveTokens,
@@ -858,7 +871,8 @@ export function resolveFrameComposition(
   const rawTheme = parseJsonRecordColumn(source.theme_json ?? null);
   let theme: ThemeJson | null = null;
   if (rawTheme !== null) {
-    theme = validateTheme(rawTheme).theme;
+    // D9/B3: the funnel's own values beside theme_id draw through its saved theme record (withFunnelOwnValues).
+    theme = validateTheme(withoutFunnelOwnValues(rawTheme)).theme;
   }
 
   let frameSource: LeadgenFrameSource = source;
@@ -1005,8 +1019,28 @@ export async function resolveThemeRecordFor(env: Env, source: LeadgenFrameSource
   const variantOverrides = parseJsonRecordColumn(source.frame_overrides_json ?? null);
   const id = winningThemeId(funnelTheme, variantOverrides);
   if (id === null) return null;
-  return getThemeRecord(env.CACHE, id);
+  // D9/B3: with the funnel's own values beside theme_id on top (designs/theme.ts withFunnelOwnValues).
+  return withFunnelOwnValues(await getThemeRecord(env.CACHE, id), funnelTheme);
 }
+
+// T-d2: old fields have already been lifted at their own level. Each part overlays the page looks
+// independently, including inside a container. HTML, hydration, answer CSS and part packs use these copies.
+function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): LeadgenComponentNode[] {
+  let out: LeadgenComponentNode[] | undefined;
+  nodes.forEach((node, i) => {
+    if (!node || typeof node !== "object") return;
+    const looks = theme && node.look ? mergeThemeLooks(theme, node.look) : node.look ?? theme;
+    const view = looks ? markupRecord(node, looks, partLookRows(node)) : node;
+    const children = depth <= LEADGEN_MAX_CONTAINER_DEPTH && Array.isArray(node.children)
+      ? markupNodes(node.children, theme, depth + 1) : node.children;
+    if (view !== node || children !== node.children) {
+      (out ??= nodes.slice())[i] = children === view.children ? view : { ...view, children };
+    }
+  });
+  return out ?? nodes;
+}
+
+type PageMarkup = { nodes: LeadgenComponentNode[]; answers?: ReturnType<typeof projectSectionComponents> };
 
 // The ordered `<section data-lg-section …>` list — wrapper contract EXACTLY
 // per 03 §3.2 (data-lg-section + data-lg-section-id + data-lg-index +
@@ -1016,7 +1050,7 @@ export async function resolveThemeRecordFor(env: Env, source: LeadgenFrameSource
 // overrides; plus the frame's §11.5 continue placement fields when a frame is
 // configured). EXPORTED: the admin composed-variant preview (quotes-handlers
 // renderComposedVariantPreview) renders its slot content through THIS function
-// — preview and runtime section markup can never drift (13 §13.5 leg 1).
+// — only the newer-engine visitor shell asks for stored part positions.
 // v3.1 §7/§12 (ADDITIVE 4th param, adversarial review MAJOR-1): the
 // composition's resolved theme_controls (EffectiveTokens.theme_controls) —
 // undefined for a legacy/NULL-theme funnel (byte-identical). Threaded into
@@ -1039,11 +1073,13 @@ export function renderVariantSectionsHtml(
   themeControls?: ThemeRecordControls,
   vehicle?: VehicleRenderData | null,
   pictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
+  markup?: readonly PageMarkup[],
+  dynamicVisitor = false,
 ): string {
   const presetDesign = design as FunnelDesign;
   return sections
     .map((rs, i) => {
-      const nodes = parseSectionComponents(
+      const nodes = markup?.[i]?.nodes ?? parseSectionComponents(
         typeof rs.section.content_json === "string" ? rs.section.content_json : "",
       );
       // R6 SEAM 5 (register F7): the frame owns chrome. When a frame IS present
@@ -1067,6 +1103,7 @@ export function renderVariantSectionsHtml(
       const renderNodes =
         frame === null ? nodes : nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       const ctx: LeadgenSectionRenderCtx = {
+        ...(dynamicVisitor && { dynamicVisitor, storedComponents: nodes }),
         ...(pictureBranding !== undefined && { picture_branding: pictureBranding }),
         headline_text: rs.section.headline_text,
         subheadline_text: rs.section.subheadline_text ?? null,
@@ -1136,13 +1173,45 @@ const LEADGEN_OFFER_TAP_JS =
 
 // Build links from the generated face rules so a changed font hash also
 // changes its preload. Theme stacks start with the selected, quoted family.
+const fontPreloads = (faces: string) => Array.from(faces.matchAll(/src:url\("([^"]+)"\)/g),
+  ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join("");
 const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map(([family, faces]) => [
-  `'${family}'`,
-  Array.from(faces.matchAll(/src:url\("([^"]+)"\)/g),
-    ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join(""),
+  `'${family}'`, fontPreloads(faces),
 ]));
 
+// X46: a family's on-demand weights (fonts.generated LEADGEN_FONT_ON_DEMAND_FACE_CSS: Poppins 300/800/900) reach a page,
+// rule and preload, only when the funnel STORES that weight (S0: never code-default CSS, such as the card form's AMEX
+// wordmark at 800): a *weight value in the theme record (headline_weight, looks text.weight), the frame template, or
+// the resolved funnel (its looks, its parts' text_look.weight and number_weight, ...), as a number or a TEXT_WEIGHTS
+// name. A funnel that stores none of them keeps its page bytes. ponytail: one read over the stored JSON, not a walk of
+// each setting (a weight stored on a part drawn in another family still adds the face); I1 catches a wrong read.
+const STORED_WEIGHT = /weight(?:@desktop)?\\*"\s*:\s*\\*"?(\d{3}(?!\d)|light\b|extra_bold\b|black\b)/g;
+const storedWeight = (w: string) => w in TEXT_WEIGHTS ? TEXT_WEIGHTS[w as keyof typeof TEXT_WEIGHTS] : Number(w);
+const ROBOTS_TAG = '<meta name="robots" content="noindex">';
+function withOnDemandFonts(html: string, families: ReadonlySet<string>, stored: string): string {
+  const weights = new Set(Array.from(stored.matchAll(STORED_WEIGHT), ([, weight]) => storedWeight(weight!)));
+  const faces = Array.from(families, family => onDemandFontFaceCss(family.replace(/^'|'$/g, ""), weights)).join("");
+  return faces ? html.replace(ROBOTS_TAG, `<style>${faces}</style>${fontPreloads(faces)}${ROBOTS_TAG}`) : html;
+}
+
 export const DYN_DIMMED_BUTTON_CSS = '#lg-funnel-root .lg-btn:disabled,#lg-funnel-root .lg-btn[aria-disabled="true"]{opacity:.4}';
+
+// The header is visible on first paint. Include its parts in the first pack
+// and style scan only, leaving every runtime section and index intact.
+function withHeaderParts(config: LeadgenPublicConfig): LeadgenPublicConfig {
+  const first = config.sections[0];
+  if (!config.header || !first) return config;
+  const components = [...config.header.components, ...first.components];
+  return { ...config, header: undefined, sections: [{ ...first, components }, ...config.sections.slice(1)] };
+}
+
+// Match the prefix added by withHeaderParts, even if the header reuses a section's question id.
+function markupPackParts(config: LeadgenPublicConfig, markup?: readonly PageMarkup[]) {
+  return markup?.map(({ answers }, i) => i === 0 && config.header && answers
+    ? [...config.header.components, ...answers] : answers);
+}
+
+// draw-api v1 §8 (review m4): the ONE scope root of the look sheet in all four places (page, canvas, preview, Play).
 
 // The #lg-dyn-theme sheet of a dynamic page. Exported so the admin previews (Studio canvas, Play) draw the
 // same saved-theme dyn styles a visitor gets (P15 A1); the visitor bytes are unchanged.
@@ -1152,22 +1221,42 @@ export function dynamicPageCss(
   frameCss = "",
   // C-34: the funnel's own theme_json.dyn (a funnel with no saved theme); the saved theme's values win.
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
+  // draw-api v1 §2/§8: the saved theme's looks and the funnel's own (theme_json.looks; D9: the funnel's value wins per
+  // key). Their sheet and the parts' look sheet come LAST; nothing stored → nothing added (bytes unchanged).
+  looks?: { saved?: Looks; funnel?: Looks },
+  markup?: readonly PageMarkup[],
+  marker?: boolean,
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
-  const packs = packsFor(config, dyn);
+  const visible = withHeaderParts(config);
+  const packs = packsFor(visible, dyn, markupPackParts(config, markup), marker);
   const first = [...new Set([...packs.first, ...framePacks])];
   // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
   // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
   // (empty for every page that stores none, so those bytes stay as they are).
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
+  const { breakpoints, spacing } = design ?? getFunnelDesign();
+  // S2-T3d: the picked card colours follow the effective look tick (funnel look first, then the saved theme's).
+  const tick = mergeThemeLooks(looks?.saved, looks?.funnel).answer_card?.["state.picked.tick"];
+  // Saved slots share one row by default. Keep the frame markup unchanged and let explicit looks win.
+  const headerSlots = config.header?.slots.length
+    ? `${LOOK_SCOPE} :where(.lg-frame-header:not([hidden]):has(>.lg-frame-header-slot)){display:flex;column-gap:${spacing.sm}}` +
+      `${LOOK_SCOPE} .lg-frame-header-slot{min-width:0;overflow-wrap:anywhere}` +
+      `${LOOK_SCOPE} [data-lg-header-slot="centre"]{flex:1 1 auto}` +
+      `${LOOK_SCOPE} [data-lg-header-slot="right"]{margin-inline-start:auto}` +
+      `${LOOK_SCOPE} .lg-frame-header-slot>:first-child{margin-top:0}`
+    : "";
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
-    photoCardCss(dyn?.card_look) + config.sections.map(section => answerCardCss(section.components, design, section.section_public_id, dyn)).join("") +
+    photoCardCss(dyn?.card_look, tick) + config.sections.map((section, i) =>
+      answerCardCss(markup?.[i]?.answers ?? section.components, design, section.section_public_id, dyn, tick)).join("") +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
-    dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config);
+    dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
+    themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
+    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design });
 }
 
 function dynamicRuntimeTags(
@@ -1175,10 +1264,14 @@ function dynamicRuntimeTags(
   framePacks: readonly string[] = [],
   frameCss = "",
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
+  looks?: { saved?: Looks; funnel?: Looks },
+  markup?: readonly PageMarkup[],
+  marker?: boolean,
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
-  const packs = packsFor(config, effectiveThemeDyn(themeRecord, funnelDyn));
+  const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn),
+    markupPackParts(config, markup), marker);
   const first = [...new Set([...packs.first, ...framePacks])];
   const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names
@@ -1186,7 +1279,7 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design);
+  const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design, looks, markup, marker);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
@@ -1254,6 +1347,9 @@ function renderFunnelShell(
   const funnelVariantId = toFunnelVariantId(resolved.variant.public_id);
   const quoteId = resolved.quote.public_id;
   const designId = design.id;
+  // D9/B3: the funnel's own values beside theme_id draw on top of its saved theme, for token and dyn settings alike
+  // (the record itself when it holds none, as every funnel today; applying it twice changes nothing).
+  themeRecord = withFunnelOwnValues(themeRecord, resolved.funnel.theme_json);
   const scope = `[${FUNNEL_DESIGN_SCOPE_ATTR}="${designId}"]`;
   const contentVersion = resolved.variant.content_version;
 
@@ -1263,7 +1359,7 @@ function renderFunnelShell(
   // free on that path: the pin proves css/config/design_tokens bytes
   // unchanged). resolveTokens keeps design.id, so the scope selector is the
   // same string on both paths.
-  const composition = resolveFrameComposition(frameSourceOf(resolved, savedTemplateDefaults), design, themeRecord);
+  let composition = resolveFrameComposition(frameSourceOf(resolved, savedTemplateDefaults), design, themeRecord);
   // A lane's progress style draws with its own packs even before the quote saves settings for it.
   // Built-in styles return no packs, so pages without one render exactly as before.
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
@@ -1280,26 +1376,100 @@ function renderFunnelShell(
   // (renderVariantSectionsHtml — wrapper contract exactly per 03 §3.2), with
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
-  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
+  const page = { themeDyn: themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!composition?.frame.header.enabled };
+  const marker = readEngineMarker(resolved.funnel.theme_json);
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const dynamicPage = usesDynamic(config, themeRecord?.dyn) || framePacks.length > 0;
+  const looks = { saved: themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(resolved.funnel.theme_json),
+    themeRecord?.looks, resolved.funnel.theme_json, resolved.funnel.frame_config_json) };
+  // Render input = look-inverted old field. Engine decisions = stored config + marker.
+  // Keep the stored config for the registry and style sheets. Only #lg-config gets the render projection.
+  let config!: LeadgenPublicConfig;
+  let dynamicPage = false;
+  let drawn = resolved;
+  let themeLooks: Looks | undefined;
+  let markup: PageMarkup[] | undefined;
+  const project = (source: ResolvedActivatedFunnel) => buildPublicConfig(source, effectiveDesign, answerMapVersions,
+    vehicle?.snapshot ?? null, page, marker, stored => {
+      config = stored;
+      if (source === resolved) {
+        dynamicPage = decideEngine({ config: stored.header ? { ...stored, header: undefined } : stored,
+          themeDyn: page.themeDyn, framePacks: page.framePacks, marker }) === "dyn";
+        if (!dynamicPage) return;
+        themeLooks = looks.saved || looks.funnel ? mergeThemeLooks(looks.saved, looks.funnel) : undefined;
+        // S2-B2: lift old fields at their own precedence before preparing the final drawing.
+        drawn = sectionsWithOldLooks(resolved, looks);
+        if (stored.header && drawn.header) {
+          const header = sectionsWithOldLooks({ sections: drawn.header }, looks).sections;
+          if (header !== drawn.header) drawn = { ...drawn, header };
+        }
+        if (drawn !== resolved) return;
+      }
+      const changed: LeadgenComponentNode[][] = [];
+      markup = [...source.sections, ...(source.popups ?? [])].map(({ section }, i) => {
+        const original = parseSectionComponents(section.content_json);
+        const nodes = markupNodes(original, themeLooks);
+        if (nodes === original) return { nodes };
+        changed[i] = nodes;
+        return { nodes, answers: projectSectionComponents(nodes) };
+      });
+      return changed.length ? changed : undefined;
+    });
+  const initial = project(resolved);
+  const hydrationConfig = drawn === resolved ? initial : project(drawn);
+  // Read the progress labels first, then invert frame choices on the funnel layer, below variant overrides.
+  // A style selected by a look never changes the frame packs chosen above.
+  const storedFrame = resolved.funnel.frame_config_json;
+  let shownFrame = dynamicPage ? frameConfigWithLooks(storedFrame, looks) as typeof storedFrame : storedFrame;
+  if (composition && themeLooks) {
+    // With no stored column the composition came from a saved template or the minimal themed frame.
+    const frame = parseJsonRecordColumn(shownFrame)
+      ?? (savedTemplateDefaults ? {} : parseJsonRecordColumn(NARROW_DEFAULT_THEMED_FRAME_CONFIG_JSON));
+    const view = markupRecord(frame, themeLooks, MAP_ROWS.filter(row => row.binding?.owner === "frame"));
+    if (view !== frame) shownFrame = JSON.stringify(view);
+  }
+  if (shownFrame !== storedFrame) {
+    composition = resolveFrameComposition({ ...frameSourceOf(resolved, savedTemplateDefaults), frame_config_json: shownFrame },
+      design, themeRecord);
+  }
+  const sections = [...drawn.sections, ...(drawn.popups ?? [])];
   const pictureEnabled = dynamicPage;
   const sectionsHtml = renderVariantSectionsHtml(
-    [...resolved.sections, ...(resolved.popups ?? [])],
+    sections,
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     vehicle,
     pictureEnabled ? resolved.site_branding ?? null : undefined,
+    markup,
+    dynamicPage,
   );
+  const header = drawn.header?.[0]?.section;
+  let headerSlots: RenderQuoteFrameInput["headerSlots"];
+  if (dynamicPage && composition?.frame.header.enabled && header && config.header) {
+    const nodes = parseSectionComponents(header.content_json);
+    const partId = sectionDynPartId(nodes);
+    const ctx: LeadgenSectionRenderCtx = {
+      headline_text: header.headline_text,
+      subheadline_text: header.subheadline_text ?? null,
+      design_overrides: parseSectionDesignOverrides(header.design_overrides_json),
+      theme_controls: composition.effectiveTokens.theme_controls,
+      picture_branding: resolved.site_branding ?? null,
+    };
+    const answerKeyClaims = collectAnswerKeyClaims(nodes);
+    const parts = nodes.map(node => renderComponent(node, effectiveDesign as FunnelDesign, 1, {
+      ctx, suppressContinue: false, deferContinue: false, continueSeen: false, deferredContinue: undefined,
+      errorBoundFields: new Set(), answerKeyClaims,
+    }, partId));
+    headerSlots = renderHeaderSlots(parts, config.header.slots);
+  }
 
-  // (b) the SAME LeadgenPublicConfig JSON /lg/config serves, baked in-request
+  // (b) the client render config, baked in-request
   // (the frame path bakes the EFFECTIVE design tokens — the ones this page
   // renders with, 09 §9.2). `<` → < (the injectAssignment pattern) so an
   // authored value can never forge </script> out of the JSON block.
-  const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
+  const configJson = JSON.stringify(hydrationConfig).replace(/</g, "\\u003c");
   const connectors = config.dyn?.quote?.connectors;
   const fbOwned = typeof connectors === "object" && connectors !== null && "fb_owned" in connectors && connectors.fb_owned === true;
 
@@ -1325,12 +1495,13 @@ function renderFunnelShell(
           bannersMountHtml: LG_BANNERS_MOUNT_HTML,
           // 11 §11.1: progress totals = the Funnel Variant's section order.
           sectionCount: resolved.sections.length,
+          headerSlots,
           headerScreen: headerScreenFor(config),
           progressCounter: (config.dyn?.quote?.progress as import("./dynamic/l6/progress-types").ProgressSettings | undefined)?.counter,
           root: { funnelId, funnelVariantId, quoteId, contentVersion },
         });
 
-  return (
+  return withOnDemandFonts((
     "<!doctype html>" +
     '<html lang="en" data-pt="quote">' +
     "<head>" +
@@ -1344,7 +1515,8 @@ function renderFunnelShell(
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign) :
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
+        looks, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1353,7 +1525,7 @@ function renderFunnelShell(
     Array.from(firstScreenFamilies, family => fontPreloadsByFamily.get(family) ?? "").join("") +
     // X06 (owner Q4): funnels are ad landing pages — kept out of Google, and
     // the tab shows the site's public name, never the internal funnel name.
-    '<meta name="robots" content="noindex">' +
+    ROBOTS_TAG +
     `<title>${escapeHtml(funnelTabTitle(resolved, siteHostname))}</title>` +
     // X14 v2: the site's tab icon, phone icon and browser color, and its
     // uploaded logo as the share picture (funnels have none of their own).
@@ -1390,7 +1562,8 @@ function renderFunnelShell(
     `<script>${REDIRECT_PAGE_SCRIPT}</script>` +
     VITALS_BEACON +
     "</body></html>"
-  );
+  ), firstScreenFamilies, JSON.stringify([themeRecord, savedTemplateDefaults,
+    resolved.header && !config.header ? { ...resolved, header: undefined } : resolved]));
 }
 
 // ---------------------------------------------------------------------------
@@ -1633,7 +1806,10 @@ export async function serveLeadgenConfig(c: PublicContext): Promise<Response> {
     // public fields, so no provider endpoint / token ref / bid strategy / raw
     // schema / signed token / attempt id can appear (proven in
     // leadgen-config-dto.test.ts; re-proven over HTTP in the runtime test).
-    body = JSON.stringify(buildPublicConfig(resolved, effectiveDesign, answerMapVersions));
+    const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
+    body = JSON.stringify(buildPublicConfig(resolved, effectiveDesign, answerMapVersions, undefined,
+      { themeDyn: themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!composition?.frame.header.enabled },
+      readEngineMarker(resolved.funnel.theme_json)));
     const ttl = parseNumber(c.env.HTML_CACHE_TTL_SECONDS, DEFAULT_TTL_SECONDS);
     await putCachedHtml(c.env, key, body, { expirationTtl: ttl, etag }, waitUntil);
   }

@@ -1,7 +1,7 @@
 // LeadGen §30.4 / §24b — the PUBLIC `/lg/config/:funnel_variant_id` DTO
 // builder. `buildPublicConfig` stays deterministic and PURE given (resolved
 // funnel, resolved design, per-section answer-map versions): no I/O, no env,
-// no secrets — which is what lets serve.ts bake the SAME JSON into the
+// no secrets — which is what lets serve.ts bake the public render config into the
 // visitor-invariant cached shell (#lg-config, fix-contract v2.4 03 §3.2). The
 // one I/O member of this module is `loadAnswerMapVersions` (fix-contract v2.4
 // 03 §3.8 / 05 §5.4 R6): a read-only D1 lookup the /lg route handlers run at
@@ -25,7 +25,10 @@
 
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
-import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
+import { projectHeaderArea, type HeaderArea } from "./dynamic/header-area/model";
+import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
+import { decideEngine, readEngineMarker, type EngineInput } from "./look/engine";
+import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
 import { projectScreenReportNames } from "./dynamic/l12/report-name";
@@ -98,6 +101,9 @@ export interface PublicSectionComponent {
   conditional?: LeadgenComponentConditional;
   design_preset?: string;
   design_overrides?: LeadgenDesignOverrides;
+  // draw-api v1 §2/§8: the part's own sparse look, copied as stored (the page's part look sheet reads it here; the
+  // markup's root gets the matching data-lg-look). Absent ⇒ byte-identical config.
+  look?: Looks;
   props: Record<string, unknown>;
   dyn?: Record<string, unknown>;
   client_validation?: Record<string, unknown>;
@@ -169,6 +175,8 @@ export interface LeadgenPublicConfig {
   traffic_allocation_bp: number;
   assignment_reason: LeadgenAssignmentReason;
   sections: PublicSectionConfig[];
+  // Frame parts have no screen index and never enter the section order or its hash.
+  header?: HeaderArea & { components: PublicSectionComponent[] };
   dyn?: { quote?: Record<string, unknown>; ready?: string[]; [k: string]: unknown };
   // F18 Vehicle database: present ONLY when the page was rendered with the
   // live vehicle list (a "Vehicle database" question + a readable snapshot).
@@ -603,6 +611,8 @@ function projectInSection(
         ...(node.question_key === undefined ? {} : { question_key: node.question_key }),
         ...dynamicPart.project(node),
         dyn_id: partId(storedNode),
+        // S2-3.5b follow-up: a registered dynamic part's own look reaches the page's part sheet too (absent ⇒ unchanged).
+        ...(storedNode.look !== undefined && { look: storedNode.look as Looks }),
       }
     : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
   // Name subfields need the dynamic engine's group check even when the preset
@@ -662,6 +672,7 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyCl
   if (node.conditional !== undefined) component.conditional = node.conditional;
   if (node.design_preset !== undefined) component.design_preset = node.design_preset;
   if (node.design_overrides !== undefined) component.design_overrides = node.design_overrides;
+  if (node.look !== undefined) component.look = node.look;
 
   const today = isoToday();
   const clientValidation = buildClientValidation(node, today);
@@ -1024,6 +1035,8 @@ export function applyDynamicSectionRules(sections: PublicSectionConfig[], dyn?: 
   }
 }
 
+type SectionMarkup = readonly (readonly LeadgenComponentNode[] | undefined)[];
+
 // Build the public `/lg/config` DTO from a resolved funnel + its resolved
 // visual design. `design` is the output of getFunnelDesign(variant.funnel_
 // design_id) — OR, on the v2.5 frame path (09 §9.2), the EFFECTIVE design
@@ -1041,6 +1054,11 @@ export function buildPublicConfig(
   // F18: the live snapshot the page's vehicle questions were rendered with
   // (VehicleRenderData.snapshot) — null/absent ⇒ no `vehicle` key at all.
   vehicleSnapshot?: string | null,
+  page?: Pick<EngineInput, "themeDyn" | "framePacks"> & { headerEnabled: boolean },
+  marker = readEngineMarker(resolved.funnel.theme_json),
+  // The page can supply nodes lazily so it decides the engine on this same stored projection.
+  // Section order includes popups. An undefined entry keeps the stored section.
+  markup?: SectionMarkup | ((stored: LeadgenPublicConfig) => SectionMarkup | undefined),
 ): LeadgenPublicConfig {
   ensureDynamicRegistered();
   // G4: brand the two ids through prefix-validating constructors — a variant id
@@ -1050,7 +1068,7 @@ export function buildPublicConfig(
   const quote_id = toQuoteId(resolved.quote.public_id);
 
   const sectionRows = [...resolved.sections, ...(resolved.popups ?? [])];
-  const sections: PublicSectionConfig[] = sectionRows.map((rs, index) => {
+  const projectSection = (rs: ResolvedFunnelSection, index: number, nodes?: readonly LeadgenComponentNode[]): PublicSectionConfig => {
     // §8.5: flatten-then-project. For flat legacy content the walk is the
     // identity, so the projected shape is byte-identical to pre-§8.5; for
     // nested content the config lists every LEAF (questions/chrome/affordances
@@ -1059,7 +1077,7 @@ export function buildPublicConfig(
     // per-row expansion). R2 P1 §①: a QuestionGrid is the ONE container that
     // survives as a component — projected once, with its child questions
     // (projectSectionComponents).
-    const components = projectSectionComponents(parseSectionComponents(rs.section.content_json), true);
+    const components = projectSectionComponents(nodes ?? parseSectionComponents(rs.section.content_json), true);
     // A library section can keep its picked calculation when used in a quote
     // without Values. Omit just that option before selecting the engine and packs.
     if (!resolved.dyn?.quote?.variables) {
@@ -1097,7 +1115,8 @@ export function buildPublicConfig(
       dynSectionFields().find(field => field.key === key)?.project(value));
     if (fields !== undefined) config.dyn = fields;
     return config;
-  });
+  };
+  const sections = sectionRows.map((row, i) => projectSection(row, i));
 
   const config: LeadgenPublicConfig = {
     quote_id,
@@ -1122,19 +1141,50 @@ export function buildPublicConfig(
   if (typeof vehicleSnapshot === "string" && vehicleSnapshot !== "") {
     config.vehicle = { snapshot: vehicleSnapshot, base: VEHICLE_API_BASE };
   }
-  if (resolved.dyn && Object.keys(resolved.dyn).length > 0) config.dyn = resolved.dyn;
-  if (resolved.funnel.show_prior_answers === 1) config.dyn = { ...config.dyn, prior_answers: true }; // #14: only when the funnel's setting is on
-  // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
-  // so a ruled layout (published above with no public option) is dropped again.
-  const dynamic = usesDynamic(config);
-  if (!dynamic) {
-    for (const section of sections) {
-      section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
-    }
-    applyScreenRules(sections, config.dyn);
-  } else {
-    projectScreenReportNames(config, sectionRows);
-    applyDynamicSectionRules(sections, config.dyn);
+  // A header is only available on an already dynamic page. Even an empty dyn
+  // object selects that engine, so leave no empty parent behind on a classic page.
+  let dyn = resolved.dyn;
+  if (dyn?.quote?.header !== undefined) {
+    const { header: _header, ...quote } = dyn.quote;
+    dyn = { ...dyn, quote };
+    if (!Object.keys(quote).length) delete dyn.quote;
   }
-  return config;
+  if (dyn && Object.keys(dyn).length > 0) config.dyn = dyn;
+  if (resolved.funnel.show_prior_answers === 1) config.dyn = { ...config.dyn, prior_answers: true }; // #14: only when the funnel's setting is on
+  // A look save can clear the last dynamic option while the stored marker keeps the layout rules active.
+  // Frame progress alone still leaves this projection unchanged.
+  const dynamic = decideEngine({ config, marker }) === "dyn";
+  if (dynamic) projectScreenReportNames(config, sectionRows);
+  const applyRules = (target: PublicSectionConfig[]) => {
+    if (dynamic) {
+      applyDynamicSectionRules(target, config.dyn);
+    } else {
+      for (const section of target) {
+        section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
+      }
+      applyScreenRules(target, config.dyn);
+    }
+  };
+  applyRules(sections);
+  const row = page?.headerEnabled === false ? undefined : resolved.header?.[0];
+  const area = row && projectHeaderArea(resolved.dyn?.quote?.header);
+  if (row && area && area.section === row.section.public_id &&
+      (dynamic || decideEngine({ config, themeDyn: page?.themeDyn, framePacks: page?.framePacks, marker }) === "dyn")) {
+    const header = projectSection(row, row.position);
+    applyDynamicSectionRules([header]);
+    config.header = { ...area, components: header.components };
+  }
+  // A render copy can introduce component.dyn. Never replace a section seen by decideEngine
+  // or apply inherited rules a second time to a section we are keeping.
+  const nodes = typeof markup === "function" ? markup(config) : markup;
+  if (!nodes) return config;
+  const changed: PublicSectionConfig[] = [];
+  sectionRows.forEach((row, i) => {
+    if (nodes[i]) changed.push(projectSection(row, i, nodes[i]));
+  });
+  if (!changed.length) return config;
+  applyRules(changed);
+  const hydrated = sections.slice();
+  for (const section of changed) hydrated[section.section_index] = section;
+  return { ...config, sections: hydrated };
 }

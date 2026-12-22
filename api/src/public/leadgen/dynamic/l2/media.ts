@@ -3,6 +3,9 @@ import { escAttr } from "../../../templates/esc";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
 import { handFocusCss, isCropTo, pictureCropOptions, picturePosition, type CropTo, type PictureFocus } from "../../shared/cf-transform";
 import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated";
+import { MAP_ROWS, type MapRow } from "../../look/map/index";
+import { validateLook } from "../../look/shape";
+import { partLookRows, shownField } from "../../look/write-through";
 import { L3_IMAGE_TYPES } from "../l3/options";
 import { layoutFitCss, usesLayoutFit } from "../l3/layout-css";
 import { picturePixels, PICTURE_PX_MAX } from "../r6-p05/picture-size";
@@ -23,6 +26,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function hasText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
+}
+
+function isPlace(value: unknown): value is AnswerMedia["place"] {
+  return value === "left" || value === "right" || value === "top" || value === "background";
 }
 
 function isSize(value: unknown): value is AnswerMedia["size"] {
@@ -81,11 +88,29 @@ function hasNativeMedia(type: unknown, choice: Record<string, unknown>): boolean
   return hasText(glyph) && glyph !== "none";
 }
 
-function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): PublicAnswerMedia | undefined {
+function readMedia(
+  raw: unknown, node: Record<string, unknown>, issues: DynIssue[], rows: readonly MapRow[],
+): PublicAnswerMedia | undefined {
   if (!isRecord(raw)) return issue(issues, "", "Choose how to display answer media.");
+  // A mapped save moves only the edited leaf. Read it back for this group alone,
+  // keeping the stored items and any explicit values (including invalid ones).
+  const media = { ...raw };
+  if (isRecord(node.look)) {
+    for (const row of partLookRows(node, rows)) {
+      // Only the pathless media widget owns these leaves. Primary paths keep their engine-gated reader.
+      if (row.binding.kind !== "widget" || row.binding.path !== "" || !Object.hasOwn(node.look, row.role)) continue;
+      const field = shownField(row, node, node.look);
+      if (!field) continue;
+      const key = (["place", "size", "bleed"] as const).find(k => field.path === `props.dyn.answer_media.${k}`);
+      if (!key || Object.hasOwn(media, key) || validateLook({ [row.role]: field.look }, "part").length) continue;
+      if (key === "place" && isPlace(field.stored)) media.place = field.stored;
+      if (key === "size" && isSize(field.stored)) media.size = field.stored;
+      if (key === "bleed" && field.stored === true) media.bleed = true;
+    }
+  }
   const yesNo = node.type === "TwoButtonYesNo";
   const props = yesNo && isRecord(node.props) ? node.props : undefined;
-  const { place, size = yesNo ? "s" : undefined, bleed, items, tile_size } = raw;
+  const { place, size = yesNo ? "s" : undefined, bleed, items, tile_size } = media;
   if (yesNo) {
     if (isRecord(props?.dyn) && Object.hasOwn(props.dyn, L2_KEYS.tickBox)) {
       return issue(issues, "", "A tick box has no answer buttons to show media on.");
@@ -95,7 +120,7 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
   }
   const axes: Pick<PublicAnswerMedia, "tile_width" | "tile_height"> = {};
   for (const axis of ["tile_width", "tile_height"] as const) {
-    const px = raw[axis];
+    const px = media[axis];
     if (px === undefined) continue;
     if (yesNo || typeof px !== "number" || !Number.isInteger(px) || px < 8 || px > 640) {
       return issue(issues, axis, "Use a whole picture tile size from 8 to 640 pixels on a choice.");
@@ -108,8 +133,7 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
   // Any tile axis can be the first setting saved. Supply a layout only
   // in the projection, so clearing the last axis restores the original.
   const tile = tile_size ?? (axes.tile_width || axes.tile_height ? "fill_row" : undefined);
-  if ((place !== undefined || tile === undefined)
-    && place !== "left" && place !== "right" && place !== "top" && place !== "background") {
+  if ((place !== undefined || tile === undefined) && !isPlace(place)) {
     return issue(issues, "place", "Choose left, right, top or background for the answer media.");
   }
   if ((size !== undefined || tile === undefined) && !isSize(size)) {
@@ -450,22 +474,22 @@ const pictureOption: DynOptionGroupDef = {
 
 const ANSWER_MEDIA_TYPES = [...L2_CHOICE_TYPES, "TwoButtonYesNo"];
 
-export const groups: DynOptionGroupDef[] = [
-  {
+export function answerMediaGroup(rows: readonly MapRow[] = MAP_ROWS): DynOptionGroupDef {
+  return {
     lane: "l2",
     key: L2_KEYS.media,
     forTypes: ANSWER_MEDIA_TYPES,
     packs: ["l2-media"],
     validate(value, node) {
       const issues: DynIssue[] = [];
-      readMedia(value, node, issues);
+      readMedia(value, node, issues, rows);
       return issues;
     },
-    project: (value, node) => readMedia(value, node, []),
+    project: (value, node) => readMedia(value, node, [], rows),
     // The Studio canvas and quote preview run no client script. The same
     // attributes the visitor hook sets let them place the media as chosen.
     serverAttrs(value, node): Record<string, string> {
-      const media = readMedia(value, node, []);
+      const media = readMedia(value, node, [], rows);
       if (!media) return {};
       return {
         ...(media.place && { "data-l2-place": media.place }),
@@ -477,7 +501,7 @@ export const groups: DynOptionGroupDef[] = [
     // The Studio canvas and preview pane run no client script, so draw each
     // answer's emoji, icon or picture where client/media.ts puts it.
     previewMarkup(value, node, html) {
-      const media = readMedia(value, node, []);
+      const media = readMedia(value, node, [], rows);
       const items = media?.items;
       if (!items) return html;
       return html.replace(/(<button\b[^<>]*\sdata-lg-choice="([^"]*)"[^<>]*>)([\s\S]*?)(<\/button>)/g,
@@ -489,21 +513,22 @@ export const groups: DynOptionGroupDef[] = [
           return media.place === "right" ? open + inner + markup + close : open + markup + inner + close;
         });
     },
-  },
-  pictureOption,
-];
+  };
+}
 
-function usesAnswerMedia(nodes: unknown, tilesOnly = false): boolean {
+export const groups: DynOptionGroupDef[] = [answerMediaGroup(), pictureOption];
+
+function usesAnswerMedia(nodes: unknown, tilesOnly: boolean, rows: readonly MapRow[]): boolean {
   if (!Array.isArray(nodes)) return false;
   return nodes.some(node => {
     if (!isRecord(node)) return false;
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && typeof node.type === "string" && ANSWER_MEDIA_TYPES.includes(node.type)) {
       const value = dyn[L2_KEYS.media];
-      const media = readMedia(value, node, []);
+      const media = readMedia(value, node, [], rows);
       if (media && (!tilesOnly || media.tile_size !== undefined)) return true;
     }
-    return usesAnswerMedia(node.children, tilesOnly);
+    return usesAnswerMedia(node.children, tilesOnly, rows);
   });
 }
 
@@ -542,10 +567,13 @@ function classicChoiceLookCss(): string {
 export function answerMediaPreviewCss(
   nodes: unknown, classic = false, theme?: import("../../designs/theme").EffectiveFunnelDesign,
   themeDyn?: import("../../designs/theme-dyn").ThemeDyn,
+  // S2-T3d: the effective answer_card state.picked.tick look value, as serve.ts dynamicPageCss passes it.
+  tick?: unknown,
+  rows: readonly MapRow[] = MAP_ROWS,
 ): string {
-  const tiles = usesAnswerMedia(nodes, true);
-  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles, classic) : "") +
+  const tiles = usesAnswerMedia(nodes, true, rows);
+  return (tiles || usesAnswerMedia(nodes, false, rows) ? mediaCss(tiles, classic) : "") +
     (!classic && usesLayoutFit(nodes) ? layoutFitCss : "") +
     (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn));
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn, tick));
 }

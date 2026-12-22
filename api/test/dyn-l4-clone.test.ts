@@ -3,6 +3,7 @@ import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
 import { mintPublicId } from "../src/leadgen/ids";
 import { step } from "../src/public/leadgen/dynamic/l4/clone";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 type Quote = { id: number; funnels: { variants: { id: number }[] }[] };
 const api = "/api/admin/leadgen";
@@ -42,6 +43,7 @@ beforeEach(async () => {
   });
   expect(created.status, JSON.stringify(created.json)).toBe(201);
   original = created.json as Quote;
+  await markNewerEngine(sqlite); // CR-S2-8: button actions, after-answer pop-ups and pop-up screens are newer-engine features; the quote's one funnel is the only one
   const insert = sqlite.prepare(`INSERT INTO leadgen_sections
     (id, public_id, section_name, activity, vertical, headline_text, content_json, dyn_json, continue_timing_json, display_mode)
     VALUES (?, ?, ?, 'quote_funnel', 'life', 'Details', ?, ?, ?, ?)`);

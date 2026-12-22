@@ -3,6 +3,7 @@ import { DEFAULT_OFFER_SETTINGS, validateOfferDoc } from "../src/public/leadgen/
 import type { CheckoutSource } from "../src/public/leadgen/dynamic/l8/quote-sources";
 import { checkoutAccountEmailIssue, type CheckoutAccountEmailInput } from "../src/public/leadgen/dynamic/l9/rules";
 import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const accountId = "lgpo_01J00000000000000000000001";
 const emailId = "lgpo_01J00000000000000000000002";
@@ -86,6 +87,7 @@ beforeAll(async () => {
   expect(quote.status, JSON.stringify(quote.json)).toBe(201);
   const funnels = quote.json.funnels as { variants: { public_id: string }[] }[];
   variant = funnels[0]!.variants[0]!.public_id;
+  await markNewerEngine(db, (quote.json.funnels as { public_id: string }[])[0]!.public_id); // CR-S2-8: Checkout parts are a newer-engine feature
 });
 afterAll(() => { db.close(); vi.unstubAllGlobals(); });
 

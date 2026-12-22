@@ -32,12 +32,14 @@ export function progressFillColour(region: Element): string {
   return progressColours(region.className || "", line).line ?? line;
 }
 
-function bar(parent: HTMLElement, height: string, fillColour = themeColor("line")) {
+function bar(parent: HTMLElement, height: string, fillColour = themeColor("line"), cornerPx = 999) {
   const track = append(parent);
+  track.setAttribute("data-lg-progress-track", "");
   Object.assign(track.style, {
-    width: "100%", height, borderRadius: "999px", overflow: "hidden", backgroundColor: themeColor("track"),
+    width: "100%", height, borderRadius: `${cornerPx}px`, overflow: "hidden", backgroundColor: themeColor("track"),
   });
   const fill = append(track);
+  fill.setAttribute("data-lg-progress-fill", "");
   Object.assign(fill.style, { height: "100%", borderRadius: "inherit", backgroundColor: fillColour });
   const update = (done: number, total: number, reduced: boolean) => {
     fill.style.transition = reduced ? "none" : "width .35s cubic-bezier(.4,0,.2,1)";
@@ -51,10 +53,11 @@ function bar(parent: HTMLElement, height: string, fillColour = themeColor("line"
 // unless a showing Back button sits in that row: then only Back stays (W2-A,
 // HIDDEN_PROGRESS_ROW_CSS). The engine sets Back's visibility after the screen enters,
 // so the inline rule is re-read once that settles.
-function hide(region: HTMLElement, hidden: boolean) {
+function hide(region: HTMLElement, hidden: boolean, hiddenByLook: boolean) {
   region.hidden = hidden;
   const apply = () => {
-    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back => !back.hidden);
+    const backShown = Array.from(region.querySelectorAll<HTMLElement>(".lg-back")).some(back =>
+      !back.hidden && (!hiddenByLook || !back.closest('[data-frame-region="back"][hidden],[data-frame-region="back"][data-lg-screen-hidden]')));
     region.style.display = region.hidden && !backShown ? "none" : "";
   };
   apply();
@@ -73,24 +76,35 @@ function stepPassed(positions: number[], end: number): boolean {
 
 function sectionsProgress(
   host: HTMLElement, region: HTMLElement, screens: Screen[], settings: NonNullable<ProgressSettings["sections"]>,
-  config: LgPublicConfig, bySteps: boolean,
+  config: LgPublicConfig, bySteps: boolean, hiddenByLook: boolean,
 ): Draw {
   const line = themeColor("line");
   const colours = progressColours(region.className || "", line);
+  // Thin and Thick follow the classic track. Medium keeps each bar's original height.
+  const height = region.classList.contains("lg-frame-progress--th-s") ? "4px"
+    : region.classList.contains("lg-frame-progress--th-l") ? "12px" : "5px";
   const labels = themeColor("labels");
-  const row = append(host);
-  Object.assign(row.style, { display: "flex", gap: "8px" });
-  const segments = settings.segments.map(segment => {
-    const cell = append(row);
-    cell.setAttribute("data-lg-dyn-seg", "");
-    Object.assign(cell.style, { flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column", gap: "4px" });
-    const label = append(cell);
+  const look = settings.look === "segments" ? settings : undefined;
+  function makeLabel(parent: HTMLElement) {
+    const label = append(parent);
+    label.setAttribute("data-lg-progress-label", "");
     Object.assign(label.style, {
       flexGrow: "1", overflowWrap: "anywhere", fontSize: "10px", textTransform: "uppercase",
       letterSpacing: ".5px", color: labels,
     });
+    return label;
+  }
+  const centred = look?.label === "centred" ? makeLabel(host) : undefined;
+  if (centred) Object.assign(centred.style, { textAlign: "center", marginBottom: "4px" });
+  const row = append(host);
+  Object.assign(row.style, { display: "flex", gap: `${look?.gap_px ?? 8}px` });
+  const segments = settings.segments.map(segment => {
+    const cell = append(row);
+    cell.setAttribute("data-lg-dyn-seg", "");
+    Object.assign(cell.style, { flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column", gap: "4px" });
+    const label = centred ?? makeLabel(cell);
     const positions = screenPositions(screens, segment.screens);
-    return { positions, segment, label, fill: bar(cell, "5px", colours.line ?? line) };
+    return { positions, segment, label, fill: bar(cell, height, colours.line ?? line, look?.corner_px) };
   });
   const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
   // If every saved screen ID has disappeared, keep the named steps visible at zero.
@@ -99,22 +113,33 @@ function sectionsProgress(
   host.setAttribute("aria-valuemax", String(bySteps ? segments.length : total));
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
-    hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped));
+    hide(region, position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped), hiddenByLook);
+    if (active < 0 && !allAssignmentsMissing) region.setAttribute("data-lg-no-step", "");
+    else region.removeAttribute("data-lg-no-step");
     if (position < 0) return;
 
+    if (centred) {
+      centred.hidden = active < 0;
+      if (active < 0) {
+        centred.textContent = "";
+        centred.removeAttribute("data-lg-step-on");
+      }
+    }
     const end = position + (settings.count_current ? 1 : 0);
     let done = 0;
     segments.forEach(({ positions, segment, label, fill }, i) => {
-      const raw = segment.label;
-      const text = segment.spans ? window.__LG_DYN__.l6Text.fill(raw, segment.spans, window.__LG_DYN__, config) : raw;
-      if (label.textContent !== text) label.textContent = text;
       const completed = positions.filter(p => p < end).length;
       const filled = bySteps ? Number(stepPassed(positions, end)) : completed;
       done += filled;
+      fill(filled, bySteps ? 1 : positions.length, reduced);
+      if (centred && i !== active) return;
+      const raw = segment.label;
+      const text = segment.spans ? window.__LG_DYN__.l6Text.fill(raw, segment.spans, window.__LG_DYN__, config) : raw;
+      if (label.textContent !== text) label.textContent = text;
       const earlier = completed > 0 && (active < 0 || i < active);
       label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
       Object.assign(label.style, stepLabelColours(i === active || earlier, labels, colours));
-      fill(filled, bySteps ? 1 : positions.length, reduced);
+      if (i === active || earlier) label.setAttribute("data-lg-step-on", ""); else label.removeAttribute("data-lg-step-on");
     });
     host.setAttribute("aria-label", segments[active]?.label.textContent || "Progress");
     host.setAttribute("aria-valuenow", String(done));
@@ -123,7 +148,7 @@ function sectionsProgress(
 
 function counterProgress(
   host: HTMLElement, region: HTMLElement, screens: Screen[], settings: ProgressSettings | undefined, stepSettings: ProgressSettings["sections"],
-  numbering: (position: number) => ReturnType<typeof headerCount>,
+  numbering: (position: number) => ReturnType<typeof headerCount>, hiddenByLook: boolean,
 ): Draw {
   const steps = stepSettings?.segments.map(segment => screenPositions(screens, segment.screens)) ?? [];
   const total = steps.length || screens.length;
@@ -136,7 +161,9 @@ function counterProgress(
   const suffix = append(counter, "span");
   suffix.style.color = themeColor("labels");
   suffix.textContent = ` / ${total}`;
-  const fill = bar(host, "6px", progressFillColour(region));
+  const height = region.classList.contains("lg-frame-progress--th-s") ? "4px"
+    : region.classList.contains("lg-frame-progress--th-l") ? "12px" : "6px";
+  const fill = bar(host, height, progressFillColour(region));
   const header = settings?.counter?.place === "header" && (settings?.counter.bar_hide_on || settings?.sections)
     ? document.querySelector<HTMLElement>(".lg-frame-header-counter") : null;
   host.setAttribute("aria-valuemax", String(total));
@@ -145,7 +172,7 @@ function counterProgress(
     if (header) header.style.display = hideCount || position < 0 ? "none" : "inline";
     counter.hidden = hideCount;
     fill.track.hidden = hideBar;
-    hide(region, position < 0 || hideRow);
+    hide(region, position < 0 || hideRow, hiddenByLook);
     if (position < 0) return;
     const n = steps.length
       ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length
@@ -221,8 +248,8 @@ function screenHeaderVisibility(header: HTMLElement | null, rows: HeaderScreen[]
 // W2-A: Back beside the progress makes the progress row a flex box
 // (designs/default-funnel/styles.ts frameBackExtrasRules), which outranks the
 // [hidden] attribute set below. A hidden row keeps a showing Back button only.
-export const HIDDEN_PROGRESS_ROW_CSS =
-  '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}' +
+const hiddenBars = '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}';
+export const HIDDEN_PROGRESS_ROW_CSS = hiddenBars +
   '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]))){display:none!important}';
 
 export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "progress"> {
@@ -280,9 +307,14 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
       const hosts = document.querySelectorAll<HTMLElement>(selector);
       // Only a row with Back beside it is a flex box (the frame's --with-back class); other
       // frames' [hidden] already hides the row, so their head keeps its sheets (R6-INT).
-      if (Array.from(hosts).some(host => host.closest(".lg-frame-progress--with-back"))) {
+      const row = Array.from(hosts, host => host.closest<HTMLElement>(".lg-frame-progress--with-back")).find(Boolean);
+      // Only the look writer marks box.visible=false. Frame CSS can also hide the row at boot.
+      const hiddenByLook = row && getComputedStyle(row).getPropertyValue("--lg-look-off").trim() === "1" ? row : null;
+      if (row) {
         const rowStyle = document.createElement("style");
-        rowStyle.textContent = HIDDEN_PROGRESS_ROW_CSS;
+        rowStyle.textContent = hiddenByLook ? hiddenBars +
+          '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]):not([data-frame-region="back"]:is([hidden],[data-lg-screen-hidden]) .lg-back))){display:none!important}'
+          : HIDDEN_PROGRESS_ROW_CSS;
         (document.head ?? document.documentElement).appendChild(rowStyle);
       }
       hosts.forEach(host => {
@@ -296,10 +328,10 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
             segments: [{ label: "Progress", screens: screens.map(screen => screen.section_public_id) }],
             hide_on: [], hide_unmapped: false,
           };
-          updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps));
+          updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps, region === hiddenByLook));
         } else {
           const stepSettings = bySteps ? settings?.sections : undefined;
-          updates.push(counterProgress(host, region, screens, settings, stepSettings, numbering));
+          updates.push(counterProgress(host, region, screens, settings, stepSettings, numbering, region === hiddenByLook));
         }
         // Auto side margins in the reordered mobile frame would otherwise shrink the bars to their labels.
         region.style.width = "100%";

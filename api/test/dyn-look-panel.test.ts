@@ -1,0 +1,957 @@
+// Slice S2-3.6b: the theme look panel (CONTRACT §8 F1; draw-api v1 §4, §10 CR-S9-7 / CR-S6-1). Owner: "the sections
+// are, in the CMS logic, a designless card, and the theme define the design language".
+// Driven by EXECUTING the served panel script (lookPanelScript, appended to themeScreenClientScript) in a node:vm
+// context with a small fake DOM, whose fetch goes to the REAL admin router over a real node:sqlite D1 and an in-memory
+// KV: the plan route reads the stored records, and the saves land through the real theme / funnel handlers.
+// Checked: the element kinds listed are the roles with elements; tabs, hidden keys and declared states; a preset chip
+// sends its option's keys; reset sends null; Save on the Themes page PATCHes the saved theme's looks only; Save in the
+// quote editor PUTs the funnel's own looks only (saved theme untouched, other stored looks kept); an older-engine funnel
+// shows one sentence and edits nothing; the plan route validates its input and writes nothing.
+// describe("planted"): a panel whose quote-editor Save PATCHes the saved theme → the quote-editor check goes red.
+import { isDeepStrictEqual } from "node:util";
+import { runInNewContext } from "node:vm";
+import { parse } from "postcss";
+import { describe, expect, it } from "vitest";
+
+import admin from "../src/admin/router";
+import { lookPanelKinds, lookPanelRole, panelKeyOffered } from "../src/admin/leadgen/look-panel/model";
+import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookPanelScript, registerLookPanelMount } from "../src/admin/leadgen/look-panel/panel";
+import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
+import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
+import { LOOK_SHAPE, ROLES, lookKeyOffered } from "../src/public/leadgen/look/index";
+import type { Env } from "../src/env";
+import { createDb, env as sqliteEnv, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { validateLook } from "../src/public/leadgen/look/index";
+import { adminCall, b3Setup } from "./helpers/dyn-look-b3";
+import { computedStyle, parseDom, specIfMatches, type Rule } from "./helpers/leadgen-visible-paint";
+import { resolveTokens } from "../src/public/leadgen/designs/theme";
+import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
+import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
+import { affectedFunnels } from "../src/public/leadgen/look/engine-guard";
+import type { LeadgenSectionRow } from "../src/admin/leadgen/db-types";
+
+const API = "/api/admin/leadgen";
+const ANSWERS = '[data-insp-entry="part-defaults"] [data-insp-tab="Answers"]';
+// Captured before any mount is registered (the mount test registers one).
+const SCRIPT = lookPanelScript();
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A small fake DOM: what the panel and the shell use, nothing more.
+class Node {
+  attrs = new Map<string, string>();
+  children: Node[] = [];
+  parentNode: Node | null = null;
+  listeners: Record<string, Array<(ev: unknown) => void>> = {};
+  textContent = "";
+  value = "";
+  hidden = false;
+  disabled = false;
+  constructor(public tagName: string, public ownerDocument: unknown) {}
+  get firstChild(): Node | null { return this.children[0] ?? null; }
+  appendChild(child: Node): Node { return this.insertBefore(child, null); }
+  insertBefore(child: Node, ref: Node | null): Node {
+    child.parentNode?.removeChild(child);
+    const at = ref === null ? this.children.length : this.children.indexOf(ref);
+    this.children.splice(at < 0 ? this.children.length : at, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+  removeChild(child: Node): Node {
+    this.children = this.children.filter(c => c !== child);
+    child.parentNode = null;
+    return child;
+  }
+  setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); }
+  getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+  hasAttribute(name: string) { return this.attrs.has(name); }
+  addEventListener(type: string, fn: (ev: unknown) => void) { (this.listeners[type] ??= []).push(fn); }
+  fire(type: string) { for (const fn of this.listeners[type] ?? []) fn({ type, target: this }); }
+}
+function walk(node: Node, out: Node[] = []): Node[] {
+  out.push(node);
+  for (const child of node.children) walk(child, out);
+  return out;
+}
+const having = (root: Node, name: string, value?: string) =>
+  walk(root).filter(n => n.hasAttribute(name) && (value === undefined || n.getAttribute(name) === value));
+function one(root: Node, name: string, value?: string): Node {
+  const found = having(root, name, value);
+  if (found.length !== 1) throw new Error(`expected one [${name}${value === undefined ? "" : `="${value}"`}], found ${found.length}`);
+  return found[0]!;
+}
+function fakeDocument() {
+  const doc = {
+    section: null as unknown as Node,
+    createElement: (tag: string) => new Node(tag.toUpperCase(), doc),
+    querySelector: (selector: string) => selector === ANSWERS ? doc.section : null,
+  };
+  doc.section = new Node("SECTION", doc);
+  return doc;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+function memoryKv(): KVNamespace {
+  const store = new Map<string, string>();
+  return {
+    async get(k: string, type?: string) { const v = store.get(k) ?? null; return v !== null && type === "json" ? JSON.parse(v) : v; },
+    async getWithMetadata(k: string) { return { value: store.get(k) ?? null, metadata: null }; },
+    async put(k: string, v: string) { store.set(k, v); },
+    async delete(k: string) { store.delete(k); },
+    async list() { return { keys: [...store.keys()].map(name => ({ name })), list_complete: true, cursor: "" }; },
+  } as unknown as KVNamespace;
+}
+const req = (method: string, body?: unknown): RequestInit => ({
+  method, headers: { "content-type": "application/json", Accept: "application/json" },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+async function json<T>(res: Response, label: string): Promise<T> {
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${label}: HTTP ${res.status} ${text}`);
+  return JSON.parse(text) as T;
+}
+
+interface Fixture { sdb: SqliteDb; env: Env; funnel: string; themeId: string }
+async function setup(o: { newer: boolean; funnelLooks?: unknown; themeLooks?: unknown }): Promise<Fixture> {
+  const sdb = createDb();
+  const env = { ...sqliteEnv(sdb), CACHE: memoryKv() } as Env;
+  const quote = await json<{ funnels: { public_id: string }[] }>(await admin.request(`${API}/quotes`,
+    req("POST", { quote_name: "Panel", activity: "quote_funnel", verticals: ["auto"], funnel_name: "Auto" }), env), "create quote");
+  const funnel = quote.funnels[0]!.public_id;
+  const theme = await json<{ item: { id: string } }>(await admin.request(`${API}/themes`, req("POST", {
+    name: "Theme A",
+    roles: { brand_primary: "#0F1F3D", accent: "#369FFF", page_bg: "#EDF4FB", card: "#FFFFFF", text: "#0F1F3D", success: "#4ADE80", error: "#E8604A" },
+    typography: { headline_font: "Poppins", body_font: "Poppins", base_px: 16 },
+    controls: { field_height: "large", button_size: "l", corners: "rounded" },
+  }), env), "create theme");
+  await json(await admin.request(`${API}/funnels/${funnel}/theme`, req("PUT", { theme_json: { theme_id: theme.item.id } }), env), "apply theme");
+  if (o.newer) await markNewerEngine(sdb, funnel);
+  if (o.themeLooks) await json(await admin.request(`${API}/themes/${theme.item.id}`, req("PATCH", { looks: o.themeLooks }), env), "theme looks");
+  if (o.funnelLooks) await json(await admin.request(`${API}/funnels/${funnel}/theme`, req("PUT", { looks: o.funnelLooks }), env), "funnel looks");
+  return { sdb, env, funnel, themeId: theme.item.id };
+}
+const savedTheme = async (f: Fixture) =>
+  (await json<{ item: Record<string, unknown> }>(await admin.request(`${API}/themes/${f.themeId}`, req("GET"), f.env), "read theme")).item;
+const storedFunnelTheme = (f: Fixture) => JSON.parse(String((f.sdb.prepare(
+  "SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(f.funnel) as { theme_json: string }).theme_json));
+const plan = (f: Fixture, body: unknown) => admin.request(`${API}/looks/plan`, req("POST", body), f.env);
+
+type Call = { url: string; method: string; body: unknown };
+interface Panel { root: Node; calls: Call[]; settle(): Promise<void>; kind(role: string): Node; writes(): Call[] }
+
+/** Runs the panel script on the Themes page (scope theme) or in the quote editor (scope funnel). */
+async function bootPanel(f: Fixture, page: "themes" | "editor", script = SCRIPT): Promise<Panel> {
+  const document = fakeDocument();
+  const calls: Call[] = [];
+  const pending: Promise<unknown>[] = [];
+  const inspector = {
+    populate() {}, openView() {},
+    funnelContext: () => Promise.resolve({ public_id: f.funnel, theme_json: { theme_id: f.themeId } }),
+  };
+  const window: Record<string, unknown> = { __LG_INSPECTOR__: inspector, ...(page === "themes" && { __LG_THEME_FUNNELS__: [f.funnel] }) };
+  const fetch = (url: string, init?: RequestInit) => {
+    calls.push({ url, method: (init?.method ?? "GET").toUpperCase(), body: typeof init?.body === "string" ? JSON.parse(init.body) : null });
+    const p = Promise.resolve(admin.request(`http://localhost${url}`, init, f.env));
+    pending.push(p);
+    return p;
+  };
+  runInNewContext(script, { window, document, fetch, console, JSON, Object, Array, String, Number, Promise, isFinite, parseFloat });
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) {
+      await Promise.allSettled(pending.slice());
+      await new Promise(r => setTimeout(r, 0));
+    }
+  };
+  (inspector.populate as (entry: string, record: unknown, target: unknown) => void)(
+    "part-defaults", page === "themes" ? await savedTheme(f) : { theme_id: f.themeId }, { owner: "theme" });
+  await settle();
+  const root = document.section;
+  return {
+    root, calls, settle,
+    kind: role => one(root, "data-look-kind", role),
+    writes: () => calls.filter(c => c.method !== "GET" && !c.url.endsWith("/looks/plan")),
+  };
+}
+async function openKind(p: Panel, role: string): Promise<Node> {
+  one(p.root, "data-look-kind-toggle", role).fire("click");
+  await p.settle();
+  return p.kind(role);
+}
+function numberInput(kind: Node, key: string): Node {
+  const row = one(kind, "data-look-key", key);
+  return walk(one(row, "data-look-input")).find(n => n.tagName === "INPUT")!;
+}
+async function save(p: Panel, kind: Node): Promise<void> {
+  one(kind, "data-look-save").fire("click");
+  await p.settle();
+}
+const planBodies = (p: Panel) => p.calls.filter(c => c.url.endsWith("/looks/plan")).map(c => c.body as Record<string, unknown>);
+
+const KINDS = ROLES.filter(def => def.elements.length > 0).map(def => def.id);
+
+describe("look panel model", () => {
+  it("lists the roles that have elements, in shape order; reserved roles are not listed", () => {
+    expect(lookPanelKinds().map(k => k.role)).toEqual(KINDS);
+    expect(KINDS.length).toBeGreaterThan(0);
+    expect(lookPanelKinds().map(k => k.role)).not.toContain(ROLES.find(def => def.elements.length === 0)!.id);
+  });
+
+  it("tabs Box, Text, Size, Placement, States, Motion; keys from the shape groups; hidden keys and undeclared states left out", () => {
+    for (const role of KINDS) {
+      const model = lookPanelRole(role);
+      expect(model.tabs.map(t => t.label)).toEqual(["Box", "Text", "Size", "Placement", "States", "Motion"]);
+      for (const tab of model.tabs) {
+        for (const { key } of tab.keys) {
+          expect(key.split(".")[0]).toBe(tab.group);
+          expect(lookKeyOffered(role, key), `${role} ${key}`).toBe(true);
+        }
+      }
+      const tab = (group: string) => model.tabs.find(t => t.group === group)!.keys.map(k => k.key);
+      // Keys the shape does not offer this role (not_on, e.g. text.weight on progress_label) are left out.
+      const groupKeys = (group: string) => Object.keys(LOOK_SHAPE.values)
+        .filter(k => k.startsWith(group + ".") && !k.startsWith("place.above_after.") && panelKeyOffered(role, k));
+      for (const group of ["box", "text", "size"]) expect(tab(group)).toEqual(groupKeys(group));
+      const after = KINDS.map(r => `place.above_after.${r}`).filter(k => lookKeyOffered(role, k));
+      // In shape order, the place.above_after.<role> entry expanded where it stands (v2 adds place keys after it).
+      expect(tab("place")).toEqual(Object.keys(LOOK_SHAPE.values).filter(k => k.startsWith("place."))
+        .flatMap(k => k.startsWith("place.above_after.") ? after : panelKeyOffered(role, k) ? [k] : []));
+      const declared = Object.keys(ROLES.find(def => def.id === role)!.states ?? {});
+      expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
+      expect(tab("state")).toHaveLength(declared.flatMap(n => Object.keys(LOOK_SHAPE.states.values).map(v => `state.${n}.${v}`))
+        .filter(k => panelKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on); markup-only keys need a drawing row (W3-M1)
+      expect(tab("motion")).toHaveLength(19); // v2: in 7, out 5, loop 3, count 4 (only_on_phase)
+    }
+    expect(lookPanelRole("slot", undefined, "theme").tabs.flatMap(t => t.keys.map(k => k.key))).not.toContain("place.row");
+    // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
+    const place = (role: string) => lookPanelRole(role).tabs.find(t => t.group === "place")!.keys.map(k => k.key);
+    expect(place("page").some(k => k.startsWith("place.above_after."))).toBe(false);
+    expect(place("answer_picture").some(k => k.startsWith("place.above_after."))).toBe(true);
+    expect(place("answer_card")).toContain("place.above_after.headline");
+    expect(lookPanelRole("answer_card").states).toEqual(["picked", "hover"]);
+    expect(lookPanelRole("headline").tabs.find(t => t.group === "state")!.keys).toEqual([]);
+    const control = (role: string, key: string) => lookPanelRole(role).tabs.flatMap(t => t.keys).find(k => k.key === key)!.control;
+    expect(control("answer_card", "box.fill.colour")).toEqual({ kind: "colour", roles: LOOK_SHAPE.colour_roles });
+    expect(control("headline", "text.size")).toMatchObject({ kind: "number", unit: "px", step: 0.5, text: false });
+    expect(control("headline", "text.case")).toEqual({ kind: "select", options: ["none", "upper", "lower", "title"] });
+    expect(control("answer_card", "size.width")).toMatchObject({ kind: "switch" });
+  });
+});
+
+describe.skipIf(!hasSqlite)("look panel in the editor pages", () => {
+  it("the host appends the panel script to both theme screen scripts", () => {
+    expect(themeScreenClientScript("theme").endsWith(SCRIPT)).toBe(true);
+    expect(themeScreenClientScript("funnel-theme").endsWith(SCRIPT)).toBe(true);
+  });
+
+  it("lists one element kind per role with elements, in shape order, between the two mounts", async () => {
+    const f = await setup({ newer: true });
+    const p = await bootPanel(f, "themes");
+    expect(having(p.root, "data-look-kind").map(n => n.getAttribute("data-look-kind"))).toEqual(KINDS);
+    expect(having(p.root, "data-look-kind-toggle").map(n => n.textContent)).toEqual(lookPanelKinds().map(k => k.label));
+    const panel = one(p.root, "data-look-panel");
+    const order = walk(panel).filter(n => n.hasAttribute("data-look-mount") || n.hasAttribute("data-look-kinds"))
+      .map(n => n.getAttribute("data-look-mount") ?? "kinds");
+    expect(order).toEqual(["theme-look-top", "kinds", "theme-look-end"]);
+    expect(p.writes()).toEqual([]);
+  });
+
+  it("an opened kind draws its tabs; a closed tab is one line; only declared states are listed", async () => {
+    const f = await setup({ newer: true, themeLooks: { answer_card: { "box.corners.all": 8, "box.fill.colour": "accent" } } });
+    const p = await bootPanel(f, "themes");
+    const card = await openKind(p, "answer_card");
+    expect(having(card, "data-look-tab").map(n => n.getAttribute("data-look-tab"))).toEqual(["box", "text", "size", "place", "state", "motion"]);
+    const box = one(card, "data-look-tab", "box");
+    expect(one(box, "data-look-summary").textContent).toBe("Fill colour accent, Corners 8 px");
+    expect(one(one(card, "data-look-tab", "text"), "data-look-summary").textContent).toBe("Nothing set");
+    const states = having(one(card, "data-look-tab", "state"), "data-look-key").map(n => n.getAttribute("data-look-key")!);
+    expect(new Set(states.map(k => k.split(".")[1]))).toEqual(new Set(["picked", "hover"]));
+    expect(having(one(card, "data-look-tab", "place"), "data-look-key").some(n => n.getAttribute("data-look-key") === "place.above_after.headline")).toBe(true);
+    const picture = await openKind(p, "answer_picture");
+    expect(having(picture, "data-look-key").some(n => n.getAttribute("data-look-key")!.startsWith("place.above_after."))).toBe(true); // CR-S4-8
+    expect(numberInput(card, "box.corners.all").value).toBe("8");
+  });
+
+  it("Themes page: a preset chip sends its option's keys; Save PATCHes the saved theme's looks only", async () => {
+    const f = await setup({ newer: true });
+    const before = await savedTheme(f);
+    const funnelBefore = storedFunnelTheme(f);
+    const p = await bootPanel(f, "themes");
+    const card = await openKind(p, "answer_card");
+    const corners = lookPanelRole("answer_card").tabs.find(t => t.group === "box")!.presets.find(pr => pr.label === "Corners")!;
+    const rounded = corners.options.find(o => o.label === "Rounded")!;
+    one(one(card, "data-look-preset", corners.control), "data-look-chip", "Rounded").fire("click");
+    await save(p, card);
+    const sent = planBodies(p).at(-2)!;
+    expect(sent).toEqual({ scope: "theme", targetId: f.themeId, role: "answer_card", changes: rounded.values });
+    expect(rounded.values).toEqual({ "box.corners.all": 8 });
+    expect(p.writes()).toEqual([{ url: `${API}/themes/${f.themeId}`, method: "PATCH", body: { looks: { answer_card: { "box.corners.all": 8 } } } }]);
+    expect(await savedTheme(f)).toEqual({ ...before, looks: { answer_card: { "box.corners.all": 8 } } });
+    expect(storedFunnelTheme(f)).toEqual(funnelBefore);
+    expect(one(card, "data-look-status").textContent).toBe("Saved.");
+    expect(one(card, "data-look-chip", "Rounded").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("Themes page: reset sends null and the key is removed; other stored looks stay", async () => {
+    const f = await setup({ newer: true, themeLooks: { answer_card: { "box.corners.all": 8, "box.fill.colour": "accent" }, headline: { "text.size": 30 } } });
+    const p = await bootPanel(f, "themes");
+    const card = await openKind(p, "answer_card");
+    one(one(card, "data-look-key", "box.corners.all"), "data-look-reset").fire("click");
+    await save(p, card);
+    expect(planBodies(p).at(-2)!["changes"]).toEqual({ "box.corners.all": null });
+    expect(p.writes()).toEqual([{ url: `${API}/themes/${f.themeId}`, method: "PATCH", body: { looks: { answer_card: { "box.corners.all": null } } } }]);
+    expect((await savedTheme(f))["looks"]).toEqual({ answer_card: { "box.fill.colour": "accent" }, headline: { "text.size": 30 } });
+  });
+
+  it("the monitor button edits the desktop value", async () => {
+    const f = await setup({ newer: true });
+    const p = await bootPanel(f, "themes");
+    const card = await openKind(p, "answer_card");
+    const row = one(card, "data-look-key", "box.corners.all");
+    one(row, "data-look-desktop").fire("click");
+    expect(row.getAttribute("data-look-editing")).toBe("box.corners.all@desktop");
+    const input = numberInput(card, "box.corners.all");
+    input.value = "16";
+    input.fire("change");
+    await save(p, card);
+    expect((await savedTheme(f))["looks"]).toEqual({ answer_card: { "box.corners.all@desktop": 16 } });
+  });
+});
+
+/** The quote-editor check (also run on the planted panel): Save PUTs the funnel's own looks only — the saved theme is
+ *  untouched and the funnel's other stored looks are kept. Returns what is wrong, in words ([] = all held). */
+async function quoteEditorProblems(script: string): Promise<string[]> {
+  const f = await setup({ newer: true, funnelLooks: { headline: { "text.size": 30 } }, themeLooks: { answer_card: { "box.fill.colour": "accent" } } });
+  const themeBefore = await savedTheme(f);
+  const p = await bootPanel(f, "editor", script);
+  const card = await openKind(p, "answer_card");
+  const problems: string[] = [];
+  // Values shown at funnel scope: the saved theme's value comes through.
+  if (one(one(card, "data-look-tab", "box"), "data-look-summary").textContent !== "Fill colour accent") problems.push("the saved theme's value is not shown");
+  const input = numberInput(card, "box.corners.all");
+  input.value = "12";
+  input.fire("change");
+  await save(p, card);
+  const writes = p.writes();
+  if (writes.some(w => w.url.startsWith(`${API}/themes`))) problems.push("the quote editor wrote the saved theme");
+  if (!isDeepStrictEqual(planBodies(p).at(-2), { scope: "funnel", targetId: f.funnel, role: "answer_card", changes: { "box.corners.all": 12 } })) {
+    problems.push("the save was not planned at funnel scope");
+  }
+  if (!isDeepStrictEqual(writes, [{ url: `${API}/funnels/${f.funnel}/theme`, method: "PUT", body: { looks: { answer_card: { "box.corners.all": 12 } } } }])) {
+    problems.push(`the writes are not exactly the funnel's own looks: ${JSON.stringify(writes)}`);
+  }
+  if (!isDeepStrictEqual(await savedTheme(f), themeBefore)) problems.push("the saved theme changed");
+  if (!isDeepStrictEqual(storedFunnelTheme(f), { theme_id: f.themeId, engine: "dyn",
+    looks: { headline: { "text.size": 30 }, answer_card: { "box.corners.all": 12 } } })) {
+    problems.push(`the funnel's stored theme is not its looks merged: ${JSON.stringify(storedFunnelTheme(f))}`);
+  }
+  return problems;
+}
+
+describe.skipIf(!hasSqlite)("look panel in the quote editor", () => {
+  it("the Medium chip is pressed only with no height and saves a reset after Thin", async () => {
+    const f = await setup({ newer: true, funnelLooks: { progress_track: { "size.height": "4px" } } });
+    const p = await bootPanel(f, "editor");
+    const track = await openKind(p, "progress_track");
+    const row = one(track, "data-look-preset", "theme-progress/look/thickness");
+    const thin = one(row, "data-look-chip", "Thin");
+    const medium = one(row, "data-look-chip", "Medium");
+    expect(thin.getAttribute("aria-pressed")).toBe("true");
+    expect(medium.getAttribute("aria-pressed")).toBe("false");
+    expect(one(track, "data-look-save").disabled).toBe(true);
+    medium.fire("click");
+    expect(thin.getAttribute("aria-pressed")).toBe("false");
+    expect(medium.getAttribute("aria-pressed")).toBe("true");
+    expect(one(track, "data-look-save").disabled).toBe(false);
+    await save(p, track);
+    expect(planBodies(p).at(-2)!["changes"]).toEqual({ "size.height": null });
+    expect(p.writes()).toEqual([{ url: `${API}/funnels/${f.funnel}/theme`, method: "PUT", body: { looks: { progress_track: { "size.height": null } } } }]);
+    expect(storedFunnelTheme(f).looks).toBeUndefined();
+    expect(one(track, "data-look-chip", "Medium").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("Save PUTs the funnel's own looks only; the saved theme is untouched; other stored looks are kept", async () => {
+    expect(await quoteEditorProblems(SCRIPT)).toEqual([]);
+  });
+
+  it("an older-engine funnel shows one plain sentence and nothing to edit; the route refuses its changes", async () => {
+    const f = await setup({ newer: false });
+    const themeBefore = await savedTheme(f);
+    const funnelBefore = storedFunnelTheme(f);
+    const p = await bootPanel(f, "editor");
+    const message = one(p.root, "data-look-message");
+    expect(message.hidden).toBe(false);
+    expect(message.textContent).toBe(LOOK_PANEL_OLDER_ENGINE_TEXT);
+    expect(having(p.root, "data-look-kind")).toEqual([]);
+    expect(having(p.root, "data-look-mount").length).toBe(2);
+    const refused = await plan(f, { scope: "funnel", targetId: f.funnel, role: "answer_card", changes: { "box.corners.all": 4 } });
+    expect(refused.status).toBe(409);
+    expect(p.writes()).toEqual([]);
+    expect(await savedTheme(f)).toEqual(themeBefore);
+    expect(storedFunnelTheme(f)).toEqual(funnelBefore);
+  });
+});
+
+describe.skipIf(!hasSqlite)("plan route", () => {
+  it("validates at the boundary (400), answers 404 for a missing target, and writes nothing", async () => {
+    const f = await setup({ newer: true });
+    const themeBefore = await savedTheme(f);
+    const funnelBefore = storedFunnelTheme(f);
+    const status = async (body: unknown) => (await plan(f, body)).status;
+    expect(await status({ scope: "part", targetId: f.funnel })).toBe(400);
+    expect(await status({ scope: "theme" })).toBe(400);
+    expect(await status({ scope: "theme", targetId: f.themeId, role: "no_such_role" })).toBe(400);
+    expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_card", changes: { "box.nope": 1 } })).toBe(400);
+    expect(await status({ scope: "theme", targetId: f.themeId, role: "page", changes: { "place.above_after.headline": 4 } })).toBe(400);
+    expect(await status({ scope: "theme", targetId: f.themeId, changes: { "box.corners.all": 4 } })).toBe(400);
+    expect(await status({ scope: "theme", targetId: f.themeId, role: "answer_card", changes: { "box.corners.all": "big" } })).toBe(400);
+    expect(await status({ scope: "theme", targetId: "no-such-theme" })).toBe(404);
+    expect(await status({ scope: "funnel", targetId: "lgf_00000000000000000000000000" })).toBe(404);
+    const ok = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel, role: "answer_card",
+      changes: { "box.corners.all": 4 } }), "plan");
+    expect(ok).toMatchObject({ scope: "funnel", targetId: f.funnel, engine: "dyn", role: "answer_card",
+      requests: [{ method: "PUT", url: `${API}/funnels/${f.funnel}/theme`, body: { looks: { answer_card: { "box.corners.all": 4 } } } }] });
+    expect(Object.keys(ok).sort()).toEqual(["engine", "model", "requests", "role", "scope", "sources", "targetId", "values"]);
+    expect(await savedTheme(f)).toEqual(themeBefore);
+    expect(storedFunnelTheme(f)).toEqual(funnelBefore);
+  });
+});
+
+describe.skipIf(!hasSqlite)("plan route: custom styling (CR-S9-16)", () => {
+  const CSS = ".lg-page h1{letter-spacing:1px}";
+  it("a read without a role carries the stored text (theme: its looks; funnel: its own theme_json looks), last", async () => {
+    const f = await setup({ newer: true, themeLooks: { custom_styling: CSS }, funnelLooks: { custom_styling: "b{c:d}" } });
+    const theme = await plan(f, { scope: "theme", targetId: f.themeId });
+    const themeText = await theme.text();
+    expect(theme.status).toBe(200);
+    expect(themeText.endsWith(`,"customStyling":${JSON.stringify(CSS)}}`)).toBe(true);
+    const funnel = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel }), "funnel read");
+    expect(funnel["customStyling"]).toBe("b{c:d}");
+    const bare = await setup({ newer: true });
+    expect((await json<Record<string, unknown>>(await plan(bare, { scope: "funnel", targetId: bare.funnel }), "bare"))["customStyling"]).toBe(null);
+  });
+
+  it("a plan without customStyling that names a role gives the same bytes as before: no customStyling anywhere", async () => {
+    const f = await setup({ newer: true, themeLooks: { custom_styling: CSS }, funnelLooks: { custom_styling: CSS } });
+    for (const body of [
+      { scope: "theme", targetId: f.themeId, role: "answer_card" },
+      { scope: "funnel", targetId: f.funnel, role: "answer_card" },
+      { scope: "funnel", targetId: f.funnel, role: "answer_card", changes: { "box.corners.all": 4 } },
+    ]) {
+      const text = await (await plan(f, body)).text();
+      expect(text, JSON.stringify(body)).not.toContain("customStyling");
+      expect(Object.keys(JSON.parse(text) as object).sort(), JSON.stringify(body)).toEqual(
+        ["engine", "model", ..."changes" in body ? ["requests"] : [], "role", "scope", "sources", "targetId", "values"]);
+    }
+  });
+
+  it("a save plans the scope's own write; null removes; bad text, a part, or an older-engine funnel is refused; nothing is written", async () => {
+    const f = await setup({ newer: true });
+    const themeBefore = await savedTheme(f);
+    const funnelBefore = storedFunnelTheme(f);
+    const saved = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel, customStyling: CSS }), "save");
+    expect(saved["requests"]).toEqual([{ method: "PUT", url: `${API}/funnels/${f.funnel}/theme`, body: { looks: { custom_styling: CSS } } }]);
+    expect(saved["customStyling"]).toBe(null);
+    const theme = await json<Record<string, unknown>>(await plan(f, { scope: "theme", targetId: f.themeId, customStyling: null }), "clear");
+    expect((theme["requests"] as { method: string }[]).map(r => r.method)).toEqual(["PATCH"]);
+    const status = async (body: unknown) => (await plan(f, body)).status;
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: 4 })).toBe(400);
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: "x".repeat(20_001) })).toBe(400);
+    expect(await status({ scope: "funnel", targetId: f.funnel, customStyling: CSS, role: "answer_card", changes: { "box.corners.all": 4 } })).toBe(400);
+    expect(await status({ scope: "part", targetId: "1", part: { partType: "Headline", partIndex: 0 }, customStyling: CSS })).toBe(400);
+    const older = await setup({ newer: false });
+    expect((await plan(older, { scope: "funnel", targetId: older.funnel, customStyling: CSS })).status).toBe(409);
+    expect(await savedTheme(f)).toEqual(themeBefore);
+    expect(storedFunnelTheme(f)).toEqual(funnelBefore);
+  });
+});
+
+describe("panel shell API (CR-S6-1)", () => {
+  it("lookTabs draws a role from given values with grey values, reports each edit, and edits the desktop twin", () => {
+    const doc = fakeDocument();
+    const host = doc.createElement("div");
+    const changes: [string, unknown][] = [];
+    lookTabs(host, { role: "answer_card", model: lookPanelRole("answer_card"), values: { "text.size": 18 },
+      grey: { "box.corners.all": 8 }, onChange: (key, value) => { changes.push([key, value]); } });
+    const row = one(host, "data-look-key", "box.corners.all");
+    const input = walk(row).find(n => n.tagName === "INPUT")!;
+    expect(input.getAttribute("placeholder")).toBe("8 px");
+    input.value = "10";
+    input.fire("change");
+    one(row, "data-look-desktop").fire("click");
+    const desktop = walk(one(host, "data-look-key", "box.corners.all")).find(n => n.tagName === "INPUT")!;
+    desktop.value = "12";
+    desktop.fire("change");
+    expect(changes).toEqual([["box.corners.all", 10], ["box.corners.all@desktop", 12]]);
+    expect(one(one(host, "data-look-tab", "box"), "data-look-summary").textContent).toBe("Corners 10 px, Corners on desktop 12 px");
+    expect(one(one(host, "data-look-tab", "text"), "data-look-summary").textContent).toBe("Text size 18 px");
+  });
+});
+
+describe.skipIf(!hasSqlite)("mounts (CR-S9-7)", () => {
+  it("a registered mount script runs in its box with the panel's scope", async () => {
+    registerLookPanelMount({ mount: "theme-look-top", key: "test-top", script: "box.setAttribute('data-test-ran', ctx.scope + ' ' + ctx.engine);" });
+    const f = await setup({ newer: false });
+    const p = await bootPanel(f, "editor", lookPanelScript());
+    expect(one(p.root, "data-look-mount", "theme-look-top").getAttribute("data-test-ran")).toBe("funnel classic");
+  });
+});
+
+describe.skipIf(!hasSqlite)("planted", () => {
+  it("a panel whose quote-editor Save PATCHes the saved theme → the quote-editor check is red", async () => {
+    const from = "start('funnel', row.public_id)";
+    expect(SCRIPT).toContain(from);
+    const planted = SCRIPT.replace(from, "start('theme', row.theme_json.theme_id)");
+    expect(await quoteEditorProblems(planted)).toContain("the quote editor wrote the saved theme");
+  });
+});
+
+// R-i (S2 spec-fix1d; CONTRACT §6 rule 2 "Each value is stored once."): the panel offers an element kind only if every
+// old control writing that kind's values is mapped ("look"), or is a "behaviour" row of a file R-b probes (I5's
+// G1_FILES, read from dyn-look-i5-parity.test.ts), or is hidden in the funnel's editor screens while a look for that
+// kind is stored at the funnel's scope. Rows: every row of every look/map/*.json (read at run time) whose role is the
+// kind, plus the empty-role rows of the named table (KIND_TABLE). Hidden: the quote editor (theme screens) and the Section Studio opened from that quote (part entries), as the
+// admin router serves them for a newer-engine funnel whose theme_json stores a look for every offered kind; a control
+// is shown when a node with its id is not hidden below its entry and tab (screen and tab switching are not hiding).
+const MAP_DIR = fileURLToPath(new URL("../src/public/leadgen/look/map/", import.meta.url));
+type ReadRow = { control: string; kind: string; role: string; file: string };
+const MAP_READ: ReadRow[] = readdirSync(MAP_DIR).filter(f => f.endsWith(".json") && !f.startsWith("_")).sort().flatMap(f =>
+  (JSON.parse(readFileSync(MAP_DIR + f, "utf8")) as Omit<ReadRow, "file">[]).map(r => ({ ...r, file: f.slice(0, -5) })));
+const R_B_FILES = JSON.parse(/const G1_FILES = (\[[^\]]*\])/.exec(readFileSync(fileURLToPath(
+  new URL("./dyn-look-i5-parity.test.ts", import.meta.url)), "utf8"))![1]!) as string[];
+const BODY_TEXT_SIZE = /^theme-fonts\/sizes\/body-text-size(?:-exact)?$/;
+// The named table (spec-fix1d R-i, S2-D3 stop-contradiction 23:18Z): map files whose rows write a kind's values while
+// their role field is empty (the role field never names page or header_row). Only empty-role rows are added; it is
+// checked against the map files at run time: a missing file, or an entry that matches no empty-role row, fails.
+// A role name that is no element kind (no ROLES entry) is linked the same way (lead, 23:30Z): to the kind whose values its
+// rows write, or to null with the reason it draws on no offered kind. Every such row must be linked: an unlinked one fails.
+const KIND_TABLE: { file?: string; role?: string; control?: RegExp; kind: string | null; why?: string }[] = [
+  { file: "theme-header", kind: "header_row" },
+  { file: "theme-fonts", kind: "headline" },
+  // Both global sizes use scaleFontSizes (designs/theme.ts). Audit the tokens written by funnelChromeCss.
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "sub_line" }, // subheadline.fontSize before the 15px override
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "field_label" }, // subheadline.fontSize on both label selectors
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "helper_text" }, // validation.errorFontSize
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "highlight" },
+  { file: "part-number", control: /^part-number\/style\/(selected-unit-background|switch-text-size|switch-text-weight)$/, kind: "unit_switch" },
+  // primaryButton.fontSize on .lg-btn covers answer buttons and a pinned Continue button.
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_card" },
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "answer_text" }, // also iconCard.titleFontSize on both title spans
+  { file: "theme-fonts", control: BODY_TEXT_SIZE, kind: "pinned_bar" },
+  { file: "part-text", kind: "headline" },
+  // The page background group's own rows (not its content-area or back-button sub-groups).
+  { file: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
+  { role: "frame_background", control: /^theme-frame\/background\/(colour|style)$/, kind: "page" },
+  { role: "frame_background", control: /^screen-settings\/look\/background$/, kind: null, why: "a per-screen background is no offered kind's element until frame_background lands" },
+  { role: "frame_background", control: /\/content-area\/width-on-desktop$/, kind: "column" },
+  { role: "answer_tick", kind: "answer_card", why: "the tick is drawn on the answer card (its picked state)" },
+  { role: "back_button", kind: null, why: "the back button is no offered kind's element" },
+  { role: "answer_list", kind: null, why: "the answer list's layout (per row, width, gap, list height, entrance) is no offered kind's element" },
+];
+const tableRows = (e: (typeof KIND_TABLE)[number]) => MAP_READ.filter(r => (e.role !== undefined ? r.role === e.role : r.file === e.file
+  && r.role === "") && (!e.control || e.control.test(r.control)));
+/** A kind's rows: those whose role is the kind, plus the empty-role rows the table links to it. */
+const rowsOf = (role: string) => [...MAP_READ.filter(r => r.role === role), ...KIND_TABLE.filter(e => e.kind === role).flatMap(tableRows)];
+
+/** One look value per kind that the funnel scope accepts (the first offered key that takes one of a few plain values). */
+function oneLook(role: string): Record<string, unknown> {
+  for (const { key } of lookPanelRole(role).tabs.flatMap(t => t.keys)) {
+    for (const v of [4, 1, 0, "accent", "upper", true]) if (!validateLook({ [role]: { [key]: v } }, "funnel").length) return { [key]: v };
+  }
+  throw new Error(`no funnel-scope look value for ${role}`);
+}
+function shownIn(doc: MiniDocument, control: string): boolean {
+  return doc.querySelectorAll(`[data-insp-control="${control}"]`).some(node => {
+    for (let n: MiniNode | null = node; n && !n.hasAttribute("data-insp-entry") && !n.hasAttribute("data-insp-tab"); n = n.parentNode) {
+      if (n.hasAttribute("hidden")) return false;
+    }
+    return true;
+  });
+}
+let editorDrawn: Promise<MiniDocument[]> | undefined;
+/** The funnel's editor pages, drawn after a look for every offered kind is stored in its theme_json. */
+function drawEditor(): Promise<MiniDocument[]> {
+  return editorDrawn ??= (async () => {
+    const h = await b3Setup();
+    h.reset();
+    const looks = Object.fromEntries(lookPanelKinds().map(k => [k.role, oneLook(k.role)]));
+    const put = await adminCall(h.env, "PUT", `/funnels/${encodeURIComponent(String(h.a.public_id))}/theme`, { looks });
+    if (put.status !== 200) throw new Error(`storing the looks: HTTP ${put.status} ${put.text}`);
+    expect(h.themeJson(h.a)?.["looks"]).toEqual(looks);
+    const draw = async (path: string) => {
+      const res = await admin.request(path, {}, h.env);
+      if (res.status !== 200) throw new Error(`GET ${path} → ${res.status}`);
+      return miniDocument(await res.text());
+    };
+    const quote = await draw(`/admin/leadgen/quotes/${Number(h.a.quote_id)}/edit`);
+    expect(quote.getElementById("lg-quote-editor")?.getAttribute("data-funnel-public-id")).toBe(String(h.a.public_id));
+    const section = h.db.prepare("SELECT public_id FROM leadgen_sections ORDER BY id LIMIT 1").get() as { public_id: string };
+    return [quote, await draw(`/admin/leadgen/sections/${section.public_id}/edit?quote_id=${Number(h.a.quote_id)}`)];
+  })();
+}
+/** A kind's rows by class, and the controls of the other rows that stay shown. */
+function kindReport(role: string, rows: ReadRow[], docs: MiniDocument[]) {
+  const look = rows.filter(r => r.kind === "look");
+  const behaviour = rows.filter(r => r.kind === "behaviour" && R_B_FILES.includes(r.file));
+  const other = rows.filter(r => !look.includes(r) && !behaviour.includes(r));
+  const drawn = other.filter(r => docs.some(d => d.querySelectorAll(`[data-insp-control="${r.control}"]`).length));
+  const failing = other.filter(r => docs.some(d => shownIn(d, r.control))).map(r => r.control);
+  return { line: `[R-i] ${role}: rows=${rows.length} look=${look.length} behaviour(R-b)=${behaviour.length} unmapped=${other.length} `
+    + `(drawn ${drawn.length}) failing=${failing.length}: ${failing.join(" ")}`, failing };
+}
+
+function drawnKindValues(html: string) {
+  const elements = parseDom(html);
+  const rules: Rule[] = [];
+  for (const sheet of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
+    // Desktop canvas. The paint helper expects quoted attribute values in selectors.
+    for (const rule of parse(sheet[1]!).nodes) {
+      if (rule.type !== "rule") continue;
+      const decls = new Map<string, string>();
+      rule.walkDecls(d => { decls.set(d.prop, d.value + (d.important ? "!important" : "")); });
+      rules.push({ selectors: rule.selectors.map(s => s.replace(/=([\w-]+)\]/g, '="$1"]')), decls });
+    }
+  }
+  const styles = (selector: string) => {
+    const matches = elements.filter(el => specIfMatches(selector, el, elements));
+    expect(matches, selector).toHaveLength(1);
+    return computedStyle(rules, matches[0]!, elements);
+  };
+  const word = styles("h1.lg-headline strong.lg-text-hl");
+  const button = styles('[data-l2-units] > button[aria-pressed="true"]');
+  const units = styles("[data-l2-units]");
+  // A strong inherits size by default. A button needs the switch's explicit font inheritance.
+  expect(button.get("font")?.value).toBe("inherit");
+  return {
+    highlight: word.get("font-size")?.value ?? styles("h1.lg-headline").get("font-size")?.value,
+    background: button.get("background")?.value,
+    size: button.get("font-size")?.value ?? units.get("font-size")?.value,
+    weight: button.get("font-weight")?.value ?? units.get("font-weight")?.value,
+  };
+}
+
+describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
+  it("the class: the offered kinds and the map rows read at run time", () => {
+    const rows = KINDS.flatMap(rowsOf);
+    console.log(`[R-i] kinds=${KINDS.length} map rows=${MAP_READ.length} rows of offered kinds=${rows.length} R-b files=${R_B_FILES.join(",")}`);
+    expect(R_B_FILES.length).toBeGreaterThan(0);
+    const files = new Set(readdirSync(MAP_DIR));
+    for (const e of KIND_TABLE) {
+      console.log(`[R-i] table ${e.role ?? e.file}${e.control ? ` ${e.control.source}` : ""} → ${e.kind ?? `none (${e.why})`}: ${tableRows(e).length} rows`);
+      if (e.file !== undefined) expect(files.has(`${e.file}.json`), `table file ${e.file}.json`).toBe(true);
+      if (e.kind !== null) expect(KINDS, `table kind ${e.kind}`).toContain(e.kind);
+      else expect(e.why, `table entry ${e.role ?? e.file} → none needs its reason`).toBeTruthy();
+      expect(tableRows(e).length, `stale table entry ${e.role ?? e.file} → ${e.kind}`).toBeGreaterThan(0);
+    }
+    // Every row whose role names no element kind is linked by the table (to a kind, or to none with its reason).
+    const known = new Set(ROLES.map(def => def.id));
+    const unlinked = MAP_READ.filter(r => r.role !== "" && !known.has(r.role) && !KIND_TABLE.some(e => tableRows(e).includes(r)));
+    expect(unlinked.map(r => `${r.file} ${r.control} (role ${r.role})`), "rows whose role is no element kind, not in the table").toEqual([]);
+    for (const role of KINDS) expect(rowsOf(role).length, role).toBeGreaterThan(0);
+  });
+
+  it("the class: each kind using a scaled font-size token receives both global size rows", () => {
+    const roles = ["headline", "sub_line", "helper_text", "field_label", "answer_card", "answer_text", "pinned_bar", "highlight"];
+    for (const [control, path] of [
+      ["theme-fonts/sizes/body-text-size", "typography.size"],
+      ["theme-fonts/sizes/body-text-size-exact", "typography.base_px"],
+    ] as const) {
+      const row = MAP_READ.find(r => r.control === control);
+      expect(row, control).toMatchObject({ file: "theme-fonts", role: "", binding: { path } });
+      for (const role of roles) expect(rowsOf(role), `${role} ${control}`).toContain(row);
+    }
+  });
+
+  it("the linked controls change the drawn highlight and picked unit_switch button", async () => {
+    const h = await b3Setup();
+    h.reset();
+    const design = h.today.design();
+    const defaults = { switch_active: "own_112233", switch_size: 13, switch_weight: 400 };
+    const draw = (size: "s" | "l", appearance = defaults) => {
+      h.db.prepare("UPDATE leadgen_funnels SET theme_json=? WHERE id=?")
+        .run(JSON.stringify({ typography: { size } }), h.a.id);
+      const theme = resolveTokens(design, h.themeJson(h.a));
+      return drawnKindValues(h.today.canvas({ components: [
+        { type: "QuestionHeadline", question_id: "heading", props: { text: "Choose units", dyn: { highlight: { words: ["units"] } } } },
+        { type: "NumberInputQuestion", question_id: "length", internal_field: "length", props: { min: 0, max: 100, dyn: {
+          units: { pair: "cm_ftin", start: "a" }, field_appearance: appearance,
+        } } },
+      ] }, design, undefined, theme));
+    };
+    try {
+      const before = draw("s");
+      expect([before.highlight, draw("l").highlight], "body-text-size").toEqual(["27.9px", "34.1px"]);
+      expect([before.background, draw("s", { ...defaults, switch_active: "own_445566" }).background],
+        "selected-unit-background").toEqual(["#112233", "#445566"]);
+      expect([before.size, draw("s", { ...defaults, switch_size: 19 }).size], "switch-text-size").toEqual(["13px", "19px"]);
+      expect([before.weight, draw("s", { ...defaults, switch_weight: 700 }).weight], "switch-text-weight").toEqual(["400", "700"]);
+    } finally {
+      h.reset();
+    }
+  }, 120_000);
+
+  for (const role of KINDS) {
+    it(`${role}: every old control writing its values is a look row, an R-b behaviour row, or hidden while a look for it is stored`, async () => {
+      const report = kindReport(role, rowsOf(role), await drawEditor());
+      console.log(report.line);
+      expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual([]);
+    }, 120_000);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// CR-S6-11: the plan route at part scope (targetId = section id, part = { partType, partIndex } in document order,
+// funnelId = the funnel the section is edited in). Over the fixture database (b3Setup): a newer-engine funnel that places
+// a section with a top-level headline part. The part keeps its own colour (node.look) and an old exact-size field at
+// part level; the funnel keeps its own headline size. values = the part's own; grey = what the funnel draws (the funnel
+// scope's values); sources name the part level for the part's own keys only; a change plans the section PATCH with the
+// section revision as If-Match; an older-engine funnel refuses changes; bad parts answer 400/404; nothing is written.
+type PartFx = {
+  h: Awaited<ReturnType<typeof b3Setup>>; funnel: string; classic: string; sectionId: string; sectionRowId: number;
+  partType: string; partIndex: number; nodePath: number[];
+};
+/** The node paths of every `type` node in the section's components, in document (pre-)order. */
+function pathsOfType(list: unknown, type: string, at: number[] = [], out: number[][] = []): number[][] {
+  if (!Array.isArray(list)) return out;
+  list.forEach((n, i) => {
+    if (n === null || typeof n !== "object") return;
+    const node = n as Record<string, unknown>;
+    if (node["type"] === type) out.push([...at, i]);
+    pathsOfType(node["children"], type, [...at, i], out);
+  });
+  return out;
+}
+let partFx: Promise<PartFx> | undefined;
+function partSetup(): Promise<PartFx> {
+  return partFx ??= (async () => {
+    const h = await b3Setup();
+    h.reset();
+    const dynOf = async (id: string) =>
+      (JSON.parse((await adminCall(h.env, "GET", `/funnels/${encodeURIComponent(id)}/engine`)).text) as { dyn_engine?: boolean }).dyn_engine;
+    const funnels = h.db.prepare("SELECT id, public_id FROM leadgen_funnels ORDER BY id").all() as { id: number; public_id: string }[];
+    let found: Omit<PartFx, "h" | "classic"> | undefined;
+    let classic: string | undefined;
+    for (const f of funnels) {
+      const dyn = await dynOf(f.public_id);
+      if (dyn === false) { classic ??= f.public_id; continue; }
+      if (found || dyn !== true) continue;
+      const rows = h.db.prepare(`SELECT DISTINCT s.id, s.public_id, s.content_json FROM leadgen_sections s
+        JOIN leadgen_funnel_variant_sections vs ON vs.section_id = s.id JOIN leadgen_funnel_variants v ON v.id = vs.variant_id
+        WHERE v.funnel_id = ? ORDER BY s.id`).all(f.id) as { id: number; public_id: string; content_json: string }[];
+      for (const row of rows) {
+        const comps = (JSON.parse(row.content_json) as { components?: Record<string, unknown>[] }).components ?? [];
+        const i = comps.findIndex(n => lookEntryOf(PART_LOOK_TYPES, n) === "part-headline");
+        if (i < 0) continue;
+        const partType = String(comps[i]!["type"]);
+        const partIndex = pathsOfType(comps, partType).findIndex(p => p.length === 1 && p[0] === i);
+        found = { funnel: f.public_id, sectionId: row.public_id, sectionRowId: row.id, partType, partIndex, nodePath: [i] };
+        break;
+      }
+    }
+    if (!found || classic === undefined) throw new Error("fixture: a newer-engine funnel with a headline part, and an older-engine funnel");
+    // The part's own values: a new key (colour) and an old field at part level (exact size 20, mapped to text.size).
+    const row = h.db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").get(found.sectionRowId) as { content_json: string };
+    const content = JSON.parse(row.content_json) as { components: Record<string, unknown>[] };
+    const node = content.components[found.nodePath[0]!]!;
+    const props = node["props"] !== null && typeof node["props"] === "object" ? node["props"] as Record<string, unknown> : {};
+    node["props"] = { ...props, dyn: { title_appearance: { size_px: 20 } } };
+    node["look"] = { headline: { "text.colour": "#112233" } };
+    h.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(content), found.sectionRowId);
+    // The funnel's own headline size (the grey value).
+    const put = await adminCall(h.env, "PUT", `/funnels/${encodeURIComponent(found.funnel)}/theme`, { looks: { headline: { "text.size": 30 } } });
+    if (put.status !== 200) throw new Error(`storing the funnel looks: HTTP ${put.status} ${put.text}`);
+    return { h, classic, ...found };
+  })();
+}
+/** Every stored row of every table and the KV store, as one text (row counts and bytes). */
+function storedState(h: PartFx["h"]): { counts: Record<string, number>; bytes: string } {
+  const tables = (h.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all() as { name: string }[]).map(t => t.name);
+  const rows = Object.fromEntries(tables.map(t => [t, h.db.prepare(`SELECT * FROM "${t}"`).all()]));
+  return {
+    counts: Object.fromEntries(tables.map(t => [t, (rows[t] as unknown[]).length])),
+    bytes: JSON.stringify({ rows, kv: [...h.store.entries()].sort() }),
+  };
+}
+const partBody = (fx: PartFx, extra: Record<string, unknown> = {}) =>
+  ({ scope: "part", targetId: fx.sectionId, part: { partType: fx.partType, partIndex: fx.partIndex }, funnelId: fx.funnel, ...extra });
+const planIn = async (fx: PartFx, body: unknown) => {
+  const res = await adminCall(fx.h.env, "POST", "/looks/plan", body);
+  return { status: res.status, body: JSON.parse(res.text) as Record<string, unknown> };
+};
+/** Run `body` with a new section holding one plain (older-engine) part, placed in both the older- and the newer-engine
+ *  funnel (one placement row on each funnel's first variant), then remove the rows and the section. */
+async function withSharedOlderSection(fx: PartFx, body: (shared: { sectionId: string; part: { partType: string; partIndex: number } }) => Promise<void>): Promise<void> {
+  const db = fx.h.db;
+  const cols = (db.prepare("PRAGMA table_info(leadgen_sections)").all() as { name: string }[]).map(c => c.name).filter(c => c !== "id");
+  const src = db.prepare("SELECT * FROM leadgen_sections WHERE id = ?").get(fx.sectionRowId) as Record<string, unknown>;
+  const publicId = `${String(src["public_id"]).slice(0, -1)}${String(src["public_id"]).endsWith("z") ? "y" : "z"}`;
+  const partType = "DropdownQuestion";
+  const values: Record<string, unknown> = { ...src, public_id: publicId, content_json: JSON.stringify({ components: [{ type: partType, question_id: "q_shared", props: {} }] }) };
+  const made = db.prepare(`INSERT INTO leadgen_sections (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map(c => values[c]));
+  const variantOf = (funnel: string) => (db.prepare(`SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE f.public_id = ? ORDER BY v.id LIMIT 1`).get(funnel) as { id: number }).id;
+  const place = db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (?, ?, 999)");
+  const rows = [place.run(variantOf(fx.classic), made.lastInsertRowid), place.run(variantOf(fx.funnel), made.lastInsertRowid)];
+  // The section is named by its row id (the route takes a row id or a public id).
+  try { await body({ sectionId: String(made.lastInsertRowid), part: { partType, partIndex: 0 } }); } finally {
+    for (const r of rows) db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE id = ?").run(r.lastInsertRowid);
+    db.prepare("DELETE FROM leadgen_sections WHERE id = ?").run(made.lastInsertRowid);
+  }
+}
+/** Run `body` with no placement of the section (every placement row taken out), then put them back as they were. */
+async function withoutPlacements(fx: PartFx, body: () => Promise<void>): Promise<void> {
+  const rows = fx.h.db.prepare("SELECT * FROM leadgen_funnel_variant_sections WHERE section_id = ?").all(fx.sectionRowId) as Record<string, unknown>[];
+  fx.h.db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE section_id = ?").run(fx.sectionRowId);
+  try { await body(); } finally {
+    for (const r of rows) {
+      const cols = Object.keys(r);
+      fx.h.db.prepare(`INSERT INTO leadgen_funnel_variant_sections (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+        .run(...cols.map(c => r[c]));
+    }
+  }
+}
+/** The grey rule: grey is what the funnel draws for the role (the funnel scope's values), never the part's own. */
+function greyProblems(grey: unknown, funnelValues: unknown): string[] {
+  const problems: string[] = [];
+  if (!isDeepStrictEqual(grey, funnelValues)) problems.push(`grey ${JSON.stringify(grey)} is not what the funnel draws ${JSON.stringify(funnelValues)}`);
+  const g = (grey ?? {}) as Record<string, unknown>;
+  if (g["text.size"] !== 30) problems.push(`grey text.size is ${JSON.stringify(g["text.size"])}, not the funnel's own 30`);
+  if (g["text.colour"] === "#112233") problems.push("grey shows the part's own colour");
+  return problems;
+}
+
+describe.skipIf(!hasSqlite)("plan route: part scope (CR-S6-11)", () => {
+  it("theme and funnel scopes answer as before (no grey, no part)", async () => {
+    const fx = await partSetup();
+    const funnel = await planIn(fx, { scope: "funnel", targetId: fx.funnel, role: "headline" });
+    expect(funnel.status).toBe(200);
+    expect(Object.keys(funnel.body).sort()).toEqual(["engine", "model", "role", "scope", "sources", "targetId", "values"]);
+    expect((funnel.body["values"] as Record<string, unknown>)["text.size"]).toBe(30);
+    const theme = await planIn(fx, { scope: "theme", targetId: fx.h.themeId, role: "headline" });
+    expect(theme.status).toBe(200);
+    expect(Object.keys(theme.body).sort()).toEqual(["engine", "model", "role", "scope", "sources", "targetId", "values"]);
+  }, 120_000);
+
+  it("values = the part's own keys and old fields; grey = what the funnel draws; sources name the part level for its own keys", async () => {
+    const fx = await partSetup();
+    const funnelValues = (await planIn(fx, { scope: "funnel", targetId: fx.funnel, role: "headline" })).body["values"];
+    const reply = await planIn(fx, partBody(fx, { role: "headline" }));
+    expect(reply.status).toBe(200);
+    expect(Object.keys(reply.body).sort()).toEqual(
+      ["engine", "funnelId", "grey", "model", "part", "role", "scope", "sources", "targetId", "values"]);
+    expect(reply.body).toMatchObject({ scope: "part", targetId: fx.sectionId, engine: "dyn", funnelId: fx.funnel, role: "headline",
+      part: { partType: fx.partType, partIndex: fx.partIndex }, model: lookPanelRole("headline") });
+    expect(reply.body["values"]).toEqual({ "text.colour": "#112233", "text.size": 20 });
+    expect(greyProblems(reply.body["grey"], funnelValues)).toEqual([]);
+    const sources = reply.body["sources"] as Record<string, { from: string; level?: string; control?: string }>;
+    expect(sources["text.colour"]).toEqual({ from: "part" });
+    expect(sources["text.size"]).toEqual({ from: "old", level: "part", control: "part-headline/style/exact-size" });
+    const values = reply.body["values"] as Record<string, unknown>;
+    const grey = reply.body["grey"] as Record<string, unknown>;
+    expect(Object.keys(sources).sort()).toEqual([...new Set([...Object.keys(values), ...Object.keys(grey)])].sort());
+    for (const [key, source] of Object.entries(sources)) {
+      expect(source.from === "part" || source.level === "part", key).toBe(Object.hasOwn(values, key));
+    }
+  }, 120_000);
+
+  it("changes plan the section PATCH with the section revision as If-Match; nothing is written", async () => {
+    const fx = await partSetup();
+    const before = storedState(fx.h);
+    const etag = (await admin.request(`${API}/sections/${fx.sectionId}`, {}, fx.h.env)).headers.get("ETag");
+    expect(etag).toBeTruthy();
+    const reply = await planIn(fx, partBody(fx, { role: "headline", changes: { "text.size": 24 } }));
+    expect(reply.status).toBe(200);
+    const requests = reply.body["requests"] as { method: string; url: string; body: Record<string, unknown>; headers?: Record<string, string> }[];
+    expect(requests.length).toBe(1);
+    expect(requests[0]).toMatchObject({ method: "PATCH", url: `${API}/sections/${fx.sectionId}`, headers: { "If-Match": etag } });
+    let node: unknown = requests[0]!.body["content_json"];
+    for (const i of fx.nodePath) node = ((node as Record<string, unknown>)[node === requests[0]!.body["content_json"] ? "components" : "children"] as unknown[])[i];
+    expect((node as Record<string, unknown>)["look"]).toEqual({ headline: { "text.colour": "#112233", "text.size": 24 } });
+    expect(((node as { props: { dyn: Record<string, unknown> } }).props.dyn)["title_appearance"] ?? {}).not.toHaveProperty("size_px");
+    const after = storedState(fx.h);
+    expect(after.counts).toEqual(before.counts);
+    expect(after.bytes === before.bytes).toBe(true);
+  }, 120_000);
+
+  it("changes follow the section save's rule: refused (409) unless at least one funnel uses the section and every one runs the newer engine", async () => {
+    const fx = await partSetup();
+    const before = storedState(fx.h);
+    const change = { role: "headline", changes: { "text.size": 24 } };
+    // A section of the older-engine funnel, also placed in the newer one: read from either funnel, changes refused from
+    // both (the section save writes no part look while any funnel using it runs the older engine).
+    await withSharedOlderSection(fx, async shared => {
+      const body = (extra: Record<string, unknown>) => ({ scope: "part", targetId: shared.sectionId, part: shared.part, ...extra });
+      const read = await planIn(fx, body({ role: "headline", funnelId: fx.classic }));
+      expect(read.status).toBe(200);
+      expect(read.body["engine"]).toBe("classic");
+      for (const funnelId of [fx.classic, fx.funnel]) {
+        const refused = await planIn(fx, body({ ...change, funnelId }));
+        expect(refused.status, funnelId).toBe(409);
+        expect(refused.body, funnelId).toEqual({ error: OLDER_ENGINE_REFUSAL });
+      }
+    });
+    // No funnel uses the section: read, changes refused (the save writes no part look there).
+    await withoutPlacements(fx, async () => {
+      const { funnelId: _f, ...unnamed } = partBody(fx, change);
+      const refused = await planIn(fx, unnamed);
+      expect(refused.status).toBe(409);
+      expect(refused.body).toEqual({ error: NO_FUNNEL_REFUSAL });
+    });
+    expect(storedState(fx.h).bytes === before.bytes).toBe(true);
+  }, 120_000);
+
+  it("a funnelId that does not use the section answers 400 (grey and engine come only from a funnel that places it)", async () => {
+    const fx = await partSetup();
+    const r = await planIn(fx, partBody(fx, { role: "headline", funnelId: fx.classic }));
+    expect(r.status).toBe(400);
+    expect(r.body["fields"]).toHaveProperty("funnelId");
+    expect(String(r.body["error"])).toMatch(/^[A-Z].*\.$/);
+  }, 120_000);
+
+  it("a bad part answers 400 or 404 in plain English; a funnel is named or found from the section; nothing is written", async () => {
+    const fx = await partSetup();
+    const before = storedState(fx.h);
+    const part = (p: unknown) => ({ ...partBody(fx, { role: "headline" }), part: p });
+    for (const p of [undefined, null, "Headline", { partType: fx.partType }, { partType: "", partIndex: 0 },
+      { partType: fx.partType, partIndex: -1 }, { partType: fx.partType, partIndex: 1.5 }, { partType: fx.partType, partIndex: "0" }]) {
+      const r = await planIn(fx, part(p));
+      expect(r.status, JSON.stringify(p)).toBe(400);
+      expect(r.body["fields"], JSON.stringify(p)).toHaveProperty("part");
+      expect(String(r.body["error"])).toMatch(/^[A-Z].*[.)]$/);
+    }
+    for (const p of [{ partType: fx.partType, partIndex: 999 }, { partType: "NoSuchPartType", partIndex: 0 }]) {
+      const r = await planIn(fx, part(p));
+      expect(r.status, JSON.stringify(p)).toBe(404);
+      expect(String(r.body["error"])).toMatch(/^This section has .* part/);
+    }
+    const noSection = await planIn(fx, { ...part({ partType: fx.partType, partIndex: 0 }), targetId: "lgs_00000000000000000000000000" });
+    expect(noSection.status).toBe(404);
+    const noFunnel = await planIn(fx, { ...partBody(fx, { role: "headline" }), funnelId: "lgf_00000000000000000000000000" });
+    expect(noFunnel.status).toBe(404);
+    expect((await planIn(fx, partBody(fx, { funnelId: 7 }))).status).toBe(400);
+    // No funnelId: the one funnel that places the section, else the editor must say which.
+    const placing = await affectedFunnels(fx.h.env.DB, { sections: [{ id: fx.sectionRowId } as LeadgenSectionRow] });
+    const { funnelId: _named, ...unnamed } = partBody(fx, { role: "headline" });
+    const found = await planIn(fx, unnamed);
+    if (placing.length === 1) {
+      expect(found.status).toBe(200);
+      expect(found.body["funnelId"]).toBe(fx.funnel);
+    } else {
+      expect(found.status).toBe(400);
+      expect(found.body["fields"]).toHaveProperty("funnelId");
+    }
+    expect(storedState(fx.h).bytes === before.bytes).toBe(true);
+  }, 120_000);
+
+  it("planted: a grey computed with the part's own level on top fails the grey rule", async () => {
+    const fx = await partSetup();
+    const funnelValues = (await planIn(fx, { scope: "funnel", targetId: fx.funnel, role: "headline" })).body["values"];
+    const reply = await planIn(fx, partBody(fx, { role: "headline" }));
+    // A copy of the grey computation that keeps the part level (part > funnel > theme per key = values over grey).
+    const plantedGrey = { ...(reply.body["grey"] as Record<string, unknown>), ...(reply.body["values"] as Record<string, unknown>) };
+    expect(greyProblems(plantedGrey, funnelValues).length).toBeGreaterThan(0);
+  }, 120_000);
+});

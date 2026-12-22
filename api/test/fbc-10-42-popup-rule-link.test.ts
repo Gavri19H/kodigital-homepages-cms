@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
 import admin from "../src/admin/router";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -56,6 +57,7 @@ describe.skipIf(!hasSqlite)("L10-42 Pop-ups tab Section Studio links", () => {
     quote = await request<Quote>("POST", api + "/quotes", {
       activity: "quote_funnel", quote_name: "Membership", verticals: ["life"],
     }, 201);
+    await markNewerEngine(db); // CR-S2-8 (fix round 2): pop-ups are a newer-engine feature (the pop-up rules save is guarded; its area is an engine input)
     shared = await popup("Membership offer");
     other = await popup("Renewal offer");
     await request("PUT", settingsPath(), { rules: [

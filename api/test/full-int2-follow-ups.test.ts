@@ -10,6 +10,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 afterAll(() => vi.unstubAllGlobals());
 
 ensureDynamicRegistered();
@@ -148,6 +149,7 @@ describe("step 33: the funnel's product offers", () => {
       const used = all.items[0]!.id;
       const quote = (await call(db, "POST", "/api/admin/leadgen/quotes", { quote_name: "Walk", activity: "quote_funnel", verticals: ["health"] }))
         .json as { public_id: string; funnels: { variants: { public_id: string }[] }[] };
+      await markNewerEngine(db); // CR-S2-8: Checkout parts are a newer-engine feature
       const checkout = (await call(db, "POST", "/api/admin/leadgen/sections", {
         section_name: "Paywall", headline_text: "Paywall", activity: "quote_funnel", vertical: "health", status: "active",
         content_json: { components: [{ type: "Checkout", question_id: "pay", props: { source: { offer: used } } }] },

@@ -8,6 +8,8 @@ import { createDb, env } from "./x06-a2-sqlite";
 import { ctxCapture, makeKvStub } from "./leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./prod-config-fixture";
 import { sample, type Data } from "./catalogue-edits";
+import { registeredFrameProgressStyle } from "../../src/public/leadgen/designs/frames";
+import { markNewerEngine } from "./dyn-look-engine-marker";
 
 // Every write goes through the real admin router. The disposable DB includes
 // the actual migrations, and the theme library uses the production KV format.
@@ -205,6 +207,9 @@ export async function openCatalogue() {
     }
     if (owner === "frame" || owner === "funnel-theme") {
       const column = owner === "frame" ? "frame_config" : "theme";
+      // CR-S2-9: a lane progress style draws the page with the newer engine; a save can no longer switch a classic
+      // funnel there (§6 rule 4), so this funnel starts there with the explicit marker.
+      if (owner === "frame" && registeredFrameProgressStyle(record.progress?.style)) await markNewerEngine(db, quote.funnels[0].public_id);
       await request("PUT", url, { [column + "_json"]: record });
       return (await request("GET", url))[column];
     }

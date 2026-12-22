@@ -258,9 +258,17 @@ registerDrawer("scale", ctx => {
   trackFrame.appendChild(bar);
   const track = ctx.color("track");
   const blocks = scale.track === "blocks";
+  const settings = blocks ? scale.blocks : undefined;
   Object.assign(bar.style, { position: "relative", height: "10px", borderRadius: "var(--lg-radius-full)" });
   if (blocks) bar.style.display = "flex";
   else bar.style.backgroundColor = track;
+  let gap = "", corners = "";
+  if (settings) {
+    const style = getComputedStyle(root);
+    gap = style.getPropertyValue("--lg-dyn-visuals-segment-gap").trim() || `${settings.gap_px}px`;
+    corners = style.getPropertyValue("--lg-dyn-visuals-segment-corners").trim() || `${settings.corner_px}px`;
+    bar.style.gap = gap;
+  }
   const ticks = scale.numbers_under_zone !== false ? chart.appendChild(part("ticks")) : undefined;
   if (ticks) {
     Object.assign(ticks.style, { position: "relative", height: "1.4em", fontSize: "0.85em", marginTop: "var(--lg-space-xs)" });
@@ -284,6 +292,20 @@ registerDrawer("scale", ctx => {
     const guide = grid.appendChild(document.createElement("span"));
     Object.assign(guide.style, { position: "absolute", left: `${left}%`, top: "0", bottom: "0", borderLeft: `1px dashed ${track}` });
   }
+  let drawn = 0;
+  function blocksThrough(right: number, color: string) {
+    if (!settings) return;
+    const { count } = settings;
+    // Round cumulative zone edges so each block takes its centre's tone and the total stays exact.
+    const end = Math.round(right / 100 * count);
+    // As on bars, reduce the gap only if the blocks would shrink below one pixel.
+    const gapAdjustment = `clamp(-${gap}, (100% - ${count}px) / ${count - 1} - ${gap}, 0px)`;
+    for (; drawn < end; drawn++) {
+      const block = bar.appendChild(part("block"));
+      Object.assign(block.style, { flex: "1", borderRadius: corners, backgroundColor: color });
+      if (drawn && gap !== "0px") block.style.marginInlineStart = gapAdjustment;
+    }
+  }
   tick(min, 0, props.min);
   const stops: string[] = [];
   let left = 0;
@@ -294,7 +316,8 @@ registerDrawer("scale", ctx => {
     gridEdge(right);
     if (scale.track !== "one_colour") {
       const color = zone.tone ? ctx.color(zone.tone) : automaticColor(ctx, index, zones.length);
-      if (blocks) {
+      if (settings) blocksThrough(right, color);
+      else if (blocks) {
         const block = bar.appendChild(part("block"));
         const width = right - left;
         // Take the gap from this zone so its far edge still lines up with its tick.
@@ -318,7 +341,8 @@ registerDrawer("scale", ctx => {
     tick(Math.min(max, zone.upto), right, right === 100 ? props.max : undefined);
     left = right;
   });
-  if (blocks && left < 100) {
+  if (settings) blocksThrough(100, track);
+  else if (blocks && left < 100) {
     const remainder = bar.appendChild(part("remainder"));
     Object.assign(remainder.style, { flex: "1", backgroundColor: track });
   }

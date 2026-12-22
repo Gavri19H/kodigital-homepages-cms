@@ -9,6 +9,7 @@
 // via ui.ts's apiJson. Inline scripts are strict ES5 (layout.ts constraint,
 // asserted by the ES5 parse test). Every author value is escapeHtml-escaped.
 
+import { storedLookKinds } from "./look-panel/stored-kinds";
 import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
 import {
   escapeHtml,
@@ -63,6 +64,7 @@ import {
   SECTION_STUDIO_STYLES,
   renderSectionStudio,
   type CanvasTheme,
+  type CanvasPageEngine,
   seededNewSectionContent,
   type StudioMappingSummary as MappingSummary,
   type StudioSectionView,
@@ -88,6 +90,8 @@ import { idSelector, parseJsonColumn } from "./offers-handlers";
 import { resolveTokens, winningThemeId } from "../../public/leadgen/designs/theme";
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
+import { decideEngine } from "../../public/leadgen/look/engine";
+import { funnelPageEngine } from "./sections-handlers";
 import { picturePreviewBranding } from "./picture-preview-branding";
 import { flattenComponents } from "../../public/leadgen/components/content-schema";
 
@@ -471,6 +475,12 @@ const EMPTY_SUMMARY: MappingSummary = {
 // v2.5 §5.2: a NEW Section (null) seeds the BOUND QuestionHeadline +
 // Subheadline pair — the blob and the SSR view use the SAME seed so the
 // island model matches the served canvas.
+// S2-B4: a read-back view (?look_view=1) carries the stored record's revision; the editor's If-Match must be that one.
+const lookViewRevision = (s: SectionDetail): string | undefined => {
+  const tag = (s as { look_view_revision?: unknown }).look_view_revision;
+  return typeof tag === "string" ? tag : undefined;
+};
+
 function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolean, revision?: string): string {
   const contentJson =
     section === null
@@ -577,7 +587,22 @@ async function studioCanvasTheme(cache: KVNamespace, themeId: string): Promise<C
   const record = await getThemeRecord(cache, themeId);
   if (record === null) return undefined;
   const tokens = resolveTokens(getFunnelDesign(null), { theme_id: record.id }, null, record);
-  return { design: tokens.design, roles: tokens.roles };
+  // S2-3.5b: the saved theme's looks (no funnel is in scope here, so no funnel's own looks).
+  return { design: tokens.design, roles: tokens.roles, ...(record.looks && { looks: record.looks }) };
+}
+
+// R-h′ (§6 rule 4): the engine inputs of the page the Studio is opened from, for the canvas's first paint: the quote's
+// live funnels, each over its served version (funnelPageEngine, the read funnelRunsDynEngine makes), when they all
+// draw with the same engine. No quote, no funnel, or funnels that disagree → none: the section alone decides, as before.
+async function studioCanvasEngine(db: D1Database, cache: KVNamespace, quoteId: number): Promise<CanvasPageEngine | undefined> {
+  if (quoteId <= 0) return undefined;
+  const { results } = await db.prepare("SELECT public_id FROM leadgen_funnels WHERE quote_id = ? AND status != 'archived' ORDER BY id")
+    .bind(quoteId).all<{ public_id: string }>();
+  const pages = await Promise.all((results ?? []).map(row => funnelPageEngine(db, cache, row.public_id)));
+  const engines = new Set(pages.map(page => page === null ? "none" : !page.config ? "dyn"
+    : decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker })));
+  const [first] = pages;
+  return engines.size === 1 && !engines.has("none") && first ? first : undefined;
 }
 
 // R5-H: the new editor opened straight from the Sections list has no quote link. A section that only one funnel
@@ -650,17 +675,23 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   }
   // R5-REV-B: opened from the Sections list, the section's only quote picks the start theme too (preview only).
   const previewThemeId = inspectorEnabled ? await studioPreviewThemeId(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined) : undefined;
+  // Fix round 2 (fix1d R-i): the kinds a look is stored for at the quote's funnel scope; their old controls are hidden.
+  const lookKinds = inspectorEnabled ? await storedLookKinds(c.env.DB, c.env.CACHE, { quoteId }).catch(() => []) : [];
   const inspector = inspectorEnabled ? {
     entries: studioInspectorEntries(),
     sectionPublicId: view.public_id,
     quoteId: quoteId || null,
     live,
     ...(previewThemeId !== undefined && { themeId: previewThemeId }),
+    ...(lookKinds.length > 0 && { storedLookKinds: lookKinds }),
     // FULL-FK (ruling C-25): the full-editor widgets load from their content-hashed chunk file.
     lazyWidgets: true,
   } : undefined;
   // R5-REV-D: the canvas's first paint draws that theme, as its re-render (theme_id) does.
-  const canvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);
+  const savedCanvasTheme = previewThemeId === undefined ? undefined : await studioCanvasTheme(c.env.CACHE, previewThemeId).catch(() => undefined);
+  // R-h′: and decides its engine as the visitor page does (with no saved theme, the theme carries the engine alone).
+  const canvasEngine = inspectorEnabled ? await studioCanvasEngine(c.env.DB, c.env.CACHE, ruleQuoteId).catch(() => undefined) : undefined;
+  const canvasTheme: CanvasTheme | undefined = canvasEngine === undefined ? savedCanvasTheme : { ...savedCanvasTheme, engine: canvasEngine };
   // §7.4 "Normal designers see NO ids": the top bar carries the status badge
   // only — the public id lives on the Advanced surfaces (inspector Advanced
   // tab / debug drawer), never in normal-mode chrome.
@@ -677,12 +708,19 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // studio's OWN top-bar back link, renderStudioTopBar) is the one working
   // way back to the list, matching golden.
   // renderSectionStudio sets the shared script export. Capture this request's script before the next await.
-  const studio = renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme, mapsFillFields);
+  // Match the canvas's first paint: the page's engine inputs when available, otherwise the edited parts alone.
+  const newerEngine = inspectorEnabled && decideEngine({
+    config: canvasEngine?.config ?? { sections: [view.content] } as unknown as NonNullable<CanvasPageEngine["config"]>,
+    themeDyn: canvasEngine?.themeDyn,
+    framePacks: canvasEngine?.framePacks ?? 0,
+    marker: canvasEngine?.marker,
+  }) === "dyn";
+  const studio = renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector, canvasTheme, mapsFillFields, newerEngine);
   const scripts = inspectorEnabled ? SECTION_STUDIO_SCRIPT + "\n;\n" + STUDIO_LIBRARY_SCRIPT : SECTION_STUDIO_SCRIPT;
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${usageNotice}${renderSectionEditorChrome(isNew)}
   ${studio}
-  <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled, s ? await sectionRevision(s) : undefined)}</script>
+  <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled, s ? lookViewRevision(s) ?? await sectionRevision(s) : undefined)}</script>
 </div>`;
   // FULL-FO (C-28): the flag-on Studio's Section library screen runs the Sections list page's own code (shared module):
   // its "Copy into a funnel" dialog, row actions and analytics. The flag-off Studio is unchanged.
@@ -733,9 +771,10 @@ export async function leadgenSectionsNewPage(c: UiContext): Promise<Response> {
 // §8.7 mapping panel; D1 renders the summary + preserves answer_maps.)
 export async function leadgenSectionEditorPage(c: UiContext): Promise<Response> {
   const idParam = c.req.param("id") ?? "";
+  // S2-B4: the editor opens the read-back view (a mapped look control shows its value from the part's new key).
   const got = await apiJson<SectionDetail>(
     c.env,
-    `/api/admin/leadgen/sections/${encodeURIComponent(idParam)}`,
+    `/api/admin/leadgen/sections/${encodeURIComponent(idParam)}?look_view=1`,
   );
   if (!got.ok) {
     return c.html(sectionNotFoundPage(branding(c), useInspectorV2(c)), 404);
