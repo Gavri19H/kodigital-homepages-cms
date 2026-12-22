@@ -14,6 +14,7 @@ export const role: RoleDef = {
   id: "popup", label: "Pop-up", owner: "S5",
   elements: [
     { part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]" },
+    { part: "page", selector: ".lg-dyn-popup-host > .lg-dyn-popup-backdrop", only: ["box.backdrop_blur"] },
     { part: "page", selector: "[data-l2-toast=bottom]:not(:has(> .lg-dyn-popup--sheet[data-lg-dyn-popup-open]) > *)", fixedEdge: "bottom" },
     { part: "page", selector: "[data-l2-toast=top]", fixedEdge: "top" },
     { part: "page", selector: "[data-l2-toast=inline]" },
