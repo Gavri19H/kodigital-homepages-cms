@@ -71,8 +71,8 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
       expect(ROLES[i], id).toBe(roleById(id));
     }
     expect(G1_ROLES).toEqual(v1.g1_roles);
-    expect(LOOK_SHAPE.count).toEqual({ box: 27, text: 13, size: 6, place: 21, states: 85, motion: 17, total: 169 });
-    expect(lookKeyCount()).toBe(169);
+    expect(LOOK_SHAPE.count).toEqual({ box: 32, text: 13, size: 7, place: 22, states: 108, motion: 19, total: 201 });
+    expect(lookKeyCount()).toBe(201);
     const { values, states, motion } = LOOK_SHAPE;
     const keys = Object.keys(values).flatMap(k => k.includes("<role>") ? LOOK_ROLES.map(r => k.replace("<role>", r)) : [k]);
     for (const name of states.names) for (const [key, spec] of Object.entries(states.values)) {

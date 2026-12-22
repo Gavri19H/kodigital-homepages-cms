@@ -86,7 +86,16 @@ function samples(spec: Spec, stored = false): Samples {
   if (!isObj(spec)) throw new Error(`no samples for ${JSON.stringify(spec)}`);
   if (Array.isArray(spec.enum)) {
     const e = spec.enum as string[];
-    return { good: e, bad: ["nope", e[0]!.toUpperCase(), ` ${e[0]}`, "", 1, [e[0]]] };
+    const upper = e.map(v => v.toUpperCase()).find(v => !e.includes(v)) ?? `${e[0]} `;
+    return { good: e, bad: ["nope", upper, ` ${e[0]}`, "", 1, [e[0]]] };
+  }
+  if (Array.isArray(spec.ratio)) {
+    const [lo, hi] = spec.ratio as [number, number];
+    const { good, bad } = rangeSamples(lo, hi, true);
+    return {
+      good: good.flatMap(n => [`${n}:${lo}`, `${lo}:${n}`]),
+      bad: [...bad.flatMap(n => [`${n}:${lo}`, `${lo}:${n}`]), "01:2", "1:02", "1: 2", "1/2", "1:2:3", [1, 2]],
+    };
   }
   const step = typeof spec.step === "number" ? spec.step : undefined;
   for (const [unit, whole, suffix] of [["px", step === undefined, "px"], ["int", true, ""], ["num", false, String(spec.unit ?? "")], ["pct", false, "%"]] as const) {
@@ -102,7 +111,8 @@ function samples(spec: Spec, stored = false): Samples {
     const forms = spec.oneOf as Spec[];
     const st = stored || typeof spec.stored === "string";
     const alts = forms.map(a => samples(a, st));
-    return { good: alts.flatMap(a => a.good), bad: alts.flatMap(a => a.bad).filter(b => !forms.some(f => acceptsNumber(f, b, st))) };
+    return { good: alts.flatMap(a => a.good), bad: alts.flatMap((a, i) =>
+      a.bad.filter(b => !forms.some((f, j) => j !== i && acceptsNumber(f, b, st)))) };
   }
   if (isObj(spec.object)) {
     const fields = spec.object as Record<string, Spec>;
@@ -137,7 +147,11 @@ function shapeKeys(afterRole: string): ShapeKey[] {
     for (const [v, spec] of Object.entries(RAW.states.values)) if (!limited(spec, "only_on", state)) out.push({ key: `state.${state}.${v}`, spec, group: "state", state });
   }
   for (const phase of RAW.motion.phases) {
-    for (const [v, spec] of Object.entries(RAW.motion.values)) if (!limited(spec, "only_on_phase", phase)) out.push({ key: `motion.${phase}.${v}`, spec, group: "motion", phase });
+    for (const [v, spec] of Object.entries(RAW.motion.values)) if (!limited(spec, "only_on_phase", phase)) {
+      const forms = isObj(spec) && Array.isArray(spec.oneOf)
+        ? spec.oneOf.filter(form => !limited(form, "only_on_phase", phase)) : [];
+      out.push({ key: `motion.${phase}.${v}`, spec: forms.length ? { oneOf: forms } : spec, group: "motion", phase });
+    }
   }
   return out;
 }
@@ -150,11 +164,23 @@ const TABLE: Case[] = [];
 const one = (role: string, key: string, value: unknown) => ({ [role]: { [key]: value } });
 const show = (v: unknown) => JSON.stringify(v) ?? String(v);
 
+const unoffered: string[] = [];
 KEYS.forEach(({ key, spec: raw }, i) => {
   // Every role carries some keys; v2: a key goes to a role it is offered on (not_on, enum_per_role).
   const perRole = isObj(raw) && isObj(raw.enum_per_role) ? raw.enum_per_role as Record<string, string[]> : undefined;
   const notOn = isObj(raw) && Array.isArray(raw.not_on) ? raw.not_on as string[] : [];
   const offered = ROLE_IDS.filter(r => !notOn.includes(r) && (!perRole || Object.hasOwn(perRole, r)));
+  if (!offered.length) {
+    unoffered.push(key);
+    const { good, bad } = samples(perRole ? { enum: Object.values(perRole).flat() } : raw);
+    for (const role of ROLE_IDS) for (const suffix of ["", "@desktop", "@phone"]) {
+      for (const v of [...good, ...bad, null]) TABLE.push({
+        group: key, name: `${key}${suffix} rejects ${show(v)} on ${role}`, input: one(role, key + suffix, v),
+        where: suffix === "@desktop" ? "part" : suffix === "@phone" ? "funnel" : "theme", valid: false, path: `${role}.${key}${suffix}`,
+      });
+    }
+    return;
+  }
   const role = offered[i % offered.length]!;
   const spec: Spec = perRole ? { enum: perRole[role]! } : raw;
   const { good, bad } = samples(spec);
@@ -334,9 +360,10 @@ describe("parseLookKey", () => {
 describe("validateLook table", () => {
   it("table size", () => {
     console.log(`l1_cases=${TABLE.length} l1_valid=${TABLE.filter(c => c.valid).length} l1_invalid=${TABLE.filter(c => !c.valid).length}`);
-    // Every key has at least one accepted and one rejected value.
+    // Every key has rejection cases. Only the unoffered footer enum has no accepted value.
+    expect(unoffered).toEqual(["text.list_style"]);
     for (const { key } of KEYS) {
-      expect(TABLE.some(c => c.group === key && c.valid && c.name.startsWith(`${key} accepts`)), key).toBe(true);
+      expect(TABLE.some(c => c.group === key && c.valid && c.name.startsWith(`${key} accepts`)), key).toBe(!unoffered.includes(key));
       expect(TABLE.some(c => c.group === key && !c.valid && c.name.startsWith(`${key} rejects`)), key).toBe(true);
     }
   });
@@ -352,7 +379,7 @@ describe("validateLook table", () => {
       { path: "answer_card.box.corners.all", code: "invalid_look", message: "Corners must be a whole number from 0 to 999, or a theme corner step (\"sm\", \"md\", \"lg\", \"xl\" or \"full\")." },
     ]);
     expect(validateLook({ headline: { "text.weight": 150 } }, "theme")[0]?.message).toBe("Text weight must be a whole number from 100 to 900 in steps of 100.");
-    expect(validateLook({ headline: { "text.size@desktop": "18px" } }, "theme")[0]?.message).toBe("Text size on desktop must be a number from 6 to 200 in steps of 0.5.");
+    expect(validateLook({ headline: { "text.size@desktop": "18px" } }, "theme")[0]?.message).toBe('Text size on desktop must be a number from 6 to 200 in steps of 0.5, a number from 0.375 to 12.5 ending in "rem", or a number from 0.375 to 12.5 ending in "em".');
     expect(validateLook({ answer_card: { "state.picked.shadow": { x: 0, y: 4, blur: 201, spread: 0, colour: "border" } } }, "part")[0]?.message)
       .toBe("Picked shadow blur must be a whole number from 0 to 200.");
     expect(validateLook({ column: { "place.above_after.answer_card": 401 } }, "theme")[0]?.message)
@@ -417,7 +444,7 @@ describe("text.size half pixels", () => {
   it("accepts steps of 0.5 from 6 to 200 and refuses others", () => {
     for (const ok of [6, 6.5, 18.5, 199.5, 200]) expect(validateLook({ headline: { "text.size": ok } }, "part")).toEqual([]);
     for (const bad of [5.5, 18.25, 200.5, "18.5px"]) expect(validateLook({ headline: { "text.size": bad } }, "part")).toHaveLength(1);
-    expect(validateLook({ headline: { "text.size": 18.25 } }, "theme")[0]?.message).toBe("Text size must be a number from 6 to 200 in steps of 0.5.");
+    expect(validateLook({ headline: { "text.size": 18.25 } }, "theme")[0]?.message).toBe('Text size must be a number from 6 to 200 in steps of 0.5, a number from 0.375 to 12.5 ending in "rem", or a number from 0.375 to 12.5 ending in "em".');
     expect(validateLook({ headline: { "box.pad.top": 4.5 } }, "theme")[0]?.message).toBe("Top padding must be a whole number from 0 to 400, or a theme spacing step (\"xs\", \"sm\", \"md\", \"lg\", \"xl\" or \"xxl\").");
   });
 });
