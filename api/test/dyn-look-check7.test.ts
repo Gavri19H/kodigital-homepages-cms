@@ -2,10 +2,10 @@
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — a look saved on the
 // theme for a role must show in each drawing place. Report the Studio pop-up limitation separately from drawings.
 // For each role × place × width, ONE browser page (scripts/dyn-look/check7.ts checkLoad): the place without the look
-// is measured, a look holding a sample for every key of the phase is saved through the real admin handler
-// (PATCH /themes/:id), the place is redrawn and every element of the role is measured. One test per
+// is measured, a look holding a sample for every key of the phase is saved through the real admin handlers
+// at its scope, the place is redrawn and every element of the role is measured. One test per
 // role × place × width × key, titled `<role> <place> <width> <key>`, so the gate counts passed/total.
-// Roles: env LOOKS_CHECK7_ROLES (a regex over role ids; unset = all). A role with no elements yet, and a phase state a
+// Roles: env LOOKS_CHECK7_ROLES (a regex over role ids; unset = all). A role with no targets yet, and a phase state a
 // role does not declare, are printed once as skipped by design (not tests). No Chromium → every test is skipped (the
 // gate counts a skip as not passed, on purpose).
 // describe("planted") runs every time: a lookCss copy that drops text.letter_spacing (the drawn sheet replaced by it
@@ -27,6 +27,7 @@ import type { FixedEdge } from "../scripts/dyn-look/visible-gap";
 import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { sectionDynPartId } from "../src/public/leadgen/config-dto";
 import { LOOK_SCOPE, LOOK_SHAPE, ROLES, effectiveLook, parseLookKey, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
+import { indexedField } from "../src/public/leadgen/look/binding-fields";
 import { rowsForRole } from "../src/public/leadgen/look/map/index";
 import { partLookRows } from "../src/public/leadgen/look/write-through";
 import { PLACES, drawPlace, placeLimitation, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
@@ -37,9 +38,16 @@ const test = hasBrowser ? it : it.skip;
 const rolePattern = new RegExp(`^(?:${process.env.LOOKS_CHECK7_ROLES || ".*"})$`);
 const selected = ROLES.filter(role => rolePattern.test(role.id));
 const tested = selected.filter(role => role.elements.length > 0);
+// Indexed markup can draw without a CSS role element. The role-file shards cannot
+// discover those controls, so include their shape declarations in every run.
+const itemOnly = new Map<RoleDef, string[]>();
+for (const { role, key } of LOOK_SHAPE.field_forms?.indexed_markup ?? []) {
+  const def = ROLES.find(r => r.id === role)!;
+  if (!def.elements.length) itemOnly.set(def, [...(itemOnly.get(def) ?? []), key]);
+}
 
 if (!hasBrowser) console.log("check7 skipped: no Chromium for Playwright on this machine (npx playwright install chromium)");
-const noElements = selected.filter(role => role.elements.length === 0).map(role => role.id);
+const noElements = selected.filter(role => !role.elements.length && !itemOnly.has(role)).map(role => role.id);
 if (noElements.length) console.log(`check7 skipped by design (role has no elements yet): ${noElements.join(", ")}`);
 for (const role of tested) {
   const { skipped } = phaseKeys(role);
@@ -55,8 +63,8 @@ if (file) {
   const proposal: ProposalV1 = JSON.parse(readFileSync(file, "utf8"));
   for (const { role, changes } of planProposal(proposal, { funnelId: proposal.funnel })) {
     const def = ROLES.find(r => r.id === role);
-    if (!def?.elements.length) throw new Error(`No check 7 target for ${role}`);
-    const { keys } = phaseKeys(def);
+    if (!def || (!def.elements.length && !itemOnly.has(def))) throw new Error(`No check 7 target for ${role}`);
+    const keys = itemOnly.get(def) ?? phaseKeys(def).keys;
     for (const raw of Object.keys(changes)) {
       if (keys.includes(raw)) continue; // Already has this exact ordinary title.
       const info = parseLookKey(raw);
@@ -135,12 +143,15 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
         const html = await drawPlace(stage, place, record, role.id, more.progress, before);
         return plant && !baseline ? plant(html, look) : html;
       };
-      const result = await checkLoad({ page, role, partLooks, partNodes, draw, first: more.first, predecessor: more.predecessor });
+      const frame = JSON.parse(String(h.everyPart?.funnel.frame_config_json ?? "null"));
+      const items = itemOnly.get(role);
+      const result = await checkLoad({ page, role, partLooks, partNodes, frame, draw, first: more.first, predecessor: more.predecessor,
+        exact: items && { keys: items, suffix: "", inactive: false } });
       for (const { names, predecessor, suffix } of more.batches ?? []) {
         const inactive = (suffix === LOOK_SHAPE.desktop.suffix && width === 390) ||
           (suffix === LOOK_SHAPE.phone.suffix && width === 1280);
         try {
-          const batch = await checkLoad({ page, role, partLooks, partNodes, predecessor, draw: (look, edge) => draw(look, edge, predecessor),
+          const batch = await checkLoad({ page, role, partLooks, partNodes, frame, predecessor, draw: (look, edge) => draw(look, edge, predecessor),
             exact: { keys: [...names.keys()], suffix, inactive } });
           for (const [key, raw] of names) {
             result.results.set(raw, batch.results.get(key) ?? { ok: false, message: `${raw} not measured` });
@@ -197,8 +208,8 @@ afterAll(async () => {
   await teardown();
 }, TIMEOUT);
 
-for (const role of tested) {
-  const { keys } = phaseKeys(role);
+for (const role of [...tested, ...itemOnly.keys()]) {
+  const keys = itemOnly.get(role)?.slice() ?? phaseKeys(role).keys;
   for (const batch of extras.get(role.id) ?? []) keys.push(...batch.names.values());
   for (const place of PLACES) {
     const reason = placeLimitation(role.id, place);
@@ -210,6 +221,7 @@ for (const role of tested) {
       for (const key of keys) {
         test(`${role.id} ${place} ${width} ${key}`, async () => {
           const result = (await loadOf(role, place, width)).results.get(key);
+          if (indexedField(role.id, key)) console.log(`check7 ${role.id} ${place} ${width} ${key} — ${result?.message ?? "not measured"}`);
           if (!result?.ok) throw new Error(`${role.id} ${place} ${width}: ${result?.message ?? "not measured"}`);
         }, TIMEOUT);
       }

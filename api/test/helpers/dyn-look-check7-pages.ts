@@ -1,6 +1,6 @@
 // Check 7 (S2 slice 3.7) drawing harness: one look saved through the real admin handler, one place drawn. Owner: "the
 // sections are, in the CMS logic, a designless card, and the theme define the design language" — the look is saved on
-// the funnel's saved theme (the design language) or on the part that owns the setting.
+// the saved theme, the funnel itself or the part that owns the setting.
 // The I4 approach (test/dyn-look-i4-four-places.test.ts setup / saveLook / drawAll), copied here because the I4 test
 // exports none of it: sqlite seeded from the committed production-config fixture, one newer-engine funnel with a saved
 // theme picked at run time (no ids written here), the theme saved by PATCH /api/admin/leadgen/themes/:id {looks}
@@ -35,7 +35,9 @@ import { bindChartCanvas } from "../../src/public/leadgen/dynamic/r6-p10/canvas"
 import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
 import { ROLES, lookKeyOffered, lookSaveRequests, planLookSave, roleById,
   type LookValues } from "../../src/public/leadgen/look/index";
+import { indexedField } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS } from "../../src/public/leadgen/look/map/index";
+import { itemMembers } from "../../src/public/leadgen/look/project";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
 import themes from "../fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
@@ -544,6 +546,16 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
   progress: Progress | null = progressOf(role), predecessor?: string): Promise<string> {
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
+  // The page takes the saved row directly. Studio and Play read it from the database.
+  if (isObj(record.funnel)) {
+    const stage = h.everyPart!;
+    const funnel = { ...stage.input.funnel, ...record.funnel };
+    if (place === "page") return h.today.page({ ...stage.input, funnel }, h.record);
+    const put = h.db.prepare("UPDATE leadgen_funnels SET theme_json=?, frame_config_json=? WHERE id=?");
+    put.run(funnel.theme_json, funnel.frame_config_json, funnel.id);
+    try { return await drawSection(h, stage, place, stage.section); }
+    finally { put.run(stage.funnel.theme_json, stage.funnel.frame_config_json, funnel.id); }
+  }
   if (role && predecessor) {
     // The progress row belongs to the frame. Its first content tile must open the screen.
     const frame = predecessor === "progress_row";
@@ -830,7 +842,7 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
 
 /** Plan on the part that owns the value. Save its whole tile so a row edit
  *  also writes the planner's changes to the neighbouring part. */
-async function savePartLook(h: Check7Harness, role: "slot" | "chart_drawing" | "progress_track", look: Obj): Promise<Obj | string> {
+async function savePartLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
   if (!h.everyPart) return "Missing check 7 every-part fixture";
   const { Records, saveControl } = await import("./dyn-look-editor-save");
   const slot = role === "slot";
@@ -865,13 +877,63 @@ async function savePartLook(h: Check7Harness, role: "slot" | "chart_drawing" | "
   } finally { records.reset(); }
 }
 
+/** Keep the row read from the handlers for the redraw. Roll back even a partially refused
+ *  two-request save, including its version bumps, before the next case starts. */
+async function saveFunnelLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
+  if (!h.everyPart) return "Missing check 7 every-part fixture";
+  const { funnel } = h.everyPart;
+  const current = { theme: parse(funnel.theme_json), frame: parse(funnel.frame_config_json) };
+  const plan = planLookSave({ scope: "funnel", targetId: String(funnel.public_id), rows: MAP_ROWS, role,
+    changes: look as LookValues, current });
+  const requests = lookSaveRequests(plan);
+  h.db.prepare("SAVEPOINT check7_funnel").run();
+  try {
+    for (const { method, url, body } of requests) {
+      const res = await adminCall(h.env, method, url.slice(LG.length), body);
+      if (res.status !== 200) return `the funnel save was refused (${res.status} ${res.text.slice(0, 160)})`;
+    }
+    // With no old leaf to clear the planner sends only /theme. Reopen and save the
+    // frame as Studio does, so the item's value must survive the read-back too.
+    if (!requests.some(r => r.url.endsWith("/frame"))) {
+      const { saveControl } = await import("./dyn-look-editor-save");
+      const error = await saveControl({ ...h, ...h.everyPart },
+        { scope: "funnel", section: h.everyPart.section, path: [], qid: "", type: "" }, frame => frame);
+      if (error) return error;
+    }
+    const saved = h.db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(funnel.id) as Row;
+    const stored = (parse(saved.theme_json) as { looks?: Record<string, Obj> })?.looks?.[role];
+    const frame = parse(saved.frame_config_json);
+    for (const [key, change] of Object.entries(look)) {
+      const field = indexedField(role, key), value = stored?.[key];
+      if (!field || !isObj(change) || !isObj(change.items) || !isObj(value) || !isObj(value.items)) {
+        return `the funnel save kept ${JSON.stringify(stored)} instead of ${JSON.stringify(look)}`;
+      }
+      // Other indices may already have looks. Each edited index must have exactly one owner.
+      const members = [...itemMembers(frame, field.path)];
+      for (const [index, want] of Object.entries(change.items)) {
+        const member = members.find(m => m.index === Number(index));
+        if (!member || member.item[member.leaf] != null || !isDeepStrictEqual(value.items[index], want)) {
+          return `the funnel did not store ${key}[${index}] = ${JSON.stringify(want)} only in looks`;
+        }
+      }
+    }
+    return { funnel: saved };
+  } finally {
+    h.db.prepare("ROLLBACK TO check7_funnel").run();
+    h.db.prepare("RELEASE check7_funnel").run();
+  }
+}
+
 /** Save through the real admin handler from the original fixture each time. */
 export async function saveLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
   h.store.set(THEMES_KEY, h.themesJson);
+  const field = Object.keys(look).map(key => indexedField(role, key)).find(Boolean);
+  if (field?.scope === "funnel") return saveFunnelLook(h, role, look);
+  if (field?.scope === "part") return savePartLook(h, role, look);
   if (role === "progress_track" && h.trigger === "part-in-page-progress" && "place.variant" in look) {
     return savePartLook(h, role, look);
   }
-  if (role === "chart_drawing" && ("box.bar_colour" in look || "box.bar_colour_mode" in look || "place.variant" in look)) {
+  if (role === "chart_drawing" && ("box.bar_colour_mode" in look || "place.variant" in look)) {
     return savePartLook(h, role, look);
   }
   if (role === "slot" && SLOT_PART_KEYS.some(key => key in look)) {
