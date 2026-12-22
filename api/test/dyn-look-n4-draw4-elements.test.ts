@@ -7,12 +7,12 @@ const main = { part, selector: ".main" };
 const row = { part, selector: ".row", only: ["place.gap"] };
 const shade = { part, selector: ".shade", only: ["box.backdrop_blur"] };
 const role: RoleDef = { id: "sub_line", label: "Message", owner: "S2", elements: [main, row, shade], states: { hover: "&:hover" } };
-const draw = (sub_line: LookValues, elements = role.elements) =>
-  lookCss(".root", { sub_line }, bp, { roles: [{ ...role, elements }] });
+const draw = (values: LookValues, elements = role.elements, id = role.id) =>
+  lookCss(".root", { [id]: values }, bp, { roles: [{ ...role, id, elements }] });
 
 it("restricts a second element to its gap in all passes and gives a separate backdrop the blur", () => {
   const css = draw({ "box.pad.top": 5, "place.gap": "sm", "place.gap@desktop": 12, "place.gap@phone": 0,
-    "box.backdrop_blur": 7, "box.backdrop_blur@phone": 0 });
+    "box.backdrop_blur": 7, "box.backdrop_blur@phone": 0 }, role.elements, "popup");
   expect(css).toContain(".main{padding-top:5px!important;gap:var(--lg-space-sm)!important}");
   expect(css).toContain(".row{gap:var(--lg-space-sm)!important}");
   expect(css).toContain(".row{gap:12px!important}");
@@ -20,16 +20,18 @@ it("restricts a second element to its gap in all passes and gives a separate bac
   for (const blur of [7, 0]) {
     expect(css).toContain(`.shade{-webkit-backdrop-filter:blur(${blur}px)!important;backdrop-filter:blur(${blur}px)!important}`);
   }
-  expect(draw({ "box.backdrop_blur": 7 }, [main])).toContain(".main{-webkit-backdrop-filter:blur(7px)");
+  expect(draw({ "box.backdrop_blur": 7 }, [main], "popup")).toContain(".main{-webkit-backdrop-filter:blur(7px)");
 });
 
 it("keeps the original bytes for other keys, side resets, states, motion and absent looks", () => {
-  const saved = { sub_line: { "place.above": 12, "place.offset_x": 3, "text.scale": 1.2, "state.hover.opacity": 0.5,
+  const picture: RoleDef = { ...role, id: "picture" };
+  const saved = { picture: { "place.above": 12, "place.offset_x": 3, "text.scale": 1.2, "state.hover.opacity": 0.5,
     "motion.in.duration_ms": 200, "box.fit": "cover", "size.width@desktop": "120px" } };
-  const css = themeLookSheet(".root", { saved }, bp, { roles: [role] });
+  const css = themeLookSheet(".root", { saved }, bp, { roles: [picture] });
+  expect(css).toContain("object-fit:cover!important");
   expect(css).toContain(".main:hover{opacity:0.5!important}");
-  expect(css).toBe(themeLookSheet(".root", { saved }, bp, { roles: [{ ...role, elements: [main] }] }));
-  expect(lookAttrs({ look: saved }, { roles: [{ ...role, elements: [row, shade] }] })).toEqual({});
+  expect(css).toBe(themeLookSheet(".root", { saved }, bp, { roles: [{ ...picture, elements: [main] }] }));
+  expect(lookAttrs({ look: saved }, { roles: [{ ...picture, elements: [row, shade] }] })).toEqual({});
   expect(draw({})).toBe("");
 });
 
