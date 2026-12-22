@@ -44,14 +44,8 @@
         "gradient"
       ]
     },
-    "box.fill.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
-    "box.fill.colour2": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
+    "box.fill.colour": "colour",
+    "box.fill.colour2": "colour",
     "box.fill.angle": {
       "int": [
         0,
@@ -84,10 +78,7 @@
         "compare_label", "frame_image", "brand_strip"
       ]
     },
-    "box.overlay.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
+    "box.overlay.colour": "colour",
     "box.overlay.direction": {
       "enum": [
         "top",
@@ -135,10 +126,7 @@
         20
       ]
     },
-    "box.border.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
+    "box.border.colour": "colour",
     "box.border.style": {
       "enum": [
         "solid",
@@ -209,10 +197,7 @@
         100
       ]
     },
-    "box.shadow.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
+    "box.shadow.colour": "colour",
     "box.pad.top": {
       "oneOf": [
         {
@@ -283,14 +268,7 @@
         "progress_label"
       ]
     },
-    "text.colour": {
-      "oneOf": [
-        "colour",
-        { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } },
-        { "enum": ["auto"] }
-      ],
-      "v2": "adds tint and automatic contrast presets"
-    },
+    "text.colour": "colour",
     "text.letter_spacing": {
       "oneOf": [
         { "num": [-10, 40], "unit": "px", "step": 0.1 },
@@ -707,14 +685,8 @@
     ],
     "keyPattern": "state.<name>.<value>",
     "values": {
-      "fill": {
-        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-        "v2": "adds a tint preset"
-      },
-      "border_colour": {
-        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-        "v2": "adds a tint preset"
-      },
+      "fill": "colour",
+      "border_colour": "colour",
       "border_width": {
         "px": [
           0,
@@ -754,18 +726,12 @@
                   100
                 ]
               },
-              "colour": {
-                "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-                "v2": "adds a tint preset"
-              }
+              "colour": "colour"
             }
           }
         ]
       },
-      "text_colour": {
-        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-        "v2": "adds a tint preset"
-      },
+      "text_colour": "colour",
       "opacity": {
         "num": [
           0,
@@ -1435,7 +1401,6 @@
     },
     "indexed_markup": [
       { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
-      { "path": "images.$row.slot", "scope": "funnel", "role": "frame_image", "key": "place.region" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
     ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."

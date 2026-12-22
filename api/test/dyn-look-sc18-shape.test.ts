@@ -41,7 +41,6 @@ const offers: Record<string, Record<string, readonly string[]>> = {
 };
 const indexed = [
   { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align" },
-  { path: "images.$row.slot", scope: "funnel", role: "frame_image", key: "place.region" },
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour" },
 ] as const;
 
