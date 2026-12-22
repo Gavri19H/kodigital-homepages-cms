@@ -1158,12 +1158,21 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
   return out as Looks;
 }
 
+// Motion and visibility readers need the element's own values. Register each emitted
+// name once per sheet, outside responsive blocks. With "*" and no initial value an
+// unset property still reads as "" and var() keeps its fallback.
+function withLocalProperties(css: string): string {
+  const names = css.match(/(?<=[{;])--lg-look-(?:motion-[\w-]+|off)(?=:)/g);
+  if (!names) return css;
+  return [...new Set(names)].map(name => `@property ${name}{syntax:"*";inherits:false}`).join("") + css;
+}
+
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
 export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
   breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
   const theme = { roles: opts.roles, design: opts.design };
-  return lookCss(scope, merged, breakpoints, theme) + lookSideCss(scope, merged, breakpoints, theme);
+  return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
@@ -1184,5 +1193,5 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
-  return css;
+  return withLocalProperties(css);
 }
