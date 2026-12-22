@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import type { LeadgenChoice } from "../../src/public/leadgen/components/content-schema";
 import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
+import { roleSelectors } from "../../src/public/leadgen/look/roles";
 import { MEDIA_PENDING_REF } from "../../src/public/view-models/media-url";
 import { makePart } from "./dyn-look-check7-inputs";
 
@@ -69,6 +70,8 @@ export const parts: Readonly<Record<string, (node: Obj) => void>> = {
   },
   "part-sticky": withCopy,
   "part-reviews": node => {
+    // Start each card with its quote so the previous card can supply the gap.
+    props(node).stars_shown = false;
     props(node).reviews = [
       { stars: 5, name: "Reviewer A", text: "The steps were clear." },
       { stars: 4, name: "Reviewer B", text: "The examples helped." },
@@ -107,7 +110,19 @@ async function showStateTarget(page: Page, selector: string, hover = true): Prom
 }
 
 /** Called on each fresh drawing, before check 7 takes its measurements. */
-export async function prepareSurface(page: Page, role: string): Promise<void> {
+export async function prepareSurface(page: Page, role: string, hidden = false): Promise<void> {
+  if (role === "back_button") {
+    return page.evaluate<void>(`(() => {
+      if (!document.getElementById("lg-config")) return;
+      let engine;
+      window.__LG_DYN__?.register("check7", { boot(api) { engine = api; } });
+      if (!engine?.sectionEl(1)) throw new Error("Missing check 7 second screen for Back");
+      engine.goTo(1);
+      if (engine.current() !== 1 || !document.querySelector(".lg-frame-back [data-lg-back]:not([hidden])")) {
+        throw new Error("Back unavailable on the second check 7 screen");
+      }
+    })()`);
+  }
   if (role === "chart_drawing") {
     // Enter the paired screen through the visitor client. Its fills use animation
     // frames, which document.getAnimations() doesn't wait for. Studio has already
@@ -127,10 +142,22 @@ export async function prepareSurface(page: Page, role: string): Promise<void> {
   }
   if (role === "slot") return showStateTarget(page, ".lg-card-panel .lg-el", false);
   if (role === "slide_control") return showStateTarget(page, "[data-lg-slide-nav] > button", false);
-  if (role === "answer_picture") return showStateTarget(page, ".lg-card-title + .lg-l2-media", false);
+  if (role === "answer_picture") return showStateTarget(page, roleSelectors(role).join(","), false);
   if (role === "button") return showStateTarget(page, ".lg-btn.lg-continue, .lg-btn[data-l9-add], .lg-get-app-badge");
   if (role === "button_text") return showStateTarget(page, ".lg-btn-label");
-  if (role === "chip") return showStateTarget(page, "[data-l9-plan] [data-l9-badge]", false);
+  if (role === "chip") {
+    // A Text category can be the gap target on a screen with no plan. Stay on that screen.
+    const standalone = await page.evaluate<boolean>(`[...document.querySelectorAll(".lg-category")].some(el =>
+      el.getClientRects().length && !(el.closest("[data-lg-section]") || document)
+        .querySelector('[data-lg-dyn="Checkout"], [data-l9-mode="one_tap"]'))`);
+    if (standalone) return;
+    // The picked plan stays reachable even on a redraw that hides its badge.
+    const plan = '[data-l9-mode="one_tap"] [data-l9-plan][aria-checked="true"]';
+    const badge = page.locator(plan + " .l9-ribbons > [data-l9-badge]").filter({ hasText: /\S/ });
+    await badge.waitFor({ state: "attached", timeout: 3000 });
+    await showStateTarget(page, plan, false);
+    return page.locator(plan).waitFor({ state: "visible", timeout: 3000 });
+  }
   if (role !== "popup" && role !== "error_text") return;
 
   const popup = role === "popup";
@@ -141,15 +168,19 @@ export async function prepareSurface(page: Page, role: string): Promise<void> {
   const result = await page.evaluate<string>(`(() => {
     const target = document.querySelector(${JSON.stringify(selector)});
     if (!target) throw new Error("Missing check 7 ${role} trigger");
+    const message = ${popup} ? "[data-l2-toast]"
+      : 'p.lg-error[data-lg-error-for="' + CSS.escape(target.dataset.lgField) + '"]:not([hidden])';
+    // Canvas and Preview have the simulated error in the reply. Page and Play supply #lg-config.
+    if (!${popup} && !document.getElementById("lg-config")) return message;
     let engine;
     window.__LG_DYN__?.register("check7", { boot(api) { engine = api; } });
     if (!engine) throw new Error("Missing check 7 ${role} client");
     const screen = target.closest("[data-lg-section]");
     if (screen?.hidden) engine.goTo(Number(screen.dataset.lgIndex));
-    if (${popup}) return "[data-l2-toast]";
-    engine.next();
-    return 'p.lg-error[data-lg-error-for="' + CSS.escape(target.dataset.lgField) + '"]';
+    if (!${popup}) engine.next();
+    return message;
   })()`);
   if (popup) await page.locator(selector).first().click({ timeout: 3000 });
-  await page.locator(result).filter({ hasText: /\S/ }).first().waitFor({ state: "visible", timeout: 3000 });
+  // A saved hide must still produce the populated message for the display measurement.
+  await page.locator(result).filter({ hasText: /\S/ }).first().waitFor({ state: hidden ? "attached" : "visible", timeout: 3000 });
 }
