@@ -1,0 +1,5949 @@
+{
+ "about": "P05 fixture funnel and reference funnel (PLAN-P05 §5.0): one screen per look/map entry, with its old options stored and no look. All content is made up. Pictures are drawn in their own address; only the second before/after picture must be a stored key (allparts/right.webp): answer /media/allparts/right.webp with a picture.",
+ "quote": {
+  "quote_name": "All parts",
+  "funnel_name": "All parts",
+  "activity": "Sample",
+  "verticals": [
+   "Sample"
+  ],
+  "status": "active"
+ },
+ "theme": {
+  "name": "All parts",
+  "roles": {
+   "brand_primary": "#1f4e79",
+   "accent": "#c2571a",
+   "page_bg": "#f7f8fa",
+   "card": "#ffffff",
+   "text": "#1b2733",
+   "success": "#2e7d4f",
+   "error": "#b3261e"
+  },
+  "typography": {
+   "headline_font": "Inter",
+   "body_font": "Newsreader",
+   "base_px": 16,
+   "headline_weight": 500,
+   "display_size": "l",
+   "line_height": "normal",
+   "small_labels": "capitals_spaced"
+  },
+  "controls": {
+   "field_height": "medium",
+   "button_size": "m",
+   "corners": "rounded",
+   "field_look": "filled",
+   "field_label": "inside_field",
+   "field_focus_role": "accent"
+  },
+  "dyn": {
+   "card_look": {
+    "picture": "rounded",
+    "label": "pill",
+    "selected_band": "accent",
+    "selected_tick": true
+   },
+   "popups": {
+    "takes": 0.3,
+    "page_behind": "dims_blurs",
+    "shape": "sheet",
+    "corner": "small",
+    "shadow": "soft",
+    "backdrop": 36,
+    "panel_colour": "#993366",
+    "close_button": "top_right",
+    "tap_outside_closes": true,
+    "width_desktop": 480,
+    "font": "roboto",
+    "backdrop_ms": 300,
+    "enter_ms": 300,
+    "exit_ms": 300
+   },
+   "visuals": {
+    "line": "#1f4e79",
+    "fill": "#c9d8e6",
+    "good": "#2e7d4f",
+    "mid": "#c2571a",
+    "bad": "#b3261e",
+    "labels": "#1b2733",
+    "track": "#e3e7ec",
+    "highlight": "#c2571a"
+   },
+   "button_defaults": {
+    "radius": "md"
+   },
+   "shape": {
+    "corners": "soft",
+    "radius_px": 12,
+    "border": "thin"
+   },
+   "toast": {
+    "style": "solid",
+    "corner": "pill",
+    "place": "top"
+   },
+   "answer_messages": {
+    "seconds": 2
+   },
+   "checkout": {
+    "plans": "list",
+    "selected": "filled",
+    "badge": "accent",
+    "crossed": "strike_muted",
+    "crossed_colour": "accent"
+   },
+   "motion": {
+    "speed": "normal",
+    "enter": "slide",
+    "screen": "slide",
+    "reduce": true
+   }
+  },
+  "button_style": {
+   "fill": "outline"
+  }
+ },
+ "funnel_theme": {
+  "typography": {
+   "size": "m"
+  },
+  "button_defaults": {
+   "background_role": "surface_wash",
+   "text_role": "brand_primary",
+   "hover": "darker",
+   "min_height": "m",
+   "casing": "upper",
+   "min_height_px": 56,
+   "padding_px": 12,
+   "gap_px": 12,
+   "border_width_px": 3,
+   "radius_px": 12
+  },
+  "card_defaults": {
+   "background_role": "surface_wash",
+   "border_role": "accent",
+   "radius": "md",
+   "shadow": "sm",
+   "padding_px": 12,
+   "margin_px": 12,
+   "border_width_px": 3,
+   "radius_px": 12
+  },
+  "scales": {
+   "shadow": "low",
+   "spacing": "regular"
+  }
+ },
+ "frame": {
+  "header": {
+   "enabled": true,
+   "logo_source": "manual",
+   "logo_media_id": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22160%22%20height%3D%2248%22%20viewBox%3D%220%200%20160%2048%22%3E%3Crect%20width%3D%22160%22%20height%3D%2248%22%20fill%3D%22%231f4e79%22%2F%3E%3Ccircle%20cx%3D%2280%22%20cy%3D%2224%22%20r%3D%2216%22%20fill%3D%22%23ffffff%22%2F%3E%3C%2Fsvg%3E",
+   "logo_alt": "Sample {n}",
+   "logo_size": "m",
+   "row_height_px": 64,
+   "logo_align": "center",
+   "brand_name_mode": "show",
+   "brand_name": "Sample {n}",
+   "sticky": true,
+   "background_role": "surface_wash",
+   "secure_badge": {
+    "enabled": true,
+    "text": "Sample {n}"
+   }
+  },
+  "progress": {
+   "style": "bar",
+   "icon": "car",
+   "icon_media_id": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22480%22%20height%3D%22320%22%20viewBox%3D%220%200%20480%20320%22%3E%3Crect%20width%3D%22480%22%20height%3D%22320%22%20fill%3D%22%23eef2e8%22%2F%3E%3Ccircle%20cx%3D%22240%22%20cy%3D%22160%22%20r%3D%22106.66666666666667%22%20fill%3D%22%23e3ead9%22%2F%3E%3C%2Fsvg%3E",
+   "color_role": "accent",
+   "show_label": true,
+   "label_active": "brand_primary",
+   "label_upcoming": "brand_primary",
+   "align": "center",
+   "position": "under_header",
+   "thickness": "m",
+   "width": "full",
+   "sticky": true,
+   "row_height_px": 64,
+   "row_margin_top_px": 12,
+   "row_padding_px": 12
+  },
+  "brand_logos": {
+   "enabled": true,
+   "layout": "row",
+   "slot": "below_footer",
+   "items": [
+    {
+     "media_id": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22120%22%20height%3D%2240%22%20viewBox%3D%220%200%20120%2040%22%3E%3Crect%20width%3D%22120%22%20height%3D%2240%22%20fill%3D%22%232e7d4f%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2220%22%20r%3D%2213.333333333333334%22%20fill%3D%22%23ffffff%22%2F%3E%3C%2Fsvg%3E",
+     "alt": "Brand A"
+    },
+    {
+     "media_id": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22120%22%20height%3D%2240%22%20viewBox%3D%220%200%20120%2040%22%3E%3Crect%20width%3D%22120%22%20height%3D%2240%22%20fill%3D%22%238a4fa0%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2220%22%20r%3D%2213.333333333333334%22%20fill%3D%22%23ffffff%22%2F%3E%3C%2Fsvg%3E",
+     "alt": "Brand B"
+    }
+   ],
+   "align": "right"
+  },
+  "images": [
+   {
+    "id": "sample",
+    "slot": "below_footer",
+    "media_id": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22480%22%20height%3D%22120%22%20viewBox%3D%220%200%20480%20120%22%3E%3Crect%20width%3D%22480%22%20height%3D%22120%22%20fill%3D%22%23c9d8e6%22%2F%3E%3Ccircle%20cx%3D%22240%22%20cy%3D%2260%22%20r%3D%2240%22%20fill%3D%22%231f4e79%22%2F%3E%3C%2Fsvg%3E",
+    "alt": "Sample image"
+   }
+  ],
+  "footer": {
+   "enabled": true,
+   "show_on": "all",
+   "blocks": [
+    {
+     "type": "list",
+     "items": [
+      "About us",
+      "Contact"
+     ]
+    }
+   ],
+   "palette_scope": {
+    "background": "surface_wash",
+    "text": "brand_primary",
+    "link": "accent"
+   },
+   "typography_scope": {
+    "size": "m"
+   },
+   "link_underline": true,
+   "link_separator": "Sample {n}",
+   "block_gap": "s"
+  },
+  "mobile": {
+   "logo_size": "m",
+   "progress_position": "under_header",
+   "side_margin_px": 12
+  },
+  "background": {
+   "role": "surface_wash",
+   "style": "brand",
+   "image_media_id": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22480%22%20height%3D%22320%22%20viewBox%3D%220%200%20480%20320%22%3E%3Crect%20width%3D%22480%22%20height%3D%22320%22%20fill%3D%22%23eef2e8%22%2F%3E%3Ccircle%20cx%3D%22240%22%20cy%3D%22160%22%20r%3D%22106.66666666666667%22%20fill%3D%22%23e3ead9%22%2F%3E%3C%2Fsvg%3E"
+  },
+  "section_slot": {
+   "max_width_px": 480,
+   "card": "card",
+   "padding": "s"
+  },
+  "back": {
+   "style": "text",
+   "label": "Sample {n}",
+   "history_fallback": true
+  },
+  "disclosure": {
+   "enabled": true,
+   "location": "header",
+   "link_label": "Sample {n}",
+   "text": "Sample {n}"
+  },
+  "trust_strip": {
+   "enabled": true,
+   "source": "manual"
+  },
+  "benefit_bar": {
+   "enabled": true
+  },
+  "redirect": {
+   "badge_on": true,
+   "badge_text": "Sample {n}",
+   "headline": "Sample {n}",
+   "message_on": true,
+   "message": "Sample {n}",
+   "countdown_line": "Sample {n}",
+   "stay_label": "Sample {n}",
+   "corners": "square",
+   "headline_size": "m",
+   "shadow": true,
+   "animation": "bar",
+   "animation_role": "accent",
+   "track_role": "surface_wash",
+   "animation_size": "m",
+   "show_seconds": true,
+   "only_headline": "Sample {n}",
+   "only_message": "Sample {n}",
+   "only_link": "Sample {n}"
+  }
+ },
+ "offers": {
+  "plans": {
+   "name": "Sample plans",
+   "provider": "stripe",
+   "mode": "test",
+   "products": [
+    {
+     "key": "plan_a",
+     "name": "Option A",
+     "kind": "subscription",
+     "addon": false,
+     "regular_cents": 1000,
+     "interval": {
+      "unit": "week",
+      "count": 4
+     },
+     "provider_ref": "price_plan_a",
+     "labels": []
+    },
+    {
+     "key": "plan_b",
+     "name": "Option B",
+     "kind": "subscription",
+     "addon": false,
+     "regular_cents": 1000,
+     "interval": {
+      "unit": "week",
+      "count": 4
+     },
+     "provider_ref": "price_plan_b",
+     "labels": []
+    },
+    {
+     "key": "extra_a",
+     "name": "Option A",
+     "kind": "one_time",
+     "addon": true,
+     "regular_cents": 1000,
+     "interval": {
+      "unit": "once",
+      "count": 1
+     },
+     "provider_ref": "price_extra_a",
+     "labels": []
+    },
+    {
+     "key": "extra_b",
+     "name": "Option B",
+     "kind": "one_time",
+     "addon": true,
+     "regular_cents": 1000,
+     "interval": {
+      "unit": "once",
+      "count": 1
+     },
+     "provider_ref": "price_extra_b",
+     "labels": []
+    }
+   ],
+   "price_lists": [],
+   "codes": {
+    "from_link": false,
+    "items": []
+   },
+   "settings": {
+    "wallets": {
+     "apple_pay": false,
+     "google_pay": false
+    },
+    "currency": {
+     "code": "USD",
+     "show": "offer",
+     "rates": []
+    },
+    "labels": [],
+    "ltv": {
+     "enabled": false,
+     "cache_seconds": 60,
+     "timeout_ms": 1500
+    },
+    "promo_from_link": false
+   }
+  }
+ },
+ "screens": [
+  {
+   "entry": "part-button",
+   "section": {
+    "section_name": "All parts: part-button",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_2",
+       "bind": "section_headline"
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_1",
+       "props": {
+        "label": "Continue",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float",
+          "turns": "pulse_once"
+         },
+         "button_look": {
+          "look": "outline",
+          "width": "full",
+          "label_px": 14,
+          "label_weight": 600,
+          "letters": "caps_spaced",
+          "inset_px": 12,
+          "bottom_px": 12,
+          "max_width_px": 480,
+          "fade": true,
+          "disabled_fill": "surface_wash"
+         },
+         "stick": {
+          "to": "top"
+         },
+         "button_style": {
+          "shadow": "soft",
+          "align": "center"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "corners": "rounded",
+        "size": {
+         "height": "medium"
+        },
+        "buttonBackground": "surface_wash"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-choice",
+   "section": {
+    "section_name": "All parts: part-choice",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_4",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_3",
+       "required": false,
+       "choices": [
+        {
+         "label": "1 m",
+         "value": "option_1",
+         "analytics_id": "option_1"
+        },
+        {
+         "label": "2 m",
+         "value": "option_2",
+         "analytics_id": "option_2"
+        }
+       ],
+       "answer_type": "enum",
+       "type": "ButtonAnswerGroup",
+       "question_id": "q_allparts_3",
+       "props": {
+        "dyn": {
+         "choice_look": {
+          "look": "list_circles",
+          "show_label": true,
+          "card_width": 160,
+          "card_height": 120,
+          "card_colour": "surface_wash",
+          "min_height": 56,
+          "picture_width": 133,
+          "picture_height": 120,
+          "shadow": "soft",
+          "corner_radius": 12,
+          "circle_size": 22,
+          "circle_side": "right"
+         },
+         "choice_units": {
+          "pair": "custom",
+          "start": "a",
+          "custom": {
+           "a": "m",
+           "b": "cm"
+          },
+          "labels": {
+           "option_1": "100 cm",
+           "option_2": "200 cm"
+          }
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "answer_style": {
+          "picked": "outline",
+          "fit": "contain"
+         },
+         "answer_media": {
+          "place": "left",
+          "size": "m"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one",
+          "gap_s": 0.3
+         },
+         "answer_motion": {
+          "picked": "pop",
+          "wrong": "shake"
+         }
+        },
+        "choice_text": {
+         "align": "center",
+         "emphasis": "semi_bold",
+         "size": "m",
+         "size_px": 22,
+         "text_color_role": "brand_primary"
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "columns": 2,
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "gridGap": "0.25rem",
+        "border_color": "accent",
+        "buttonBackground": "surface_wash",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_162",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-picture-answers",
+   "section": {
+    "section_name": "All parts: part-picture-answers",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_6",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_5",
+       "required": false,
+       "choices": [
+        {
+         "label": "Option 1",
+         "value": "option_1",
+         "analytics_id": "option_1",
+         "imageMediaId": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22240%22%20height%3D%22240%22%20viewBox%3D%220%200%20240%20240%22%3E%3Crect%20width%3D%22240%22%20height%3D%22240%22%20fill%3D%22%23dce6d2%22%2F%3E%3Ccircle%20cx%3D%22120%22%20cy%3D%22120%22%20r%3D%2280%22%20fill%3D%22%232e7d4f%22%2F%3E%3C%2Fsvg%3E",
+         "image_alt": "Option 1"
+        },
+        {
+         "label": "Option 2",
+         "value": "option_2",
+         "analytics_id": "option_2",
+         "imageMediaId": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22160%22%20height%3D%2248%22%20viewBox%3D%220%200%20160%2048%22%3E%3Crect%20width%3D%22160%22%20height%3D%2248%22%20fill%3D%22%231f4e79%22%2F%3E%3Ccircle%20cx%3D%2280%22%20cy%3D%2224%22%20r%3D%2216%22%20fill%3D%22%23ffffff%22%2F%3E%3C%2Fsvg%3E",
+         "image_alt": "Option 2"
+        }
+       ],
+       "answer_type": "enum",
+       "type": "ImageCardAnswerGrid",
+       "question_id": "q_allparts_5",
+       "props": {
+        "selected_marker": "wash",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "choice_look": {
+          "phone_cols": 2,
+          "show_label": true,
+          "card_width": 160,
+          "card_height": 120,
+          "card_colour": "surface_wash",
+          "min_height": 56,
+          "picture_width": 133,
+          "picture_height": 120,
+          "shadow": "soft",
+          "corner_radius": 12
+         },
+         "answer_style": {
+          "picked_colour": "accent",
+          "band_colour": "accent"
+         },
+         "answer_media": {
+          "place": "left",
+          "size": "m"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one",
+          "gap_s": 0.3
+         },
+         "answer_motion": {
+          "picked": "pop",
+          "wrong": "shake"
+         }
+        },
+        "choice_text": {
+         "align": "center",
+         "emphasis": "semi_bold",
+         "size": "m",
+         "size_px": 22,
+         "text_color_role": "brand_primary"
+        },
+        "image_fit": "contain"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "columns": 2,
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "gridGap": "0.25rem",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_163",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-multi-select",
+   "section": {
+    "section_name": "All parts: part-multi-select",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_8",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_7",
+       "choices": [
+        {
+         "label": "Option 1",
+         "value": "option_1",
+         "analytics_id": "option_1"
+        },
+        {
+         "label": "Option 2",
+         "value": "option_2",
+         "analytics_id": "option_2"
+        }
+       ],
+       "answer_type": "array",
+       "type": "MultiChoiceCardGroup",
+       "question_id": "q_allparts_7",
+       "props": {
+        "dyn": {
+         "choice_look": {
+          "look": "picture_right",
+          "card_width": 160,
+          "card_height": 120,
+          "card_colour": "surface_wash",
+          "min_height": 56,
+          "picture_width": 133,
+          "picture_height": 120,
+          "shadow": "soft",
+          "corner_radius": 12,
+          "circle_size": 22
+         },
+         "answer_media": {
+          "place": "left",
+          "size": "m"
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "multi_style": {
+          "picked_look": "outline",
+          "picked_colour": "accent",
+          "icon_colour": "accent"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one",
+          "gap_s": 0.3
+         },
+         "answer_motion": {
+          "picked": "pop",
+          "wrong": "shake"
+         }
+        },
+        "selected_marker": "mark",
+        "choice_text": {
+         "align": "center",
+         "emphasis": "semi_bold",
+         "size": "m",
+         "size_px": 22,
+         "text_color_role": "brand_primary"
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "columns": 2,
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "gridGap": "0.25rem",
+        "border_color": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_164",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-yes-no",
+   "section": {
+    "section_name": "All parts: part-yes-no",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_10",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_9",
+       "answer_type": "boolean",
+       "type": "TwoButtonYesNo",
+       "question_id": "q_allparts_9",
+       "props": {
+        "selected_marker": "mark",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "choice_look": {
+          "look": "stacked",
+          "card_width": 160,
+          "card_height": 120,
+          "card_colour": "surface_wash",
+          "order": "yes_first"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "picked": "pop"
+         }
+        },
+        "yesStyle": {
+         "size": "m",
+         "color_role": "accent",
+         "text_color_role": "brand_primary",
+         "emphasis": "strong"
+        },
+        "noStyle": {
+         "size": "m",
+         "color_role": "accent"
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "corners": "rounded",
+        "size": {
+         "width": "m",
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_165",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-dropdown",
+   "section": {
+    "section_name": "All parts: part-dropdown",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_12",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_11",
+       "required": false,
+       "choices": [
+        {
+         "label": "Option 1",
+         "value": "option_1",
+         "analytics_id": "option_1"
+        },
+        {
+         "label": "Option 2",
+         "value": "option_2",
+         "analytics_id": "option_2"
+        }
+       ],
+       "answer_type": "enum",
+       "type": "DropdownQuestion",
+       "question_id": "q_allparts_11",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "box_fill": "surface_wash",
+          "text_size": 22,
+          "text_weight": 500
+         },
+         "input_look": {
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "list_opens": "slide_down",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_166",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-number",
+   "section": {
+    "section_name": "All parts: part-number",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_14",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_13",
+       "answer_type": "number",
+       "type": "NumberInputQuestion",
+       "question_id": "q_allparts_13",
+       "props": {
+        "dyn": {
+         "units": {
+          "pair": "custom",
+          "start": "a",
+          "custom": {
+           "a": "m",
+           "b": "cm",
+           "factor": 100
+          },
+          "switch_label_b": "Sample {n}",
+          "switch_look": "text_links",
+          "height_input": "inches",
+          "switch_order": "ba"
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "number_look": {
+          "look": "stepper"
+         },
+         "field_appearance": {
+          "number_size": 22,
+          "number_colour": "brand_primary",
+          "underline_weight": 4,
+          "underline_colour": "accent",
+          "unit_position": "below",
+          "unit_size": 22,
+          "unit_colour": "accent",
+          "live_value_size": 22,
+          "live_value_colour": "accent",
+          "live_value_above": 128,
+          "live_value_below": 128,
+          "switch_fill": "surface_wash",
+          "switch_active": "accent",
+          "switch_size": 22,
+          "switch_weight": 500
+         },
+         "live_value": true,
+         "live_line": {
+          "live_line_look": "card",
+          "live_line_appears": "fade_up"
+         },
+         "input_look": {
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_167",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-slider",
+   "section": {
+    "section_name": "All parts: part-slider",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_16",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_15",
+       "required": false,
+       "answer_type": "number",
+       "type": "NumberRangeQuestion",
+       "question_id": "q_allparts_15",
+       "props": {
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "default": 50,
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "slider_look": {
+          "value_shown": "bubble_over_handle",
+          "track_thickness": "medium",
+          "while_dragging": "number_counts"
+         },
+         "field_appearance": {
+          "number_size": 22,
+          "number_colour": "brand_primary",
+          "icon_colour": "accent"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "slider_type": "single"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "rangeColor": "accent",
+        "size": {
+         "width": "l",
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_168",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-date",
+   "section": {
+    "section_name": "All parts: part-date",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_18",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_17",
+       "required": false,
+       "answer_type": "string",
+       "type": "DateQuestion",
+       "question_id": "q_allparts_17",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "date_look": {
+          "look": "scroll_wheels",
+          "date_order": "month_day_year"
+         },
+         "input_look": {
+          "clear_button_box": true,
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "live_line": {
+          "live_line_appears": "fade_up"
+         },
+         "answer_motion": {
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_169",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-email",
+   "section": {
+    "section_name": "All parts: part-email",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_20",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_19",
+       "required": true,
+       "answer_type": "string",
+       "type": "EmailInputQuestion",
+       "question_id": "q_allparts_19",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "look": "label_inside",
+          "box_fill": "surface_wash",
+          "box_height": 56,
+          "box_radius": 12,
+          "border_width": 3,
+          "border_colour": "accent",
+          "border_opacity": 3,
+          "label_colour": "brand_primary",
+          "label_size": 22,
+          "label_weight": 500,
+          "icon_colour": "accent"
+         },
+         "input_look": {
+          "text_box": "centre"
+         },
+         "label_for_input": true,
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "valid": "tick_appears",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_170",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-phone",
+   "section": {
+    "section_name": "All parts: part-phone",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_22",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_21",
+       "required": false,
+       "answer_type": "string",
+       "type": "PhoneInputQuestion",
+       "question_id": "q_allparts_21",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "look": "label_inside",
+          "icon_colour": "accent"
+         },
+         "input_look": {
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "valid": "tick_appears",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_171",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-name",
+   "section": {
+    "section_name": "All parts: part-name",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_24",
+       "bind": "section_headline"
+      },
+      {
+       "required": false,
+       "answer_type": "object",
+       "type": "NameFieldsGroup",
+       "question_id": "q_allparts_23",
+       "props": {
+        "fields": [
+         "field_allparts_23_first",
+         "field_allparts_23_last"
+        ],
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "look": "inside",
+          "label": "show"
+         },
+         "input_look": {
+          "name_layout": "stacked",
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "valid": "tick_appears",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_172",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-address",
+   "section": {
+    "section_name": "All parts: part-address",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_26",
+       "bind": "section_headline"
+      },
+      {
+       "required": false,
+       "internal_field": "field_allparts_25",
+       "answer_type": "object",
+       "type": "AddressAutocompleteQuestion",
+       "question_id": "q_allparts_25",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "look": "inside"
+         },
+         "input_look": {
+          "layout_boxes": "one_under_another",
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "lookup_fills_boxes": "one_by_one",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_173",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-zip",
+   "section": {
+    "section_name": "All parts: part-zip",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_28",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_27",
+       "required": false,
+       "answer_type": "string",
+       "type": "ZIPInputQuestion",
+       "question_id": "q_allparts_27",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "look": "inside"
+         },
+         "input_look": {
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "valid": "tick_appears",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_174",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-free-text",
+   "section": {
+    "section_name": "All parts: part-free-text",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_30",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_29",
+       "required": false,
+       "answer_type": "string",
+       "type": "FreeTextQuestion",
+       "question_id": "q_allparts_29",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "look": "label_inside",
+          "box_fill": "surface_wash",
+          "box_height": 56,
+          "box_radius": 12,
+          "border_width": 3,
+          "border_colour": "accent",
+          "border_opacity": 3,
+          "label_colour": "brand_primary",
+          "label_size": 22,
+          "label_weight": 500
+         },
+         "input_look": {
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "valid": "tick_appears",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_175",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-amount",
+   "section": {
+    "section_name": "All parts: part-amount",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_32",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_31",
+       "answer_type": "currency",
+       "type": "CurrencyInputQuestion",
+       "question_id": "q_allparts_31",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "field_appearance": {
+          "number_size": 22,
+          "number_colour": "brand_primary"
+         },
+         "input_look": {
+          "text_box": "centre"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "valid": "tick_appears",
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "border_color": "accent",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_176",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-car",
+   "section": {
+    "section_name": "All parts: part-car",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_34",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_33",
+       "required": false,
+       "choices": [
+        {
+         "label": "Option 1",
+         "value": "option_1",
+         "analytics_id": "option_1"
+        },
+        {
+         "label": "Option 2",
+         "value": "option_2",
+         "analytics_id": "option_2"
+        }
+       ],
+       "answer_type": "enum",
+       "type": "DropdownQuestion",
+       "question_id": "q_allparts_33",
+       "props": {
+        "choice_source": "vehicle",
+        "vehicle_asks": "make",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "choice_look": {
+          "car_look": "buttons",
+          "show_label": true
+         },
+         "field_appearance": {
+          "text_colour": "brand_primary"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "wrong": "shake"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "columns": 2,
+        "size": {
+         "height": "medium",
+         "width": "l"
+        },
+        "corners": "rounded",
+        "gridGap": "0.25rem",
+        "border_color": "accent",
+        "buttonBackground": "surface_wash",
+        "iconColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_177",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-tick-box",
+   "section": {
+    "section_name": "All parts: part-tick-box",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_36",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_35",
+       "answer_type": "boolean",
+       "type": "TwoButtonYesNo",
+       "question_id": "q_allparts_35",
+       "props": {
+        "dyn": {
+         "tick_box": {
+          "must_tick": true
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "binary_look": {
+          "tick_role": "accent",
+          "link_role": "accent"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "ticked": "tick_draws",
+          "wrong": "shake"
+         }
+        },
+        "defaultValue": true
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_178",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-question-group",
+   "section": {
+    "section_name": "All parts: part-question-group",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_38",
+       "bind": "section_headline"
+      },
+      {
+       "type": "QuestionGrid",
+       "question_id": "q_allparts_37",
+       "children": [
+        {
+         "internal_field": "field_allparts_37_child_0",
+         "answer_type": "boolean",
+         "type": "TwoButtonYesNo",
+         "question_id": "q_allparts_37_child_0"
+        },
+        {
+         "internal_field": "field_allparts_37_child_1",
+         "answer_type": "boolean",
+         "type": "TwoButtonYesNo",
+         "question_id": "q_allparts_37_child_1"
+        }
+       ],
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float",
+          "hidden_question_appears": "slide_down"
+         },
+         "group_look": {
+          "look": "label_above",
+          "line_between_questions": true
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "answer_motion": {
+          "wrong": "shake"
+         }
+        },
+        "gap": "s"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_179",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-contact",
+   "section": {
+    "section_name": "All parts: part-contact",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_40",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Stack",
+       "question_id": "q_allparts_39",
+       "children": [
+        {
+         "required": false,
+         "answer_type": "object",
+         "type": "NameFieldsGroup",
+         "question_id": "q_allparts_39_child_0",
+         "props": {
+          "fields": [
+           "field_allparts_39_child_0_first",
+           "field_allparts_39_child_0_last"
+          ]
+         }
+        },
+        {
+         "internal_field": "field_allparts_39_child_1",
+         "required": false,
+         "answer_type": "string",
+         "type": "EmailInputQuestion",
+         "question_id": "q_allparts_39_child_1"
+        },
+        {
+         "internal_field": "field_allparts_39_child_2",
+         "required": false,
+         "answer_type": "string",
+         "type": "PhoneInputQuestion",
+         "question_id": "q_allparts_39_child_2"
+        }
+       ],
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "group_look": {
+          "look": "labels_inside"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one"
+         },
+         "answer_motion": {
+          "wrong": "shake"
+         }
+        },
+        "gap": "s",
+        "direction": "horizontal",
+        "align": "center"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_180",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-headline",
+   "section": {
+    "section_name": "All parts: part-headline",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_42",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_41",
+       "bind": "section_headline",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "text_look": {
+          "look": "band",
+          "weight": "regular"
+         },
+         "title_appearance": {
+          "size": "large",
+          "size_px": 22
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "count_up": {
+          "from": 24,
+          "seconds": 1,
+          "in_turn": true
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "width": "l",
+         "height": "large"
+        },
+        "featureColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_181",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-subheadline",
+   "section": {
+    "section_name": "All parts: part-subheadline",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_44",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_43",
+       "bind": "section_subheadline",
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "text_look": {
+          "look": "small_caps"
+         },
+         "title_appearance": {
+          "size": "medium",
+          "size_px": 22
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "count_up": {
+          "seconds": 1
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "width": "l",
+         "height": "large"
+        },
+        "featureColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_182",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-text",
+   "section": {
+    "section_name": "All parts: part-text",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_46",
+       "bind": "section_headline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_45",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "text_look": {
+          "size": "medium",
+          "size_px": 22,
+          "weight": "regular",
+          "line_height_pct": 150,
+          "font": "system_sans",
+          "align": "center",
+          "background": "soft_box_theme_colour",
+          "box_colour": "surface_wash",
+          "box_strength": "solid",
+          "box_width": "fit_content",
+          "box_shape": "pill"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "count_up": {
+          "seconds": 1.5
+         },
+         "text_motion": {
+          "words_appear": "typed_out"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "width": "l",
+         "height": "large"
+        },
+        "featureColor": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_183",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-highlight",
+   "section": {
+    "section_name": "All parts: part-highlight",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_48",
+       "bind": "section_headline"
+      },
+      {
+       "type": "BigNumber",
+       "question_id": "q_allparts_47",
+       "props": {
+        "number": {
+         "num": 150
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "highlight_style": {
+          "number_size": "large",
+          "number_size_px": 22,
+          "number_weight": "bold",
+          "label_position": "above",
+          "number_colour": "brand_primary",
+          "tiles_appear": "one_by_one",
+          "tile_gap_s": 0.3
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "count_up": {
+          "seconds": 1.5
+         }
+        },
+        "look": "card",
+        "tiles_per_row": 2,
+        "inside_tile": "label_above_value_icon",
+        "panel_colour": "surface_wash"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_184",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-picture",
+   "section": {
+    "section_name": "All parts: part-picture",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_50",
+       "bind": "section_headline"
+      },
+      {
+       "type": "ImageBlock",
+       "question_id": "q_allparts_49",
+       "props": {
+        "logoMediaId": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22160%22%20height%3D%2248%22%20viewBox%3D%220%200%20160%2048%22%3E%3Crect%20width%3D%22160%22%20height%3D%2248%22%20fill%3D%22%231f4e79%22%2F%3E%3Ccircle%20cx%3D%2280%22%20cy%3D%2224%22%20r%3D%2216%22%20fill%3D%22%23ffffff%22%2F%3E%3C%2Fsvg%3E",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float",
+          "picture_motion": "slow_zoom"
+         },
+         "picture": {
+          "extend_to_frame": true,
+          "column_width": "edge",
+          "column_inset": 12,
+          "desktop_height_px": 120,
+          "shadow": "soft"
+         },
+         "picture_radius_px": 12,
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "image_fit": "contain"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        },
+        "corners": "rounded",
+        "border_color": "accent"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_185",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-beforeafter",
+   "section": {
+    "section_name": "All parts: part-beforeafter",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_52",
+       "bind": "section_headline"
+      },
+      {
+       "type": "ImageBlock",
+       "question_id": "q_allparts_51",
+       "props": {
+        "dyn": {
+         "compare": {
+          "right": "allparts/right.webp",
+          "height_px": 120,
+          "left_label": "Before",
+          "left_caption": "First view",
+          "right_label": "After",
+          "right_caption": "Second view",
+          "look": "side_by_side",
+          "start": 41,
+          "gradient": true,
+          "label_size_px": 22,
+          "label_weight": "regular",
+          "caption_size_px": 22,
+          "caption_weight": "regular",
+          "overlay_colour": "accent",
+          "chip_position": "bottom",
+          "shape": "4_3",
+          "handle_colour": "accent",
+          "handle_hint": "slides_once_show_moves"
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "picture": {
+          "column_width": "edge",
+          "column_inset": 12
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "logoMediaId": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22480%22%20height%3D%22360%22%20viewBox%3D%220%200%20480%20360%22%3E%3Crect%20width%3D%22480%22%20height%3D%22360%22%20fill%3D%22%239fb8cf%22%2F%3E%3Ccircle%20cx%3D%22240%22%20cy%3D%22180%22%20r%3D%22120%22%20fill%3D%22%231f4e79%22%2F%3E%3C%2Fsvg%3E"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "corners": "rounded",
+        "size": {
+         "width": "l",
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_186",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-table",
+   "section": {
+    "section_name": "All parts: part-table",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_54",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Table",
+       "question_id": "q_allparts_53",
+       "props": {
+        "columns": [
+         "Item",
+         "Count"
+        ],
+        "rows": [
+         [
+          {
+           "text": "Options"
+          },
+          {
+           "text": "3"
+          }
+         ]
+        ],
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "look": "striped",
+        "last_column": "accent",
+        "text_size": "medium",
+        "alignment": "centre",
+        "rows_appear": "one_by_one"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_187",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-divider",
+   "section": {
+    "section_name": "All parts: part-divider",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_56",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Spacer",
+       "question_id": "q_allparts_55",
+       "props": {
+        "variant": "line",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float",
+          "line_draws": "left"
+         },
+         "divider_look": {
+          "line": "thick",
+          "line_width": "short_centred",
+          "line_colour": "accent"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "size": "s"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_188",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-iconlist",
+   "section": {
+    "section_name": "All parts: part-iconlist",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_58",
+       "bind": "section_headline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_57",
+       "props": {
+        "role": "body",
+        "text": "First benefit\nSecond benefit\nThird benefit\nFourth benefit",
+        "dyn": {
+         "icon_list": {
+          "items": [
+           {
+            "icon": {
+             "kind": "emoji",
+             "emoji": "🚶"
+            },
+            "title": "First benefit",
+            "line": "A short line about it"
+           },
+           {
+            "icon": {
+             "kind": "emoji",
+             "emoji": "👥"
+            },
+            "title": "Second benefit",
+            "line": "Another short line"
+           },
+           {
+            "icon": {
+             "kind": "emoji",
+             "emoji": "🌙"
+            },
+            "title": "Third benefit",
+            "line": "One more short line"
+           },
+           {
+            "icon": {
+             "kind": "emoji",
+             "emoji": "🏆"
+            },
+            "title": "Fourth benefit",
+            "line": "The last short line"
+           }
+          ],
+          "columns_phones": 1,
+          "icon_size": "medium",
+          "colour": "accent",
+          "ticks": "tick_one_one"
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "icon_list_style": {
+          "look": "tiles",
+          "align": "center",
+          "items_appear": "one_by_one",
+          "gap_s": 0.3
+         },
+         "text_look": {
+          "size": "medium"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_189",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-trust",
+   "section": {
+    "section_name": "All parts: part-trust",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_60",
+       "bind": "section_headline"
+      },
+      {
+       "type": "TrustBar",
+       "question_id": "q_allparts_59",
+       "props": {
+        "items": [
+         {
+          "icon": "✓",
+          "text": "Details checked"
+         }
+        ],
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "trust_look": {
+          "logo_colour": "greyed_out",
+          "logo_height": "l"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "layout": "horizontal"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "featureColor": "accent",
+        "iconColor": "accent",
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_190",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-legal",
+   "section": {
+    "section_name": "All parts: part-legal",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_62",
+       "bind": "section_headline"
+      },
+      {
+       "type": "LegalNote",
+       "question_id": "q_allparts_61",
+       "props": {
+        "html": "Copy for LegalNote",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "text_look": {
+          "size": "small",
+          "align": "center"
+         },
+         "legal": {
+          "link_colour": "accent",
+          "decoration": "none"
+         },
+         "stick": {
+          "to": "bottom"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "featureColor": "accent",
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_191",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-card",
+   "section": {
+    "section_name": "All parts: part-card",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_64",
+       "bind": "section_headline"
+      },
+      {
+       "type": "CardPanel",
+       "question_id": "q_allparts_63",
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_63_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         },
+         "layout": {
+          "row": "pair"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_63_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         },
+         "layout": {
+          "row": "pair"
+         }
+        }
+       ],
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "card_colour": {
+          "colour": "accent"
+         },
+         "card_detail": {
+          "gradient_to": "accent",
+          "width_px": 300,
+          "height_px": 120,
+          "border_colour": "accent",
+          "edge": "right",
+          "border_px": 3
+         },
+         "card_border": "accent",
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one",
+          "gap_s": 1
+         }
+        },
+        "background": "wash",
+        "shadow": "sm",
+        "radius": "md",
+        "round_corners": "top",
+        "padding": "s",
+        "width": "m"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "align": "center",
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_192",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-group",
+   "section": {
+    "section_name": "All parts: part-group",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_66",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Stack",
+       "question_id": "q_allparts_65",
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_65_heading",
+         "props": {
+          "role": "heading",
+          "text": "Choose an option"
+         }
+        },
+        {
+         "internal_field": "field_q_allparts_65_toast",
+         "required": false,
+         "choices": [
+          {
+           "label": "Option 1",
+           "value": "option_1",
+           "analytics_id": "option_1"
+          },
+          {
+           "label": "Option 2",
+           "value": "option_2",
+           "analytics_id": "option_2"
+          }
+         ],
+         "answer_type": "enum",
+         "type": "ButtonAnswerGroup",
+         "question_id": "q_allparts_65_toast",
+         "props": {
+          "dyn": {
+           "choice_look": {
+            "look": "list_circles"
+           },
+           "after_answer": {
+            "then": "message_stay",
+            "messages": {
+             "option_1": {
+              "text": "Option 1"
+             },
+             "option_2": {
+              "text": "Option 2"
+             }
+            }
+           }
+          }
+         }
+        }
+       ],
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "card_colour": {
+          "colour": "accent"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one",
+          "gap_s": 1
+         }
+        },
+        "direction": "horizontal",
+        "mobile": "keep",
+        "gap": "s",
+        "gap_px": 12,
+        "align": "center",
+        "background": "wash"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_193",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-columns",
+   "section": {
+    "section_name": "All parts: part-columns",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_68",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Columns",
+       "question_id": "q_allparts_67",
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_67_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_67_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         }
+        }
+       ],
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one"
+         }
+        },
+        "ratio": "60/40",
+        "mobile": "keep",
+        "align": "center",
+        "gap": "s"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_194",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-grid",
+   "section": {
+    "section_name": "All parts: part-grid",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_70",
+       "bind": "section_headline"
+      },
+      {
+       "type": "GridContainer",
+       "question_id": "q_allparts_69",
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_69_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_69_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         }
+        }
+       ],
+       "props": {
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         },
+         "limit": {
+          "reveal": "one_by_one"
+         }
+        },
+        "columnsMobile": 2,
+        "columnsTablet": 2,
+        "columnsDesktop": 3,
+        "gap": "s",
+        "sizing": "auto"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_195",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-slides",
+   "section": {
+    "section_name": "All parts: part-slides",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_72",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Stack",
+       "question_id": "q_allparts_71",
+       "props": {
+        "dyn": {
+         "show_as": {
+          "mode": "slides",
+          "nav": "dashes",
+          "peek": true,
+          "space_between_slides": "medium",
+          "dot_tab_colour": "accent",
+          "tab_track_colour": "surface_wash",
+          "tab_border": "none",
+          "autoplay_s": 1,
+          "transition": "across",
+          "fade_rise_px": 80,
+          "transition_s": 1,
+          "pause_while_touched": true
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_71_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_71_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         }
+        }
+       ],
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_196",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-foldout",
+   "section": {
+    "section_name": "All parts: part-foldout",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_74",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Stack",
+       "question_id": "q_allparts_73",
+       "props": {
+        "dyn": {
+         "show_as": {
+          "mode": "collapsible",
+          "fold_look": "cards",
+          "open_sign": "plus_minus",
+          "opening": "smooth"
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "display_details": {
+          "title_size": "medium",
+          "title_size_px": 22,
+          "title_weight": "regular",
+          "line_colour": "accent"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_73_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_73_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         }
+        }
+       ],
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_197",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-sticky",
+   "section": {
+    "section_name": "All parts: part-sticky",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_76",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Stack",
+       "question_id": "q_allparts_75",
+       "props": {
+        "dyn": {
+         "stick": {
+          "to": "bottom",
+          "leave_room": true,
+          "arrives": "slides"
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 1,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "background": "transparent",
+        "shadow": "sm",
+        "padding": "m"
+       },
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_75_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_75_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         }
+        }
+       ],
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_198",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-loading-steps",
+   "section": {
+    "section_name": "All parts: part-loading-steps",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_78",
+       "bind": "section_headline"
+      },
+      {
+       "type": "LoadingSteps",
+       "question_id": "q_allparts_77",
+       "props": {
+        "steps": [
+         "Step one",
+         "Step two"
+        ],
+        "fill": {
+         "curve": "slows_end",
+         "seconds": 0.3,
+         "counts": "with_bar"
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "look": "bar_under_label",
+        "bars": {
+         "thickness": "medium",
+         "order": "sequence"
+        },
+        "bar_end_colour": "accent",
+        "steps_not_started": "hidden_until_their_turn",
+        "bar_ends": "square",
+        "label_size": "medium",
+        "align": "center",
+        "tick_appears": "fades"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "featureColor": "accent",
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_199",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-ring-loader",
+   "section": {
+    "section_name": "All parts: part-ring-loader",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_80",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_79",
+       "props": {
+        "kind": "ring",
+        "fill": {
+         "mode": "value",
+         "seconds": 0.3,
+         "show": "number",
+         "curve": "slows_end"
+        },
+        "end": {
+         "num": 100
+        },
+        "max": {
+         "num": 100
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "chart": {
+          "ring_track_colour": "surface_wash",
+          "number_size": "large",
+          "number_px": 14,
+          "number_weight": 700,
+          "number_colour": "brand_primary",
+          "number_counts": "with_ring",
+          "ring_repeat": "loop"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "ring": {
+         "look": "dot",
+         "size": "medium",
+         "thickness": "medium",
+         "ring_ends": "square",
+         "animation": "starts_full",
+         "pulse_tick": "tick_replaces_number"
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "featureColor": "accent",
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_200",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-line-chart",
+   "section": {
+    "section_name": "All parts: part-line-chart",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_82",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_81",
+       "props": {
+        "kind": "line",
+        "fill": {
+         "mode": "value",
+         "seconds": 0.3,
+         "show": "none",
+         "curve": "slows_end"
+        },
+        "start": {
+         "num": 0
+        },
+        "end": {
+         "num": 100
+        },
+        "line": {
+         "shape": "straight",
+         "points": 4,
+         "labels": "ends",
+         "area": true,
+         "gradient": true,
+         "point_labels": "plain_text",
+         "point_markers": "ring",
+         "middle_points": "grey",
+         "side_label": "Sample {n}",
+         "points_appear": "at_end",
+         "callout_timing": "with_line",
+         "travelling_dot": true,
+         "running_value": true
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "chart": {
+          "smooth_values": true,
+          "fill_start_colour": "brand_primary",
+          "fill_end_colour": "brand_primary",
+          "line_start_colour": "accent",
+          "line_end_colour": "accent",
+          "line_middle_colour": "accent",
+          "line_end_marker_colour": "accent",
+          "point_tag_colour": "accent",
+          "running_position": "below",
+          "running_px": 14,
+          "line_draws": "instant",
+          "running_hide_s": 0.3
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "height": "medium",
+        "grid_lines": "light"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_201",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-bars-chart",
+   "section": {
+    "section_name": "All parts: part-bars-chart",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_84",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_83",
+       "props": {
+        "kind": "bars",
+        "fill": {
+         "mode": "value",
+         "seconds": 1,
+         "show": "none",
+         "curve": "slows_end"
+        },
+        "bars": {
+         "direction": "up",
+         "shares": false,
+         "items": [
+          {
+           "label": "Progress",
+           "value": {
+            "num": 50
+           }
+          }
+         ],
+         "look": "segments",
+         "segments": {
+          "count": 9,
+          "gap_px": 12,
+          "corner_px": 10
+         },
+         "value_position": "inside_bar",
+         "icon": "plain",
+         "tick": true
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "chart": {
+          "bar_gradient": true,
+          "bar_thickness": "medium",
+          "bar_grow": "one_by_one",
+          "bar_seconds": 0.3,
+          "bar_gap": 2
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_202",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-cycle",
+   "section": {
+    "section_name": "All parts: part-cycle",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_86",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_85",
+       "props": {
+        "kind": "cycle",
+        "fill": {
+         "mode": "value",
+         "seconds": 1,
+         "show": "none"
+        },
+        "cycle": {
+         "nodes": [
+          {
+           "label": "Start",
+           "lit": {
+            "always": true
+           }
+          },
+          {
+           "label": "Continue",
+           "lit": {
+            "always": true
+           }
+          },
+          {
+           "label": "Finish",
+           "lit": {
+            "always": true
+           }
+          }
+         ],
+         "reveal": "all",
+         "shape": "corners",
+         "line_style": "dashed",
+         "arrows": true,
+         "words_sit": "plain_text",
+         "size": "medium",
+         "lines_appear": "with_words",
+         "lit_words": "with_rest",
+         "repeat": "glow_keeps_travelling_round"
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "chart": {
+          "pill_fill": "surface_wash",
+          "pill_border": "accent",
+          "cycle_line_colour": "accent",
+          "cycle_line_px": 2,
+          "lit_colour": "accent"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_203",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-scale",
+   "section": {
+    "section_name": "All parts: part-scale",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_88",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_87",
+       "props": {
+        "kind": "scale",
+        "fill": {
+         "mode": "value",
+         "seconds": 0.3,
+         "show": "none",
+         "curve": "slows_end"
+        },
+        "start": {
+         "num": 50
+        },
+        "min": {
+         "num": 0
+        },
+        "max": {
+         "num": 100
+        },
+        "scale": {
+         "zones": [
+          {
+           "upto": 50,
+           "label": "Low"
+          },
+          {
+           "upto": 100,
+           "label": "High"
+          }
+         ],
+         "you_label": "You",
+         "track": "blocks",
+         "blocks": {
+          "count": 9,
+          "gap_px": 12,
+          "corner_px": 10
+         },
+         "marker_look": "pin",
+         "your_zone_label": "same_as_others",
+         "marker": "at_value",
+         "bubble": "with_marker"
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "chart": {
+          "zone_labels": "under",
+          "scale_thickness": "medium"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "grid_lines_behind": "dashed"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_204",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-rating",
+   "section": {
+    "section_name": "All parts: part-rating",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_90",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Rating",
+       "question_id": "q_allparts_89",
+       "props": {
+        "stars": 5,
+        "colour": "accent",
+        "show": "stars",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "laurel_badge_text": "Sample {n}",
+        "size": "medium",
+        "alignment": "centre",
+        "stars_fill": "at_once",
+        "fill_seconds": 0.3
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_205",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-reviews",
+   "section": {
+    "section_name": "All parts: part-reviews",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_92",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Reviews",
+       "question_id": "q_allparts_91",
+       "props": {
+        "reviews": [
+         {
+          "stars": 5,
+          "name": "Reviewer A",
+          "text": "The steps were clear."
+         },
+         {
+          "stars": 4,
+          "name": "Reviewer B",
+          "text": "The examples helped."
+         }
+        ],
+        "stars_shown": true,
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "layout": "carousel",
+        "card": "outline",
+        "name_place": "above_photo",
+        "star_colour": "accent",
+        "star_place": "inline",
+        "star_style": "unboxed",
+        "columns_desktop": 2,
+        "long_text": "more",
+        "corners": "rounded"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_206",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-timer",
+   "section": {
+    "section_name": "All parts: part-timer",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_94",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Timer",
+       "question_id": "q_allparts_93",
+       "props": {
+        "timer_id": "t1",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "timer_face": {
+          "size": "medium",
+          "separator": "words",
+          "colour": "accent",
+          "background": "surface_wash"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "digits_look": "boxes",
+        "digits_change": "flip",
+        "last_minute": "turns_brand_colour",
+        "bar_that_empties": "second"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_207",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-in-page-progress",
+   "section": {
+    "section_name": "All parts: part-in-page-progress",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_96",
+       "bind": "section_headline"
+      },
+      {
+       "type": "InPageProgress",
+       "question_id": "q_allparts_95",
+       "props": {
+        "dyn": {
+         "limit": {
+          "reveal": "one_by_one",
+          "gap_s": 0.3
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "steps": {
+          "colour": "accent"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "step_names": [
+         "Start",
+         "Review",
+         "Finish"
+        ],
+        "current_step_from": "fixed",
+        "current": 2,
+        "look": "filled_circles",
+        "labels": "above",
+        "done_steps": "filled",
+        "size": "medium",
+        "fills_current_step": "at_once",
+        "fill_seconds": 0.3,
+        "current_step_motion": "pulses_once"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "featureColor": "accent",
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_208",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-scratch",
+   "section": {
+    "section_name": "All parts: part-scratch",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_98",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Stack",
+       "question_id": "q_allparts_97",
+       "props": {
+        "dyn": {
+         "scratch": {
+          "cover": "accent",
+          "how_opens": "tap_flip",
+          "cover_pattern": "plain",
+          "size": "medium",
+          "hint": true,
+          "reveal_at_percent": 14,
+          "confetti": true,
+          "gift_appears": "fades"
+         },
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        }
+       },
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_97_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_97_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         }
+        }
+       ],
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_209",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-plan-stages",
+   "section": {
+    "section_name": "All parts: part-plan-stages",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_100",
+       "bind": "section_headline"
+      },
+      {
+       "type": "PlanStages",
+       "question_id": "q_allparts_99",
+       "props": {
+        "stages": [
+         {
+          "tab": "Stage 1",
+          "title": "First stage",
+          "text": "Introduce the first step of your plan."
+         },
+         {
+          "tab": "Stage 2",
+          "title": "Second stage",
+          "text": "Describe the next step of your plan."
+         }
+        ],
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "plan_stage": {
+          "card": "outline",
+          "transition": "fade"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "tabs_look": "underline"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_210",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-story",
+   "section": {
+    "section_name": "All parts: part-story",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_102",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Story",
+       "question_id": "q_allparts_101",
+       "props": {
+        "slides": [
+         {
+          "text": "First slide",
+          "time": 3
+         },
+         {
+          "text": "Second slide",
+          "time": 3
+         }
+        ],
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "story_settings": {
+          "text_size": "large",
+          "last_slide": "stop"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "look": "full_screen_photo",
+        "logo_photo_slides": "shown",
+        "text_comes": "fades_up_after",
+        "photo_motion": "slow_zoom"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_211",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-get-app",
+   "section": {
+    "section_name": "All parts: part-get-app",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_110",
+       "bind": "section_headline"
+      },
+      {
+       "type": "GetApp",
+       "question_id": "q_allparts_109",
+       "props": {
+        "badge_look": "rating",
+        "app_store_rating": "4.5",
+        "google_play_rating": "4.5",
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "pull_up": {
+          "step": "md"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "arrange": "stacked"
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_215",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-answers-table",
+   "section": {
+    "section_name": "All parts: part-answers-table",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_115",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_116",
+       "required": false,
+       "choices": [
+        {
+         "label": "1 m",
+         "value": "option_1",
+         "analytics_id": "option_1"
+        },
+        {
+         "label": "2 m",
+         "value": "option_2",
+         "analytics_id": "option_2"
+        }
+       ],
+       "answer_type": "enum",
+       "type": "ButtonAnswerGroup",
+       "question_id": "q_allparts_116",
+       "props": {
+        "dyn": {
+         "choice_look": {
+          "look": "list_circles"
+         },
+         "choice_units": {
+          "pair": "custom",
+          "start": "a",
+          "custom": {
+           "a": "m",
+           "b": "cm"
+          },
+          "labels": {
+           "option_1": "100 cm",
+           "option_2": "200 cm"
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_216",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-answer-toast",
+   "section": {
+    "section_name": "All parts: part-answer-toast",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_117",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_111",
+       "required": false,
+       "choices": [
+        {
+         "label": "1 m",
+         "value": "option_1",
+         "analytics_id": "option_1"
+        },
+        {
+         "label": "2 m",
+         "value": "option_2",
+         "analytics_id": "option_2"
+        }
+       ],
+       "answer_type": "enum",
+       "type": "ButtonAnswerGroup",
+       "question_id": "q_allparts_111",
+       "props": {
+        "dyn": {
+         "choice_look": {
+          "look": "list_circles"
+         },
+         "choice_units": {
+          "pair": "custom",
+          "start": "a",
+          "custom": {
+           "a": "m",
+           "b": "cm"
+          },
+          "labels": {
+           "option_1": "100 cm",
+           "option_2": "200 cm"
+          }
+         },
+         "after_answer": {
+          "then": "message_stay",
+          "messages": {
+           "option_1": {
+            "text": "1 m"
+           },
+           "option_2": {
+            "text": "2 m"
+           }
+          },
+          "icon": "tick"
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_217",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-popup",
+   "placed": false,
+   "section": {
+    "section_name": "All parts: part-popup",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_118",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_119",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_120",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_121",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    },
+    "display_mode": "popup",
+    "dyn": {
+     "popup_part": {
+      "button_look": "soft",
+      "close": "top_right",
+      "width": "m",
+      "side_by_side": true,
+      "pull_up": "md",
+      "space": "xs",
+      "appear": "fade_up",
+      "leave": "drop",
+      "buttons": "row",
+      "height": "m",
+      "nudge": {
+       "x": 4,
+       "y": 4
+      }
+     }
+    }
+   }
+  },
+  {
+   "entry": "part-exit-offer",
+   "placed": false,
+   "section": {
+    "section_name": "All parts: part-exit-offer",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_122",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_123",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_124",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_125",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    },
+    "display_mode": "popup",
+    "dyn": {
+     "popup_part": {
+      "width": "m",
+      "side_by_side": true,
+      "pull_up": "md",
+      "space": "xs"
+     },
+     "exit_offer": {
+      "appear": "fade_up",
+      "leave": "drop"
+     }
+    }
+   }
+  },
+  {
+   "entry": "part-create-account",
+   "section": {
+    "section_name": "All parts: part-create-account",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_130",
+       "bind": "section_headline"
+      },
+      {
+       "required": false,
+       "answer_type": "object",
+       "type": "NameFieldsGroup",
+       "question_id": "q_allparts_131",
+       "props": {
+        "fields": [
+         "field_allparts_131_first",
+         "field_allparts_131_last"
+        ]
+       }
+      },
+      {
+       "internal_field": "field_allparts_132",
+       "required": true,
+       "answer_type": "string",
+       "type": "EmailInputQuestion",
+       "question_id": "q_allparts_132"
+      },
+      {
+       "internal_field": "password",
+       "required": false,
+       "answer_type": "string",
+       "type": "FreeTextQuestion",
+       "question_id": "q_allparts_112",
+       "props": {
+        "dyn": {
+         "secret": true,
+         "hidden_typing": {}
+        }
+       }
+      },
+      {
+       "internal_field": "password_again",
+       "required": false,
+       "answer_type": "string",
+       "type": "FreeTextQuestion",
+       "question_id": "q_allparts_113",
+       "props": {
+        "dyn": {
+         "secret": true,
+         "hidden_typing": {
+          "must_match": "password"
+         }
+        }
+       }
+      },
+      {
+       "internal_field": "field_allparts_114",
+       "answer_type": "boolean",
+       "type": "TwoButtonYesNo",
+       "question_id": "q_allparts_114",
+       "props": {
+        "dyn": {
+         "tick_box": {
+          "must_tick": true
+         }
+        },
+        "defaultValue": true
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_133",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    },
+    "dyn": {
+     "create_account": {
+      "field_look": "outline",
+      "labels": "inside",
+      "show_password": true,
+      "enter": "fade_up",
+      "start": "after_prev",
+      "delay_s": 0.2,
+      "loop": "pulse",
+      "nudge": {
+       "x": 4,
+       "y": 4
+      },
+      "space_above_below": "m",
+      "width_in_row": "l",
+      "pull_up": "sm"
+     }
+    }
+   }
+  },
+  {
+   "entry": "theme-fonts",
+   "section": {
+    "section_name": "All parts: theme-fonts",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_134",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_135",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_136",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_137",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "theme-charts",
+   "section": {
+    "section_name": "All parts: theme-charts",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_138",
+       "props": {
+        "kind": "line",
+        "fill": {
+         "mode": "value",
+         "seconds": 1,
+         "show": "none"
+        },
+        "start": {
+         "num": 0
+        },
+        "end": {
+         "num": 100
+        },
+        "line": {
+         "shape": "ease_out",
+         "points": 4,
+         "labels": "ends",
+         "area": false,
+         "gradient": false
+        }
+       }
+      },
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_139",
+       "props": {
+        "kind": "bars",
+        "fill": {
+         "mode": "value",
+         "seconds": 1,
+         "show": "none"
+        },
+        "bars": {
+         "direction": "across",
+         "shares": false,
+         "items": [
+          {
+           "label": "Progress",
+           "value": {
+            "num": 50
+           }
+          }
+         ]
+        }
+       }
+      },
+      {
+       "type": "Visual",
+       "question_id": "q_allparts_140",
+       "props": {
+        "kind": "scale",
+        "fill": {
+         "mode": "value",
+         "seconds": 1,
+         "show": "none"
+        },
+        "start": {
+         "num": 50
+        },
+        "min": {
+         "num": 0
+        },
+        "max": {
+         "num": 100
+        },
+        "scale": {
+         "zones": [
+          {
+           "upto": 50,
+           "label": "Low"
+          },
+          {
+           "upto": 100,
+           "label": "High"
+          }
+         ],
+         "you_label": "You"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_218",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-defaults",
+   "section": {
+    "section_name": "All parts: part-defaults",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_141",
+       "bind": "section_headline"
+      },
+      {
+       "internal_field": "field_allparts_142",
+       "required": false,
+       "choices": [
+        {
+         "label": "1 m",
+         "value": "option_1",
+         "analytics_id": "option_1"
+        },
+        {
+         "label": "2 m",
+         "value": "option_2",
+         "analytics_id": "option_2"
+        }
+       ],
+       "answer_type": "enum",
+       "type": "ButtonAnswerGroup",
+       "question_id": "q_allparts_142",
+       "props": {
+        "dyn": {
+         "choice_look": {
+          "look": "list_circles"
+         },
+         "choice_units": {
+          "pair": "custom",
+          "start": "a",
+          "custom": {
+           "a": "m",
+           "b": "cm"
+          },
+          "labels": {
+           "option_1": "100 cm",
+           "option_2": "200 cm"
+          }
+         }
+        }
+       }
+      },
+      {
+       "internal_field": "field_allparts_143",
+       "required": true,
+       "answer_type": "string",
+       "type": "EmailInputQuestion",
+       "question_id": "q_allparts_143"
+      },
+      {
+       "type": "CardPanel",
+       "question_id": "q_allparts_144",
+       "children": [
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_144_heading",
+         "props": {
+          "role": "heading",
+          "text": "Overview"
+         },
+         "layout": {
+          "row": "pair"
+         }
+        },
+        {
+         "type": "TextBlock",
+         "question_id": "q_allparts_144_body",
+         "props": {
+          "role": "body",
+          "text": "More details"
+         },
+         "layout": {
+          "row": "pair"
+         }
+        }
+       ]
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_145",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "theme-header",
+   "section": {
+    "section_name": "All parts: theme-header",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_146",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_147",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_148",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_149",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "theme-progress",
+   "section": {
+    "section_name": "All parts: theme-progress",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_150",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_151",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_152",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_153",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "theme-frame",
+   "section": {
+    "section_name": "All parts: theme-frame",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_154",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_155",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_156",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_157",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "theme-popups",
+   "placed": false,
+   "section": {
+    "section_name": "All parts: theme-popups",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_126",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_127",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_128",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_129",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    },
+    "display_mode": "popup"
+   }
+  },
+  {
+   "entry": "screen-settings",
+   "section": {
+    "section_name": "All parts: screen-settings",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_158",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Subheadline",
+       "question_id": "q_allparts_159",
+       "bind": "section_subheadline"
+      },
+      {
+       "type": "TextBlock",
+       "question_id": "q_allparts_160",
+       "props": {
+        "role": "body",
+        "text": "Review the next step.",
+        "dyn": {
+         "highlight": {
+          "words": [
+           "next step"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_161",
+       "props": {
+        "label": "Continue"
+       }
+      }
+     ]
+    },
+    "dyn": {
+     "popup_sheet": {
+      "font": "roboto",
+      "backdrop_ms": 300,
+      "enter_ms": 300,
+      "exit_ms": 300
+     }
+    }
+   }
+  },
+  {
+   "entry": "part-plan-cards",
+   "section": {
+    "section_name": "All parts: part-plan-cards",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_104",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Checkout",
+       "question_id": "q_allparts_103",
+       "props": {
+        "show": {
+         "plans": true,
+         "summary": false,
+         "payment": false,
+         "guarantee": false
+        },
+        "source": {
+         "offer": "@offer:plans"
+        },
+        "products": [
+         "plan_a",
+         "plan_b"
+        ],
+        "picked_first": "plan_b",
+        "items": {
+         "plan_a": {
+          "name": "Option A"
+         },
+         "plan_b": {
+          "name": "Option B",
+          "badge": "Featured"
+         }
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "plans_look": "cards",
+        "plan_cards_look": {
+         "selected": "filled",
+         "price_look": "price_tag",
+         "crossed": "strike_muted",
+         "crossed_colour": "accent",
+         "badge_look": "square_tag",
+         "badge_colour": "accent",
+         "ribbon_look": "corner_tag",
+         "ribbon_colour": "accent",
+         "unpicked_badge_colour": "grey",
+         "size": "regular",
+         "columns_desktop": "side_side",
+         "plans_in": "one_by_one",
+         "plan_picked": "pop",
+         "most_popular_ribbon": "gentle_pulse"
+        },
+        "price_shown": "per_week",
+        "cross_unit": true
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "corners": "rounded"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_212",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-addon-offer",
+   "section": {
+    "section_name": "All parts: part-addon-offer",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_108",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Checkout",
+       "question_id": "q_allparts_107",
+       "props": {
+        "mode": "one_tap",
+        "source": {
+         "offer": "@offer:plans"
+        },
+        "products": [
+         "extra_a",
+         "extra_b"
+        ],
+        "picked_first": "extra_b",
+        "items": {
+         "extra_a": {
+          "name": "Option A"
+         },
+         "extra_b": {
+          "name": "Option B",
+          "badge": "Featured"
+         }
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "addon_look": {
+         "lines_look": "plain",
+         "button_colour": "accent",
+         "button_width_px": 300,
+         "button_height_px": 56,
+         "button_pill": true,
+         "skip_as": "button",
+         "skip_position": "above",
+         "skip_size_px": 22,
+         "skip_colour": "accent",
+         "steps_shown": "shown"
+        },
+        "plan_cards_look": {
+         "badge_colour": "accent",
+         "badge_text_colour": "brand_primary",
+         "hide_zero_decimals": true
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       },
+       "design_overrides": {
+        "size": {
+         "height": "large"
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_214",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-checkout",
+   "section": {
+    "section_name": "All parts: part-checkout",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_allparts_106",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Checkout",
+       "question_id": "q_allparts_105",
+       "props": {
+        "mode": "buy",
+        "show": {
+         "plans": true,
+         "summary": false,
+         "payment": true,
+         "guarantee": false
+        },
+        "plans_look": "theme",
+        "price_shown": "per_day",
+        "source": {
+         "offer": "@offer:plans"
+        },
+        "products": [
+         "plan_a",
+         "plan_b"
+        ],
+        "picked_first": "plan_b",
+        "items": {
+         "plan_a": {
+          "name": "Option A"
+         },
+         "plan_b": {
+          "name": "Option B",
+          "badge": "Featured"
+         }
+        },
+        "dyn": {
+         "motion": {
+          "enter": "fade_up",
+          "start": "after_prev",
+          "delay_s": 0.2,
+          "loop": "float"
+         },
+         "checkout_width": "narrow_desktop",
+         "spacing": {
+          "space_above_below": "xs"
+         }
+        },
+        "summary_look": {
+         "summary_look": "boxed",
+         "discount_save_colour": "accent",
+         "total_changes": "count_new_price"
+        },
+        "pay_look": {
+         "card_fields": "boxed",
+         "pay_button": "full_width_large",
+         "messages_show": "box_above_form",
+         "while_paying": "dim_form"
+        }
+       },
+       "layout": {
+        "nudge_x": 4,
+        "nudge_y": 4,
+        "width": "m"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_allparts_next_213",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "settings": {
+  "variables": {
+   "v": 1,
+   "calcs": [],
+   "samples": {},
+   "timers": [
+    {
+     "id": "t1",
+     "label": "Countdown",
+     "start": "@section:part-timer",
+     "seconds": 125
+    }
+   ]
+  },
+  "popups": {
+   "rules": [
+    {
+     "id": "part-popup",
+     "popup": "@section:part-popup",
+     "trigger": {
+      "kind": "leave"
+     },
+     "where": [
+      "@section:part-headline"
+     ],
+     "shape": "sheet_card",
+     "panel": "page_background"
+    },
+    {
+     "id": "part-exit-offer",
+     "popup": "@section:part-exit-offer",
+     "trigger": {
+      "kind": "leave"
+     },
+     "where": [
+      "@section:part-text"
+     ],
+     "shape": "sheet_card",
+     "panel": "page_background"
+    },
+    {
+     "id": "theme-popups",
+     "popup": "@section:theme-popups",
+     "trigger": {
+      "kind": "leave"
+     },
+     "where": [
+      "@section:part-button"
+     ]
+    }
+   ]
+  },
+  "progress": {
+   "counter": {
+    "place": "header",
+    "format": "step_words",
+    "hide_on": []
+   }
+  },
+  "flow": {
+   "v": 1,
+   "screens": [
+    {
+     "section": "@section:screen-settings",
+     "header": "hide",
+     "back_button": "arrow_only",
+     "background": "role",
+     "background_role": "accent",
+     "keep_on_top": "progress",
+     "counter_number": 2
+    }
+   ]
+  }
+ }
+}
