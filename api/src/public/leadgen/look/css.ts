@@ -150,8 +150,6 @@ export const LOOK_CSS_TABLE: {
     },
     one("box.overlay.colour", "--lg-look-overlay-colour", v => colour(v)),
     one("box.overlay.direction", "--lg-look-overlay-direction", String),
-    one("box.overlay.height", "--lg-look-overlay-height", px),
-    one("box.overlay.stop", "--lg-look-overlay-stop", px),
     one("box.border.width", "border-width", px),
     {
       keys: ["box.border.colour"],

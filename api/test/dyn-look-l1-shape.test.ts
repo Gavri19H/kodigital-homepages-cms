@@ -324,12 +324,12 @@ describe("shape file and constants", () => {
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 194 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 185 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(194);
-    expect(lookKeyCount()).toBe(194);
-    expect(RAW.count.total).toBe(194);
+    expect(KEYS).toHaveLength(185);
+    expect(lookKeyCount()).toBe(185);
+    expect(RAW.count.total).toBe(185);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;
@@ -360,14 +360,10 @@ describe("parseLookKey", () => {
 describe("validateLook table", () => {
   it("table size", () => {
     console.log(`l1_cases=${TABLE.length} l1_valid=${TABLE.filter(c => c.valid).length} l1_invalid=${TABLE.filter(c => !c.valid).length}`);
-    // Every key has rejection cases. These 9 keys have no accepted value on any role.
-    expect(unoffered).toEqual([
-      "state.picked.effect", "state.hover.effect", "state.pressed.effect", "state.off.effect", "state.wrong.effect",
-      "state.stuck.effect",
-      "state.upcoming.effect", "state.no_step.effect", "state.open.effect",
-    ]);
+    // Every key has at least one accepted and one rejected value.
+    expect(unoffered).toEqual([]);
     for (const { key } of KEYS) {
-      expect(TABLE.some(c => c.group === key && c.valid && c.name.startsWith(`${key} accepts`)), key).toBe(!unoffered.includes(key));
+      expect(TABLE.some(c => c.group === key && c.valid && c.name.startsWith(`${key} accepts`)), key).toBe(true);
       expect(TABLE.some(c => c.group === key && !c.valid && c.name.startsWith(`${key} rejects`)), key).toBe(true);
     }
   });
