@@ -11,6 +11,10 @@ const cases = [
   { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align",
     list: [{ align: "left" }, { alt: "middle" }, { align: "right" }, null, { align: "start" }],
     first: "left", last: "right", edit: "center" },
+  { path: "footer.blocks.$row.list_style", scope: "funnel", role: "footer_row", key: "text.list_style",
+    list: [{ type: "list", list_style: "ordered" }, { type: "list" }, { type: "list", list_style: "check" },
+      { type: "heading", list_style: "ordered" }, { type: "list", list_style: "bad" }],
+    first: "ordered", last: "check", edit: "unordered" },
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour",
     list: [{ colour: "accent" }, { label: "middle" }, { colour: "own_0abC12" }, null, { colour: "#123456" }],
     first: "accent", last: "#0abC12", edit: "#De1234" },
@@ -79,13 +83,13 @@ it("keeps absent members absent and projects bar mode and brand alignment indepe
     expect(effectiveLook(c.role, src)).toEqual(scalar);
   }
   for (const value of ["one", "position", "per_bar", "blend"]) {
-    expect(effectiveLook(mode.role, example(cases[1], [], value).src)).toEqual(value === "blend" ? {} : { [mode.key]: value });
+    expect(effectiveLook(mode.role, example(cases[2], [], value).src)).toEqual(value === "blend" ? {} : { [mode.key]: value });
   }
-  const bars = example(cases[1], cases[1].list, "one");
+  const bars = example(cases[2], cases[2].list, "one");
   bars.src.node = { [mode.role]: { [mode.key]: "per_bar" } };
-  expect(effectiveLook(mode.role, bars.src)).toEqual({ [mode.key]: "per_bar", [cases[1].key]: { items: { 0: "accent", 2: "#0abC12" } } });
+  expect(effectiveLook(mode.role, bars.src)).toEqual({ [mode.key]: "per_bar", [cases[2].key]: { items: { 0: "accent", 2: "#0abC12" } } });
   expect(lookSources(mode.role, bars.src)).toEqual({ [mode.key]: { from: "part" },
-    [cases[1].key]: { from: "old", level: "part", control: bars.row.control } });
+    [cases[2].key]: { from: "old", level: "part", control: bars.row.control } });
   const field = { path: "brand_logos.align", role: "brand_strip", key: "place.frame_align" };
   const original = MAP_ROWS.find(r => r.control === "theme-frame/logos/alignment")!;
   const strip: MapRow = { ...original, role: field.role, kind: "look", look_kind: "value", look: [field.key],
@@ -108,7 +112,6 @@ it("rejects wrong owners, paths, roles and keys before reading a list, including
       const old = { part: { node: trap, section: trap }, funnel: { frame: trap, theme: trap }, theme: { theme: trap } };
       expect(effectiveLook(role, { rows: [bad], old })).toEqual({});
     };
-    check("frame", "footer.blocks.$row.list_style", "footer_row", "text.list_style");
     for (const owner of ["frame", "funnel-theme", "part", "section", "theme"]) if (owner !== row.binding.owner) check(owner, c.path);
     for (const { binding } of quotes) check(binding.owner, binding.path);
     check(row.binding.owner, c.path + ".extra");

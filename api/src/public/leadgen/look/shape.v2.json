@@ -252,11 +252,11 @@
     },
     "text.font": "font",
     "text.size": {
-      "oneOf": [
-        { "px": [6, 200], "step": 0.5 },
-        { "oneOf": [{ "num": [0.375, 12.5], "unit": "rem" }], "stored": "\"<n>rem\"" },
-        { "oneOf": [{ "num": [0.375, 12.5], "unit": "em" }], "stored": "\"<n>em\"" }
-      ]
+      "px": [
+        6,
+        200
+      ],
+      "step": 0.5
     },
     "text.weight": {
       "int": [
@@ -447,20 +447,6 @@
       "oneOf": [{ "int": [1, 6] }, { "ratio": [1, 9] }, { "enum": ["auto"] }],
       "not_on": ["divider", "review_card", "body_text"]
     },
-    "place.anchor": {
-      "enum": ["tl", "tr", "bl", "br"],
-      "reader": "markup",
-      "not_on": [
-        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
-        "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
-        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
-        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
-        "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
-        "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
-        "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
-        "compare_handle", "compare_label", "frame_image", "brand_strip"
-      ]
-    },
     "place.segment_count": {
       "int": [
         2,
@@ -595,7 +581,6 @@
           "picture_right",
           "pills"
         ],
-        "progress_track": ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"],
         "progress_label": [
           "label",
           "no_label"
@@ -641,7 +626,6 @@
       "enum_per_role": {
         "footer_row": ["unordered", "ordered", "check"]
       },
-      "not_on": ["footer_row"],
       "reader": "markup"
     },
     "box.bar_colour_mode": {
@@ -802,62 +786,6 @@
           "stuck"
         ],
         "v2": "space above while pinned"
-      },
-      "left": {
-        "px": [0, 160],
-        "only_on": ["stuck"],
-        "not_on": [
-          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
-          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
-          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
-          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
-          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
-          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
-          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
-          "compare_handle", "compare_label", "frame_image", "brand_strip"
-        ]
-      },
-      "right": {
-        "px": [0, 160],
-        "only_on": ["stuck"],
-        "not_on": [
-          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
-          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
-          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
-          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
-          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
-          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
-          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
-          "compare_handle", "compare_label", "frame_image", "brand_strip"
-        ]
-      },
-      "below": {
-        "px": [0, 160],
-        "only_on": ["stuck"],
-        "not_on": [
-          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
-          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
-          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
-          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
-          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
-          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
-          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
-          "compare_handle", "compare_label", "frame_image", "brand_strip"
-        ]
-      },
-      "max_width": {
-        "px": [44, 1600],
-        "only_on": ["stuck"],
-        "not_on": [
-          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
-          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
-          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
-          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
-          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
-          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
-          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
-          "compare_handle", "compare_label", "frame_image", "brand_strip"
-        ]
       },
       "min_height": {
         "px": [
@@ -1043,10 +971,10 @@
     "box": 32,
     "text": 13,
     "size": 7,
-    "place": 22,
-    "states": 108,
+    "place": 21,
+    "states": 104,
     "motion": 19,
-    "total": 201
+    "total": 196
   },
   "roles": [
     {
@@ -1401,6 +1329,7 @@
     },
     "indexed_markup": [
       { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
+      { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
     ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."

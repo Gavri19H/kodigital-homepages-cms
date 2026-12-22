@@ -324,12 +324,12 @@ describe("shape file and constants", () => {
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 201 per role (v2; v1 was 109): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 196 per role (v2; v1 was 109): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(201);
-    expect(lookKeyCount()).toBe(201);
-    expect(RAW.count.total).toBe(201);
+    expect(KEYS).toHaveLength(196);
+    expect(lookKeyCount()).toBe(196);
+    expect(RAW.count.total).toBe(196);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;
@@ -360,11 +360,10 @@ describe("parseLookKey", () => {
 describe("validateLook table", () => {
   it("table size", () => {
     console.log(`l1_cases=${TABLE.length} l1_valid=${TABLE.filter(c => c.valid).length} l1_invalid=${TABLE.filter(c => !c.valid).length}`);
-    // Every key has rejection cases. These 15 keys have no accepted value on any role.
+    // Every key has rejection cases. These 9 keys have no accepted value on any role.
     expect(unoffered).toEqual([
-      "place.anchor", "text.list_style",
       "state.picked.effect", "state.hover.effect", "state.pressed.effect", "state.off.effect", "state.wrong.effect",
-      "state.stuck.effect", "state.stuck.left", "state.stuck.right", "state.stuck.below", "state.stuck.max_width",
+      "state.stuck.effect",
       "state.upcoming.effect", "state.no_step.effect", "state.open.effect",
     ]);
     for (const { key } of KEYS) {
@@ -384,7 +383,7 @@ describe("validateLook table", () => {
       { path: "answer_card.box.corners.all", code: "invalid_look", message: "Corners must be a whole number from 0 to 999, or a theme corner step (\"sm\", \"md\", \"lg\", \"xl\" or \"full\")." },
     ]);
     expect(validateLook({ headline: { "text.weight": 150 } }, "theme")[0]?.message).toBe("Text weight must be a whole number from 100 to 900 in steps of 100.");
-    expect(validateLook({ headline: { "text.size@desktop": "18px" } }, "theme")[0]?.message).toBe('Text size on desktop must be a number from 6 to 200 in steps of 0.5, a number from 0.375 to 12.5 ending in "rem", or a number from 0.375 to 12.5 ending in "em".');
+    expect(validateLook({ headline: { "text.size@desktop": "18px" } }, "theme")[0]?.message).toBe("Text size on desktop must be a number from 6 to 200 in steps of 0.5.");
     expect(validateLook({ answer_card: { "state.picked.shadow": { x: 0, y: 4, blur: 201, spread: 0, colour: "border" } } }, "part")[0]?.message)
       .toBe("Picked shadow blur must be a whole number from 0 to 200.");
     expect(validateLook({ column: { "place.above_after.answer_card": 401 } }, "theme")[0]?.message)
@@ -449,7 +448,7 @@ describe("text.size half pixels", () => {
   it("accepts steps of 0.5 from 6 to 200 and refuses others", () => {
     for (const ok of [6, 6.5, 18.5, 199.5, 200]) expect(validateLook({ headline: { "text.size": ok } }, "part")).toEqual([]);
     for (const bad of [5.5, 18.25, 200.5, "18.5px"]) expect(validateLook({ headline: { "text.size": bad } }, "part")).toHaveLength(1);
-    expect(validateLook({ headline: { "text.size": 18.25 } }, "theme")[0]?.message).toBe('Text size must be a number from 6 to 200 in steps of 0.5, a number from 0.375 to 12.5 ending in "rem", or a number from 0.375 to 12.5 ending in "em".');
+    expect(validateLook({ headline: { "text.size": 18.25 } }, "theme")[0]?.message).toBe("Text size must be a number from 6 to 200 in steps of 0.5.");
     expect(validateLook({ headline: { "box.pad.top": 4.5 } }, "theme")[0]?.message).toBe("Top padding must be a whole number from 0 to 400, or a theme spacing step (\"xs\", \"sm\", \"md\", \"lg\", \"xl\" or \"xxl\").");
   });
 });

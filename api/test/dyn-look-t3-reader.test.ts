@@ -50,7 +50,7 @@ const samples = [
   { row: mapping("chart_drawing", "place.segment_count", { owner: "part", path: "props.bars.segments.count", valueMap: [] }),
     value: 6, stored: 6 },
   { row: mapping("footer_row", "text.list_style", { owner: "part", path: "props.dyn.icon_list_style.marker", valueMap: [] },
-    { tick: { "text.list_style": "check" } }), value: "check", stored: undefined },
+    { tick: { "text.list_style": "check" } }), value: "check", stored: "tick" },
   { row: mapping("chart_drawing", "place.variant", { owner: "part", path: "props.bars.look", valueMap: [] },
     { segments: { "place.variant": "segments" } }), value: "segments", stored: "segments" },
 ];
@@ -121,11 +121,11 @@ describe("markupRecord", () => {
       const look = { [row.look[0]!]: value }, looks = { [row.role]: look };
       const record = row.binding.owner === "part" ? part : { progress: {} };
       const view = markupRecord(record, looks, [row]);
-      expect(view === record, row.control).toBe(stored === undefined);
-      expect(oldFieldOf(row, view), row.control).toEqual(stored === undefined ? undefined : { stored, look });
+      expect(view, row.control).not.toBe(record);
+      expect(oldFieldOf(row, view), row.control).toEqual({ stored, look });
       expect(markupRecord(view, looks, [row])).toBe(view);
       const old = row.binding.owner === "part" ? { part: { node: view } } : { funnel: { frame: view } };
-      expect(effectiveLook(row.role, { rows: [row], old }), row.control).toEqual(stored === undefined ? {} : look);
+      expect(effectiveLook(row.role, { rows: [row], old }), row.control).toEqual(look);
       expect(markupRecord(view, undefined, [row])).toBe(view);
       expect(markupRecord(view, {}, [row])).toBe(view);
       expect(markupRecord(record, looks, [])).toBe(record);

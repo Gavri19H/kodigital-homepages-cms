@@ -71,6 +71,7 @@ it("SC14 keeps every unresolved catalogue id in G2 and catches a visual control 
 const mode = { path: "props.dyn.chart.bar_colour", role: "chart_drawing", key: "box.bar_colour_mode" };
 const items = [
   { control: "theme-frame/logos/images/alignment", path: "images.$row.align", role: "frame_image", key: "place.frame_align" },
+  { control: "theme-frame/footer/selected-block-list/list-style", path: "footer.blocks.$row.list_style", role: "footer_row", key: "text.list_style" },
   { control: "part-bars-chart/style/colour", path: "props.bars.items.$row.colour", role: "chart_drawing", key: "box.bar_colour" },
 ].map(({ control, ...field }) => ({ field, row: candidate(control, field.role === mode.role ? [field, mode] : [field]) }));
 
@@ -90,10 +91,7 @@ it("SC14 proves every approved array and the independent bar mode, rejecting uns
   accept(change(row, { fields: [{ ...field, options }] }));
   accept({ ...row, companions: { "footer_row:box.visible": false } });
   reject(change(row, { fields: [{ ...field, options: { ...options, right: "left" } }] }), field.path);
-  reject(candidate("theme-frame/footer/selected-block-list/list-style", [
-    { path: "footer.blocks.$row.list_style", role: "footer_row", key: "text.list_style" },
-  ]), '"text.list_style" is not offered on "footer_row"', "role");
-  const bars = items[1]!;
+  const bars = items[2]!;
   reject(change(bars.row, { owns: [bars.field.path], fields: [bars.field] }), mode.key);
 });
 
