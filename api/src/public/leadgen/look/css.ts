@@ -745,7 +745,6 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
   baseDecls.push(...writeBox(c), ...writePlacement(c));
-  if (c.has("box.visible") && c.get("box.visible") === false) baseDecls.push(["--lg-look-off", "1"]);
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
