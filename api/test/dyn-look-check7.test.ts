@@ -114,6 +114,9 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
         const baseline = !look;
         // Keep the ordinary group and its neighbours for base keys. Only a foldout has an opening body.
         if (position === "foldout") stage = { ...h, trigger: "part-foldout" };
+        else if (position === "fade") stage = { ...h, trigger: "part-button" };
+        else if (position === "backdrop") stage = { ...h, trigger: "part-text" };
+        else if (position === "inpage") stage = { ...h, trigger: "part-in-page-progress" };
         else if (position === "own") look = { "place.row": "own", ...look };
         // The answer-message trigger reads the theme position before creating the element. Use the same
         // position on the baseline and on the real PATCH/readback, leaving the shared theme untouched.
