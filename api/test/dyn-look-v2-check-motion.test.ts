@@ -43,7 +43,6 @@ const states = {
   stuck: "&.lg-frame-progress--sticky",
   upcoming: "&:not([data-lg-step-on])",
   no_step: "&[data-lg-no-step]",
-  open: '&[aria-expanded="true"]',
 };
 const names = Object.keys(states) as StateName[];
 const opacity = (name: StateName) => `state.${name}.opacity`;
@@ -72,7 +71,6 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
   target.classes.add("sample");
   if (declared.upcoming) target.attrs.set("data-lg-step-on", "current");
   const active = (name: StateName) => ({
-    open: target.attrs.get("aria-expanded") === "true",
     picked: target.attrs.has("data-lg-step-on"),
     hover: over,
     pressed: down && over,
@@ -87,7 +85,7 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
     getClientRects: () => [{}], scrollIntoView() {},
     getBoundingClientRect: () => ({ left: 10, top: 10, width: 80, height: 20 }),
     matches: (s: string) => s === LOOK_SCOPE || s === sample.sel ||
-      names.some(name => s === (name === "open" ? '&[aria-expanded="true"]' : states[name]).replace("&", sample.sel) && active(name)) ||
+      names.some(name => s === states[name].replace("&", sample.sel) && active(name)) ||
       (s === ".sample:disabled" && target.attrs.has("disabled")),
   };
   const document = {

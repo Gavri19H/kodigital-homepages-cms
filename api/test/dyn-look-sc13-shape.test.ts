@@ -72,10 +72,10 @@ describe("v2 role additions (CR-S2-33)", () => {
 
   it("keeps G1, states, phases and 169 values while expanding the preceding role in all widths", () => {
     expect(G1_ROLES).toEqual(v1.g1_roles);
-    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step", "open"]);
+    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step"]);
     expect(LOOK_SHAPE.motion.phases).toEqual(["in", "out", "loop", "count"]);
-    expect(LOOK_SHAPE.count).toEqual({ box: 30, text: 13, size: 7, place: 21, states: 95, motion: 19, total: 185 });
-    expect(lookKeyCount()).toBe(185);
+    expect(LOOK_SHAPE.count).toEqual({ box: 30, text: 13, size: 6, place: 21, states: 85, motion: 19, total: 174 });
+    expect(lookKeyCount()).toBe(174);
     for (const { id } of additions) {
       const base = `place.above_after.${id}`;
       const info = { group: "place", base, afterRole: id, desktop: false };

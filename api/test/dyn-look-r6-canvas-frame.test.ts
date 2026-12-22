@@ -289,7 +289,7 @@ describe("frame role files (draw-api §5 G1)", () => {
     expect(roleSelectors("page")).toEqual([LOOK_SCOPE]);
     expect(roleSelectors("column")).toEqual(['.lg-frame-region[data-frame-region="section_slot"]',
       ".lg-question-card:not(.lg-frame-region .lg-question-card)"]);
-    expect(roleSelectors("progress_row")).toEqual(['.lg-frame-region.lg-frame-progress[data-frame-region="progress"]', "[data-lg-dyn-progress] > :has(> [data-lg-dyn-seg])"]);
+    expect(roleSelectors("progress_row")).toEqual(['.lg-frame-region.lg-frame-progress[data-frame-region="progress"]']);
     for (const def of ROLES.filter(r => (FRAME_ROLES as readonly string[]).includes(r.id))) {
       for (const el of def.elements) expect(["frame", "page"], `${def.id} ${el.selector}`).toContain(el.part);
     }

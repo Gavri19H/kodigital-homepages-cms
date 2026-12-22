@@ -3,7 +3,5 @@ import type { RoleDef } from "../roles";
 
 export const role: RoleDef = {
   id: "progress_row", label: "Progress row", owner: "S2",
-  elements: [
-    { part: "frame", selector: '.lg-frame-region.lg-frame-progress[data-frame-region="progress"]' },
-  ],
+  elements: [{ part: "frame", selector: '.lg-frame-region.lg-frame-progress[data-frame-region="progress"]' }],
 };

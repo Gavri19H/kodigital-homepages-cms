@@ -8,32 +8,19 @@ const bp = { desktopMin: "760px", mobileMax: "490px" };
 const phone = "@container lg-page (max-width: 490px)";
 const desktop = "@container lg-page (min-width: 760px)";
 const draw = (values: LookValues, role = "sub_line") => lookCss(".root", { [role]: values }, bp);
-const tint = { colour: "accent", strength: 8 };
-const surface = "color-mix(in srgb,var(--lg-dyn-role-accent) 8%,var(--lg-dyn-role-card_background,#fff))";
-const ink = "color-mix(in srgb,var(--lg-dyn-role-accent) 8%,transparent)";
 
 const values: [string, LookValue, string][] = [
   ["size.width", "fit", "width:fit-content"],
   ["size.max_width", "72.5%", "max-width:72.5%"],
   ["size.max_width", "0%", "max-width:0%"],
-  ["text.size", "0.875rem", "font-size:0.875rem"],
-  ["text.size", "1.25em", "font-size:1.25em"],
   ["text.letter_spacing", "-0.125rem", "letter-spacing:-0.125rem"],
   ["text.letter_spacing", "0.16em", "letter-spacing:0.16em"],
   ["text.scale", 2.5, "font-size:37.5px"],
-  ["text.colour", tint, `color:${ink}`],
-  ["box.fill.colour", tint, `background-color:${surface}`],
-  ["box.border.colour", tint, `border-color:${surface}`],
-  ["box.shadow.colour", tint, `box-shadow:0px 0px 0px 0px ${ink}`],
-  ["box.overlay.colour", tint, `--lg-look-overlay-colour:${ink}`],
   ["place.columns", "3:2", "grid-template-columns:3fr 2fr"],
   ["place.columns", "1:9", "grid-template-columns:1fr 9fr"],
   ["motion.loop.duration_ms", 60000, "--lg-look-motion-loop-duration_ms:60000ms"],
   ["motion.count.curve", [0.25, 0.1, 0.25, 1], "--lg-look-motion-count-curve:cubic-bezier(0.25,0.1,0.25,1)"],
 ];
-for (const ratio of ["1:1", "4:3", "3:4", "16:9", "auto"]) {
-  values.push(["size.aspect_ratio", ratio, `aspect-ratio:${ratio.replace(":", " / ")}`]);
-}
 for (const step of ["sm", "md", "lg", "xl"]) values.push(["box.shadow.step", step, `box-shadow:var(--lg-shadow-${step})`]);
 for (const step of ["xs", "sm", "md", "lg", "xl", "xxl"]) {
   values.push(["place.above", `-${step}`, `margin-top:calc(-1 * var(--lg-space-${step}))`],
@@ -66,16 +53,6 @@ it("blurs only the popup backdrop, including an explicit clear on phones", () =>
   expect(draw({}, "popup")).toBe("");
 });
 
-it("applies the progress gap to the flex row containing the segments at each width", () => {
-  const row = '[data-frame-region="progress"] [data-lg-dyn-progress] > :has(> [data-lg-dyn-seg])';
-  const css = draw({ "place.gap": "sm", "place.gap@desktop": 12, "place.gap@phone": 0 }, "progress_row");
-  expect(css).toContain(`${row}{gap:var(--lg-space-sm)!important}`);
-  expect(css.split(desktop)[1]).toContain(`${row}{gap:12px!important}`);
-  expect(css.split(phone)[1]).toContain(`${row}{gap:0px!important}`);
-  expect(draw({ "box.visible": false }, "progress_row")).not.toContain("data-lg-dyn-seg");
-  expect(draw({}, "progress_row")).toBe("");
-});
-
 it("keeps progress corners on the track and visibility on the row", () => {
   expect(draw({ "box.corners.all": 4 }, "progress_track")).toContain("[data-lg-progress-track]{border-radius:4px!important}");
   expect(draw({ "box.visible": false }, "progress_row")).toContain('[data-frame-region="progress"]:not([hidden]){display:none}');
@@ -91,25 +68,6 @@ it.each(["top", "bottom"] as const)("uses the %s toast's own edge for its stored
   const css = lookCss(".root", { popup: { [key]: "md" } }, bp, { roles });
   expect(css).toBe(`.root ${selector}{${edge}:max(var(--lg-space-md),env(safe-area-inset-${edge}))!important}`);
   expect(lookCss(".root", { popup: {} }, bp, { roles })).toBe("");
-});
-
-it("tints both gradient stops and keeps the first when only the second changes", () => {
-  const base = { "box.fill.type": "gradient", "box.fill.colour": tint };
-  const second = { colour: "#112233", strength: 25 };
-  expect(draw({ ...base, "box.fill.colour2": second })).toContain(
-    `linear-gradient(180deg, ${surface}, color-mix(in srgb,#112233 25%,var(--lg-dyn-role-card_background,#fff)))`);
-  expect(draw(base)).toContain(`linear-gradient(180deg, ${surface}, transparent)`);
-});
-
-it("uses the fill's automatic ink at each width and keeps explicit text colours", () => {
-  const fill = { "box.fill.colour": "#101010", "box.fill.colour@desktop": "#fafafa", "box.fill.colour@phone": "accent" };
-  const css = draw({ ...fill, "text.colour": "auto" });
-  expect(css).toContain("color:#fff!important");
-  expect(css.split(desktop)[1]).toContain("color:#000!important");
-  expect(css.split(phone)[1]).toContain("color:var(--lg-dyn-ink-on-accent,contrast-color(var(--lg-dyn-role-accent)))");
-  expect(draw({ ...fill, "text.colour": "auto", "text.colour@phone": "success" }).split(phone)[1])
-    .toContain("color:var(--lg-dyn-role-success)");
-  expect(draw(fill)).not.toMatch(/[{;]color:/);
 });
 
 it("keeps the theme shadow and a responsive custom shadow distinct", () => {
@@ -163,58 +121,7 @@ it.each(["once", "forever", "until_touch"])("limits %s to the active loop, inclu
   expect(draw({ "motion.in.type": "grow" })).not.toContain("iteration-count");
 });
 
-// Role files declare the selectors. Exercise both kinds of state pattern through the shared writer.
-const roles: RoleDef[] = [
-  { id: "group_box", owner: "S4", label: "Group", elements: [{ part: "part-foldout", selector: "[data-lg-fold-body]" }],
-    states: { open: '[data-lg-fold-toggle][aria-expanded="true"] + [data-lg-fold-body]' } },
-  { id: "pinned_bar", owner: "S5", label: "Bar", elements: [{ part: "part-button", selector: ".lg-continue[data-lg-stick]" }],
-    states: { stuck: "&[data-lg-stick-active]" } },
-];
-const states: [string, LookValue, string][] = [
-  ["open.fill", tint, `background-color:${surface}`],
-  ["open.border_colour", tint, `border-color:${surface}`],
-  ["open.border_width", 2, "border-width:2px"],
-  ["open.shadow", { x: 1, y: -1, blur: 4, spread: 0, colour: tint }, `box-shadow:1px -1px 4px 0px ${ink}`],
-  ["open.text_colour", tint, `color:${ink}`],
-  ["open.opacity", 0.6, "opacity:0.6"],
-  ["open.scale", 1.1, "transform:scale(1.1)"],
-  ["open.tick", "hide", "--lg-look-tick:hide"],
-  ["open.time_ms", 150, "transition-duration:150ms"],
-  ["open.curve", "ease-out", "transition-timing-function:ease-out"],
-  ["stuck.min_height", 48, "min-height:48px"],
-];
-it.each(states)("writes state.%s = %j only on the declared state", (key, value, declaration) => {
-  const open = key.startsWith("open.");
-  const role = open ? "group_box" : "pinned_bar";
-  const target = open ? '[data-lg-fold-toggle][aria-expanded="true"] + [data-lg-fold-body]' : ".lg-continue[data-lg-stick][data-lg-stick-active]";
-  const css = lookCss(".root", { [role]: { [`state.${key}`]: value } }, bp, { roles });
-  expect(css).toContain(`.root ${target}{${declaration}!important`);
-  expect(lookCss(".root", { [role]: {} }, bp, { roles })).toBe("");
-});
-
-it.each<[string, string, string | number]>([
-  ["pinned_bar", "stuck.left", 0],
-  ["pinned_bar", "stuck.right", 12],
-  ["pinned_bar", "stuck.below", 16],
-  ["pinned_bar", "stuck.max_width", 448],
-  ...["pop", "glow", "tick", "shake", "pulse"].map<[string, string, string]>(effect => ["group_box", "open.effect", effect]),
-])("refuses %s state.%s = %j", (role, key, value) => {
-  expect(validateLook({ [role]: { [`state.${key}`]: value } }, "theme"))
-    .toMatchObject([{ path: `${role}.state.${key}`, code: "invalid_look" }]);
-});
-
-it("sizes a stuck bar when a responsive row height changes", () => {
-  const bar = { "state.stuck.min_height": 48, "state.stuck.min_height@phone": 44 };
-  const css = lookCss(".root", { pinned_bar: bar }, bp, { roles });
-  const target = ".root .lg-continue[data-lg-stick][data-lg-stick-active]";
-  expect(css).toContain(`${target}{min-height:48px!important`);
-  expect(css.split(phone)[1]).toContain(`${target}{min-height:44px!important`);
-  expect(lookCss(".root", { pinned_bar: { ...bar, "size.width": "fit" } }, bp, { roles })).not.toContain("width:auto");
-});
-
-it("refuses hover effects and applies opacity only on hover", () => {
-  expect(validateLook({ button: { "state.hover.effect": "glow" } }, "theme"))
-    .toMatchObject([{ path: "button.state.hover.effect", code: "invalid_look" }]);
+it("applies opacity only on hover", () => {
   const css = draw({ "state.hover.opacity": 0.6 }, "button");
   expect(css).toContain(".lg-btn.lg-continue:hover");
   expect(css).toContain("{opacity:0.6!important}");
@@ -223,7 +130,6 @@ it("refuses hover effects and applies opacity only on hover", () => {
 });
 
 it.each([
-  ["group_box", "anchor", "tl tr bl br"],
   ["popup", "variant", "card sheet full sheet_card toast side_drawer"],
   ["button", "variant", "fill outline soft text_link"],
   ["slider", "variant", "ruler single dual_range stepper from_to radial"],
@@ -243,13 +149,8 @@ it.each([
 });
 
 it.each([
-  ["popup", "region", "inline top bottom"],
-  ["back_button", "region", "under_header_left in_card below_card footer beside_progress in_header"],
   ["compare_label", "region", "each_side bottom"],
-  ["group_box", "region", "full peek"],
-  ["progress_track", "variant", "numbered filled_circles dots bar segments down_page"],
   ["frame_image", "region", "above_section below_section above_header below_footer"],
-  ["body_text", "frame_align", "left center right"],
 ])("leaves %s place.%s to markup", (role, field, options) => {
   for (const value of options.split(" ")) {
     const stored = { [`place.${field}`]: value };
@@ -261,15 +162,6 @@ it.each([
 it("refuses indexed frame_image place.variant values", () => {
   const funnel = { frame_image: { "place.variant": { items: { 0: "s", 1: "l" } } } };
   expect(validateLook(funnel, "funnel")).toMatchObject([{ path: "frame_image.place.variant", code: "invalid_look" }]);
-});
-
-it.each([
-  ["frame_image", "place.region", "above_header", "below_footer"],
-  ["body_text", "place.frame_align", "left", "right"],
-])("keeps indexed %s %s values in the funnel markup reader", (role, key, first, next) => {
-  const funnel = { [role]: { [key]: { items: { 0: first, 1: next } } } };
-  expect(validateLook(funnel, "funnel")).toEqual([]);
-  expect(themeLookSheet(".root", { funnel }, bp)).toBe(themeLookSheet(".root", {}, bp));
 });
 
 it("leaves theme, part and scope bytes alone without a valid stored value", () => {

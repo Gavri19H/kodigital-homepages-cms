@@ -311,7 +311,6 @@
         "space_step"
       ]
     },
-    "size.aspect_ratio": { "enum": ["1:1", "4:3", "3:4", "16:9", "auto"] },
     "size.min_height": {
       "px": [
         0,
@@ -536,6 +535,7 @@
         "group_box": ["full", "peek"],
         "frame_image": ["above_section", "below_section", "above_header", "below_footer"]
       },
+      "not_on": ["back_button", "group_box", "popup"],
       "reader": "markup",
       "v2": "where in the page the element is placed"
     },
@@ -632,8 +632,7 @@
       "wrong",
       "stuck",
       "upcoming",
-      "no_step",
-      "open"
+      "no_step"
     ],
     "keyPattern": "state.<name>.<value>",
     "values": {
@@ -739,6 +738,7 @@
         "only_on": [
           "stuck"
         ],
+        "not_on": ["pinned_bar"],
         "v2": "space above while pinned"
       },
       "min_height": {
@@ -749,6 +749,7 @@
         "only_on": [
           "stuck"
         ],
+        "not_on": ["pinned_bar"],
         "v2": "minimum height while pinned"
       },
       "pad_y": {
@@ -759,6 +760,7 @@
         "only_on": [
           "stuck"
         ],
+        "not_on": ["pinned_bar"],
         "v2": "top and bottom inner space while pinned"
       },
       "visible": {
@@ -774,7 +776,6 @@
     "rule": "a stored state value is written as given, also when it equals the base value (so a state can cancel today's built-in change, e.g. a hover that should not change the fill)",
     "selectors_v2": {
       "stuck": "a progress row or pinned bar while pinned",
-      "open": "an expanded element while open",
       "upcoming": "progress_label only: a step not reached yet",
       "no_step": "progress_row only: the row on a screen that is in no step"
     }
@@ -924,11 +925,11 @@
   "count": {
     "box": 30,
     "text": 13,
-    "size": 7,
+    "size": 6,
     "place": 21,
-    "states": 95,
+    "states": 85,
     "motion": 19,
-    "total": 185
+    "total": 174
   },
   "roles": [
     {

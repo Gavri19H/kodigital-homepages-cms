@@ -13,7 +13,7 @@ export type LookKey = string;
 export type LookValue = string | number | boolean | number[] | Record<string, unknown>;
 export type LookValues = Record<LookKey, LookValue>;
 export type Looks = Record<RoleId, LookValues>;
-export type StateName = "picked" | "hover" | "pressed" | "off" | "wrong" | "stuck" | "upcoming" | "no_step" | "open";
+export type StateName = "picked" | "hover" | "pressed" | "off" | "wrong" | "stuck" | "upcoming" | "no_step";
 export type MotionPhase = "in" | "out" | "loop" | "count";
 export type LookGroup = "box" | "text" | "size" | "place" | "state" | "motion";
 /** Where a look is stored: the saved theme, the funnel's own theme record, or a part (section component node). */

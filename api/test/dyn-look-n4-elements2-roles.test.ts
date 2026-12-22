@@ -64,5 +64,5 @@ it("draws stored slot fill and padding once per slider and story, on the wrapper
 it("keeps validation on dropdown inputs without declaring the native menu as an open state", () => {
   const input = declareElements("part-dropdown").find(el => el.role === "input")!;
   expect(input.states?.wrong).toBe('.lg-input[aria-invalid="true"]');
-  expect(input.states?.open).toBeUndefined();
+  expect(input.states).not.toHaveProperty("open");
 });

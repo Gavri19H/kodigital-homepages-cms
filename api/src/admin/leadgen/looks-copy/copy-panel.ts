@@ -7,14 +7,8 @@
 // It runs in the browser: it is embedded with embedFn, so it reads nothing outside itself (fetch and the section come
 // in through `o`). The DOM is typed loosely on purpose: the Worker build has no DOM types, and the test runs a fake one.
 import type { LookChange } from "./save-plan";
-import type { buttonSettings } from "./propose";
-import type { ProposalV1 } from "./types";
 
-type ButtonSetting = ReturnType<typeof buttonSettings>[number];
-export type CopyProposal = ProposalV1 & { buttonSettings?: ButtonSetting[] };
-export type CopyChange = LookChange & { button_look?: ButtonSetting["button_look"] };
-
-export function copyLookPanel(root?: any, options?: {
+export function copyLookPanel(root: any, o: {
   fetch(url: string, init: unknown): Promise<any>;
   /** The funnel this section is edited in (the plan route's targetId), or null. Not proposal.funnel: the runner
    *  labels the proposal with its --out folder name. */
@@ -28,15 +22,12 @@ export function copyLookPanel(root?: any, options?: {
   olderEngine: string;
   /** The look shape's desktop suffix ("@desktop"). */
   desktopSuffix: string;
-}) {
+}): void {
   var api = "/api/admin/leadgen";
-  // Studio embeds this function alone. The operator uses the same section planner without mounting a DOM.
-  if (!options) return { targetProposal, buttonRequest };
-  var o = options;
   var OUT = "looks-copy-out";
   var doc = root.ownerDocument;
   var proposal: any = null, kinds: any = {}, loads = 0, previews = 0;
-  var pending: (CopyChange & { funnelId?: string })[] = [];
+  var pending: (LookChange & { funnelId?: string })[] = [];
 
   function el(tag: string, attrs?: Record<string, string>, text?: string): any {
     var node = doc.createElement(tag);
@@ -153,106 +144,13 @@ export function copyLookPanel(root?: any, options?: {
       ", so this file was not loaded. Only look settings can be copied.";
   }
 
-  function buttonChanges(p: CopyProposal): CopyChange[] {
-    if (p.buttonSettings === undefined) return [];
-    if (!Array.isArray(p.buttonSettings)) throw new Error("Cannot read the pinned button settings.");
-    return p.buttonSettings.map(function (x, i) {
-      var look = x?.button_look;
-      if (x?.partType !== "ContinueButton" || typeof x.section !== "string" || !x.section ||
-          !Number.isSafeInteger(x.partIndex) || x.partIndex < 0 || !isObj(look) || !Object.keys(look).length ||
-          Object.entries(look).some(function ([key, value]) {
-            return key === "fade" ? typeof value !== "boolean" :
-              !["inset_px", "bottom_px", "max_width_px"].includes(key) || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0;
-          })) throw new Error("Invalid pinned button settings at buttonSettings[" + i + "].");
-      return { scope: "part", targetId: x.section, part: { partType: x.partType, partIndex: x.partIndex },
-        role: "button", changes: {}, button_look: look };
-    });
-  }
-
-  // The runner's funnel label is a directory name. Resolve the source from its placements.
-  // Compare every screen, including screens with no exceptions, before planning any writes.
-  async function targetProposal(p: CopyProposal, funnel: string, get: (path: string) => Promise<any>, open?: string | null) {
-    var buttons = buttonChanges(p);
-    var ids = [...new Set(p.parts.map(x => x.section).concat(buttons.map(x => x.targetId)))];
-    if (!ids.length || (open && ids.includes(open))) return { parts: p.parts, buttons };
-    function mismatch(reason: string): never {
-      var error = new Error("Copy structure mismatch. " + reason);
-      error.name = "CopyStructureMismatch";
-      throw error;
-    }
-    async function screens(id: string): Promise<string[]> {
-      var reply = await get(api + "/dyn/looks-move/" + encodeURIComponent(id) + "/compare");
-      if (!Array.isArray(reply?.cards)) mismatch("Cannot read the screen order.");
-      return reply.cards.map((card: any) => card.section_public_id);
-    }
-    function tree(nodes: any[]): unknown[] {
-      if (!Array.isArray(nodes) || nodes.some(node => typeof node?.type !== "string")) mismatch("Cannot read the parts of a screen.");
-      return nodes.map(node => [node.type, tree(node.children || [])]);
-    }
-    var dest = await screens(funnel);
-    if (ids.every(id => dest.includes(id))) return { parts: p.parts, buttons };
-    var usage = await get(api + "/sections/" + encodeURIComponent(ids[0]!) + "/usage");
-    var candidates = new Set<string>();
-    for (var placement of usage?.usage?.variants || []) {
-      if (placement.funnel_public_id) candidates.add(placement.funnel_public_id);
-      else {
-        var quote = await get(api + "/quotes/" + encodeURIComponent(placement.quote_public_id) + "/funnels");
-        for (var item of quote?.items || []) candidates.add(item.public_id);
-      }
-    }
-    var source: string[] | undefined;
-    for (var candidate of candidates) {
-      var order = await screens(candidate);
-      if (!ids.every(id => order.includes(id))) continue;
-      if (source) mismatch("More than one funnel uses the proposed screens.");
-      source = order;
-    }
-    if (!source) mismatch("Cannot find the funnel that uses the proposed screens.");
-    if (source.length !== dest.length) mismatch("The funnels have different numbers of screens.");
-    var mapped = new Map<string, string>();
-    for (var i = 0; i < source.length; i++) {
-      var from = source[i]!, to = dest[i]!;
-      var [a, b] = await Promise.all([from, to].map(id => get(api + "/sections/" + encodeURIComponent(id))));
-      var left = a?.content_json?.components, right = b?.content_json?.components;
-      if (!Array.isArray(left) || !Array.isArray(right) || JSON.stringify(tree(left)) !== JSON.stringify(tree(right))) {
-        mismatch("Screen " + (i + 1) + " has different parts or part order.");
-      }
-      if (p.parts.some(x => x.section === from && !locate(b.content_json, x.partType, x.partIndex)) ||
-          buttons.some(x => x.targetId === from && !locate(b.content_json, x.part!.partType, x.part!.partIndex))) {
-        mismatch("Screen " + (i + 1) + " is missing a proposed part.");
-      }
-      mapped.set(from, to);
-    }
-    // Equal ordered trees preserve the part's ordinal among nodes of its type, including nested parts.
-    return { parts: p.parts.map(x => ({ ...x, section: mapped.get(x.section)! })),
-      buttons: buttons.map(x => ({ ...x, targetId: mapped.get(x.targetId)! })) };
-  }
-
-  function setButton(change: CopyChange, content: any): boolean {
-    var node = locate(content, change.part!.partType, change.part!.partIndex);
-    var dyn = node?.props?.dyn;
-    if (!["bottom", "bottom_after_first"].includes(dyn?.stick?.to)) return false;
-    dyn.button_look = Object.assign({}, dyn.button_look, change.button_look);
-    return true;
-  }
-
-  function buttonRequest(change: CopyChange, section: any, revision?: string) {
-    if (!revision) throw new Error("The section revision is missing.");
-    var content = JSON.parse(JSON.stringify(section.content_json));
-    if (!setButton(change, content)) {
-      throw new Error("The pinned Continue button is missing from section " + change.targetId + ".");
-    }
-    return { method: "PATCH" as const, url: api + "/sections/" + encodeURIComponent(change.targetId),
-      headers: { "If-Match": revision }, body: { content_json: content } };
-  }
-
   function row(parent: any, attr: string, role: string, key: string, cells: string[]): any {
     var item = add(parent, "li", {});
     item.setAttribute(attr, role + " " + key);
     cells.forEach(function (text, n) { if (n) add(item, "span", {}, " · "); add(item, "span", {}, text); });
     return item;
   }
-  function render(funnelId: string, buttons: CopyChange[]): void {
+  function render(funnelId: string): void {
     clear(lists);
     add(lists, "h4", {}, "Rules for the whole funnel (theme)");
     var rules = add(lists, "ul", { "data-copy-rules": "" });
@@ -278,15 +176,6 @@ export function copyLookPanel(root?: any, options?: {
       ]);
       pending.push({ scope: "part", targetId: x.section, funnelId, part: { partType: x.partType, partIndex: x.partIndex },
         role: x.role, changes: { [x.key]: x.value } });
-    });
-    buttons.forEach(function (change) {
-      var labels: Record<string, string> = { inset_px: "Side inset", bottom_px: "Bottom inset", max_width_px: "Maximum width" };
-      row(exceptions, "data-copy-button", change.role, "pin", [
-        "Pinned Continue button " + (change.part!.partIndex + 1) + " (section " + change.targetId + ")",
-        ...Object.entries(change.button_look!).map(([key, value]) =>
-          key === "fade" ? (value ? "Fade on" : "Fade off") : labels[key] + " " + value + " px"),
-      ]);
-      pending.push(change);
     });
     if (!exceptions.firstChild) add(exceptions, "li", {}, "No exceptions.");
     lists.hidden = false;
@@ -324,11 +213,6 @@ export function copyLookPanel(root?: any, options?: {
         node.look[x.role][x.key] = x.value;
         drawn++;
       });
-      for (var change of pending) {
-        if (!change.button_look || change.targetId !== sec.public_id) continue;
-        if (setButton(change, content)) drawn++;
-        else missing.push("pinned Continue button");
-      }
     }
     var body: any = { content_json: content, engine: "dyn" };
     var theme = o.themeId();
@@ -355,12 +239,7 @@ export function copyLookPanel(root?: any, options?: {
     var wrote = false;
     try {
       for (var change of pending) {
-        var plan;
-        if (change.button_look) {
-          var section = await o.fetch(api + "/sections/" + encodeURIComponent(change.targetId), { method: "GET", credentials: "same-origin" });
-          if (!section.ok) throw new Error("Cannot read section " + change.targetId + ".");
-          plan = { requests: [buttonRequest(change, await section.json(), section.headers.get("ETag"))] };
-        } else plan = await call("POST", api + "/looks/plan", change);
+        var plan = await call("POST", api + "/looks/plan", change);
         if (!plan?.requests?.length) throw new Error("No save requests were returned.");
         for (var req of plan.requests) {
           if (change.scope === "part" && !req.headers?.["If-Match"]) throw new Error("The section revision is missing.");
@@ -395,30 +274,21 @@ export function copyLookPanel(root?: any, options?: {
       var issue = shapeIssue(p);
       if (issue) throw new Error(issue);
       var roles: string[] = [];
-      var buttons: CopyChange[];
       Object.keys(p.theme).concat(p.parts.map(function (x: any) { return x.role; })).forEach(function (role) {
         if (roles.indexOf(role) < 0) roles.push(role);
       });
       var funnelId: string;
-      return o.funnelId().then(async function (funnel) {
+      return o.funnelId().then(function (funnel) {
         if (!funnel) throw new Error("Open this section from a funnel to compare a proposal with the funnel's looks.");
         funnelId = funnel;
-        var target = await targetProposal(p, funnel, path => call("GET", path, undefined), o.section().public_id);
-        p.parts = target.parts;
-        buttons = target.buttons;
-        var reads = roles.map(function (role) {
+        return Promise.all(roles.map(function (role) {
           return call("POST", api + "/looks/plan", { scope: "funnel", targetId: funnel, role: role });
-        });
-        // Check that the edited funnel uses these sections, even for a pin-only proposal.
-        for (var button of buttons) reads.push(call("POST", api + "/looks/plan",
-          { scope: "part", targetId: button.targetId, part: button.part, funnelId: funnel }));
-        return Promise.all(reads);
+        }));
       }).then(function (replies: any[]) {
         if (token !== loads) return;
         var found: any = {};
         replies.forEach(function (reply, n) {
           if (!reply || reply.engine === "classic") throw new Error(o.olderEngine);
-          if (n >= roles.length) return;
           var keys: any = {};
           ((reply.model && reply.model.tabs) || []).forEach(function (tab: any) {
             (tab.keys || []).forEach(function (k: any) { keys[k.key] = k.label; });
@@ -433,7 +303,7 @@ export function copyLookPanel(root?: any, options?: {
         p.parts.forEach(function (x: any) { var bad = keyIssue(x.role, x.key); if (bad) throw new Error(bad); });
         proposal = p;
         say("");
-        render(funnelId, buttons);
+        render(funnelId);
         view.hidden = false;
         preview("before");
       });

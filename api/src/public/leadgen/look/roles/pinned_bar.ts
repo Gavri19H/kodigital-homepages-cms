@@ -24,7 +24,4 @@ export const role: RoleDef = {
     { part: "part-button", selector: ".lg-continue[data-lg-stick]" },
     { part: "frame", selector: STICKY_PROGRESS },
   ],
-  states: {
-    stuck: `&[data-lg-stick-active], ${STICKY_PROGRESS}`,
-  },
 };

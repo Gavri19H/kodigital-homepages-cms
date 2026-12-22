@@ -1,34 +1,11 @@
 import { expect, it } from "vitest";
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
-import { declareElements, lookCss, partLookSheet, roleById, themeLookSheet } from "../src/public/leadgen/look";
+import { declareElements, lookCss, partLookSheet, roleById } from "../src/public/leadgen/look";
 import { parseHtml } from "./helpers/mini-dom";
 
 const design = getFunnelDesign();
 const bp = design.breakpoints;
-
-it("uses the progress fill inside a timed Continue without tagging an unstyled button", () => {
-  const button = { type: "ContinueButton", question_id: "next", props: { label: "Next" } };
-  const empty = { ...button, look: { progress_fill: {} } };
-  expect(renderComponent(empty, design)).toBe(renderComponent(button, design));
-  expect(partLookSheet("", empty, bp)).toBe("");
-  expect(declareElements("part-button")).toContainEqual({
-    role: "progress_fill", selector: "[data-l4-fill]", within: "button",
-  });
-
-  const saved = { progress_fill: { "box.fill.colour": "#13579B" } };
-  const theme = themeLookSheet("", { saved }, bp);
-  expect(theme).toContain(":where(.lg-btn.lg-continue) [data-l4-fill]{background-color:#13579B!important}");
-  expect(theme).toContain(" [data-lg-progress-fill]{background-color:#13579B!important}");
-  const local = { ...button, look: { progress_fill: {
-    "box.fill.type": "gradient", "box.fill.colour": "#223344", "box.fill.colour2": "#667788",
-  } } };
-  const tag = parseHtml(renderComponent(local, design)).querySelector("[data-lg-continue]")!.getAttribute("data-lg-look");
-  const sheet = partLookSheet("", local, bp);
-  expect(sheet).toContain(`:where(.lg-btn.lg-continue)[data-lg-look="${tag}"] [data-l4-fill]`);
-  expect(sheet).toContain("background-image:linear-gradient(180deg, #223344, #667788)!important");
-  expect(sheet).not.toContain("[data-lg-progress-fill]");
-});
 
 it("targets only the saved card panel, leaving sibling content free to grow", () => {
   const card = { type: "CardPanel", question_id: "summary", children: [
@@ -105,43 +82,6 @@ it("includes a picture's auto-logo without targeting the frame logo in a part lo
   expect(sheet).toContain(`.lg-image-block-logo[data-lg-look="${tag}"] img.lg-logo-img`);
   expect(sheet).not.toContain(".lg-frame-header");
   expect(renderComponent({ ...node, look: { picture: {} } }, design)).toBe(renderComponent(node, design));
-});
-
-it("styles an open select on either dropdown without styling the search field", () => {
-  const saved = { input: { "state.open.fill": "#123456" } };
-  const state = declareElements("part-dropdown").find(el => el.role === "input")!.states?.open;
-  expect(state).toBe(".lg-input.lg-dropdown:open");
-  for (const type of ["DropdownQuestion", "SearchableDropdownQuestion"]) {
-    const node = { type, question_id: "period", props: { choices: [{ value: "day", label: "Day" }] } };
-    const doc = parseHtml(renderComponent(node, design));
-    expect(doc.querySelectorAll(".lg-input.lg-dropdown").map(el => el.tagName)).toEqual(["SELECT"]);
-    expect(renderComponent({ ...node, look: { input: {} } }, design)).toBe(renderComponent(node, design));
-  }
-  expect(themeLookSheet("", { saved }, bp)).toContain(`${state}{background-color:#123456!important}`);
-});
-
-it("limits a group's open state to the body next to its own expanded toggle", () => {
-  const open = '[data-lg-fold-toggle][aria-expanded="true"] + [data-lg-fold-body]';
-  const fold = declareElements("part-foldout").find(el => el.role === "group_box");
-  expect(fold?.states?.open).toBe(open);
-  expect(declareElements("part-group").find(el => el.role === "group_box")?.states?.open).toBeUndefined();
-  const node = { type: "Stack", props: { dyn: { show_as: { mode: "collapsible" } } } };
-  const saved = { ...node, look: { group_box: { "state.open.fill": "#321123" } } };
-  const tag = parseHtml(renderComponent(saved, design)).querySelector(".lg-stack")!.getAttribute("data-lg-look");
-  const sheet = partLookSheet("", saved, bp);
-  expect(sheet).toContain(`[data-lg-look="${tag}"] ${open}{background-color:#321123!important}`);
-  expect(sheet).not.toMatch(/lg-stack|lg-qgrid|lg-range/);
-  expect(renderComponent({ ...node, look: { group_box: {} } }, design)).toBe(renderComponent(node, design));
-});
-
-it("uses active pinning on parts and the sticky class on the progress frame", () => {
-  const saved = { pinned_bar: { "state.stuck.fill": "#123456" } };
-  const sheet = themeLookSheet("", { saved }, bp);
-  expect(sheet).toContain(".lg-continue[data-lg-stick][data-lg-stick-active]");
-  expect(sheet).toContain(".lg-stack[data-lg-stick][data-lg-stick-active]");
-  expect(sheet).toContain(".lg-frame-progress.lg-frame-progress--sticky{background-color:#123456!important}");
-  expect(partLookSheet("", { look: saved }, bp)).not.toContain(".lg-frame-progress");
-  expect(themeLookSheet("", { saved: { pinned_bar: {} } }, bp)).toBe("");
 });
 
 it("uses only the outer picture for gaps on either side while still sizing its media", () => {

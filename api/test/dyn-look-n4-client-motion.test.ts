@@ -1,6 +1,5 @@
 import { require as requireTypeScript } from "tsx/cjs/api";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ANSWER_GAP } from "../src/public/leadgen/dynamic/l2/shared/choice-look-css";
 import { motionThemeCssVars } from "../src/public/leadgen/dynamic/l5/theme-motion";
 import { EVENT_PART_ENTER } from "../src/public/leadgen/dynamic/shared/actions";
 import { LOOK_SCOPE, lookCss } from "../src/public/leadgen/look/css";
@@ -219,27 +218,6 @@ it("staggers visible items with no legacy reveal and waits for the last item bef
   page.leave();
   expect(list.children.map(state)).toEqual([null, null, null]);
   expect(vi.getTimerCount()).toBe(0);
-});
-
-it("applies the saved answer interval for this visit only and preserves the L3 group gap", async () => {
-  const group = { reveal: "one_by_one" as const, gap_s: 0.6, max: 2 };
-  const page = visit([
-    { list: "answer_list", limit: { reveal: "one_by_one", gap_s: 0.5 }, look: { "motion.in.stagger_ms": 0 } },
-    { list: "group_box", limit: group, look: { "motion.in.stagger_ms": 47 } },
-    { look: { "motion.in.start": "after_prev" } },
-  ]);
-  await Promise.resolve();
-  const answers = page.hosts[0]!, rows = page.hosts[1]!.children;
-  vi.advanceTimersByTime(599);
-  expect(answers.style[ANSWER_GAP]).toBe("0ms");
-  expect(rows.map(row => row.getAttribute("data-lg-reveal"))).toEqual(["shown", "wait", null]);
-  vi.advanceTimersByTime(1);
-  expect(rows[1]!.getAttribute("data-lg-reveal")).toBe("shown");
-  vi.advanceTimersByTime(400);
-  expect(page.entries[2]).toEqual([1000]);
-  page.leave();
-  expect(answers.style[ANSWER_GAP]).toBe("0.5s");
-  expect(group.gap_s).toBe(0.6);
 });
 
 it("leaves a nested part's own pending entrance intact when staggering its siblings", () => {

@@ -50,11 +50,15 @@ describe("motion custom properties", () => {
       const part = { headline: { [key]: override, [key + "@phone"]: value } };
       const places = sheets(saved, funnel, part);
       const property = `--lg-look-motion-${phase}-${field}`;
+      const registration = `@property ${property}{syntax:"*";inherits:false}`;
       const base = `${property}:${value}${unit}!important`;
       const other = `${property}:${override}${unit}!important`;
       const maps = Object.fromEntries(Object.entries(places).map(([place, css]) => {
         // The normalized cascade alone would hide duplicate writers.
-        expect(css.match(/--lg-look-motion-[^;}]+/g), place).toEqual([base, other, other, base]);
+        const motion = css.match(/@property [^{]+\{[^}]*\}|--lg-look-motion-[^;}]+/g) ?? [];
+        expect(motion.filter(rule => !rule.startsWith("@property ")), place).toEqual([base, other, other, base]);
+        // The theme and part sheets each register the name before their two declarations.
+        expect(motion, place).toEqual([registration, base, other, registration, other, base]);
         return [place, read(css)];
       }));
       expect(i4.declarationDifferences(maps)).toEqual([]);

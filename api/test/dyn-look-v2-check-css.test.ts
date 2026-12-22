@@ -113,8 +113,8 @@ describe("check 7 ordinary and state CSS additions", () => {
         else expect(checkOf(key), key).toBeUndefined();
       }
     }
-    expect(additions).toHaveLength(19);
-    expect(additions.sort()).toEqual([...keys, "box.fit", "box.backdrop_blur", "box.shadow.step", "size.aspect_ratio"].sort());
+    expect(additions).toHaveLength(18);
+    expect(additions.sort()).toEqual([...keys, "box.fit", "box.backdrop_blur", "box.shadow.step"].sort());
     const phase = phaseKeys(role).keys;
     expect(phase).toContain(AFTER_KEY);
     for (const key of keys) {

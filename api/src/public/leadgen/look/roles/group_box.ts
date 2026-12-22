@@ -27,8 +27,4 @@ export const role: RoleDef = {
     { part: "part-question-group", selector: QUESTION_GRID },
     { part: "part-foldout", selector: FOLD_BODY },
   ],
-  states: {
-    // collapsible.ts places the body immediately after its toggle in every foldout style.
-    open: `[data-lg-fold-toggle][aria-expanded="true"] + ${FOLD_BODY}`,
-  },
 };

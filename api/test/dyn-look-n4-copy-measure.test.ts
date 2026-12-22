@@ -26,16 +26,6 @@ function pinned(width: number, height: number, bgi: string, id = "sample") {
   return observeCopyPair({ ...ref, n: id }, { ...ours, n: id }, width);
 }
 
-it("copies a pinned backing's full height, implicit upward ramp and explicit desktop stop", () => {
-  const p = copy([
-    ...pinned(390, 94, "linear-gradient(to top, rgb(255, 255, 255), rgb(255, 255, 255), rgba(0, 0, 0, 0))"),
-    ...pinned(1280, 120, "linear-gradient(transparent, white 25%)"),
-  ]);
-  expect(p.theme.pinned_bar).toEqual({
-    "box.overlay.height": 94, "box.overlay.stop": 47, "box.overlay.height@desktop": 120, "box.overlay.stop@desktop": 30,
-  });
-});
-
 it("keeps default pin geometry implicit and only emits the differing dimension", () => {
   const ordinary = pinned(390, 110, "linear-gradient(transparent, white 32px)");
   expect(copy(ordinary).theme.pinned_bar).toBeUndefined();
