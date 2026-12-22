@@ -84,15 +84,11 @@ it("includes a picture's auto-logo without targeting the frame logo in a part lo
   expect(renderComponent({ ...node, look: { picture: {} } }, design)).toBe(renderComponent(node, design));
 });
 
-it("uses only the outer picture for gaps on either side while still sizing its media", () => {
-  const before = lookCss("", { picture: { "place.above_after.headline": 17 } }, bp);
+it("uses only the outer picture for the gap after it while still sizing its media", () => {
   const after = lookCss("", { headline: { "place.above_after.picture": 21 } }, bp);
-  expect(before).toContain("margin-top:17px!important");
   expect(after).toContain("margin-top:21px!important");
-  for (const gap of [before, after]) {
-    expect(gap).toContain(".lg-image-block");
-    expect(gap).not.toMatch(/lg-image-block-img|lg-image-block-logo|data-lg-compare/);
-  }
+  expect(after).toContain(".lg-image-block");
+  expect(after).not.toMatch(/lg-image-block-img|lg-image-block-logo|data-lg-compare/);
   const height = lookCss("", { picture: { "size.height": "96px" } }, bp);
   expect(height).toContain(".lg-image-block-img{height:96px!important}");
   expect(height).toContain("[data-lg-compare]{height:96px!important}");

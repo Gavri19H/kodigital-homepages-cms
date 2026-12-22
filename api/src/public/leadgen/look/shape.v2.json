@@ -294,10 +294,12 @@
       ]
     },
     "size.width": {
+      "not_on": ["picture"],
       "oneOf": [
         {
           "oneOf": [{ "px": [0, 2000] }, { "pct": [0, 100] }, { "enum": ["auto", "fill"] }],
-          "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)"
+          "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)",
+          "not_on": ["picture"]
         },
         { "enum": ["fit"] }
       ]
@@ -408,11 +410,11 @@
     },
     "place.layout": {
       "enum": ["stack", "row", "grid", "wrap"],
-      "not_on": ["divider", "review_card", "body_text"]
+      "not_on": ["divider", "review_card", "body_text", "pinned_bar", "button"]
     },
     "place.columns": {
       "oneOf": [{ "int": [1, 6] }, { "ratio": [1, 9] }, { "enum": ["auto"] }],
-      "not_on": ["divider", "review_card", "body_text"]
+      "not_on": ["divider", "review_card", "body_text", "pinned_bar", "button"]
     },
     "place.segment_count": {
       "int": [
@@ -441,7 +443,8 @@
         "page",
         "header_row",
         "progress_fill",
-        "frame_background"
+        "frame_background",
+        "picture"
       ]
     },
     "box.border.sides": {
@@ -454,7 +457,7 @@
     },
     "box.visible": {
       "oneOf": ["bool"],
-      "not_on": ["divider", "review_card"]
+      "not_on": ["divider", "review_card", "body_text", "chart_label"]
     },
     "text.scale": {
       "num": [
@@ -570,7 +573,7 @@
     },
     "place.bleed": {
       "oneOf": ["bool"],
-      "not_on": ["frame_background"]
+      "not_on": ["frame_background", "picture"]
     },
     "place.order": {
       "enum": [

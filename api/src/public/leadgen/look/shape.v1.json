@@ -54,7 +54,7 @@
     "text.decoration": {"enum": ["none", "underline", "strike"]},
     "text.align": {"enum": ["left", "center", "right", "justify"]},
     "text.smoothing": {"enum": ["auto", "antialiased"]},
-    "size.width": {"oneOf": [{"px": [0, 2000]}, {"pct": [0, 100]}, {"enum": ["auto", "fill"]}], "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)"},
+    "size.width": {"oneOf": [{"px": [0, 2000]}, {"pct": [0, 100]}, {"enum": ["auto", "fill"]}], "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)", "not_on": ["picture"]},
     "size.height": {"oneOf": [{"px": [0, 2000]}, {"enum": ["auto"]}], "stored": "\"<n>px\" or \"auto\" (string)"},
     "size.min_height": {"px": [0, 2000]},
     "size.max_width": {"px": [0, 4000]},
@@ -64,9 +64,9 @@
     "place.right": {"px": [-400, 400]},
     "place.align": {"enum": ["start", "center", "end", "stretch"]},
     "place.gap": {"px": [0, 400]},
-    "place.layout": {"enum": ["stack", "row", "grid"], "not_on": ["divider", "review_card", "body_text"]},
-    "place.columns": {"int": [1, 6], "not_on": ["divider", "review_card", "body_text"]},
-    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page) nor, until answer_tick has elements (S4 removes it, X21), on answer_picture, nor, until S5's header_row bundle (X27: header_row is only the CR-S2-4 region and nothing comes before the header), on header_row", "not_on": ["page", "answer_picture", "header_row", "progress_fill", "frame_background"]}
+    "place.layout": {"enum": ["stack", "row", "grid"], "not_on": ["divider", "review_card", "body_text", "pinned_bar", "button"]},
+    "place.columns": {"int": [1, 6], "not_on": ["divider", "review_card", "body_text", "pinned_bar", "button"]},
+    "place.above_after.<role>": {"px": [-400, 400], "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page) nor, until answer_tick has elements (S4 removes it, X21), on answer_picture, nor, until S5's header_row bundle (X27: header_row is only the CR-S2-4 region and nothing comes before the header), on header_row", "not_on": ["page", "answer_picture", "header_row", "progress_fill", "frame_background", "picture"]}
   },
   "states": {
     "names": ["picked", "hover", "pressed", "off", "wrong"],

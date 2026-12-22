@@ -82,8 +82,6 @@ itWithBrowser("EDGE borrows the two saved gutters only on outer edge pictures an
       return { boxes: Object.fromEntries(wrappers.map(el => [el.dataset.questionId, gaps(el)])), images: images.map(gaps) };
     })()`) as Promise<{ boxes: Record<string, number[]>; images: number[][] }>;
   };
-  const fixed = draw(edges, { column, picture: { "size.width@desktop": "412px" } });
-  expect(await measure(fixed, 960)).toEqual({ boxes: { full: [0, 0], edge: [0, 0] }, images: [[0, 0], [0, 0]] });
   const full = draw(parts, { column });
   expect((await measure(full, 960)).boxes).toEqual({
     full: [0, 0], edge: [0, 0], inset: [9, 9], content: [13, 27], plain: [13, 27], nested: [13, 27],

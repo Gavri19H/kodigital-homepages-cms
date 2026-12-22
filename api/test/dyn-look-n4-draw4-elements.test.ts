@@ -26,7 +26,7 @@ it("restricts a second element to its gap in all passes and gives a separate bac
 it("keeps the original bytes for other keys, side resets, states, motion and absent looks", () => {
   const picture: RoleDef = { ...role, id: "picture" };
   const saved = { picture: { "place.above": 12, "place.offset_x": 3, "text.scale": 1.2, "state.hover.opacity": 0.5,
-    "motion.in.duration_ms": 200, "box.fit": "cover", "size.width@desktop": "120px" } };
+    "motion.in.duration_ms": 200, "box.fit": "cover" } };
   const css = themeLookSheet(".root", { saved }, bp, { roles: [picture] });
   expect(css).toContain("object-fit:cover!important");
   expect(css).toContain(".main:hover{opacity:0.5!important}");

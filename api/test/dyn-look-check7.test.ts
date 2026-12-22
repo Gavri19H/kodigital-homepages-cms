@@ -276,26 +276,6 @@ test("bleed catches a narrower page box even when its computed width still spans
   expect(bad?.message).toContain("box is 351px, expected 390px");
 }, TIMEOUT);
 
-describe("planted delayed pin", () => {
-  const role = ROLES.find(r => r.id === "button")!;
-  const key = "place.layout";
-  let control: LoadResult | undefined;
-  for (const [state, failure] of [
-    ["[data-lg-stick-wait]", "hidden before pin activation"],
-    ['[data-lg-stick-fixed="bottom"]', 'draws "block"'],
-  ] as const) {
-    test(`a wrong display on the delayed button ${state} turns ${key} red`, async () => {
-      const real = (control ??= await run(role, "page", 390)).results.get(key);
-      expect(real?.ok, real?.message).toBe(true);
-      const plant: Plant = (html, look) => key in look
-        ? `${html}<style>${LOOK_SCOPE} [data-lg-pin="bottom_after_first"]${state}{display:block!important}</style>` : html;
-      const red = (await run(role, "page", 390, plant)).results.get(key);
-      expect(red?.ok, red?.message).toBe(false);
-      expect(red?.message).toContain(failure);
-    }, TIMEOUT);
-  }
-});
-
 // X29/X30 (S0): a stored space draws as exactly that measured visible gap, in every place, because the drawing
 // function zeroes our built-in spacing on the side a look sets (look/css.ts lookSideCss: rules whose every declaration
 // is a unit-less 0). A canvas drawn without those rules must turn the headline's place.above red (the card's built-in
