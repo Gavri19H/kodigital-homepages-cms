@@ -425,7 +425,7 @@ export function toV1(
   // is one kind's box (e.g. one question type's answer words drawn on a band): that kind's parts keep it, not the theme
   const v1Cards = new Map<string, Set<string>>(); // v1 role -> cards it is measured on
   const measured = new Map<string, Set<string>>(); // "<v1 role>\0<prop>" -> cards where any measured role measured it
-  const widths = [...new Set((obs.length ? obs : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
+  const widths = [...new Set((obs.length ? obs.filter(x => !x.prop.startsWith("pin.")) : p.exceptions).map((x) => x.width))].sort((a, b) => a - b);
   const phoneW = widths[0];
   const deskW = widths.length > 1 ? widths[widths.length - 1] : undefined;
   // A button without a confirmed change must not inherit another button's hover fill.
