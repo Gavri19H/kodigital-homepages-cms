@@ -603,7 +603,8 @@ export function strictProblems(row: LookRow): StrictProblem[] {
   if (row.kind !== "look") {
     if (!row.why?.trim()) add("why", `a ${row.kind} row must say why`);
     // The approved item writers are visual even if a proposed classification strips all destination metadata.
-    if (row.binding?.fields || bindingEvidence(row)?.paths.some(path => LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.path === path)))
+    if (row.binding?.fields || bindingEvidence(row)?.paths.some(path =>
+      LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.path === path && lookKeyOffered(f.role, f.key))))
       add("kind", "a visual field must be classified as look");
     return out;
   }

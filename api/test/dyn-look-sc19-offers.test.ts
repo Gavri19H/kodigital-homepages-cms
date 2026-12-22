@@ -56,8 +56,8 @@ describe("v2.4 markup offers", () => {
     for (const suffix of widths) {
       const count = (list: string[]) => LOOK_ROLES.reduce((sum, role) =>
         sum + list.filter(key => lookKeyOffered(role, key + suffix)).length, 0);
-      expect(count(compact), suffix).toBe(8563);
-      expect(count(expanded), suffix).toBe(11059);
+      expect(count(compact), suffix).toBe(8562);
+      expect(count(expanded), suffix).toBe(11058);
     }
   });
 

@@ -590,7 +590,7 @@
         "body_text": ["left", "center", "right"],
         "brand_strip": ["left", "center", "right"]
       },
-      "not_on": ["body_text"],
+      "not_on": ["body_text", "frame_image"],
       "reader": "markup"
     },
     "text.list_style": {
@@ -1286,7 +1286,6 @@
       }
     },
     "indexed_markup": [
-      { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
       { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
     ],

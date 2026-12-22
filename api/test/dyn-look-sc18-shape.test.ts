@@ -33,7 +33,8 @@ const enums = {
 const row = ["own", "with_next", "with_next_keep"];
 const offers: Record<string, Record<string, readonly string[]>> = {
   ...enums,
-  "place.frame_align": { frame_image: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS },
+  // CR: S0 pre-decided ~08:43: footer picture alignment withdrawn
+  "place.frame_align": { brand_strip: FRAME_ELEMENT_ALIGNS },
   "place.region": {
     progress_row: enums["place.region"].progress_row,
     compare_label: enums["place.region"].compare_label,
@@ -43,7 +44,6 @@ const offers: Record<string, Record<string, readonly string[]>> = {
   "place.row": { slot: row },
 };
 const indexed = [
-  { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align" },
   { path: "footer.blocks.$row.list_style", scope: "funnel", role: "footer_row", key: "text.list_style" },
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour" },
 ] as const;
@@ -108,7 +108,7 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
     }
   });
 
-  it("accepts sparse items only for the three approved destinations and keeps bar mode scalar", () => {
+  it("accepts sparse items only for the two approved destinations and keeps bar mode scalar", () => {
     expect(LOOK_SHAPE.field_forms?.indexed_markup).toEqual(indexed);
     for (const { path, scope, role, key } of indexed) {
       const choices = offers[key]![role]!;

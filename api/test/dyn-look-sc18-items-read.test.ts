@@ -8,9 +8,6 @@ import { LOOK_SHAPE } from "../src/public/leadgen/look/shape";
 
 const mode = { path: "props.dyn.chart.bar_colour", role: "chart_drawing", key: "box.bar_colour_mode" };
 const cases = [
-  { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align",
-    list: [{ align: "left" }, { alt: "middle" }, { align: "right" }, null, { align: "start" }],
-    first: "left", last: "right", edit: "center" },
   { path: "footer.blocks.$row.list_style", scope: "funnel", role: "footer_row", key: "text.list_style",
     list: [{ type: "list", list_style: "ordered" }, { type: "list" }, { type: "list", list_style: "check" },
       { type: "heading", list_style: "ordered" }, { type: "list", list_style: "bad" }],
@@ -32,14 +29,14 @@ function example(c: typeof cases[number], list: unknown = c.list, bar_colour = "
   const row: MapRow = { ...original, kind: "look", look_kind: "value", role, look: fields.map(f => f.key), why: "",
     binding: { kind: "widget", owner: proof.owner, path: "", owns: proof.paths, valueMap: [], fields } };
   const record = scope === "part" ? { props: { bars: { items: list }, dyn: { chart: { bar_colour } } } }
-    : role === "frame_image" ? { images: list } : { footer: { blocks: list } };
+    : { footer: { blocks: list } };
   const src: StoredLooks = { rows: [row], old: scope === "part" ? { part: { node: record } } : { funnel: { frame: record } } };
   const scalar = scope === "part" ? { [mode.key]: bar_colour } : {};
   return { row, record, src, scalar };
 }
 
-it("projects all three proved lists at their authored indices and catches a broadcast to both siblings", () => {
-  expect(writers).toHaveLength(3);
+it("projects every offered list at its authored indices and catches a broadcast to both siblings", () => {
+  expect(writers).toHaveLength(3); // The inspector still writes image alignment alongside the two offered lists.
   expect(LOOK_SHAPE.field_forms?.indexed_markup).toEqual(cases.map(({ path, scope, role, key }) => ({ path, scope, role, key })));
   for (const c of cases) {
     const { row, record, src, scalar } = example(c);
@@ -83,13 +80,13 @@ it("keeps absent members absent and projects bar mode and brand alignment indepe
     expect(effectiveLook(c.role, src)).toEqual(scalar);
   }
   for (const value of ["one", "position", "per_bar", "blend"]) {
-    expect(effectiveLook(mode.role, example(cases[2], [], value).src)).toEqual(value === "blend" ? {} : { [mode.key]: value });
+    expect(effectiveLook(mode.role, example(cases[1], [], value).src)).toEqual(value === "blend" ? {} : { [mode.key]: value });
   }
-  const bars = example(cases[2], cases[2].list, "one");
+  const bars = example(cases[1], cases[1].list, "one");
   bars.src.node = { [mode.role]: { [mode.key]: "per_bar" } };
-  expect(effectiveLook(mode.role, bars.src)).toEqual({ [mode.key]: "per_bar", [cases[2].key]: { items: { 0: "accent", 2: "#0abC12" } } });
+  expect(effectiveLook(mode.role, bars.src)).toEqual({ [mode.key]: "per_bar", [cases[1].key]: { items: { 0: "accent", 2: "#0abC12" } } });
   expect(lookSources(mode.role, bars.src)).toEqual({ [mode.key]: { from: "part" },
-    [cases[2].key]: { from: "old", level: "part", control: bars.row.control } });
+    [cases[1].key]: { from: "old", level: "part", control: bars.row.control } });
   const field = { path: "brand_logos.align", role: "brand_strip", key: "place.frame_align" };
   const original = MAP_ROWS.find(r => r.control === "theme-frame/logos/alignment")!;
   const strip: MapRow = { ...original, role: field.role, kind: "look", look_kind: "value", look: [field.key],

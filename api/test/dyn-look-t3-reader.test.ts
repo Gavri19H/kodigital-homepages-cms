@@ -54,9 +54,6 @@ const samples = [
   { row: mapping("footer_row", "text.list_style", { kind: "widget", owner: "frame", path: "", valueMap: [],
     owns: ["footer.blocks.$row.list_style"], fields: [{ role: "footer_row", key: "text.list_style", path: "footer.blocks.$row.list_style" }] }),
     value: { items: { 0: "check" } }, stored: "check" },
-  { row: mapping("frame_image", "place.frame_align", { kind: "widget", owner: "frame", path: "", valueMap: [],
-    owns: ["images.$row.align"], fields: [{ role: "frame_image", key: "place.frame_align", path: "images.$row.align" }] }),
-    value: { items: { 0: "right" } }, stored: "right" },
   { row: mapping("chart_drawing", "place.variant", { owner: "part", path: "props.bars.look", valueMap: [] },
     { segments: { "place.variant": "segments" } }), value: "segments", stored: "segments" },
 ];
@@ -127,8 +124,7 @@ describe("markupRecord", () => {
       const look = { [row.look[0]!]: value }, looks = { [row.role]: look };
       const record = row.binding.owner === "part"
         ? { ...part, props: { bars: { items: [{ label: "First", value: { num: 1 } }] } } }
-        : { progress: {}, footer: { blocks: [{ type: "list", items: ["First"] }] },
-          images: [{ id: "first", slot: "below_footer", alt: "First", url: "https://example.test/first.png" }] };
+        : { progress: {}, footer: { blocks: [{ type: "list", items: ["First"] }] } };
       const view = markupRecord(record, looks, [row]);
       expect(view, row.control).not.toBe(record);
       expect(oldFieldOf(row, view), row.control).toEqual({ stored, look });
@@ -149,8 +145,7 @@ describe("markupRecord", () => {
     for (const { row, value, stored } of samples) {
       const node = structuredClone(part), section = { content_json: { components: [node] } };
       node.props = { bars: { items: [{ label: "First", value: { num: 1 } }] } };
-      const frame = { progress: { style: "bar", color_role: "accent" }, footer: { blocks: [{ type: "list", items: ["First"] }] },
-        images: [{ id: "first", slot: "below_footer", alt: "First", url: "https://example.test/first.png" }] };
+      const frame = { progress: { style: "bar", color_role: "accent" }, footer: { blocks: [{ type: "list", items: ["First"] }] } };
       const looks = { [row.role]: { [row.look[0]!]: value } };
       const record = row.binding.owner === "part" ? node : frame;
       // The decision and an unrelated save both read the same objects handed to the reader.
