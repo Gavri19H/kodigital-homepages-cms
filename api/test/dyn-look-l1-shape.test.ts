@@ -187,7 +187,7 @@ const UNKNOWN_KEYS = ["box.nope", "box", "box.fill", "box.fill.colour.x", "text.
   "display_mode", "continue_timing", "constructor", "toString", "hasOwnProperty", "states.picked.fill",
   // v2: a value outside its only_on / only_on_phase, and doubled or crossed suffixes.
   "state.hover.marker", "state.picked.pad_y", "state.hover.visible", "motion.loop.type", "motion.in.effect",
-  "motion.count.curve", "motion.out.start", "text.size@phone@phone", "text.size@desktop@phone", "text.size@phone@desktop", "@phone"];
+  "motion.loop.curve", "motion.out.start", "text.size@phone@phone", "text.size@desktop@phone", "text.size@phone@desktop", "@phone"];
 for (const key of UNKNOWN_KEYS) {
   TABLE.push({ group: "unknown keys", name: `unknown key ${show(key)}`, input: one("headline", key, 1), where: "theme", valid: false, path: `headline.${key}` });
 }
@@ -294,16 +294,16 @@ describe("shape file and constants", () => {
     expect(new Set(LOOK_ROLES).size).toBe(LOOK_ROLES.length);
     expect(G1_ROLES).toEqual(RAW.g1_roles);
     for (const r of G1_ROLES) expect(LOOK_ROLES).toContain(r);
-    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step"]);
+    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step", "open"]);
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 169 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 201 per role (v2; v1 was 109): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(169);
-    expect(lookKeyCount()).toBe(169);
-    expect(RAW.count.total).toBe(169);
+    expect(KEYS).toHaveLength(201);
+    expect(lookKeyCount()).toBe(201);
+    expect(RAW.count.total).toBe(201);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;
