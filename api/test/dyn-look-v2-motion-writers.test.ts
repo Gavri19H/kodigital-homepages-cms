@@ -73,14 +73,18 @@ describe("motion custom properties", () => {
     });
   }
 
-  it("draws exactly the 17 legal phase/value pairs, leaving invalid and unset keys silent", () => {
+  it("draws exactly the 19 legal phase/value pairs, leaving invalid and unset keys silent", () => {
     const samples: Record<string, [LookValue, string]> = {
       type: ["fade_up", "fade_up"], distance: [-21, "-21px"], delay_ms: [30000, "30000ms"],
       curve: [[0.2, 0, 0.3, 1], "cubic-bezier(0.2,0,0.3,1)"],
+      repeat: ["once", "once"],
     };
     for (const [, field, value, , unit] of additions) samples[field] = [value, `${value}${unit}`];
     const draw = (values: LookValues) => lookCss(LOOK_SCOPE, { headline: values }, BP);
-    const target = selectors.map(sel => `${LOOK_SCOPE} ${sel}`).join(",");
+    const targets = selectors.map(sel => `${LOOK_SCOPE} ${sel}`);
+    const target = targets.join(",");
+    const loops = targets.flatMap(sel => [`${sel}[data-lg-loop]:not([data-lg-loop=shine])`, `${sel}[data-lg-loop=shine]::after`]);
+    const repeatRule = `${loops.join(",")}{animation-iteration-count:1!important}`;
     const { phases, values } = LOOK_SHAPE.motion;
     const legal: LookValues = {};
     const declarations: string[] = [];
@@ -95,13 +99,13 @@ describe("motion custom properties", () => {
         }
         expect(parseLookKey(key)?.phase, key).toBe(phase);
         const decl = `--lg-look-motion-${phase}-${field}:${css}!important`;
-        expect(draw({ [key]: value }), key).toBe(`${target}{${decl}}`);
+        expect(draw({ [key]: value }), key).toBe(`${target}{${decl}}` + (key === "motion.loop.repeat" ? repeatRule : ""));
         legal[key] = value;
         declarations.push(decl);
       }
     }
-    expect(declarations).toHaveLength(17);
-    expect(draw(legal)).toBe(`${target}{${declarations.join(";")}}`);
+    expect(declarations).toHaveLength(19);
+    expect(draw(legal)).toBe(`${target}{${declarations.join(";")}}` + repeatRule);
     expect(draw({})).toBe("");
     expect(draw({ after_answer: 300, "motion.out.after_answer": 300 })).toBe("");
   });

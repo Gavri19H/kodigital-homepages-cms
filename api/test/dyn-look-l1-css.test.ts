@@ -338,12 +338,14 @@ describe("lookCss (L1)", () => {
     for (const [key, spec] of keys) {
       const value = sample(spec);
       const look = { ...context(key), [key]: value };
-      expect(validateLook({ answer_card: look }, "theme"), `${key}=${JSON.stringify(value)}`).toEqual([]);
-      const sheet = css({ answer_card: look });
-      if (sheet === css({ answer_card: context(key) })) missing.push(key);
+      const role = key === "box.overlay.height" || key === "box.overlay.stop" ? "pinned_bar" : "answer_card";
+      const opts = { roles: role === "pinned_bar" ? SHIPPED : roles };
+      expect(validateLook({ [role]: look }, "theme"), `${key}=${JSON.stringify(value)}`).toEqual([]);
+      const sheet = css({ [role]: look }, opts);
+      if (sheet === css({ [role]: context(key) }, opts)) missing.push(key);
       missing.push(...[...importantProblems(sheet), ...displayProblems(sheet), ...rootProblems(sheet)].map(p => `${key}: ${p}`));
       // and its desktop twin goes into the desktop block
-      if (!css({ answer_card: { [`${key}@desktop`]: value, ...context(key) } }).includes(DESKTOP)) missing.push(`${key}@desktop`);
+      if (!css({ [role]: { [`${key}@desktop`]: value, ...context(key) } }, opts).includes(DESKTOP)) missing.push(`${key}@desktop`);
     }
     expect(missing).toEqual([]);
   });
