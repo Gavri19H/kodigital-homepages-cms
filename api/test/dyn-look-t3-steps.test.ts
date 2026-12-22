@@ -24,7 +24,7 @@ function sheetProblems(css: string): string[] {
 
 describe("steps resolve to px only inside lookCss", () => {
   it("the shape's step keys: spacing on padding and above/below, corners on box.corners.all", () => {
-    expect(SPACE_KEYS).toEqual(["box.pad.top", "box.pad.right", "box.pad.bottom", "box.pad.left", "place.above", "place.below"]);
+    expect(SPACE_KEYS).toEqual(["box.pad.top", "box.pad.right", "box.pad.bottom", "box.pad.left", "size.height", "place.above", "place.below", "place.gap"]);
     expect(RADIUS_KEYS).toEqual(["box.corners.all"]);
   });
 

@@ -24,19 +24,8 @@ const enums = {
     frame_image: FRAME_FREE_TEXT_SLOTS,
   },
   "place.variant": {
-    popup: ["card", "sheet", "full", "sheet_card", "toast", "side_drawer"],
-    button: ["fill", "outline", "soft", "text_link"],
-    slider: ["ruler", "single", "dual_range", "stepper", "from_to", "radial"],
-    picture: ["big_text", "full_screen_photo", "card"],
-    answer_list: ["side_by_side", "stacked", "big_cards", "pills"],
-    answer_card: ["buttons", "list", "cards", "icon_cards", "picture_right", "pills",
-      "photo_band", "round_pop", "label_over", "label_under", "small_icon"],
-    answer_text: ["plain", "pill", "band"],
-    progress_row: ["continuous", "segments"],
-    progress_track: ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"],
-    progress_fill: ["tick", "filled", "number"],
-    frame_image: ["s", "m", "l"],
-    progress_label: ["label", "no_label", "centred_label"],
+    answer_card: ["buttons", "list", "cards", "icon_cards", "picture_right", "pills"],
+    progress_label: ["label", "no_label"],
     brand_strip: FRAME_BRAND_LOGO_LAYOUTS,
     chart_drawing: ["continuous", "segments", "smooth", "blocks", "one_colour"],
   },
@@ -44,15 +33,13 @@ const enums = {
 const row = ["own", "with_next", "with_next_keep"];
 const offers: Record<string, Record<string, readonly string[]>> = {
   ...enums,
-  "text.list_style": {}, // The footer enum remains in the shape, but not_on excludes its only role.
+  "place.frame_align": { frame_image: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS },
   "box.bar_colour": { chart_drawing: [...FUNNEL_TOKEN_ROLES, "#Ab12Cd", "#ab12cd80"] },
   "place.row": { slot: row },
 };
 const indexed = [
   { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align" },
-  { path: "images.$row.slot", scope: "funnel", role: "frame_image", key: "place.region" },
-  { path: "images.$row.size", scope: "funnel", role: "frame_image", key: "place.variant" },
-  { path: "free_text.$row.align", scope: "funnel", role: "body_text", key: "place.frame_align" },
+  { path: "footer.blocks.$row.list_style", scope: "funnel", role: "footer_row", key: "text.list_style" },
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour" },
 ] as const;
 
@@ -71,8 +58,8 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
       expect(ROLES[i], id).toBe(roleById(id));
     }
     expect(G1_ROLES).toEqual(v1.g1_roles);
-    expect(LOOK_SHAPE.count).toEqual({ box: 32, text: 13, size: 7, place: 22, states: 108, motion: 19, total: 201 });
-    expect(lookKeyCount()).toBe(201);
+    expect(LOOK_SHAPE.count).toEqual({ box: 32, text: 13, size: 7, place: 21, states: 104, motion: 19, total: 196 });
+    expect(lookKeyCount()).toBe(196);
     const { values, states, motion } = LOOK_SHAPE;
     const keys = Object.keys(values).flatMap(k => k.includes("<role>") ? LOOK_ROLES.map(r => k.replace("<role>", r)) : [k]);
     for (const name of states.names) for (const [key, spec] of Object.entries(states.values)) {

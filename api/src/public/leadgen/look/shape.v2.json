@@ -44,26 +44,41 @@
         "gradient"
       ]
     },
-    "box.fill.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
-    "box.fill.colour2": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
+    "box.fill.colour": "colour",
+    "box.fill.colour2": "colour",
     "box.fill.angle": {
       "int": [
         0,
         359
       ]
     },
-    "box.fit": { "enum": ["cover", "contain"] },
-    "box.backdrop_blur": { "px": [0, 200] },
-    "box.overlay.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
+    "box.fit": {
+      "enum": ["cover", "contain"],
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_tick", "chip",
+        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
+        "info_card", "info_card_text", "group_box", "review_card", "review_text", "divider", "slot",
+        "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+        "brand_strip"
+      ]
     },
+    "box.backdrop_blur": {
+      "px": [0, 200],
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "pinned_bar", "footer_row", "frame_background", "back_button", "headline", "sub_line", "body_text",
+        "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text", "chart_label",
+        "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
+        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
+        "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider",
+        "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle",
+        "compare_label", "frame_image", "brand_strip"
+      ]
+    },
+    "box.overlay.colour": "colour",
     "box.overlay.direction": {
       "enum": [
         "top",
@@ -111,10 +126,7 @@
         20
       ]
     },
-    "box.border.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
+    "box.border.colour": "colour",
     "box.border.style": {
       "enum": [
         "solid",
@@ -185,10 +197,7 @@
         100
       ]
     },
-    "box.shadow.colour": {
-      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-      "v2": "adds a tint preset"
-    },
+    "box.shadow.colour": "colour",
     "box.pad.top": {
       "oneOf": [
         {
@@ -243,11 +252,11 @@
     },
     "text.font": "font",
     "text.size": {
-      "oneOf": [
-        { "px": [6, 200], "step": 0.5 },
-        { "oneOf": [{ "num": [0.375, 12.5], "unit": "rem" }], "stored": "\"<n>rem\"" },
-        { "oneOf": [{ "num": [0.375, 12.5], "unit": "em" }], "stored": "\"<n>em\"" }
-      ]
+      "px": [
+        6,
+        200
+      ],
+      "step": 0.5
     },
     "text.weight": {
       "int": [
@@ -259,14 +268,7 @@
         "progress_label"
       ]
     },
-    "text.colour": {
-      "oneOf": [
-        "colour",
-        { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } },
-        { "enum": ["auto"] }
-      ],
-      "v2": "adds tint and automatic contrast presets"
-    },
+    "text.colour": "colour",
     "text.letter_spacing": {
       "oneOf": [
         { "num": [-10, 40], "unit": "px", "step": 0.1 },
@@ -445,10 +447,6 @@
       "oneOf": [{ "int": [1, 6] }, { "ratio": [1, 9] }, { "enum": ["auto"] }],
       "not_on": ["divider", "review_card", "body_text"]
     },
-    "place.anchor": {
-      "enum": ["tl", "tr", "bl", "br"],
-      "reader": "markup"
-    },
     "place.segment_count": {
       "int": [
         2,
@@ -487,13 +485,17 @@
       ],
       "v2": "which sides box.border.* draws on; absent = all"
     },
-    "box.visible": "bool",
+    "box.visible": {
+      "oneOf": ["bool"],
+      "not_on": ["divider", "review_card"]
+    },
     "text.scale": {
       "num": [
         0.5,
         2.5
       ],
       "step": 0.01,
+      "not_on": ["back_button"],
       "v2": "a factor of the theme's own size for this role (e.g. 0.9 / 1.1); text.size wins when both are stored"
     },
     "size.box_sizing": {
@@ -571,30 +573,18 @@
     },
     "place.variant": {
       "enum_per_role": {
-        "popup": ["card", "sheet", "full", "sheet_card", "toast", "side_drawer"],
-        "button": ["fill", "outline", "soft", "text_link"],
-        "slider": ["ruler", "single", "dual_range", "stepper", "from_to", "radial"],
-        "picture": ["big_text", "full_screen_photo", "card"],
-        "answer_list": ["side_by_side", "stacked", "big_cards", "pills"],
         "answer_card": [
           "buttons",
           "list",
           "cards",
           "icon_cards",
           "picture_right",
-          "pills",
-          "photo_band", "round_pop", "label_over", "label_under", "small_icon"
+          "pills"
         ],
-        "answer_text": ["plain", "pill", "band"],
-        "progress_row": ["continuous", "segments"],
-        "progress_track": ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"],
-        "progress_fill": ["tick", "filled", "number"],
         "progress_label": [
           "label",
-          "no_label",
-          "centred_label"
+          "no_label"
         ],
-        "frame_image": ["s", "m", "l"],
         "brand_strip": [
           "row",
           "grid"
@@ -629,13 +619,13 @@
         "body_text": ["left", "center", "right"],
         "brand_strip": ["left", "center", "right"]
       },
+      "not_on": ["body_text"],
       "reader": "markup"
     },
     "text.list_style": {
       "enum_per_role": {
         "footer_row": ["unordered", "ordered", "check"]
       },
-      "not_on": ["footer_row"],
       "reader": "markup"
     },
     "box.bar_colour_mode": {
@@ -679,14 +669,8 @@
     ],
     "keyPattern": "state.<name>.<value>",
     "values": {
-      "fill": {
-        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-        "v2": "adds a tint preset"
-      },
-      "border_colour": {
-        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-        "v2": "adds a tint preset"
-      },
+      "fill": "colour",
+      "border_colour": "colour",
       "border_width": {
         "px": [
           0,
@@ -726,18 +710,12 @@
                   100
                 ]
               },
-              "colour": {
-                "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-                "v2": "adds a tint preset"
-              }
+              "colour": "colour"
             }
           }
         ]
       },
-      "text_colour": {
-        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
-        "v2": "adds a tint preset"
-      },
+      "text_colour": "colour",
       "opacity": {
         "num": [
           0,
@@ -773,7 +751,17 @@
       "curve": "curve",
       "effect": {
         "enum": ["pop", "glow", "tick", "shake", "pulse"],
-        "note": "Plays once on entering the state."
+        "note": "Plays once on entering the state.",
+        "not_on": [
+          "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+          "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+          "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick",
+          "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
+          "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture",
+          "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control",
+          "compare_handle", "compare_label", "frame_image", "brand_strip"
+        ]
       },
       "marker": {
         "enum_per_role": {
@@ -799,10 +787,6 @@
         ],
         "v2": "space above while pinned"
       },
-      "left": { "px": [0, 160], "only_on": ["stuck"] },
-      "right": { "px": [0, 160], "only_on": ["stuck"] },
-      "below": { "px": [0, 160], "only_on": ["stuck"] },
-      "max_width": { "px": [44, 1600], "only_on": ["stuck"] },
       "min_height": {
         "px": [
           0,
@@ -987,10 +971,10 @@
     "box": 32,
     "text": 13,
     "size": 7,
-    "place": 22,
-    "states": 108,
+    "place": 21,
+    "states": 104,
     "motion": 19,
-    "total": 201
+    "total": 196
   },
   "roles": [
     {
@@ -1345,9 +1329,7 @@
     },
     "indexed_markup": [
       { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
-      { "path": "images.$row.slot", "scope": "funnel", "role": "frame_image", "key": "place.region" },
-      { "path": "images.$row.size", "scope": "funnel", "role": "frame_image", "key": "place.variant" },
-      { "path": "free_text.$row.align", "scope": "funnel", "role": "body_text", "key": "place.frame_align" },
+      { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
     ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."
