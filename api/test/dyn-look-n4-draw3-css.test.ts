@@ -190,12 +190,8 @@ const states: [string, LookValue, string][] = [
   ["open.tick", "hide", "--lg-look-tick:hide"],
   ["open.time_ms", 150, "transition-duration:150ms"],
   ["open.curve", "ease-out", "transition-timing-function:ease-out"],
-  ["stuck.left", 0, "left:0px"],
-  ["stuck.right", 12, "right:12px"],
-  ["stuck.below", 16, "bottom:calc(var(--lg-stick-offset,0px) + 16px + env(safe-area-inset-bottom,0px))"],
-  ["stuck.max_width", 448, "max-width:448px"],
+  ["stuck.min_height", 48, "min-height:48px"],
 ];
-for (const effect of ["pop", "glow", "tick", "shake", "pulse"]) states.push(["open.effect", effect, `--lg-look-effect:${effect}`]);
 it.each(states)("writes state.%s = %j only on the declared state", (key, value, declaration) => {
   const open = key.startsWith("open.");
   const role = open ? "group_box" : "pinned_bar";
@@ -205,30 +201,38 @@ it.each(states)("writes state.%s = %j only on the declared state", (key, value, 
   expect(lookCss(".root", { [role]: {} }, bp, { roles })).toBe("");
 });
 
-it("sizes a stuck bar between its insets even when a responsive row height changes", () => {
-  const bar = { "state.stuck.left": 16, "state.stuck.right": 12, "state.stuck.max_width": 448,
-    "state.stuck.min_height": 48, "state.stuck.min_height@phone": 44 };
+it.each([
+  ["pinned_bar", "stuck.left", 0],
+  ["pinned_bar", "stuck.right", 12],
+  ["pinned_bar", "stuck.below", 16],
+  ["pinned_bar", "stuck.max_width", 448],
+  ...["pop", "glow", "tick", "shake", "pulse"].map(effect => ["group_box", "open.effect", effect]),
+])("refuses %s state.%s = %j", (role, key, value) => {
+  expect(validateLook({ [role]: { [`state.${key}`]: value } }, "theme"))
+    .toMatchObject([{ path: `${role}.state.${key}`, code: "invalid_look" }]);
+});
+
+it("sizes a stuck bar when a responsive row height changes", () => {
+  const bar = { "state.stuck.min_height": 48, "state.stuck.min_height@phone": 44 };
   const css = lookCss(".root", { pinned_bar: bar }, bp, { roles });
-  expect(css).toContain("left:16px!important;right:12px!important;width:auto!important;max-width:448px!important;margin-inline:auto");
-  expect(css.split(phone)[1]).toContain("width:auto!important");
-  expect(css).not.toContain("width:100%");
+  const target = ".root .lg-continue[data-lg-stick][data-lg-stick-active]";
+  expect(css).toContain(`${target}{min-height:48px!important`);
+  expect(css.split(phone)[1]).toContain(`${target}{min-height:44px!important`);
   expect(lookCss(".root", { pinned_bar: { ...bar, "size.width": "fit" } }, bp, { roles })).not.toContain("width:auto");
 });
 
-it("applies an effect to an existing state without changing other states or the button at rest", () => {
-  const css = draw({ "state.hover.effect": "glow" }, "button");
+it("refuses hover effects and applies opacity only on hover", () => {
+  expect(validateLook({ button: { "state.hover.effect": "glow" } }, "theme"))
+    .toMatchObject([{ path: "button.state.hover.effect", code: "invalid_look" }]);
+  const css = draw({ "state.hover.opacity": 0.6 }, "button");
   expect(css).toContain(".lg-btn.lg-continue:hover");
-  expect(css).toContain("{--lg-look-effect:glow!important}");
+  expect(css).toContain("{opacity:0.6!important}");
   expect(css).not.toContain(":active");
   expect(draw({}, "button")).toBe("");
 });
 
 it.each([
   ["group_box", "anchor", "tl tr bl br"],
-  ["popup", "region", "inline top bottom"],
-  ["back_button", "region", "under_header_left in_card below_card footer beside_progress in_header"],
-  ["compare_label", "region", "each_side bottom"],
-  ["group_box", "region", "full peek"],
   ["popup", "variant", "card sheet full sheet_card toast side_drawer"],
   ["button", "variant", "fill outline soft text_link"],
   ["slider", "variant", "ruler single dual_range stepper from_to radial"],
@@ -237,11 +241,23 @@ it.each([
   ["answer_card", "variant", "photo_band round_pop label_over label_under small_icon"],
   ["answer_text", "variant", "plain pill band"],
   ["progress_row", "variant", "continuous segments"],
-  ["progress_track", "variant", "numbered filled_circles dots bar segments down_page"],
   ["progress_fill", "variant", "tick filled number"],
   ["progress_label", "variant", "centred_label"],
-  ["frame_image", "region", "above_section below_section above_header below_footer"],
   ["frame_image", "variant", "s m l"],
+])("refuses removed %s place.%s choices", (role, field, options) => {
+  for (const value of options.split(" ")) {
+    expect(validateLook({ [role]: { [`place.${field}`]: value } }, "theme"))
+      .toMatchObject([{ path: `${role}.place.${field}`, code: "invalid_look" }]);
+  }
+});
+
+it.each([
+  ["popup", "region", "inline top bottom"],
+  ["back_button", "region", "under_header_left in_card below_card footer beside_progress in_header"],
+  ["compare_label", "region", "each_side bottom"],
+  ["group_box", "region", "full peek"],
+  ["progress_track", "variant", "numbered filled_circles dots bar segments down_page"],
+  ["frame_image", "region", "above_section below_section above_header below_footer"],
   ["body_text", "frame_align", "left center right"],
 ])("leaves %s place.%s to markup", (role, field, options) => {
   for (const value of options.split(" ")) {
@@ -251,9 +267,13 @@ it.each([
   }
 });
 
+it("refuses indexed frame_image place.variant values", () => {
+  const funnel = { frame_image: { "place.variant": { items: { 0: "s", 1: "l" } } } };
+  expect(validateLook(funnel, "funnel")).toMatchObject([{ path: "frame_image.place.variant", code: "invalid_look" }]);
+});
+
 it.each([
   ["frame_image", "place.region", "above_header", "below_footer"],
-  ["frame_image", "place.variant", "s", "l"],
   ["body_text", "place.frame_align", "left", "right"],
 ])("keeps indexed %s %s values in the funnel markup reader", (role, key, first, next) => {
   const funnel = { [role]: { [key]: { items: { 0: first, 1: next } } } };
