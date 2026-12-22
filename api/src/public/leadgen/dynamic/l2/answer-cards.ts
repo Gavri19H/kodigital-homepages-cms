@@ -3,6 +3,8 @@ import { inputCss, switchCss, whole } from "../r6-p03/appearance";
 import { baseTokenForRole, isFunnelTokenRole, readButtonStyle, type EffectiveFunnelDesign } from "../../designs/theme";
 import type { ThemeDyn } from "../../designs/theme-dyn";
 import { defaultFunnelDesign } from "../../designs/default-funnel/tokens";
+import { lookCss } from "../../look/css";
+import { registerLookRoleExtra, type LookRoleExtra } from "../../look/extras";
 import { answerGridWidthCss } from "../l3/section-layout";
 import { isChoiceType } from "./shared/answer-label";
 import { sidePicturePixels, TILE_SIZE_PX } from "./shared/media-markup";
@@ -20,6 +22,40 @@ function attr(name: string, value: unknown): string {
 const picked = ':is(.lg-selected,[aria-checked="true"],[aria-pressed="true"],[data-selected="true"])';
 const words = ":is(.lg-btn-label,.lg-card-title,.lg-card-desc,.lg-tscard-title,.lg-tscard-subtitle,.lg-l2-sub,.lg-answer-label)";
 const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,#1b3a5c)))";
+
+// The native field carries the part tag. Both converted controls are in its
+// sibling, including after a unit change. Reuse the role writer for that scope.
+// Only the original tagged-ancestor form matches, never the sibling scope.
+const source = /^(.*\[data-lg-look=[^\]]+\]) (?:\.lg-input|\[data-l2-units\] > button)$/;
+const realm = globalThis as typeof globalThis & { __lgConvertedLooks?: LookRoleExtra[] };
+const convertedLooks = realm.__lgConvertedLooks ??= ["input", "unit_switch"].map<LookRoleExtra>(role => ({
+  role,
+  css(values, selectors) {
+    const keys = role === "input" ? /^(size\.height|text\.line_height)(@|$)/ : /^size\.width(@|$)/;
+    const saved = Object.fromEntries(Object.entries(values).filter(([key]) => keys.test(key)));
+    if (!Object.keys(saved).length) return "";
+    let css = "";
+    for (const selector of selectors) {
+      const part = source.exec(selector)?.[1];
+      if (part) css += lookCss(`${part} + .l2-number`, { [role]: saved }, defaultFunnelDesign.breakpoints);
+    }
+    if (role === "input") return css;
+
+    // A fixed switch width can lower the 5rem preset in numberAppearanceCss.
+    const buttons = selectors.map(s => s + ':where(.l2-number[data-p03-look="underline"] [data-l2-unit])').join(",");
+    const { desktopMin, mobileMax } = defaultFunnelDesign.breakpoints;
+    for (const suffix of ["", "@desktop", "@phone"]) {
+      const width = saved["size.width" + suffix];
+      if (typeof width !== "string") continue;
+      const floor = width.endsWith("px") ? `min(5rem,${width})` : "5rem";
+      const rule = `${buttons}{min-width:${floor}!important}`;
+      const query = suffix === "@phone" ? `max-width: ${mobileMax}` : `min-width: ${desktopMin}`;
+      css += suffix ? `@container lg-page (${query}){${rule}}` : rule;
+    }
+    return css;
+  },
+}));
+for (const extra of convertedLooks) registerLookRoleExtra(extra);
 
 // The picked tick is on when the look shows it, or when no look hides it and the theme field is on.
 const pickedTick = (field: unknown, tick: unknown) => tick === "show" || (tick !== "hide" && field === true);
