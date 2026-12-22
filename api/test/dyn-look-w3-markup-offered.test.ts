@@ -24,8 +24,10 @@ it("offers each markup key exactly where the role has a drawing row", () => {
     const keys = tabKeys(role);
     for (const key of markupKeys) {
       const mapped = map.rowsForKey(role, key).some(row => row.kind === "look");
-      expect(keys.includes(key), `${role} ${key} in tabs`).toBe(mapped);
-      expect(panelKeyOffered(role, key), `${role} ${key}`).toBe(mapped);
+      const perItem = LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.role === role && f.key === key);
+      if (perItem) expect(mapped, `${role} ${key} on the item`).toBe(true);
+      expect(keys.includes(key), `${role} ${key} in tabs`).toBe(mapped && !perItem);
+      expect(panelKeyOffered(role, key), `${role} ${key}`).toBe(mapped && !perItem);
     }
     for (const scope of ["theme", "funnel"] as const) {
       const scoped = lookPanelRole(role, undefined, scope).tabs.flatMap(tab => tab.keys.map(item => item.key));

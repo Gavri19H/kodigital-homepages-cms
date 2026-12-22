@@ -4,7 +4,7 @@
 // Everything here is read from the look shape, the role files and the mapping rows: no per-part look code, no second
 // stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
-import { isRowMembership } from "../../../public/leadgen/look/binding-fields";
+import { indexedField, isRowMembership } from "../../../public/leadgen/look/binding-fields";
 import { MAP_ROWS, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
 import { lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
@@ -124,6 +124,7 @@ export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "p
   const spec = lookSpecOf(key);
   if (typeof spec === "object" && spec.reader === "markup") {
     const base = parseLookKey(key)!.base;
+    if (indexedField(role, base)) return false;
     return rowsForKey(role, base).some(row => row.kind === "look" && (scope === "part" || !isRowMembership(row.binding)));
   }
   return true;

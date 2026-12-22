@@ -40,7 +40,9 @@ const samples = [
   { row: label, value: "label", stored: true },
   { row: label, value: "no_label", stored: false },
   { row: marker, value: "outline", stored: "outline" },
-  { row: mapping("chart_drawing", "box.bar_colour", colour.binding), value: "#Ab12Cd", stored: "own_Ab12Cd" },
+  { row: mapping("chart_drawing", "box.bar_colour", { kind: "widget", owner: "part", path: "", valueMap: [],
+    owns: ["props.bars.items.$row.colour"], fields: [{ role: "chart_drawing", key: "box.bar_colour", path: "props.bars.items.$row.colour" }] }),
+    value: { items: { 0: "#Ab12Cd" } }, stored: "own_Ab12Cd" },
   { row: mapping("chart_drawing", "box.bar_colour_mode", { owner: "part", path: "props.dyn.chart.bar_colour", valueMap: [] }),
     value: "per_bar", stored: "per_bar" },
   { row: mapping("brand_strip", "place.brand_slot", { owner: "frame", path: "brand_logos.slot", valueMap: [] }),
@@ -49,8 +51,12 @@ const samples = [
     value: "center", stored: "center" },
   { row: mapping("chart_drawing", "place.segment_count", { owner: "part", path: "props.bars.segments.count", valueMap: [] }),
     value: 6, stored: 6 },
-  { row: mapping("footer_row", "text.list_style", { owner: "part", path: "props.dyn.icon_list_style.marker", valueMap: [] },
-    { tick: { "text.list_style": "check" } }), value: "check", stored: "tick" },
+  { row: mapping("footer_row", "text.list_style", { kind: "widget", owner: "frame", path: "", valueMap: [],
+    owns: ["footer.blocks.$row.list_style"], fields: [{ role: "footer_row", key: "text.list_style", path: "footer.blocks.$row.list_style" }] }),
+    value: { items: { 0: "check" } }, stored: "check" },
+  { row: mapping("frame_image", "place.frame_align", { kind: "widget", owner: "frame", path: "", valueMap: [],
+    owns: ["images.$row.align"], fields: [{ role: "frame_image", key: "place.frame_align", path: "images.$row.align" }] }),
+    value: { items: { 0: "right" } }, stored: "right" },
   { row: mapping("chart_drawing", "place.variant", { owner: "part", path: "props.bars.look", valueMap: [] },
     { segments: { "place.variant": "segments" } }), value: "segments", stored: "segments" },
 ];
@@ -119,7 +125,10 @@ describe("markupRecord", () => {
     expect(keys.sort()).toEqual([...new Set(samples.flatMap(s => s.row.look))].sort());
     for (const { row, value, stored } of samples) {
       const look = { [row.look[0]!]: value }, looks = { [row.role]: look };
-      const record = row.binding.owner === "part" ? part : { progress: {} };
+      const record = row.binding.owner === "part"
+        ? { ...part, props: { bars: { items: [{ label: "First", value: { num: 1 } }] } } }
+        : { progress: {}, footer: { blocks: [{ type: "list", items: ["First"] }] },
+          images: [{ id: "first", slot: "below_footer", alt: "First", url: "https://example.test/first.png" }] };
       const view = markupRecord(record, looks, [row]);
       expect(view, row.control).not.toBe(record);
       expect(oldFieldOf(row, view), row.control).toEqual({ stored, look });
@@ -139,7 +148,9 @@ describe("markupRecord", () => {
   it("T-d2 inversion never reaches the decision or the store", () => {
     for (const { row, value, stored } of samples) {
       const node = structuredClone(part), section = { content_json: { components: [node] } };
-      const frame = { progress: { style: "bar", color_role: "accent" } };
+      node.props = { bars: { items: [{ label: "First", value: { num: 1 } }] } };
+      const frame = { progress: { style: "bar", color_role: "accent" }, footer: { blocks: [{ type: "list", items: ["First"] }] },
+        images: [{ id: "first", slot: "below_footer", alt: "First", url: "https://example.test/first.png" }] };
       const looks = { [row.role]: { [row.look[0]!]: value } };
       const record = row.binding.owner === "part" ? node : frame;
       // The decision and an unrelated save both read the same objects handed to the reader.

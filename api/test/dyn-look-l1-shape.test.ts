@@ -185,14 +185,19 @@ KEYS.forEach(({ key, spec: raw }, i) => {
   const spec: Spec = perRole ? { enum: perRole[role]! } : raw;
   const { good, bad } = samples(spec);
   const group = key;
-  for (const v of good) TABLE.push({ group, name: `${key} accepts ${show(v)}`, input: one(role, key, v), where: "theme", valid: true });
-  for (const v of bad) TABLE.push({ group, name: `${key} rejects ${show(v)}`, input: one(role, key, v), where: "theme", valid: false, path: `${role}.${key}` });
+  const field = LOOK_SHAPE.field_forms?.indexed_markup.find(f => f.role === role && f.key === key);
+  const where = field?.scope ?? "theme";
+  for (const v of good) TABLE.push({ group, name: `${key} accepts ${show(v)}`,
+    input: one(role, key, field ? { items: { 0: v } } : v), where, valid: true });
+  for (const v of bad) TABLE.push({ group, name: `${key} rejects ${show(v)}`,
+    input: one(role, key, field ? { items: { 0: v } } : v), where, valid: false, path: `${role}.${key}${field ? ".items.0" : ""}` });
   TABLE.push({ group, name: `${key} rejects null`, input: one(role, key, null), where: "funnel", valid: false, path: `${role}.${key}` });
-  // Desktop twin: same rule; the key carries "@desktop".
-  TABLE.push({ group, name: `${key}@desktop accepts ${show(good[0])}`, input: one(role, `${key}@desktop`, good[0]), where: "part", valid: true });
+  // A width suffix cannot turn a per-item setting into a free value.
+  for (const [suffix, scope] of [["@desktop", "part"], ["@phone", "funnel"]] as const) {
+    TABLE.push({ group, name: `${key}${suffix} ${field ? "rejects" : "accepts"} ${show(good[0])}`,
+      input: one(role, key + suffix, good[0]), where: scope, valid: !field, path: `${role}.${key}${suffix}` });
+  }
   TABLE.push({ group, name: `${key}@desktop rejects ${show(bad[0])}`, input: one(role, `${key}@desktop`, bad[0]), where: "part", valid: false, path: `${role}.${key}@desktop` });
-  // v2 phone twin: same rule; the key carries "@phone".
-  TABLE.push({ group, name: `${key}@phone accepts ${show(good[0])}`, input: one(role, `${key}@phone`, good[0]), where: "funnel", valid: true });
   TABLE.push({ group, name: `${key}@phone rejects ${show(bad[0])}`, input: one(role, `${key}@phone`, bad[0]), where: "theme", valid: false, path: `${role}.${key}@phone` });
   // v2 enum_per_role: refused on a role it does not list.
   const other = perRole && ROLE_IDS.find(r => !Object.hasOwn(perRole, r));

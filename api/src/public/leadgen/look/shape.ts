@@ -376,6 +376,10 @@ export function lookValidator(shape: LookShape): {
           }
           continue;
         }
+        if (indexedMarkup.some(d => d.role === role && d.key === hit.info.base)) {
+          add(path, `${hit.label} must be set per item.`);
+          continue;
+        }
         const extra = where === "part" && (partForms.get(`${role}:${hit.info.base}`) ?? partForms.get(hit.info.base));
         const problem = valueProblem(extra ? { oneOf: [spec, extra] } : spec, value, hit.label);
         if (problem) add(path, problem);
