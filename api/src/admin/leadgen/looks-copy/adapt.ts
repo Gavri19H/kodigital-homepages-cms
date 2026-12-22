@@ -3,7 +3,7 @@
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { buttonSettings, localMeasurement, propose } from "./propose";
 import { lookIssue } from "./proposal-schema";
-import { lookSources, effectiveLook } from "../../../public/leadgen/look/index";
+import { declareElements, lookSources, effectiveLook } from "../../../public/leadgen/look/index";
 import type { RoleId, StoredLooks } from "../../../public/leadgen/look/index";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
 import { locatePart } from "./save-plan";
@@ -168,7 +168,7 @@ export const TABLE: {
       "text.align": "progress_row", "text.font": "progress_row", "space.above": "progress_row",
       "text.colour": "progress_label", "state.picked.text": "progress_label", "text.size": "progress_label", "text.case": "progress_label", "text.letter-spacing": "progress_label", "text.line-height": "progress_label", // X46
     }, "header row": "header_row", "header text": "header_row",
-    "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar",
+    "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar", toast: "popup",
   },
   props: {
     // Text size keeps half pixels (shape step 0.5): 14.5px must not round to 15.
@@ -183,6 +183,10 @@ export const TABLE: {
     "text.italic": { conv: pick("text.italic", { italic: true, oblique: true, normal: false }, "style not italic/normal") },
     "text.decoration": { conv: pick("text.decoration", { none: "none", underline: "underline", "line-through": "strike" }, "decoration not in the list") },
     "box.fill": { conv: colourKey("box.fill.colour") },
+    "fade.height": { conv: pxKey("box.overlay.height") },
+    "fade.stop": { conv: pxKey("box.overlay.stop") },
+    "toast.above": { conv: pxKey("place.above") },
+    "toast.below": { conv: pxKey("place.below") },
     "box.border": { conv: (v) => { if (v === "none") return [["box.border.style", "none"]]; const b = border(v); return typeof b === "string" ? b : [["box.border.width", b.width], ["box.border.style", b.style], ["box.border.colour", b.colour]]; } },
     "box.corners": { conv: corners },
     "picture.corners": { conv: corners },
@@ -575,8 +579,11 @@ export function toV1(
     if (!c || !c.pairs.length) continue;
     // r3: written differently but drawn the same as the theme at this width (e.g. a layered shadow that is "none"): not "different here"
     if (c.pairs.every(([k, v]) => same(v, (at === "desk" ? theme[c.role]?.[k + suffix] : undefined) ?? theme[c.role]?.[k]))) continue;
-    // ponytail: frame roles are theme-level in v1 (CONTRACT §22 X13); listed as named residuals for G2
-    if (FRAME_ROLES.has(c.role)) { miss(e, "exception", "frame role is theme-level in v1 (CONTRACT §22 X13)", c.role); continue; }
+    // A frame element is theme-only (X13). A part may also declare that role, e.g. a pinned button.
+    if (FRAME_ROLES.has(c.role) && !(e.role.startsWith("part-") && declareElements(e.role.split(" › ")[0]!).some(el => el.role === c.role))) {
+      miss(e, "exception", "frame role is theme-level in v1 (CONTRACT §22 X13)", c.role);
+      continue;
+    }
     const locs = locate(e);
     if (!locs.length) {
       const r = fromType.get(e);
@@ -664,6 +671,50 @@ export function toV1(
       if (!base || !base.test(x.key)) continue;
       if (!parts.some((y) => y.card === x.card && y.section === x.section && y.partType === x.partType && y.partIndex === x.partIndex && y.role === x.role && y.key === k && y.item === x.item))
         parts.push({ ...x, key: k, value: v });
+    }
+  }
+  // Resolve numeric exceptions first. A flexible answer spans the same column
+  // gutters at different widths. A single sample or a fixed grid is insufficient.
+  const answer = theme.answer_card, base = "size.width", wide = base + suffix;
+  if (deskW && keepRole("answer_card") && !lookIssue("answer_card", base, "fill", shape)) {
+    type Sample = Observation & { answerSpan?: { column: number; left: number; right: number } };
+    const sets = new Map<string, Sample[]>();
+    for (const x of obs) {
+      if (x.prop !== "box.width" || v1Role(x.el, x.prop) !== "answer_card") continue;
+      const id = [x.funnel, x.origCard, x.section ? partKey(x) : x.role].join("\u0000");
+      if (!sets.has(id)) sets.set(id, []);
+      sets.get(id)!.push(x);
+    }
+    const flexible: Sample[] = [];
+    let shared = true, matches = false;
+    for (const rows of sets.values()) {
+      const phone = rows.find(x => x.width === phoneW), desk = rows.find(x => x.width === deskW);
+      const span = phone?.answerSpan;
+      const fills = phone && span && desk?.answerSpan && Math.abs(desk.answerSpan.column - span.column) > 2 &&
+        rows.every(x => x.answerSpan && Math.abs(x.answerSpan.left - span.left) <= 2 && Math.abs(x.answerSpan.right - span.right) <= 2 &&
+          Math.abs(parseFloat(x.orig) - parseFloat(phone.orig) - (x.answerSpan.column - span.column)) <= 2);
+      if (fills) {
+        flexible.push(phone);
+        if (phone.orig === answer?.[base] && desk.orig === answer[wide]) matches = true;
+      } else if (!parts.some(y => y.role === "answer_card" && y.key === base && partKey(y) === partKey(rows[0]!))) shared = false;
+    }
+    const promote = shared && matches;
+    if (promote && answer) answer[base] = answer[wide] = "fill";
+    if (!shared && matches && o.rulesOnly && answer) {
+      miss({ card: "", role: "answer_card", prop: "box.width", width: deskW, value: String(answer[base]) },
+        "rule", "mixed answer layouts need located width exceptions", "answer_card");
+      delete answer[base];
+      delete answer[wide];
+    }
+    for (const x of flexible) {
+      if (o.rulesOnly || (o.cards && !o.cards.includes(x.origCard)) || !x.section || !x.partType || x.partIndex === undefined) continue;
+      const own = parts.filter(y => y.role === "answer_card" && partKey(y) === partKey(x) && (y.key === base || y.key === wide));
+      if (promote && !own.length) continue;
+      for (const key of [base, wide]) {
+        const prev = own.find(y => y.key === key);
+        if (prev) prev.value = "fill";
+        else parts.push({ card: x.origCard, section: x.section, partType: x.partType, partIndex: x.partIndex, role: "answer_card", key, value: "fill" });
+      }
     }
   }
   parts.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex || cmp(a.role, b.role) || cmp(a.key, b.key) || cmp(a.item ?? "", b.item ?? ""));
