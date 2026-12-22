@@ -14,7 +14,7 @@ export const role: RoleDef = {
   id: "divider", label: "Divider", owner: "S5",
   elements: [
     { part: "part-divider", selector: ".lg-spacer.lg-spacer-line" },
-    { part: "part-divider", selector: ".lg-spacer.lg-spacer-line > span:not(.lg-divider-row)" },
+    { part: "part-divider", selector: ".lg-spacer.lg-spacer-line > span:not(.lg-divider-row)", sizedItem: "shrink" },
     { part: "part-divider", selector: ".lg-spacer-line > .lg-divider-row > .lg-divider-stroke" },
   ],
 };

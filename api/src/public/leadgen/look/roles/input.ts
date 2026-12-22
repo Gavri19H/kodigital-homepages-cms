@@ -22,6 +22,8 @@ export const role: RoleDef = {
   elements: [
     { part: "part-dropdown", selector: FIELD },
     { part: "part-number", selector: FIELD },
+    { part: "part-number", selector: FIELD + ":where([data-l2-proxy])", sizedItem: "share",
+      only: ["size.width", "size.basis", "place.bleed", "box.pad.left", "box.pad.right"] },
     { part: "part-email", selector: FIELD },
     { part: "part-date", selector: FIELD },
     { part: "part-free-text", selector: FIELD },

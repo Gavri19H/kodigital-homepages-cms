@@ -37,6 +37,7 @@ export interface RoleElement {
   list?: string;
   /** Draw only these look keys on this element. Omit for the full role. */
   only?: string[];
+  sizedItem?: "shrink" | "share";
   inner?: boolean;
   ownLayout?: boolean;
   fixedEdge?: "bottom" | "top";
