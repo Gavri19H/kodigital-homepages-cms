@@ -75,6 +75,18 @@ describe("box and size declarations in the page, canvas, preview and Play sheets
     expect(titles).not.toContain("display:inline-block");
   });
 
+  it("leaves a date input's inline display:none in control when the part requests visible", () => {
+    // mountDateLook replaces the native .lg-input and sets aria-hidden, without setting hidden.
+    const part = { look: { input: { "box.visible": true } } };
+    const tag = `[data-lg-look="${lookAttrs(part)["data-lg-look"]}"]`;
+    const css = themeLookSheet(LOOK_SCOPE, { saved: { input: { "box.visible": false } } }, BP) +
+      partLookSheet(LOOK_SCOPE, [part], BP);
+    const rules = i4.lookDeclarations(`<style>${css}</style>`, "input", [".lg-input"]);
+    for (const target of [`.lg-input${tag}`, `${tag} .lg-input`]) {
+      expect(rules.get(`input: ${target}:not([hidden])`)).toBe("display:revert");
+    }
+  });
+
   it("maps size.box_sizing to the content and border boxes", () => {
     checkPasses({ "size.box_sizing": "border", "size.box_sizing@desktop": "content", "size.box_sizing@phone": "content" },
       ["box-sizing:border-box!important", "box-sizing:content-box!important", "box-sizing:content-box!important"]);
