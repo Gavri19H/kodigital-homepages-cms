@@ -32,8 +32,8 @@ export interface LookRoleExtra {
 }
 
 type Registry = { sheet: Set<LookSheetExtra>; role: Set<LookRoleExtra> };
-const registry: Registry = (globalThis as typeof globalThis & { __lgLookExtras?: Registry }).__lgLookExtras ??=
-  { sheet: new Set(), role: new Set() };
+const realm = globalThis as typeof globalThis & { __lgLookExtras?: Registry };
+const registry: Registry = realm.__lgLookExtras ?? { sheet: new Set(), role: new Set() };
 
 /** CR-S9-2: adds a sheet extra; returns the function that removes it. */
 export function registerLookSheetExtra(extra: LookSheetExtra): () => void {
@@ -45,6 +45,23 @@ export function registerLookSheetExtra(extra: LookSheetExtra): () => void {
 export function registerLookRoleExtra(extra: LookRoleExtra): () => void {
   registry.role.add(extra);
   return () => { registry.role.delete(extra); };
+}
+
+if (!realm.__lgLookExtras) {
+  realm.__lgLookExtras = registry;
+  // Native checkboxes ignore borders, corners and padding. Keep the switch's own knob and the real input.
+  registerLookRoleExtra({
+    role: "answer_tick",
+    css(values, selectors) {
+      if (!Object.keys(values).some(key => key.startsWith("box."))) return "";
+      const boxes = selectors.filter(s => s.includes("[data-l2-tick]") && !s.includes("::"));
+      if (!boxes.length) return "";
+      const box = `:is(${boxes.join(",")}):not([role=switch])`;
+      return `${box}{-webkit-appearance:none;appearance:none;position:relative;box-sizing:border-box;border:1px solid currentColor;cursor:pointer}` +
+        `${box}:checked::after{content:"✓" / "";position:absolute;inset:0;display:grid;place-content:center;line-height:1;pointer-events:none}` +
+        `${box}:focus-visible{outline:2px solid currentColor;outline-offset:2px}${box}:disabled{opacity:.5;cursor:default}`;
+    },
+  });
 }
 
 /** The registered sheet extras, in registration order. */

@@ -419,7 +419,9 @@ function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, incl
   const r = `:is(${sels.join(",")})`;
   const { open, box } = boxesOf(registry);
   const downs = Array.from({ length: DOWN }, (_, d) => `> ${`*${LAST}${open} > `.repeat(d)}${r}${LAST}`);
-  const prev = `:is(${r},*${open}:has(${downs.join(",")}))${SHOWN}`;
+  // A label skipped on the way to the preceding role cannot itself supply a gap.
+  const shownLabel = sels.includes(LABEL) ? `:not(${LABEL}:has(+ ${HIDES_LABEL}))` : "";
+  const prev = `:is(${r},*${open}:has(${downs.join(",")}))${SHOWN}${shownLabel}`;
   // Only the spacing reset can reach a skipped title. The stored gap still applies to the first shown path alone.
   const allowed = includeEmptyTitle ? `${FIRST},${EMPTY_TITLE}` : FIRST;
   const limits = [`:scope *:not(${allowed})`, `:scope ${"> * ".repeat(CLIMB)}> *`, ...box ? [`:scope ${box} *`, `:scope${box} *`] : []];
@@ -440,15 +442,14 @@ const stateForms = (scope: string, el: El, part: string, partScope: string | und
   part.includes("&") ? forms(scope, el, partScope, s => part.replaceAll("&", s))
     : endsWithSelector(part, el.sel) ? forms(scope, { sel: part, pseudo: el.pseudo }, partScope) : [];
 
-// `display` is the one declaration without !important, on elements that are not [hidden]: the hidden
-// attribute and a script's inline display:none must keep hiding a laid-out element (~72 such places in public/leadgen).
+// Only box.visible=false makes display important. Layout must respect [hidden] and a script's inline display:none.
 // :not([hidden]) goes before a trailing pseudo-element (nothing is ever written after one). Repeated selectors once.
 const PSEUDO_END = /(::before|::after)?$/;
 const rule = (list: readonly string[], decls: readonly Decl[]) => {
   const selectors = [...new Set(list)];
   const rest = decls.filter(([p]) => p !== "display");
   // Visibility can hide a laid-out element. Otherwise keep layout ahead of the inline-block fallback.
-  const display = decls.find(([p, v]) => p === "display" && v === "none") ?? decls.find(([p]) => p === "display");
+  const display = decls.find(([p, v]) => p === "display" && v.startsWith("none")) ?? decls.find(([p]) => p === "display");
   return (rest.length ? `${selectors.join(",")}{${rest.map(([p, v]) => `${p}:${v}!important`).join(";")}}` : "") +
     (display ? `${selectors.map(sel => sel.replace(PSEUDO_END, ":not([hidden])$1")).join(",")}{display:${display[1]}}` : "");
 };
@@ -500,6 +501,8 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
   const mobile: string[] = [];
   const desktop: string[] = [];
   const phone: string[] = [];
+  const min = breakpoints?.desktopMin;
+  const max = breakpoints?.mobileMax;
   for (const role of LOOK_ROLES) {
     const values = Object.hasOwn(looks, role) ? looks[role] : undefined;
     const def = registry.get(role);
@@ -522,6 +525,19 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     // The unqualified rule also covers the gap between mobileMax and desktopMin.
     const textBase = (selector: string, phone = false) => themeTextSize(opts.design ?? getFunnelDesign(), role, selector, phone);
     const context = { role, textBase, design: opts.design };
+    // A normal responsive show cannot undo an important hide. Limit the base hide to the widths it owns.
+    if (extras && base.get("box.visible") === false) {
+      const widths = [];
+      if (twins.get("box.visible") === true && typeof min === "string" && DESKTOP_MIN.test(min)) widths.push(`(width < ${min})`);
+      if (phones.get("box.visible") === true && typeof max === "string" && DESKTOP_MIN.test(max)) widths.push(`(width > ${max})`);
+      if (widths.length) {
+        const hide: string[] = [];
+        write(hide, scope, def, registry, opts.partScope,
+          { ...context, has: k => k === "box.visible", get: k => k === "box.visible" ? false : undefined });
+        if (hide.length) mobile.push(`@container lg-page ${widths.join(" and ")}{${hide.join("")}}`);
+        base.delete("box.visible");
+      }
+    }
     write(mobile, scope, def, registry, opts.partScope, { ...context, has: k => base.has(k), get: k => base.get(k) });
     write(desktop, scope, def, registry, opts.partScope,
       { ...context, has: k => twins.has(k), get: k => twins.has(k) ? twins.get(k) : base.get(k) });
@@ -534,8 +550,6 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, registry, opts.partScope, values, bad));
   }
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
-  const min = breakpoints?.desktopMin;
-  const max = breakpoints?.mobileMax;
   // v2 @phone: built like the desktop block at mobileMax, only for phone declarations (including resets).
   const phoneBlock = phone.length && typeof max === "string" && DESKTOP_MIN.test(max)
     ? `@container lg-page (max-width: ${max}){${phone.join("")}}` : "";
@@ -585,6 +599,20 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (!els.length) return;
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
   baseDecls.push(...writeBox(c), ...writePlacement(c));
+  // The plain stroke shares the divider's fixed width. Its wrapper's borders and the
+  // stroke's margins must not shrink it. The two strokes beside a word still share the row.
+  if (def.id === "divider" && c.has("size.width")) {
+    const stroke = els.find(el => el.sel.endsWith("> span:not(.lg-divider-row)"));
+    const shrink = String(c.get("size.width")).endsWith("px") ? "0" : "1";
+    if (stroke) out.push(rule(forms(scope, stroke, partScope), [["flex-shrink", shrink]]));
+  }
+  // Unit inputs normally divide the row from a zero flex basis. Use their own width
+  // when given one, including a bleed width, unless the author set the row share.
+  if (def.id === "input" && c.get("size.basis") === undefined &&
+      (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
+    const field = els.find(el => el.sel === ".lg-input");
+    if (field) out.push(rule(forms(scope, { ...field, sel: field.sel + ":where([data-l2-proxy])" }, partScope), [["flex", "none"]]));
+  }
   // S2-T3u: an answer's title is a span, inline where its card or button is a block, and a width draws nothing on an
   // inline span: a stored px or % width also makes the title inline-block (a flex or grid item ignores it). The titles
   // only: answer_text's plain answer button (the button itself) keeps its own flex layout.
@@ -596,6 +624,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const { textBase } = c;
   const scaled = typeof scale === "number" && textBase ? (selector: string): Decl => {
     const size = textBase(selector);
+    if (scale !== 1 && (size.startsWith("var(") || size.endsWith("pt"))) return ["font-size", `calc(${size} * ${scale})`];
     return ["font-size", scale === 1 ? size : scaleCssLength(size, scale)];
   } : undefined;
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
@@ -615,17 +644,21 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     out.push(rule(forms(scope, el, partScope), decls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
     out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", above[1]]]));
   }
-  // One label selector covers several theme rules. Keep their specificity equal so an exact size
+  // One role selector can cover several theme rules. Keep their specificity equal so an exact size
   // in a later pass or on a part can still replace the scaled size.
-  if (scaled && (def.id === "progress_label" || def.id === "field_label")) {
-    const progress = def.id === "progress_label";
-    const label = els.find(el => el.sel === (progress ? "[data-lg-progress-label]" : ".lg-label"));
-    const variants = progress ? [".lg-frame-progress-label,.lg-frame-progress--percent *", "[data-lg-dyn-progress] *"]
-      : [":has(+ .lg-input,+ .lg-field-box > .lg-input,+ .lg-field-boxed > .lg-dropdown)"];
-    if (label) for (const variant of variants) {
-      const sel = `${label.sel}:where(${variant})`;
+  if (scaled) {
+    const variants: Record<string, string[]> = {
+      progress_label: ["[data-lg-progress-label]", ".lg-frame-progress-label,.lg-frame-progress--percent *", "[data-lg-dyn-progress] *"],
+      field_label: [".lg-label", ":has(+ .lg-input,+ .lg-field-box > .lg-input,+ .lg-field-boxed > .lg-dropdown)"],
+      back_button: [".lg-frame-back .lg-back", ".lg-frame-back--round_icon *"],
+      input: [".lg-input", "[data-l2-look=big],[data-l2-look=big] *"],
+    };
+    const [selector, ...matches] = variants[def.id] ?? [];
+    const element = els.find(el => el.sel === selector);
+    if (element) for (const variant of matches) {
+      const sel = `${element.sel}:where(${variant})`;
       const fontSize = scaled(sel);
-      if (fontSize[1] !== scaled(label.sel)[1]) out.push(rule(forms(scope, { ...label, sel }, partScope), [fontSize]));
+      if (fontSize[1] !== scaled(element.sel)[1]) out.push(rule(forms(scope, { ...element, sel }, partScope), [fontSize]));
     }
   }
   for (const before of LOOK_ROLES) {
@@ -820,7 +853,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // wrapper it needs a :has inside a :has). Upgrade path: the wider rule when check 7 finds such a gap.
     // In an @scope as well (the page root), like every X32 rule: a browser without @scope then draws none of them.
     inBlock("@scope (:root)", ":where(:scope *)", () => {
-      const pair = `:has(> ${s.r} + ${me},> ${s.r} + ${HIDDEN} + ${me})`;
+      // This match is inside :has, so exclude the hidden-label pair from the field side.
+      const next = r === "field_label" ? `${me}:not(${LABEL} + ${HIDES_LABEL})` : me;
+      const pair = `:has(> ${s.r} + ${next},> ${s.r} + ${HIDDEN} + ${me})`;
       zero([`*${pair}${visible}`], ["row-gap"]);
       if (!above) answerEdge("top", pair);
       // X41: a skipped element that draws nothing keeps no margin there (an empty one's collapses into the gap).

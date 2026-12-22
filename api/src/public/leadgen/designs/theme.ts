@@ -2976,10 +2976,33 @@ function scaleDisplayFontSizes(design: EffectiveFunnelDesign, factor: number): v
  * elements of the same role don't compound the factor. */
 export function themeTextSize(design: EffectiveFunnelDesign, role: string, selector: string, phone: boolean): string {
   switch (role) {
+    case "info_card_text":
+    case "highlight":
+      if (selector.startsWith("h1.lg-headline")) return phone ? design.headline.fontSizeMobile : design.headline.fontSizeDesktop;
+      if (selector.startsWith("h2.lg-text-heading")) return role === "highlight" ? "1.5rem" : "1.5em";
+      if (selector.startsWith("p.lg-subheadline")) return "15px";
+      return selector === "div.lg-legal" ? "0.75rem" : "1rem";
     case "headline":
       if (selector === "h2.lg-text-heading") return "1.5em";
       return phone ? design.headline.fontSizeMobile : design.headline.fontSizeDesktop;
     case "sub_line": return "15px";
+    case "body_text":
+      if (selector === "span.lg-badge-text") return design.reassuranceBadge.fontSize;
+      if (selector === "span.lg-secure-badge-text") return design.secureFormBadge.fontSize;
+      if (selector === "span.lg-trustbar-text") return design.trustBar.fontSize;
+      return "1rem";
+    case "chip": return selector === ".lg-category" ? design.categoryLabel.fontSize : "0.8em";
+    case "big_number":
+      return selector === "figure.lg-dyn-highlight > strong" ? "var(--lg-dyn-number-size,var(--lg-space-xxl))" : "1rem";
+    case "chart_label":
+      // The chart host also scales. Resolve its nested labels from the root just once.
+      if (selector === "div.lg-dyn-visual--line svg > text") return "0.8rem";
+      if (selector === "div[data-lg-dyn-line-note]") return "0.75rem";
+      if (selector === "span[data-lg-ring-word]") return "0.6875rem";
+      if (selector.includes("scale-ticks") || selector.includes("scale-reference-mark")) return "0.74375rem"; // .875 × .85
+      if (selector.includes("data-lg-dyn-scale-") || selector === "div.lg-dyn-visual--cycle > div > span" ||
+          selector === "div[data-lg-dyn-line-callout]") return "0.875rem";
+      return "1rem";
     case "helper_text":
     case "error_text": return design.validation.errorFontSize;
     case "legal_text": return "0.75rem";
@@ -2996,13 +3019,17 @@ export function themeTextSize(design: EffectiveFunnelDesign, role: string, selec
     case "answer_picture":
       if (selector === ".lg-card-icon") return design.iconCard.iconSize;
       return selector === ".lg-card-img-placeholder" ? "0.75rem" : "1em";
+    case "answer_tick":
+      if (selector === ".lg-card-check") return "0.75rem";
+      return selector.includes("button[data-lg-choice]") ? "1em" : "1rem";
     case "pinned_bar":
     case "answer_card":
+      if (selector.startsWith(".lg-card-grid > .lg-card[")) return "10pt"; // Native button, no .lg-btn font.
       return selector.includes(".lg-continue") || selector.includes(".lg-btn-answer") ? design.primaryButton.fontSize : "1rem";
     case "button":
     case "button_text": return design.primaryButton.fontSize;
-    case "back_button": return design.backButton.fontSize;
-    case "input": return design.input.fontSize;
+    case "back_button": return selector.includes(".lg-frame-back--round_icon") ? "0px" : design.backButton.fontSize;
+    case "input": return selector.includes("[data-l2-look=big]") ? "var(--lg-dyn-number-size,var(--lg-space-xxl))" : design.input.fontSize;
     default: return "1rem";
   }
 }
