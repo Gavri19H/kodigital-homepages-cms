@@ -1236,9 +1236,17 @@ export function dynamicPageCss(
   // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
   // (empty for every page that stores none, so those bytes stay as they are).
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
-  const breakpoints = (design ?? getFunnelDesign()).breakpoints;
+  const { breakpoints, spacing } = design ?? getFunnelDesign();
   // S2-T3d: the picked card colours follow the effective look tick (funnel look first, then the saved theme's).
   const tick = mergeThemeLooks(looks?.saved, looks?.funnel).answer_card?.["state.picked.tick"];
+  // Saved slots share one row by default. Keep the frame markup unchanged and let explicit looks win.
+  const headerSlots = config.header?.slots.length
+    ? `${LOOK_SCOPE} :where(.lg-frame-header:not([hidden]):has(>.lg-frame-header-slot)){display:flex;column-gap:${spacing.sm}}` +
+      `${LOOK_SCOPE} .lg-frame-header-slot{min-width:0;overflow-wrap:anywhere}` +
+      `${LOOK_SCOPE} [data-lg-header-slot="centre"]{flex:1 1 auto}` +
+      `${LOOK_SCOPE} [data-lg-header-slot="right"]{margin-inline-start:auto}` +
+      `${LOOK_SCOPE} .lg-frame-header-slot>:first-child{margin-top:0}`
+    : "";
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
     photoCardCss(dyn?.card_look, tick) + config.sections.map((section, i) =>
@@ -1246,7 +1254,7 @@ export function dynamicPageCss(
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
-    dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) +
+    dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
     themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
     partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design });
 }
