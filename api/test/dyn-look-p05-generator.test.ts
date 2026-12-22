@@ -13,6 +13,10 @@
 // The `with` forms are compared by drawing: the part with its old fields, then the part with the generated row's look
 // values in place of the control's own field (the second field stays, as after a press). A form the generator ignores
 // draws something else. Needs Chromium; without it those cases skip, as in the other look tests.
+//
+// HELD, REQUESTS.csv line 1584: the product cannot read `with` until P05-BUILD's field on MapRow and the P01 steward's
+// reader are both in. Until then such a rule is listed, never mapped (one case below), and the drawn `with` cases skip.
+// P05_RUN_HELD=1 runs them. The listed-not-mapped case fails on the build that starts mapping them: release them then.
 import { spawnSync } from "node:child_process";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,8 +27,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { mapUniverse } from "../scripts/dyn-look/map-list";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
-import type { MapRow } from "../src/public/leadgen/look/map/index";
+import { assertBindingFields, type MapRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook } from "../src/public/leadgen/look/project";
+import { mergedLooks, planLookSave } from "../src/public/leadgen/look/save";
+import { shownField } from "../src/public/leadgen/look/write-through";
 import { LOOK_ROLES, type Looks } from "../src/public/leadgen/look/shape";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { teardown } from "./helpers/dyn-look-check7-pages";
@@ -36,13 +42,15 @@ const API = fileURLToPath(new URL("..", import.meta.url));
 const GEN = "scripts/dyn-look/map-gen", MAP = "src/public/leadgen/look/map";
 const CARRY = "p05-carry.json";
 const TIMEOUT = 300_000;
-const itWithBrowser = it.skipIf(!existsSync(chromium.executablePath()));
+const hasBrowser = existsSync(chromium.executablePath());
+const itWithBrowser = it.skipIf(!hasBrowser);
+const HELD = process.env.P05_RUN_HELD !== "1";
 
 const re = (control: string) => `^${control.replace(/[/]/g, "\\/")}$`;
 const spec = (...rules: Rule[]) => ({ plan: "P05", family: "ta1", version: 1, rules });
 
 // ---- the rules under test: real controls, today's look keys ----------------------------------------------------------
-const CORNERS = "part-dropdown/style/corners", FILL = "part-dropdown/style/box-fill", STRENGTH = "part-text/style/box-strength",
+const CORNERS = "part-dropdown/style/corners", CARD = "part-choice/style/answer-height", FILL = "part-dropdown/style/box-fill", STRENGTH = "part-text/style/box-strength",
   COLOUR = "part-text/style/box-colour", SLIDE = "part-story/animation/slide-change-takes", COUNT = "part-text/animation/count-up-when-shown";
 const corners = (more: Obj = {}): Rule => ({
   match: { control: re(CORNERS), binding_path: "design_overrides.corners" }, role: "input", look_kind: "preset", look: ["box.corners.all"],
@@ -69,6 +77,13 @@ const count: Rule = {
   match: { control: re(COUNT), binding_path: "props.dyn.count_up.seconds" }, role: "body_text", look_kind: "motion", look: ["motion.count.duration_ms"],
   factor: 1000, old_writes: { "1.5": { "props.dyn.count_up": { seconds: 1.5 } } }, desktop: false,
 };
+
+/** A form of the plan, not an old drawing: the answer card's height control also sets the weight of the answer text. */
+const twoRoles = (more: Obj = {}): Rule => ({
+  match: { control: re(CARD), binding_path: "design_overrides.size.height" }, role: "answer_card", look_kind: "preset", look: ["size.min_height"],
+  options: { small: { "size.min_height": 52, "answer_text:text.weight": 300 }, medium: { "size.min_height": 68, "answer_text:text.weight": 500 },
+    large: { "size.min_height": 96, "answer_text:text.weight": 900 }, ...more }, desktop: false,
+});
 
 async function specModule(): Promise<{ validateFamilySpec(specs: unknown[]): readonly string[]; rowHash(row: MapRow): string }> {
   const file = join(API, GEN, "spec.ts");
@@ -123,6 +138,32 @@ describe("validateFamilySpec refuses a spec that cannot be right (§3.2)", () =>
     await refused(CORNERS, spec(corners({ look_kind: "motion" })));
     const field = { path: "props.dyn.count_up", role: "body_text", key: "motion.count.duration_ms" };
     await refused(COUNT, spec({ ...count, look_kind: "state", fields: [field] }));
+  });
+
+  it("line 1585: only the rule's own look keys decide its kind; a companion or an extra option key may be of another family", async () => {
+    const tick = "part-picture-answers/style/tick-on-the-picked-tile";
+    const state: Rule = { match: { control: re(tick) }, role: "answer_card", look_kind: "state", look: ["state.picked.tick"],
+      options: { true: { "state.picked.tick": "show" }, false: { "state.picked.tick": "hide" } }, desktop: false };
+    expect(await faults(spec({ ...state, companions: { "answer_text:text.weight": 700 } }))).toEqual([]);
+    expect(await faults(spec({ ...state, options: { true: { "state.picked.tick": "show", "answer_text:text.weight": 700 },
+      false: { "state.picked.tick": "hide", "answer_text:text.weight": 400 } } }))).toEqual([]);
+  });
+
+  it("an option that names another role is accepted only when every option states every destination", async () => {
+    expect(await faults(spec(twoRoles()))).toEqual([]);
+    await refused(CARD, spec(twoRoles({ medium: { "size.min_height": 68 } })));
+    await refused(CARD, spec(twoRoles({ medium: { "answer_text:text.weight": 500 } })));
+  });
+
+  it("the option key \"null\" is refused, and the fault says to leave the option out", async () => {
+    const found = await refused(COUNT, spec({ ...count, options: { null: { "motion.count.duration_ms": 0 } } }));
+    expect(found).toMatch(/null/);
+    expect(found).toMatch(/leave .*out/i);
+  });
+
+  it("\"same\" is accepted in companions and in with", async () => {
+    expect(await faults(spec({ ...fill, companions: { "input:box.border.colour": "same" },
+      with: { ...fill.with, values: { rounded: { "input:box.border.colour": "same" } } } }))).toEqual([]);
   });
 
   it("two rules on one control are refused, in one file and across files", async () => {
@@ -235,7 +276,7 @@ describe("generate.ts is the one writer of the map files (§2.4)", () => {
   }, TIMEOUT);
 
   it("every universe control keeps exactly one row", () => {
-    family(cornersWithFill);
+    family(corners());
     ok("generate");
     expect(rowsIn().map(r => r.control).sort()).toEqual(mapUniverse().map(u => u.control).sort());
   }, TIMEOUT);
@@ -263,6 +304,25 @@ describe("generate.ts is the one writer of the map files (§2.4)", () => {
     ok("generate");
     expect(rowOf(CORNERS)).toEqual(row);
     ok("generate", "--check");
+  }, TIMEOUT);
+
+  it.skipIf(!HELD)("a rule with `with` is listed, never mapped, while the product cannot read it", () => {
+    family(cornersWithFill, slide);
+    for (const flags of [["--candidates"], []]) {
+      ok("generate", ...flags);
+      expect(rowOf(CORNERS), flags.join()).toMatchObject({ kind: "", look: [], options: {} });
+      expect(rowOf(CORNERS).why.trim(), "says why it is not mapped").not.toBe("");
+    }
+    ok("generate", "--candidates");
+    expect(rowOf(SLIDE).kind, "a rule beside it is not held").toBe("look");
+  }, TIMEOUT);
+
+  it("an option the matched control does not have is left out of its row, and --report names it", () => {
+    const row = candidates(twoRoles({ huge: { "size.min_height": 120, "answer_text:text.weight": 100 } }))(CARD);
+    expect(row.kind).toBe("look");
+    expect(JSON.stringify(row)).not.toContain("huge");
+    const line = ok("generate", "--report").split("\n").filter(l => l.includes(CARD) && l.includes("huge"));
+    expect(line).toHaveLength(1);
   }, TIMEOUT);
 
   it("a carried row without a passing hash stays mapped, and --report names it", () => {
@@ -325,7 +385,7 @@ describe("score.ts: four counts that add up (S0 row 1400)", () => {
 let browser: Browser | undefined, page: Page | undefined, html = "";
 afterAll(() => browser?.close());
 
-/** What the visitor sees of the element: colour, border and corners. A fully clear colour is one colour. */
+/** What the visitor sees of the element: colour, border, corners, weight and height. A fully clear colour is one colour. */
 async function drawn(part: Obj, selector: string) {
   if (!page) {
     browser = await chromium.launch();
@@ -342,14 +402,16 @@ async function drawn(part: Obj, selector: string) {
   await page.waitForTimeout(300);
   const found = await page.locator(selector).evaluateAll(els => els.map(el => {
     const css = (globalThis as Obj).getComputedStyle(el) as Record<string, string>;
-    return { corners: css.borderTopLeftRadius!, fill: css.backgroundColor!, border: css.borderTopColor! };
+    return { corners: css.borderTopLeftRadius!, fill: css.backgroundColor!, border: css.borderTopColor!, weight: css.fontWeight!, height: css.minHeight! };
   }));
   expect(found, selector).toHaveLength(1);
   const clear = (c: string) => /, 0\)$/.test(c) ? "clear" : c;
-  return { corners: found[0]!.corners, fill: clear(found[0]!.fill), border: clear(found[0]!.border) };
+  return { corners: found[0]!.corners, fill: clear(found[0]!.fill), border: clear(found[0]!.border), weight: found[0]!.weight, height: found[0]!.height };
 }
 const dropdown = (corner?: string, filled = false): Obj => ({ ...makePart("part-dropdown", 1),
   ...(corner && { design_overrides: { corners: corner } }), ...(filled && { props: { dyn: { field_appearance: { box_fill: "surface_wash" } } } }) });
+const card: Obj = { ...makePart("part-choice", 1), design_overrides: { size: { height: "large" } } };
+const ANSWER = '[data-question-id="q_check7_1"] [data-lg-choice="option_1"]';
 const SELECT = 'select[data-question-id="q_check7_1"]', TEXT = '[data-question-id="t1"]';
 const text = (solid: boolean): Obj => ({ type: "TextBlock", question_id: "t1", props: { role: "body", text: "Some words",
   dyn: { text_look: { background: "soft_box_theme_colour", box_colour: "accent", ...(solid && { box_strength: "solid" }) } } } });
@@ -366,15 +428,60 @@ function pressed(row: MapRow, node: Obj, path: string): Obj {
   return next;
 }
 
-describe("each accepted form of with draws what the old fields drew (rows 1514, 1570)", () => {
-  // The old drawings themselves, so a case below can never pass on two pages that both ignore the fields.
-  itWithBrowser("the old fields draw what these rules say", async () => {
+describe("forms that need no new reader (§3.2)", () => {
+  itWithBrowser("an option that names another role becomes one field per destination: both are drawn, saved and shown again", async () => {
+    built();
+    const row = candidates(twoRoles())(CARD);
+    const path = "design_overrides.size.height";
+    expect(row.binding.fields).toHaveLength(2);
+    expect(row.binding.fields).toEqual(expect.arrayContaining([
+      { path, role: "answer_card", key: "size.min_height", options: { small: 52, medium: 68, large: 96 } },
+      { path, role: "answer_text", key: "text.weight", options: { small: 300, medium: 500, large: 900 } },
+    ]));
+    assertBindingFields(row);
+    const next = pressed(row, card, path);
+    expect(next.look).toEqual({ answer_card: { "size.min_height": 96 }, answer_text: { "text.weight": 900 } });
+    expect((await drawn(card, ANSWER)).weight, "the old page").not.toBe("900");
+    expect(await drawn(next, ANSWER)).toMatchObject({ height: "96px", weight: "900" });
+    // The editor shows the stored look as Large again, and saving Small over it leaves nothing of Large behind.
+    expect(shownField(row, { type: card.type }, next.look)?.stored).toBe("large");
+    const section = { content_json: { components: [next] } };
+    const plan = planLookSave({ scope: "part", targetId: "s1", current: { section, nodePath: [0], entry: "part-choice" }, rows: [row],
+      control: { id: CARD, value: "small" } } as Parameters<typeof planLookSave>[0]);
+    expect(mergedLooks(next.look, plan.looks)).toEqual({ answer_card: { "size.min_height": 52 }, answer_text: { "text.weight": 300 } });
+  }, TIMEOUT);
+
+  itWithBrowser("\"same\" in companions: the second destination takes the control's own stored value", async () => {
+    built();
+    const { with: _with, ...plain } = fill;
+    const row = candidates({ ...plain, companions: { "input:box.border.colour": "same" } } as Rule)(FILL);
+    assertBindingFields(row);
+    const after = await drawn(pressed(row, dropdown(undefined, true), "props.dyn.field_appearance.box_fill"), SELECT);
+    expect(after.fill).toBe((await drawn(dropdown(undefined, true), SELECT)).fill);
+    expect(after.border).toBe(after.fill);
+  }, TIMEOUT);
+
+  // Its first users, the Yes and No buttons, need P02's per-answer key before they can be drawn (PLAN-P02 A2-2).
+  it("rows as a list: the rule is applied once per name", () => {
+    built();
+    const row = candidates(slide)(SLIDE);
+    expect(JSON.stringify(row)).not.toContain("$row");
+    for (const name of ["show_as", "story_settings"]) {
+      expect(looksOf(row, { type: "Story", question_id: "s1", props: { dyn: { [name]: { transition_s: 0.5 } } } }), name)
+        .toEqual({ picture: { "motion.in.duration_ms": 500 } });
+    }
+  }, TIMEOUT);
+
+  // The old drawings themselves, so a held case below can never pass on two pages that both ignore the fields.
+  itWithBrowser("the old fields draw what the with rules say", async () => {
     const corner = async (part: Obj) => (await drawn(part, SELECT)).corners;
     expect([await corner(dropdown("rounded")), await corner(dropdown("rounded", true)), await corner(dropdown("pill", true)),
       await corner(dropdown(undefined, true)), await corner(dropdown())]).toEqual(["8px", "16px", "20px", "16px", "12px"]);
     expect((await drawn(text(true), TEXT)).fill).not.toBe((await drawn(text(false), TEXT)).fill);
   }, TIMEOUT);
+});
 
+describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what the old fields drew", () => {
   const cases: [string, Rule, string, Obj, string, string][] = [
     ["any: a second field that is stored with a value the rule does not list", cornersWithFill, CORNERS, dropdown("rounded", true), "design_overrides.corners", SELECT],
     ["for_options: the other options keep their own value", cornersWithFill, CORNERS, dropdown("pill", true), "design_overrides.corners", SELECT],
@@ -397,19 +504,12 @@ describe("each accepted form of with draws what the old fields drew (rows 1514, 
     expect(looksOf(candidates(strength)(STRENGTH), node)).toEqual({});
   }, TIMEOUT);
 
-  // Its first users, the Yes and No buttons, need P02's per-answer key before they can be drawn (PLAN-P02 A2-2).
-  it("rows as a list: the rule is applied once per name", () => {
+  itWithBrowser("\"same\" inside with: the control's own stored value, on the destination the entry names", async () => {
     built();
-    const row = candidates(slide)(SLIDE);
-    expect(JSON.stringify(row)).not.toContain("$row");
-    for (const name of ["show_as", "story_settings"]) {
-      expect(looksOf(row, { type: "Story", question_id: "s1", props: { dyn: { [name]: { transition_s: 0.5 } } } }), name)
-        .toEqual({ picture: { "motion.in.duration_ms": 500 } });
-    }
+    const rule = { ...fill, companions: undefined, with: { path: fill.with.path, values: { rounded: { "input:box.border.colour": "same" } } } };
+    const after = async (corner: string) => drawn(pressed(candidates(rule as Rule)(FILL), dropdown(corner, true), "props.dyn.field_appearance.box_fill"), SELECT);
+    const rounded = await after("rounded"), pill = await after("pill");
+    expect(rounded.border).toBe(rounded.fill);
+    expect(pill.border).not.toBe(pill.fill);
   }, TIMEOUT);
-
-  // PLAN-P05 §3.2 "Three more requested forms": the P05 desk accepts or refuses each before W17 merges.
-  it.todo("\"same\" inside with values: accepted or refused by the desk");
-  it.todo("\"<role>:<key>\" inside options: accepted or refused by the desk");
-  it.todo("the option key \"null\": accepted or refused by the desk");
 });
