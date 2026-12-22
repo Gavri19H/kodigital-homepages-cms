@@ -1,4 +1,4 @@
-// The look shape in code (draw-api v1 §2, §4): the 106 look values every role uses, key parsing and validateLook.
+// The look shape in code (draw-api v1 §2, §4) defines role values, key parsing and validateLook.
 // Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language" — a role
 // is a designless element; these values are the design language a theme, a funnel or a part stores for it.
 // shape.v2.json is a byte copy of interface/look-shape.v2.json (v1 + additions only, CR-S2-24); shape.v1.json stays as
@@ -13,7 +13,7 @@ export type LookKey = string;
 export type LookValue = string | number | boolean | number[] | Record<string, unknown>;
 export type LookValues = Record<LookKey, LookValue>;
 export type Looks = Record<RoleId, LookValues>;
-export type StateName = "picked" | "hover" | "pressed" | "off" | "wrong" | "stuck" | "upcoming" | "no_step";
+export type StateName = "picked" | "hover" | "pressed" | "off" | "wrong" | "stuck" | "upcoming" | "no_step" | "open";
 export type MotionPhase = "in" | "out" | "loop" | "count";
 export type LookGroup = "box" | "text" | "size" | "place" | "state" | "motion";
 /** Where a look is stored: the saved theme, the funnel's own theme record, or a part (section component node). */
@@ -28,6 +28,7 @@ export type LookSpec = "colour" | "font" | "bool" | "curve" | "space_step" | "ra
   int?: Range;
   num?: Range;
   pct?: Range;
+  ratio?: Range;
   step?: number;
   unit?: string;
   oneOf?: readonly LookSpec[];
@@ -79,7 +80,18 @@ export interface LookKeyInfo {
   afterRole?: RoleId;
 }
 
-export const LOOK_SHAPE = shapeJson as unknown as LookShape;
+// A widened string rule keeps the entire v1 rule first in the file. Expose its units alongside
+// the new choices so the projector still converts old pixel numbers and the panel has one unit picker.
+const rawShape = shapeJson as unknown as LookShape;
+const shippedValues = { ...rawShape.values };
+for (const [key, spec] of Object.entries(shippedValues)) {
+  if (typeof spec !== "object" || !spec.oneOf) continue;
+  const [first, ...more] = spec.oneOf;
+  if (typeof first === "object" && first.stored && first.oneOf) {
+    shippedValues[key] = { ...spec, stored: first.stored, oneOf: [...first.oneOf, ...more] };
+  }
+}
+export const LOOK_SHAPE: LookShape = { ...rawShape, values: shippedValues };
 export const LOOK_ROLES: readonly RoleId[] = LOOK_SHAPE.roles.map(r => r.id);
 export const G1_ROLES: readonly RoleId[] = [...LOOK_SHAPE.g1_roles];
 export const STATE_NAMES = [...LOOK_SHAPE.states.names] as readonly StateName[];
@@ -107,6 +119,8 @@ const FONTS: ReadonlySet<string> = new Set(THEME_RECORD_FONT_NAMES);
 const LABELS: Readonly<Record<string, string>> = {
   "box.fill.type": "Fill type", "box.fill.colour": "Fill colour", "box.fill.colour2": "Second fill colour",
   "box.fill.angle": "Gradient angle", "box.overlay.colour": "Overlay colour", "box.overlay.direction": "Overlay direction",
+  "box.overlay.height": "Fade height", "box.overlay.stop": "Distance to solid colour", "box.fit": "Image fit",
+  "box.shadow.step": "Theme shadow", "box.backdrop_blur": "Backdrop blur",
   "box.border.width": "Border width", "box.border.colour": "Border colour", "box.border.style": "Border style",
   "box.corners.all": "Corners", "box.corners.tl": "Top-left corner", "box.corners.tr": "Top-right corner",
   "box.corners.br": "Bottom-right corner", "box.corners.bl": "Bottom-left corner",
@@ -185,10 +199,14 @@ export function lookValidator(shape: LookShape): {
       return at({ group, state: name as StateName }, stateValues.get(value!), label);
     }
     if (group === "motion") {
-      if (parts.length !== 3 || !phases.has(name!) || !motionValues.has(value!)) return null;
-      if (limited(motionValues.get(value!), "only_on_phase", name!)) return null;
+      const spec = motionValues.get(value!);
+      if (parts.length !== 3 || !phases.has(name!) || !spec || limited(spec, "only_on_phase", name!)) return null;
       const label = `${own(PHASE_LABELS, name!) ?? capital(words(name!))} ${own(MOTION_VALUE_LABELS, value!) ?? words(value!)}`;
-      return at({ group, phase: name as MotionPhase }, motionValues.get(value!), label);
+      // Apply only this phase's forms. Keep the shared integer rule for seconds-to-ms projection
+      // (project.ts oldToLook) and as the default range when no phase-specific form applies.
+      const forms = typeof spec === "object" ? spec.oneOf?.filter(alt => !limited(alt, "only_on_phase", name!)) : undefined;
+      const rule = forms?.length === 1 ? forms[0] : forms?.length ? { oneOf: forms } : spec;
+      return at({ group, phase: name as MotionPhase }, rule, label);
     }
     if (base.startsWith(AFTER)) {
       const after = base.slice(AFTER.length);
@@ -236,6 +254,11 @@ export function lookValidator(shape: LookShape): {
     if (spec.int) return ranged(spec.int, "", true);
     if (spec.num) return ranged(spec.num, spec.unit ?? "", false);
     if (spec.pct) return ranged(spec.pct, "%", false);
+    if (spec.ratio) {
+      if (typeof v !== "string" || !/^[1-9]\d*:[1-9]\d*$/.test(v)) return false;
+      const [a, b] = v.split(":");
+      return inRange(Number(a), spec.ratio) && inRange(Number(b), spec.ratio);
+    }
     if (spec.oneOf) return spec.oneOf.some(alt => ok(alt, v, stored || typeof spec.stored === "string"));
     if (spec.object) return objectProblem(spec.object, v, "") === null;
     if (spec.cubicBezier !== undefined) return isBezier(v);
@@ -264,6 +287,7 @@ export function lookValidator(shape: LookShape): {
       const unit = stored ? ` ending in "${spec.unit ?? ""}"` : spec.unit === "px" ? " (in pixels)" : "";
       return `a number from ${spec.num[0]} to ${spec.num[1]}${steps}${unit}`;
     }
+    if (spec.ratio) return `a ratio such as "3:2" with whole numbers from ${spec.ratio[0]} to ${spec.ratio[1]}`;
     if (spec.pct) return `a percent from ${spec.pct[0]} to ${spec.pct[1]}${steps}${stored ? ' ending in "%"' : ""}`;
     if (spec.oneOf) {
       const s = stored || typeof spec.stored === "string";
