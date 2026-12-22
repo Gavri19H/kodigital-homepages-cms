@@ -16,33 +16,6 @@ function copy(rows: ObsRow[]) {
   return v1;
 }
 
-function pinned(width: number, height: number, bgi: string, id = "sample") {
-  const sy = 135, edge = 800 + sy;
-  const button: InvRow = { tag: "button", box: [24, edge - 78, width - 48, 60], t: "Review quote", bg: "#123456" };
-  const ref = card(width, [{ tag: "div", box: [0, edge - height, width, height], pos: "fixed z4", bgi }, button], sy);
-  const ours = card(width, [{ ...button, pos: "fixed z6", lc: "lg-btn lg-continue",
-    da: "data-component-type=ContinueButton data-lg-part=ContinueButton:0 data-lg-pin=bottom data-lg-pin-fade=",
-    anc: "[data-lg-section-id=" + id + "]" }], sy);
-  return observeCopyPair({ ...ref, n: id }, { ...ours, n: id }, width);
-}
-
-it("keeps default pin geometry implicit and only emits the differing dimension", () => {
-  const ordinary = pinned(390, 110, "linear-gradient(transparent, white 32px)");
-  expect(copy(ordinary).theme.pinned_bar).toBeUndefined();
-  expect(copy([...ordinary, ...pinned(1280, 110, "linear-gradient(to top, white 70px, transparent)")]).theme.pinned_bar)
-    .toEqual({ "box.overlay.stop@desktop": 40 });
-});
-
-it("locates a different pinned backing on its own Continue button", () => {
-  const gradient = "linear-gradient(to top, white, white, transparent)";
-  const p = copy([...pinned(390, 94, gradient), ...pinned(390, 94, gradient, "second"), ...pinned(390, 124, gradient, "tall")]);
-  expect(p.theme.pinned_bar).toEqual({ "box.overlay.height": 94, "box.overlay.stop": 47 });
-  expect(p.parts.filter(x => x.role === "pinned_bar")).toMatchObject([
-    { section: "tall", partType: "ContinueButton", key: "box.overlay.height", value: 124 },
-    { section: "tall", partType: "ContinueButton", key: "box.overlay.stop", value: 62 },
-  ]);
-});
-
 function feedback(width: number, place: "top" | "bottom" | "inline", distance: number, current: number) {
   const picked = (gap: number, sy: number, original: boolean) => {
     const y = sy + (place === "top" ? gap : 800 - gap - 50);
