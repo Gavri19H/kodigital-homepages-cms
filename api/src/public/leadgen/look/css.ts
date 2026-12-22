@@ -18,8 +18,8 @@
 // validateLook first; a failing value is skipped, nothing throws.
 // Choices the interface leaves open: box.fill.type "solid" writes nothing of its own (no background-image:none, so a
 // design's built-in background images such as the dropdown chevron stay); a gradient's missing colour is
-// transparent and its missing angle 180deg; box.overlay.* is written as --lg-look-overlay-* on the bar
-// (the fade itself belongs to pinFadeExtra); state time_ms / curve are the
+// transparent and its missing angle 180deg; box.overlay.* supplies variables on the bar and paints a declared
+// overlay pseudo-element on its host; state time_ms / curve are the
 // transition-duration / transition-timing-function longhands (the built-in transition property list stays);
 // text.decoration is text-decoration-line; place.align is align-items; motion values are custom properties with
 // their CSS unit (px, ms). Pure: no I/O; runs in the Worker, the editor and tests.
@@ -409,6 +409,7 @@ interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
   only?: readonly string[]; sizedItem?: "shrink" | "share";
+  outOfFlowBefore?: string;
   listItem?: string;
 }
 /** R-k: a listed element as its row-based container (`<list>:has(> <the element's own compound>)`). */
@@ -455,6 +456,10 @@ function self(el: El, tag = ""): string {
  *  element's own root compound, or the tagged root is an ancestor. */
 function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: string) => s): string[] {
   const out = partScope ? [wrap(self(el, partScope)), `${partScope} ${wrap(self(el))}`] : [wrap(self(el))];
+  // The overlay host can be the scope root itself or a section inside it.
+  if (scope && el.pseudo && el.only?.includes("box.overlay.stop")) {
+    return out.map(sel => `:is(${scope},${scope} *):is(${sel})${el.pseudo}`);
+  }
   return out.map(sel => scoped(scope, sel) + el.pseudo);
 }
 /** S0 X32 (§7): place.above_after.<before> is the gap below the element drawn right above, across wrappers. Written as
@@ -634,25 +639,52 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     const elements = drawnElements(def, registry, opts.partScope);
     // A separate backdrop owns blur instead of the surface. Other keys (e.g. gap) can draw on both.
     const backdrop = elements.some(el => el.only?.includes("box.backdrop_blur"));
+    const overlays = extras ? elements.filter(el => el.pseudo && el.only?.includes("box.overlay.stop")) : [];
     const roleExtras = extras ? lookRoleExtras(role) : [];
     // Restrict the stored keys before any writer runs, including responsive fallbacks, states and side resets.
     for (const only of new Set(elements.map(el => el.only))) {
       if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
       const els = elements.filter(el => el.only === only);
       const allows = (k: string) => only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur";
+      const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
+      // Keep the registered colour-only drawing where it already paints this host. A tint,
+      // custom geometry or responsive change needs the whole image composed below instead.
+      if (layers.length && roleExtras.length && typeof base.get("box.overlay.colour") === "string" &&
+          ![base, twins, phones].some(pass => pass.has("box.overlay.direction") ||
+            only?.some(k => pass.has(k) && (pass !== base || k !== "box.overlay.colour")))) {
+        const image = roleExtraCss(roleExtras, scope, def, elements, opts.partScope, values, bad, allows);
+        if (image) { mobile.push(image); continue; }
+      }
       const pass = (out: string[], stored: Map<string, LookValue>) => {
         const mobileOnly = stored === phones;
-        write(out, scope, def, registry, opts.partScope, els, {
+        const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
-        });
+        };
+        write(out, scope, def, registry, opts.partScope, els, c);
+        if (layers.length) {
+          const decls: Decl[] = [];
+          if (c.has("box.overlay.height")) decls.push(["height", px(c.get("box.overlay.height"))]);
+          // Direction is an input to the image. A responsive change keeps the other stops from the base.
+          const fill = c.get("box.overlay.colour"), stop = c.get("box.overlay.stop");
+          if (c.has("box.overlay.stop") || c.has("box.overlay.colour") ||
+              (stored.has("box.overlay.direction") && (fill !== undefined || stop !== undefined))) {
+            const direction = stored.get("box.overlay.direction") ?? base.get("box.overlay.direction");
+            const to = direction ? `to ${direction},` : "";
+            decls.push(["background-image", direction === "none" ? "none" :
+              `linear-gradient(${to}transparent,${colour(fill, "#fff")} ${px(stop ?? 32)})`]);
+          }
+          if (decls.length) out.push(rule(layers, decls));
+        }
       };
       pass(mobile, base);
       pass(desktop, twins);
       if (phones.size || (base.size && breakpoints?.mobileMax)) pass(phone, phones);
-      if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, els, opts.partScope, values, bad, allows));
+      // A declared layer owns the image. The legacy colour-only extra would otherwise force its 32px stop.
+      if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, els, opts.partScope, values, bad,
+        k => allows(k) && !(overlays.length && k === "box.overlay.colour")));
     }
   }
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
@@ -713,7 +745,6 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
   baseDecls.push(...writeBox(c), ...writePlacement(c));
-  if (c.has("box.visible") && c.get("box.visible") === false) baseDecls.push(["--lg-look-off", "1"]);
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
@@ -744,7 +775,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     let decls = scaled ? [...common, scaled(el.sel)] : common;
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
-    if (el.sizedItem === "shrink" && c.has("size.width")) {
+    if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
       decls = [...decls, ["flex-shrink", String(c.get("size.width")).endsWith("px") ? "0" : "1"]];
     } else if (el.sizedItem === "share" && c.get("size.basis") === undefined &&
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
@@ -941,6 +972,11 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // It can still be the first child, so guard both paths to its immediate wrapper.
   const picture = def.id === "answer_picture";
   const visible = picture ? ":not([data-p02-media-hidden],:has(> .lg-l2-media))" : "";
+  // A decoration may trigger above_after but takes no space at the parent's edge.
+  // Ignore it only when finding the first in-flow child for the padding reset.
+  const flow = [...new Set(els.flatMap(el => el.outOfFlowBefore ? forms("", el, partScope)
+    .map(sel => `${sel}:nth-child(1 of ${SHOWN}:not(${el.outOfFlowBefore}))`) : []))];
+  const firstInFlow = flow.length ? `:is(${flow.join(",")})` : "";
   // A row shares its card's edges in either direction, regardless of insertion order.
   // Keep the usual first/last path for stacks. Only the button loses built-in padding.
   const answerEdge = (side: "top" | "bottom", child = `:has(> ${me}${SHOWN})`) => {
@@ -971,6 +1007,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const draws = DRAW_KEYS.some(k => c.get(k) !== undefined);
   if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
   if (above) {
+    if (firstInFlow) zero([`*:has(> ${firstInFlow})${visible}`], ["padding-top"]);
     resetLeadingTitle(BLEED);
     zero(before(me), ["margin-bottom"]);
     for (const x of before(me)) inside(`${x}${open}`, "bottom", false);
@@ -1011,9 +1048,13 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     inBlock("@scope (:root)", ":where(:scope *)", () => {
       // This match is inside :has, so exclude the hidden-label pair from the field side.
       const shown = r === "field_label" ? `:not(${LABEL} + ${HIDES_LABEL})` : "";
-      const pair = `:has(${adjacent.map(sel => `> ${s.r} + ${shown}${sel},> ${s.r} + ${HIDDEN} + ${sel}`).join(",")})`;
-      zero([`*${pair}${visible}`], ["row-gap"]);
-      if (!above) answerEdge("top", pair);
+      const pair = (targets: string[]) => `:has(${targets.map(sel => `> ${s.r} + ${shown}${sel},> ${s.r} + ${HIDDEN} + ${sel}`).join(",")})`;
+      const match = pair(adjacent);
+      zero([`*${match}${visible}`], ["row-gap"]);
+      if (!above) {
+        answerEdge("top", match);
+        if (firstInFlow) zero([`*${pair([firstInFlow])}${visible}`], ["padding-top"]);
+      }
       // X41: a skipped element that draws nothing keeps no margin there (an empty one's collapses into the gap).
       zero([`${s.prev} + ${HIDDEN}:has(${chain(SKIPS.filter(([skip]) => !skip.startsWith(HIDDEN))).join(",")})`], ["margin-top", "margin-bottom"]);
     });
@@ -1116,12 +1157,21 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
   return out as Looks;
 }
 
+// Motion and visibility readers need the element's own values. Register each emitted
+// name once per sheet, outside responsive blocks. With "*" and no initial value an
+// unset property still reads as "" and var() keeps its fallback.
+function withLocalProperties(css: string): string {
+  const names = css.match(/(?<=[{;])--lg-look-(?:motion-[\w-]+|off)(?=:)/g);
+  if (!names) return css;
+  return [...new Set(names)].map(name => `@property ${name}{syntax:"*";inherits:false}`).join("") + css;
+}
+
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
 export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
   breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
   const theme = { roles: opts.roles, design: opts.design };
-  return lookCss(scope, merged, breakpoints, theme) + lookSideCss(scope, merged, breakpoints, theme);
+  return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
@@ -1142,5 +1192,5 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
-  return css;
+  return withLocalProperties(css);
 }

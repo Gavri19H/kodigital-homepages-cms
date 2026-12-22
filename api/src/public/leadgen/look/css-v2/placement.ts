@@ -41,9 +41,10 @@ export function write(c: LookCssContext): LookCssDecl[] {
       out.push(["margin-inline", bleed ? margin : "0"],
         ["min-width", bleed && order !== "before" && order !== "after" ? `calc(100% + 2 * ${CARD_PAD})` : "0"]);
     } else {
-      // As in the column picture rules, split the excess inline width between the two edges.
+      // Split the excess width between the two edges. A fixed sibling or gap in a flex row
+      // must not shrink that width back inside the container. Restore normal shrink on reset.
       out.push(["width", bleed ? "100cqi" : "100%"], ["max-width", bleed ? "none" : "100%"],
-        ["margin-inline", bleed ? "calc(50% - 50cqi)" : "0"]);
+        ["margin-inline", bleed ? "calc(50% - 50cqi)" : "0"], ["flex-shrink", bleed ? "0" : "1"]);
     }
     // Cancel built-in padding only. Explicit box padding still owns its side (X29/X30).
     const pad = bleed ? "0" : "revert";

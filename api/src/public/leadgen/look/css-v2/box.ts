@@ -25,6 +25,7 @@ export function write(c: LookCssContext): LookCssDecl[] {
   const titleWidth = c.role === "answer_text" && c.has("size.width");
   if (visible === false && (c.has("box.visible") || c.has("place.layout") || titleWidth)) {
     out.push(["display", "none"]);
+    if (c.has("box.visible")) out.push(["--lg-look-off", "1"]);
   } else if (c.has("box.visible") && !c.has("place.layout")) {
     const layout = c.get("place.layout");
     out.push(["display", layout === "grid" ? "grid" : layout ? "flex" : "revert"]);
