@@ -251,8 +251,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   var hooks: any[] = (o.kinds && o.kinds.$hooks) || [];
 
   // One row of tabs above the open body, without a style sheet: each section's children join one wrapping flex box.
-  var HEAD = "order:0;flex:1 1 auto;width:auto;margin:0;padding:5px 3px;border:1px solid var(--c-border,#d0d5dd);border-radius:0;"
-    + "font-size:11px;font-weight:600;text-align:center;cursor:pointer;";
+  var HEAD = "order:0;flex:1 1 auto;width:auto;margin:0 -1px 0 0;padding:5px 2px;border:1px solid var(--c-border,#d0d5dd);border-radius:0;"
+    + "font-size:10.5px;font-weight:600;text-align:center;cursor:pointer;";
   var ROW = "order:1;flex:0 0 100%;min-width:0;";
   var tabRow = el("div", { "data-look-tabs": "", style: "display:flex;flex-wrap:wrap;margin:6px 0" });
   var groups = o.model.tabs.map(function (tab) { return tab.group; });
