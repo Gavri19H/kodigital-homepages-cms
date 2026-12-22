@@ -11,6 +11,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeLooks } from '../../src/admin/leadgen/themes-handlers';
+import { copyLookPanel, type CopyChange, type CopyProposal } from '../../src/admin/leadgen/looks-copy/copy-panel';
 import { locatePart, planProposal, restoreRequests } from '../../src/admin/leadgen/looks-copy/save-plan';
 import type { LookChange, RequestBuilder } from '../../src/admin/leadgen/looks-copy/save-plan';
 import type { ProposalV1 } from '../../src/admin/leadgen/looks-copy/types';
@@ -89,10 +90,13 @@ function simulate(ch: LookChange, t: Target, q: Req): void {
   f.theme = Object.keys(theme).length ? theme : null;
 }
 
-export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<ApplyResult> {
+export async function applyProposal(p: CopyProposal, o: ApplyOptions): Promise<ApplyResult> {
   if (!isLocalAdmin(o.admin)) throw new Error(`D8: refusing non-local admin ${o.admin} (only 127.0.0.1, localhost, [::1])`);
   const base = o.admin.replace(/\/+$/, '');
-  const plan = planProposal(p, { funnelId: o.funnelId });
+  const { targetProposal, buttonRequest } = copyLookPanel()!;
+  const requests = (ch: CopyChange, t: Target) => ch.button_look
+    ? [buttonRequest(ch, t.body, t.etag)]
+    : o.build(ch, builderCurrent(ch, t.body));
   const skipped: ApplyResult['skipped'] = [];
   let sent = 0;
 
@@ -101,6 +105,8 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
     o.log({ method: 'GET', path, body: null, status: r.status, read: true, ...(undo && { undo: true }) });
     return ok2xx(r.status) ? { body: await json(r), etag: r.headers.get('ETag') ?? undefined } : undefined;
   };
+  const { parts, buttons } = await targetProposal(p, o.funnelId, async path => (await getJson(path, false))?.body);
+  const plan: CopyChange[] = [...planProposal({ ...p, parts }, { funnelId: o.funnelId }), ...buttons];
   const read = async (ch: LookChange, undo: boolean): Promise<Target | undefined> => {
     const id = encodeURIComponent(ch.targetId);
     if (ch.scope === 'part') return getJson(`${LG}/sections/${id}`, undo);
@@ -153,12 +159,12 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
 
   // 2. S2's plan for every change, in order, over the state the earlier changes leave; a refusal is skipped (S2's message)
   const sim = new Map([...targets].map(([k, t]) => [k, { body: structuredClone(t.body), etag: t.etag } as Target]));
-  const run: LookChange[] = [];
+  const run: CopyChange[] = [];
   const planned: { ch: LookChange; q: Req; etag?: string }[] = [];
   for (const ch of plan) {
     const t = sim.get(key(ch))!;
     let reqs: Req[];
-    try { reqs = o.build(ch, builderCurrent(ch, t.body)); } catch (e) {
+    try { reqs = requests(ch, t); } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       skipped.push({ change: ch, reason });
       o.log({ skipped: true, scope: ch.scope, target: ch.targetId, role: ch.role, ...(ch.part && { part: ch.part }), reason });
@@ -181,7 +187,7 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
   for (const ch of run) {
     const t = targets.get(key(ch))!;
     let w: { ok: boolean; wrote: number };
-    try { w = await send(ch, t, o.build(ch, builderCurrent(ch, t.body)), false); } catch (e) {
+    try { w = await send(ch, t, requests(ch, t), false); } catch (e) {
       o.log({ refused: true, scope: ch.scope, target: ch.targetId, role: ch.role, reason: e instanceof Error ? e.message : String(e) });
       w = { ok: false, wrote: 0 };
     }

@@ -69,6 +69,7 @@ export function buttonSettings(observations: Observation[]): ButtonSetting[] {
     const look: ButtonSetting["button_look"] = {};
     const fades = rows.filter(r => r.prop === "pin.fade");
     if (fades.length && fades.every(r => r.orig === "true" && r.ours === "false")) look.fade = true;
+    if (fades.length && fades.every(r => r.orig === "false" && r.ours === "true")) look.fade = false;
 
     const viewports = bucket(rows, r => String(r.width)).map(([, rs]) => rs).sort((a, b) => a[0]!.width - b[0]!.width);
     const measurements = (prop: string) => viewports.map(rs => {
@@ -148,8 +149,9 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
   const all: Rule = { role, prop, value: ruleless ? NONE : phone.ruleValue, width: deskOnly ? "desktop" : "all", cards: 0, covered: 0, of: 0 };
   const desktop: Rule = { role, prop, value: widest.ruleValue, width: "desktop", cards: 0, covered: 0, of: 0 };
   const exceptions: Exception[] = [];
-  // Both hover probes confirmed the fill change. Older visibility reports predate this property.
-  const confirmedHover = role === "part-button › button" && prop === "state.hover.fill";
+  // The paired captures confirm these changes. Older visibility reports predate the probes.
+  const confirmed = (role === "part-button › button" && prop === "state.hover.fill") ||
+    (role === "part-button › pinned rows" && prop.startsWith("fade."));
   for (const w of perWidth) {
     const rule = hasDesktop && w === widest ? desktop : all;
     for (const c of w.cards) {
@@ -157,7 +159,7 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
       rule.covered += c.rows.filter((r) => r.orig === rule.value).length;
       if (c.value === rule.value) rule.cards += 1;
       // Rows off the rule, minus known-invisible ones (orig != ours and not visible).
-      const off = c.rows.filter((r) => r.orig !== rule.value && (r.orig === r.ours || confirmedHover || visible(r)));
+      const off = c.rows.filter((r) => r.orig !== rule.value && (r.orig === r.ours || confirmed || visible(r)));
       if (!off.length) continue;
       // All the card's elements agree -> one card-level exception; else one per (element, value).
       if (c.rows.every((r) => r.orig === c.value)) {
@@ -175,6 +177,13 @@ function buildGroup(role: string, prop: string, rows: Observation[], visible: (r
     }
   }
   const rules = ruleless ? [] : hasDesktop ? [all, desktop] : [all];
+  // Keep the built-in geometry unless the reference differs. A desktop default
+  // still needs its own value when overriding a different phone measurement.
+  if (prop.startsWith("fade.") || prop.startsWith("toast.")) {
+    const changes = rows.filter(r => r.orig !== r.ours);
+    if (!changes.length) return { rules: [], exceptions: [], covered: 0 };
+    if (hasDesktop && changes.every(r => r.width === widest.width)) rules.shift();
+  }
   return { rules, exceptions, covered: rules.reduce((s, r) => s + r.covered, 0) };
 }
 

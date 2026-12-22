@@ -22,7 +22,7 @@ import type { LookShape, ProposalV1 } from '../../src/admin/leadgen/looks-copy/t
 import { cardSections, locateAll, markedPath, observePair } from './observe';
 import { pairCards } from './pair';
 import { pdiff } from './runner/pdiff';
-import { buildProposalV1 } from './to-v1';
+import { buildProposalV1, observeCopyPair } from './to-v1';
 import type { CaptureCard, ObsRow } from './types';
 
 const WIDTHS = [390, 1280] as const;
@@ -173,7 +173,7 @@ async function propose(a: Args, capDir: string): Promise<void> {
     ours.push({ width: W, cap: our });
     for (const [u, o] of both(pairCards(our.cards, ref.cards))) {
       paired++;
-      rows.push(...observePair(o, u, W).map(r => ({ ...r, funnel })));
+      rows.push(...observeCopyPair(o, u, W).map(r => ({ ...r, funnel })));
       const fo = settled(refDir, o), fu = settled(oursDir, u);
       if (!existsSync(fo) || !existsSync(fu)) { console.warn(`no settled shot for card ${o.n} at ${W}; shot pair skipped`); continue; }
       for (const [f, side] of [[fo, 'ref'], [fu, 'ours']] as const) await sharp(f).resize({ width: 360 }).jpeg({ quality: 60 }).toFile(join(shotsDir, `${o.n}-${W}-${side}.jpg`));
