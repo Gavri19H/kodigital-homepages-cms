@@ -98,8 +98,8 @@ describe("W2-H: Flow rows of screens taken off the board", () => {
     expect(await request("PUT", path, added, 400)).toEqual({ issues: [
       { path: "screens[4].section", code: "unknown_screen_section", message: "Choose a screen from this funnel for screen row 5." },
     ] });
-    expect((await request<{ issues: Array<{ code: string }> }>("PUT", path, before, 400)).issues.map(issue => issue.code))
-      .toEqual(["unknown_screen_section", "unknown_back_screen", "unknown_screen_section", "unknown_back_screen"]);
+    // R6A-12 (PLAN-P01 B2b, S0 Q3 ruling): an unchanged orphan screen row is kept on any save.
+    expect(await request("PUT", path, before)).toEqual({ settings: before });
     expect(await stored(quote.id)).toBe(json);
   });
 });
