@@ -91,6 +91,16 @@ describe("dyn-look-s6-here: different here", () => {
       return p?.getAttribute("data-look-key");
     });
     expect(dotted()).toEqual(["box.fill.colour"]);
+    // Design: plan v2 section 6 F1 and F2: the picked part's look groups are one row of tabs, exactly one open (PLAN-P07 revision
+    // 3.1, WI-39: these groups move from the bottom of the inspector into the Style tab).
+    const inSight = (node: any): boolean => !node || (!node.hidden && inSight(node.parentNode));
+    const open = () => having(host, "data-look-tab").filter(tab => having(tab, "data-look-key").some(inSight)).map(tab => tab.getAttribute("data-look-tab"));
+    expect(open()).toHaveLength(1);
+    for (const group of ["box", "text", "text", "box"]) {
+      one(host, "data-look-tab-toggle", group).fire("click");
+      expect(open()).toEqual([group]);
+    }
+    expect(dotted()).toEqual(["box.fill.colour"]); // changing the tab changes no value
     one(one(host, "data-look-key", "box.fill.colour"), "data-look-reset").fire("click");
     expect(changes).toEqual([["box.fill.colour", null]]);
     expect(dotted()).toEqual([]);

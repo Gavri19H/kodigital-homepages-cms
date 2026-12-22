@@ -192,6 +192,20 @@ const planBodies = (p: Panel) => p.calls.filter(c => c.url.endsWith("/looks/plan
 
 const KINDS = ROLES.filter(def => def.elements.length > 0).map(def => def.id);
 
+/** Whether a person sees the node: neither it nor anything around it is hidden. */
+const inSight = (node: Node | null): boolean => !node || (!node.hidden && inSight(node.parentNode));
+/** The look groups whose controls are drawn. */
+const openGroups = (root: Node) => having(root, "data-look-tab")
+  .filter(tab => having(tab, "data-look-key").some(inSight)).map(tab => tab.getAttribute("data-look-tab"));
+/** What a group's label says. */
+const labelOf = (root: Node, group: string) => walk(one(root, "data-look-tab-toggle", group))
+  .filter(n => !n.children.length && inSight(n)).map(n => n.textContent).join(" ").trim();
+/** What the control of one look key holds; "" when nothing is set. */
+const held = (root: Node, key: string) => walk(one(root, "data-look-key", key))
+  .filter(n => n.tagName === "INPUT" || n.tagName === "SELECT").map(n => n.value).join("");
+const GROUPS = { box: "Box", text: "Text", size: "Size", place: "Placement", state: "States", motion: "Motion" };
+const press = (root: Node, group: string) => one(root, "data-look-tab-toggle", group).fire("click");
+
 describe("look panel model", () => {
   it("lists the roles that have elements, in shape order; reserved roles are not listed", () => {
     expect(lookPanelKinds().map(k => k.role)).toEqual(KINDS);
@@ -258,20 +272,28 @@ describe.skipIf(!hasSqlite)("look panel in the editor pages", () => {
     expect(p.writes()).toEqual([]);
   });
 
-  it("an opened kind draws its tabs; a closed tab is one line; only declared states are listed", async () => {
+  // Design: plan v2 section 6 F1 (handover/reference/plan-v2-frozen.html, the "segA" row): the look groups are one row of tabs that
+  // say only Box · Text · Size · Placement · States · Motion; the picked tab's controls show below, exactly one at a time
+  // (PLAN-P07 revision 3.1, WI-39 and WI-10a).
+  it("an opened kind draws its groups as tabs, exactly one open; only declared states are listed", async () => {
     const f = await setup({ newer: true, themeLooks: { answer_card: { "box.corners.all": 8, "box.fill.colour": "accent" } } });
     const p = await bootPanel(f, "themes");
     const card = await openKind(p, "answer_card");
     expect(having(card, "data-look-tab").map(n => n.getAttribute("data-look-tab"))).toEqual(["box", "text", "size", "place", "state", "motion"]);
-    const box = one(card, "data-look-tab", "box");
-    expect(one(box, "data-look-summary").textContent).toBe("Fill colour accent, Corners 8 px");
-    expect(one(one(card, "data-look-tab", "text"), "data-look-summary").textContent).toBe("Nothing set");
+    expect(held(card, "box.fill.colour")).toBe("accent");
+    expect(having(one(card, "data-look-tab", "text"), "data-look-key").map(n => held(card, n.getAttribute("data-look-key")!)).join("")).toBe("");
     const states = having(one(card, "data-look-tab", "state"), "data-look-key").map(n => n.getAttribute("data-look-key")!);
     expect(new Set(states.map(k => k.split(".")[1]))).toEqual(new Set(["picked", "hover"]));
     expect(having(one(card, "data-look-tab", "place"), "data-look-key").some(n => n.getAttribute("data-look-key") === "place.above_after.headline")).toBe(true);
     const picture = await openKind(p, "answer_picture");
     expect(having(picture, "data-look-key").some(n => n.getAttribute("data-look-key")!.startsWith("place.above_after."))).toBe(true); // CR-S4-8
     expect(numberInput(card, "box.corners.all").value).toBe("8");
+    expect(Object.keys(GROUPS).map(g => labelOf(card, g))).toEqual(Object.values(GROUPS));
+    expect(openGroups(card)).toHaveLength(1);
+    for (const group of ["box", "text", "text"]) { // a click on the open one leaves it open
+      press(card, group);
+      expect(openGroups(card)).toEqual([group]);
+    }
   });
 
   it("Themes page: a preset chip sends its option's keys; Save PATCHes the saved theme's looks only", async () => {
@@ -329,7 +351,7 @@ async function quoteEditorProblems(script: string): Promise<string[]> {
   const card = await openKind(p, "answer_card");
   const problems: string[] = [];
   // Values shown at funnel scope: the saved theme's value comes through.
-  if (one(one(card, "data-look-tab", "box"), "data-look-summary").textContent !== "Fill colour accent") problems.push("the saved theme's value is not shown");
+  if (held(card, "box.fill.colour") !== "accent") problems.push("the saved theme's value is not shown");
   const input = numberInput(card, "box.corners.all");
   input.value = "12";
   input.fire("change");
@@ -485,8 +507,18 @@ describe("panel shell API (CR-S6-1)", () => {
     desktop.value = "12";
     desktop.fire("change");
     expect(changes).toEqual([["box.corners.all", 10], ["box.corners.all@desktop", 12]]);
-    expect(one(one(host, "data-look-tab", "box"), "data-look-summary").textContent).toBe("Corners 10 px, Corners on desktop 12 px");
-    expect(one(one(host, "data-look-tab", "text"), "data-look-summary").textContent).toBe("Text size 18 px");
+    expect(held(host, "box.corners.all")).toBe("12"); // the row shows the desktop value …
+    one(row, "data-look-desktop").fire("click");
+    expect(held(host, "box.corners.all")).toBe("10"); // … and the phone value again
+    expect(held(host, "text.size")).toContain("18");
+    // Design (plan v2 section 6 F1): a click on any tab shows its controls and no others, and an edit does not change the tab.
+    for (const group of Object.keys(GROUPS)) {
+      press(host, group);
+      expect(openGroups(host)).toEqual([group]);
+    }
+    press(host, "box");
+    one(one(host, "data-look-key", "box.corners.all"), "data-look-reset").fire("click");
+    expect(openGroups(host)).toEqual(["box"]);
   });
 });
 
