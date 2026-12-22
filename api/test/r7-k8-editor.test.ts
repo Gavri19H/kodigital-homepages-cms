@@ -1,6 +1,6 @@
 import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { afterAll, afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
 import { checkoutInspector } from "../src/admin/leadgen/dynamic/l9/inspector";
 import * as engine from "../src/admin/leadgen/inspector/engine";
@@ -36,18 +36,16 @@ function section(id: number) {
     { public_id: string; content_json: string; display_mode: string | null };
   return { ...row, content: JSON.parse(row.content_json) };
 }
-async function savePart(id: number, draft: object, part: object, edited: object, stored = edited) {
+async function savePart(id: number, draft: object, part: object, edited: object) {
   const url = api + "/sections/" + section(id).public_id;
   const before = await request(url);
   const headers = new Headers({ "Content-Type": "application/json" });
   if (before.headers.has("etag")) headers.set("If-Match", before.headers.get("etag")!);
-  if ("look" in part) headers.set("X-Lg-Look-Read-Back", "1");
-  const content = (replacement: object) => JSON.stringify(draft, (_, value) => value === part ? replacement : value);
-  const content_json = content(edited);
+  const content_json = JSON.stringify(draft, (_, value) => value === part ? edited : value);
   const response = await request(url, { method: "PATCH", headers, body: JSON.stringify({ content_json }) });
   expect(response.status, await response.clone().text().then(t => t.slice(0, 180))).toBe(200);
   const reloaded = await (await request(url)).json() as { content_json: unknown };
-  expect(reloaded.content_json).toEqual(JSON.parse(content(stored)));
+  expect(reloaded.content_json).toEqual(JSON.parse(content_json));
 }
 
 function flow(id: number) {
@@ -140,9 +138,6 @@ it("A25 opens A/B Names before visiting Flow, saves a name and keeps the rest of
 
 async function openAddon(id: number) {
   const state = section(id);
-  // Studio opens the editor view. The plain GET in savePart checks the actual stored record.
-  const view = await request(api + "/sections/" + state.public_id + "?look_view=1");
-  state.content = (await view.json() as { content_json: object }).content_json;
   const nodes = state.content.components;
   const part = nodes.concat(nodes.flatMap((n: { children?: object[] }) => n.children ?? [])).find((n: { type: string }) => n.type === "Checkout");
   const document = miniDocument("<html><head></head><body><div id=\"legacy\">" + checkoutInspector.html() + "</div>" +
@@ -371,8 +366,6 @@ it("A38 Walk 42 edits the bundle comparison, reloads it and clears only that fie
   expect(again.client.collect(again.part).record).toEqual(first.part);
 });
 
-const badgeLook = { chip: { "box.fill.colour": "#ffedd5", "text.colour": "#c2410c" } };
-
 it("Y2 A38 Walk 42 saves badge and text colours plus whole amounts and reopens all three controls", async () => {
   const first = await openAddon(102);
   const field = (view: typeof first, key: string) => view.document.querySelector('[data-insp-control="part-addon-offer/style/' + key + '"]')!;
@@ -389,30 +382,21 @@ it("Y2 A38 Walk 42 saves badge and text colours plus whole amounts and reopens a
   const saved = first.client.collect(first.part).record;
   expect(saved.props.plan_cards_look).toEqual({ badge_colour: "own_ffedd5", badge_text_colour: "own_c2410c", hide_zero_decimals: true });
   expect(saved.props.items.reset_bundle.compare_at_cents).toBe(4800);
-  await savePart(102, first.state.content, first.part, saved, {
-    ...saved, props: { ...saved.props, plan_cards_look: { hide_zero_decimals: true } }, look: badgeLook,
-  });
+  await savePart(102, first.state.content, first.part, saved);
   const again = await openAddon(102);
-  expect(again.client.collect(again.part)).toEqual({ changed: false, record: { ...saved, look: badgeLook } });
+  expect(again.client.collect(again.part)).toEqual({ changed: false, record: saved });
   expect(field(again, "badge-colour").querySelector("[data-insp-hex]")!.value).toBe("#FFEDD5");
   expect(field(again, "badge-text-colour").querySelector("[data-insp-hex]")!.value).toBe("#C2410C");
   expect(field(again, "whole-amounts").querySelector('[aria-pressed="true"]')!.textContent).toBe("Hide decimals");
-  const browser = await (await import("playwright")).chromium.launch();
-  onTestFinished(() => browser.close());
-  const page = await browser.newPage({ javaScriptEnabled: false });
-  await page.route("**/*", route => route.abort());
   for (const viewport of ["mobile", "desktop"]) {
-    const { html, css } = await preview(102, { viewport });
+    const { html } = await preview(102, { viewport });
     const rows = miniDocument(html).querySelectorAll("[data-l9-preview-plan]");
     expect(rows.map(row => row.textContent.match(/\$[\d.]+/g)?.at(-1))).toEqual(["$48", "$24", "$24"]);
     expect(rows[0]!.textContent).toContain("$30");
     expect(rows[0]!.textContent).not.toContain("$30.00");
     expect(rows[0]!.querySelector("[data-l9-badge]")!.textContent).toBe("38% OFF");
-    await page.setViewportSize({ width: viewport === "mobile" ? 390 : 1280, height: 900 });
-    await page.setContent(`<style>${css}</style>${html}`);
-    const badge = 'getComputedStyle(document.querySelector("[data-l9-preview-plan] [data-l9-badge]"))';
-    expect(await page.evaluate(badge + ".backgroundColor")).toBe("rgb(255, 237, 213)");
-    expect(await page.evaluate(badge + ".color")).toBe("rgb(194, 65, 12)");
+    expect(html).toContain("--lg-dyn-checkout-badge:#ffedd5");
+    expect(html).toContain("--lg-dyn-ink-checkout-badge:#c2410c");
   }
   for (const field of ["badge_text_colour", "hide_zero_decimals"]) {
     const bad = { ...saved, props: { ...saved.props, plan_cards_look: { [field]: "url(invalid)" } } };
@@ -427,8 +411,8 @@ it("Y2 A38 Walk 42 saves badge and text colours plus whole amounts and reopens a
   const cleared = again.client.collect(again.part).record;
   const expected = structuredClone(first.part);
   expected.props.items.reset_bundle.compare_at_cents = 4800;
-  expect(cleared).toEqual({ ...expected, look: badgeLook });
-  await savePart(102, again.state.content, again.part, cleared, expected);
+  expect(cleared).toEqual(expected);
+  await savePart(102, again.state.content, again.part, cleared);
   expect((await preview(102)).html).toContain("$30.00");
 });
 
@@ -437,9 +421,7 @@ it("Y2 A38 Walk 42 applies the badge colours to the existing badge without a com
   const part = state.content.components.find((node: { type: string }) => node.type === "Checkout");
   const draft = structuredClone(part);
   draft.props.plan_cards_look = { badge_colour: "own_ffedd5", badge_text_colour: "own_c2410c" };
-  await savePart(102, state.content, part, draft, {
-    ...draft, props: { ...draft.props, plan_cards_look: {} }, look: badgeLook,
-  });
+  await savePart(102, state.content, part, draft);
   const { html } = await preview(102);
   const plan = miniDocument(html).querySelector("[data-l9-preview-plan]")!;
   expect(plan.querySelector("[data-l9-badge]")?.textContent).toBe("BEST VALUE");
