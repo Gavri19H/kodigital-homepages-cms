@@ -7,6 +7,7 @@
     "int": "integer, [min,max] inclusive (step if given)",
     "num": "finite number, [min,max] inclusive; unit given separately",
     "pct": "number 0-100, percent of the containing box",
+    "ratio": "a:b with both whole numbers in the given inclusive range",
     "colour": "a theme colour role from FUNNEL_TOKEN_ROLES (api/src/public/leadgen/designs/colour.ts:4) or #RRGGBB / #RRGGBBAA (upper or lower case)",
     "font": "one of THEME_RECORD_FONT_NAMES (api/src/public/leadgen/designs/theme.ts:1260)",
     "bool": "true | false",
@@ -43,15 +44,26 @@
         "gradient"
       ]
     },
-    "box.fill.colour": "colour",
-    "box.fill.colour2": "colour",
+    "box.fill.colour": {
+      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+      "v2": "adds a tint preset"
+    },
+    "box.fill.colour2": {
+      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+      "v2": "adds a tint preset"
+    },
     "box.fill.angle": {
       "int": [
         0,
         359
       ]
     },
-    "box.overlay.colour": "colour",
+    "box.fit": { "enum": ["cover", "contain"] },
+    "box.backdrop_blur": { "px": [0, 200] },
+    "box.overlay.colour": {
+      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+      "v2": "adds a tint preset"
+    },
     "box.overlay.direction": {
       "enum": [
         "top",
@@ -61,13 +73,48 @@
         "none"
       ]
     },
+    "box.overlay.height": {
+      "px": [
+        0,
+        2000
+      ],
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
+        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
+        "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot",
+        "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+        "frame_image", "brand_strip"
+      ]
+    },
+    "box.overlay.stop": {
+      "px": [
+        0,
+        2000
+      ],
+      "not_on": [
+        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
+        "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
+        "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
+        "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
+        "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot",
+        "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+        "frame_image", "brand_strip"
+      ]
+    },
     "box.border.width": {
       "px": [
         0,
         20
       ]
     },
-    "box.border.colour": "colour",
+    "box.border.colour": {
+      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+      "v2": "adds a tint preset"
+    },
     "box.border.style": {
       "enum": [
         "solid",
@@ -113,6 +160,7 @@
         999
       ]
     },
+    "box.shadow.step": { "enum": ["sm", "md", "lg", "xl"] },
     "box.shadow.x": {
       "px": [
         -100,
@@ -137,7 +185,10 @@
         100
       ]
     },
-    "box.shadow.colour": "colour",
+    "box.shadow.colour": {
+      "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+      "v2": "adds a tint preset"
+    },
     "box.pad.top": {
       "oneOf": [
         {
@@ -192,11 +243,11 @@
     },
     "text.font": "font",
     "text.size": {
-      "px": [
-        6,
-        200
-      ],
-      "step": 0.5
+      "oneOf": [
+        { "px": [6, 200], "step": 0.5 },
+        { "oneOf": [{ "num": [0.375, 12.5], "unit": "rem" }], "stored": "\"<n>rem\"" },
+        { "oneOf": [{ "num": [0.375, 12.5], "unit": "em" }], "stored": "\"<n>em\"" }
+      ]
     },
     "text.weight": {
       "int": [
@@ -208,14 +259,20 @@
         "progress_label"
       ]
     },
-    "text.colour": "colour",
-    "text.letter_spacing": {
-      "num": [
-        -10,
-        40
+    "text.colour": {
+      "oneOf": [
+        "colour",
+        { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } },
+        { "enum": ["auto"] }
       ],
-      "unit": "px",
-      "step": 0.1
+      "v2": "adds tint and automatic contrast presets"
+    },
+    "text.letter_spacing": {
+      "oneOf": [
+        { "num": [-10, 40], "unit": "px", "step": 0.1 },
+        { "oneOf": [{ "num": [-0.625, 2.5], "unit": "rem" }], "stored": "\"<n>rem\"" },
+        { "oneOf": [{ "num": [-0.625, 2.5], "unit": "em" }], "stored": "\"<n>em\"" }
+      ]
     },
     "text.line_height": {
       "oneOf": [
@@ -269,42 +326,22 @@
     "size.width": {
       "oneOf": [
         {
-          "px": [
-            0,
-            2000
-          ]
+          "oneOf": [{ "px": [0, 2000] }, { "pct": [0, 100] }, { "enum": ["auto", "fill"] }],
+          "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)"
         },
-        {
-          "pct": [
-            0,
-            100
-          ]
-        },
-        {
-          "enum": [
-            "auto",
-            "fill"
-          ]
-        }
-      ],
-      "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)"
+        { "enum": ["fit"] }
+      ]
     },
     "size.height": {
       "oneOf": [
         {
-          "px": [
-            0,
-            2000
-          ]
+          "oneOf": [{ "px": [0, 2000] }, { "enum": ["auto"] }],
+          "stored": "\"<n>px\" or \"auto\" (string)"
         },
-        {
-          "enum": [
-            "auto"
-          ]
-        }
-      ],
-      "stored": "\"<n>px\" or \"auto\" (string)"
+        "space_step"
+      ]
     },
+    "size.aspect_ratio": { "enum": ["1:1", "4:3", "3:4", "16:9", "auto"] },
     "size.min_height": {
       "px": [
         0,
@@ -324,10 +361,10 @@
             "content",
             "none"
           ]
-        }
+        },
+        { "oneOf": [{ "pct": [0, 100] }], "stored": "\"<n>%\"" }
       ],
-      "v2": "adds content / none",
-      "note": "a number (px), \"content\" (the theme's content width) or \"none\""
+      "note": "A number (px), a percentage string, \"content\" (theme width) or \"none\"."
     },
     "place.above": {
       "oneOf": [
@@ -337,10 +374,10 @@
             400
           ]
         },
-        "space_step"
+        "space_step",
+        { "enum": ["-xs", "-sm", "-md", "-lg", "-xl", "-xxl"] }
       ],
-      "v2": "adds the theme spacing step",
-      "note": "a number (px) or a space step name"
+      "note": "Use a negative theme step with place.order above to overlap the preceding element."
     },
     "place.below": {
       "oneOf": [
@@ -398,23 +435,19 @@
       ]
     },
     "place.gap": {
-      "px": [
-        0,
-        400
-      ]
+      "oneOf": [{ "px": [0, 400] }, "space_step"]
     },
     "place.layout": {
-      "enum": [
-        "stack",
-        "row",
-        "grid"
-      ]
+      "enum": ["stack", "row", "grid", "wrap"],
+      "not_on": ["divider", "review_card", "body_text"]
     },
     "place.columns": {
-      "int": [
-        1,
-        6
-      ]
+      "oneOf": [{ "int": [1, 6] }, { "ratio": [1, 9] }, { "enum": ["auto"] }],
+      "not_on": ["divider", "review_card", "body_text"]
+    },
+    "place.anchor": {
+      "enum": ["tl", "tr", "bl", "br"],
+      "reader": "markup"
     },
     "place.segment_count": {
       "int": [
@@ -442,7 +475,8 @@
       "not_on": [
         "page",
         "header_row",
-        "progress_fill"
+        "progress_fill",
+        "frame_background"
       ]
     },
     "box.border.sides": {
@@ -457,7 +491,7 @@
     "text.scale": {
       "num": [
         0.5,
-        2
+        2.5
       ],
       "step": 0.01,
       "v2": "a factor of the theme's own size for this role (e.g. 0.9 / 1.1); text.size wins when both are stored"
@@ -525,25 +559,42 @@
           "under_header",
           "above_unit",
           "in_card"
-        ]
+        ],
+        "popup": ["inline", "top", "bottom"],
+        "back_button": ["under_header_left", "in_card", "below_card", "footer", "beside_progress", "in_header"],
+        "compare_label": ["each_side", "bottom"],
+        "group_box": ["full", "peek"],
+        "frame_image": ["above_section", "below_section", "above_header", "below_footer"]
       },
       "reader": "markup",
       "v2": "where in the page the element is placed"
     },
     "place.variant": {
       "enum_per_role": {
+        "popup": ["card", "sheet", "full", "sheet_card", "toast", "side_drawer"],
+        "button": ["fill", "outline", "soft", "text_link"],
+        "slider": ["ruler", "single", "dual_range", "stepper", "from_to", "radial"],
+        "picture": ["big_text", "full_screen_photo", "card"],
+        "answer_list": ["side_by_side", "stacked", "big_cards", "pills"],
         "answer_card": [
           "buttons",
           "list",
           "cards",
           "icon_cards",
           "picture_right",
-          "pills"
+          "pills",
+          "photo_band", "round_pop", "label_over", "label_under", "small_icon"
         ],
+        "answer_text": ["plain", "pill", "band"],
+        "progress_row": ["continuous", "segments"],
+        "progress_track": ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"],
+        "progress_fill": ["tick", "filled", "number"],
         "progress_label": [
           "label",
-          "no_label"
+          "no_label",
+          "centred_label"
         ],
+        "frame_image": ["s", "m", "l"],
         "brand_strip": [
           "row",
           "grid"
@@ -559,7 +610,10 @@
       "reader": "markup",
       "v2": "the drawing kind of the element"
     },
-    "place.bleed": "bool",
+    "place.bleed": {
+      "oneOf": ["bool"],
+      "not_on": ["frame_background"]
+    },
     "place.order": {
       "enum": [
         "before",
@@ -572,6 +626,7 @@
     "place.frame_align": {
       "enum_per_role": {
         "frame_image": ["left", "center", "right"],
+        "body_text": ["left", "center", "right"],
         "brand_strip": ["left", "center", "right"]
       },
       "reader": "markup"
@@ -580,6 +635,7 @@
       "enum_per_role": {
         "footer_row": ["unordered", "ordered", "check"]
       },
+      "not_on": ["footer_row"],
       "reader": "markup"
     },
     "box.bar_colour_mode": {
@@ -618,12 +674,19 @@
       "wrong",
       "stuck",
       "upcoming",
-      "no_step"
+      "no_step",
+      "open"
     ],
     "keyPattern": "state.<name>.<value>",
     "values": {
-      "fill": "colour",
-      "border_colour": "colour",
+      "fill": {
+        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+        "v2": "adds a tint preset"
+      },
+      "border_colour": {
+        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+        "v2": "adds a tint preset"
+      },
       "border_width": {
         "px": [
           0,
@@ -663,12 +726,18 @@
                   100
                 ]
               },
-              "colour": "colour"
+              "colour": {
+                "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+                "v2": "adds a tint preset"
+              }
             }
           }
         ]
       },
-      "text_colour": "colour",
+      "text_colour": {
+        "oneOf": ["colour", { "object": { "colour": "colour", "strength": { "pct": [0, 100] } } }],
+        "v2": "adds a tint preset"
+      },
       "opacity": {
         "num": [
           0,
@@ -702,6 +771,10 @@
         ]
       },
       "curve": "curve",
+      "effect": {
+        "enum": ["pop", "glow", "tick", "shake", "pulse"],
+        "note": "Plays once on entering the state."
+      },
       "marker": {
         "enum_per_role": {
           "answer_card": [
@@ -726,6 +799,10 @@
         ],
         "v2": "space above while pinned"
       },
+      "left": { "px": [0, 160], "only_on": ["stuck"] },
+      "right": { "px": [0, 160], "only_on": ["stuck"] },
+      "below": { "px": [0, 160], "only_on": ["stuck"] },
+      "max_width": { "px": [44, 1600], "only_on": ["stuck"] },
       "min_height": {
         "px": [
           0,
@@ -758,7 +835,8 @@
     },
     "rule": "a stored state value is written as given, also when it equals the base value (so a state can cancel today's built-in change, e.g. a hover that should not change the fill)",
     "selectors_v2": {
-      "stuck": "progress_row only: the pinned row while pinned",
+      "stuck": "a progress row or pinned bar while pinned",
+      "open": "an expanded element while open",
       "upcoming": "progress_label only: a step not reached yet",
       "no_step": "progress_row only: the row on a screen that is in no step"
     }
@@ -773,16 +851,10 @@
     "keyPattern": "motion.<phase>.<value>",
     "values": {
       "type": {
-        "enum": [
-          "none",
-          "fade",
-          "slide",
-          "scale",
-          "fade_up",
-          "fade_down",
-          "pop"
+        "oneOf": [
+          { "enum": ["none", "fade", "slide", "scale", "fade_up", "fade_down", "pop"] },
+          { "enum": ["grow", "words"], "only_on_phase": ["in"] }
         ],
-        "v2": "adds fade_up, fade_down, pop (the l5 enter kinds)",
         "only_on_phase": [
           "in",
           "out"
@@ -799,9 +871,9 @@
         ]
       },
       "duration_ms": {
-        "int": [
-          0,
-          10000
+        "int": [0, 10000],
+        "oneOf": [
+          { "int": [0, 60000], "only_on_phase": ["loop"] }
         ],
         "only_on_phase": [
           "in",
@@ -809,7 +881,7 @@
           "loop",
           "count"
         ],
-        "v2": "X64: max raised from 5000 (count-up runs to 10 s)"
+        "note": "Whole milliseconds. Only the loop phase has a longer range."
       },
       "delay_ms": {
         "int": [
@@ -828,7 +900,8 @@
         ],
         "only_on_phase": [
           "in",
-          "out"
+          "out",
+          "count"
         ]
       },
       "start": {
@@ -868,12 +941,19 @@
           "none",
           "pulse",
           "shine",
-          "float"
+          "float",
+          "zoom",
+          "wiggle",
+          "marquee"
         ],
         "only_on_phase": [
           "loop"
         ],
         "v2": "the looping animation"
+      },
+      "repeat": {
+        "enum": ["once", "forever", "until_touch"],
+        "only_on_phase": ["loop"]
       },
       "in_turn": {
         "oneOf": [
@@ -904,13 +984,13 @@
     ]
   },
   "count": {
-    "box": 27,
+    "box": 32,
     "text": 13,
-    "size": 6,
-    "place": 21,
-    "states": 85,
-    "motion": 17,
-    "total": 169
+    "size": 7,
+    "place": 22,
+    "states": 108,
+    "motion": 19,
+    "total": 201
   },
   "roles": [
     {
@@ -1265,7 +1345,9 @@
     },
     "indexed_markup": [
       { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
-      { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
+      { "path": "images.$row.slot", "scope": "funnel", "role": "frame_image", "key": "place.region" },
+      { "path": "images.$row.size", "scope": "funnel", "role": "frame_image", "key": "place.variant" },
+      { "path": "free_text.$row.align", "scope": "funnel", "role": "body_text", "key": "place.frame_align" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" }
     ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."
@@ -1286,5 +1368,5 @@
     "box.visible": "false = the element is not drawn (display none); absent = as today",
     "place.bleed": "the element reaches its container's edge (no inner padding on that side)"
   },
-  "count_v1": 107
+  "count_v1": 109
 }

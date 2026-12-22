@@ -11,6 +11,11 @@ import {
 const offers = [
   { base: "place.row", role: "slot", choices: ["own", "with_next", "with_next_keep"] },
   { base: "place.region", role: "progress_row", choices: ["top", "under_header", "above_unit", "in_card"] },
+  { base: "place.region", role: "popup", choices: ["inline", "top", "bottom"] },
+  { base: "place.region", role: "back_button", choices: ["under_header_left", "in_card", "below_card", "footer", "beside_progress", "in_header"] },
+  { base: "place.region", role: "compare_label", choices: ["each_side", "bottom"] },
+  { base: "place.region", role: "group_box", choices: ["full", "peek"] },
+  { base: "place.region", role: "frame_image", choices: ["above_section", "below_section", "above_header", "below_footer"] },
   { base: "state.picked.marker", role: "answer_card", choices: ["fill", "outline", "tick"] },
 ] as const;
 const widths = ["", "@desktop", "@phone"];
@@ -34,11 +39,11 @@ beforeAll(async () => { i5 = await import("./dyn-look-i5-parity.test"); }, 120_0
 describe("v2.4 markup offers", () => {
   it("restricts the three offers and retains the full v2 key inventory", () => {
     expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "place.row"))).toEqual(["slot"]);
-    expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "place.region"))).toEqual(["progress_row"]);
+    expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "place.region"))).toEqual(["progress_row", "popup", "back_button", "group_box", "compare_label", "frame_image"]);
     expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "state.picked.marker"))).toEqual(["answer_card"]);
     expect(LOOK_SHAPE.version).toBe(2);
     expect(LOOK_ROLES).toHaveLength(53);
-    expect(lookKeyCount()).toBe(169);
+    expect(lookKeyCount()).toBe(201);
     expect(LOOK_SHAPE.count.total).toBe(lookKeyCount());
 
     const { values, states, motion } = LOOK_SHAPE;
@@ -49,13 +54,13 @@ describe("v2.4 markup offers", () => {
     const keys = (preceding: readonly string[]) => [...Object.keys(values).flatMap(key =>
       key.includes("<role>") ? preceding.map(role => key.replace("<role>", role)) : [key]), ...pairs];
     const compact = keys(["headline"]), expanded = keys(LOOK_ROLES);
-    expect(compact).toHaveLength(169);
-    expect(expanded).toHaveLength(221);
+    expect(compact).toHaveLength(201);
+    expect(expanded).toHaveLength(253);
     for (const suffix of widths) {
       const count = (list: string[]) => LOOK_ROLES.reduce((sum, role) =>
         sum + list.filter(key => lookKeyOffered(role, key + suffix)).length, 0);
-      expect(count(compact), suffix).toBe(8421);
-      expect(count(expanded), suffix).toBe(11021);
+      expect(count(compact), suffix).toBe(10018);
+      expect(count(expanded), suffix).toBe(12566);
     }
   });
 
@@ -63,8 +68,9 @@ describe("v2.4 markup offers", () => {
     const bp = { desktopMin: "900px", mobileMax: "600px" };
     for (const { base, role: owner, choices } of offers) {
       const marker = base === "state.picked.marker";
+      const byRole = Object.fromEntries(offers.filter(o => o.base === base).map(o => [o.role, o.choices]));
       expect(lookSpecOf(base)).toEqual({
-        enum_per_role: { [owner]: choices }, reader: "markup", v2: expect.any(String),
+        enum_per_role: byRole, reader: "markup", v2: expect.any(String),
         ...(marker && { only_on: ["picked"] }),
       });
       for (const suffix of widths) {
@@ -74,15 +80,16 @@ describe("v2.4 markup offers", () => {
           ...(marker ? { group: "state", state: "picked" } : { group: "place" }),
         });
         for (const role of LOOK_ROLES) {
-          expect(lookKeyOffered(role, key), `${role}:${key}`).toBe(role === owner);
-          for (const value of choices) {
+          const allowed: readonly string[] = byRole[role] ?? [];
+          expect(lookKeyOffered(role, key), `${role}:${key}`).toBe(Object.hasOwn(byRole, role));
+          for (const value of [...choices, "invalid"]) {
             const look = { [role]: { [key]: value } };
             const label = `${role}:${key}=${value}`;
             for (const scope of ["part", "theme", "funnel"] as const) {
               const issues = validateLook(look, scope);
-              expect(issues.map(i => i.path), label).toEqual(role === owner ? [] : [`${role}.${key}`]);
+              expect(issues.map(i => i.path), label).toEqual(allowed.includes(value) ? [] : [`${role}.${key}`]);
             }
-            if (role === owner) expect(lookCss(".root", look, bp), label).toBe("");
+            if (allowed.includes(value)) expect(lookCss(".root", look, bp), label).toBe("");
           }
         }
         expect(validateLook({ [owner]: { [key]: "invalid" } }, "part")).toHaveLength(1);
@@ -117,8 +124,8 @@ describe("v2.4 markup offers", () => {
       };
       expect(i5.strictProblems(good), key).toEqual([]);
       for (const role of LOOK_ROLES) {
-        if (role === owner) continue;
-        expect(i5.strictProblems({ ...good, role }), `${role}:${key}`).toEqual([
+        const offered = offers.some(o => o.base === base && o.role === role);
+        expect(i5.strictProblems({ ...good, role }), `${role}:${key}`).toEqual(offered ? [] : [
           { check: "role", control: good.control, detail: `"${key}" is not offered on "${role}"` },
         ]);
       }

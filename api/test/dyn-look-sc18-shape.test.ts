@@ -11,13 +11,32 @@ import {
 import v1 from "../src/public/leadgen/look/shape.v1.json";
 
 const enums = {
-  "place.frame_align": { frame_image: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS },
+  "place.frame_align": { frame_image: FRAME_ELEMENT_ALIGNS, body_text: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS },
   "text.list_style": { footer_row: FRAME_FREE_TEXT_LIST_STYLES },
   "box.bar_colour_mode": { chart_drawing: ["one", "position", "per_bar"] },
   "place.brand_slot": { brand_strip: FRAME_FREE_TEXT_SLOTS },
+  "place.region": {
+    progress_row: ["top", "under_header", "above_unit", "in_card"],
+    popup: ["inline", "top", "bottom"],
+    back_button: ["under_header_left", "in_card", "below_card", "footer", "beside_progress", "in_header"],
+    compare_label: ["each_side", "bottom"],
+    group_box: ["full", "peek"],
+    frame_image: FRAME_FREE_TEXT_SLOTS,
+  },
   "place.variant": {
-    answer_card: ["buttons", "list", "cards", "icon_cards", "picture_right", "pills"],
-    progress_label: ["label", "no_label"],
+    popup: ["card", "sheet", "full", "sheet_card", "toast", "side_drawer"],
+    button: ["fill", "outline", "soft", "text_link"],
+    slider: ["ruler", "single", "dual_range", "stepper", "from_to", "radial"],
+    picture: ["big_text", "full_screen_photo", "card"],
+    answer_list: ["side_by_side", "stacked", "big_cards", "pills"],
+    answer_card: ["buttons", "list", "cards", "icon_cards", "picture_right", "pills",
+      "photo_band", "round_pop", "label_over", "label_under", "small_icon"],
+    answer_text: ["plain", "pill", "band"],
+    progress_row: ["continuous", "segments"],
+    progress_track: ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"],
+    progress_fill: ["tick", "filled", "number"],
+    frame_image: ["s", "m", "l"],
+    progress_label: ["label", "no_label", "centred_label"],
     brand_strip: FRAME_BRAND_LOGO_LAYOUTS,
     chart_drawing: ["continuous", "segments", "smooth", "blocks", "one_colour"],
   },
@@ -25,12 +44,15 @@ const enums = {
 const row = ["own", "with_next", "with_next_keep"];
 const offers: Record<string, Record<string, readonly string[]>> = {
   ...enums,
+  "text.list_style": {}, // The footer enum remains in the shape, but not_on excludes its only role.
   "box.bar_colour": { chart_drawing: [...FUNNEL_TOKEN_ROLES, "#Ab12Cd", "#ab12cd80"] },
   "place.row": { slot: row },
 };
 const indexed = [
   { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align" },
-  { path: "footer.blocks.$row.list_style", scope: "funnel", role: "footer_row", key: "text.list_style" },
+  { path: "images.$row.slot", scope: "funnel", role: "frame_image", key: "place.region" },
+  { path: "images.$row.size", scope: "funnel", role: "frame_image", key: "place.variant" },
+  { path: "free_text.$row.align", scope: "funnel", role: "body_text", key: "place.frame_align" },
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour" },
 ] as const;
 
@@ -49,8 +71,8 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
       expect(ROLES[i], id).toBe(roleById(id));
     }
     expect(G1_ROLES).toEqual(v1.g1_roles);
-    expect(LOOK_SHAPE.count).toEqual({ box: 27, text: 13, size: 6, place: 21, states: 85, motion: 17, total: 169 });
-    expect(lookKeyCount()).toBe(169);
+    expect(LOOK_SHAPE.count).toEqual({ box: 32, text: 13, size: 7, place: 22, states: 108, motion: 19, total: 201 });
+    expect(lookKeyCount()).toBe(201);
     const { values, states, motion } = LOOK_SHAPE;
     const keys = Object.keys(values).flatMap(k => k.includes("<role>") ? LOOK_ROLES.map(r => k.replace("<role>", r)) : [k]);
     for (const name of states.names) for (const [key, spec] of Object.entries(states.values)) {

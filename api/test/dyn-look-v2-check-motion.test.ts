@@ -22,7 +22,9 @@ const readings: Record<string, [LookValue, string]> = {
   "motion.out.curve": ["ease-in-out", "ease-in-out"],
   "motion.loop.duration_ms": [1250, "1250ms"],
   "motion.loop.effect": ["float", "float"],
+  "motion.loop.repeat": ["until_touch", "until_touch"],
   "motion.count.duration_ms": [10000, "10000ms"],
+  "motion.count.curve": ["linear", "linear"],
   "motion.count.from": [0, "0"],
   "motion.count.in_turn": [false, "false"],
 };
@@ -41,6 +43,7 @@ const states = {
   stuck: "&.lg-frame-progress--sticky",
   upcoming: "&:not([data-lg-step-on])",
   no_step: "&[data-lg-no-step]",
+  open: '&[aria-expanded="true"]',
 };
 const names = Object.keys(states) as StateName[];
 const opacity = (name: StateName) => `state.${name}.opacity`;
@@ -69,6 +72,7 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
   target.classes.add("sample");
   if (declared.upcoming) target.attrs.set("data-lg-step-on", "current");
   const active = (name: StateName) => ({
+    open: target.attrs.get("aria-expanded") === "true",
     picked: target.attrs.has("data-lg-step-on"),
     hover: over,
     pressed: down && over,
@@ -83,7 +87,7 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
     getClientRects: () => [{}], scrollIntoView() {},
     getBoundingClientRect: () => ({ left: 10, top: 10, width: 80, height: 20 }),
     matches: (s: string) => s === LOOK_SCOPE || s === sample.sel ||
-      names.some(name => s === states[name].replace("&", sample.sel) && active(name)) ||
+      names.some(name => s === (name === "open" ? '&[aria-expanded="true"]' : states[name]).replace("&", sample.sel) && active(name)) ||
       (s === ".sample:disabled" && target.attrs.has("disabled")),
   };
   const document = {
@@ -129,8 +133,8 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
 }
 
 describe("check 7 motion and state measurements", () => {
-  it("has a distinct property and legal samples for each of the 7 + 5 + 2 + 3 phase pairs", () => {
-    expect(LOOK_SHAPE.motion.phases.map(p => keys.filter(k => k.startsWith(`motion.${p}.`)).length)).toEqual([7, 5, 2, 3]);
+  it("has a distinct property and legal samples for each of the 7 + 5 + 3 + 4 phase pairs", () => {
+    expect(LOOK_SHAPE.motion.phases.map(p => keys.filter(k => k.startsWith(`motion.${p}.`)).length)).toEqual([7, 5, 3, 4]);
     const defaults = new Set<string>();
     for (const key of keys) {
       const check = checkOf(key);
@@ -141,7 +145,7 @@ describe("check 7 motion and state measurements", () => {
       }
       defaults.add(`${key.split(".")[2]} ${JSON.stringify(check!.samples[0])}`);
     }
-    expect(defaults.size).toBe(17);
+    expect(defaults.size).toBe(19);
   });
 
   it("rejects every illegal product, unknown phase and unknown value", () => {
@@ -149,7 +153,7 @@ describe("check 7 motion and state measurements", () => {
     expect(offered.sort()).toEqual([...keys].sort());
     const illegal = LOOK_SHAPE.motion.phases.flatMap(p => Object.keys(LOOK_SHAPE.motion.values).map(v => `motion.${p}.${v}`))
       .filter(k => !keys.includes(k));
-    expect(illegal).toHaveLength(23);
+    expect(illegal).toHaveLength(25);
     for (const key of [...illegal, "motion.other.type", "motion.in.other", "motion.duration_ms", "motion.in.type.more"]) {
       expect(checkOf(key), key).toBeUndefined();
     }

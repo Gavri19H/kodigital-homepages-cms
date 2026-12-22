@@ -320,7 +320,7 @@ describe("lookCss (L1)", () => {
     }
   });
 
-  it("every one of the 107 shape keys has a writer that changes the sheet", () => {
+  it("every one of the 109 shape keys has a writer that changes the sheet", () => {
     // The table covers exactly the shape's value, state and motion lists.
     expect(LOOK_CSS_TABLE.values.flatMap(e => e.keys).sort()).toEqual(Object.keys(RAW.values).sort());
     expect(Object.keys(LOOK_CSS_TABLE.states).sort()).toEqual(Object.keys(RAW.states.values).sort());
@@ -330,7 +330,7 @@ describe("lookCss (L1)", () => {
       ...RAW.states.names.flatMap(n => Object.entries(RAW.states.values).map(([v, s]) => [`state.${n}.${v}`, s] as const)),
       ...RAW.motion.phases.flatMap(p => Object.entries(RAW.motion.values).map(([v, s]) => [`motion.${p}.${v}`, s] as const)),
     ];
-    expect(keys).toHaveLength(107);
+    expect(keys).toHaveLength(109);
     // Parts of the gradient are drawn with the gradient type.
     const context = (key: string): Record<string, unknown> =>
       key === "box.fill.colour2" || key === "box.fill.angle" ? { "box.fill.type": "gradient" } : {};
