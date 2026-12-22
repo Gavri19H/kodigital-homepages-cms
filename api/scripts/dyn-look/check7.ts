@@ -435,7 +435,9 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "motion.out.curve": one("--lg-look-motion-out-curve", ["ease-in", [0.3, -0.1, 0.8, 1]], motionCurve),
   "motion.loop.duration_ms": msOf("--lg-look-motion-loop-duration_ms", [850, 940]),
   "motion.loop.effect": one("--lg-look-motion-loop-effect", ["pulse", "float"], String),
+  "motion.loop.repeat": one("--lg-look-motion-loop-repeat", ["until_touch", "once", "forever"], String),
   "motion.count.duration_ms": msOf("--lg-look-motion-count-duration_ms", [420, 570]),
+  "motion.count.curve": one("--lg-look-motion-count-curve", ["linear", [0.1, 0.3, 0.7, 0.9]], motionCurve),
   "motion.count.from": one("--lg-look-motion-count-from", [0, -2.5], String),
   "motion.count.in_turn": one("--lg-look-motion-count-in_turn", [false, true], String),
 };
@@ -1145,6 +1147,8 @@ export interface LoadInput {
   role: RoleDef;
   /** Request a specific predecessor for a spacing proof. It must also occur in the drawing. */
   predecessor?: string;
+  /** Additional concrete storage keys, separate from the full ordinary phase run. */
+  exact?: { keys: string[]; suffix: string; inactive: boolean };
   /** Part-only values by section/question, matched to the measured DOM root. */
   partLooks?: ReadonlyMap<string, LookValues>;
   /** Inline writers also read unmapped options on parts without a look marker. */
@@ -1360,8 +1364,9 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
  * One load: baseline, sample choice, save + redraw + measure (once per save round: the spacing keys apart, roundOf). Every phase
  * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
  */
-export async function checkLoad({ page, role, draw, first, predecessor, partLooks, partNodes }: LoadInput): Promise<LoadResult> {
-  const { keys, skipped } = phaseKeys(role);
+export async function checkLoad({ page, role, draw, first, predecessor, partLooks, partNodes, exact }: LoadInput): Promise<LoadResult> {
+  const { keys: phase, skipped } = phaseKeys(role);
+  const keys = exact?.keys ?? phase;
   const markupKeys = keys.filter(key => checkOf(key)?.markup);
   const markupProps = markupKeys.flatMap(key => checkOf(key)!.props);
   const chart = role.id === "chart_drawing";
@@ -1422,7 +1427,7 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
   // sits right before one without being drawn (an empty header region), and must change nothing.
   const unseen = afterRole === null && predecessor === undefined ? ROLES.find(r => base.all.some(m => m.sib === r.id))?.id ?? null : null;
   const baseCss = new Map(base.all.map(m => [`${m.n}${m.pseudo}`, m.css]));
-  const stored = (key: string) => key === AFTER_KEY ? `place.above_after.${afterRole ?? unseen}` : key;
+  const stored = (key: string) => (key === AFTER_KEY ? `place.above_after.${afterRole ?? unseen}` : key) + (exact?.suffix ?? "");
   const valid = (key: string, v: LookValue) => {
     // The bar widget addresses items at part scope. A scalar theme colour cannot select a bar.
     const indexed = key === "box.bar_colour";
@@ -1549,6 +1554,25 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
       // A successful redraw cannot prove a change if the state was unreachable on the original page.
       const before = elementsFor(key, original);
       if (typeof before === "string") { fail(key, `${missing}saved ${what}, but on the baseline ${before}`); continue; }
+      if (exact && predecessor) {
+        const follows = (el: Measured) => el.visible && el.after.includes(predecessor);
+        if (!before.some(follows) || !els.some(follows)) {
+          fail(key, `${what}: no visible ${role.id} after ${predecessor} on both drawings`);
+          continue;
+        }
+      }
+      if (exact?.inactive) {
+        // A desktop-only save must leave the phone drawing alone, and conversely.
+        const same = els.length === before.length && before.some(el => check.want(v, el, c) !== undefined) &&
+          els.every((el, i) => {
+            const old = before[i]!;
+            return el.n === old.n && el.sel === old.sel && el.visible === old.visible &&
+              !differs(check, drawnOf(check, el, v), drawnOf(check, old, v));
+          });
+        if (missing || !same || blind.has(key)) fail(key, `${missing}${what}: changed, missing or inconclusive outside the breakpoint`);
+        else results.set(key, { ok: true, message: `${what}: unchanged outside the breakpoint on ${els.length} element(s)` });
+        continue;
+      }
       const result = compare(role.id, stored(key), check, v, els, c, before, partLooks);
       if (missing) { fail(key, missing + result.message); continue; }
       // A second chart kind or the cell measurement cannot erase an earlier failure on this key.

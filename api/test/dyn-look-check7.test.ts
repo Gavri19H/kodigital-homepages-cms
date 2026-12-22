@@ -17,13 +17,15 @@
 // `<role> <place> <width> <key> (named steps)` (the page and Play leave named steps to the steps script, whose host
 // stays empty in check 7's pages). describe("planted X34"): a lookCss copy without progress_fill's rules turns every
 // progress_fill key on the page red; describe("X34 no fill"): a fill colour with alpha 0 draws as no fill.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { planProposal } from "../src/admin/leadgen/looks-copy/save-plan";
+import type { ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
 import { chromium, type Browser } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
-import { WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
+import { AFTER_KEY, WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../scripts/dyn-look/check7";
 import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { sectionDynPartId } from "../src/public/leadgen/config-dto";
-import { LOOK_SCOPE, ROLES, effectiveLook, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
+import { LOOK_SCOPE, LOOK_SHAPE, ROLES, effectiveLook, parseLookKey, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
 import { rowsForRole } from "../src/public/leadgen/look/map/index";
 import { partLookRows } from "../src/public/leadgen/look/write-through";
 import { PLACES, drawPlace, placeLimitation, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
@@ -43,11 +45,37 @@ for (const role of tested) {
   if (skipped.length) console.log(`check7 skipped by design (${role.id} has no such state): ${skipped.join(", ")}`);
 }
 
+// The private proposal supplies key spellings only. Always keep the ordinary phase matrix.
+// Keys with the same suffix and predecessor can share the existing checkLoad save rounds.
+type Batch = { suffix: string; predecessor?: string; names: Map<string, string> };
+const extras = new Map<string, Batch[]>();
+const file = process.env.LOOKS_CHECK7_PROPOSAL;
+if (file) {
+  const proposal: ProposalV1 = JSON.parse(readFileSync(file, "utf8"));
+  for (const { role, changes } of planProposal(proposal, { funnelId: proposal.funnel })) {
+    const def = ROLES.find(r => r.id === role);
+    if (!def?.elements.length) throw new Error(`No check 7 target for ${role}`);
+    const { keys } = phaseKeys(def);
+    for (const raw of Object.keys(changes)) {
+      if (keys.includes(raw)) continue; // Already has this exact ordinary title.
+      const info = parseLookKey(raw);
+      const key = info?.afterRole ? AFTER_KEY : info?.base;
+      if (!info || !key || !keys.includes(key)) throw new Error(`No check 7 phase for ${role} ${raw}`);
+      const suffix = raw.slice(info.base.length);
+      const groups = extras.get(role) ?? [];
+      let batch = groups.find(g => g.suffix === suffix && g.predecessor === info.afterRole);
+      if (!batch) groups.push(batch = { suffix, predecessor: info.afterRole, names: new Map() });
+      batch.names.set(key, raw);
+      extras.set(role, groups);
+    }
+  }
+}
+
 let browser: Promise<Browser> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 type Plant = (html: string, look: Record<string, LookValue>) => string;
 /** X34: the progress row's drawing (default: the role's, progressOf) and samples tried first (LoadInput.first). */
-type More = { progress?: Progress | null } & Pick<LoadInput, "first" | "predecessor">;
+type More = { progress?: Progress | null; batches?: Batch[] } & Pick<LoadInput, "first" | "predecessor">;
 
 /** One page load for role × place × width, run one at a time (the saves share one fixture store). */
 function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: More = {}): Promise<LoadResult> {
@@ -72,16 +100,28 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
           if (node.props?.dyn || node.type === "ImageBlock") partNodes.set(`${section.public_id}/${partId(node)}`, node);
         }
       }
-      return await checkLoad({
-        page, role, partLooks, partNodes, first: more.first, predecessor: more.predecessor,
-        async draw(look) {
-          if (!look) return drawPlace(h, place, h.record, role.id, more.progress);
-          const record = await saveLook(h, role.id, look);
-          if (typeof record === "string") throw new Error(record);
-          const html = await drawPlace(h, place, record, role.id, more.progress);
-          return plant ? plant(html, look) : html;
-        },
-      });
+      const draw = async (look: Record<string, LookValue> | null, before?: string) => {
+        if (!look) return drawPlace(h, place, h.record, role.id, more.progress, before);
+        const record = await saveLook(h, role.id, look);
+        if (typeof record === "string") throw new Error(record);
+        const html = await drawPlace(h, place, record, role.id, more.progress, before);
+        return plant ? plant(html, look) : html;
+      };
+      const result = await checkLoad({ page, role, partLooks, partNodes, draw, first: more.first, predecessor: more.predecessor });
+      for (const { names, predecessor, suffix } of more.batches ?? []) {
+        const inactive = (suffix === LOOK_SHAPE.desktop.suffix && width === 390) ||
+          (suffix === LOOK_SHAPE.phone.suffix && width === 1280);
+        try {
+          const batch = await checkLoad({ page, role, partLooks, partNodes, predecessor, draw: look => draw(look, predecessor),
+            exact: { keys: [...names.keys()], suffix, inactive } });
+          for (const [key, raw] of names) {
+            result.results.set(raw, batch.results.get(key) ?? { ok: false, message: `${raw} not measured` });
+          }
+        } catch (e) {
+          for (const raw of names.values()) result.results.set(raw, { ok: false, message: `${raw}: ${String(e)}` });
+        }
+      }
+      return result;
     } finally { await page.close(); }
   });
   queue = next.catch(() => undefined);
@@ -93,7 +133,8 @@ const limitations: { role: string; place: Place; width: Width; keys: string[]; r
 const loadOf = (role: RoleDef, place: Place, width: Width, progress?: Progress) => {
   const id = `${role.id} ${place} ${width}${progress ? ` ${progress}` : ""}`;
   let pending = loads.get(id);
-  if (!pending) loads.set(id, pending = run(role, place, width, undefined, { progress }));
+  if (!pending) loads.set(id, pending = run(role, place, width, undefined,
+    { progress, batches: progress ? undefined : extras.get(role.id) }));
   return pending;
 };
 
@@ -130,6 +171,7 @@ afterAll(async () => {
 
 for (const role of tested) {
   const { keys } = phaseKeys(role);
+  for (const batch of extras.get(role.id) ?? []) keys.push(...batch.names.values());
   for (const place of PLACES) {
     const reason = placeLimitation(role.id, place);
     for (const width of WIDTHS) {
