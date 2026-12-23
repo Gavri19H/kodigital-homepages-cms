@@ -22,7 +22,7 @@ import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
-import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
+import { mergedLooks, pairedKeys, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -211,6 +211,11 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
   // Presets can overlap. A matching border chip alone does not imply a custom background.
   const unmatched = new Set<string>();
   for (const row of candidates) {
+    // The stored rival wins on the page (an exact text size beside Small, Medium, Large), so no chip is the value, not the default either.
+    if (rowDestinations(row).some(({ role, key }) => roleLooks(looks, role)?.[pairedKeys.get(key) ?? ""] != null)) {
+      unmatched.add(row.control);
+      continue;
+    }
     const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
     if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
     // A partial match cannot select a chip, but one option may still explain every stored key.

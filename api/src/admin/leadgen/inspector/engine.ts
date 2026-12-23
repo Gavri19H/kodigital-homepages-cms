@@ -39,7 +39,7 @@ import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
 import { rowRoles } from "../../../public/leadgen/look/project";
-import { rowKeys } from "../../../public/leadgen/look/save";
+import { pairedKeys, rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
 import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01-ids";
@@ -2246,12 +2246,13 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
-/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). */
+/** W28: the look keys each of a part's preset controls draws, per role, with the rival that would win over them
+ *  (dropUnmatchedLook in the client: picking the default takes both out). */
 function presetLooks(): Record<string, Record<string, string[]>> {
   const out: Record<string, Record<string, string[]>> = {};
   for (const row of MAP_ROWS) {
     if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
-    for (const role of rowRoles(row)) (out[row.control] ??= {})[role] = rowKeys(row, role);
+    for (const role of rowRoles(row)) (out[row.control] ??= {})[role] = rowKeys(row, role).flatMap(key => [key, pairedKeys.get(key) ?? []].flat());
   }
   return out;
 }

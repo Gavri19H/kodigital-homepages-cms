@@ -336,7 +336,8 @@ function withoutCleared(scope: LookScope, records: Records, clear: readonly Look
   return next;
 }
 
-const pairedKeys = new Map<LookKey, LookKey>();
+/** Two keys of which a role stores only one (an exact text size or a size step): each with its rival. */
+export const pairedKeys = new Map<LookKey, LookKey>();
 for (const [a, b] of shape.exclusive_pairs) {
   for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
     pairedKeys.set(a + suffix, b + suffix);
