@@ -105,15 +105,16 @@ describe("B1 · Save where edited, all or nothing", () => {
     const send = routerFetch(db);
     const ids = [SEC.a, SEC.b, SEC.c];
     const section = (id: string) => `${ADMIN}/api/admin/leadgen/sections/${id}`;
-    const versions: Record<string, string> = {};
+    // B1b m4: a part edit uses the containing section's ETag.
+    const versions: Record<`part:${string}`, string> = {};
     for (const id of ids) {
       const read = await send(section(id));
       expect(read.status).toBe(200);
-      versions[id] = read.headers.get("ETag")!;
+      versions[`part:${id}`] = read.headers.get("ETag")!;
     }
     const before = storedState(db, { versions: false });
     const writes: number[] = [];
-    const revisions = new Map(ids.map(id => [section(id), versions[id]]));
+    const revisions = new Map(ids.map(id => [section(id), versions[`part:${id}`]]));
     let concurrent: unknown;
     const race = async (url: string, init: RequestInit) => {
       if (init.method !== "PATCH") return send(url, init);
@@ -123,13 +124,13 @@ describe("B1 · Save where edited, all or nothing", () => {
         expect(during.sections.slice(0, 2).map(row =>
           JSON.parse(String(row.content_json)).components[0].look.headline["text.size"])).toEqual([31, 32]);
         const edit = await send(url, {
-          method: "PATCH", headers: { "Content-Type": "application/json", "If-Match": versions[SEC.c]! },
+          method: "PATCH", headers: { "Content-Type": "application/json", "If-Match": versions[`part:${SEC.c}`]! },
           body: JSON.stringify({ content_json: { components: [{
             id: "sc1", question_id: "sc1", type: "QuestionHeadline", props: { text: "Edited elsewhere" },
           }] } }),
         });
         expect(edit.status).toBe(200);
-        expect(edit.headers.get("ETag")).not.toBe(versions[SEC.c]);
+        expect(edit.headers.get("ETag")).not.toBe(versions[`part:${SEC.c}`]);
         concurrent = storedState(db, { versions: false }).sections[2];
       }
       const response = await send(url, init);
