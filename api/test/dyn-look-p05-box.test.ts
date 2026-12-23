@@ -3,7 +3,7 @@
 //     12 words, with no funnel's name; it is readable (4.5:1) and nothing in it covers anything. Every Style tab, two widths.
 //   - The press writes the funnel the person picked, or the one the screen was opened from; never a funnel that does not
 //     use the screen, even when the address names it. "Writes" is read from the database, wherever the press stores a look.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
@@ -15,6 +15,11 @@ const HEADING = "Whole funnel look", USE = "Use for whole funnel", RESET = "Rese
 const NAMES = { first: "All parts", second: "Quiet harbour", third: "Walk challenge" };
 const ENTRIES = JSON.stringify(CATALOGUE).match(/"id":"[^"/]+\/style\/[^"]*look-for-the-whole-funnel"/g)!.map(m => m.slice(6).split("/")[0]!);
 const P07S = ["part-button", "part-card", "part-create-account", "part-popup", "part-exit-offer"];
+/** HELD, REQUESTS.csv line 1828: the boxes of these parts stand in files that are not P05's. The cases switch on by
+ *  themselves when the pop-up's box gives up its old words; P05_RUN_HELD=1 and P05_FINAL=1 run them too. */
+const P07_ON = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1"
+  || !readFileSync(new URL("../src/admin/leadgen/inspector/widgets/r6/p09.ts", import.meta.url), "utf8").includes("Use this look for every part of this kind");
+const P07_CASE = P07_ON ? "" : "HELD line 1828 · ";
 const words = (text: string) => text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 
 /** The box as drawn: its texts from top to bottom, and what covers or leaves what. */
@@ -45,7 +50,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
       if (res.status > 299) throw new Error(`${method} ${path}: ${res.status} ${res.text.slice(0, 300)}`);
       return JSON.parse(res.text) as Obj;
     };
-    // Two more funnels on the same engine: the second also uses the three screens, the third uses another one.
+    // Two more funnels on the same engine: the second also uses the five screens of the presses, the third uses another one.
     const add = async (name: string, entries: string[]) => {
       const made = await send("POST", "/quotes", { ...fixture().quote, quote_name: name, funnel_name: name });
       const [funnel] = made.funnels;
@@ -55,7 +60,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
       return String(made.public_id);
     };
     quotes.first = editor.ids.quote;
-    quotes.second = await add(NAMES.second, ["part-subheadline", "part-scale", "part-slider"]);
+    quotes.second = await add(NAMES.second, ["part-subheadline", "part-scale", "part-slider", "part-popup", "part-create-account"]);
     quotes.third = await add(NAMES.third, ["part-divider"]);
   }, 180_000);
   afterAll(() => editor?.stop());
@@ -136,10 +141,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
   it.each([375, 1280])("reads and draws as designed on every Style tab at %i", async width => {
     expect(await wrongBoxes([...new Set(ENTRIES)].filter(e => !P07S.includes(e)), width)).toEqual({});
   }, 400_000);
-  // HELD, REQUESTS.csv line 1828: the boxes of these parts stand in P07's files, not in P05's. Run with P05_RUN_HELD=1;
-  // P05's final gate (P05_FINAL=1) runs them too.
-  it.skipIf(process.env.P05_RUN_HELD !== "1" && process.env.P05_FINAL !== "1").each([375, 1280])("HELD line 1828 · P07's boxes read and draw as designed at %i", async width => {
-    expect(await wrongBoxes(P07S, width)).toEqual({});
+  it.skipIf(!P07_ON).each(P07S)(`${P07_CASE}the box of %s reads and draws as designed at 375 and 1280`, async entry => {
+    expect({ 375: await wrongBoxes([entry], 375), 1280: await wrongBoxes([entry], 1280) }).toEqual({ 375: {}, 1280: {} });
   }, 60_000);
 
   /** Everything stored for a funnel's look, by quote; "saved theme" = the themes several funnels may share. */
@@ -198,42 +201,46 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
     } finally { arrive(); await page.unroute(list); editor.setPart("part-email", was); }
   }, 60_000);
 
+  /** The press may move the part's own values to the funnel, so each try starts from the same part and funnels. */
+  const fresh = async (entry: string, go: () => Promise<void>) => {
+    const part = editor.part(entry), db = editor.db;
+    const settings = db.prepare("SELECT * FROM leadgen_dyn_quote_settings").all() as Obj[], funnels = db.prepare("SELECT id, theme_json FROM leadgen_funnels").all() as Obj[];
+    try { await go(); } finally {
+      editor.setPart(entry, part);
+      for (const f of funnels) db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = ?").run(f.theme_json, f.id);
+      db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
+      for (const s of settings) db.prepare(`INSERT INTO leadgen_dyn_quote_settings (${Object.keys(s).join()}) VALUES (${Object.keys(s).map(() => "?").join()})`).run(...Object.values(s) as string[]);
+    }
+  };
+  const offered = async (entry: string) => (await row(entry).locator("select:visible option").allInnerTexts()).filter(t => Object.values(NAMES).some(n => t.includes(n)));
+  const ELSEWHERE = "with the address of a funnel that does not use the screen, asks which funnel and never writes that one";
+  const elsewhere = (entry: string) => fresh(entry, async () => {
+    await show(entry, 1280, quotes.third);
+    if (!(await offered(entry)).length) { // Nothing to pick: the press shows where it goes.
+      expect(await press(entry), "written without asking").toEqual([]);
+      throw new Error("the box does not offer the funnels that use the screen");
+    }
+    expect(await offered(entry)).toEqual([NAMES.first, NAMES.second]);
+    expect(await press(entry, NAMES.first)).toEqual([NAMES.first]);
+  });
+
   // The three screens the plan names for the picture check; each is used by the first and the second funnel.
   describe.each(["part-subheadline", "part-scale", "part-slider"])("the press on %s", entry => {
-    /** The press may move the part's own values to the funnel, so each try starts from the same part and funnels. */
-    const fresh = async (go: () => Promise<void>) => {
-      const part = editor.part(entry), db = editor.db;
-      const settings = db.prepare("SELECT * FROM leadgen_dyn_quote_settings").all() as Obj[], funnels = db.prepare("SELECT id, theme_json FROM leadgen_funnels").all() as Obj[];
-      try { await go(); } finally {
-        editor.setPart(entry, part);
-        for (const f of funnels) db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = ?").run(f.theme_json, f.id);
-        db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
-        for (const s of settings) db.prepare(`INSERT INTO leadgen_dyn_quote_settings (${Object.keys(s).join()}) VALUES (${Object.keys(s).map(() => "?").join()})`).run(...Object.values(s) as string[]);
-      }
-    };
-    const offered = async () => (await row(entry).locator("select:visible option").allInnerTexts()).filter(t => Object.values(NAMES).some(n => t.includes(n)));
-
-    it("from the Sections list writes the funnel the person picks", () => fresh(async () => {
+    it("from the Sections list writes the funnel the person picks", () => fresh(entry, async () => {
       await show(entry, 1280, null);
-      expect(await offered()).toEqual([NAMES.first, NAMES.second]);
+      expect(await offered(entry)).toEqual([NAMES.first, NAMES.second]);
       expect(await press(entry, NAMES.second)).toEqual([NAMES.second]);
     }), 60_000);
 
-    it("with the address of a funnel that does not use the screen, asks which funnel and never writes that one", () => fresh(async () => {
-      await show(entry, 1280, quotes.third);
-      if (!(await offered()).length) { // Nothing to pick: the press shows where it goes.
-        expect(await press(entry), "written without asking").toEqual([]);
-        throw new Error("the box does not offer the funnels that use the screen");
-      }
-      expect(await offered()).toEqual([NAMES.first, NAMES.second]);
-      expect(await press(entry, NAMES.first)).toEqual([NAMES.first]);
-    }), 60_000);
+    it(ELSEWHERE, () => elsewhere(entry), 60_000);
 
-    it("from a funnel that uses the screen writes that funnel", () => fresh(async () => {
+    it("from a funnel that uses the screen writes that funnel", () => fresh(entry, async () => {
       await show(entry, 1280, quotes.second);
       expect(await press(entry)).toEqual([NAMES.second]);
     }), 60_000);
   });
+
+  it.skipIf(!P07_ON).each(["part-popup", "part-create-account"])(`${P07_CASE}the press on %s, ${ELSEWHERE}`, elsewhere, 60_000);
 
   it("planted: the old heading, the old button, a named funnel, a long hint, pale text and a covered button are each found", async () => {
     const entry = "part-subheadline";

@@ -26,12 +26,15 @@ vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: k
 const PRODUCT_LIST = new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url);
 const code = (path: string) => { const url = new URL(`../src/${path}`, import.meta.url); return existsSync(url) ? readFileSync(url, "utf8") : ""; };
 const clearOld = () => /\bclearOld\b/.test(code("public/leadgen/look/save.ts"));
+const besideTheme = () => !/\bpromoteToSavedTheme\b/.test(code("admin/leadgen/inspector/studio-records.ts"));
 /** What a held case waits for, and how the product shows that it is there. */
 const WAITS = {
   /** P01: the save at funnel level that also takes the old value away (the answer is line 1827). */
   "line 1803": clearOld,
   /** P07: the Button and Card press stops writing the saved theme; then P01 as above. */
-  "line 1476": () => clearOld() && !/\bpromoteToSavedTheme\b/.test(code("admin/leadgen/inspector/studio-records.ts")),
+  "line 1476": () => besideTheme() && clearOld(),
+  /** P07 alone: the same press while its kind is not in the list yet. */
+  "line 1804": () => besideTheme(),
   /** P01: old part_looks are read at funnel level. */
   "line 1473": () => /\b(part_looks|[pP]artLooks)\b/.test(["precedence", "project", "reader"].map(f => code(`public/leadgen/look/${f}.ts`)).join("\n")),
   /** P01's section scope (line 1204), then P06 A-4: the two settings no longer belong to the whole quote. */
@@ -46,7 +49,7 @@ const waits = (line: keyof typeof WAITS) => {
   return { it: it.skipIf(!on), name: (text: string) => on ? text : `HELD ${line} · ${text}` };
 };
 const PER_SCREEN = ["count-this-screen-in-the-progress-same-as-this-screen-being-", "keep-on-top-while-scrolling-this-screen-overrides-the-funnel"];
-const P01_WRITE = waits("line 1803"), P07_PRESS = waits("line 1476"), P01_READ = waits("line 1473"), SCREEN_SCOPE = waits("line 857"), POPUP = waits("line 882");
+const P01_WRITE = waits("line 1803"), P07_PRESS = waits("line 1476"), P07_TODAY = waits("line 1804"), P01_READ = waits("line 1473"), SCREEN_SCOPE = waits("line 857"), POPUP = waits("line 882");
 const LISTED = ["input", "answer_card", "button", "info_card", "popup"], TIMEOUT = 400_000;
 
 const read = (o: unknown, path: string) => path.split(".").reduce<any>((v, k) => v?.[k], o);
@@ -260,6 +263,22 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   }, TIMEOUT);
 
   // Values beside a deleted theme draw nothing, so a press must not bring them back to life.
+  // The same for Button and Card: today's press, only without the saved-theme write.
+  P07_TODAY.it.each(PRESSES)(P07_TODAY.name("the press before its kind is listed, %s: this funnel gets the look beside its saved theme, which stays"), async (entry, _role, values) => {
+    kinds.length = 0;
+    const plain = part(entry, 1), was = own(first), other = own(second), theme = await saved(), before = [await draw(first, [plain]), await draw(second, [plain])];
+    expect(was.theme_id, "the funnel stands on the saved theme").toBe(editor.ids.theme);
+    only(entry, values);
+    await press(entry, first);
+    expect.soft(await saved(), "the saved theme").toBe(theme);
+    expect.soft(own(second), "the other funnel's record").toEqual(other);
+    expect.soft(own(first).theme_id, "this funnel stays on its saved theme").toBe(editor.ids.theme);
+    expect.soft(asked, "one question").toHaveLength(1);
+    expect.soft(asked[0], "the question").toMatch(/Parts that set their own look keep it\.$/);
+    expect.soft(between(before[1]!, 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
+    expect(between(before[0]!, 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
+  }, TIMEOUT);
+
   it("a funnel whose saved theme was deleted: the toast press stores the toast's values and no other old value", async () => {
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: "thm_deleted", scales: { shadow: "high" },
       dyn: { shape: { corners: "pill" }, button_defaults: { radius: "xl" }, toast: { place: "top" } } }), first);

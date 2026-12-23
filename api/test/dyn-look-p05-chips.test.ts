@@ -133,7 +133,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("a chip do
     expect(faults.slice(0, 20), `${faults.length} differences`).toEqual([]);
   }, TIMEOUT);
 
-  it.each(NIGHT)("ST-174 · %s has the chip \"%s\", and it draws the old option", async (control, label) => {
+  // HELD, REQUESTS.csv line 1831: P02 sends the two rows (U045, U296). Each case switches on when its row is mapped;
+  // P05_RUN_HELD=1 and P05_FINAL=1 run both.
+  const on = (control: string) => process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1" || rowOf(control).kind !== "";
+  for (const [control, label] of NIGHT) it.skipIf(!on(control))(`${on(control) ? "" : "HELD line 1831 · "}ST-174 · ${control} has the chip "${label}", and it draws the old option`, async () => {
     const row = rowOf(control);
     expect([row.kind, row.look_kind], "the row is a chip row").toEqual(["look", "preset"]);
     expect((await check(control, [label])).faults.slice(0, 20)).toEqual([]);

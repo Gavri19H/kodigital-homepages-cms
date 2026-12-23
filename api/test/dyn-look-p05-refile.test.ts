@@ -12,8 +12,9 @@
 // save removed it. No capture = not measured, and that is a failure, never a pass.
 //
 // Env: P05_CLASSIFICATION, P05_STATE (see dyn-look-p05-generator.test.ts); P05_FINAL=1 = P05's final gate, where no row
-// may be left; P05_ENTRY=<entry,…> draws only those entries (a local run, never a gate).
-import { existsSync, readFileSync } from "node:fs";
+// may be left; P05_ENTRY=<entry,…> draws only those entries (a local run, never a gate); P05_REFILE_OUT=<file> gets one
+// line per entry as soon as it is drawn, so a stopped run keeps what it measured.
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { lookHeldControls, lookPanelKinds } from "../src/admin/leadgen/look-panel/model";
@@ -141,11 +142,12 @@ async function drawParts(entry: string, rows: MapRow[]) {
 
 const SHOWN = Object.keys(ADD_PART_TYPES).filter(id => !/popup|exit-offer|sticky|checkout|plan-cards|addon-offer|create-account/.test(id));
 /** Rows stored on the funnel, the saved theme or the quote: the whole document, with one part of every kind on it. */
-async function drawDocument(rows: MapRow[]) {
+async function drawDocument(rows: MapRow[], done: Done) {
   const h = await setup() as Obj, nodes = SHOWN.map((id, n) => part(id, n + 1)), fixture = lookFixture({ parts: nodes });
   const draw = async () => Object.fromEntries(Object.entries(await measure(["body"], fixture)).map(([k, [d]]) => [k, d!]));
   const [base, again] = [await draw(), await draw()];
-  for (const row of rows) {
+  for (const [n, row] of rows.entries()) {
+    if (n && rows[n - 1]!.entry !== row.entry) done(rows[n - 1]!.entry);
     const values = valuesOf(row);
     if (typeof values === "string") { results.get(row.control)!.unmeasured = values; continue; }
     for (const v of values) {
@@ -166,6 +168,7 @@ async function drawDocument(rows: MapRow[]) {
       } finally { while (undo.length) undo.pop()!(); }
     }
   }
+  done(rows.at(-1)!.entry);
 }
 class NotStored extends Error {}
 /** One write into the drawing harness's stored records; returns the way back. */
@@ -197,13 +200,31 @@ function store(h: Obj, w: Write): () => void {
   throw new NotStored(`the test cannot write the ${w.owner} record; a drawing of it is needed`);
 }
 
-async function drawRows(rows: readonly MapRow[]): Promise<Result[]> {
+const onPart = (r: MapRow) => Object.hasOwn(ADD_PART_TYPES, r.entry);
+type Done = (entry: string) => void;
+const drawings = (rows: readonly MapRow[]) => rows.reduce((n, r) => { const v = valuesOf(r); return n + (typeof v === "string" ? 0 : v.length); }, 0);
+/** One line per drawn entry: its time, how many values were drawn, and each row that changed or was not measured. */
+function writer(rows: readonly MapRow[], file: string): Done {
+  let since = Date.now();
+  const line = (o: Obj) => appendFileSync(file, JSON.stringify(o) + "\n");
+  line({ entries: new Set(rows.map(r => r.entry)).size, rows: rows.length, values: drawings(rows), onParts: drawings(rows.filter(onPart)) });
+  return entry => {
+    const mine = rows.filter(r => r.entry === entry), seconds = Math.round((Date.now() - since) / 100) / 10;
+    since = Date.now();
+    line({ entry, seconds, rows: mine.length, part: onPart(mine[0]!), values: drawings(mine), found: mine.map(r => results.get(r.control)!)
+      .filter(r => r.changes.length || r.unmeasured).map(r => ({ ...r, count: r.changes.length, changes: r.changes.slice(0, 12) })) });
+  };
+}
+
+async function drawRows(rows: readonly MapRow[], done: Done = () => {}): Promise<Result[]> {
   if (!existsSync(chromium.executablePath())) throw new Error("no Chromium: nothing was measured");
   for (const r of rows) results.set(r.control, { control: r.control, changes: [] });
-  const onPart = (r: MapRow) => Object.hasOwn(ADD_PART_TYPES, r.entry);
-  for (const entry of new Set(rows.filter(onPart).map(r => r.entry))) await drawParts(entry, rows.filter(r => r.entry === entry));
-  const rest = rows.filter(r => !onPart(r));
-  if (rest.length) await drawDocument(rest);
+  const rest = rows.filter(r => !onPart(r)).sort((a, b) => a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0);
+  // One entry of the document goes first: it takes the longest per value, so the first times say how long the run is.
+  const one = rest.find(r => drawings([r]))?.entry, head = rest.filter(r => r.entry === one), tail = rest.filter(r => r.entry !== one);
+  if (head.length) await drawDocument(head, done);
+  for (const entry of new Set(rows.filter(onPart).map(r => r.entry))) { await drawParts(entry, rows.filter(r => r.entry === entry)); done(entry); }
+  if (tail.length) await drawDocument(tail, done);
   return rows.map(r => results.get(r.control)!);
 }
 
@@ -212,7 +233,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
   const filed = MAP_ROWS.filter(r => FILED.includes(r.kind) && (!only || only.includes(r.entry)));
 
   it("no value of a row changes a look property, the guarded rows apart", async () => {
-    const measured = await drawRows(filed);
+    const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
     const changed = measured.filter(r => r.changes.length && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
     console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length })}`);
