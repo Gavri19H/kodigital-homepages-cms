@@ -109,7 +109,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     }
     if (control.kind === "number") {
       var wrap = el("span", { "data-look-control": "number" });
-      var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step) });
+      // The browser sizes a number field for its largest number only; the grey theme value also carries its unit ("2 px").
+      var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step), style: "min-width:11ch" });
       var n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
       field.value = isFinite(n) ? String(n) : "";
       if (greyValue !== undefined) field.setAttribute("placeholder", show(greyValue, control));
