@@ -69,7 +69,8 @@ ${sectionPanel}>.builder-group>span{display:grid;place-items:center;width:22px;h
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group:has(>b){display:flex;align-items:center;gap:6px;margin:0 0 8px;font:400 12.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group>span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:12px}
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-[data-builder-studio] [data-insp-root] .studio-tabs [data-insp-tab-btn]{border-radius:6px}
+[data-builder-studio] [data-insp-root] .studio-tabs [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font-weight:600}
+[data-builder-studio] [data-insp-root] .lg-insp-chips button{max-width:100%}
 ${sectionPanel} :is(.lg-insp-control>.form-label,.form-group label,.builder-pair label){font-size:10.5px;letter-spacing:normal;text-transform:none}
 ${studioPartRoot}[data-insp-root] :is(label,.form-label,legend.form-label,.lg-choice-cell-label,.lg-choice-style-label,.lg-insp-label){font-size:10.5px;letter-spacing:normal;text-transform:none}
 ${studioShowWhenTab} [data-insp-control]>.form-label{display:block!important}
@@ -252,6 +253,12 @@ export const sectionViewScript = String.raw`
       var list = state.content.components, title = findBoundNode('section_headline');
       if (title && list[1] === title) { list.splice(0, 2, title, list[0]); afterModelChange(); }
     });
+  });
+
+  // The Must be answered switch is a pending edit until Save, so "Required when" reads the switch, not the stored part.
+  if (inspectorApi.on) inspectorApi.on('changes', function () {
+    var node = selectedNode(), box = one('[data-insp-entry]:not([hidden]) [data-insp-control$="/must-be-answered"] input');
+    if (node && box) renderConditionSentences(Object.assign({}, node, { required: box.checked }));
   });
 
   // --- the full Timing view
