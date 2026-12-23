@@ -11571,7 +11571,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (!node) { return; }
     var field = input.getAttribute('data-inspector-field');
     if (!field) { return; }
-    if (field === 'required') { node.required = !!input.checked; }
+    if (field === 'required') { node.required = !!input.checked;${inspector ? " renderConditionSentences(node);" : ""} }
     else if (field === 'internal_field') {
       var oldField = node.internal_field;
       setOrDelete(node, 'internal_field', input.value);
