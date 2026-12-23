@@ -135,6 +135,27 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     });
   });
 
+  // The fixture's third pop-up rule names this screen, and no page holds it. The rule stands on the Button screen, which both
+  // funnels show, so both can open the pop-up.
+  describe("a screen that only a pop-up rule names", () => {
+    const VALUE = { "box.fill.colour": "accent" };
+    const popup = (): Obj => {
+      const id = editor.ids.sections["theme-popups"]!, row = sql("SELECT id, content_json FROM leadgen_sections WHERE public_id = ?", id)[0]!, content = JSON.parse(row.content_json);
+      expect(sql("SELECT 1 FROM leadgen_funnel_variant_sections WHERE section_id = ?", row.id), "no page holds the screen").toEqual([]);
+      const button = content.components.find((c: Obj) => c.type === "ContinueButton");
+      put(button, FILL, "accent");
+      editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(content), row.id);
+      return { funnel: first, section: id, entry: "part-button", question_id: button.question_id, look: { [FILL]: "accent" } };
+    };
+    it("the quote's other funnel has no look of its own: only the funnel's change, the part keeps its value", async () => {
+      expect(await ask(popup())).toEqual({ status: 200, json: { changes: [funnelChange("button", VALUE)] } });
+    });
+    it("the quote's other funnel holds the same value: the part gives it up", async () => {
+      looksOf(second, { button: VALUE });
+      expect(await ask(popup())).toEqual({ status: 200, json: { changes: [funnelChange("button", VALUE), partChange("theme-popups", "button", "ContinueButton", "box.fill.colour")] } });
+    });
+  });
+
   describe("the quote's old store", () => {
     const OLD = { "part-email": { [BORDER]: "accent", [`${FA}.icon_colour`]: "accent" }, "part-rating": { "props.colour": "accent" } };
     it("the other funnel has its own value: the carried value leaves the old store, every other one stays", async () => {
