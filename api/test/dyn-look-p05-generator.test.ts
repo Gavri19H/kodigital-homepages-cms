@@ -386,15 +386,19 @@ describe("generate.ts is the one writer of the map files (§2.4)", () => {
     ok("generate", "--check");
   }, TIMEOUT);
 
-  it.skipIf(!HELD)("a rule with `with` is listed, never mapped, while the product cannot read it", () => {
+  it.skipIf(!HELD)("a rule with `with` is listed, never mapped, while the product cannot read it; a row that is mapped already stays as it is", () => {
+    const mapped = rowOf(THICKNESS);
+    expect(mapped.kind, "mapped before the rule (PLAN-P05 §2.4: a mapped row is never un-mapped)").toBe("look");
     family(cornersWithFill, slide, fillList, pull(), onlyWith);
     for (const flags of [["--candidates"], []]) {
       ok("generate", ...flags);
-      for (const control of [CORNERS, FILL, PULL, THICKNESS]) {
+      for (const control of [CORNERS, FILL, PULL]) {
         expect(rowOf(control), `${control} ${flags.join()}`).toMatchObject({ kind: "", look: [], options: {} });
         expect(rowOf(control).why.trim(), "says why it is not mapped").not.toBe("");
       }
+      expect(rowOf(THICKNESS), `${THICKNESS} ${flags.join()}`).toEqual(mapped);
     }
+    expect(ok("generate", "--report").split("\n").filter(l => l.includes(THICKNESS)).join("\n"), "--report says that its rule waits").toMatch(/^held /m);
     ok("generate", "--candidates");
     expect(rowOf(SLIDE).kind, "a rule beside it is not held").toBe("look");
   }, TIMEOUT);

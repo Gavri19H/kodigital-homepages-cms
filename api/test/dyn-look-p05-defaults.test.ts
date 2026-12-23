@@ -51,7 +51,7 @@ type Theme = { dyn?: Obj; looks?: Looks; scales?: Obj; button_defaults?: Obj; fu
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the shared shapes of a theme are looks on every part they reach", () => {
   let editor: Editor, bare: Seen, plain: Seen;
-  const parts = [...PLAIN.map((entry, i) => part(entry, i + 1)), ...FIXED], roots = [...parts.map(p => `[data-question-id="${p.question_id}"]`), ".lg-question-card"];
+  const parts = [...PLAIN.map((entry, i) => part(entry, i + 1)), ...FIXED], roots = [...parts.map(p => `[data-question-id="${p.question_id}"]`), `.lg-question-card:has([data-question-id="${parts[0]!.question_id}"])`]; // each screen has its own card
 
   /** The screen of all surfaces under a theme, drawn by the base code or by today's. A funnel's own values: the visitor
    *  page gets them merged into the saved theme, as serve.ts does; Studio reads them from the funnel. A funnel with a whole
