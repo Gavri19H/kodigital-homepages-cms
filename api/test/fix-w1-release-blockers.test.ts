@@ -148,16 +148,25 @@ describe("M2: Scratch card › Saved as › Unlock… opens the confirmation", (
     const start = script.indexOf("  var dataEl =");
     const end = script.indexOf("  var componentSeeds =", start);
     expect(start).toBeGreaterThanOrEqual(0);
+    // The Section view reads the shown titles on every selection (P07 M2): the page's own lookup, not a stand-in.
+    const own = [["  function typeMeta(", "  // --- §6.1.3 undo/redo"], ["  function findBoundNode(", "  // The FIRST (top-most) unbound node"],
+      ["  function walkTree(", "  function findRefIn("]].map(([from, to]) => {
+      const at = script.indexOf(from!), stop = script.indexOf(to!, at);
+      expect(at, from).toBeGreaterThanOrEqual(0);
+      expect(stop, to).toBeGreaterThan(at);
+      return script.slice(at, stop);
+    }).join("\n");
     const viewport = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 900 });
     const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, bindings));
     const chunk = await servedWidgetChunk(document, bindings);
     runInNewContext(`${chunk}
     (function () {
       ${script.slice(start, end)}
+      ${own}
       function selectedNode() { return state.content.components[0]; }
       inspectorApi.select(selectedNode());
     }());`, { document, window: viewport, fetch,
-      selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
+      selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {}, studioMeta: { types: {} },
     });
     const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
     expect(panel.hidden).toBe(false);
