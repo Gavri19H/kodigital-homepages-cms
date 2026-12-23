@@ -15,6 +15,7 @@ const PARTS = ["name", "address", "amount", "dropdown", "email", "phone", "date"
 const FIELDS = ["email", "free-text", "phone", "zip", "number", "date", "dropdown", "amount"] as const;
 type Part = typeof PARTS[number] | typeof FIELDS[number];
 type Overrides = LeadgenComponentNode["design_overrides"];
+type FieldOptions = { inside?: boolean; props: Record<string, string> };
 
 let browser: Promise<Browser> | undefined;
 afterAll(async () => {
@@ -24,7 +25,7 @@ afterAll(async () => {
 
 // Check 7 stores one Studio tile per section, preceded by a heading. Open just that
 // section as the first screen so the visitor runtime decorates its actual controls.
-function draw(h: Check7Harness, part: Part, looks?: Looks, overrides?: Overrides): string {
+function draw(h: Check7Harness, part: Part, looks?: Looks, overrides?: Overrides, field?: FieldOptions): string {
   const input = structuredClone(h.everyPart!.input);
   const screen = input.sections.find(s => s.section.section_name === `part-${part}`)!;
   input.sections = [{ ...screen, position: 0 }];
@@ -42,7 +43,8 @@ function draw(h: Check7Harness, part: Part, looks?: Looks, overrides?: Overrides
         countries_offered: [{ iso: "US", pattern: "nanp" }, { iso: "IL", pattern: "il" }] } } };
     node.props = { ...node.props, dyn };
   }
-  if (overrides || part === "phone" || part === "date") {
+  if (field) node.props = { ...node.props, ...field.props };
+  if (field || overrides || part === "phone" || part === "date") {
     expect(validateSectionContent(content, "button").errors, part).toEqual([]);
     screen.section.content_json = JSON.stringify(content);
   }
@@ -52,7 +54,8 @@ function draw(h: Check7Harness, part: Part, looks?: Looks, overrides?: Overrides
       page_bg: "#FFFFFF", card: "#FFFFFF", text: "#202030" },
     typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
     controls: { field_height: "medium", button_size: "m", corners: "rounded", field_focus_role: "accent",
-      ...(part === "email" && !overrides && { field_look: "underline" }) },
+      ...(part === "email" && !overrides && !field && { field_look: "underline" }),
+      ...(field?.inside && { field_label: "inside_field" }) },
   };
   input.funnel.theme_json = JSON.stringify({ theme_id: h.themeId, engine: "dyn", looks: overrides ? undefined : looks });
   return h.today.page(input, record);
@@ -61,8 +64,8 @@ function draw(h: Check7Harness, part: Part, looks?: Looks, overrides?: Overrides
 // load serves the local engine and packs (including the country picker and date
 // controls). All remaining requests stay offline, including fonts and pictures.
 async function visit<T>(width: Width, part: Part, looks: Looks | undefined, read: (page: Page) => Promise<T>,
-  overrides?: Overrides) {
-  const html = draw(await setup(), part, looks, overrides);
+  overrides?: Overrides, field?: FieldOptions) {
+  const html = draw(await setup(), part, looks, overrides, field);
   const page = await (await (browser ??= chromium.launch())).newPage({ viewport: VIEWPORTS[width] });
   try {
     page.setDefaultTimeout(5_000);
@@ -133,6 +136,29 @@ for (const width of WIDTHS) {
         });
       });
     }, TIMEOUT);
+
+    for (const [part, props, top, bottom] of [
+      ["email", { label: "Email", icon: "lock" }, "22px", "4px"],
+      ["name", {}, "22px", "4px"],
+      ["dropdown", { label: "Choose" }, "22px", "4px"],
+      ["email", {}, "5px", "5px"],
+    ] as const) {
+      it(`${part} with inside labels enabled keeps ${top} above and ${bottom} below`, async () => {
+        await visit(width, part, { input: { "box.pad.top": 5, "box.pad.bottom": 5 } }, async page => {
+          const field = await visible(page, part === "dropdown" ? DROPDOWN : "input.lg-input");
+          expect(await style(field, "padding-top", "padding-bottom")).toEqual([top, bottom]);
+        }, undefined, { inside: true, props });
+      }, TIMEOUT);
+    }
+
+    for (const [icon, left] of [["lock", "42px"], ["none", "12px"]] as const) {
+      it(`email with icon ${icon} keeps ${left} on the left`, async () => {
+        await visit(width, "email", { input: { "box.pad.left": 12 } }, async page => {
+          if (icon === "lock") await visible(page, ".lg-field-box > .lg-field-icon");
+          expect(await style(await visible(page, "input.lg-input"), "padding-left")).toEqual([left]);
+        }, undefined, { props: { icon } });
+      }, TIMEOUT);
+    }
 
     it("phone and its country picker have square corners along their shared edge", async () => {
       await visit(width, "phone", { input: { "box.corners.all": 19 } }, async page => {
@@ -257,9 +283,9 @@ for (const width of WIDTHS) {
   describe(`B7-7 · part looks with old field settings at ${width}`, () => {
     for (const part of FIELDS) {
       for (const [setting, size, height] of [
-        ["Small", { height: "small" }, 44],
-        // Amount draws no old Height: 44 with either choice, on the release before too.
-        ["Large", { height: "large" }, part === "amount" ? 44 : 60],
+        // Amount ignores old Height and uses the theme's medium minimum.
+        ["Small", { height: "small" }, part === "amount" ? 52 : 44],
+        ["Large", { height: "large" }, part === "amount" ? 52 : 60],
         ["cleared Small", {}, 44],
       ] as const) {
         it(`${part} with ${setting} draws 5px above and below at ${height}px high`, async () => {

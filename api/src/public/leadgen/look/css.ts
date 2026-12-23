@@ -753,24 +753,30 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
   })).join("");
 }
 
-/** Look values have the usual weight on the field's variables. Only free edges read them, at normal priority.
+/** Look values have the usual weight on the field's variables. Only free edges read them.
  *  Keep the readers here with the stored values so the design without a look needs no extra rules. */
 function fieldEdges(out: string[], selectors: string[], decls: Decl[], design?: EffectiveFunnelDesign): Decl[] {
-  const look = design && readFieldDefaults(design)?.look;
+  const defaults = design && readFieldDefaults(design);
+  const look = defaults?.look;
   const line = ".l1-contact-underline,[data-p03-look=underline],[data-lg-field-look=underline],[data-lg-field-look=underline] *";
   const end = ":is(.l1-date-box,.l2-secret,[data-l2-valid-box]) > input";
+  // Match labelledInputs in the default funnel's inside-field theme.
+  const labelled = defaults?.label === "inside_field"
+    ? ",.lg-label + .lg-input,.lg-label + .lg-field-box > .lg-input,.lg-label + .lg-field-boxed > .lg-dropdown"
+    : "";
   const reserved: Record<string, string> = {
-    "padding-left": `.lg-currency-input,${end}:dir(rtl)`,
+    "padding-left": `.lg-field-box > .lg-field-icon + input,.lg-currency-input,${end}:dir(rtl)`,
     "padding-right": `.lg-dropdown,${end}:dir(ltr)`,
     "padding-top": ".l1-contact-inside input,[data-p03-look=label_inside],[data-lg-field-look=inside]," +
-      "[data-lg-field-look=inside] *,[data-account-label=inside] *",
-    "padding-bottom": ".l1-contact-inside input",
+      "[data-lg-field-look=inside] *,[data-account-label=inside] *" + labelled,
+    "padding-bottom": ".l1-contact-inside input" + labelled,
   };
   const values: Decl[] = [];
   const rest: Decl[] = [];
   for (const [property, value] of decls) {
     let except = reserved[property];
     if (property.endsWith("-radius")) {
+      if (look === "underline") continue;
       const left = property.endsWith("-left-radius");
       except = `${line},.l1-phone-country input:dir(${left ? "ltr" : "rtl"}),.l1-phone-country>select:dir(${left ? "rtl" : "ltr"})`;
     } else if (property.startsWith("border-")) {
