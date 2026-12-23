@@ -76,6 +76,7 @@ it("groups every registered dynamic tile under its real catalogue entry while ke
   expect(SECTION_STUDIO_SCRIPT).toBe(script);
   expect(classic).toContain('id="lg-dependency-answers"');
   expect(classic + script).not.toMatch(/data-sample-questions|data-play-state|A card brings in shared fixes/);
+  expect(classic + script).not.toContain("visitors see the card there");
 });
 
 it("inserts the five catalogue tiles with the smallest validated option group, keeping independent inspector seeds", () => {
