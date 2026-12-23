@@ -21,13 +21,18 @@
 // at part scope an emptied option group below props.dyn is removed (the part validators refuse {}, slice 4.3b).
 // A path whose leaf is such a key is refused.
 // Pure: no I/O; lookSaveRequests returns the requests, the caller sends them.
-import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
+import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/save-plan";
+import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
+import { sha256Hex } from "../../../leadgen/meta-hash";
 import { isFunnelColour } from "../designs/colour";
+import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
-import type { MapRow } from "./map/index";
+import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
+import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, companionTargets, effectiveLook, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
-import { CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type RoleId } from "./shape";
+import { checkLookKeys, CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
+import shape from "./shape.v2.json";
 
 type Obj = Record<string, unknown>;
 /** One role's changes: a value sets the key, null removes it. */
@@ -331,8 +336,6 @@ function withoutCleared(scope: LookScope, records: Records, clear: readonly Look
   return next;
 }
 
-import shape from "./shape.v2.json";
-
 const pairedKeys = new Map<LookKey, LookKey>();
 for (const [a, b] of shape.exclusive_pairs) {
   for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
@@ -622,25 +625,25 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
 }
 
 // Batch saves and undo
-import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/save-plan";
-import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
-import { sha256Hex } from "../../../leadgen/meta-hash";
-import type { LookChange, SaveLooksOptions, SaveLooksResult } from "./foundation";
-import { MAP_ROWS } from "./map/index";
-import { checkLookKeys, type Refused } from "./shape";
-
 export type { LookChange, SaveLooksOptions, SaveLooksResult } from "./foundation";
 
 type SaveRequest = SaveLooksResult["requests"][number];
 type ReadRequest = { method: "GET"; url: string };
 type RefusalPhase = "check" | "read" | "write";
 type BatchOptions = SaveLooksOptions & {
-  // The copy log also needs the original target and part.
-  onRefused?(index: number, refusal: Refused, phase: RefusalPhase): void;
+  // The copy log uses the original index to update the retry list.
+  onRefused?(index: number, refusal: SaveLooksResult["refused"][number], phase: RefusalPhase): void;
   onResponse?(request: ReadRequest | SaveRequest, status: number, undo: boolean): void;
 };
 type KeysOnly = { scope: LookScope; dryRun: true; fetch?: never };
 type Edit = { change: LookChange; index: number };
+
+// A funnel's theme and frame have separate endpoints. Neither is the saved theme named by theme_id.
+const recordKey = (kind: RecordKind, targetId: string) => `${kind}:${targetId}` as const;
+
+function atTarget({ scope, targetId, part }: LookChange, refusal: Refused) {
+  return { ...refusal, scope, targetId, ...(part && { part }) };
+}
 
 function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope) {
   // Null resets a known key, even if its value is no longer offered. Never validate null as a stored value.
@@ -661,28 +664,39 @@ function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope) {
 export function saveLooks(changes: readonly (LookChange & { control?: never })[], o: KeysOnly): Pick<SaveLooksResult, "refused">;
 export function saveLooks(changes: readonly LookChange[], o: BatchOptions): Promise<SaveLooksResult>;
 export function saveLooks(changes: readonly LookChange[], o: KeysOnly | BatchOptions) {
-  const refused: Refused[] = [];
+  const refused: SaveLooksResult["refused"] = [];
   const edits: Edit[] = [];
+  const unknown = o.fetch && o.versions ? new Set(Object.keys(o.versions)) : undefined;
   for (const [index, input] of changes.entries()) {
     const change = { ...input, scope: input.scope ?? o.scope };
+    // Match the original targets even when all settings on one target fail validation.
+    if (unknown?.size && change.targetId && !/[:\s]/.test(change.targetId)) {
+      unknown.delete(recordKey(change.scope, change.targetId));
+      if (change.scope === "funnel") unknown.delete(recordKey("frame", change.targetId));
+    }
     if (change.control) {
       // Mapped controls need the stored node and row to resolve their destinations.
       edits.push({ change, index });
       continue;
     }
     const checked = checkChanges(change.role, change.changes, change.scope);
-    for (const refusal of checked.refused) {
+    for (const issue of checked.refused) {
+      const refusal = atTarget(change, issue);
       refused.push(refusal);
       if (o.fetch) o.onRefused?.(index, refusal, "check");
     }
     if (Object.keys(checked.kept).length) edits.push({ index, change: { ...change, changes: checked.kept } });
   }
   if (!o.fetch) return { refused };
+  if (unknown?.size) {
+    for (const key of unknown) {
+      refused.push({ role: "versions", key, reason: `Unknown version key "${key}". Reload and retry.` });
+    }
+    return Promise.resolve<SaveLooksResult>({ ok: false, refused, requests: [], written: [] });
+  }
   return saveBatch(edits, refused, o);
 }
 
-// A funnel's theme and frame have separate endpoints. Neither is the saved theme named by theme_id.
-type RecordKind = LookScope | "frame";
 interface SaveRecord {
   kind: RecordKind;
   url: string;
@@ -773,7 +787,11 @@ function writeHeaders(version: string) {
 
 class ReadFailure extends Error {}
 
-async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Promise<SaveLooksResult> {
+function readFailure(error: unknown) {
+  return error instanceof ReadFailure ? error : new ReadFailure("Could not load the settings. Reload and retry.");
+}
+
+async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: BatchOptions): Promise<SaveLooksResult> {
   const result: SaveLooksResult = { ok: false, refused, requests: [], written: [] };
   const base = o.admin.replace(/\/+$/, "");
   const records = new Map<string, SaveRecord>();
@@ -790,40 +808,43 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
     return { body, version: tag || await snapshotVersion(body), tagged: !!tag };
   };
   const load = async (kind: RecordKind, targetId: string, url: string) => {
-    const key = `${kind}:${targetId}`;
-    const saved = records.get(key);
-    if (saved) return saved;
+    const key = recordKey(kind, targetId);
+    if (records.has(key)) return;
     const { body, version, tagged } = await read(kind, url);
     const record = { kind, targetId, url, before: body, current: body, tagged,
       version: o.versions?.[key] ?? version, pairWrites: new Set<string>() };
     records.set(key, record);
-    return record;
   };
   const reject = ({ index, change }: Edit, reason: string, phase: RefusalPhase) => {
     const keys = Object.keys(change.changes);
     if (!keys.length && change.control) keys.push(change.control.id);
     for (const key of keys) {
-      const refusal = { role: change.role, key, reason };
+      const refusal = atTarget(change, { role: change.role, key, reason });
       refused.push(refusal);
       o.onRefused?.(index, refusal, phase);
     }
   };
+  // A failed read cancels every pending edit before any record-dependent checks or writes.
+  try {
+    for (const { change: { scope, targetId } } of edits) {
+      const id = encodeURIComponent(targetId);
+      if (scope === "funnel") {
+        await load(scope, targetId, `${LG}/funnels/${id}/theme`);
+        await load("frame", targetId, `${LG}/funnels/${id}/frame`);
+      } else {
+        await load(scope, targetId, `${LG}/${scope === "theme" ? "themes" : "sections"}/${id}`);
+      }
+    }
+  } catch (error) {
+    const reason = readFailure(error).message;
+    for (const edit of edits) reject(edit, reason, "read");
+    return result;
+  }
   // Plan the entire run before the first write. Keep repeated edits in order, on the same record snapshot.
   for (const edit of edits) {
     const { scope, targetId, part } = edit.change;
-    const id = encodeURIComponent(targetId);
-    let record: SaveRecord, frame: SaveRecord | undefined;
-    try {
-      if (scope === "funnel") {
-        record = await load(scope, targetId, `${LG}/funnels/${id}/theme`);
-        frame = await load("frame", targetId, `${LG}/funnels/${id}/frame`);
-      } else {
-        record = await load(scope, targetId, `${LG}/${scope === "theme" ? "themes" : "sections"}/${id}`);
-      }
-    } catch (error) {
-      reject(edit, error instanceof ReadFailure ? error.message : "Could not load the settings. Reload and retry.", "read");
-      return { ...result, requests: [] };
-    }
+    const record = records.get(recordKey(scope, targetId))!;
+    const frame = scope === "funnel" ? records.get(recordKey("frame", targetId)) : undefined;
     let mapped: ChangesByRole | undefined;
     const planner = lookSavePlanner({
       declareElements,
@@ -832,7 +853,8 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
         mapped = {};
         for (const [role, changes] of Object.entries(looks)) {
           const checked = checkChanges(role, changes, scope);
-          for (const refusal of checked.refused) {
+          for (const issue of checked.refused) {
+            const refusal = atTarget(edit.change, issue);
             refused.push(refusal);
             o.onRefused?.(edit.index, refusal, "check");
           }
@@ -888,7 +910,11 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
   const written = new Set<SaveRecord>();
   const send = async (record: SaveRecord, q: LookSaveRequest, undo: boolean): Promise<number> => {
     const { kind, url, version } = record;
-    if (!record.tagged && (await read(kind, url, undo)).version !== version) return 412;
+    if (!record.tagged) {
+      try {
+        if ((await read(kind, url, undo)).version !== version) return 412;
+      } catch (error) { throw readFailure(error); }
+    }
     const headers = writeHeaders(version);
     q.headers = headers;
     const response = await o.fetch(base + url, { method: q.method, headers, body: JSON.stringify(q.body) });
@@ -925,9 +951,13 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
     o.onResponse?.({ ...q, headers }, response.status, undo);
     return response.status;
   };
-  for (const { record, request, edit } of steps) {
+  for (const [index, { record, request, edit }] of steps.entries()) {
     let status: number;
-    try { status = await send(record, request, false); } catch { status = 0; }
+    let failedRead: ReadFailure | undefined;
+    try { status = await send(record, request, false); } catch (error) {
+      if (error instanceof ReadFailure) failedRead = error;
+      status = 0;
+    }
     if (status >= 200 && status < 300) continue;
     let restored = 0;
     for (const done of [...written].reverse()) {
@@ -943,6 +973,16 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
           result.written = result.written.filter(w => w.url !== done.url);
         }
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
+    }
+    if (failedRead) {
+      // A version recheck can fail after earlier writes. Include restored and unsent edits once each.
+      const retained = new Set(result.written.map(w => w.url));
+      const unsaved = new Set<Edit>();
+      for (const [i, step] of steps.entries()) {
+        if (i >= index || !retained.has(step.record.url)) unsaved.add(step.edit);
+      }
+      for (const item of unsaved) reject(item, failedRead.message, "read");
+      return result;
     }
     if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored };
     reject(edit, status ? `Could not save the changes (${status}). Reload and retry.` : "Could not save the changes. Check your connection and retry.", "write");
