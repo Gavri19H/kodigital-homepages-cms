@@ -134,7 +134,9 @@ export const canvasScript = `
       if (!root) return;
       var nodes = Array.from(root.querySelectorAll(selector));
       var framePick = document.querySelector('[data-frame-pick-quote]');
-      var quote = framePick && framePick.value || document.querySelector('[data-insp-root]').getAttribute('data-insp-quote-id') || '';
+      var pageRoot = document.querySelector('[data-insp-root]');
+      if (!pageRoot) return;
+      var quote = framePick && framePick.value || pageRoot.getAttribute('data-insp-quote-id') || '';
       var funnel = document.querySelector('[data-preview-in]');
       var key = quote + '/' + (funnel && funnel.value || '');
       if (key === ownerKey && previous.length === nodes.length && nodes.every(function (n, i) { return n === previous[i]; })) return;
