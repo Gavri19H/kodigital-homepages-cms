@@ -8,7 +8,7 @@ import type { StudioSectionView } from "../ui-section-studio";
 /** Where the engine leaves room for the section's own fields. */
 export const SECTION_SLOTS = { titles: "<!--section-titles-->", place: "<!--section-place-->", timing: "<!--section-timing-->" } as const;
 
-function picker(view: StudioSectionView, key: "activity" | "vertical", label: string, prompt: string) {
+function sectionPicker(view: StudioSectionView, key: "activity" | "vertical", label: string, prompt: string) {
   const value = escapeHtml(view[key]);
   return `<div class="builder-pair">
       <label for="lg-section-${key}">${label}</label>
@@ -19,7 +19,7 @@ function picker(view: StudioSectionView, key: "activity" | "vertical", label: st
     </div>`;
 }
 
-function title(id: "headline" | "subheadline", label: string, value: string, required = "") {
+function sectionTitleField(id: "headline" | "subheadline", label: string, value: string, required = "") {
   return `<div class="form-group">
       <div class="studio-title-row"><label for="lg-section-${id}">${label}</label>
         <label>Show <input type="checkbox" role="switch" data-bound-toggle="section_${id}" aria-label="Show ${label}" checked></label></div>
@@ -30,12 +30,12 @@ function title(id: "headline" | "subheadline", label: string, value: string, req
 export function fillSectionView(html: string, view: StudioSectionView, maps: boolean): string {
   const fill = {
     titles: `<form id="lg-section-form" novalidate>
-      ${title("headline", "Title", view.headline_text, " required")}
-      ${title("subheadline", "Subtitle", view.subheadline_text ?? "")}
+      ${sectionTitleField("headline", "Title", view.headline_text, " required")}
+      ${sectionTitleField("subheadline", "Subtitle", view.subheadline_text ?? "")}
       <span data-vehicle-headline-tip hidden>Vehicle · {make} · {year}</span>
     </form>`,
-    place: `${picker(view, "activity", "Activity", "Choose an activity")}
-      ${picker(view, "vertical", "Vertical", "Choose a vertical")}
+    place: `${sectionPicker(view, "activity", "Activity", "Choose an activity")}
+      ${sectionPicker(view, "vertical", "Vertical", "Choose a vertical")}
       <button type="button" data-answer-status aria-label="On answer status (read-only)">
         On answer · <span>${view.continue_mode === "auto_advance" ? "Go to next" : "Wait for Continue"}</span> ›
       </button>
@@ -58,21 +58,21 @@ export const timingBar = `<div class="studio-timing-bar" data-timing-bar hidden>
     <button type="button" class="btn btn-primary" data-timing-save>Save</button>
   </div>`;
 
-const section = "[data-builder-studio] [data-insp-entry=section-settings]";
+const sectionPanel = "[data-builder-studio] [data-insp-entry=section-settings]";
 // The full Timing view hides the "Used in ..." notice until Save asks: its "Save for all" and "Cancel" stand inside it.
 export const sectionViewCss = `
-${section}>[data-insp-back],${section}>.studio-tabs+[data-insp-back]{display:none}
-${section}[data-insp-entry]>.builder-group{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 13px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
-${section}>.builder-group>span{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:11px}
+${sectionPanel}>[data-insp-back],${sectionPanel}>.studio-tabs+[data-insp-back]{display:none}
+${sectionPanel}[data-insp-entry]>.builder-group{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 13px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
+${sectionPanel}>.builder-group>span{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:11px}
 [data-builder-studio] [data-insp-root] .studio-tabs [data-insp-tab-btn]{border-radius:6px}
-${section} :is(.lg-insp-control>.form-label,.form-group label,.builder-pair label){font-size:10.5px;letter-spacing:normal;text-transform:none}
-${section} #lg-section-form>.form-group,${section} [data-insp-tab=Content]>:is(.builder-pair,[data-answer-status]){margin:0 0 8px}
-${section} #lg-section-form>.form-group>input{width:100%}
-${section} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-${section} .studio-title-row label:last-child{display:flex;align-items:center;gap:6px}
-${section} [data-timing-inside]:not([aria-current]),
-${section} [data-insp-tab=Timing]:not([data-one-by-one]) [data-insp-control$=screen-timeline-read-only]>:not(.form-label),
-${section} [data-insp-tab=Timing][data-one-by-one] [data-screen-timeline]{display:none}
+${sectionPanel} :is(.lg-insp-control>.form-label,.form-group label,.builder-pair label){font-size:10.5px;letter-spacing:normal;text-transform:none}
+${sectionPanel} #lg-section-form>.form-group,${sectionPanel} [data-insp-tab=Content]>:is(.builder-pair,[data-answer-status]){margin:0 0 8px}
+${sectionPanel} #lg-section-form>.form-group>input{width:100%}
+${sectionPanel} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+${sectionPanel} .studio-title-row label:last-child{display:flex;align-items:center;gap:6px}
+${sectionPanel} [data-timing-inside]:not([aria-current]),
+${sectionPanel} [data-insp-tab=Timing]:not([data-one-by-one]) [data-insp-control$=screen-timeline-read-only]>:not(.form-label),
+${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-screen-timeline]{display:none}
 [data-builder-studio] .studio-cell-inspector button.studio-timing-link{display:block;margin:8px 0 0;padding:0;min-height:0;border:0;background:none;color:#2a5d93;font:600 11px/1.45 var(--a-font);text-align:left}
 [data-builder-studio][data-timing-view] [data-insp-entry][data-insp-entry]>.builder-group.builder-group,[data-builder-studio][data-timing-view] [data-insp-live-notice][data-insp-live-notice]:not(:has(:is([data-insp-save-all],[data-insp-save-cancel]):not([hidden]))),[data-builder-studio][data-timing-view] .studio-cell-inspector button[data-timing-open],[data-builder-studio] .studio-cell-inspector button.studio-timing-link[hidden]{display:none}
 [data-builder-studio] .studio-timing-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid var(--a-line);background:#fff}

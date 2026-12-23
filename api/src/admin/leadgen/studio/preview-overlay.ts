@@ -34,14 +34,14 @@ export function overlayDocument(html: string, height: number): string {
     .replace(/<\/body>(?![\s\S]*<\/body>)/, function () { return "<script>" + report + "</script></body>"; });
 }
 
-const device = (key: string, label: string) =>
+const overlaySizeButton = (key: string, label: string) =>
   `<button type="button" class="studio-chip-fit" data-overlay-show="${key}" aria-pressed="${key === "both"}" title="${label}">${label}</button>`;
 
 export const previewOverlayHtml = `<div class="studio-pv" data-preview-overlay role="dialog" aria-modal="true" aria-label="Preview" tabindex="-1" hidden>
     <div class="studio-pv-bar">
       <b>Preview</b><span class="studio-pv-name" data-overlay-name></span><i class="studio-pv-space"></i>
       <label>Theme <select data-overlay-theme aria-label="Theme"></select></label>
-      <div class="studio-pv-seg" role="group" aria-label="Pages">${device("both", "Both")}${device("phone", "Phone")}${device("desktop", "Desktop")}</div>
+      <div class="studio-pv-seg" role="group" aria-label="Pages">${overlaySizeButton("both", "Both")}${overlaySizeButton("phone", "Phone")}${overlaySizeButton("desktop", "Desktop")}</div>
       <button type="button" class="studio-chip-fit studio-pv-replay" data-overlay-replay title="Replay">↻ Replay</button>
       <button type="button" class="studio-pv-close" data-overlay-close aria-label="Close" title="Close">×</button>
     </div>
