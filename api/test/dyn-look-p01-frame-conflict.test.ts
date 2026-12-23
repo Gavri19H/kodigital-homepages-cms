@@ -34,7 +34,7 @@ async function read(url = frame) {
   const response = await send(ADMIN + url, { headers: LOOK_VERSION });
   expect(response.status).toBe(200);
   return { tag: response.headers.get("ETag")!, body: await response.json() as {
-    frame_config: typeof initial; frame_record: { theme_json: string | null }; bumped_variants: number;
+    frame_config: typeof initial; frame_record: { frame_config_json: string | null; theme_json: string | null }; bumped_variants: number;
   } };
 }
 function put(url: string, body: object, tag?: string, versioned = true) {
@@ -94,7 +94,7 @@ it.each([true, false])("Templates keeps the first edit and retries only the draf
   expect(other.puts).toHaveLength(count);
 });
 
-it("the Page frame inspector refuses a stale phone margin and preserves the draft on retry", async () => {
+function pageFrame() {
   type Provider = { read(): Promise<typeof initial>; write(value: typeof initial, paths: string[]): Promise<void> };
   const providers = new Map<string, Provider>();
   const inspector = { records: (name: string, provider: Provider) => providers.set(name, provider) };
@@ -102,7 +102,11 @@ it("the Page frame inspector refuses a stale phone margin and preserves the draf
     <div data-insp-root data-insp-quote-id="61"></div></div>`);
   const fetch = (path: string, init?: RequestInit) => send(ADMIN + path, init);
   runInNewContext(studioRecordsScript(), { window: { __LG_INSPECTOR__: inspector }, document, fetch, URLSearchParams });
-  const provider = providers.get("frame")!;
+  return providers.get("frame")!;
+}
+
+it("the Page frame inspector refuses a stale phone margin and preserves the draft on retry", async () => {
+  const provider = pageFrame();
   const draft = await provider.read();
   draft.mobile.side_margin_px = 17;
   expect((await save(heading, (await read()).tag)).status).toBe(200);
@@ -113,6 +117,88 @@ it("the Page frame inspector refuses a stale phone margin and preserves the draf
   expect(draft.mobile.side_margin_px).toBe(17);
   await retry();
   expect((await read()).body.frame_config).toMatchObject({ ...heading, mobile: margin.mobile });
+});
+
+it("the Page frame inspector saves twice and Templates retries its stale tagline", async () => {
+  const other = await editor(QUOTE_EDITOR_SCRIPT_V2, "header.tagline", "First edit");
+  const provider = pageFrame();
+  const draft = await provider.read();
+  for (const px of [12, 17]) {
+    draft.mobile.side_margin_px = px;
+    await provider.write(draft, ["mobile.side_margin_px"]);
+    expect((await read()).body.frame_config.mobile.side_margin_px).toBe(px);
+  }
+  expect(await other.save()).toMatch(/someone else/i);
+  expect((await read()).body.frame_config).toEqual(margin);
+  expect(other.input.value).toBe("First edit");
+  expect(await other.save()).toBe("Saved.");
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
+});
+
+it("Page frame retries a sibling field but refuses a second change to the same field", async () => {
+  const provider = pageFrame();
+  const draft = await provider.read();
+  draft.header.tagline = "Draft";
+  const retry = () => provider.write(draft, ["header.tagline"]);
+  const sibling = { ...initial, header: { ...initial.header, enabled: false } };
+  expect((await save(sibling, (await read()).tag)).status).toBe(200);
+  await expect(retry()).rejects.toThrow(reason);
+  await retry();
+  expect((await read()).body.frame_config.header).toEqual({ enabled: false, tagline: "Draft" });
+  draft.header.tagline = "Another draft";
+  expect((await save(heading, (await read()).tag)).status).toBe(200);
+  await expect(retry()).rejects.toThrow(reason);
+  await expect(retry()).rejects.toThrow(/another editor|someone else/i);
+  expect(draft.header.tagline).toBe("Another draft");
+  expect((await read()).body.frame_config).toEqual(heading);
+});
+
+it("an ordinary frame write leaves the theme column alone and saves the same bytes", async () => {
+  db.prepare(`CREATE TRIGGER no_theme_write BEFORE UPDATE OF theme_json ON leadgen_funnels
+    BEGIN SELECT RAISE(ABORT, 'unexpected theme update'); END`).run();
+  expect((await save(margin, (await read()).tag)).status).toBe(200);
+  expect((await read()).body.frame_record).toEqual({ frame_config_json: JSON.stringify(margin), theme_json: null });
+});
+
+it.each(["none", "before theme", "before frame", "after frame"])("companion frame guards its plan against a competing edit (%s)", async when => {
+  const original = { ...initial, progress: { style: "dyn_sections", label_upcoming: "own_513765" } };
+  start(original, { looks: { headline: { "text.size": 30 } } });
+  const opened = await read();
+  const response = await send(ADMIN + "/api/admin/leadgen/looks/plan", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "funnel", targetId: FUNNEL, role: "progress_label",
+      changes: { "state.upcoming.text_colour": "#634a81" } }),
+  });
+  expect(response.status).toBe(200);
+  const { requests } = await response.json() as { requests: {
+    url: string; method: string; body: unknown; headers?: Record<string, string>;
+  }[] };
+  expect(requests.map(r => r.url)).toEqual([theme, frame]);
+  const apply = (index: number) => {
+    const r = requests[index]!;
+    return send(ADMIN + r.url, { method: r.method, headers: { "Content-Type": "application/json", ...r.headers },
+      body: JSON.stringify(r.body) });
+  };
+  const competing = { ...original, header: heading.header };
+  if (when === "before theme") expect((await save(competing, opened.tag)).status).toBe(200);
+  expect((await apply(0)).status).toBe(200);
+  const afterTheme = await read();
+  expect(afterTheme.tag).not.toBe(opened.tag);
+  if (when === "before frame") expect((await save(competing, afterTheme.tag)).status).toBe(200);
+  const result = await apply(1);
+  if (when.startsWith("before")) {
+    expect(result.status).toBe(412);
+    expect((await read()).body.frame_config.header).toEqual(heading.header);
+  } else {
+    expect(result.status).toBe(200);
+    expect(requests[1]!.headers?.["If-Match"]).toBe(afterTheme.tag);
+    if (when === "after frame") expect((await save(competing, afterTheme.tag)).status).toBe(412);
+    const saved = (await read()).body.frame_record;
+    expect(JSON.parse(saved.theme_json!)).toMatchObject({ looks: {
+      headline: { "text.size": 30 }, progress_label: { "state.upcoming.text_colour": "#634a81" },
+    } });
+    expect(saved.frame_config_json).not.toContain("label_upcoming");
+  }
 });
 
 it.each([true, false])("a frame and a mapped look share one revision (look first %s)", async first => {

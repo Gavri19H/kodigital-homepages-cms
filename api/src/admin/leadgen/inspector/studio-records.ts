@@ -430,7 +430,8 @@ export function studioRecordsScript(): string {
   }());
 
   function request(path, options) {
-    return fetch('/api/admin/leadgen' + path, options).then(function (reply) {
+    var init = !options && path.endsWith('/frame') ? { headers: { 'X-Look-Version': '1' } } : options;
+    return fetch('/api/admin/leadgen' + path, init).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
@@ -654,6 +655,7 @@ export function studioRecordsScript(): string {
         var submitted = next;
         function send(currentTheme, again) {
           var headers = { 'Content-Type': 'application/json' };
+          if (owner === 'frame') headers['X-Look-Version'] = '1';
           if (etag) headers['If-Match'] = etag;
           var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel, currentTheme) : next;
           var method = typeof def.method === 'function' ? def.method(funnel, paths) : def.method || 'PUT';
@@ -673,7 +675,7 @@ export function studioRecordsScript(): string {
             }
             accepted(reply);
           }, function (error) {
-            if (etag && error.status === 412) {
+            if ((etag || owner === 'frame') && error.status === 412) {
               renewTag = true;
               // The section, saved just before in the same Save, can change the quote's screen list (its name, or Show as
               // a pop-up), which the progress tag covers. The settings stand as this page read them: send once more.
@@ -711,9 +713,10 @@ export function studioRecordsScript(): string {
               paths = paths.filter(function (path) { return path !== 'screens'; });
             }
             paths.forEach(function (path) {
-              var key = path.split('.')[0];
-              var current = JSON.stringify(fresh[key]);
-              if (current !== JSON.stringify(before[key]) && current !== JSON.stringify(next[key])) {
+              // Frame controls can edit independent leaves of the same group.
+              var keys = owner === 'frame' ? path.split('.') : [path.split('.')[0]];
+              var current = JSON.stringify(pathValue(fresh, keys));
+              if (current !== JSON.stringify(pathValue(before, keys)) && current !== JSON.stringify(pathValue(next, keys))) {
                 throw new Error('Another editor changed these settings. Reload the page to review the saved values.');
               }
             });
