@@ -867,12 +867,21 @@ export function studioRecordsScript(): string {
       // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
       assigned: function (row) { checkEngine(row); }
     });
-    // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme.
+    // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme. The
+    // shared half goes first, with its question: a No then saves nothing. A later failure says which half is saved.
     var write = savedThemeRecord.write;
     savedThemeRecord.write = function (record, paths) {
-      var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
-      if (!kept.length || !shared.length) return write(record, paths);
-      return Promise.resolve(write(record, kept)).then(function () { return write(record, shared); });
+      if (!paths.length) return;
+      // Read first: which half a setting belongs to depends on the funnel's own values.
+      return Promise.resolve(savedThemeRecord.read()).then(function () {
+        var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
+        if (!kept.length || !shared.length) return write(record, paths);
+        return Promise.resolve(write(record, shared)).then(function () {
+          return Promise.resolve(write(record, kept)).catch(function (error) {
+            throw new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
+          });
+        });
+      });
     };
   }
   // X3 (ruling 3b): a saved theme used by other funnels changes for all of them; ask once per page, as the
