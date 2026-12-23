@@ -2,14 +2,14 @@
 // is a joined row of buttons where its words fit on one row, otherwise chips; a unit stands beside its number; a row or a
 // group with nothing in it is not shown, and the count-up numbers are there only while their switch is on.
 // The part's own code decides what exists, this file only how it is laid out.
-// An empty row that holds a closed window hides everything but the window: the page opens a window and sets the cursor in
+// An empty row that holds a closed window or form is out of the way, not gone: the page opens a window and sets the cursor in
 // one step, before tidy() runs, and a cursor can't go into something that is not drawn.
-// Not with display: tidy() reads it to see whether the row has got something to show again.
 export const inspectorLayoutStyles = `
-[data-insp-root] :is([data-insp-empty], [data-insp-off]) { display: none !important; }
-[data-insp-root] [data-insp-empty]:has(:is(dialog, [role="dialog"])), [data-insp-root] [data-insp-empty]:has(:is(dialog, [role="dialog"])) :has(:is(dialog, [role="dialog"])):not(:is(dialog, [role="dialog"]), :is(dialog, [role="dialog"]) *) { display: contents !important; }
-[data-insp-root] [data-insp-empty]:has(:is(dialog, [role="dialog"])) :not(:is(dialog, [role="dialog"]), :is(dialog, [role="dialog"]) *, :has(:is(dialog, [role="dialog"]))) { position: absolute !important; width: 0 !important; height: 0 !important; overflow: hidden !important; visibility: hidden !important; }
-[data-insp-root] [data-insp-empty]:has(:is(dialog, [role="dialog"]))::details-content { content-visibility: visible; }
+[data-insp-root] :is([data-insp-empty]:not(:has(input, select, textarea, button, dialog, [role="dialog"])), [data-insp-off]) { display: none !important; }
+[data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"]) { position: absolute !important; height: 0 !important; min-height: 0 !important; margin: 0 !important; border: 0 !important; padding: 0 !important; overflow: clip !important; visibility: hidden !important; }
+[data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"]) :is(input, select, textarea, button, dialog, [role="dialog"]) { visibility: visible; }
+[data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"]) summary *, [data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"]) > :is(.form-label, legend):not(:has(input, select, textarea)) * { visibility: hidden !important; }
+[data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"])::details-content { content-visibility: visible; }
 [data-insp-root] [data-insp-entry] [data-insp-form][data-insp-form] { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; box-sizing: border-box; padding: 0; margin: 0; border: 0; background: none; }
 [data-insp-root] [data-insp-entry] [data-insp-form][data-insp-form] > button { flex: none; margin: 0; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
 [data-insp-root] [data-insp-entry] [data-insp-form="joined"][data-insp-form] { flex-wrap: nowrap; gap: 0; border: 1px solid #E1E6EE; border-radius: 7px; overflow: hidden; background: #fff; }
