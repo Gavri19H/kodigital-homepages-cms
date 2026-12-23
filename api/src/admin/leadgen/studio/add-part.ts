@@ -133,13 +133,13 @@ const settingPlaces: Readonly<Record<string, string>> = {
 // FIX-Z3 (review M6): "Create account" adds the registration form (the fields P14 registrationParts reads: name, email,
 // password, its confirmation, the terms tick box and the Continue button) as one group, keeping a name, email or
 // Continue the section already has, then opens the part. A section that already holds the form opens it.
-export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is set in Funnel connections (Action › Saves to).";
+export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is set in Funnel connections (Content › After › Saves to).";
 
 // The question types whose own after_answer editor draws the Answer toast view (the same list toastViewOf uses).
 const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
 export const ANSWER_TOAST_TYPES: readonly string[] =
   toastTarget?.kind === "component" && toastTarget.forTypes !== "*" ? toastTarget.forTypes : [];
-export const ANSWER_TOAST_BLOCKED = "This question already opens a pop-up or goes to a screen after an answer. Change it in Action › After an answer.";
+export const ANSWER_TOAST_BLOCKED = "This question already opens a pop-up or goes to a screen after an answer. Change it in Content › After › After an answer.";
 
 // Embedded in the Studio script too. "+ Answer toast" on the selected question: null = it cannot take one,
 // "open" = it already has one, otherwise the after_answer to store. The catalogue draws Then "Move on after a

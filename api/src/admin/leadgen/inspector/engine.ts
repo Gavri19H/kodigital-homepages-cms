@@ -301,6 +301,7 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       if (section && label === "Content") fields = SECTION_SLOTS.titles + fields.replace('<details class="lg-insp-group"', tag => SECTION_SLOTS.place + tag);
       if (section && label === "Timing") fields += SECTION_SLOTS.timing;
       if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
+      if (entry.kind === "part" && label === "Show when" && !controls.length) fields = '<p class="form-help">This part has no rule to set here.</p>';
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");

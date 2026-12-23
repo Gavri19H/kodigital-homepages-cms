@@ -59,6 +59,8 @@ export const timingBar = `<div class="studio-timing-bar" data-timing-bar hidden>
   </div>`;
 
 const sectionPanel = "[data-builder-studio] [data-insp-entry=section-settings]";
+const part = "[data-builder-studio] [data-insp-root]";
+const showWhen = `${part} [data-insp-entry^=part-] [data-insp-tab="Show when"]`;
 // The full Timing view hides the "Used in ..." notice until Save asks: its "Save for all" and "Cancel" stand inside it.
 export const sectionViewCss = `
 ${sectionPanel}>[data-insp-back],${sectionPanel}>.studio-tabs+[data-insp-back]{display:none}
@@ -69,6 +71,14 @@ ${sectionPanel}>.builder-group>span{display:grid;place-items:center;width:22px;h
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder-studio] [data-insp-root] .studio-tabs [data-insp-tab-btn]{border-radius:6px}
 ${sectionPanel} :is(.lg-insp-control>.form-label,.form-group label,.builder-pair label){font-size:10.5px;letter-spacing:normal;text-transform:none}
+${part}[data-insp-root] :is(label,.form-label,legend.form-label,.lg-choice-cell-label,.lg-choice-style-label,.lg-insp-label){font-size:10.5px;letter-spacing:normal;text-transform:none}
+${showWhen} [data-insp-control]>.form-label{display:block!important}
+${showWhen} :is([data-rules-summary-dot],[data-cond-sentence],legend,p.studio-cond-fullrow,[data-reqcond-closed]>:not(.studio-cond-sentence)){display:none!important}
+${showWhen} [data-insp-rule-summary],${showWhen} [data-reqcond-sentence]{display:block;margin:0;padding:6px 8px;min-height:0;border:1px solid #E1E6EE;border-radius:7px;background:#fff;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+${showWhen} :is([data-insp-rule-summary],[data-reqcond-sentence]){flex:1 1 100%;grid-column:1/-1;box-sizing:border-box;width:100%;cursor:pointer}
+${showWhen} :is([data-insp-rule-summary],[data-reqcond-sentence])::after{content:"▾";float:right;color:var(--a-faint)}
+${showWhen} [data-rules-always-row]{display:flex;gap:8px;margin:0;padding:0;border:0;background:none}
+${showWhen} :is(.studio-add-condition-btn,[data-rules-remove-condition]){margin:4px 0 0;padding:0;flex:none;justify-self:start;width:auto;text-align:left;min-height:0;border:0;background:none;color:var(--a-navy);font:600 11px/1.45 var(--a-font)}
 ${sectionPanel} #lg-section-form>.form-group,${sectionPanel} [data-insp-tab=Content]>:is(.builder-pair,[data-answer-status]){margin:0 0 8px}
 ${sectionPanel} #lg-section-form>.form-group>input{width:100%}
 ${sectionPanel} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -107,6 +117,30 @@ export const sectionViewScript = String.raw`
   var timingTab = panel.querySelector('[data-insp-tab="Timing"]');
   var bar = one('[data-timing-bar]');
   var save = document.getElementById('lg-section-save');
+
+  // --- the Show when tab as the prototype draws it: one box per rule; "Required when" opens its fields from its box
+  all('[data-rules-add-condition],[data-rules-add-row],[data-reqcond-add-row]', function (button) { button.textContent = '+ Condition'; });
+  var required = one('[data-reqcond-wrap]'), requiredBox = one('[data-reqcond-sentence]');
+  function openRequired(open) {
+    required[open ? 'removeAttribute' : 'setAttribute']('data-reqcond-closed', '');
+    requiredBox.setAttribute('aria-expanded', String(open));
+  }
+  root.addEventListener('click', function (event) {
+    var add = event.target.closest('[data-insp-rule-summary]') && one('[data-rules-add-condition]');
+    if (add && !add.hidden) add.click();
+  });
+  if (required && requiredBox) {
+    requiredBox.setAttribute('role', 'button');
+    requiredBox.tabIndex = 0;
+    openRequired(false);
+    requiredBox.addEventListener('click', function () { openRequired(required.hasAttribute('data-reqcond-closed')); });
+    requiredBox.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      openRequired(required.hasAttribute('data-reqcond-closed'));
+    });
+    studio.on('select', function () { openRequired(false); });
+  }
 
   // --- opening the Section view, on a tab and at a part's row
   function openSection(tab, partId) {

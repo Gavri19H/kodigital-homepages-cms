@@ -5523,13 +5523,18 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     openTab: function (name) {
       if (typeof name !== 'string') { return false; }
       var label = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-      if (['Content', 'Style', 'Animation', 'Action', 'Show when', 'Timing'].indexOf(label) === -1) { return false; }
+      // The settings that sat on an Action tab are the group "After" in Content; links and findings still say "action".
+      var after = label === 'Action';
+      if (after) { label = 'Content'; }
+      if (['Content', 'Style', 'Animation', 'Show when', 'Timing'].indexOf(label) === -1) { return false; }
       var entry = visibleInspectorEntry();
       var button = entry && entry.querySelector('[data-insp-tab-btn="' + label + '"]');
-      // Only the Section has a Timing tab.
-      if (!button && label === 'Timing' && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
+      // Only the Section has a Timing tab; with no part selected the tab is the Section's.
+      if (!button && (label === 'Timing' || !selectedNode()) && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
       if (!button) { return false; }
       button.click();
+      var group = after && entry.querySelector('[data-insp-group$="/content/after"]');
+      if (group) { group.open = true; }
       return true;
     },
     swapType: function (node, target) {
@@ -14470,8 +14475,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         }
         reqEl.textContent = 'Require this question when ' + reqClauses.join(rw.match === 'any' ? ' OR ' : ' AND ');
       } else if (rw && rw.when) { reqEl.textContent = conditionSentence('Require this question', rw, fieldLabels[rw.when], refFieldInfo(rw.when)); }
-      else if (node && node.required === true) { reqEl.textContent = 'This question is always required (Validation tab).'; }
-      else { reqEl.textContent = 'No requirement condition \\u2014 add one below.'; }
+      else if (node && node.required === true) { reqEl.textContent = 'Always'; }
+      else { reqEl.textContent = 'Never'; }
     }
   }
 
@@ -22394,6 +22399,7 @@ ${inspector ? "" : `
     try { tab = new URLSearchParams(window.location.search).get('tab'); } catch (e) { tab = null; }${inspector ? `
     if (tab) {
       if (reopenedSelectionId()) { inspectorApi.studio.openTab(tab); }
+      else if ((tab === 'timing' || tab === 'show when') && window.__studio && window.__studio.openSection) { window.__studio.openSection(tab === 'timing' ? 'Timing' : 'Show when'); }
       return;
     }` : ""}
     // a tab key is a bare word; anything else in the link is ignored (a quote

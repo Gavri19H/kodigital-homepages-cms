@@ -686,10 +686,40 @@ const inspectorStyles = `
 // WI-10a: the Section view's tabs as the approved prototype draws them (#v-studio). The catalogue keeps its own tab and
 // control ids, so every binding stays. "Colours" leaves when P08 gives those rows a home.
 const SECTION_LOOK = "section-settings/content/screen-look";
+const lastPart = (control: CatalogueControl) => control.id.slice(control.id.lastIndexOf("/") + 1);
+// WI-10b: every part has Content, Style, Animation and Show when. The catalogue keeps its "Action" rows and their ids; here
+// a row the prototype draws (studio-prototype.html, var I) stands open where it draws it, each rule goes to Show when, and
+// every other row is in Content's one closed group "After" (Studio's openTab opens it by the word "action").
+const SHOW_RULES = ["show-when", "show-this-group-when", "must-be-answered-only-when", "show-a-tile-only-when", "show-a-review-only-when", "only-when", "hide-when"];
+const ANSWER_ROWS = ["when-picked-set", "after-an-answer", "after-the-answer", "message-after-an-answer", "message-after-the-answer", "wait-before-moving-on"];
+const DRAWN_ROWS = ["show-at-most", "continue-goes-through-the-slides-first", "first-item-starts-open", "only-one-open-at-a-time"];
+const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
+const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when" };
+function partTabs(entry: CatalogueEntry, of: (tab: string) => readonly CatalogueControl[]) {
+  const content = of("Content");
+  const rows = of("Action").flatMap(control => lastPart(control) === "limits-and-reveal" ? control.items ?? [] : [control])
+    .map(control => ({ ...control, label: DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? control.label }));
+  const take = (keys: readonly string[]) => keys.flatMap(key => rows.filter(row => lastPart(row) === key));
+  const first = take(["save-the-answer-as"]), rules = take(SHOW_RULES), pause = take(PAUSE_ROWS);
+  const open = [...(entry.id === "part-button" ? take(["on-tap", "settings-for-the-chosen-action"]) : []), ...take(ANSWER_ROWS), ...take(DRAWN_ROWS)];
+  const placed = new Set([...first, ...rules, ...pause, ...open]), after = rows.filter(row => !placed.has(row) && row.t !== "note");
+  // The open rows follow the answers; a part without answers has them before its first closed group.
+  const answers = content.findIndex(control => lastPart(control) === "answers"), group = content.findIndex(control => control.t === "group");
+  const at = answers >= 0 ? answers + 1 : group >= 0 ? group : content.length;
+  const items: CatalogueControl[] = [...first, ...content.slice(0, at), ...open, ...content.slice(at)];
+  if (after.length) items.push({ id: `${entry.id}/content/after`, t: "group", label: "After", tab: "Content", groupPath: [], isNew: false, items: after });
+  return [
+    { label: "Content", controls: items },
+    { label: "Style", controls: of("Style") },
+    { label: "Animation", controls: [...pause, ...of("Animation")] },
+    { label: "Show when", controls: rules },
+  ];
+}
 export function shownTabs(entry: CatalogueEntry): readonly { label: string; controls: readonly CatalogueControl[] }[] {
   const of = (tab: string) => entry.controls.filter(control => control.tab === tab);
+  if (entry.kind === "part") return partTabs(entry, of);
   if (entry.id !== "section-settings") return entry.tabs.map(tab => ({ label: tab, controls: of(tab) }));
-  const timing = of("Order and timing"), key = (control: CatalogueControl) => control.id.slice(control.id.lastIndexOf("/") + 1);
+  const timing = of("Order and timing"), key = lastPart;
   const moveOn = ["when-to-move-on", "move-on-after", "button-fills-while-it-waits-a-tap-skips-the-wait", "when-the-visual-finishes"];
   const rank = (control: CatalogueControl) => key(control) === "screen-timeline-read-only" ? 2 : moveOn.includes(key(control)) ? 0 : 1;
   const place = (control: CatalogueControl) => key(control) === "vertical-position";
