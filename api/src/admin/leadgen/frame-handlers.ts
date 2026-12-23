@@ -53,12 +53,13 @@ import { mintPublicId } from "../../leadgen/ids";
 // projection's effective_tokens.
 import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelRunsDynEngine } from "./sections-handlers";
-import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
+import { guardRecord, recordJson, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
-import { MAP_ROWS } from "../../public/leadgen/look/map/index";
+import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
-import { frameLookEdits, frameReadBack, frameWithoutEchoes, writeFrameEdits } from "../../public/leadgen/look/write-through";
+import { bindingHomes } from "../../public/leadgen/look/project";
+import { controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, shownField, writeFrameEdits } from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -242,7 +243,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
 
 // S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
 // and clear the corresponding leaves in raw. Return pending theme_json only when a mapped control changed.
-async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
+export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
   const stored = parsedJsonRecord(funnel.frame_config_json);
   const edits = frameLookEdits(stored, raw, theme["looks"]);
@@ -259,6 +260,7 @@ async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw:
 
 // The view already handles layout. Generic read-back would create a missing strip or replace an explicit null.
 const otherFrameRows = MAP_ROWS.filter(row => row.binding?.owner === "frame" && !row.binding.owns?.includes("brand_logos.layout"));
+const frameLookRows = MAP_ROWS.filter(row => row.kind === "look" && row.role !== "" && row.binding?.owner === "frame");
 
 async function frameLooksShown(
   c: AdminContext, funnel: LeadgenFunnelRow,
@@ -268,6 +270,67 @@ async function frameLooksShown(
   const base = stored ?? {};
   const shown = frameReadBack(view ?? base, parsedJsonRecord(funnel.theme_json)?.["looks"], otherFrameRows);
   return shown === base || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true ? stored : shown;
+}
+
+// An applied template: `merged` was computed from `shown` (the frame with the funnel's looks read back). A look the
+// template replaces is cleared, or it would still win on the page; every other look stays one, without a copy in the frame.
+function templateLooksThrough(funnel: LeadgenFunnelRow, stored: Record<string, unknown>, shown: Record<string, unknown>,
+  merged: Record<string, unknown>, template: EffectiveFrameConfig, inFrame: readonly MapRow[]): { frame: Record<string, unknown>; themeJson?: string; replaced: string[] } {
+  const theme = parsedJsonRecord(funnel.theme_json) ?? {};
+  const speaks = effectiveFrame(null, null, null, template).frame as unknown as Record<string, unknown>;
+  const edits = controls(frameLookRows, stored).flatMap(({ row, source }) => {
+    const field = shownField(row, stored, theme["looks"], source);
+    if (!field || holdsField(merged, field)) return [];
+    // Not shown and not in the template (logo settings without a strip): the look stays as stored.
+    const inTemplate = field.path.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown> | null | undefined)?.[key], speaks);
+    if (!holdsField(shown, field) && inTemplate == null) return [];
+    return [{ row, value: null, ...(source && { selector: { path: source.path, ...(source.row !== undefined && { row: source.row }) } }) }];
+  });
+  const through = edits.length ? writeFrameEdits(funnel.public_id, theme, merged, edits) : undefined;
+  const nextTheme = through?.theme ?? theme;
+  return { frame: frameWithoutEchoes(stored, through?.frame ?? merged, nextTheme["looks"]),
+    themeJson: through && JSON.stringify(nextTheme), // A choice without a look value ("Medium") is stored in the frame, but it is a look the person set all the same.
+    replaced: frameLookRows.filter(row => inFrame.includes(row) || (through && edits.some(edit => edit.row === row))).map(row => lookName(row.control)) };
+}
+
+/** A control's id in the words of its panel: "theme-progress/look/thickness" is "Progress thickness". */
+function lookName(control: string): string {
+  const [entry = "", ...path] = control.split("/");
+  const area = entry === "theme-frame" ? path[0]! : entry.replace("theme-", "");
+  const words = path.at(-1)!.replace(/-e-g-.*$/, "").replace(/-/g, " ");
+  const name = words.startsWith(area) ? words : `${area} ${words}`;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+// {undo}: what an apply that replaced looks answered with. It puts the frame, the looks and the template back in one
+// write, and only while the funnel still is as that apply left it. The body comes from a browser, so it is checked like
+// any save.
+async function undoTemplateApply(c: AdminContext, funnel: LeadgenFunnelRow, undo: unknown): Promise<Response> {
+  const invalid = () => c.json({ error: "This Undo can't be used. Reload and choose the template you want." }, 400);
+  if (!isRecord(undo)) return invalid();
+  const { frame_template_id: templateId, frame_config_json: frameJson } = undo;
+  if (undo["applied_template_id"] !== funnel.frame_template_id ||
+    undo["revision"] !== await recordTag(funnel.frame_config_json, funnel.theme_json ?? null)) return staleRecord(c);
+  if (templateId !== null && (typeof templateId !== "number" || !(await resolveFrameTemplateRow(c.env.DB, String(templateId))))) {
+    return c.json({ error: "The template used before no longer exists, so nothing was changed." }, 400);
+  }
+  if (frameJson !== null && typeof frameJson !== "string") return invalid();
+  const errors: Record<string, string> = {};
+  const looks = undo["looks"] === null ? null : mergeLooks(undo["looks"], undefined, "funnel", errors);
+  if (looks === undefined) return invalid();
+  const themeJson = looks ? JSON.stringify({ ...parsedJsonRecord(funnel.theme_json), looks }) : funnel.theme_json ?? null;
+  const frame = parsedJsonRecord(frameJson);
+  if (Object.keys(errors).length || (frameJson !== null &&
+    (!frame || validateFrameConfig(frameForValidation(frame, themeJson)).config === null))) return invalid();
+  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel,
+    { frame_template_id: templateId, frame_config_json: frameJson, theme_json: themeJson })] });
+  if (refused) return c.json(refused, 409);
+  const update = await c.env.DB.prepare(
+    "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = ?, updated_at = unixepoch()" +
+    " WHERE id = ? AND frame_template_id IS ? AND frame_config_json IS ? AND theme_json IS ?",
+  ).bind(templateId, frameJson, themeJson, funnel.id, funnel.frame_template_id, funnel.frame_config_json, funnel.theme_json ?? null).run();
+  if (update.meta.changes === 0) return staleRecord(c);
+  return c.json({ funnel_id: funnel.public_id, frame_template_id: templateId, undone: true, bumped_variants: await refreshFunnelFrame(c, funnel) });
 }
 
 // ---------------------------------------------------------------------------
@@ -938,8 +1001,11 @@ async function applyFrameTemplateToVariant(
   const next = templateId === null
     ? await resolveSavedFrameTemplateDefaultsFor(db, { funnel, variant: { ...variant, frame_template_id: null }, quote })
     : templateDefaults;
+  // The funnel's looks keep winning over any template, so a setting they hold does not move here.
+  const stored = parsedJsonRecord(funnel.frame_config_json);
+  const shown = await frameLooksShown(c, funnel, stored, stored && frameForValidation(stored, funnel.theme_json));
   const layout = (defaults: EffectiveFrameConfig | null) => resolveEffectiveFrameOnly({
-    frame_config_json: funnel.frame_config_json, theme_json: funnel.theme_json,
+    frame_config_json: shown === stored || (!stored && !defaults) ? funnel.frame_config_json : JSON.stringify(shown), theme_json: funnel.theme_json,
     frame_overrides_json: variant.frame_overrides_json, saved_template_defaults: defaults,
   });
   const before = layout(previous);
@@ -1020,6 +1086,7 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   if (body.scope !== undefined && body.scope !== "variant") {
     return c.json({ error: "Choose a valid template scope." }, 400);
   }
+  if (body.undo !== undefined) return undoTemplateApply(c, funnel, body.undo);
   const raw = body["template_id"] ?? body["frame_template_id"] ?? null;
   let templateId: number | null = null;
   let templateDefaults: EffectiveFrameConfig | null = null;
@@ -1037,9 +1104,18 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
     return applyFrameTemplateToVariant(c, funnel, body.variant_id, templateId, templateDefaults, dryRun);
   }
 
-  const stored = parsedJsonRecord(funnel.frame_config_json) as StoredFrameConfig | null;
+  const stored = parsedJsonRecord(funnel.frame_config_json);
+  // The funnel's looks count as its own settings: the page draws them over the frame.
+  const shown = await frameLooksShown(c, funnel, stored, stored && frameForValidation(stored, funnel.theme_json));
   const currentDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
-  const applied = computeTemplateApply(stored, templateDefaults, currentDefaults);
+  const applied = computeTemplateApply(shown as StoredFrameConfig | null, templateDefaults, currentDefaults);
+  const lookRows = frameLookRows.filter(row => applied.replaced_customisations.includes(bindingHomes(row)[0] ?? ""));
+  const { frame, themeJson, replaced } = templateDefaults !== null &&
+    (shown !== stored || (lookRows.length > 0 && (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) === true))
+    ? templateLooksThrough(funnel, stored ?? {}, shown ?? {}, applied.merged as Record<string, unknown>, templateDefaults, lookRows)
+    : { frame: applied.merged, themeJson: undefined, replaced: [] };
+  // Said before the press, by name: these are the looks the write below replaces.
+  if (replaced.length) applied.confirmations.push(`It replaces looks you set: ${replaced.join(", ")}. Undo brings them back.`);
 
   if (dryRun) {
     return c.json({
@@ -1056,17 +1132,17 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   // never be left pointing at a template its own column still contradicts.
   // Nothing to reconcile (clearing the pointer, or a config already equal to
   // what this apply computes) leaves the column exactly as it was.
-  const serialized = JSON.stringify(applied.merged);
-  const materialise = templateDefaults !== null && funnel.frame_config_json !== serialized;
+  const serialized = JSON.stringify(frame);
+  const materialise = templateDefaults !== null && (funnel.frame_config_json !== serialized || themeJson !== undefined);
   // Slice 3.1c: a save that would switch the funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel,
-    { frame_template_id: templateId, frame_config_json: materialise ? serialized : undefined })] });
+    { frame_template_id: templateId, frame_config_json: materialise ? serialized : undefined, theme_json: themeJson })] });
   if (refused) return c.json(refused, 409);
   if (materialise) {
     await c.env.DB.prepare(
-      "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, updated_at = unixepoch() WHERE id = ?",
+      "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = COALESCE(?, theme_json), updated_at = unixepoch() WHERE id = ?",
     )
-      .bind(templateId, serialized, funnel.id)
+      .bind(templateId, serialized, themeJson ?? null, funnel.id)
       .run();
   } else {
     await c.env.DB.prepare("UPDATE leadgen_funnels SET frame_template_id = ?, updated_at = unixepoch() WHERE id = ?")
@@ -1084,6 +1160,11 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
     changes: applied.changes,
     replaced_customisations: applied.replaced_customisations,
     confirmations: applied.confirmations,
+    ...(updated && replaced.length > 0 && { undo: {
+      frame_template_id: funnel.frame_template_id, frame_config_json: funnel.frame_config_json,
+      looks: themeJson === undefined ? null : parsedJsonRecord(funnel.theme_json)?.["looks"], // null: none was cleared
+      applied_template_id: templateId, revision: await recordTag(updated.frame_config_json, updated.theme_json ?? null),
+    } }),
     funnel: updated && { ...updated, theme_json: editorThemeJson(updated.theme_json) }, // S2-R7: the editor's view
   });
 }

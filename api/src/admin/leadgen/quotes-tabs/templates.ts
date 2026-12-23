@@ -3092,6 +3092,46 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       }(templates[i]));
     }
   }
+  // An apply that replaced the person's looks can be undone. The page reloads after it, so the way back waits in this tab (as funnel.ts flashAfterReload).
+  // Shown once. The server refuses it when the funnel was changed since.
+  var APPLY_UNDO_KEY = 'lg-tpl-apply-undo';
+  function parkApplyUndo(funnel, undo) {
+    if (!undo) { return; }
+    try { window.sessionStorage.setItem(APPLY_UNDO_KEY, JSON.stringify({ funnel: funnel, undo: undo })); } catch (eUndoSet) {}
+  }
+  function showApplyUndo() {
+    var saved = null;
+    try {
+      saved = JSON.parse(window.sessionStorage.getItem(APPLY_UNDO_KEY) || 'null');
+      window.sessionStorage.removeItem(APPLY_UNDO_KEY);
+    } catch (eUndoGet) { saved = null; }
+    var openBtn = byId('lg-tpl-apply-btn');
+    if (!saved || !openBtn || saved.funnel !== targetFunnelPublicId()) { return; }
+    var line = document.createElement('span');
+    line.setAttribute('role', 'status');
+    line.appendChild(text('Template applied. '));
+    var btn = document.createElement('button');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('id', 'lg-tpl-apply-undo-btn');
+    btn.className = 'btn btn-outline btn-sm';
+    btn.appendChild(text('Undo'));
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      fetchJson(LG_API + '/funnels/' + encodeURIComponent(saved.funnel) + '/apply-template', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ undo: saved.undo })
+      }).then(function (res) {
+        if (!res.ok) { btn.disabled = false; showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Undo failed.'); return; }
+        window.location.reload();
+      }).catch(function () {
+        btn.disabled = false;
+        showError('lg-tpl-bar-error', 'Undo failed.');
+      });
+    });
+    line.appendChild(btn);
+    openBtn.parentNode.appendChild(line);
+  }
   function wireApplyDialog() {
     var openBtn = byId('lg-tpl-apply-btn');
     var dialog = byId('lg-tpl-apply-dialog');
@@ -3148,6 +3188,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         }).then(function (res) {
           confirmBtn.disabled = false;
           if (!res.ok) { showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
+          parkApplyUndo(targetFunnel, res.body && res.body.undo);
           window.location.reload();
         }).catch(function () {
           confirmBtn.disabled = false;
@@ -3587,6 +3628,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     populateSectionPicker(); // triggers the first canvas render on resolve
     wireTemplateBar();
     wireApplyDialog();
+    showApplyUndo();
     wireAbTemplatesDialog();
     loadTemplates();
     loadQuoteDefaultTemplate();

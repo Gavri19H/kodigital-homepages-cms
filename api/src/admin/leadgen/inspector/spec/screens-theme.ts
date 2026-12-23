@@ -1333,7 +1333,15 @@ function themeLibraryClientScript(): string {
         if (generation !== epoch || scope !== templateScope || JSON.stringify(target()) !== identity) return;
         var label = templateName(next) || 'the inherited template';
         if (!window.confirm(['Apply ' + label + ' to ' + scope.toLowerCase() + '?'].concat(draft.confirmations || []).join('\\n'))) return;
-        return request(path, 'POST', body).then(refresh);
+        return request(path, 'POST', body).then(function (saved) {
+          return Promise.resolve(refresh()).then(function () {
+            if (!saved || !saved.undo || JSON.stringify(target()) !== identity) return;
+            status(templatesPage, 'Template applied. ');
+            addButton(templatesPage.querySelector('[data-theme-screen-status]'), 'Undo', function () {
+              safe(templatesPage, function () { return request(path, 'POST', { undo: saved.undo }).then(refresh); });
+            });
+          });
+        });
       }).finally(paintTemplates);
     }
     function saveFrame(ctx) {
