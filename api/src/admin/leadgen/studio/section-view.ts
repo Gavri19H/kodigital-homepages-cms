@@ -310,6 +310,8 @@ export const sectionViewScript = String.raw`
     if (target && revealField(target)) return;
     var screens = inspectorApi.screens;
     if (studio.selected() || !screens || screens.current() !== 'screen-settings') return;
-    openSection('Content');
+    // A check's Fix link names the Section's tab (dynamic/check/fix-links.ts).
+    var tab = /[?&]tab=(timing|show%20when)(&|$)/.exec(window.location && window.location.search || '');
+    openSection(!tab ? 'Content' : tab[1] === 'timing' ? 'Timing' : 'Show when');
   });
 }());`;

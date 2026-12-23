@@ -22399,7 +22399,6 @@ ${inspector ? "" : `
     try { tab = new URLSearchParams(window.location.search).get('tab'); } catch (e) { tab = null; }${inspector ? `
     if (tab) {
       if (reopenedSelectionId()) { inspectorApi.studio.openTab(tab); }
-      else if ((tab === 'timing' || tab === 'show when') && window.__studio && window.__studio.openSection) { window.__studio.openSection(tab === 'timing' ? 'Timing' : 'Show when'); }
       return;
     }` : ""}
     // a tab key is a bare word; anything else in the link is ignored (a quote
