@@ -73,22 +73,35 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
       for (const key of PICKS) delete rest[key];
       expect(stored.props).toEqual({ ...rest, mode: "one_tap" });
       expect(validateCheckout(stored)).toEqual([]);
+      // Loaded again: the helper presses the same part and says which panel it got.
+      await expect(editor.open("part-checkout", width)).rejects.toThrow("the editor shows part-addon-offer");
+      await editor.tab("Content");
+      expect([await panel(), await pressed()], "after loading again").toEqual(["part-addon-offer", ["false", "true"]]);
       editor.setPart("part-checkout", before);
     }, 90_000);
 
     it("back to Buy lets go of what only an add-on may store, and says so", async () => {
       const before = editor.part("part-addon-offer");
       editor.setPart("part-addon-offer", { ...before, props: { ...before.props, source: { follow_payment: true }, value_multiplier: 2, final_value_base: { num: 10 } } });
+      const stored = editor.part("part-addon-offer").props, selected = () => editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.selected().props) as Promise<Obj>;
       await show("part-addon-offer", width);
+      answer = false;
+      await chip("Buy").click();
+      answer = true;
+      expect([asked.length, await panel(), await selected()], "No changes nothing").toEqual([1, "part-addon-offer", stored]);
+      asked.length = 0;
       await chip("Buy").click();
       expect(asked).toHaveLength(1);
       expect(asked[0]).toContain("purchase value");
       expect(asked[0]).toContain("Choose an offer afterwards");
       await expect.poll(panel).toBe("part-checkout");
-      const props = await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.selected().props) as Obj;
+      const props = await selected();
       for (const key of [...PICKS, "mode", "source", "value_multiplier", "final_value_base"]) expect(props, key).not.toHaveProperty(key);
       expect(props.addon_look).toEqual(before.props.addon_look);
       expect(validateCheckout({ type: "Checkout", props }).map(issue => issue.path), "only the offer is still to choose").toEqual(["props.source"]);
+      await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.undo());
+      await expect.poll(panel).toBe("part-addon-offer");
+      expect(await selected(), "one Undo brings all of it back").toEqual(stored);
       editor.setPart("part-addon-offer", before);
     }, 60_000);
 
