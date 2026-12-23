@@ -573,8 +573,8 @@ describe("W20: the press saves the open funnel's own look, in no other store", (
 function faultOf(row: MapRow, how: string): MapRow {
   const option = (name: string) => { expect(Object.keys(row.options), `${row.control} has the option`).toContain(name); return row.options[name]!; };
   if (how === "-with") return JSON.parse(JSON.stringify(row), (k, v: unknown) => k === "with" ? undefined : v) as MapRow;
-  if (how === "-own") return without(row, () => false);
-  if (how === "-next") return without(row, (_, i) => i > 0);
+  if (how === "-own") return reaching(row, i => i === 0);
+  if (how === "-next") return reaching(row, i => i !== 1);
   if (how === "later") {
     const key = "motion.loop.duration_ms", slow = (o: Obj) => ({ ...o, [key]: ((o[key] as number | undefined) ?? 0) + 5000 });
     return { ...row, options: Object.fromEntries(Object.entries(row.options).map(([k, o]) => [k, "motion.loop.effect" in o ? slow(o) : o])) } as MapRow;
