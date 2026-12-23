@@ -122,7 +122,7 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
       expect(reason).toMatch(/\S/);
       const name = names.get(key)!;
       expect(name, key).toBeTruthy();
-      return reason.includes(name) ? reason : name + ": " + reason;
+      return reason.toLowerCase().includes(name.toLowerCase()) ? reason : name + ": " + reason;
     }).join(" ");
     return partialSave ? "Not saved: " + reasons + " Your other changes are saved." + (part ? refresh : "") : reasons;
   }

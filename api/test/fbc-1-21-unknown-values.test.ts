@@ -176,9 +176,9 @@ it("checks offered fields in part and calculation rules and accepts all four kin
     op: "if", cond: { groups: [{ field: back, op: "eq", value: "ready:literal" }] }, args: [{ var: "calc:c1" }, { var: "timer:t1" }],
   } }], [{ id: "t1", label: "Offer", start: s.public_id, seconds: 30 }]);
   expect(await check()).toEqual([
-    { rule: "unknown_value", level: "block", section: s.public_id, qid: "covered", tab: "action",
+    { rule: "unknown_value", level: "block", section: s.public_id, qid: "covered", tab: "show when",
       key: `unknown_value.rule.${s.public_id}.covered.${back}`, message: `“${back}” is not a known value in the show-when rule` },
-    { rule: "unknown_value", level: "block", section: s.public_id, qid: "summary", tab: "action",
+    { rule: "unknown_value", level: "block", section: s.public_id, qid: "summary", tab: "show when",
       key: `unknown_value.rule.${s.public_id}.summary.${back}`, message: `“${back}” is not a known value in the show-when rule` },
     { rule: "unknown_value", level: "block", key: `unknown_value.calculation.c2.${back}`,
       message: `“${back}” is not a known value in the calculation` },
@@ -198,7 +198,7 @@ it("finds a persisted Flow field that its provider stops offering when Checkout 
   await flow([{ section: s.public_id, show_when: group(condition(field)) }]);
   expect(await check()).toEqual([]);
   await edit(s, [part("intro", "Your offer")]);
-  expect(await check()).toEqual([{ rule: "unknown_value", level: "block", section: s.public_id, tab: "action",
+  expect(await check()).toEqual([{ rule: "unknown_value", level: "block", section: s.public_id, tab: "show when",
     key: `unknown_value.flow.${s.public_id}.${field}`, message: `“${field}” is not a known value in the show-when rule` }]);
 });
 
@@ -217,6 +217,6 @@ it("checks both saved pop-up conditions and timer triggers, ignoring literal com
       trigger: { kind: "timer_end", timer: "timer:t4" } },
   ]);
   expect(await check()).toEqual([[field, "discount"], ["ready:misspelled", "discount"], ["timer:t4", "deadline"]]
-    .map(([ref, id]) => ({ rule: "unknown_value", level: "block", section: popup.public_id, tab: "action",
+    .map(([ref, id]) => ({ rule: "unknown_value", level: "block", section: popup.public_id, tab: "show when",
       key: `unknown_value.popup.${id}.${ref}`, message: `“${ref}” is not a known value in the show-when rule` })));
 });

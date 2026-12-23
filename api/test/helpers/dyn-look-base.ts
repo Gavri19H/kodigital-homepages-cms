@@ -13,6 +13,7 @@ import { normaliseShell } from "../../scripts/dyn-guard/normalise";
 import type { studioCanvasDocument } from "../../src/admin/leadgen/ui-section-studio";
 import type { FunnelDesign } from "../../src/public/leadgen/designs/registry";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
+import type { VehicleRenderData } from "../../src/leadgen/vehicles/store";
 
 const api = join(import.meta.dirname, "..", "..");
 const repo = join(api, "..");
@@ -48,7 +49,7 @@ export async function baseTree(sha = baseSha()): Promise<string> {
 
 export type Renderer = {
   /** The visitor page: renderFunnelShell over a copy of `input`, with the quote's part looks and the variant's design. */
-  page(input: ResolvedActivatedFunnel, theme: unknown, design?: FunnelDesign): string;
+  page(input: ResolvedActivatedFunnel, theme: unknown, design?: FunnelDesign, vehicle?: VehicleRenderData | null): string;
   /** The editor canvas: studioCanvasDocument. */
   canvas(...args: Parameters<typeof studioCanvasDocument>): string;
   /** This side's own resolver (the precedent's resolve()). */
@@ -69,11 +70,11 @@ const ENTRY = `
     return composeResolvedBundle(db, site.site_id, site, await getBundleQuote(db, funnel.quote_id),
       funnel, variant, singleControlAssignmentDims(variant));
   }
-  export function page(input, theme, design) {
+  export function page(input, theme, design, vehicle) {
     const copy = structuredClone(input);
     applyQuotePartLooks(copy.sections, copy.dyn);
     if (copy.popups) applyQuotePartLooks(copy.popups, copy.dyn);
-    return renderFunnelShell(copy, design ?? getFunnelDesign(copy.variant.funnel_design_id), {}, theme, copy.saved_template_defaults);
+    return renderFunnelShell(copy, design ?? getFunnelDesign(copy.variant.funnel_design_id), {}, theme, copy.saved_template_defaults, null, null, vehicle ?? null);
   }`;
 // Planted case only: TODAY's presets.ts emits one extra byte per top-level section render.
 const PLANT = `

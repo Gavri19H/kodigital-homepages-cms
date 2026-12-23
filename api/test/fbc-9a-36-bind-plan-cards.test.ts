@@ -213,7 +213,7 @@ it("edits Unit text in its catalogue field and retains the other plan wording an
   const part = plans();
   const { client, field } = await openPlans(part);
   const discount = field(fieldId("action/discount-while-a-timer-runs"));
-  expect(discount.closest("[data-insp-tab]")!.getAttribute("data-insp-tab")).toBe("Action");
+  expect(discount.closest("[data-insp-tab]")!.getAttribute("data-insp-tab")).toBe("Content");
   expect(discount.querySelector('[role="status"]')!.textContent).toContain("Pick a timer");
   expect(discount.querySelectorAll("option").map(o => o.textContent)).toContain("Waiting for a timer");
   const unit = field(fieldId("content/unit-text"));
@@ -370,7 +370,7 @@ it("dispatches each funnel-default action from its own button without touching t
   expect(looks.querySelectorAll("[data-insp-action]")).toHaveLength(0);
   const rows = [
     ["style/look-for-the-whole-funnel", [
-      ["Use this look for every part of this kind", "look-funnel-default"], ["Back to the funnel default", "look-funnel-reset"],
+      ["Use for whole funnel", "look-funnel-default"], ["Reset to theme", "look-funnel-reset"],
     ]],
   ] as const;
   const calls: string[] = [];

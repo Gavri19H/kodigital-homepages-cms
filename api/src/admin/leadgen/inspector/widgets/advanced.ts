@@ -10,7 +10,7 @@ const linkModel = { quote: { id: 0, public_id: "", name: "" }, live: false, funn
 const linkFinding = { rule: "part-warnings", key: "", level: "warning", message: "", section: "__SECTION__" } as const;
 const warningLinks = {
   section: fixUrl(linkFinding, linkModel),
-  ...Object.fromEntries(([undefined, "content", "style", "animation", "action"] as const).map(tab =>
+  ...Object.fromEntries(([undefined, "content", "style", "animation", "action", "show when"] as const).map(tab =>
     [tab ?? "part", fixUrl({ ...linkFinding, qid: "__QID__", tab }, linkModel)])),
 };
 
@@ -50,7 +50,7 @@ registerInspectorWidget({
   var warningFixes = {
     email_before_checkout: ['No screen before this one asks for an email', 'Add an Email part on an earlier screen ›'],
     timer_waiting: ['Price list "Timer discount" is kept', 'Pick a timer ›'],
-    nothing_after_payment: ['', 'Pick where the visitor goes after paying (Action › After payment go to) ›']
+    nothing_after_payment: ['', 'Pick where the visitor goes after paying (Content › After › After payment go to) ›']
   };
   function populateWarnings(record, slot, ctx) {
     var state = api.studio && api.studio.state && api.studio.state();

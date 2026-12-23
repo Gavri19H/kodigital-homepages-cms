@@ -52,7 +52,7 @@ export const backOnlyScreens: CheckRule = model => {
       // l12/client/back.ts:6 and admin/dynamic/l12/flow-tab.ts:467.
       if (rule.match === "all" ? rule.conditions.some(backRequired) : rule.conditions.every(backRequired)) {
         findings.push({ rule: "back_only", level: "block", message: `Screen ${number} can only go back`,
-          section, tab: "action", key: `back_only.${section}` });
+          section, tab: "show when", key: `back_only.${section}` });
       }
     }
   }
@@ -127,10 +127,8 @@ export const hiddenScreens: CheckRule = model => {
       own?.has(c.when) === true || (complete && allFields.has(c.when) && !known.has(c.when));
     if (conflictingEqualities(rule) ||
         (rule.match === "all" ? rule.conditions.some(impossible) : rule.conditions.every(impossible))) {
-      const ownCondition = rule.conditions.find(c => own?.has(c.when));
-      const qid = ownCondition && own?.get(ownCondition.when);
       findings.push({ rule: "hidden_screen", level: "block", message: `Screen ${number} is hidden from every visitor`,
-        section, ...(qid && { qid }), tab: "action", key: `hidden_screen.${section}` });
+        section, tab: "show when", key: `hidden_screen.${section}` });
     }
   }
   return findings;

@@ -21,6 +21,8 @@ export function lookUnitsFor(
     var rest = id.slice(prefix.length).split("/");
     if (rest[0] === "look-for-the-whole-funnel" || rest[0] === "more-placement") return;
     if (rest.length > 1 && placement.indexOf(rest[rest.length - 1]!) !== -1) return;
+    // A note stuck to the bottom of the screen: where the part sits, and no other kind of part may store it.
+    if (id === "part-legal/style/position") return;
     var binding = bindings[id] as Record<string, any> | undefined;
     if (!binding || (binding.owner && binding.owner !== "part")) return;
     var paths: string[] = [];

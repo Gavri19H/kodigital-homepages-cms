@@ -490,7 +490,7 @@ it("Look for the whole funnel: several funnels → the person picks one, nothing
   const slot = ui.field("style/look-for-the-whole-funnel");
   expect(slot.hidden, "the row is shown although the theme has no Create account target").toBe(false);
   const actions = slot.querySelectorAll("[data-account-look-action]");
-  expect(actions.map(b => b.textContent)).toEqual(["Use this look for every part of this kind", "Back to the funnel default"]);
+  expect(actions.map(b => b.textContent)).toEqual(["Use for whole funnel", "Reset to theme"]);
   actions[0]!.click();
   const picker = slot.querySelector("select")!;
   await vi.waitFor(() => expect(picker.hidden).toBe(false));
