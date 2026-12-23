@@ -20,8 +20,9 @@ export interface Editor {
   writes: { method: string; path: string; body: string }[];
   errors: string[];
   call: AdminCall;
-  /** The screen of a part's map entry, with that part picked; fails when the editor shows another part's settings. */
-  open(entry: string, width: number): Promise<void>;
+  /** The screen of a part's map entry, with that part picked; fails when the editor shows another part's settings.
+   *  `from` = the quote it is opened from (the fixture's own when not given); null = from the Sections list. */
+  open(entry: string, width: number, from?: string | null): Promise<void>;
   tab(name: string): Promise<void>;
   /** Save in the top bar, with the question it asks when a live funnel uses the section. */
   save(): Promise<void>;
@@ -84,9 +85,9 @@ export async function startEditor(): Promise<Editor> {
       await loaded;
     },
     db, ids, page, writes, errors, call,
-    async open(entry, width) {
+    async open(entry, width, from = ids.quote) {
       await page.setViewportSize({ width, height: 1000 });
-      await page.goto(`${ORIGIN}/admin/leadgen/sections/${ids.sections[entry]}/edit?quote_id=${ids.quote}`);
+      await page.goto(`${ORIGIN}/admin/leadgen/sections/${ids.sections[entry]}/edit${from ? `?quote_id=${from}` : ""}`);
       const part = JSON.parse((await call("GET", `/sections/${ids.sections[entry]}`)).text).content_json.components[1];
       // Pressed by script: at 375 Layers stands behind its own tab, and this is not a test of Layers.
       const press = (row: string) => page.locator(row).first().evaluate(el => (el as unknown as { click(): void }).click());

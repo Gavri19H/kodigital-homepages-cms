@@ -1,0 +1,218 @@
+// P05 W27 · U25 (PLAN-P05 §5.1 W27): the "Whole funnel look" box, in the real editor.
+//   - It reads "Whole funnel look" with the buttons "Use for whole funnel" and "Reset to theme", and at most one hint of
+//     12 words, with no funnel's name; it is readable (4.5:1) and nothing in it covers anything. Every Style tab, two widths.
+//   - The press writes the funnel the person picked, or the one the screen was opened from; never a funnel that does not
+//     use the screen, even when the address names it. "Writes" is read from the database, wherever the press stores a look.
+import { existsSync } from "node:fs";
+import { chromium } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import "../src/admin/leadgen/inspector/binder";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { hasSqlite } from "./helpers/x06-a2-sqlite";
+
+const HEADING = "Whole funnel look", USE = "Use for whole funnel", RESET = "Reset to theme";
+const NAMES = { first: "All parts", second: "Quiet harbour", third: "Walk challenge" };
+const ENTRIES = JSON.stringify(CATALOGUE).match(/"id":"[^"/]+\/style\/[^"]*look-for-the-whole-funnel"/g)!.map(m => m.slice(6).split("/")[0]!);
+const words = (text: string) => text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+
+/** The box as drawn: its texts from top to bottom, and what covers or leaves what. */
+interface Box { texts: { text: string; kind: "button" | "pick" | "text"; contrast: number; off: boolean }[]; covers: string[]; outside: string[] }
+
+/** What is wrong with a box; `names` = the funnels it must not name. */
+function faults(box: Box, names: string[]): string[] {
+  const out: string[] = [], plain = box.texts.filter(t => t.kind === "text"), buttons = box.texts.filter(t => t.kind === "button").map(t => t.text);
+  const [heading, ...hints] = plain.map(t => t.text);
+  if (heading !== HEADING) out.push(`the heading is "${heading}"`);
+  if (buttons.join(" | ") !== `${USE} | ${RESET}`) out.push(`the buttons are "${buttons.join('", "')}"`);
+  for (const label of [heading ?? "", ...buttons]) if (words(label) > 4) out.push(`"${label}" has ${words(label)} words`);
+  if (hints.length > 1) out.push(`${hints.length} hints: "${hints.join('", "')}"`);
+  for (const hint of hints) if (words(hint) > 12) out.push(`a hint of ${words(hint)} words: "${hint}"`);
+  for (const { text } of box.texts) for (const name of names) if (text.includes(name)) out.push(`names the funnel ${name}: "${text}"`);
+  for (const t of box.texts) if (!t.off && t.contrast < 4.5) out.push(`"${t.text}" has contrast ${t.contrast.toFixed(2)}`);
+  return [...out, ...box.covers, ...box.outside];
+}
+
+describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the Whole funnel look box", () => {
+  let editor: Editor;
+  const quotes = {} as Record<keyof typeof NAMES, string>;
+  beforeAll(async () => {
+    editor = await startEditor();
+    editor.page.on("dialog", d => { d.accept().catch(() => {}); });
+    const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
+      const res = await editor.call(method, path, body);
+      if (res.status > 299) throw new Error(`${method} ${path}: ${res.status} ${res.text.slice(0, 300)}`);
+      return JSON.parse(res.text) as Obj;
+    };
+    // Two more funnels on the same engine: the second also uses the three screens, the third uses another one.
+    const add = async (name: string, entries: string[]) => {
+      const made = await send("POST", "/quotes", { ...fixture().quote, quote_name: name, funnel_name: name });
+      const [funnel] = made.funnels;
+      const { token } = await send("GET", `/dyn/looks-move/${funnel.public_id}/compare`);
+      await send("POST", `/dyn/looks-move/${funnel.public_id}`, { token });
+      await send("PUT", `/variants/${funnel.variants[0].public_id}`, { pages: entries.map(e => ({ name: e, slots: [{ kind: "fixed", section_id: editor.ids.sections[e] }] })) });
+      return String(made.public_id);
+    };
+    quotes.first = editor.ids.quote;
+    quotes.second = await add(NAMES.second, ["part-subheadline", "part-scale", "part-slider"]);
+    quotes.third = await add(NAMES.third, ["part-divider"]);
+  }, 180_000);
+  afterAll(() => editor?.stop());
+
+  const row = (entry: string) => editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first();
+  /** Opens the box and waits until it has read its funnels. */
+  const show = async (entry: string, width: number, from?: string | null) => {
+    await editor.open(entry, width, from);
+    await editor.tab("Style");
+    await row(entry).evaluate(el => {
+      for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true;
+      (el as any).scrollIntoView({ block: "center" });
+    });
+    let last = "", same = 0;
+    for (let i = 0; i < 60 && same < 3; i++) {
+      const text = await row(entry).evaluate(el => (el as any).innerText as string);
+      same = text === last && !/loading/i.test(text) ? same + 1 : 0;
+      last = text;
+      await editor.page.waitForTimeout(50);
+    }
+  };
+  const read = (entry: string): Promise<Box> => row(entry).evaluate(el => {
+    const view = (globalThis as any).window, doc = view.document, box = el as any;
+    const rgba = (c: string) => { const n = (c.match(/[\d.]+/g) ?? []).map(Number); return [n[0] ?? 0, n[1] ?? 0, n[2] ?? 0, n[3] ?? 1]; };
+    const over = (top: number[], under: number[]) => [0, 1, 2].map(i => top[i]! * top[3]! + under[i]! * (1 - top[3]!)).concat(1);
+    const light = (c: number[]) => { const [r, g, b] = c.slice(0, 3).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
+    const contrast = (node: any) => {
+      const layers: number[][] = [];
+      for (let up = node; up; up = up.parentElement) layers.push(rgba(view.getComputedStyle(up).backgroundColor));
+      const back = layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255, 1]);
+      const a = light(over(rgba(view.getComputedStyle(node).color), back)), b = light(back);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    };
+    // One item per button and drop-down, and one per element with text of its own.
+    const items = (root: any) => [...root.querySelectorAll("*")].filter((n: any) => n.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+      && !n.parentElement.closest("button, select, svg") && (n.matches("button, select, input, textarea")
+        || [...n.childNodes].some((c: any) => c.nodeType === 3 && c.data.trim())));
+    const pinned = (n: any) => { for (let up = n; up; up = up.parentElement) if (/sticky|fixed/.test(view.getComputedStyle(up).position)) return true; return false; };
+    const area = (n: any) => {
+      if (n.matches("button, select, input, textarea")) return n.getBoundingClientRect();
+      const range = doc.createRange(); range.selectNodeContents(n); return range.getBoundingClientRect();
+    };
+    const say = (n: any) => (n.matches("select") ? "the drop-down" : n.innerText?.trim() || n.getAttribute("aria-label") || n.tagName).slice(0, 50);
+    const mine = items(box), panel = box.closest("[data-insp-entry]") ?? box.parentElement, covers: string[] = [], outside: string[] = [];
+    const edge = panel.getBoundingClientRect();
+    for (const a of mine) {
+      const ra = area(a);
+      if (ra.left < edge.left - 1 || ra.right > edge.right + 1) outside.push(`"${say(a)}" leaves the panel`);
+      for (const b of items(panel)) {
+        if (a === b || a.contains(b) || b.contains(a) || pinned(b) !== pinned(a) || (box.contains(b) && mine.indexOf(b) < mine.indexOf(a))) continue;
+        const rb = area(b), w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        if (w > 1 && h > 1) covers.push(`"${say(a)}" and "${say(b)}" overlap`);
+      }
+    }
+    return {
+      covers, outside,
+      // A drop-down's own label belongs to the drop-down.
+      texts: mine.map((n: any) => ({
+        text: n.matches("select") ? "" : n.matches("button") ? n.innerText.trim() : [...n.childNodes].filter((c: any) => c.nodeType === 3).map((c: any) => c.data).join(" ").replace(/\s+/g, " ").trim(),
+        kind: n.matches("button") ? "button" : n.matches("select, label:has(select)") ? "pick" : "text", contrast: contrast(n), off: !!n.disabled,
+      })),
+    } as Box;
+  });
+
+  it("every Style tab with a whole-funnel look is tried", () => expect(new Set(ENTRIES).size).toBe(59));
+
+  it.each([375, 1280])("reads and draws as designed on every Style tab at %i", async width => {
+    const wrong: Record<string, string[]> = {};
+    for (const entry of new Set(ENTRIES)) {
+      try {
+        await show(entry, width);
+        const out = await row(entry).isVisible() ? faults(await read(entry), Object.values(NAMES)) : ["the box is not shown"];
+        if (out.length) wrong[entry] = out;
+      } catch (e) { wrong[entry] = [String(e).split("\n")[0]!]; }
+    }
+    expect(wrong).toEqual({});
+  }, 400_000);
+
+  /** Everything stored for a funnel's look, by quote; "saved theme" = the themes several funnels may share. */
+  const stored = async (): Promise<Record<string, string>> => {
+    const all = (sql: string, ...args: string[]) => JSON.stringify(editor.db.prepare(sql).all(...args));
+    return { "the saved theme": (await editor.call("GET", `/themes/${editor.ids.theme}`)).text, ...Object.fromEntries(Object.entries(quotes).map(([key, quote]) => [NAMES[key as keyof typeof NAMES],
+      all("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?) ORDER BY area", quote)
+      + all("SELECT theme_json FROM leadgen_funnels WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?) ORDER BY id", quote)])) };
+  };
+  /** Presses the button and names what changed. */
+  const press = async (entry: string, pick?: string): Promise<string[]> => {
+    if (pick) {
+      const select = row(entry).locator("select:visible").first();
+      const label = (await select.locator("option").allInnerTexts()).find(t => t.includes(pick));
+      if (!label) throw new Error(`${pick} is not offered`);
+      await select.selectOption({ label });
+    }
+    const before = await stored();
+    // The box's first button; its words are another check's.
+    await row(entry).locator("button:visible").first().click();
+    let changed: string[] = [];
+    for (let i = 0; i < 40 && !changed.length; i++) {
+      await editor.page.waitForTimeout(50);
+      const now = await stored();
+      changed = Object.keys(now).filter(k => now[k] !== before[k]);
+    }
+    await editor.page.waitForTimeout(300);
+    const now = await stored();
+    return Object.keys(now).filter(k => now[k] !== before[k]);
+  };
+
+  // The three screens the plan names for the picture check; each is used by the first and the second funnel.
+  describe.each(["part-subheadline", "part-scale", "part-slider"])("the press on %s", entry => {
+    /** The press may move the part's own values to the funnel, so each try starts from the same part and funnels. */
+    const fresh = async (go: () => Promise<void>) => {
+      const part = editor.part(entry), db = editor.db;
+      const settings = db.prepare("SELECT * FROM leadgen_dyn_quote_settings").all() as Obj[], funnels = db.prepare("SELECT id, theme_json FROM leadgen_funnels").all() as Obj[];
+      try { await go(); } finally {
+        editor.setPart(entry, part);
+        for (const f of funnels) db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = ?").run(f.theme_json, f.id);
+        db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
+        for (const s of settings) db.prepare(`INSERT INTO leadgen_dyn_quote_settings (${Object.keys(s).join()}) VALUES (${Object.keys(s).map(() => "?").join()})`).run(...Object.values(s) as string[]);
+      }
+    };
+    const offered = async () => (await row(entry).locator("select:visible option").allInnerTexts()).filter(t => Object.values(NAMES).some(n => t.includes(n)));
+
+    it("from the Sections list writes the funnel the person picks", () => fresh(async () => {
+      await show(entry, 1280, null);
+      expect(await offered()).toEqual([NAMES.first, NAMES.second]);
+      expect(await press(entry, NAMES.second)).toEqual([NAMES.second]);
+    }), 60_000);
+
+    it("with the address of a funnel that does not use the screen, asks which funnel and never writes that one", () => fresh(async () => {
+      await show(entry, 1280, quotes.third);
+      if (!(await offered()).length) { // Nothing to pick: the press shows where it goes.
+        expect(await press(entry), "written without asking").toEqual([]);
+        throw new Error("the box does not offer the funnels that use the screen");
+      }
+      expect(await offered()).toEqual([NAMES.first, NAMES.second]);
+      expect(await press(entry, NAMES.first)).toEqual([NAMES.first]);
+    }), 60_000);
+
+    it("from a funnel that uses the screen writes that funnel", () => fresh(async () => {
+      await show(entry, 1280, quotes.second);
+      expect(await press(entry)).toEqual([NAMES.second]);
+    }), 60_000);
+  });
+
+  it("planted: the old heading, the old button, a named funnel, a long hint, pale text and a covered button are each found", async () => {
+    const entry = "part-subheadline";
+    await show(entry, 1280);
+    const draw = async (change: { heading?: string; use?: string; hint?: string; css?: string } = {}) => {
+      await row(entry).evaluate((el, html) => { (el as any).innerHTML = html; }, `<div style="background:#fff;color:#1a1f36"><h4>${change.heading ?? HEADING}</h4>`
+        + `<p style="${change.css ?? ""}">${change.hint ?? "Every part of this kind gets this look."}</p><button type="button">${change.use ?? USE}</button> <button type="button">${RESET}</button></div>`);
+      return faults(await read(entry), Object.values(NAMES));
+    };
+    expect(await draw()).toEqual([]);
+    expect(await draw({ heading: "Look for the whole funnel" })).toEqual(['the heading is "Look for the whole funnel"', '"Look for the whole funnel" has 5 words']);
+    expect(await draw({ use: "Use this look for every part of this kind" })).toHaveLength(2);
+    expect(await draw({ hint: `${NAMES.third} has no look yet` })).toHaveLength(1);
+    expect(await draw({ hint: "one two three four five six seven eight nine ten eleven twelve thirteen" })).toHaveLength(1);
+    expect(await draw({ css: "color:#bbb" })).toHaveLength(1);
+    expect((await draw({ css: "margin-bottom:-30px" })).join()).toContain("overlap");
+  }, 60_000);
+});

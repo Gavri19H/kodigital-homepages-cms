@@ -1,0 +1,231 @@
+// P05 W18 · HO-109 (PLAN-P05 §2.4, §5.2 W18; S0 rows 1399, 1400): a map row filed as `behaviour` or `content` changes no
+// look. 644 rows did on 79239cb64. All but 18 are refiled as listed-not-mapped; the 18 sit in files whose rows must be
+// mapped, so each keeps its kind until the merge that maps it, and is named here.
+//
+// Two independent readings, because each misses what the other sees:
+//   filed    the classification of 2026-12-22 (kept with the plan, not in this repo): every row it reads as a look
+//   drawn    each row's own values written to the stored record its control writes, drawn in the four places at 390 and
+//            1280, and compared element by element with the same drawing without the write. It sees looks at rest; how a
+//            motion plays is W01's to measure.
+// A row whose control writes more than one field (widget, action, no binding) is drawn from the real save captured by
+// W01b: P05_STATE/oldside-*.json = { "<control>": { "<option or sample>": [{ owner, path, value }] } }, value null = the
+// save removed it. No capture = not measured, and that is a failure, never a pass.
+//
+// Env: P05_CLASSIFICATION, P05_STATE (see dyn-look-p05-generator.test.ts); P05_FINAL=1 = P05's final gate, where no row
+// may be left; P05_ENTRY=<entry,…> draws only those entries (a local run, never a gate).
+import { existsSync, readFileSync } from "node:fs";
+import { chromium } from "playwright";
+import { afterAll, describe, expect, it } from "vitest";
+import { lookHeldControls, lookPanelKinds } from "../src/admin/leadgen/look-panel/model";
+import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
+import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
+import { setup } from "./helpers/dyn-look-check7-pages";
+import { WORDS, closePages, differences, measure, part, put, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
+import { lookFixture } from "./helpers/dyn-look-places";
+
+type Obj = Record<string, any>;
+/** S0 row 1399: look rows in files whose rows must be mapped. Each keeps its kind until the merge that maps it. */
+const GUARDED = [
+  "part-choice/style/side-picture-width", "part-choice/style/side-picture-height", "part-choice/style/circle-side",
+  "part-choice/style/pictures-and-icons-on-the-answers/picture-fit", "part-choice/style/more-style/alignment",
+  "part-choice/style/more-style/pull-up-over-the-part-above", "part-choice/animation/gap-between-answers",
+  "part-choice/animation/when-an-answer-is-picked", "part-choice/animation/when-the-answer-is-wrong",
+  "part-headline/style/more-placement/height", "part-headline/style/more-placement/side-by-side-with-the-next-part",
+  "part-headline/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+  "part-headline/style/more-placement/pull-up-over-the-part-above", "part-headline/animation/starts",
+  "part-headline/animation/count-up-when-shown", "part-headline/animation/keeps-drawing-attention",
+  "theme-progress/style/style", "theme-progress/look/track-same-colour-as-chart-colours-track",
+];
+/** Contract §6 rule 2 and S0 ruling X20: the stick itself, and the background it draws while stuck, is behaviour. */
+const STICKS = "theme-progress/look/stays-on-top-while-scrolling";
+const LEFT = process.env.P05_FINAL === "1" ? 0 : GUARDED.length;
+const FILED = ["behaviour", "content"];
+
+const classification = (): { control: string; verdict: string }[] => {
+  const file = process.env.P05_CLASSIFICATION;
+  if (!file || !existsSync(file)) throw new Error("P05_CLASSIFICATION must name behaviour-classification-2026-12-22.json");
+  return JSON.parse(readFileSync(file, "utf8")).rows;
+};
+/** Rows that do change a property and are still no look. The classification read each of the first group and judged it true
+ *  behaviour; the last one is a content row. A row that is not named here fails. */
+const NO_LOOK = [
+  // where a part sticks on the screen
+  "part-button/style/position", "part-legal/style/position", "part-sticky/style/stick-to", "part-card/style/more-placement/stick-to-the-screen",
+  "part-group/style/more-placement/stick-to-the-screen", "part-columns/style/more-placement/stick-to-the-screen", "part-grid/style/more-placement/stick-to-the-screen",
+  // which boxes the visitor fills, and a button that clears the answer
+  "part-date/style/look", "part-date/style/clear-button-in-the-box", "part-address/style/layout-of-the-boxes",
+  // what counts as progress
+  "theme-progress/style/fills-by",
+];
+/** Which words show: a hidden label is clipped, so screen readers keep it. Its 13 sisters on the other questions do the same. */
+const HIDDEN_WORDS = "part-name/style/question-label-on-the-page";
+const looksByReading = () => new Set(classification().filter(r => r.verdict === "MISFILED-LOOK").map(r => r.control));
+
+// ---- filed ---------------------------------------------------------------------------------------------------------------
+const stillFiled = (rows: readonly MapRow[]) => {
+  const looks = looksByReading();
+  return rows.filter(r => FILED.includes(r.kind) && looks.has(r.control)).map(r => r.control);
+};
+/** R-i: the old controls the editor hides while a look for every kind is stored at the funnel. */
+const hidden = (rows: readonly MapRow[]) => [...lookHeldControls(lookPanelKinds().map(k => k.role), rows).keys()];
+
+describe("HO-109: rows that change a look are not filed as behaviour or content", () => {
+  it("the classification holds the 644 rows, the 18 guarded rows among them", () => {
+    const looks = looksByReading();
+    expect(looks.size).toBe(644);
+    expect(GUARDED.filter(c => !looks.has(c))).toEqual([]);
+    const behaviour = new Set(classification().filter(r => r.verdict === "TRUE-BEHAVIOUR").map(r => r.control));
+    expect(NO_LOOK.filter(c => !behaviour.has(c)), "the exceptions are the classification's own").toEqual([]);
+  });
+
+  it(`at most ${LEFT} are left, and only guarded ones`, () => {
+    const left = stillFiled(MAP_ROWS);
+    expect(left.filter(c => LEFT === 0 || !GUARDED.includes(c)), `${left.length} left`).toEqual([]);
+  });
+
+  it("a refiled row waits with no kind, no role and a reason, or is mapped", () => {
+    const looks = looksByReading();
+    const wrong = MAP_ROWS.filter(r => looks.has(r.control) && !GUARDED.includes(r.control)
+      && !(r.kind === "look" ? r.role && (r.look.length || Object.keys(r.options).length) : r.kind === "" && !r.role && r.why.trim()));
+    expect(wrong.map(r => r.control)).toEqual([]);
+  });
+
+  it("the refile hides no control from the editor; a refiled row given a role would", () => {
+    const looks = looksByReading(), mine = (rows: readonly MapRow[]) => hidden(rows).filter(c => looks.has(c));
+    expect(mine(MAP_ROWS)).toEqual([]);
+    const row = MAP_ROWS.find(r => r.control === "part-dropdown/style/more-style/pull-up-over-the-part-above")!;
+    expect(mine(MAP_ROWS.map(r => r === row ? { ...r, kind: "", role: "input" } as MapRow : r))).toEqual([row.control]);
+  });
+});
+
+// ---- drawn ---------------------------------------------------------------------------------------------------------------
+const PER_SCREEN = 12;
+const TIMEOUT = 5_400_000;
+const at = (o: Obj, path: string) => path.split(".").reduce<any>((v, k) => v?.[k], o);
+afterAll(closePages);
+
+type Result = { control: string; changes: string[]; unmeasured?: string };
+const results = new Map<string, Result>();
+const note = (control: string, where: string, base: Drawing, again: Drawing, drawn: Drawing) => {
+  const noise = differences(base, again), r = results.get(control)!;
+  for (const [what, how] of differences(base, drawn)) if (!noise.has(what)) r.changes.push(`${what} (${how}) [${where}]`);
+};
+
+const ROOT = (id: string) => `[data-question-id="${id}"]`;
+/** Rows stored on a part: many copies of the part on one screen, one per value, beside two untouched copies. */
+async function drawParts(entry: string, rows: MapRow[]) {
+  const jobs = rows.flatMap(row => {
+    const values = valuesOf(row);
+    if (typeof values === "string") { results.get(row.control)!.unmeasured = values; return []; }
+    const elsewhere = values.flatMap(v => v.writes).find(w => w.owner !== "part");
+    if (elsewhere) { results.get(row.control)!.unmeasured = `it writes the ${elsewhere.owner} record from a part`; return []; }
+    return values.map(v => ({ row, ...v }));
+  });
+  for (let i = 0; i < jobs.length; i += PER_SCREEN) {
+    const batch = jobs.slice(i, i + PER_SCREEN);
+    const nodes = [part(entry, 1), part(entry, 2), ...batch.map((job, n) => {
+      const node = part(entry, n + 3), types = job.row.binding.typePaths ?? {};
+      for (const w of job.writes) put(node, w.path === job.row.binding.path ? types[node.type] ?? w.path : w.path, w.value);
+      return node;
+    })];
+    const drawn = await measure(nodes.map(n => ROOT(n.question_id)), lookFixture({ parts: nodes }));
+    for (const [where, [base, again, ...rest]] of Object.entries(drawn)) batch.forEach((job, n) => {
+      if (!base || !again || !rest[n]) results.get(job.row.control)!.unmeasured ??= `${job.option}: the part is not drawn on ${where}`;
+      else note(job.row.control, `${job.option}, ${where}`, base, again, rest[n]!);
+    });
+  }
+}
+
+const SHOWN = Object.keys(ADD_PART_TYPES).filter(id => !/popup|exit-offer|sticky|checkout|plan-cards|addon-offer|create-account/.test(id));
+/** Rows stored on the funnel, the saved theme or the quote: the whole document, with one part of every kind on it. */
+async function drawDocument(rows: MapRow[]) {
+  const h = await setup() as Obj, nodes = SHOWN.map((id, n) => part(id, n + 1)), fixture = lookFixture({ parts: nodes });
+  const draw = async () => Object.fromEntries(Object.entries(await measure(["body"], fixture)).map(([k, [d]]) => [k, d!]));
+  const [base, again] = [await draw(), await draw()];
+  for (const row of rows) {
+    const values = valuesOf(row);
+    if (typeof values === "string") { results.get(row.control)!.unmeasured = values; continue; }
+    for (const v of values) {
+      const undo: (() => void)[] = [];
+      try {
+        for (const w of v.writes) undo.push(store(h, w));
+        const drawn = await draw();
+        // Typed words are compared with other typed words: the first words in an empty record also create that record.
+        let from = base;
+        if (v.option === WORDS) {
+          for (const w of v.writes) undo.push(store(h, { ...w, value: "More words {n}" }));
+          from = await draw();
+        }
+        for (const where of Object.keys(base)) note(row.control, `${v.option}, ${where}`, from[where]!, again[where]!, drawn[where]!);
+      } catch (e) {
+        if (!(e instanceof NotStored)) throw e;
+        results.get(row.control)!.unmeasured = e.message;
+      } finally { while (undo.length) undo.pop()!(); }
+    }
+  }
+}
+class NotStored extends Error {}
+/** One write into the drawing harness's stored records; returns the way back. */
+function store(h: Obj, w: Write): () => void {
+  const area = /^quote-area:(.+)$/.exec(w.owner)?.[1];
+  if (w.owner === "theme") {
+    const before = structuredClone(h.record);
+    put(h.record, w.path, w.value);
+    return () => { for (const k of Object.keys(h.record)) delete h.record[k]; Object.assign(h.record, before); };
+  }
+  if (w.owner === "frame" || w.owner === "funnel-theme") {
+    const column = w.owner === "frame" ? "frame_config_json" : "theme_json";
+    const before = h.db.prepare(`SELECT ${column} AS json FROM leadgen_funnels WHERE id=?`).get(h.funnel.id).json;
+    const next = JSON.parse(before || "{}");
+    put(next, w.path, w.value);
+    const set = h.db.prepare(`UPDATE leadgen_funnels SET ${column}=? WHERE id=?`);
+    set.run(JSON.stringify(next), h.funnel.id);
+    return () => set.run(before, h.funnel.id);
+  }
+  if (area) {
+    const key = [h.funnel.quote_id, area];
+    const before = h.db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=? AND area=?").get(...key);
+    const next = JSON.parse(before?.json || "{}");
+    put(next, w.path, w.value);
+    const set = h.db.prepare("INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)");
+    set.run(...key, JSON.stringify(next));
+    return () => before ? set.run(...key, before.json) : h.db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id=? AND area=?").run(...key);
+  }
+  throw new NotStored(`the test cannot write the ${w.owner} record; a drawing of it is needed`);
+}
+
+async function drawRows(rows: readonly MapRow[]): Promise<Result[]> {
+  if (!existsSync(chromium.executablePath())) throw new Error("no Chromium: nothing was measured");
+  for (const r of rows) results.set(r.control, { control: r.control, changes: [] });
+  const onPart = (r: MapRow) => Object.hasOwn(ADD_PART_TYPES, r.entry);
+  for (const entry of new Set(rows.filter(onPart).map(r => r.entry))) await drawParts(entry, rows.filter(r => r.entry === entry));
+  const rest = rows.filter(r => !onPart(r));
+  if (rest.length) await drawDocument(rest);
+  return rows.map(r => results.get(r.control)!);
+}
+
+describe("every behaviour and content row, drawn in the four places", () => {
+  const only = process.env.P05_ENTRY?.split(",");
+  const filed = MAP_ROWS.filter(r => FILED.includes(r.kind) && (!only || only.includes(r.entry)));
+
+  it("no value of a row changes a look property, the guarded rows apart", async () => {
+    const measured = await drawRows(filed);
+    const changed = measured.filter(r => r.changes.length && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
+    for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
+    console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length })}`);
+    expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);
+  }, TIMEOUT);
+
+  it("every row was measured", () => {
+    const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured);
+    expect(missing.map(r => r && `${r.control}: ${r.unmeasured}`)).toEqual([]);
+  });
+
+  it("planted: a mapped look row filed as behaviour is caught, a row that draws nothing is not", async () => {
+    const look = MAP_ROWS.find(r => r.control === "part-choice/style/corners")!;
+    const quiet = MAP_ROWS.find(r => r.control === "theme-frame/background/back-button/on-the-first-screen-go-back-to-the-previous-page")!;
+    const [a, b] = await drawRows([{ ...look, kind: "behaviour" } as MapRow, quiet]);
+    expect(a!.changes.join("\n")).toMatch(/border-top-left-radius/);
+    expect(b).toEqual({ control: quiet.control, changes: [] });
+  }, TIMEOUT);
+});

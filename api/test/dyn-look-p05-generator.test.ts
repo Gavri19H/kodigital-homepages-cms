@@ -290,7 +290,7 @@ const built = () => { if (!root) throw new Error(`W17 is not built: ${GEN}/gener
 
 /** A behaviour row of a guarded file (§5.1 W18 names it), and two others the classification calls a look. */
 const GUARDED = "part-choice/style/circle-side";
-const PENDING = ["part-headline/animation/count-up-when-shown", "part-trust/style/box-colour"];
+const PENDING = ["part-headline/animation/count-up-when-shown", "part-choice/style/side-picture-width"];
 
 describe("generate.ts is the one writer of the map files (§2.4)", () => {
   beforeEach(built);
