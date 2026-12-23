@@ -276,11 +276,14 @@ it("versions are per record", async () => {
   ] });
   expect(funnelRecord("theme_json").looks.progress_label[upcoming]).toBe(progressEdit.changes[upcoming]);
 
-  // A client ignoring both supplied versions would also pass the matching case. Give each record
-  // the other's version in turn and let saveLooks read the remaining current version.
+  // N3: supply both keys so only the record given the other's ETag conflicts.
+  const read = { headers: { "X-Look-Version": "1" } };
+  const currentTheme = (await send(ADMIN + themePath, read)).headers.get("ETag")!;
+  const currentFrame = (await send(ADMIN + framePath, read)).headers.get("ETag")!;
   const next = { ...progressEdit, changes: { [upcoming]: "#836592" } };
-  for (const [key, wrong, url] of [[themeKey, frame, themePath], [frameKey, theme, framePath]] as const) {
-    const refused = await saveLooks([next], { ...options, versions: { [key]: wrong } });
+  const current = { [themeKey]: currentTheme, [frameKey]: currentFrame };
+  for (const [key, wrong, url] of [[themeKey, currentFrame, themePath], [frameKey, currentTheme, framePath]] as const) {
+    const refused = await saveLooks([next], { ...options, versions: { ...current, [key]: wrong } });
     expect(refused).toMatchObject({ ok: false, conflict: { url, status: 412 } });
     expect(funnelRecord("theme_json").looks.progress_label[upcoming]).toBe(progressEdit.changes[upcoming]);
   }
