@@ -804,7 +804,10 @@ describe("save paths", () => {
     const reply = await save();
     if (reply.status !== 409) problems.push(`answered ${reply.status}, not 409`);
     else {
-      expect(reply.json).toMatchObject({ error: "This save would switch the funnel's engine", how: "Use Move to the new engine" });
+      const { funnel_name: name } = funnelRow(f), { quote_name: quote } = quoteOf(f);
+      expect(reply.json).toMatchObject({ error: "This save would switch the funnel's engine" + (from === "newer" ? ""
+        : `: "${quote === name ? name : `${quote} · ${name}`}" still runs the older engine. Press Move to the new engine in that funnel`
+          + " (Templates › Settings › Part and motion defaults › Answers), then save again."), how: "Use Move to the new engine" });
       if (!(reply.json.funnels as string[]).includes(f.publicId)) problems.push(`409 does not name ${f.publicId}`);
     }
     if (storedRows() !== rows) problems.push("stored rows changed");

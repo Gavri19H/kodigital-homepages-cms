@@ -276,7 +276,7 @@ async function check(from: Case[1], save: Case[2]): Promise<string[]> {
   };
   const reply = await save().finally(() => { w.call = original; });
   if (reply.status !== 409) problems.push(`answered ${reply.status}, not 409: ${JSON.stringify(reply.json).slice(0, 160)}`);
-  else if (reply.json.error !== "This save would switch the funnel's engine") problems.push(`409 is not the guard's: ${JSON.stringify(reply.json).slice(0, 160)}`);
+  else if (!String(reply.json.error).startsWith("This save would switch the funnel's engine")) problems.push(`409 is not the guard's: ${JSON.stringify(reply.json).slice(0, 160)}`);
   else if (!(reply.json.funnels as string[]).includes(older.publicId)) problems.push("409 does not name the funnel");
   if (storedInputs(w) !== before) problems.push("stored engine inputs changed");
   const after = await served();
