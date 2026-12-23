@@ -16,6 +16,7 @@ const readings: Record<string, [LookValue, Css, Css]> = {
     "border-bottom-style": "solid", "border-bottom-color": "rgb(39, 101, 145)",
   }, { "border-left-width": "3px" }],
   "box.visible": [false, { display: "none" }, {}], // plant a layout box despite display:none
+  "text.balance": [true, { "text-wrap-style": "balance" }, { "text-wrap-style": "auto" }],
   "text.scale": [1.25, { "font-size": "23px" }, { "font-size": "20px" }],
   "size.box_sizing": ["content", { "box-sizing": "content-box" }, { "box-sizing": "border-box" }],
   "size.basis": [81, { "flex-basis": "81px" }, { "flex-basis": "auto" }],
@@ -113,7 +114,7 @@ describe("check 7 ordinary and state CSS additions", () => {
         else expect(checkOf(key), key).toBeUndefined();
       }
     }
-    expect(additions).toHaveLength(18);
+    expect(additions).toHaveLength(19);
     expect(additions.sort()).toEqual([...keys, "box.fit", "box.backdrop_blur", "box.shadow.step"].sort());
     const phase = phaseKeys(role).keys;
     expect(phase).toContain(AFTER_KEY);
