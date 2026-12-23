@@ -121,7 +121,7 @@ const fixedActionCaptions: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 function actionCaptions(control: CatalogueControl): string[] {
-  const fixed = control.id.endsWith("/style/look-for-the-whole-funnel") ? [USE_CAPTION, RESET_CAPTION] : fixedActionCaptions.get(control.id);
+  const fixed = fixedActionCaptions.get(control.id);
   return (control.options ?? []).map((option, index) => fixed?.[index] ?? option.label);
 }
 
@@ -269,7 +269,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
     }
     case "btns": {
-      const buttons = actionCaptions(control).map(caption => {
+      const funnelLook = binding?.kind === "action" && binding.action === "look-funnel-default";
+      const buttons = (funnelLook ? [USE_CAPTION, RESET_CAPTION] : actionCaptions(control)).map(caption => {
         let action = binding?.kind === "action" ? binding.action : caption;
         if (action === "look-save" && caption === "Apply a saved look") action = "look-apply";
         if (action === "look-funnel-default" && caption === RESET_CAPTION) action = "look-funnel-reset";
