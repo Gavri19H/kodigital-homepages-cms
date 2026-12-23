@@ -23,10 +23,10 @@ declare module "hono" {
 
 const STALE_COMPARE_MESSAGE = "The funnel changed since the comparison. Compare again.";
 
-interface FunnelRef { id: number; quote_id: number }
+interface FunnelRef { id: number; quote_id: number; funnel_name: string }
 
 function findFunnel(db: D1Database, publicId: string): Promise<FunnelRef | null> {
-  return db.prepare("SELECT id, quote_id FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(publicId).first<FunnelRef>();
+  return db.prepare("SELECT id, quote_id, funnel_name FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(publicId).first<FunnelRef>();
 }
 
 /** What the visitor page serves: every active version of the funnel (one, or a running test's arms; resolver.ts order,
@@ -59,7 +59,8 @@ async function compareHandler(c: Ctx): Promise<Response> {
   const funnel = await findFunnel(c.env.DB, c.req.param("funnelId") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const { token, sections } = await servedState(c.env.DB, funnel);
-  return c.json({ token, cards: sections.map(section => ({ section_public_id: section.public_id })) });
+  return c.json({ token, funnel_name: funnel.funnel_name,
+    cards: sections.map(section => ({ section_public_id: section.public_id, section_name: section.section_name })) });
 }
 
 async function moveHandler(c: Ctx): Promise<Response> {

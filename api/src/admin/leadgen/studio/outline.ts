@@ -1830,7 +1830,7 @@ export const module: StudioModule = {
     function refusalIssues(body, content) {
       var fields = body.fields || {};
       var keys = Object.keys(fields);
-      if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
+      if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed', fix_url: body.fix_url }];
       return keys.map(function (field) {
         var part = partForField(content, field);
         var node = part && part.node;
