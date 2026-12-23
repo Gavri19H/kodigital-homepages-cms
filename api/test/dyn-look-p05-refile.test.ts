@@ -21,7 +21,7 @@ import { lookHeldControls, lookPanelKinds } from "../src/admin/leadgen/look-pane
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
+import { MOVING, WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
 
 type Obj = Record<string, any>;
@@ -110,12 +110,38 @@ afterAll(closePages);
 
 type Result = { control: string; changes: string[]; unmeasured?: string };
 const results = new Map<string, Result>();
-const note = (control: string, where: string, base: Drawing, again: Drawing, drawn: Drawing) => {
-  const noise = differences(base, again), r = results.get(control)!;
-  for (const [what, how] of differences(base, drawn)) if (!noise.has(what)) r.changes.push(`${what} (${how}) [${where}]`);
+/** What `drawn` has otherwise than `base`, apart from what already differs between two drawings of the same thing. */
+const changes = (base: Drawing, again: Drawing, drawn: Drawing) => {
+  const noise = differences(base, again);
+  return new Map([...differences(base, drawn)].filter(([what]) => !noise.has(what)));
+};
+type Changes = Record<string, Map<string, string>>;
+const any = (c: Changes) => Object.values(c).some(m => m.size);
+/** On a busy machine one drawing can be read before its motion has ended. A change of a look is there in both of two
+ *  tries, and it is the same one where a try found the value still moving. */
+const both = (a: Changes, b: Changes): Changes => Object.fromEntries(Object.entries(a).map(([where, m]) => [where, new Map([...m].filter(([what, how]) => {
+  const then = b[where]?.get(what);
+  return then !== undefined && (then === how || !`${how} ${then}`.includes(MOVING));
+}))]));
+/** Seen in the first try and not in the second: no failure, but named in the run. */
+const once = new Map<string, string[]>();
+const note = (control: string, option: string, first: Changes, second: Changes) => {
+  const found = both(first, second);
+  for (const [where, m] of Object.entries(first)) for (const [what, how] of m) {
+    if (!found[where]!.has(what)) once.set(control, [...once.get(control) ?? [], `${what} (${how}) [${option}, ${where}]`]);
+  }
+  for (const [where, m] of Object.entries(found)) for (const [what, how] of m) results.get(control)!.changes.push(`${what} (${how}) [${option}, ${where}]`);
 };
 
-const ROOT = (id: string) => `[data-question-id="${id}"]`;
+/** A Timer part is drawn for a visitor only when the funnel has its timer (Funnel › Values). */
+const TIMERS = [{ area: "variables", settings: { v: 1, calcs: [], samples: {}, timers: [{ id: "t1", label: "Countdown", start: "lgs_p05", seconds: 125 }] } }];
+const make = (entry: string, serial: number) => {
+  const node = part(entry, serial);
+  if (entry === "part-timer") put(node, "props.timer_id", "t1");
+  return node;
+};
+/** A part drawn by a pack (Timer) carries its id under another name. */
+const ROOT = (id: string) => `[data-question-id="${id}"], [data-lg-dyn-id="${id}"]`;
 /** Rows stored on a part: many copies of the part on one screen, one per value, beside two untouched copies. */
 async function drawParts(entry: string, rows: MapRow[]) {
   const jobs = rows.flatMap(row => {
@@ -127,16 +153,21 @@ async function drawParts(entry: string, rows: MapRow[]) {
   });
   for (let i = 0; i < jobs.length; i += PER_SCREEN) {
     const batch = jobs.slice(i, i + PER_SCREEN);
-    const nodes = [part(entry, 1), part(entry, 2), ...batch.map((job, n) => {
-      const node = part(entry, n + 3), types = job.row.binding.typePaths ?? {};
+    const nodes = [make(entry, 1), make(entry, 2), ...batch.map((job, n) => {
+      const node = make(entry, n + 3), types = job.row.binding.typePaths ?? {};
       for (const w of job.writes) put(node, w.path === job.row.binding.path ? types[node.type] ?? w.path : w.path, w.value);
       return node;
     })];
-    const drawn = await measure(nodes.map(n => ROOT(n.question_id)), lookFixture({ parts: nodes }));
-    for (const [where, [base, again, ...rest]] of Object.entries(drawn)) batch.forEach((job, n) => {
-      if (!base || !again || !rest[n]) results.get(job.row.control)!.unmeasured ??= `${job.option}: the part is not drawn on ${where}`;
-      else note(job.row.control, `${job.option}, ${where}`, base, again, rest[n]!);
-    });
+    const look = async (): Promise<Changes[]> => {
+      const drawn = await measure(nodes.map(n => ROOT(n.question_id)), lookFixture({ parts: nodes, quoteAreas: entry === "part-timer" ? TIMERS : [] }));
+      return batch.map((job, n) => Object.fromEntries(Object.entries(drawn).map(([where, [base, again, ...rest]]) => {
+        if (base && again && rest[n]) return [where, changes(base, again, rest[n]!)];
+        results.get(job.row.control)!.unmeasured ??= `${job.option}: the part is not drawn on ${where}`;
+        return [where, new Map<string, string>()];
+      })));
+    };
+    const found = await look(), second = found.some(any) ? await look() : [];
+    batch.forEach((job, n) => { if (any(found[n]!)) note(job.row.control, job.option, found[n]!, second[n]!); });
   }
 }
 
@@ -150,22 +181,28 @@ async function drawDocument(rows: MapRow[], done: Done) {
     if (n && rows[n - 1]!.entry !== row.entry) done(rows[n - 1]!.entry);
     const values = valuesOf(row);
     if (typeof values === "string") { results.get(row.control)!.unmeasured = values; continue; }
-    for (const v of values) {
+    /** The document with the value, compared with `from` (two drawings of it without the value). */
+    const look = async (v: (typeof values)[number], [first, second]: [typeof base, typeof base]): Promise<Changes> => {
       const undo: (() => void)[] = [];
       try {
         for (const w of v.writes) undo.push(store(h, w));
         const drawn = await draw();
         // Typed words are compared with other typed words: the first words in an empty record also create that record.
-        let from = base;
         if (v.option === WORDS) {
           for (const w of v.writes) undo.push(store(h, { ...w, value: "More words {n}" }));
-          from = await draw();
+          first = await draw();
         }
-        for (const where of Object.keys(base)) note(row.control, `${v.option}, ${where}`, from[where]!, again[where]!, drawn[where]!);
+        return Object.fromEntries(Object.keys(base).map(where => [where, changes(first[where]!, second[where]!, drawn[where]!)]));
+      } finally { while (undo.length) undo.pop()!(); }
+    };
+    for (const v of values) {
+      try {
+        const found = await look(v, [base, again]);
+        if (any(found)) note(row.control, v.option, found, await look(v, [await draw(), again]));
       } catch (e) {
         if (!(e instanceof NotStored)) throw e;
         results.get(row.control)!.unmeasured = e.message;
-      } finally { while (undo.length) undo.pop()!(); }
+      }
     }
   }
   done(rows.at(-1)!.entry);
@@ -212,7 +249,8 @@ function writer(rows: readonly MapRow[], file: string): Done {
     const mine = rows.filter(r => r.entry === entry), seconds = Math.round((Date.now() - since) / 100) / 10;
     since = Date.now();
     line({ entry, seconds, rows: mine.length, part: onPart(mine[0]!), values: drawings(mine), found: mine.map(r => results.get(r.control)!)
-      .filter(r => r.changes.length || r.unmeasured).map(r => ({ ...r, count: r.changes.length, changes: r.changes.slice(0, 12) })) });
+      .filter(r => r.changes.length || r.unmeasured).map(r => ({ ...r, count: r.changes.length, changes: r.changes.slice(0, 12) })),
+      once: mine.filter(r => once.has(r.control)).map(r => `${r.control}: ${once.get(r.control)!.length}, first ${once.get(r.control)![0]}`) });
   };
 }
 
@@ -236,7 +274,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
     const changed = measured.filter(r => r.changes.length && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
-    console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length })}`);
+    console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size })}`);
     expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);
   }, TIMEOUT);
 
@@ -249,6 +287,8 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const at = (width: string, colour: string): Drawing[] => [{ "SPAN ": [[width, colour]] }];
     const [a] = still(at("22.2%", "red"), at("22.1%", "red")), [b] = still(at("21.7%", "red"), at("21.6%", "red")), [c] = still(at("22.1%", "blue"), at("22.0%", "blue")), [d] = still(at("30%", "red"), at("30%", "red"));
     expect([b, c, d].map(x => differences(a!, x!).size)).toEqual([0, 1, 1]);
+    const tries = (first: string, second?: string) => both({ page: new Map([["color", first]]) }, { page: new Map(second ? [["color", second]] : []) }).page!.size;
+    expect([tries("red → blue"), tries(`red → ${MOVING}`, "red → blue"), tries("red → blue", "red → blue"), tries("red → blue", "red → green")]).toEqual([0, 0, 1, 1]);
   });
 
   it("planted: a mapped look row filed as behaviour is caught, a row that draws nothing is not", async () => {
