@@ -117,7 +117,8 @@ export interface MapBinding {
 /** A second old field that changes what the control draws (PLAN-P05 §3.2). Keys may be "<role>:<key>". In a value, "same" is
  *  this control's own stored value and "$with" the second field's, each converted as a direct value is. */
 export interface MapWith {
-  path: string;
+  /** A list only with `absent`: nothing is stored at any of them, in whichever record each path sits. */
+  path: string | readonly string[];
   /** The second field's stored value → look values. */
   values?: Readonly<Record<string, LookValues>>;
   /** Nothing is stored at `path`. */
