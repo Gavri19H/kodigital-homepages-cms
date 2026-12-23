@@ -726,6 +726,7 @@ it.each([
   const send = routerFetch(db);
   const requests: string[] = [];
   const undo: string[] = [];
+  const undoBodies: unknown[] = [];
   let initialFrameTag: string | null = null;
   let refused = false;
   const race = async (url: string, init: RequestInit) => {
@@ -761,7 +762,10 @@ it.each([
     }
     const reply = await send(url, init);
     expect.soft(reply.status).toBe(200);
-    if (refused) undo.push(init.method + " " + path);
+    if (refused) {
+      undo.push(init.method + " " + path);
+      undoBodies.push(JSON.parse(String(init.body)));
+    }
     return reply;
   };
   const result = await saveLooks([
@@ -770,9 +774,12 @@ it.each([
       part: { partType: "QuestionHeadline", partIndex: 0 } },
   ], { scope: "funnel", admin: ADMIN, fetch: race });
   const undoFrame = refuse === "part" && start !== "neither";
-  // REQUESTS 2393. Only a committed frame can put both records back together.
-  const undoRequest = "PUT " + (undoFrame ? framePath : themePath);
+  // Clause A (m-2). Even a theme-only write must restore both original texts in one PUT.
+  const undoRequest = "PUT " + framePath;
   expect(undo).toEqual([undoRequest]);
+  if (!undoFrame) expect(undoBodies).toEqual([{
+    restore: { frame_config_json: JSON.stringify(frame), theme_json: JSON.stringify(theme) },
+  }]);
   if (start !== "both different") {
     expect(requests).toEqual([
       "GET " + themePath + "?looks=1", "GET " + framePath, "GET " + partPath,

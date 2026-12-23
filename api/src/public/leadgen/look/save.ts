@@ -837,7 +837,7 @@ function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   const { kind, targetId, before, current, url } = record;
   if (record.frameRecord) return [{ method: "PUT", url, body: { restore: record.frameRecord } }];
   if (kind === "part") return restoreRequests({ scope: kind, targetId }, before, current);
-  // restoreRequests uses a dyn patch for dyn-only changes, which a saved theme refuses.
+  // Without a versioned frame snapshot, a saved theme still needs a full PUT for dyn changes.
   if (kind === "funnel" && typeof before.theme_id === "string" && JSON.stringify(before.dyn) !== JSON.stringify(current.dyn)) {
     return [{ method: "PUT", url, body: { theme_json: { ...before, looks: before.looks ?? {} } } }];
   }
@@ -875,6 +875,11 @@ function snapshotJson(body: Obj): string {
 // If a transport omits the ETag, compare fresh snapshots before writing, including on undo.
 async function snapshotVersion(body: Obj): Promise<string> {
   return `"look-${await sha256Hex(snapshotJson(body))}"`;
+}
+
+// Compression can weaken the same revision on just one of the replies.
+function sameVersion(actual: string | undefined, expected: string): boolean {
+  return actual?.replace(/^W\//, "") === expected.replace(/^W\//, "");
 }
 
 function writeHeaders({ tagged, version }: SaveRecord): Record<string, string> {
@@ -1042,7 +1047,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     if (!record.tagged) {
       if (undo && record.frameRecord) return 412;
       try {
-        if ((await read(kind, url, undo)).version !== version) return 412;
+        if (!sameVersion((await read(kind, url, undo)).version, version)) return 412;
       } catch (error) { throw readFailure(error); }
     }
     const headers = writeHeaders(record);
@@ -1053,14 +1058,14 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     } catch {
       // A lost response may follow a commit. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
-      if (undo) return stored?.version === record.beforeVersion ? 200 : 0;
-      if (stored?.version !== version) {
+      if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : 0;
+      if (!sameVersion(stored?.version, version)) {
         // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
         if (record.frameRecord) {
           const now = stored?.frameRecord;
           lostWrite(frameTheme(record), !!now && now.theme_json === record.frameRecord.theme_json);
           lostWrite(record, !!now && now.frame_config_json === record.frameRecord.frame_config_json);
-        } else lostWrite(record, stored?.version === record.beforeVersion);
+        } else lostWrite(record, sameVersion(stored?.version, record.beforeVersion));
       }
       return 0;
     }
@@ -1077,7 +1082,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     if (response.ok && undo && record.frameRecord) {
       // The revision proves both texts came back, even if the response body was cut.
       const stored = tag ?? await read(kind, url, true).then(r => r.version).catch(() => undefined);
-      if (stored !== record.beforeVersion) return 0;
+      if (!sameVersion(stored, record.beforeVersion)) return 0;
     }
     if (response.ok && !undo) {
       written.delete(record);
@@ -1133,24 +1138,27 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       const undo = await putPartLooks({ ...request, body: { before: after, after: before } }, true).catch(() => undefined);
       if (!undo?.ok && undo?.status !== 412) result.written.push({ url: request.url, status: 0 });
     }
-    // A versioned frame owns both columns, even when its restore fails.
-    for (const done of written) {
-      if (done.frameRecord) written.delete(frameTheme(done));
-    }
     const undoOrder = [...written].reverse();
     // An unversioned frame still uses the ordinary PUT, so restore its theme first.
     for (const [i, frame] of undoOrder.entries()) {
       const theme = undoOrder[i + 1];
-      if (frame.kind === "frame" && theme?.kind === "funnel" && frame.targetId === theme.targetId) {
+      if (frame.kind === "frame" && !frame.frameRecord && theme?.kind === "funnel" && frame.targetId === theme.targetId) {
         [undoOrder[i], undoOrder[i + 1]] = [theme, frame];
       }
     }
     for (const done of undoOrder) {
       try {
+        const frame = done.kind === "funnel" ? records.get(recordKey("frame", done.targetId)) : undefined;
+        // A committed frame owns both columns. For a theme alone, guard the exact GET snapshot
+        // with our saved theme, even if the editor supplied a stale version for the frame PUT.
+        if (frame?.frameRecord && written.has(frame)) continue;
+        const record = frame?.frameRecord
+          ? { ...frame, version: advanceFrameTag(frame.beforeVersion, done.beforeVersion, done.version) }
+          : done;
         let ok = true;
-        const undo = restoreRecord(done);
+        const undo = restoreRecord(record);
         for (const q of undo) {
-          const code = await send(done, q, true);
+          const code = await send(record, q, true);
           if (code < 200 || code >= 300) ok = false;
         }
         if (ok) {
