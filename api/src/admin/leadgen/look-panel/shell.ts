@@ -7,9 +7,12 @@
 //   model  = lookPanelRole(role) (model.ts): tabs Box, Text, Size, Placement, States, Motion;
 //   values = the look values shown (key → value; "@desktop" twins included);
 //   grey   = values shown in grey where `values` has none (S6: the theme's values);
-//   onChange(key, value) on every edit; null = back to not set (reset).
-// A closed tab shows one line listing its set values in plain words; a preset chip writes its option's keys; the
-// monitor button on a value edits its "@desktop" twin. The shell stores nothing: the caller saves.
+//   onChange(key, value) on every edit; null = back to not set (reset);
+//   kinds  = kinds/index.ts kindsSource(): each value is drawn by the kind its control names, else by the kind "field".
+//            Without kinds every value is drawn by the built-in input.
+// The tabs are one row (plan v2 §6 F1) and one is always open; the tooltip of a closed tab lists
+// its set values in plain words. A preset chip writes its option's keys; the monitor button on a value edits its
+// "@desktop" twin. The shell stores nothing: the caller saves.
 import type { LookPanelRole } from "./model";
 
 export interface LookTabsOptions {
@@ -18,6 +21,10 @@ export interface LookTabsOptions {
   values: Record<string, unknown>;
   grey?: Record<string, unknown>;
   onChange(key: string, value: unknown): void;
+  /** The object kindsSource() writes into the page script. */
+  kinds?: any;
+  /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
+  scope?: "theme" | "part" | "section";
 }
 
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
@@ -62,9 +69,14 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     refreshers.forEach(function (fn) { fn(); });
   }
 
+  // What an empty control shows: the theme's value in a few words, never as a colour code.
+  function unset(themes: unknown, control: any): string {
+    return themes === undefined ? "Not set" : "Theme: " + (typeof themes === "string" && HEX.test(themes) ? "own colour" : show(themes, control));
+  }
+
   // One input for one control; done(value) on an edit, done(null) when cleared.
   function input(control: any, value: unknown, greyValue: unknown, done: (v: unknown) => void): any {
-    var notSet = greyValue === undefined ? "Not set" : "As the theme: " + show(greyValue, control);
+    var notSet = unset(greyValue, control);
     if (control.kind === "colour") {
       var box = el("span", { "data-look-control": "colour" });
       var roles = el("select", { "aria-label": "Theme colour" });
@@ -167,63 +179,175 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     return group;
   }
 
+  // A row of chips: one button per option, pressed while isOn(option index).
+  function chipRow(labels: string[], isOn: (i: number) => boolean, pick: (i: number) => void): { nodes: any[]; refresh(): void } {
+    var nodes = labels.map(function (label, i) {
+      var chip = el("button", { type: "button", "data-look-chip": label }, label);
+      chip.addEventListener("click", function () { pick(i); });
+      return chip;
+    });
+    function refresh(): void { nodes.forEach(function (chip, i) { chip.setAttribute("aria-pressed", String(isOn(i))); }); }
+    refresh();
+    return { nodes: nodes, refresh: refresh };
+  }
+
+  // What a kind gets for one value (kinds/index.ts KindCtx). `raw` is the model's control, `twin` the row's desktop switch.
+  function context(key: string, raw: any, holder: any, onDesktop: boolean, twin: any): any {
+    var full = onDesktop ? key + DESKTOP : key;
+    var all: any[] = raw.kind === "switch" ? raw.alts : [raw];
+    var numbers = all.filter(function (alt: any) { return alt.kind === "number"; });
+    // The number form a value is written in: "50%" is the % form, a plain number the form stored without its unit.
+    function formOf(v: unknown): any {
+      return numbers.filter(function (alt: any) {
+        return typeof v === "number" ? !alt.text : typeof v === "string" && alt.text && /^-?[\d.]+/.test(v) && v.replace(/^-?[\d.]+/, "") === alt.unit;
+      })[0];
+    }
+    var number = formOf(values[full]) || formOf(grey[full]) || numbers[0] || {};
+    var options = raw.kind === "toggle" ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
+      : all.flatMap(function (alt: any) { return alt.options || []; }).map(function (name: string) { return { value: name, label: words(name) }; });
+    var roles = all.flatMap(function (alt: any) { return alt.roles || Object.keys(alt.fields || {}).flatMap(function (name) { return alt.fields[name].roles || []; }); });
+    var helpers = {
+      el: el,
+      field: function (ctx: any): void { ctx.field.appendChild(input(raw, ctx.value, ctx.themeValue, ctx.onChange)); },
+      numberInput: function (ctx: any, more?: { unit?: string }): any {
+        var unit = more && more.unit !== undefined ? more.unit : ctx.control.unit;
+        var form = numbers.filter(function (alt: any) { return alt.unit === unit; })[0];
+        var range = unit === ctx.control.unit ? ctx.control : form || {};
+        return input({ kind: "number", unit: unit || "", text: !!form && form.text, min: range.min ?? "", max: range.max ?? "",
+          step: range.step ?? "any" }, formOf(ctx.value) === form ? ctx.value : undefined, ctx.themeValue, ctx.onChange);
+      },
+      select: function (ctx: any): any {
+        var list = ctx.control.options || [];
+        var node = el("select", { "data-look-control": "select" });
+        option(node, "", unset(ctx.themeValue, raw));
+        list.forEach(function (item: any, i: number) { option(node, String(i), item.label); });
+        node.value = "";
+        list.forEach(function (item: any, i: number) { if (same(item.value, ctx.value)) node.value = String(i); });
+        node.addEventListener("change", function () { ctx.onChange(node.value === "" ? null : list[Number(node.value)].value); });
+        return node;
+      },
+      swatch: function (ctx: any): any {
+        return input({ kind: "colour", roles: ctx.control.colourRoles || [] }, ctx.value, ctx.themeValue, ctx.onChange);
+      },
+      chips: function (ctx: any, more: { multi?: boolean }): any {
+        var list = ctx.control.options || [];
+        var multi = !!(more && more.multi);
+        var chosen: unknown[] = !multi ? [ctx.value] : Array.isArray(ctx.value) ? ctx.value : [];
+        function isOn(i: number): boolean { return chosen.some(function (v) { return same(v, list[i].value); }); }
+        var box = el("span", { "data-look-control": "chips" });
+        chipRow(list.map(function (item: any) { return item.label; }), isOn, function (i) {
+          if (!multi) { ctx.onChange(list[i].value); return; }
+          var next = isOn(i) ? chosen.filter(function (v) { return !same(v, list[i].value); }) : chosen.concat([list[i].value]);
+          ctx.onChange(next.length ? next : null);
+        }).nodes.forEach(function (chip) { box.appendChild(chip); });
+        return box;
+      },
+      desktopToggle: function (): any { return twin; },
+    };
+    return {
+      field: holder, value: values[full], themeValue: grey[full], widthKey: onDesktop ? DESKTOP : "", scope: o.scope || "part",
+      onChange: function (next: unknown) { set(full, next); }, helpers: helpers,
+      control: { key: key, options: options, unit: number.unit, min: number.min, max: number.max, step: number.step, colourRoles: roles },
+    };
+  }
+
+  // With kinds given, "field" is the only fallback: a page that lost it shows no control instead of a stale one.
+  function kindOf(control: any): any { return o.kinds && (o.kinds[control.kind] || o.kinds.field); }
+  // One faulty kind or hook must not take the other rows away; its value falls back to the built-in input and words.
+  function guarded(run: () => any, otherwise?: () => any): any {
+    try { return run(); } catch (error) { console.error("Look panel:", error); return otherwise && otherwise(); }
+  }
+  function said(value: unknown, control: any): string {
+    var kind = kindOf(control);
+    return (kind && guarded(function () { return kind.summary(value); })) || show(value, control);
+  }
+  var hooks: any[] = (o.kinds && o.kinds.$hooks) || [];
+
+  // One row of tabs above the open body, without a style sheet: each section's children join one wrapping flex box.
+  var HEAD = "order:0;flex:1 1 auto;width:auto;margin:0;padding:5px 2px;border:solid #E1E6EE;"
+    + "font-size:10.5px;font-weight:600;text-align:center;cursor:pointer;";
+  function edge(i: number): string { // one box around the row: only its ends are round and have a side border
+    var first = i === 0, last = i === groups.length - 1;
+    return "border-width:1px " + (last ? 1 : 0) + "px 1px " + (first ? 1 : 0) + "px;border-radius:"
+      + (first ? 7 : 0) + "px " + (last ? "7px 7px " : "0 0 ") + (first ? 7 : 0) + "px;";
+  }
+  var ROW = "order:1;flex:0 0 100%;min-width:0;";
+  var tabRow = el("div", { "data-look-tabs": "", style: "display:flex;flex-wrap:wrap;margin:6px 0" });
+  var groups = o.model.tabs.map(function (tab) { return tab.group; });
+  // The open group stays open when the host redraws the same box (after a save, or for another element).
+  var openGroup: string = host.getAttribute("data-look-open") || "";
+  if (!groups.some(function (group) { return group === openGroup; })) openGroup = groups[0] || "";
+  var openers: Array<() => void> = [];
+  var heads: any[] = [];
+
   clear(host);
+  host.appendChild(tabRow);
   o.model.tabs.forEach(function (tab) {
-    var section = el("section", { "data-look-tab": tab.group });
+    var section = el("section", { "data-look-tab": tab.group, style: "display:contents" });
     var head = el("button", { type: "button", "data-look-tab-toggle": tab.group, "aria-expanded": "false" });
     var title = el("span", { "data-look-tab-label": "" }, tab.label);
-    var line = el("span", { "data-look-summary": "" });
-    var body = el("div", { "data-look-tab-body": "" });
-    var open = false;
-    body.hidden = true;
+    var body = el("div", { "data-look-tab-body": "", style: ROW });
     head.appendChild(title);
-    head.appendChild(line);
-    head.addEventListener("click", function () {
-      open = !open;
+    function place(): void {
+      var open = openGroup === tab.group;
       body.hidden = !open;
-      line.hidden = open;
       head.setAttribute("aria-expanded", String(open));
+      head.setAttribute("style", HEAD + edge(groups.indexOf(tab.group)) + (open ? "background:var(--c-primary);color:#fff" : "background:#fff;color:#6B7486"));
+      head.setAttribute("title", open || !anySet() ? "" : summary());
+    }
+    openers.push(place);
+    head.addEventListener("click", function () {
+      openGroup = tab.group;
+      host.setAttribute("data-look-open", openGroup);
+      openers.forEach(function (fn) { fn(); });
     });
-    section.appendChild(head);
-    section.appendChild(body);
-    host.appendChild(section);
+    heads.push(head);
+    // The open body stands between two tabs in the page, so the arrow keys walk the row.
+    head.addEventListener("keydown", function (event: any) {
+      var step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      var next = heads[(heads.indexOf(head) + step + heads.length) % heads.length];
+      event.preventDefault();
+      next.focus();
+      next.click();
+    });
+    [head, body].forEach(function (node) { section.appendChild(node); });
+    tabRow.appendChild(section);
 
-    var controls: Record<string, any> = {};
-    tab.keys.forEach(function (k) { controls[k.key] = k.control; });
+    function anySet(): boolean {
+      return tab.keys.some(function (k) { return values[k.key] !== undefined || values[k.key + DESKTOP] !== undefined; });
+    }
     function summary(): string {
       var parts: string[] = [];
       tab.keys.forEach(function (k) {
         [k.key, k.key + DESKTOP].forEach(function (key) {
           if (values[key] === undefined) return;
-          parts.push((key === k.key ? k.label : k.label + " on desktop") + " " + show(values[key], k.control));
+          parts.push((key === k.key ? k.label : k.label + " on desktop") + " " + said(values[key], k.control));
         });
       });
       return parts.length ? parts.join(", ") : "Nothing set";
     }
-    refreshers.push(function () { line.textContent = summary(); });
-    line.textContent = summary();
+    refreshers.push(place);
+    place();
+    hooks.forEach(function (hook) { guarded(function () { hook.beforeGroup(body, o.role); }); });
 
     tab.presets.forEach(function (preset) {
       var row = el("div", { "data-look-preset": preset.control });
       row.appendChild(el("span", {}, preset.label));
-      preset.options.forEach(function (choice) {
-        var chip = el("button", { type: "button", "data-look-chip": choice.label }, choice.label);
+      var picks = preset.options.map(function (choice) {
         var keys = Object.keys(choice.values);
-        if (!keys.length) {
-          // An empty choice matches unset values and resets every key used by this preset.
-          keys = Array.from(new Set(preset.options.flatMap(function (option) { return Object.keys(option.values); })));
-        }
-        function pressed(): void {
-          var on = keys.every(function (key) { return same(values[key], choice.values[key]); });
-          chip.setAttribute("aria-pressed", String(on));
-        }
-        chip.addEventListener("click", function () {
-          keys.forEach(function (key) { set(key, choice.values[key] ?? null); });
-        });
-        refreshers.push(pressed);
-        pressed();
-        row.appendChild(chip);
+        // An empty choice matches unset values and resets every key used by this preset.
+        if (!keys.length) keys = Array.from(new Set(preset.options.flatMap(function (option) { return Object.keys(option.values); })));
+        return keys;
       });
+      // A preset writes several keys, so it uses the chips' own row, not ctx (one value).
+      var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
+        return picks[i]!.every(function (key) { return same(values[key], preset.options[i]!.values[key]); });
+      }, function (i) {
+        picks[i]!.forEach(function (key) { set(key, preset.options[i]!.values[key] ?? null); });
+      });
+      refreshers.push(chips.refresh);
+      chips.nodes.forEach(function (chip) { row.appendChild(chip); });
       body.appendChild(row);
     });
     if (!tab.keys.length) body.appendChild(el("p", { "data-look-empty": "" }, "This element has nothing to set here."));
@@ -238,8 +362,20 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var onDesktop = false;
       function key(): string { return onDesktop ? k.key + DESKTOP : k.key; }
       function draw(): void {
-        clear(holder);
-        holder.appendChild(input(k.control, values[key()], grey[key()], function (v) { set(key(), v); }));
+        // A kind that placed the desktop switch in its field gives it back before each drawing.
+        function empty(): void {
+          if (desktop.parentNode !== row) row.insertBefore(desktop, reset);
+          clear(holder);
+        }
+        function builtIn(): void {
+          empty();
+          holder.appendChild(input(k.control, values[key()], grey[key()], function (v) { set(key(), v); }));
+        }
+        if (o.kinds) {
+          empty();
+          var kind = kindOf(k.control);
+          if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
+        } else builtIn();
         reset.hidden = values[key()] === undefined;
         row.setAttribute("data-look-editing", key());
       }
@@ -247,15 +383,14 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
         onDesktop = !onDesktop;
         desktop.setAttribute("aria-pressed", String(onDesktop));
         draw();
+        if (desktop.parentNode !== row) desktop.focus(); // moving it lost the focus
       });
       reset.addEventListener("click", function () { set(key(), null); });
       refreshers.push(draw);
+      [label, holder, desktop, reset].forEach(function (node) { row.appendChild(node); });
       draw();
-      row.appendChild(label);
-      row.appendChild(holder);
-      row.appendChild(desktop);
-      row.appendChild(reset);
       body.appendChild(row);
     });
+    hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
 }

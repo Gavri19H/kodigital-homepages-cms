@@ -23,6 +23,12 @@ export interface Editor {
   /** The screen of a part's map entry, with that part picked; fails when the editor shows another part's settings. */
   open(entry: string, width: number): Promise<void>;
   tab(name: string): Promise<void>;
+  /** Save in the top bar, with the question it asks when a live funnel uses the section. */
+  save(): Promise<void>;
+  /** The stored part of a map entry's screen. */
+  part(entry: string): Obj;
+  /** Puts another part in its place; it keeps the question id, so `open` finds it. */
+  setPart(entry: string, part: Obj): void;
   stop(): Promise<void>;
 }
 
@@ -55,7 +61,28 @@ export async function startEditor(): Promise<Editor> {
     const res = await request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
     await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
   });
+  const section = (entry: string) => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
+    .get(ids.sections[entry]!) as Obj).content_json) as { components: Obj[] };
   return {
+    part: entry => section(entry).components[1]!,
+    setPart(entry, part) {
+      const content = section(entry);
+      content.components[1] = part;
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), ids.sections[entry]!);
+    },
+    async save() {
+      // The editor loads itself again after a save.
+      const sent = page.waitForResponse(res => res.request().method() === "PATCH"), loaded = page.waitForEvent("load");
+      sent.catch(() => {});
+      loaded.catch(() => {});
+      await page.locator("#lg-section-save").click();
+      const all = page.locator("[data-insp-save-all]");
+      const first = await Promise.race([sent.then(() => "sent"), all.waitFor().then(() => "asks", () => "sent")]);
+      if (first === "asks") await all.click();
+      const res = await sent;
+      if (!res.ok()) throw new Error(`the save was refused (${res.status()}): ${(await res.text()).slice(0, 300)}`);
+      await loaded;
+    },
     db, ids, page, writes, errors, call,
     async open(entry, width) {
       await page.setViewportSize({ width, height: 1000 });
@@ -63,11 +90,16 @@ export async function startEditor(): Promise<Editor> {
       const part = JSON.parse((await call("GET", `/sections/${ids.sections[entry]}`)).text).content_json.components[1];
       // Pressed by script: at 375 Layers stands behind its own tab, and this is not a test of Layers.
       const press = (row: string) => page.locator(row).first().evaluate(el => (el as unknown as { click(): void }).click());
-      await press(`[data-outline-qid="${part.question_id}"] [data-outline-row]`);
       // The pop-up, the exit offer, the account form, the answers table and the toast have a row of their own.
       const view = `[data-outline-view="${entry}"]`;
-      if (await page.locator(view).count()) await press(view);
-      const shown = await page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry");
+      let shown: string | null = null;
+      // A press can come before the editor listens, so it is repeated for a while.
+      for (let i = 0; i < 20 && shown !== entry; i++) {
+        await press(`[data-outline-qid="${part.question_id}"] [data-outline-row]`);
+        if (await page.locator(view).count()) await press(view);
+        shown = await page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry");
+        if (shown !== entry) await page.waitForTimeout(100);
+      }
       if (shown !== entry) throw new Error(`the editor shows ${shown}, not ${entry}`);
     },
     async tab(name) { await page.locator(`[data-insp-tab-btn="${name}"]:visible`).first().click(); },
