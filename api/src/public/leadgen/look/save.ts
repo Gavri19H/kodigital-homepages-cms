@@ -17,22 +17,22 @@
 // other owners are behaviour, never cleared. Only fields that hold a value are listed.
 // Engine safety (F2): the engine decision reads the presence of the keys dyn / display_mode / continue_timing and of
 // theme dyn group keys (registry.ts carriesDynamicKey, usesDynamic). Clearing removes only the leaf field: it never
-// deletes one of those keys and never deletes props.dyn or a theme/funnel dyn.<group> that becomes empty (they stay {});
-// at part scope an emptied option group below props.dyn is removed (the part validators refuse {}, slice 4.3b).
+// deletes one of those keys or an emptied dyn.<group> on a saved theme or inline theme. Empty overrides beside
+// theme_id and empty option groups below props.dyn are removed. The route guards against engine switches.
 // A path whose leaf is such a key is refused.
 // An opened record can be planned without I/O. A batch with a transport reads and versions its own snapshots.
 import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/save-plan";
 import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
 import { sha256Hex } from "../../../leadgen/meta-hash";
 import { isFunnelColour } from "../designs/colour";
+import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
-import shape from "./shape.v2.json";
 
 type Obj = Record<string, unknown>;
 /** One role's changes: a value sets the key, null removes it. */
@@ -149,13 +149,15 @@ function removeLeaf(record: unknown, path: string): void {
   const segs = path.split(".");
   for (const parent of parentsOf(record, segs)) delete parent[segs.at(-1)!];
 }
-/** Part scope (4.3b): after a clear, an option group strictly below `props.dyn` (and any container between it and the
- *  leaf) that the clear emptied is removed, because the part validators refuse an empty group (l2/choice-look.ts:136);
- *  `props.dyn` itself stays, even as {} (engine safety). */
-function dropEmptiedGroups(node: unknown, path: string): void {
+/** Part validators refuse empty groups below props.dyn. A theme reference likewise accepts only groups holding
+ *  a value beside theme_id. Prune just the cleared path, keeping props.dyn and inline theme groups. */
+function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
   const segs = path.split(".");
-  if (segs[0] !== "props" || segs[1] !== "dyn") return;
-  for (let n = segs.length - 1; n >= 3; n--) {
+  if (scope === "part") {
+    if (segs[0] !== "props" || segs[1] !== "dyn") return;
+  } else if (!isObj(node) || typeof node.theme_id !== "string") return;
+  const keep = scope === "part" ? 2 : 0;
+  for (let n = segs.length - 1; n > keep; n--) {
     const key = segs[n - 1]!;
     for (const parent of parentsOf(node, segs.slice(0, n))) {
       const v = parent[key];
@@ -326,22 +328,15 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
 /** The old-field records of the scope, as the projector reads them. */
 const oldSource = (r: Records): OldFieldSource => ({ node: r.node, section: r.section, theme: r.theme, frame: r.frame });
 
-/** A copy of the records with the cleared fields removed (leaf only). */
+/** A copy of the records with the same clears as the outgoing requests. */
 function withoutCleared(scope: LookScope, records: Records, clear: readonly LookClear[]): Records {
   const next: Records = { ...records, node: clone(records.node), section: clone(records.section), theme: clone(records.theme), frame: clone(records.frame) };
   for (const c of clear) {
     removeLeaf(next[OWNERS[scope][c.owner]!], c.path);
-    if (scope === "part" && c.owner === "part") dropEmptiedGroups(next.node, c.path);
+    if (scope === "part" && c.owner === "part") dropEmptiedGroups(next.node, c.path, scope);
+    if (scope === "funnel" && c.owner !== "frame") dropEmptiedGroups(next.theme, c.path, scope);
   }
   return next;
-}
-
-const pairedKeys = new Map<LookKey, LookKey>();
-for (const [a, b] of shape.exclusive_pairs) {
-  for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
-    pairedKeys.set(a + suffix, b + suffix);
-    pairedKeys.set(b + suffix, a + suffix);
-  }
 }
 
 // A section record can contain several parts with the same role.
@@ -435,13 +430,14 @@ export function lookSavePlanner(deps: {
         throw new Error(`${issue?.message ?? invalid.reason} (${words(dest)}, saved on the ${scope})`);
       }
       const saved = stored[dest];
+      let legacy: LookValues | undefined;
       for (const [key, value] of Object.entries(changes)) {
         // Replace only a previous choice. Keep direct values and companions written in this save.
-        const other = value !== null && pairedKeys.get(key);
-        if (other && !Object.hasOwn(changes, other)
-          && !deps.pairWrites?.has(pairTarget(records.nodePath, dest, other))
-          && ((isObj(saved) && Object.hasOwn(saved, other)) || Object.hasOwn(effectiveLook(dest, original), other))) {
-          changes[other] = null;
+        if (value !== null) for (const other of exclusivePartners(key)) {
+          if (Object.hasOwn(changes, other) || deps.pairWrites?.has(pairTarget(records.nodePath, dest, other))) continue;
+          if ((isObj(saved) && Object.hasOwn(saved, other)) || Object.hasOwn(legacy ??= effectiveLook(dest, original), other)) {
+            changes[other] = null;
+          }
         }
         const field = indexedField(dest, key);
         if (!field) continue;
@@ -547,7 +543,7 @@ function clearDynLeaf(body: Obj, stored: Obj, path: string): void {
 export const NEW_THEME_CONTROLS = { field_height: "medium", button_size: "m", corners: "rounded" } as const;
 
 /** The admin requests that store a plan, in order (draw-api §4): theme → PATCH /themes/:id { looks, cleared groups };
- *  funnel → PUT /funnels/:id/theme ({ looks, dyn } or, when a funnel-theme field is cleared, the whole theme_json),
+ *  funnel → PUT /funnels/:id/theme ({ looks, dyn } or the whole theme_json for inline fields or saved-theme overrides),
  *  then PUT /funnels/:id/frame when a frame field is cleared; part → PATCH /sections/:id { content_json with the
  *  node's look merged and its old fields removed, cleared section fields }. Nothing else in any record changes. */
 export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
@@ -580,10 +576,14 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
     const themeClears = plan.clear.filter(c => c.owner !== "frame");
     const frameClears = plan.clear.filter(c => c.owner === "frame");
     let body: Obj;
-    if (themeClears.some(c => c.owner === "funnel-theme")) {
-      // {dyn, looks} can't reach the inline theme's other fields: the whole theme_json goes back, changed only there.
-      const next = clone(theme);
-      for (const { path } of themeClears) removeLeaf(next, path);
+    // A saved theme's overrides, including dyn, can only be changed through theme_json.
+    const ref = typeof theme.theme_id === "string";
+    if ((ref && themeClears.length) || themeClears.some(c => c.owner === "funnel-theme")) {
+      const next = withoutCleared("funnel", { theme }, themeClears).theme!;
+      // With the same theme_id the PUT keeps omitted groups. Only the request carries null.
+      if (ref) for (const key of THEME_OWN_VALUE_KEYS) {
+        if (Object.hasOwn(theme, key) && !Object.hasOwn(next, key)) next[key] = null;
+      }
       next.looks = mergedLooks(theme.looks, plan.looks) ?? {};
       body = { theme_json: next };
     } else {
@@ -615,7 +615,7 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
       else delete member.look;
     }
   }
-  for (const c of plan.clear) if (c.owner === "part") { removeLeaf(node, c.path); dropEmptiedGroups(node, c.path); }
+  for (const c of plan.clear) if (c.owner === "part") { removeLeaf(node, c.path); dropEmptiedGroups(node, c.path, "part"); }
   const look = mergedLooks(node.look, plan.looks);
   if (look) node.look = look;
   else delete node.look;
@@ -647,6 +647,10 @@ type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] };
 type StylingChange = Pick<LookChange, "scope" | "targetId"> & { customStyling: string | null };
 type SavePreview = { requests: LookSaveRequest[]; refused: SaveLooksResult["refused"] };
 type Edit = { change: LookChange; index: number };
+type BatchStep = { request: SaveRequest } & (
+  | { edit: Edit; record: SaveRecord }
+  | { clearOld: NonNullable<SaveLooksOptions["clearOld"]> }
+);
 
 // A funnel's theme and frame have separate endpoints. Neither is the saved theme named by theme_id.
 const recordKey = (kind: RecordKind, targetId: string) => `${kind}:${targetId}` as const;
@@ -684,6 +688,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
   if ("current" in o && changes.length !== 1) throw new Error("Preview one edit at a time.");
   const refused: SaveLooksResult["refused"] = [];
   const edits: Edit[] = [];
+  let clearOldFunnel: Edit | undefined;
   const unknown = o.fetch && o.versions ? new Set(Object.keys(o.versions)) : undefined;
   for (const [index, input] of changes.entries()) {
     if ("customStyling" in input) {
@@ -692,6 +697,8 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
       return { requests: lookSaveRequests(plan), refused };
     }
     const change = { ...input, scope: input.scope ?? o.scope };
+    // Even an empty funnel edit identifies the target for a removal refusal.
+    if (o.fetch && o.clearOld && change.scope === "funnel") clearOldFunnel ??= { index, change };
     // Match the original targets even when all settings on one target fail validation.
     if (unknown?.size && change.targetId && !/[:\s]/.test(change.targetId)) {
       for (const key of recordKeys(change)) unknown.delete(key);
@@ -764,7 +771,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
       return Promise.resolve<SaveLooksResult>({ ok: false, refused, requests: [], written: [] });
     }
   }
-  return saveBatch(edits, refused, o);
+  return saveBatch(edits, refused, o, clearOldFunnel);
 }
 
 interface SaveRecord {
@@ -772,19 +779,23 @@ interface SaveRecord {
   url: string;
   targetId: string;
   before: Obj;
+  beforeVersion: string;
   current: Obj;
   pairWrites: Set<string>;
   version: string;
   tagged: boolean;
-  undoTheme?: { looks: Obj; status: number };
+  frameRecord?: Obj;
 }
 
-/** The funnel GET exposes its own looks separately. PUT replies omit them, so keep the accepted patch there. */
+/** Funnel replies separate own groups from theme_id. Only GET includes looks, so keep the accepted looks on PUT. */
 function recordBody(kind: RecordKind, reply: Obj, fallback?: Obj): Obj {
   if (kind === "part") return reply;
   if (kind === "theme") return isObj(reply.item) ? reply.item : fallback ?? reply;
   if (kind === "frame") return reply.frame_config === undefined ? fallback ?? {} : parseObj(reply.frame_config);
   const theme = reply.theme === undefined ? { ...fallback } : { ...parseObj(reply.theme) };
+  if (typeof theme.theme_id === "string" && isObj(reply.own)) {
+    for (const key of THEME_OWN_VALUE_KEYS) if (Object.hasOwn(reply.own, key)) theme[key] = reply.own[key];
+  }
   const looks = parseObj(reply.looks ?? fallback?.looks ?? theme.looks);
   if (Object.keys(looks).length) theme.looks = looks;
   else delete theme.looks;
@@ -796,7 +807,13 @@ function afterRequest(kind: RecordKind, current: Obj, request: LookSaveRequest):
   const body = parseObj(request.body);
   if (kind === "part") return { ...current, ...body };
   if (kind === "frame") return parseObj(body.frame_config_json);
-  if (isObj(body.theme_json)) return body.theme_json;
+  if (isObj(body.theme_json)) {
+    const theme = { ...body.theme_json };
+    if (typeof theme.theme_id === "string") {
+      for (const key of THEME_OWN_VALUE_KEYS) if (theme[key] === null) delete theme[key];
+    }
+    return theme;
+  }
   const next = { ...current };
   for (const [group, patch] of Object.entries(body)) {
     if (group === "looks") {
@@ -818,7 +835,12 @@ function afterRequest(kind: RecordKind, current: Obj, request: LookSaveRequest):
 
 function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   const { kind, targetId, before, current, url } = record;
+  if (record.frameRecord) return [{ method: "PUT", url, body: { restore: record.frameRecord } }];
   if (kind === "part") return restoreRequests({ scope: kind, targetId }, before, current);
+  // Without a versioned frame snapshot, a saved theme still needs a full PUT for dyn changes.
+  if (kind === "funnel" && typeof before.theme_id === "string" && JSON.stringify(before.dyn) !== JSON.stringify(current.dyn)) {
+    return [{ method: "PUT", url, body: { theme_json: { ...before, looks: before.looks ?? {} } } }];
+  }
   if (kind !== "theme") {
     const field = kind === "frame" ? "frame" : "theme";
     return restoreRequests({ scope: "funnel", targetId }, { [field]: before }, { [field]: current });
@@ -845,11 +867,19 @@ function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   return Object.keys(body).length ? [{ method: "PATCH", url, body }] : [];
 }
 
+function snapshotJson(body: Obj): string {
+  return JSON.stringify(body, (_, v: unknown) => isObj(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+}
+
 // If a transport omits the ETag, compare fresh snapshots before writing, including on undo.
 async function snapshotVersion(body: Obj): Promise<string> {
-  const value = JSON.stringify(body, (_, v: unknown) => isObj(v)
-    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
-  return `"look-${await sha256Hex(value)}"`;
+  return `"look-${await sha256Hex(snapshotJson(body))}"`;
+}
+
+// Compression can weaken the same revision on just one of the replies.
+function sameVersion(actual: string | undefined, expected: string): boolean {
+  return actual?.replace(/^W\//, "") === expected.replace(/^W\//, "");
 }
 
 function writeHeaders({ tagged, version }: SaveRecord): Record<string, string> {
@@ -862,11 +892,14 @@ function readFailure(error: unknown) {
   return error instanceof ReadFailure ? error : new ReadFailure("Could not load the settings. Reload and retry.");
 }
 
-async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: BatchOptions): Promise<SaveLooksResult> {
+async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: BatchOptions,
+  clearOldFunnel?: Edit): Promise<SaveLooksResult> {
   const result: SaveLooksResult = { ok: false, refused, requests: [], written: [] };
+  if (o.clearOld && refused.length) return result;
+  const clearOld = o.clearOld && snapshotJson(o.clearOld.before) !== snapshotJson(o.clearOld.after) ? o.clearOld : undefined;
   const base = o.admin.replace(/\/+$/, "");
   const records = new Map<string, SaveRecord>();
-  const steps: { edit: Edit; record: SaveRecord; request: SaveRequest }[] = [];
+  const steps: BatchStep[] = [];
   const read = async (kind: RecordKind, path: string, undo = false) => {
     const url = kind === "funnel" ? path + "?looks=1" : path;
     const response = await o.fetch(base + url, { method: "GET", headers: LOOK_VERSION });
@@ -876,23 +909,37 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     if (!isObj(reply)) throw new Error("Unable to read the current settings.");
     const body = recordBody(kind, reply);
     const tag = response.headers.get("ETag");
-    return { body, version: tag || await snapshotVersion(body), tagged: !!tag };
+    const frameRecord = kind === "frame" && tag && isObj(reply.frame_record) ? reply.frame_record : undefined;
+    return { body, version: tag || await snapshotVersion(body), tagged: !!tag, frameRecord };
   };
   const load = async (kind: RecordKind, targetId: string, url: string) => {
     const key = recordKey(kind, targetId);
     if (records.has(key)) return;
-    const { body, version, tagged } = await read(kind, url);
-    const record = { kind, targetId, url, before: body, current: body, tagged,
-      version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() };
-    records.set(key, record);
+    const { body, version, tagged, frameRecord } = await read(kind, url);
+    records.set(key, { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged, frameRecord,
+      version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() });
+  };
+  const report = (index: number, refusal: SaveLooksResult["refused"][number], phase: RefusalPhase) => {
+    refused.push(refusal);
+    o.onRefused?.(index, refusal, phase);
   };
   const reject = ({ index, change }: Edit, reason: string, phase: RefusalPhase) => {
     const keys = Object.keys(change.changes);
     if (!keys.length && change.control) keys.push(change.control.id);
     for (const key of keys) {
-      const refusal = atTarget(change, { role: change.role, key, reason });
-      refused.push(refusal);
-      o.onRefused?.(index, refusal, phase);
+      report(index, atTarget(change, { role: change.role, key, reason }), phase);
+    }
+  };
+  const rejectClearOld = (reason: string, phase: RefusalPhase, failure?: unknown) => {
+    if (!clearOld) return;
+    // A lone removal has only the quote target and no input edit index.
+    const targetId = clearOldFunnel?.change.targetId ?? String(clearOld.quoteId);
+    const issues = isObj(failure) && Array.isArray(failure.issues) ? failure.issues.filter(isObj) : [];
+    if (!issues.length) issues.push({});
+    for (const issue of issues) {
+      report(clearOldFunnel?.index ?? -1, { scope: "funnel", targetId, role: "funnel",
+        key: typeof issue.path === "string" && issue.path ? issue.path : "part_looks",
+        reason: typeof issue.message === "string" && issue.message ? issue.message : reason }, phase);
     }
   };
   // A failed read cancels every pending edit before any record-dependent checks or writes.
@@ -909,6 +956,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
   } catch (error) {
     const reason = readFailure(error).message;
     for (const edit of edits) reject(edit, reason, "read");
+    rejectClearOld(reason, "read");
     return result;
   }
   // Plan the entire run before the first write. Keep repeated edits in order, on the same record snapshot.
@@ -925,9 +973,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         for (const [role, changes] of Object.entries(looks)) {
           const checked = checkChanges(role, changes, scope);
           for (const issue of checked.refused) {
-            const refusal = atTarget(edit.change, issue);
-            refused.push(refusal);
-            o.onRefused?.(edit.index, refusal, "check");
+            report(edit.index, atTarget(edit.change, issue), "check");
           }
           if (Object.keys(checked.kept).length) mapped[role] = checked.kept;
         }
@@ -945,14 +991,13 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       const requests = lookSaveRequests(planned);
       for (const [dest, values] of Object.entries(mapped ?? { [role]: changes })) {
         for (const [key, value] of Object.entries(values)) {
-          if (value !== null && pairedKeys.has(key)) record.pairWrites.add(pairTarget(planned.nodePath, dest, key));
+          if (value !== null && exclusivePartners(key).length) record.pairWrites.add(pairTarget(planned.nodePath, dest, key));
         }
       }
       for (const q of requests) {
         const target = frame && q.url === frame.url ? frame : record;
         const request = { ...q, headers: writeHeaders(target) };
         steps.push({ edit: item, record: target, request });
-        result.requests.push(request);
         target.current = afterRequest(target.kind, target.current, request);
       }
     };
@@ -975,20 +1020,58 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       }
     }
   }
+  // A planning refusal cancels the entire press, even when the removal is a no-op.
+  if (o.clearOld && refused.length) return result;
+  if (clearOld) {
+    // The quote route checks the whole before snapshot in place of an ETag.
+    const { quoteId, before, after } = clearOld;
+    steps.push({ clearOld, request: {
+      method: "PUT", url: `${LG}/dyn/r6-m02/part-looks?quote=${quoteId}`,
+      body: { before, after }, headers: { "Content-Type": "application/json" },
+    } });
+  }
+  result.requests = steps.map(step => step.request);
   if (o.dryRun) return { ...result, ok: true };
 
   for (const record of records.values()) record.current = record.before;
   const written = new Set<SaveRecord>();
+  const restored = new Set<SaveRecord>();
+  const lostWrite = (record: SaveRecord, unchanged: boolean) => {
+    written.delete(record);
+    if (unchanged) result.written = result.written.filter(w => w.url !== record.url);
+    else if (!result.written.some(w => w.url === record.url)) result.written.push({ url: record.url, status: 0 });
+  };
+  const frameTheme = (frame: SaveRecord) => records.get(`funnel:${frame.targetId}`)!;
   const send = async (record: SaveRecord, q: LookSaveRequest, undo: boolean): Promise<number> => {
     const { kind, url, version } = record;
     if (!record.tagged) {
+      if (undo && record.frameRecord) return 412;
       try {
-        if ((await read(kind, url, undo)).version !== version) return 412;
+        if (!sameVersion((await read(kind, url, undo)).version, version)) return 412;
       } catch (error) { throw readFailure(error); }
     }
     const headers = writeHeaders(record);
     q.headers = headers;
-    const response = await o.fetch(base + url, { method: q.method, headers, body: JSON.stringify(q.body) });
+    let response: Response | undefined;
+    try {
+      response = await o.fetch(base + url, { method: q.method, headers, body: JSON.stringify(q.body) });
+    } catch { /* A lost reply and a failed refresh can both follow a commit. */ }
+    if (!response || response.status >= 500) {
+      const status = response?.status ?? 0;
+      if (response) o.onResponse?.({ ...q, headers }, status, undo);
+      // Read only for accounting. Never adopt an unacknowledged revision for another write.
+      const stored = await read(kind, url, true).catch(() => undefined);
+      if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
+      if (!sameVersion(stored?.version, version)) {
+        // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
+        if (record.frameRecord) {
+          const now = stored?.frameRecord;
+          lostWrite(frameTheme(record), !!now && now.theme_json === record.frameRecord.theme_json);
+          lostWrite(record, !!now && now.frame_config_json === record.frameRecord.frame_config_json);
+        } else lostWrite(record, sameVersion(stored?.version, record.beforeVersion));
+      }
+      return status;
+    }
     const tag = response.headers.get("ETag");
     // A frame shows theme values. Carry forward only versions accepted by our own writes, including undo.
     if (response.ok && tag && kind === "funnel") {
@@ -997,13 +1080,12 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     }
     if (response.ok && tag && kind === "frame") {
       const themeTag = frameThemeTag(tag);
-      if (themeTag) records.get(`funnel:${record.targetId}`)!.version = themeTag;
+      if (themeTag) frameTheme(record).version = themeTag;
     }
-    if (response.ok && undo && kind === "frame") {
-      const reply: unknown = await response.json().catch(() => null);
-      if (isObj(reply) && isObj(reply.theme)) {
-        record.undoTheme = { looks: parseObj(reply.theme.looks), status: response.status };
-      }
+    if (response.ok && undo && record.frameRecord) {
+      // The revision proves both texts came back, even if the response body was cut.
+      const stored = tag ?? await read(kind, url, true).then(r => r.version).catch(() => undefined);
+      if (!sameVersion(stored, record.beforeVersion)) return 0;
     }
     if (response.ok && !undo) {
       written.delete(record);
@@ -1018,75 +1100,91 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
             if (Object.hasOwn(reply, key)) record.current[key] = reply[key];
           }
         }
-      } else if (isObj(reply)) {
+      } else if (kind !== "frame" && isObj(reply)) {
         record.current = recordBody(kind, reply, record.current);
-        if (kind === "frame" && isObj(reply.theme)) records.get(`funnel:${record.targetId}`)!.current = reply.theme;
       }
       record.tagged = !!tag;
-      record.version = tag || await snapshotVersion(record.current);
+      record.version = tag || await snapshotVersion(kind === "frame" && isObj(reply)
+        ? recordBody(kind, reply, record.current) : record.current);
     }
     o.onResponse?.({ ...q, headers }, response.status, undo);
     return response.status;
   };
-  for (const [index, { record, request }] of steps.entries()) {
+  const putPartLooks = async (request: SaveRequest, undo: boolean) => {
+    const { method, url, headers, body } = request;
+    const response = await o.fetch(base + url, { method, headers, body: JSON.stringify(body) });
+    o.onResponse?.(request, response.status, undo);
+    return response;
+  };
+  for (const [index, step] of steps.entries()) {
+    const { request } = step;
     let status: number;
     let failedRead: ReadFailure | undefined;
-    try { status = await send(record, request, false); } catch (error) {
+    let failure: unknown;
+    try {
+      if ("clearOld" in step) {
+        const response = await putPartLooks(request, false);
+        status = response.status;
+        if (response.ok) result.written.push({ url: request.url, status });
+        else failure = await response.json().catch(() => null);
+      } else {
+        status = await send(step.record, request, false);
+      }
+    } catch (error) {
       if (error instanceof ReadFailure) failedRead = error;
       status = 0;
     }
     if (status >= 200 && status < 300) continue;
-    const restored = new Set<SaveRecord>();
-    const unsaved = new Set<Edit>();
+    if ("clearOld" in step && (status === 0 || status >= 500)) {
+      // The PUT may have committed. Only a successful swap or a 412 rules out a retained removal.
+      const { before, after } = step.clearOld;
+      const undo = await putPartLooks({ ...request, body: { before: after, after: before } }, true).catch(() => undefined);
+      if (!undo?.ok && undo?.status !== 412) result.written.push({ url: request.url, status: 0 });
+    }
     const undoOrder = [...written].reverse();
-    // Restore the theme first because the frame PUT can move old colours into its looks.
+    // An unversioned frame still uses the ordinary PUT, so restore its theme first.
     for (const [i, frame] of undoOrder.entries()) {
       const theme = undoOrder[i + 1];
-      if (frame.kind === "frame" && theme?.kind === "funnel" && frame.targetId === theme.targetId) {
+      if (frame.kind === "frame" && !frame.frameRecord && theme?.kind === "funnel" && frame.targetId === theme.targetId) {
         [undoOrder[i], undoOrder[i + 1]] = [theme, frame];
       }
     }
     for (const done of undoOrder) {
       try {
+        const frame = done.kind === "funnel" ? records.get(recordKey("frame", done.targetId)) : undefined;
+        // A committed frame owns both columns. For a theme alone, guard the exact GET snapshot
+        // with our saved theme, even if the editor supplied a stale version for the frame PUT.
+        if (frame?.frameRecord && written.has(frame)) continue;
+        const record = frame?.frameRecord
+          ? { ...frame, version: advanceFrameTag(frame.beforeVersion, done.beforeVersion, done.version) }
+          : done;
         let ok = true;
-        const undo = restoreRecord(done);
+        const undo = restoreRecord(record);
         for (const q of undo) {
-          const code = await send(done, q, true);
+          const code = await send(record, q, true);
           if (code < 200 || code >= 300) ok = false;
         }
         if (ok) {
-          if (undo.length) restored.add(done);
-          result.written = result.written.filter(w => w.url !== done.url);
-          // Keep newly moved frame values. Only put back looks the funnel already had.
-          if (!done.undoTheme) continue;
-          const theme = records.get(`funnel:${done.targetId}`)!;
-          const looks: Obj = {};
-          for (const [role, values] of Object.entries(parseObj(theme.before.looks))) {
-            const now = parseObj(done.undoTheme.looks[role]);
-            const changed = Object.entries(parseObj(values)).filter(([key, value]) =>
-              value != null && JSON.stringify(value) !== JSON.stringify(now[key]));
-            if (changed.length) looks[role] = Object.fromEntries(changed);
-          }
-          if (!Object.keys(looks).length) continue;
-          const code = await send(theme, { method: "PUT", url: theme.url, body: { looks } }, true).catch(() => 0);
-          if (code < 200 || code >= 300) {
-            restored.delete(theme);
-            result.written = result.written.filter(w => w.url !== theme.url);
-            result.written.push({ url: theme.url, status: done.undoTheme.status });
-            for (const step of steps) if (step.record === theme) unsaved.add(step.edit);
+          for (const target of done.frameRecord ? [done, frameTheme(done)] : [done]) {
+            if (undo.length) restored.add(target);
+            result.written = result.written.filter(w => w.url !== target.url);
           }
         }
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
     }
-    if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored: restored.size };
+    if (status === 409 || status === 412) result.conflict = { url: request.url, status, restored: restored.size };
     // Include restored, failed and unsent edits once, even when an edit spans multiple records.
     const retained = new Set(result.written.map(w => w.url));
-    for (const [i, step] of steps.entries()) {
-      if (i >= index || !retained.has(step.record.url)) unsaved.add(step.edit);
+    const unsaved = new Set<Edit>();
+    for (const [i, item] of steps.entries()) {
+      if ("record" in item && (i >= index || !retained.has(item.record.url))) unsaved.add(item.edit);
     }
     const reason = failedRead?.message ?? (status ? `Could not save the changes (${status}). Reload and retry.`
       : "Could not save the changes. Check your connection and retry.");
-    for (const item of unsaved) reject(item, reason, failedRead ? "read" : "write");
+    const phase = failedRead ? "read" : "write";
+    for (const item of unsaved) reject(item, reason, phase);
+    // The last step either failed itself or was never sent.
+    rejectClearOld(reason, phase, failure);
     return result;
   }
   return { ...result, ok: true };
