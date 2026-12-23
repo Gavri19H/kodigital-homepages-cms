@@ -382,6 +382,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(about(after, /^color/), "another note takes the look").not.toEqual([]);
   }, TIMEOUT);
 
+  // The guard beside it: only a place is left out. A layout is behaviour too, and the press stores it for the kind as today
+  // (PLAN-P05 §5.1 W20). Planted: a press that leaves out every behaviour value.
+  it("a Reviews part: its layout is still stored for the whole kind, and another Reviews part draws it", async () => {
+    const plain = part("part-reviews", 1);
+    delete (plain.props as Obj).layout;
+    only("part-reviews", { "props.layout": "carousel" });
+    const before = await draw(first, [plain]);
+    await press("part-reviews", first);
+    expect.soft(asked, "the press got as far as its question").toHaveLength(1);
+    expect.soft(held(entries()["part-reviews"], "props.layout"), "the layout stored for the kind").toBe("carousel");
+    expect(about(between(before, 0, await draw(first, [plain])), /^flex-basis/), "another part takes the layout").not.toEqual([]);
+  }, TIMEOUT);
+
   P01_READ.it(P01_READ.name("old data reads as the theme's look, a part's own value as different here"), async () => {
     const panel = async () => {
       await editor.open("part-email", 1280);
