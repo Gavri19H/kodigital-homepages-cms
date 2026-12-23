@@ -9,6 +9,7 @@ export async function adminBrowser(db: CatalogueDb) {
   const browser = await chromium.launch({ args: ["--single-process"] });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
+  // The cases check that a result comes, not how fast; a missing one stays red. Macs keep 2 s, so a slow editor shows there.
   page.setDefaultTimeout(process.env.GITHUB_ACTIONS === "true" ? 20_000 : 2000);
   const origin = "https://editor.invalid";
   const requests: Array<{ method: string; path: string; status: number; body: string | null; reply?: string }> = [];
