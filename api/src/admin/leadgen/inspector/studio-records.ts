@@ -935,18 +935,25 @@ export function studioRecordsScript(): string {
       Object.keys(body.fields || {}).forEach(function (key) { reasons.push(body.fields[key]); });
       lookMessage(reasons.length ? reasons.join(' ') : error.message || String(error));
     }
+    // The look's values in a theme record of the funnel; returns the paths that changed.
+    function putDefaults(record, look, values) {
+      var paths = [];
+      look.targets.forEach(function (target) {
+        if (copyPath(record, values, target.path.split('.'), 0)) paths.push(target.path);
+      });
+      // An exact corner size wins over the named one, so the card would keep its old corners.
+      if (own(values.card_defaults, 'radius') && values.card_defaults.radius !== undefined &&
+        copyPath(record, {}, ['card_defaults', 'radius_px'], 0)) paths.push('card_defaults.radius_px');
+      return paths;
+    }
     function keepBesideSavedTheme(look, values, reference) {
       return Promise.resolve(savedThemeRecord.read()).then(function (theme) {
         if (!theme) throw new Error(savedThemeRecord.why);
-        var paths = [];
         if (!own(theme, 'id')) {
           // The saved theme is gone: the funnel's own theme replaces the dangling reference (as its own style rows do).
           var inline = JSON.parse(JSON.stringify(reference));
           delete inline.theme_id;
-          paths.push('theme_id');
-          look.targets.forEach(function (target) {
-            if (copyPath(inline, values, target.path.split('.'), 0)) paths.push(target.path);
-          });
+          var paths = ['theme_id'].concat(putDefaults(inline, look, values));
           return Promise.resolve(funnelTheme.write(inline, paths)).then(function () {
             inspector.records('funnel-theme', funnelTheme);
           });
@@ -967,6 +974,11 @@ export function studioRecordsScript(): string {
             if (!reply.body.theme || reply.body.theme.theme_id !== theme.id) throw new Error(assignmentChanged);
             var headers = { 'Content-Type': 'application/json' };
             if (reply.etag) headers['If-Match'] = reply.etag;
+            // As in putDefaults; null also switches off the saved theme's exact size, for this funnel only.
+            var ownCard = reply.body.own && reply.body.own.card_defaults;
+            if (own(edited.card_defaults, 'radius') && (own(ownCard, 'radius_px') || own(theme.card_defaults, 'radius_px'))) {
+              edited.card_defaults.radius_px = null;
+            }
             return request(url, { method: 'PUT', headers: headers, body: JSON.stringify(funnelOwnBody(reply.body, theme, edited)) });
           });
         }).then(function () {
@@ -1022,7 +1034,9 @@ export function studioRecordsScript(): string {
         });
         return;
       }
-      if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? Parts that set their own look keep it.')) return;
+      if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? ' +
+        (values.card_defaults && values.card_defaults.radius !== undefined ? 'This also replaces an exact card corner set for this funnel. ' : '') +
+        'Parts that set their own look keep it.')) return;
       // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
       promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
         if (!record) throw new Error(funnelTheme.why);
@@ -1030,10 +1044,7 @@ export function studioRecordsScript(): string {
         // other funnels share, is never written. A saved theme deleted since is no saved theme.
         if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
         var next = JSON.parse(JSON.stringify(record));
-        var paths = [];
-        look.targets.forEach(function (target) {
-          if (copyPath(next, values, target.path.split('.'), 0)) paths.push(target.path);
-        });
+        var paths = putDefaults(next, look, values);
         return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
           if (paths.length) inspector.records('funnel-theme', funnelTheme);
         });

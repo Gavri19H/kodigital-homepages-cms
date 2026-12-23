@@ -410,7 +410,12 @@ ${shared}
           });
         });
       },
-      populate: function (record, slot) { slot.p13.pending = undefined; p13Note(slot, ''); },
+      populate: function (record, slot) {
+        // studio-records.ts hides this row for parts without a funnel default of their own; this widget draws it.
+        var row = slot.closest('[data-insp-control]');
+        if (row) row.hidden = false;
+        slot.p13.pending = undefined; p13Note(slot, '');
+      },
       collect: function (scratch, slot, ctx) {
         var pending = slot.p13.pending, rules = scratch.rules, row = rules && rules[ctx.row];
         if (!pending || !row) return;
