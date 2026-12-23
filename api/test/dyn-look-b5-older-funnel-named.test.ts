@@ -99,6 +99,7 @@ describe.skipIf(!hasSqlite)("a refused engine switch names the funnel that is in
     const before = stored(), { status, json } = await call("PATCH", `/sections/${s.public_id}`, { content_json: newer });
     expect(status).toBe(409);
     expect(json.error).toContain('"Harbour · A1", "Harbour · A2", "Harbour · A3" and 2 more still run the older engine');
+    expect(json.error, "a copy would stand in an old funnel too").not.toContain("copy");
     expect(json.funnels).toHaveLength(5);
     expect(stored()).toEqual(before);
   });

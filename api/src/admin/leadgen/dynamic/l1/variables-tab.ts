@@ -609,7 +609,7 @@ export const L1_TAB_SCRIPT = `
       }
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
-        return [response.status === 409 ? ${JSON.stringify(STALE_SAVE_MESSAGE)} : result.error || 'Could not save variables.'];
+        return [response.status === 409 && !result.funnels ? ${JSON.stringify(STALE_SAVE_MESSAGE)} : result.error || 'Could not save variables.'];
       });
     }).catch(function () {
       return ['Could not save variables.'];
