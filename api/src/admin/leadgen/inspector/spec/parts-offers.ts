@@ -1,6 +1,7 @@
 import { RENEWAL_LINE_TOKENS } from "../../../../public/leadgen/dynamic/l9/model";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { CONDITION_EDITOR_SCRIPT } from "../../dynamic/l7/condition-editor";
+import { TIMED_SENTENCE_SCRIPT } from "../../dynamic/l9/inspector-plans";
 import { checkoutMessageGroups } from "../../dynamic/l9/inspector";
 import { VISITOR_RULE_FIELDS } from "../../rule-fields-visitor";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
@@ -384,8 +385,9 @@ export function offerFieldsScript(): string {
       showKeptSource();
     }
     // INT-M19 ruling: a payment-only Checkout (the walk-fit payment sheet) stores its own timed exit price list
-    // (props.timed_list, l9/client/pay.ts) and nothing else edits it, so its Offer-from slot keeps that one list,
-    // in plain words. Every other Checkout shows only the catalogue's Offer-from select.
+    // (props.timed_list, l9/client/pay.ts) and nothing else edits it, so its Offer-from slot keeps that one list.
+    // Every other Checkout shows only the catalogue's Offer-from select.
+    ${TIMED_SENTENCE_SCRIPT}
     function showTimedList(slot) {
       var form = slot.querySelector('[data-l9-plans-settings]');
       var timed = form && form.querySelector('[data-l9-timed]');
@@ -395,7 +397,14 @@ export function offerFieldsScript(): string {
       var paymentOnly = !!(plans && payment && !plans.checked && payment.checked && (!mode || mode.value === 'buy'));
       form.hidden = !paymentOnly;
       Array.prototype.forEach.call(form.children, function (child) { if (child !== timed) child.hidden = true; });
-      timed.querySelector('legend').textContent = 'Price list during the timer';
+      function head() { timed.querySelector('legend').textContent = timedSentence(timed); }
+      if (!slot.timedSentence) {
+        slot.timedSentence = true;
+        // The timers arrive later, and taking the price list out empties them.
+        Array.prototype.forEach.call(timed.querySelectorAll('select'), function (select) { select.addEventListener('change', head); });
+        if (typeof MutationObserver === 'function') new MutationObserver(head).observe(timed.querySelector('#l9-timed-timer'), { childList: true });
+      }
+      head();
     }
     // "Show" (WI-37): one switch per thing the Checkout can show, in all three of its panels. With Payment off the same part
     // opens the Plan cards panel, so the way back on has to stand there too. The switches drive the group's own inputs.

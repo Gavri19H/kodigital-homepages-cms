@@ -710,7 +710,18 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
 
 // V2 keeps the existing group as the source of offer, product, variant and timer
 // choices. Its collector and variable picker still receive their original inputs.
+// WI-37: the prototype's row is a sentence with the picked timer's name; a timer the quote doesn't list has no name to
+// show. Shared by the Plan cards row and the payment-only Checkout (inspector/spec/parts-offers.ts).
+export const TIMED_SENTENCE_SCRIPT = `function timedSentence(timed) {
+    var select = timed.querySelector('#l9-timed-timer');
+    var timer = Array.prototype.filter.call(select.querySelectorAll('option'), function (option) {
+      return option.value && option.value === select.value && option.textContent !== 'Custom (kept)';
+    })[0];
+    return 'Sale price until ' + (timer ? timer.textContent : 'a timer') + ' ends';
+  }`;
+
 export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
+  ${TIMED_SENTENCE_SCRIPT}
   if (typeof widgets === 'undefined' || !widgets.checkout) return;
   var adapter = widgets.checkout, populate = adapter.populate, collect = adapter.collect;
   var entry = 'part-plan-cards/', anchor = entry + 'content/offer-from';
@@ -1033,10 +1044,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
       });
     });
     add(host, 'p', timed.querySelector('[role="status"]').textContent).setAttribute('role', 'status');
-    // The prototype's row is a sentence with the picked timer's name; a timer the quote doesn't list has no name to show.
-    var picked = timed.querySelector('#l9-timed-timer');
-    var timer = children(picked, 'option').filter(function (o) { return o.value && o.value === picked.value && o.textContent !== 'Custom (kept)'; })[0];
-    host.parentNode.querySelector('.form-label').textContent = 'Sale price until ' + (timer ? timer.textContent : 'a timer') + ' ends';
+    host.parentNode.querySelector('.form-label').textContent = timedSentence(timed);
   }
   function keepSource(select) {
     children(select, 'option').forEach(function (option) {
