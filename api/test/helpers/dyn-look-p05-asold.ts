@@ -219,10 +219,11 @@ async function world() {
   /** Check 7's helper runs Studio's painters only for a screen with a bars chart, or one named part-beforeafter
    *  (REQUESTS, P05 to P01, 23 Dec): give it that in the canvas and Preview, on both sides. */
   const forStudio = (section: Row): Row => {
-    const text = String(section.content_json), content = parse(text);
+    // That helper takes the drawing when the slowest chart has finished, in real time: a ring that turns again stood anywhere. It turns once there.
+    const text = String(section.content_json).replace(/"ring_repeat":"loop"/g, '"ring_repeat":"once"'), content = parse(text);
     if (/"compare":\{/.test(text)) return { ...section, section_name: "part-beforeafter" };
     return /"type":"Visual"/.test(text) && !/"kind":"bars"/.test(text)
-      ? { ...section, content_json: JSON.stringify({ ...content, components: [...content.components, bars] }) } : section;
+      ? { ...section, content_json: JSON.stringify({ ...content, components: [...content.components, bars] }) } : text === section.content_json ? section : { ...section, content_json: text };
   };
   /** The entry's screen in the four places. The page and Play show it first of three, so a row that shows later steps has some. */
   const draw = (entry: string, s: Stored): Promise<Record<Place, string>> => stored(entry, s, async () => {
@@ -368,7 +369,9 @@ function readInPage({ roots, detail }: { roots: string[]; detail?: [number, numb
   return all.map((own: any) => {
     if (!own) return { shown: false, rect: null, css: [], around: [], motion: [] };
     const { root, inside, around } = elements(own), sum = (e: any) => digest(Object.values(css(e)).join("|"));
-    return { shown: own.getClientRects().length > 0, rect: strip(own), css: inside.map(sum), around: around.map(sum),
+    // A number with units hides its own field and draws others in the same box: that box is what the visitor sees.
+    const drawn = (e: any) => e.getClientRects().length > 0, face = own.matches("input") && !drawn(own) && inside.some((e: any) => e.matches("input") && drawn(e)) ? root : own;
+    return { shown: drawn(face), rect: strip(face), css: inside.map(sum), around: around.map(sum),
       motion: ((w.__p05 ?? []) as { el: any; text: string }[]).filter(m => root.contains(m.el)).map(m => `${inside.indexOf(m.el)} ${m.text}`).sort() };
   });
 }
@@ -377,7 +380,9 @@ const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2
   window.__p05look = () => { for (const a of document.getAnimations()) { if (!a.effect || !a.effect.target) continue;
     const t = a.effect.getTiming(), text = JSON.stringify([a.constructor.name, a.effect.pseudoElement, t.delay, t.duration, t.iterations, t.fill, t.easing, t.direction, a.effect.getKeyframes()]);
     if (!window.__p05.some(m => m.el === a.effect.target && m.text === text)) window.__p05.push({ el: a.effect.target, text }); } };
-  document.addEventListener("animationstart", window.__p05look, true); }`; // a short one can be over before the first look
+  document.addEventListener("animationstart", window.__p05look, true); // a short one can be over before the first look
+  // Page time runs faster than frames are drawn: an entrance can begin and end between two of them. The product starts them by many marks, so after every change of the page it is looked at at once.
+  new MutationObserver(window.__p05look).observe(document, { subtree: true, childList: true, attributes: true }); }`;
 
 interface Shot { page: Page; seen: Seen[]; png: Buffer }
 async function camera() {
@@ -385,30 +390,47 @@ async function camera() {
   // Two drawings of one page must be the same pixels: pictures are decoded before the frame is drawn, and a frame is drawn whole, by one thread.
   const browser: Browser = await chromium.launch({ args: ["--disable-checker-imaging", "--disable-partial-raster", "--disable-threaded-animation", "--num-raster-threads=1"] });
   let loads = 0;
+  const loading = new WeakMap<Page, Set<unknown>>(), CALLS = /^(fetch|xhr|ping)$/;
   const open = async (html: string, width: number, leave: boolean): Promise<Page> => {
     // A context of its own: pages of one context share one clock, and several are open at once.
     const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, timezoneId: "UTC", locale: "en-US" });
     await context.addInitScript(WATCH);
     const page = await context.newPage();
     loads++;
+    const open = new Set<unknown>();
+    let broken = "";
+    loading.set(page, open);
+    page.on("request", r => { if (!CALLS.test(r.resourceType())) open.add(r); });
+    for (const end of ["requestfinished", "requestfailed"] as const) page.on(end as "requestfinished", r => { open.delete(r); });
     await page.clock.install({ time: new Date("2026-12-14T12:00:00Z") });
     await page.clock.pauseAt(new Date("2026-12-14T13:00:00Z")); // far enough that a slow machine never gets there first
+    // The stopped clock starts at the real milliseconds between those two calls, its frames at 0: a turning ring stood elsewhere on every load.
+    await page.addInitScript(`{ const c = globalThis.__pwClock?.controller; performance.now(); if (typeof c?._now?.ticks !== "number") throw new Error("the stopped clock's start cannot be set"); c._now.ticks = 0; }`);
+    page.on("pageerror", e => { if (/stopped clock's start/.test(e.message)) broken = e.message; });
     await page.route("**/*", route => {
       const url = new URL(route.request().url());
       if (url.href === ORIGIN + "/") return route.fulfill({ contentType: "text/html", body: html });
       if (url.pathname === "/media/allparts/right.webp") return route.fulfill({ contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#f0c9a8"/></svg>' });
-      if (/^(fetch|xhr|ping)$/.test(route.request().resourceType())) return; // left open: an answer would race the stopped clock
+      if (CALLS.test(route.request().resourceType())) return; // left open: an answer would race the stopped clock
       const js = url.origin === ORIGIN && url.pathname.startsWith(DYN_PATH) ? runtimeScript(url.pathname + url.search) : undefined;
       return js === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: js });
     });
     await page.goto(ORIGIN + "/", { waitUntil: "load" });
     if (leave) await page.evaluate('document.dispatchEvent(new MouseEvent("mouseleave", { clientY: -1 }))');
+    if (broken) throw new Error(broken);
     await run(page, RUN_MS);
     return page;
   };
   const run = async (page: Page, ms: number) => {
-    for (let t = 0; t < ms; t += 500) { await page.evaluate("window.__p05look()"); await page.clock.runFor(500); await page.evaluate("document.fonts.ready.then(() => 0)"); }
+    for (let t = 0; t < ms; t += 500) {
+      // The stopped clock waits for a script still on its way: a chart or an entrance that starts late would stand at another moment.
+      for (let i = 0; loading.get(page)?.size; i++) { if (i === 500) throw new Error("a script or picture did not arrive in 5 s"); await new Promise(r => setTimeout(r, 10)); }
+      await page.evaluate(`window.__p05look(); for (const a of document.getAnimations()) if (a.playState === "running" && a.effect && a.effect.getComputedTiming().endTime !== Infinity) a.finish();`);
+      await page.screenshot({ clip: { x: 0, y: 0, width: 1, height: 1 } }); // a frame is drawn: what waits for one (an animation's end, a part coming into view) happens now
+      await page.clock.runFor(500);
+      await page.evaluate("document.fonts.ready.then(() => 0)");
+    }
   };
   const read = async (page: Page, roots: string[]): Promise<Shot> => ({ page,
     // The picture first: it brings every finite animation to its end, for both sides alike.
