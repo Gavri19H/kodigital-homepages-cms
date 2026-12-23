@@ -599,8 +599,9 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
   return [{ method: "PATCH", url: `${LG}/sections/${id}`, body, ...(revision && { headers: { "If-Match": revision } }) }];
 }
 
-// The proposal helpers are pure. In particular, undo puts cleared fields back, not just the previous look values.
+// Batch saves and undo
 import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/save-plan";
+import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
 import { sha256Hex } from "../../../leadgen/meta-hash";
 import type { LookChange, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS } from "./map/index";
@@ -610,9 +611,10 @@ export type { LookChange, SaveLooksOptions, SaveLooksResult } from "./foundation
 
 type SaveRequest = SaveLooksResult["requests"][number];
 type ReadRequest = { method: "GET"; url: string };
+type RefusalPhase = "check" | "read" | "write";
 type BatchOptions = SaveLooksOptions & {
-  // Keep transport details out of the returned refusals. The copy log also needs the original target and part.
-  onRefused?(index: number, refusal: Refused, phase: "check" | "write"): void;
+  // The copy log also needs the original target and part.
+  onRefused?(index: number, refusal: Refused, phase: RefusalPhase): void;
   onResponse?(request: ReadRequest | SaveRequest, status: number, undo: boolean): void;
 };
 type KeysOnly = { scope: LookScope; dryRun: true; fetch?: never };
@@ -735,13 +737,18 @@ function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   return Object.keys(body).length ? [{ method: "PATCH", url, body }] : [];
 }
 
-// Some admin projections (notably funnel theme and frame) have no server ETag. Compare their own stored
-// fields on a fresh read before writing, including on undo. Never use a wildcard or hash the resolved theme.
+// If a transport omits the ETag, compare fresh snapshots before writing, including on undo.
 async function snapshotVersion(body: Obj): Promise<string> {
   const value = JSON.stringify(body, (_, v: unknown) => isObj(v)
     ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
   return `"look-${await sha256Hex(value)}"`;
 }
+
+function writeHeaders(version: string) {
+  return { ...LOOK_VERSION, "Content-Type": "application/json", "If-Match": version };
+}
+
+class ReadFailure extends Error {}
 
 async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Promise<SaveLooksResult> {
   const result: SaveLooksResult = { ok: false, refused, requests: [], written: [] };
@@ -750,9 +757,9 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
   const steps: { edit: Edit; record: SaveRecord; request: SaveRequest }[] = [];
   const read = async (kind: RecordKind, path: string, undo = false) => {
     const url = kind === "funnel" ? path + "?looks=1" : path;
-    const response = await o.fetch(base + url, { method: "GET" });
+    const response = await o.fetch(base + url, { method: "GET", headers: LOOK_VERSION });
     o.onResponse?.({ method: "GET", url }, response.status, undo);
-    if (!response.ok) throw new Error("Unable to read the current settings.");
+    if (!response.ok) throw new ReadFailure(`Could not load the settings (${response.status}). Reload and retry.`);
     const reply: unknown = await response.json();
     if (!isObj(reply)) throw new Error("Unable to read the current settings.");
     const body = recordBody(kind, reply);
@@ -760,21 +767,20 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
     return { body, version: tag || await snapshotVersion(body), tagged: !!tag };
   };
   const load = async (kind: RecordKind, targetId: string, url: string) => {
-    const saved = records.get(url);
+    const key = `${kind}:${targetId}`;
+    const saved = records.get(key);
     if (saved) return saved;
     const { body, version, tagged } = await read(kind, url);
-    // An untagged frame has a separate projection from the funnel theme, even though they share an id.
-    const opened = kind === "frame" && !tagged ? undefined : o.versions?.[targetId];
-    const record = { kind, targetId, url, before: body, current: body, tagged, version: opened || version };
-    records.set(url, record);
+    const record = { kind, targetId, url, before: body, current: body, tagged, version: o.versions?.[key] ?? version };
+    records.set(key, record);
     return record;
   };
-  const reject = ({ index, change }: Edit, reason: string, phase: "check" | "write") => {
+  const reject = ({ index, change }: Edit, reason: string, phase: RefusalPhase) => {
     const keys = Object.keys(change.changes);
     if (!keys.length && change.control) keys.push(change.control.id);
     for (const key of keys) {
       const refusal = { role: change.role, key, reason };
-      if (phase === "check") refused.push(refusal);
+      refused.push(refusal);
       o.onRefused?.(index, refusal, phase);
     }
   };
@@ -790,7 +796,10 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
       } else {
         record = await load(scope, targetId, `${LG}/${scope === "theme" ? "themes" : "sections"}/${id}`);
       }
-    } catch { return { ...result, requests: [] }; }
+    } catch (error) {
+      reject(edit, error instanceof ReadFailure ? error.message : "Could not load the settings. Reload and retry.", "read");
+      return { ...result, requests: [] };
+    }
     let mapped: ChangesByRole | undefined;
     const planner = edit.change.control ? lookSavePlanner({
       declareElements,
@@ -815,8 +824,8 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
       const requests = lookSaveRequests(planner({ scope, targetId, current, rows: MAP_ROWS,
         ...(control ? { control } : { role, changes }) }));
       for (const q of requests) {
-        const target = records.get(q.url)!;
-        const request = { ...q, headers: { "Content-Type": "application/json", "If-Match": target.version } };
+        const target = frame && q.url === frame.url ? frame : record;
+        const request = { ...q, headers: writeHeaders(target.version) };
         steps.push({ edit: item, record: target, request });
         result.requests.push(request);
         target.current = afterRequest(target.kind, target.current, request);
@@ -848,9 +857,19 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
   const send = async (record: SaveRecord, q: LookSaveRequest, undo: boolean): Promise<number> => {
     const { kind, url, version } = record;
     if (!record.tagged && (await read(kind, url, undo)).version !== version) return 412;
-    const headers = { "Content-Type": "application/json", "If-Match": version };
+    const headers = writeHeaders(version);
     q.headers = headers;
     const response = await o.fetch(base + url, { method: q.method, headers, body: JSON.stringify(q.body) });
+    const tag = response.headers.get("ETag");
+    // A frame shows theme values. Carry forward only versions accepted by our own writes, including undo.
+    if (response.ok && tag && kind === "funnel") {
+      const frame = records.get(`frame:${record.targetId}`)!;
+      frame.version = advanceFrameTag(frame.version, version, tag);
+    }
+    if (response.ok && tag && kind === "frame") {
+      const themeTag = frameThemeTag(tag);
+      if (themeTag) records.get(`funnel:${record.targetId}`)!.version = themeTag;
+    }
     if (response.ok && !undo) {
       written.delete(record);
       written.add(record);
@@ -864,8 +883,10 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
             if (Object.hasOwn(reply, key)) record.current[key] = reply[key];
           }
         }
-      } else if (isObj(reply)) record.current = recordBody(kind, reply, record.current);
-      const tag = response.headers.get("ETag");
+      } else if (isObj(reply)) {
+        record.current = recordBody(kind, reply, record.current);
+        if (kind === "frame" && isObj(reply.theme)) records.get(`funnel:${record.targetId}`)!.current = reply.theme;
+      }
       record.tagged = !!tag;
       record.version = tag || await snapshotVersion(record.current);
     }
@@ -880,18 +901,19 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
     for (const done of [...written].reverse()) {
       try {
         let ok = true;
-        for (const q of restoreRecord(done)) {
+        const undo = restoreRecord(done);
+        for (const q of undo) {
           const code = await send(done, q, true);
           if (code < 200 || code >= 300) ok = false;
         }
         if (ok) {
-          restored++;
+          if (undo.length) restored++;
           result.written = result.written.filter(w => w.url !== done.url);
         }
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
     }
     if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored };
-    reject(edit, "The changes could not be saved.", "write");
+    reject(edit, status ? `Could not save the changes (${status}). Reload and retry.` : "Could not save the changes. Check your connection and retry.", "write");
     return result;
   }
   return { ...result, ok: true };

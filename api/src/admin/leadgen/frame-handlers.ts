@@ -147,14 +147,14 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
   const view = stored && frameForValidation(stored, funnel.theme_json);
 
   // ?switch_to (04 §4.3, C5) previews a per-group merge and confirmations.
-  // Its revision belongs to the stored frame. Only Save persists the switch.
+  // The revision covers the stored frame and theme before the switch.
   const switchTo = c.req.query("switch_to");
   if (switchTo !== undefined && switchTo.trim() !== "") {
     const { merged, confirmations } = computeTemplateSwitch(
       view as StoredFrameConfig | null,
       switchTo.trim(),
     );
-    return recordJson(c, funnel.frame_config_json, { merged, confirmations });
+    return recordJson(c, funnel.frame_config_json, { merged, confirmations }, funnel.theme_json);
   }
 
   const savedDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
@@ -167,17 +167,17 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
     const validation = validateFrameConfig(view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   }
-  return recordJson(c, funnel.frame_config_json, projection);
+  return recordJson(c, funnel.frame_config_json, projection, funnel.theme_json);
 }
 
-import { guardRecord, recordJson, staleRecord } from "./record-etag";
+import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
 export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
-  const guarded = await guardRecord(c, funnel.frame_config_json);
+  const guarded = wantsLookVersion(c) && await guardRecord(c, funnel.frame_config_json, funnel.theme_json);
   if (guarded instanceof Response) return guarded;
 
   const raw = body["frame_config_json"];
@@ -215,29 +215,29 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     projection["frame_config"] = await frameLooksShown(c, funnel, raw, view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
     projection["bumped_variants"] = 0;
-    return recordJson(c, serialized, projection);
+    return recordJson(c, serialized, projection, funnel.theme_json);
   }
   // Slice 3.1c: a save that would switch the funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { frame_config_json: serialized, theme_json: themeJson })] });
   if (refused) return c.json(refused, 409);
 
-  // A mapped frame edit can also write through to the theme. Protect both columns in that case.
-  const guardTheme = guarded && themeJson !== undefined;
+  // The frame projection reads both columns and mapped edits can write both.
   const update = await c.env.DB.prepare(
     "UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = COALESCE(?, theme_json), updated_at = unixepoch() WHERE id = ?" +
-    (guarded ? " AND frame_config_json IS ?" : "") +
-    (guardTheme ? " AND theme_json IS ?" : ""),
-  ).bind(serialized, themeJson ?? null, funnel.id,
-    ...(guarded ? [funnel.frame_config_json] : []), ...(guardTheme ? [funnel.theme_json] : [])).run();
+    (guarded ? " AND frame_config_json IS ? AND theme_json IS ?" : ""),
+  ).bind(serialized, themeJson ?? null, funnel.id, ...(guarded ? [funnel.frame_config_json, funnel.theme_json] : [])).run();
   if (guarded && update.meta.changes === 0) return staleRecord(c);
   // 03 §3.1: the bump is what makes a frame edit reach visitors.
   const bumped = await refreshFunnelFrame(c, funnel);
 
   const projection = frameProjection(view, savedDefaults);
-  projection["frame_config"] = await frameLooksShown(c, { ...funnel, theme_json: themeJson ?? funnel.theme_json }, raw, view);
+  const savedTheme = themeJson ?? funnel.theme_json;
+  projection["frame_config"] = await frameLooksShown(c, { ...funnel, theme_json: savedTheme }, raw, view);
+  // A versioned batch needs the accepted write-through for later edits and undo.
+  if (themeJson !== undefined && wantsLookVersion(c)) projection["theme"] = parsedJsonRecord(themeJson);
   projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   projection["bumped_variants"] = bumped;
-  return recordJson(c, serialized, projection);
+  return recordJson(c, serialized, projection, savedTheme);
 }
 
 // S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
@@ -322,7 +322,7 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
-  const guarded = await guardRecord(c, funnel.theme_json);
+  const guarded = wantsLookVersion(c) && await guardRecord(c, funnel.theme_json);
   if (guarded instanceof Response) return guarded;
 
   // C-34: {dyn} alone sets only the funnel's own saved-theme style settings, group by group (null clears a group).

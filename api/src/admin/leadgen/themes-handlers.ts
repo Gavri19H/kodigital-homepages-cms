@@ -763,7 +763,7 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   return c.json({ item: record, items: Object.values(next), ...(warning && { cache_refresh_warning: warning }) }, 201);
 }
 
-import { guardRecord, recordJson, staleRecord } from "./record-etag";
+import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
 export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const id = (c.req.param("id") ?? "").trim();
@@ -774,7 +774,7 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
-  const guarded = await guardRecord(c, current);
+  const guarded = wantsLookVersion(c) && await guardRecord(c, current);
   if (guarded instanceof Response) return guarded;
 
   const { value, errors } = validateThemeBody(body, current);
