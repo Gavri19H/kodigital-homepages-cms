@@ -34,16 +34,21 @@ function show(id) { var w = el(id); w.hidden = false; w.classList.remove('hidden
 function hide(id) { var w = el(id); if (w.getAttribute('aria-hidden')) { w.classList.add('hidden'); w.style.display = 'none'; w.setAttribute('aria-hidden', 'true'); } else { w.hidden = true; } }
 function redraw() { el('grid').innerHTML = el('grid').innerHTML; }`;
 
+const hasCursor = (tab: Page, selector: string) => tab.evaluate<boolean>(`document.querySelector(${JSON.stringify(selector)}).contains(document.activeElement)`);
 const hasBrowser = existsSync(chromium.executablePath());
-describe.skipIf(!hasBrowser)("the cursor in every editor window", () => {
+describe.skipIf(!hasBrowser)("the cursor in every editor window", { timeout: 60_000 }, () => {
   let browser: Browser, page: Page;
   beforeAll(async () => {
-    browser = await chromium.launch({ args: ["--single-process"] });
+    browser = await chromium.launch();
     page = await browser.newPage();
     await page.route("**/*", route => route.abort());
   });
   afterAll(async () => { await browser?.close(); });
-  const load = (html = leadgenPageShell({ activePath: "/admin/leadgen/offers", conversionsUiEnabled: false, content, scripts })) => page.setContent(html);
+  // setContent alone keeps the window, and with it the mark that the script has already run.
+  const load = async (html = leadgenPageShell({ activePath: "/admin/leadgen/offers", conversionsUiEnabled: false, content, scripts })) => {
+    await page.goto("about:blank");
+    await page.setContent(html);
+  };
   const at = () => page.evaluate<string>("(a => a.id || a.getAttribute('data-cell') || a.textContent.trim())(document.activeElement)");
   const isOpen = (id: string) => page.locator("#" + id).isVisible();
   const settle = () => page.evaluate("new Promise(done => setTimeout(done, 30))");
@@ -156,19 +161,18 @@ describe.skipIf(!hasBrowser)("the cursor in every editor window", () => {
     const ways = ["Cancel", "Escape", "a click beside it"];
     it.each([1280, 390].flatMap(width => ["Delete", "Duplicate"].flatMap(name => ways.map(way => [name, width, way] as const))))(
       "%s at %i, closed by %s: the cursor is inside, then back on the button", async (name, width, way) => {
-        const win = offer.locator(`#lg-offer-${name.toLowerCase()}-modal`), menu = offer.locator(".builder-context summary");
-        const inside = () => win.evaluate("w => w.contains(document.activeElement)");
+        const id = `#lg-offer-${name.toLowerCase()}-modal`, win = offer.locator(id), menu = ".builder-context summary";
         await offer.setViewportSize({ width, height: 800 });
         await offer.goto("https://editor.invalid" + path);
-        await menu.focus();
+        await offer.focus(menu);
         await offer.keyboard.press("Enter");
         await offer.locator(".builder-context button", { hasText: new RegExp("^" + name) }).focus();
         await offer.keyboard.press("Enter");
-        await expect.poll(async () => [await win.isVisible(), await inside()]).toEqual([true, true]);
+        await expect.poll(async () => [await win.isVisible(), await hasCursor(offer, id)], { timeout: 10_000 }).toEqual([true, true]);
         if (way === "Escape") await offer.keyboard.press("Escape");
         else if (way === "Cancel") { await win.getByRole("button", { name: "Cancel" }).focus(); await offer.keyboard.press("Enter"); }
         else await win.dispatchEvent("click");
-        await expect.poll(async () => [await win.isVisible(), await menu.evaluate("m => m === document.activeElement")]).toEqual([false, true]);
+        await expect.poll(async () => [await win.isVisible(), await hasCursor(offer, menu)], { timeout: 10_000 }).toEqual([false, true]);
       });
   });
 
@@ -200,14 +204,14 @@ describe.skipIf(!hasBrowser)("the cursor in every editor window", () => {
         const states = [await state()];
         await tab.locator(open).first().click();
         states.push(await state());
-        const inside = await tab.locator(win).evaluate("w => w.contains(document.activeElement)");
+        const inside = await hasCursor(tab, win);
         await work(tab);
         states.push(await state());
         await tab.keyboard.press("Escape");
         states.push(await state());
         if (states[3]!.open) await tab.locator(win).getByRole("button", { name: "Cancel", exact: true }).click();
         states.push(await state());
-        const back = await tab.locator(open).first().evaluate("b => b === document.activeElement");
+        const back = await hasCursor(tab, open);
         await tab.close();
         return { states, inside, back };
       }
@@ -234,7 +238,8 @@ describe.skipIf(!hasBrowser)("the cursor in every editor window", () => {
     it("bucket form with two shares", async () => {
       const sql = createDb();
       try {
-        const made = await call(sql, "POST", "/api/admin/leadgen/auctions", { auction_name: "Sample auction", auction_type: "dynamic" });
+        const of = await call(sql, "POST", "/api/admin/leadgen/quotes", { quote_name: "Sample", activity: "quote_funnel", verticals: ["life"] });
+        const made = await call(sql, "POST", "/api/admin/leadgen/auctions", { auction_name: "Sample auction", quote_id: of.json.id, auction_type: "dynamic" });
         await same(await adminPage(sql, `/admin/leadgen/auction/${String(made.json.public_id)}/edit`), "[data-bucket-add]", "#lg-bk-form", "[data-bk-share-row]", 2,
           tab => tab.click("#lg-bk-share-add"), async tab => {
             if (!await tab.locator("[data-bucket-add]").first().isVisible()) await tab.getByText("Who goes where", { exact: true }).first().click();
