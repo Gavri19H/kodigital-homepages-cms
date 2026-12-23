@@ -197,16 +197,30 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
 
 /** The editor view distinguishes a custom part value from a missing preset (the default). */
 function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
-  const unmatched = new Set<string>();
+  const matched = new Set<string>();
+  const candidates: MapRow[] = [];
   const shown = controls(rows, record).flatMap(({ row, source }) => {
     const field = shownField(row, record, looks, source);
-    if (field) return field;
-    // Widgets resolve their own defaults. A partial preset has no complete value to compare.
-    if (row.binding.owner === "part" && row.binding.kind !== "widget" && row.look_kind === "preset"
-      && rowDestinations(row).every(({ role, key }) => roleLooks(looks, role)?.[key] != null)
-      && !oldFieldOf(row, record)) unmatched.add(row.control);
-    return [];
+    if (row.binding.owner === "part" && row.binding.kind !== "widget" && row.look_kind === "preset") {
+      if (field) {
+        for (const key of Object.keys(field.look)) matched.add(row.role + ":" + key);
+      } else if (!oldFieldOf(row, record)) candidates.push(row);
+    }
+    return field ?? [];
   });
+  // Presets can overlap. A matching border chip alone does not imply a custom background.
+  const unmatched = new Set<string>();
+  for (const row of candidates) {
+    const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
+    if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
+    // A partial match cannot select a chip, but one option may still explain every stored key.
+    const compatible = Object.values(row.options).some(option => {
+      const primary = Object.fromEntries(Object.entries(option).map(([key, value]) => [rowLookKey(row, key), value]));
+      const expected = withCompanions(row, primary, "part");
+      return stored.every(({ role, key }) => same(expected[role]?.[key], roleLooks(looks, role)?.[key]));
+    });
+    if (!compatible) unmatched.add(row.control);
+  }
   if (!shown.length && !unmatched.size) return record;
   const out = structuredClone(record);
   for (const f of shown) setPath(out, f.path, structuredClone(f.stored));
