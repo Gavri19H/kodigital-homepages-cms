@@ -166,7 +166,10 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
   });
   if ((p as ProposalV1 & { shape?: string }).shape !== shapeHash()) {
     const count = plan.reduce((n, ch) => n + Object.keys(ch.changes).length, 0);
-    const names = result.refused.map(r => `${r.role}.${r.key}`);
+    const names = result.refused.map(({ targetId, part, role, key }) => {
+      const where = part ? `${targetId} ${part.partType} #${part.partIndex}` : targetId;
+      return `${where} ${role}.${key}`;
+    });
     o.log({ message: `measured before the looks changed: ${count} settings re-checked, ${names.length} not copied: ${names.join(', ') || 'none'}` });
   }
   if (o.dryRun && result.ok) {
