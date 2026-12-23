@@ -118,3 +118,90 @@ it("B1d · a partial PATCH without nulls preserves the saved record bytes", asyn
   await send("PATCH", themePath, { button_style: { fill: "outline" } });
   expect(store.get(LEADGEN_THEMES_KV_KEY)).toBe(outlineBytes);
 });
+
+it("B1d · clearing a required look saves the new-theme default", async () => {
+  const { db, bindings, send } = await fixture();
+  const browser = await chromium.launch();
+  onTestFinished(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page.setDefaultTimeout(8000);
+  const editor = "https://editor.invalid";
+  const themes = editor + "/admin/leadgen/themes?embed=1";
+  await page.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url());
+    const studio = url.origin === editor && url.pathname.includes("/admin/leadgen/");
+    const visitor = url.origin === "https://visitor.example" &&
+      (url.pathname === "/lg" || url.pathname.startsWith("/lg/runtime/"));
+    if (!studio && !visitor) return route.abort();
+    const { ctx, promises } = ctxCapture();
+    Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
+    const response = studio
+      ? await admin.request(url.pathname + url.search, {
+        method: req.method(), headers: req.headers(), body: req.postData() ?? undefined,
+      }, bindings, ctx)
+      : await leadgenPublicRouter.request(url.href, { headers: { Cookie: "ko_sid=test" } },
+        { ...bindings, EDGE_INNER: "1" }, ctx);
+    await Promise.all(promises);
+    await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+      body: Buffer.from(await response.arrayBuffer()) });
+  });
+
+  // S0 after 1972. Read the actual New theme choice from wireNewTheme
+  // (api/src/admin/leadgen/ui-theme-manager.ts:2805), independent of the saved theme.
+  expect((await page.goto(themes))?.status()).toBe(200);
+  await page.locator('summary[title="Theme actions"]').click();
+  const creating = page.waitForResponse(r => r.url() === editor + api + "/themes" && r.request().method() === "POST");
+  await page.locator("#tm-new-theme").click();
+  const created = await creating;
+  expect(created.status()).toBe(201);
+  const size: string = created.request().postDataJSON().controls.button_size;
+  await page.waitForURL(url => url.searchParams.has("theme"));
+
+  const { MAP_ROWS } = await import("../src/public/leadgen/look/map");
+  const preset = MAP_ROWS.find(row => row.control === "part-defaults/buttons/size")!;
+  const options = preset.binding.valueMap;
+  const normal = options.find(choice => choice.stored === size)!;
+  const [old, edit] = options.filter(choice => choice !== normal);
+  // A skipped write must not pass by leaving the fixture's original size in place.
+  await send("PATCH", themePath, { controls: { button_size: old!.stored } });
+  const kind = page.locator('[data-look-kind="button"]');
+  const chips = kind.locator(`[data-look-preset="${preset.control}"]`);
+  const picked = () => chips.locator('[data-look-chip][aria-pressed="true"]:visible').allTextContents();
+  async function openSize() {
+    await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
+    await kind.locator("[data-look-kind-toggle]").click();
+    await kind.locator('[data-look-tab-toggle="size"]').click();
+    await chips.waitFor({ state: "visible" });
+  }
+  expect((await page.goto(themes + "&theme=" + theme.id + "&screen=part-defaults"))?.status()).toBe(200);
+  await openSize();
+  expect(await picked()).toEqual([old!.option]);
+  await chips.getByRole("button", { name: edit!.option, exact: true }).click();
+  expect(await picked()).toEqual([edit!.option]);
+  await kind.locator('[data-look-key="size.min_height"] [data-look-reset]').click();
+  expect(await picked()).toEqual([]);
+  const saving = page.waitForResponse(r => r.url() === editor + themePath && r.request().method() === "PATCH");
+  await kind.locator("[data-look-save]").click();
+  const saved = await saving;
+  expect(saved.status(), await saved.text()).toBe(200);
+  expect(saved.request().postDataJSON().controls.button_size).toBe(size);
+  expect((await page.reload())?.status()).toBe(200);
+  await openSize();
+  expect(await picked()).toEqual([normal.option]);
+
+  const next = { id: "next", question_id: "next", type: "ContinueButton", props: { label: "Continue" } };
+  db.prepare(`UPDATE leadgen_sections SET content_json = json_insert(content_json, '$.components[#]', json(?))
+    WHERE public_id = ?`).run(JSON.stringify(next), SEC.a);
+  addSite(db, "visitor", "Example", "finance");
+  db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
+  db.prepare(`INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled)
+    SELECT 'visitor', quote_id, 1 FROM leadgen_funnels WHERE public_id = ?`).run(FUNNEL);
+  const button = page.locator('#lg-funnel-root[data-lg-ready="1"] button[data-lg-continue][data-question-id="next"]');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await page.goto("https://visitor.example/lg"))?.status()).toBe(200);
+    await button.waitFor({ state: "visible" });
+    const minimum = await button.evaluate(node => node.ownerDocument.defaultView!.getComputedStyle(node).minHeight);
+    expect.soft(minimum, "Continue minimum height at " + width).toBe(preset.options[size]!["size.min_height"] + "px");
+  }
+}, 45_000);
