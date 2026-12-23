@@ -9,8 +9,8 @@ import { validateSectionContent, type LeadgenComponentNode } from "../src/public
 import { validateTheme, type ThemeJson } from "../src/public/leadgen/designs/theme";
 import { miniDocument } from "./helpers/mini-dom";
 
-const useLook = "Use this look for every part of this kind";
-const resetLook = "Back to the funnel default";
+const useLook = "Use for whole funnel";
+const resetLook = "Reset to theme";
 const saved = "Saved as the funnel default.";
 type Part = LeadgenComponentNode;
 type Provider = {
@@ -275,7 +275,7 @@ describe("Look for the whole funnel", () => {
     expect(ui.puts()).toEqual([{ method: "PUT", url: ui.themeUrl, body: { theme_json: { ...ui.theme,
       card_defaults: { background_role: "accent", radius: "md", shadow: "sm" } } } }]);
     expect(ui.confirm).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^Use this look for every card in this funnel\? Parts that set their own look keep it\.$/i));
+      expect.stringMatching(/^Use this look for every card in this funnel\? This also replaces an exact card corner set for this funnel\. Parts that set their own look keep it\.$/i));
     expectWritePaths(ui, ["card_defaults.background_role", "card_defaults.radius", "card_defaults.shadow"]);
   });
 

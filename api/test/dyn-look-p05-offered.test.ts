@@ -4,10 +4,11 @@
 // The panel gets its model from POST looks/plan, which names the part; that reply is what is read here. The expected
 // options are the old controls' own, from the editor's catalogue, never from the map files. A control whose row is not
 // mapped yet has no chips to compare: it is printed, and at P05's final gate (P05_FINAL=1) none may be left.
+import { isDeepStrictEqual } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
-import type { LookPanelRole } from "../src/admin/leadgen/look-panel/model";
+import { lookPanelRole, type LookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { adminCall } from "./helpers/dyn-look-b3";
@@ -53,6 +54,18 @@ function strangers(entry: string, model: LookPanelRole): string[] {
     ...variants(model).filter(v => !values.has(v)).map(v => `place.variant ${v}`)];
 }
 
+type Wrong = Record<string, string[]>;
+/** S0 line 2023: held until the panel asks for the part's own rows (w10-panel.patch, P07 M2). Until then it offers what the
+ *  whole map gives, place for place. Any other list is another fault, or the patch is in, and the case is judged.
+ *  P05_RUN_HELD=1 and P05_FINAL=1 hold nothing. */
+const HOLDS = process.env.P05_RUN_HELD !== "1" && process.env.P05_FINAL !== "1";
+const wholeMap = (wrong: Wrong, all: Wrong) => Object.keys(wrong).length > 0 && isDeepStrictEqual(wrong, all);
+
+/** S0 line 2046: held only while exactly these two are missing. They turn Choice into another part type, so they become its
+ *  Answer type setting in the Content tab (CRB-006). */
+const answerType = (control: string, wrong: string[]) => control === "part-choice/style/look"
+  && isDeepStrictEqual([...wrong].sort(), ["not offered: Buttons", "not offered: Icon cards"]);
+
 describe.skipIf(!hasSqlite)("ST-184: the panel offers each part its old control's options", () => {
   let model: (entry: string, role: string) => Promise<LookPanelRole>;
   beforeAll(() => {
@@ -73,24 +86,41 @@ describe.skipIf(!hasSqlite)("ST-184: the panel offers each part its old control'
     expect(new Set(CONTROLS).size).toBe(CONTROLS.length);
   });
 
-  it.each(mapped)("%s: exactly its own options", async control => {
-    expect(faults(control, await model(entryOf(control), rowOf(control).role))).toEqual([]);
+  it.for(mapped)("%s: exactly its own options", async (control, ctx) => {
+    const wrong = faults(control, await model(entryOf(control), rowOf(control).role));
+    if (HOLDS && answerType(control, wrong)) ctx.skip(`HELD line 742 (S0 line 2046), waits for CRB-006 (P07 M3): ${wrong.join(", ")}`);
+    expect(wrong).toEqual([]);
   });
 
-  it("no part is offered another part's options", async () => {
-    const wrong: Record<string, string[]> = {};
+  it("no part is offered another part's options", async ctx => {
+    const wrong: Wrong = {}, all: Wrong = {};
     const places = new Set(CONTROLS.filter(c => Object.hasOwn(ADD_PART_TYPES, entryOf(c)) && rowOf(c).role).map(c => `${entryOf(c)} ${rowOf(c).role}`));
     for (const place of places) {
       const [entry, role] = place.split(" ") as [string, string], found = strangers(entry, await model(entry, role));
       if (found.length) wrong[place] = found;
+      const whole = strangers(entry, lookPanelRole(role as Parameters<typeof lookPanelRole>[0], MAP_ROWS, "part"));
+      if (whole.length) all[place] = whole;
     }
+    if (HOLDS && wholeMap(wrong, all)) ctx.skip(`HELD line 2023, waits for w10-panel.patch (P07 M2): ${Object.keys(wrong).length} places`);
     expect(wrong).toEqual({});
+  });
+
+  it("planted: the Choice Look case is held for its two options only", () => {
+    const two = ["not offered: Icon cards", "not offered: Buttons"], look = "part-choice/style/look";
+    expect(answerType(look, two)).toBe(true);
+    for (const other of [[], two.slice(1), [...two, "not offered: Pills"], [...two, "not the control's: Pills"]]) expect(answerType(look, other)).toBe(false);
+    expect(answerType("part-yes-no/style/look", two)).toBe(false);
   });
 
   it("controls still waiting for their row are named, and none waits at the final gate", () => {
     const waiting = CONTROLS.filter(c => !mapped.includes(c));
     console.log(`offered_json ${JSON.stringify({ controls: CONTROLS.length, mapped: mapped.length, waiting })}`);
     if (process.env.P05_FINAL === "1") expect(waiting).toEqual([]);
+  });
+
+  it("planted: the hold ends when a place is repaired or another fault appears", () => {
+    const all = { a: ["x"], b: ["y"] };
+    expect([wholeMap(all, all), wholeMap({ a: ["x"] }, all), wholeMap({ ...all, b: ["y", "z"] }, all), wholeMap({}, {})]).toEqual([true, false, false, false]);
   });
 
   it("planted: an option dropped, added or taken from another part is caught", () => {

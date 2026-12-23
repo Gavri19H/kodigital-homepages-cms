@@ -45,12 +45,12 @@ const G1_UNMAPPED = process.env.LOOKS_I5_G1_UNMAPPED ?? join(API, LOOK, "i5-g1-u
 const UNIVERSE_SIZE = 1714;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
-const GUARDED_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
+const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
 /** INT §22: the files whose rows must all be mapped: the guarded ones, and every file that holds no empty kind. Read from
  *  the rows, so a file joins by itself and joining never turns a row red. */
 const g1Files = (rows: readonly MapRow[]) => {
   const waiting = new Set(rows.filter(r => !r.kind).map(r => r.entry ?? ""));
-  return new Set([...GUARDED_FILES, ...rows.map(r => r.entry ?? "").filter(e => e && !waiting.has(e))]);
+  return new Set([...G1_FILES, ...rows.map(r => r.entry ?? "").filter(e => e && !waiting.has(e))]);
 };
 // X8 / CR-S5-1: theme-frame groups other than Background are S5's rows (S5-14), mapped by G2, not part of the G1 target.
 const G1_SKIP = /^theme-frame\/(?!background\/)/;
@@ -1009,7 +1009,7 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
   /** Set once the P05 proof was opened. Closing it also closes the check-7 database this probe draws from, so only after the last case; the R-b cases set up their own. */
   let closeProof: (() => Promise<void>) | undefined;
   afterAll(async () => { await (await opened?.catch(() => null))?.close(); await closeProof?.(); }, ASOLD_TIMEOUT);
-  const mappedRows = () => MAP_ROWS.filter(r => r.kind === "look" && GUARDED_FILES.includes(r.entry)
+  const mappedRows = () => MAP_ROWS.filter(r => r.kind === "look" && G1_FILES.includes(r.entry)
     && (r.look.length > 0 || Object.keys(r.options).length > 0));
 
   it("every mapped look row of the guarded map files: its old field and its look values draw the same", async () => {

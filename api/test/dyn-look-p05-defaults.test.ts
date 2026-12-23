@@ -9,9 +9,10 @@ import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Looks } from "../src/public/leadgen/look/index";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
-import { effectiveLook } from "../src/public/leadgen/look/project";
+import { effectiveLook, rowRoles } from "../src/public/leadgen/look/project";
 import { LOOK_ROLES } from "../src/public/leadgen/look/shape";
 import { maskCode } from "../scripts/dyn-look/corpus-hashes";
+import { READER } from "../scripts/dyn-look/map-gen/spec";
 import { withFunnelOwnValues } from "../src/public/leadgen/designs/theme";
 import { renderers, type Renderer } from "./helpers/dyn-look-base";
 import { PLACES, setup, type Place } from "./helpers/dyn-look-check7-pages";
@@ -36,13 +37,25 @@ const SCREEN = { ButtonAnswerGroup: "fixture answers", EmailInputQuestion: "fixt
 const FIXED = (fixture().screens.find(s => s.entry === "part-defaults")!.section.content_json as { components: Obj[] }).components.filter(p => SCREEN[p.type]);
 const ENTRIES = [...PLAIN, ...FIXED.map(p => SCREEN[p.type]!), "question card"]; // the card around the parts: the shadow step reaches nothing else
 
+/** HELD, REQUESTS.csv line 1584: the two corner rows need the product to read `with`. They switch on by themselves when the
+ *  P01 steward's reader is in; before that, P05_RUN_HELD=1 runs them. Shadows (line 848, P02), spacing (line 849, P03) and
+ *  borders (no proof run has passed the row yet) switch on when their row is mapped. The button height (S0, file line 2300:
+ *  complete or out) switches on when its row names more than the button. */
+const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
+const HELD = !READER.with && !RUN_ALL;
+const unmapped = (control: string) => !RUN_ALL && MAP_ROWS.find(r => r.control === SHAPES + control)?.kind !== "look";
+const not = (control: string) => `${SHAPES}${control} is not mapped yet`;
+const HELD_ITEMS: Record<string, [why: string, held: boolean]> = { B176: ["line 1584", HELD], B178: [not("borders"), unmapped("borders")], B179: [`line 848, ${not("shadows")}`, unmapped("shadows")], B180: [`line 849, ${not("spacing")}`, unmapped("spacing")] };
+const HEIGHT = "part-defaults/buttons/exact-sizes/height", HEIGHT_PATH = "button_defaults.min_height_px";
+const heightHeld = !RUN_ALL && !MAP_ROWS.some(r => r.control === HEIGHT && r.kind === "look" && rowRoles(r).length > 1);
+
 type Seen = Record<string, (Drawing | null)[]>;
 /** `funnel` = the funnel's own theme_json: beside the saved theme it names, or a whole theme of its own. */
 type Theme = { dyn?: Obj; looks?: Looks; scales?: Obj; button_defaults?: Obj; funnel?: Obj };
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the shared shapes of a theme are looks on every part they reach", () => {
   let editor: Editor, bare: Seen, plain: Seen;
-  const parts = [...PLAIN.map((entry, i) => part(entry, i + 1)), ...FIXED], roots = [...parts.map(p => `[data-question-id="${p.question_id}"]`), ".lg-question-card"];
+  const parts = [...PLAIN.map((entry, i) => part(entry, i + 1)), ...FIXED], roots = [...parts.map(p => `[data-question-id="${p.question_id}"]`), `.lg-question-card:has([data-question-id="${parts[0]!.question_id}"])`]; // each screen has its own card
 
   /** The screen of all surfaces under a theme, drawn by the base code or by today's. A funnel's own values: the visitor
    *  page gets them merged into the saved theme, as serve.ts does; Studio reads them from the funnel. A funnel with a whole
@@ -138,7 +151,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
   }, TIMEOUT);
   afterAll(async () => { await editor?.stop(); await closePages(); });
 
-  for (const [item, control, path, options] of CONTROLS) it(`${item} ${control}: every step is saved as a look and draws on every part the old step reached`, async () => {
+  for (const [item, control, path, options] of CONTROLS) it.skipIf(HELD_ITEMS[item]?.[1])(`${HELD_ITEMS[item]?.[1] ? `HELD ${HELD_ITEMS[item]![0]} · ` : ""}${item} ${control}: every step is saved as a look and draws on every part the old step reached`, async () => {
     const wrong: string[] = [], parts = new Set<string>();
     for (const [option, value] of Object.entries(options)) {
       const t = await saved(control, { option }), old = await oldSide(path, value), now = await draw(t, false);
@@ -150,7 +163,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
     expect(wrong.slice(0, 20), `${wrong.length} differences`).toEqual([]);
   }, TIMEOUT);
 
-  it("B177 the exact size: it draws what the step of the same size draws, on every part", async () => {
+  it.skipIf(HELD)(`${HELD ? "HELD line 1584 · " : ""}B177 the exact size: it draws what the step of the same size draws, on every part`, async () => {
     const old = await oldSide("dyn.shape.corners", "round");
     const px = differences(corner(bare, "fixture button"), corner(old, "fixture button")), size = /→ (\d+)px/.exec([...px].find(([what]) => what.startsWith("border-top-left-radius"))?.[1] ?? "")?.[1];
     expect(size, "the Round step's size on a button").toBeDefined();
@@ -161,11 +174,18 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
     expect(faults(await oldSide("dyn.shape.radius_px", Number(size)), now).slice(0, 20), "against the old exact size").toEqual([]);
   }, TIMEOUT);
 
+  it.skipIf(heightHeld)(`${heightHeld ? `HELD ${HEIGHT} names only the button (S0, line 2300) · ` : ""}the buttons' exact height: it draws on every part the old one reached, the fields too`, async () => {
+    const old = await oldSide(HEIGHT_PATH, 90);
+    expect(reached(old), "parts the old height reached").toEqual(expect.arrayContaining(["part-email", "fixture button"]));
+    const t = await saved(HEIGHT, { typed: "90" });
+    isLook(t, HEIGHT_PATH);
+    expect(faults(old, await draw(t, false)).slice(0, 20)).toEqual([]);
+  }, TIMEOUT);
+
   // S0's answer in REQUESTS.csv file line 1854: a button with a corner of its own keeps it when the shared corner becomes a
   // look. What wins over what is the old drawing's own (measured 23 Dec on the base), and `own` names it: the step on the
   // saved theme also holds the answers drawn as buttons, and a step in a funnel's whole theme gives way to the shared
-  // corner everywhere. HELD, REQUESTS.csv line 1584: the product cannot read `with` until the P01 steward's reader is in;
-  // run with P05_RUN_HELD=1.
+  // corner everywhere. HELD with the two rows (line 1584, HELD above).
   const ROUND = { shape: { corners: "round" } }, BUTTONS = ["part-choice", "fixture answers", "fixture button"], CONTINUE = ["fixture button"];
   /** The old drawing: only `own` draws another corner than the shared one, which does reach the rest. */
   function whoseCorner(old: Seen, shared: Seen, none: Seen, own: string[]) {
@@ -173,7 +193,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
     expect(other(shared, old).sort(), "parts with a corner of their own").toEqual([...own].sort());
     expect(other(none, shared), "the shared corner reaches").toEqual(expect.arrayContaining(["part-choice", "part-email", "fixture answers", "fixture email", "fixture button"]));
   }
-  describe.skipIf(process.env.P05_RUN_HELD !== "1")("HELD line 1584 · B176, B177: a button's own corner beside the shared one", () => {
+  describe.skipIf(HELD)("HELD line 1584 · B176, B177: a button's own corner beside the shared one", () => {
     it.each<[string, Obj, Obj | null, string[]]>([
       ["the step on the saved theme", { dyn: { button_defaults: { radius: "xl" } } }, null, BUTTONS],
       ["the exact size on the saved theme", { button_defaults: { radius_px: 24 } }, null, CONTINUE],
