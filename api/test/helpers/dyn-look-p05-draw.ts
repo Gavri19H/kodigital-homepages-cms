@@ -2,7 +2,7 @@
 // places at 390 and 1280.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Page, type Route } from "playwright";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../../src/public/leadgen/dynamic/packs.generated";
 import type { MapRow } from "../../src/public/leadgen/look/map/index";
@@ -98,6 +98,9 @@ let browser: Browser | undefined;
 const packs = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
 /** The page's own script of this name; a "__HASH__" name is answered with the built one. */
 const scriptOf = (name: string) => packs.get(name) ?? [...packs].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
+/** A page's own requests stay open, as in dyn-look-p05-asold.ts. Answered with "not found", a visitor page gives up on its visit
+ *  after 3.2 seconds, shows its error notice and enters the screen again: a slow machine measured that, a fast one the page before. */
+const open = (route: Route) => /^(fetch|xhr|ping)$/.test(route.request().resourceType());
 /** One page for each place and width, so a drawing is measured in all of them at the same time. */
 const pages = new Map<string, { page: Page; html: string }>();
 
@@ -108,6 +111,7 @@ export async function openPages() {
     const page = await browser.newPage({ viewport: { width, height: 900 } }), shown = { page, html: "" };
     await page.route("**/*", route => {
       const { pathname } = new URL(route.request().url()), script = scriptOf(pathname.split("/").pop()!);
+      if (open(route)) return;
       return pathname === "/" ? route.fulfill({ contentType: "text/html", body: shown.html })
         : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
     });
@@ -178,6 +182,7 @@ export async function measureVisitor(roots: string[], html: string, prices: (bod
         const request = route.request(), { pathname } = new URL(request.url()), script = scriptOf(pathname.split("/").pop()!);
         if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
         if (pathname === "/lg/dyn/l8/offer") { const res = await prices(request.postData() ?? ""); return route.fulfill({ status: res.status, contentType: "application/json", body: await res.text() }); }
+        if (open(route)) return;
         return script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
       });
       await page.goto("https://p05.invalid/", { waitUntil: "load" });
@@ -232,7 +237,13 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
     await page.waitForTimeout(400);
     await settled(page);
-    const twice = async () => { const first = await look(); await page.waitForTimeout(100); return still(first, await look()); };
+    const twice = async () => {
+      const first = await look();
+      await page.waitForTimeout(100);
+      const second = await look();
+      if (second.some(d => d && Object.keys(d).some(key => key.includes("lg-runtime-notice")))) throw new Error(`${where}: the page shows its error notice, so this is no drawing of the value`);
+      return still(first, second);
+    };
     if (!visitor || planted.stay) return [[where, await twice()]] as const;
     const whole = roots[0] === "body" ? await twice() : null, there = await reach(page, roots);
     return whole ? [[where, whole], ...(there ? [[`${where}, the screen of the parts`, await twice()] as const] : [])] as const : [[where, await twice()]] as const;
