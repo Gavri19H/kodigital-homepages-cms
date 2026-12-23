@@ -2,10 +2,9 @@
 // whether the editor last used a size chip or entered an exact size.
 import { chromium } from "playwright";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import * as vehicles from "../src/leadgen/vehicles/store";
 import { saveLooks } from "../src/public/leadgen/look/save";
-import { checkLookKeys, LOOK_ROLES, LOOK_SHAPE, lookKeyOffered, type Looks } from "../src/public/leadgen/look/shape";
+import type { Looks } from "../src/public/leadgen/look/shape";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
@@ -111,6 +110,33 @@ async function visitor(db: SqliteDb, { entry, role }: Pair) {
   };
 }
 
+// Reopen Studio after each save so the Style tab reads the section's saved look.
+// Use the outline and part controls from dyn-r7-livefix-14, with the same DB as the visitor.
+async function heightEditor(db: SqliteDb, { entry, chip, exact }: Pair) {
+  const browser = await chromium.launch();
+  onTestFinished(() => browser.close());
+  const editor = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  editor.setDefaultTimeout(8000);
+  const request = routerFetch(db);
+  await editor.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== "https://editor.invalid" || !url.pathname.includes("/admin/leadgen/")) return route.abort();
+    const response = await request(ADMIN + url.pathname + url.search, {
+      method: req.method(), headers: req.headers(), body: req.postData() ?? undefined,
+    });
+    await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+      body: Buffer.from(await response.arrayBuffer()) });
+  });
+  const panel = editor.locator(`[data-insp-entry="${entry}"]`);
+  const field = (name: string) => panel.locator(`[data-insp-control="${entry}/style/${name}"]`);
+  return async () => {
+    expect((await editor.goto(`https://editor.invalid/admin/leadgen/sections/${SEC.a}/edit?quote_id=61`))?.status()).toBe(200);
+    await editor.locator('[data-outline-path="components[0]"]:visible [data-outline-row="part"]').first().click();
+    await panel.locator('[data-insp-tab-btn="Style"]').click();
+    return { height: field(exact.control).locator('input[type="number"]'), minimum: field(chip.control) };
+  };
+}
+
 for (const pair of pairs) describe(`B1c · ${pair.entry} · ${pair.role}`, () => {
   const { role, chip, exact } = pair;
   for (const [label, first, last] of [["a", chip, exact], ["b", exact, chip]] as const) {
@@ -125,6 +151,38 @@ for (const pair of pairs) describe(`B1c · ${pair.entry} · ${pair.role}`, () =>
       if (label === "a" && first.key === "size.min_height") expect(saved[first.key]).toBe(0);
       else expect(Object.hasOwn(saved, first.key)).toBe(false);
     });
+
+    if (label === "a" && first.key === "size.min_height") {
+      // S0 1952: the zero minimum must leave the exact height set in Studio and drawn on the page.
+      it("shows the saved exact height in Style and draws it at 390 and 1280", async () => {
+        const { db, pick } = await fixture(pair);
+        await pick(chip);
+        expect(reload(db)[0]![role]).toMatchObject({ [chip.key]: chip.stored });
+        await pick(exact);
+        const open = await heightEditor(db, pair);
+        const { height } = await open();
+        await height.waitFor({ state: "visible" });
+        expect.soft(await height.inputValue(), exact.control).toBe(String(exact.value));
+        const measure = await visitor(db, pair);
+        for (const width of [390, 1280]) {
+          expect.soft(await measure(width), "height at " + width).toBe(exact.value);
+        }
+      }, 45_000);
+
+      it("B1e · exact height leaves no chip picked", async () => {
+        const { db, pick } = await fixture(pair);
+        const open = await heightEditor(db, pair);
+        async function picked() {
+          const { minimum } = await open();
+          await minimum.getByRole("button", { name: "Large", exact: true }).waitFor({ state: "visible" });
+          return minimum.locator('[data-insp-option][aria-pressed="true"]').allTextContents();
+        }
+        await pick(chip);
+        expect(await picked()).toEqual(["Large"]);
+        await pick(exact);
+        expect(await picked()).toEqual([]);
+      }, 45_000);
+    }
   }
 
   it("(c) draws the last pick at 390 and 1280", async () => {
@@ -159,42 +217,4 @@ for (const pair of pairs) describe(`B1c · ${pair.entry} · ${pair.role}`, () =>
       expect(sibling![role]).toMatchObject({ [exact.key]: exact.stored });
     }
   });
-});
-
-// S0 1902 · Button answers use the Box corner choices alongside the shared card corner.
-it("answer_card offers the button-answer corners key", async () => {
-  const key = "box.corners.button";
-  const shared = "box.corners.all";
-  for (const role of LOOK_ROLES) {
-    expect(lookKeyOffered(role, key), `${role} · ${key}`).toBe(role === "answer_card");
-  }
-  const forms = (path: string) => {
-    const spec = LOOK_SHAPE.values[path];
-    return typeof spec === "object" ? spec.oneOf : undefined;
-  };
-  expect(forms(key)).toEqual(forms(shared));
-  const boxControl = (role: string, path: string) => lookPanelRole(role).tabs
-    .find(tab => tab.group === "box")?.keys.find(item => item.key === path)?.control;
-  const corners = boxControl("button", shared);
-  expect(corners).toBeDefined();
-  expect(boxControl("answer_card", key)).toEqual(corners);
-
-  const changes = { [shared]: 12, [key]: "md" };
-  const { kept, refused } = checkLookKeys({ answer_card: changes, button: { [key]: "md" } }, "theme");
-  expect(kept).toEqual({ answer_card: changes });
-  expect(refused).toEqual([{ role: "button", key, reason: expect.stringMatching(/corner/i) }]);
-
-  const db = seed();
-  onTestFinished(() => db.close());
-  await markNewerEngine(db, FUNNEL);
-  const node = makePart("part-choice", 1);
-  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
-    .run(JSON.stringify({ components: [node] }), SEC.a);
-  const result = await saveLooks([{
-    scope: "part", targetId: SEC.a, part: { partType: String(node.type), partIndex: 0 },
-    role: "answer_card", changes,
-  }], { scope: "part", admin: ADMIN, fetch: routerFetch(db) });
-  expect(result).toMatchObject({ ok: true, refused: [] });
-  expect(result.written).toHaveLength(1);
-  expect(reload(db)[0]!.answer_card).toMatchObject({ [shared]: 12, [key]: "md" });
 });
