@@ -67,21 +67,50 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   // would hold a smaller exact height.
   var pairs: any[] = o.model.tabs.flatMap(function (tab) { return tab.presets.flatMap(function (p) { return p.pair ? [p.pair] : []; }); });
   var rivals: Record<string, readonly string[]> = o.model.rivals || {};
-  /** The numbers a step (own or in grey) draws here, when a step is what counts for this number. `below`: past
-   *  this level's own values at this width. */
-  function stepNumbers(base: string, end: string, below?: boolean): Record<string, unknown> {
+  /** The numbers a step (own or in grey) draws here, when a step is what counts for this number. */
+  function stepNumbers(base: string, end: string): Record<string, unknown> {
     var out: Record<string, unknown> = {};
     (rivals[base] || []).forEach(function (step) {
       var steps = (o.model.drawn || {})[step] || {}, found = false;
       // The nearest value counts: this width, then the base width, then the same of the levels below.
-      [[values, end], [values, ""], [grey, end], [grey, ""]].forEach(function (place: any, i) {
-        if (found || (below && (i === 0 || (i === 1 && !end)))) return;
+      [[values, end], [values, ""], [grey, end], [grey, ""]].forEach(function (place: any) {
+        if (found) return;
         var numbers = steps[place[0][step + place[1]]];
         found = numbers !== undefined || (rivals[step] || []).some(function (key) { return place[0][key + place[1]] !== undefined; });
         if (numbers) Object.keys(numbers).forEach(function (key) { out[key] = numbers![key]; });
       });
     });
     return out;
+  }
+  // The step a number took the place of in this visit, by its key.
+  var replaced: Record<string, unknown> = {};
+  /** Reset of one number of a step (the shadow's five are one choice). Returns the number that stays, or undefined. */
+  function back(base: string, end: string): unknown {
+    var below: any = o.model.inherited || grey, stays: unknown;
+    (rivals[base] || []).forEach(function (step) {
+      var steps = (o.model.drawn || {})[step], numbers = rivals[step] || [];
+      if (!steps) return;
+      var place: any = (end ? [[values, ""]] : []).concat([[below, end], [below, ""]] as any).filter(function (at: any) {
+        return [step].concat(numbers).some(function (name) { return at[0][name + at[1]] !== undefined; });
+      })[0];
+      var under = place && place[0][step + place[1]], mine = replaced[step + end], from = mine !== undefined ? mine : under;
+      if (from === undefined && place) return; // numbers below: this one comes back on its own
+      var draws = from === undefined ? {} : steps[from as string];
+      if (!draws) return;
+      var left = numbers.filter(function (name) { return name !== base && values[name + end] !== undefined; });
+      // Something else was changed too: this number takes the step's value. Otherwise the step itself is back.
+      if (from !== undefined && left.some(function (name) { return !same(values[name + end], draws![name]); })) {
+        stays = values[base + end] = draws[base];
+        return;
+      }
+      left.forEach(function (name) { delete values[name + end]; o.onChange(name + end, null); });
+      var own = mine !== undefined && mine !== under ? mine : undefined;
+      if (mine !== undefined) o.onChange(step + end, own ?? null);
+      delete replaced[step + end];
+      var shown = own !== undefined ? own : o.model.inherited && place && place[0] === below && place[1] === end ? under : undefined;
+      if (shown !== undefined) values[step + end] = shown;
+    });
+    return stays;
   }
   function set(key: string, value: unknown, chip?: boolean): void {
     var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
@@ -91,12 +120,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     delete rest[base];
     if (given) values[key] = value;
     else delete values[key];
-    // Reset of one number, back over a step: it takes the step's number again. With nothing else changed, all go.
-    if (!given && !chip) {
-      var back = stepNumbers(base, end, true), names = Object.keys(back).filter(function (name) { return name !== base && values[name + end] !== undefined; });
-      if (names.some(function (name) { return !same(values[name + end], back[name]); })) value = values[key] = back[base];
-      else names.forEach(function (name) { delete values[name + end]; o.onChange(name + end, null); });
-    }
+    if (given) delete replaced[key];
+    else if (!chip) value = back(base, end);
     var others = (rivals[base] || []).slice();
     pairs.forEach(function (pair) {
       var at = pair.indexOf(base);
@@ -105,6 +130,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (given) others.forEach(function (name) {
       var other = name + end;
       if (values[other] === undefined) return;
+      if ((o.model.drawn || {})[name]) replaced[other] = values[other];
       if (other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
       o.onChange(other, values[other] ?? null);
     });

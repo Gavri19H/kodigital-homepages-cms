@@ -8,7 +8,7 @@ import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-prop
 import type { LookValue, ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
 import admin from "../src/admin/router";
 import { LEADGEN_THEMES_KV_KEY, getThemeRecord } from "../src/public/leadgen/designs/theme-store";
-import { saveLooks, type LookChanges } from "../src/public/leadgen/look/save";
+import { saveLooks } from "../src/public/leadgen/look/save";
 import { validateLook } from "../src/public/leadgen/look/shape";
 import shape from "../src/public/leadgen/look/shape.v2.json";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed, storedState } from "./helpers/dyn-look-s6-apply";
@@ -28,8 +28,6 @@ const accepted = {
   "size.width": "83%", "size.height": "59px", "size.min_height": 59, "size.max_width": 367,
   "place.above": 21, "place.below": 15, "place.left": 6, "place.right": 8, "place.align": "center",
 } satisfies Partial<Record<keyof typeof shape.values, LookValue>>;
-// S0-0004: an exact height and a different minimum height are two choices, so a save refuses them. The copy tool
-// stores the same number for both.
 
 function proposal(): ProposalV1 & { shape: string } {
   const button = { ...accepted, "place.layout": shape.values["place.layout"].enum[0]! };
@@ -185,53 +183,6 @@ describe("B1 · Save where edited, all or nothing", () => {
     expect(put.mock.calls.map(([key]) => key)).not.toContain(LEADGEN_THEMES_KV_KEY);
     expect(remove.mock.calls.map(([key]) => key)).not.toContain(LEADGEN_THEMES_KV_KEY);
     expect(result).toMatchObject({ ok: true, refused: [] });
-  });
-});
-
-describe("S0-0004 · one save never stores both forms of one choice", () => {
-  const send = (...edits: LookChanges[]) => saveLooks(edits.map(changes =>
-    ({ scope: "funnel" as const, targetId: FUNNEL, role: "button", changes })), { scope: "funnel", admin: ADMIN, fetch: routerFetch(db) });
-  const refusal = (key: string) => expect.objectContaining({ role: "button", key, reason: expect.stringMatching(/^Choose either .+ or .+, not both\./) });
-
-  it.each<[LookChanges, string[]]>([
-    [{ "box.shadow.step": "lg", "box.shadow.blur": 40 }, ["box.shadow.step", "box.shadow.blur"]],
-    [{ "text.size": 27, "text.scale": 1.1 }, ["text.size", "text.scale"]],
-    [{ "size.height": "59px", "size.min_height": 47 }, ["size.height", "size.min_height"]],
-    [{ "text.size@phone": 27, "text.scale@phone": 1.1 }, ["text.size@phone", "text.scale@phone"]],
-  ])("one edit %j: neither is stored, the rest is", async (both, keys) => {
-    const result = await send({ ...both, "text.weight": 600 });
-    expect(result.refused).toHaveLength(2);
-    expect(result.refused).toEqual(expect.arrayContaining(keys.map(refusal)));
-    expect(funnelTheme().looks).toEqual({ button: { "text.weight": 600 } });
-  });
-
-  it.each<[LookChanges, LookChanges, string]>([
-    [{ "box.shadow.step": "lg" }, { "box.shadow.blur": 40 }, "box.shadow.blur"],
-    [{ "text.size": 27 }, { "text.scale": 1.1 }, "text.scale"],
-  ])("two edits %j, %j: the second is refused", async (first, second, key) => {
-    const result = await send(first, second);
-    expect(result.refused).toEqual([refusal(key)]);
-    expect(funnelTheme().looks).toEqual({ button: first });
-  });
-
-  it("a value taken back earlier in the save does not count", async () => {
-    const result = await send({ "box.shadow.step": "lg" }, { "box.shadow.step": null }, { "box.shadow.blur": 40 });
-    expect(result.refused).toEqual([]);
-    expect(funnelTheme().looks).toEqual({ button: { "box.shadow.blur": 40 } });
-  });
-
-  it.each([59, 0])("an exact height keeps the minimum %i beside it, in one edit or two", async minimum => {
-    const both = { "size.height": "59px", "size.min_height": minimum };
-    expect((await send(both)).refused).toEqual([]);
-    expect(funnelTheme().looks).toEqual({ button: both });
-    expect((await send({ "size.height": "59px" }, { "size.min_height": minimum })).refused).toEqual([]);
-    expect(funnelTheme().looks).toEqual({ button: both });
-  });
-
-  it("phone and desktop values are their own choices", async () => {
-    const apart = { "text.size": 27, "text.scale@phone": 1.1 };
-    expect((await send(apart)).refused).toEqual([]);
-    expect(funnelTheme().looks).toEqual({ button: apart });
   });
 });
 

@@ -119,6 +119,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   let id = targetId.trim();
   /** The shadows of the theme edited (a part: of its funnel). */
   let shadow: Shadows | undefined;
+  /** Funnel and theme scope: the levels under the one edited. */
+  let below: StoredLooks = { rows: MAP_ROWS };
   const reply: Obj = {};
   if (scope === "theme") {
     const record = await getThemeRecord(c.env.CACHE, id);
@@ -130,6 +132,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     const funnel = await readFunnel(c, id);
     if (funnel === null) return c.json({ error: "Not Found" }, 404);
     ({ id, engine, current, src, shadow } = funnel);
+    below = { savedTheme: src.savedTheme, old: { theme: src.old?.theme }, rows: MAP_ROWS };
   } else {
     const row = await resolveSectionRow(c.env.DB, id);
     if (row === null) return c.json({ error: "There is no section with this id (targetId)." }, 404);
@@ -176,7 +179,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   Object.assign(reply, { scope, targetId: id, engine });
   if (typeof role === "string") {
     Object.assign(reply, {
-      role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { drawn: shadowNumbers(shadow) }) }, values: effectiveLook(role, own ?? src),
+      role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { drawn: shadowNumbers(shadow) }), ...(!grey && { inherited: effectiveLook(role, below) }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
     });
   }

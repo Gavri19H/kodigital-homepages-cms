@@ -448,6 +448,64 @@ describe("several picks, one save: only the last one is kept", () => {
     expect(storedFunnelTheme(f).looks?.popup ?? {}).toEqual({});
   });
 
+  // The theme's own shadow, as a step or as five numbers; the funnel stored one change over it, and takes it back later.
+  it.each([
+    ["a step", { "box.shadow.step": "lg" }],
+    ["five numbers", { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+  ])("Reset after a save, over the theme's %s: the funnel stores nothing of its own", async (_, own) => {
+    const f = await setup({ newer: true, themeLooks: { popup: own } });
+    let p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+    type(popup, "box.shadow.blur", "40");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks.popup["box.shadow.blur"]).toBe(40);
+    p = await bootPanel(f, "editor");
+    popup = await openKind(p, "popup");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks?.popup ?? {}).toEqual({});
+  });
+  it.each(["themes", "editor"] as const)("%s: a number edited over a step, then Reset, one Save: the step is back", async page => {
+    const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "xl" } } });
+    const p = await bootPanel(f, page), popup = await openKind(p, "popup");
+    type(popup, "box.shadow.blur", "40");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    const pressed = having(one(popup, "data-look-preset", SHADOW), "data-look-chip").filter(c => c.getAttribute("aria-pressed") === "true");
+    expect(pressed.map(c => c.getAttribute("data-look-chip"))).toEqual(["Strong"]);
+    await save(p, popup);
+    expect(await looks(f, "popup")).toEqual({ "box.shadow.step": "xl" });
+    expect(storedFunnelTheme(f).looks?.popup ?? {}).toEqual({});
+  });
+  it("the funnel's own step replaced and Reset in one visit: the funnel's step is back, not the theme's", async () => {
+    const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "lg" } }, funnelLooks: { popup: { "box.shadow.step": "xl" } } });
+    const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+    type(popup, "box.shadow.blur", "40");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.step": "xl" });
+  });
+  it("Themes page, saved numbers with no step below: Reset of one takes all five, never a hard edge", async () => {
+    const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "lg" } } });
+    let p = await bootPanel(f, "themes"), popup = await openKind(p, "popup");
+    type(popup, "box.shadow.blur", "40");
+    await save(p, popup);
+    p = await bootPanel(f, "themes");
+    popup = await openKind(p, "popup");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    await save(p, popup);
+    expect(await looks(f, "popup") ?? {}).toEqual({});
+  });
+  it("a kind with an old stored pair still saves another setting", async () => {
+    const old = { "text.size": 27, "text.scale": 1.1 };
+    const f = await setup({ newer: true });
+    f.sdb.prepare("UPDATE leadgen_funnels SET theme_json = json_set(theme_json, '$.looks', json(?)) WHERE public_id = ?")
+      .run(JSON.stringify({ answer_text: old }), f.funnel);
+    const p = await bootPanel(f, "editor"), text = await openKind(p, "answer_text");
+    type(text, "text.weight", "600");
+    await save(p, text);
+    expect(one(text, "data-look-status").textContent).toBe("Saved.");
+    expect(storedFunnelTheme(f).looks.answer_text).toEqual({ ...old, "text.weight": 600 });
+  });
+
   it("the server refuses a save that brings both, in plain words, and stores nothing", async () => {
     const f = await setup({ newer: true });
     const before = await savedTheme(f);
