@@ -77,9 +77,10 @@ export function dynFrameCss(
   const progress = frame.progress;
   if (isFramePixelCount(width, 1) && progress.style !== "hidden" && progress.width === "content" &&
     (progress.position === "top" || progress.position === "under_header")) {
+    const bare = hasStoredLooks && hasQuestionCardChoice(frame) && frame.section_slot.card === "bare";
     css += `@media (min-width: ${breakpoints.desktopMin}){` +
       `#lg-funnel-root [data-frame-region="progress"]{max-width:${width}px;margin-top:0;padding-top:1rem;` +
-      "background:var(--lg-dyn-role-card_background)}}";
+      (bare ? "background:transparent}}" : "background:var(--lg-dyn-role-card_background)}}");
   }
   if (customStickyRow(frame)) {
     const { row_height_px: height, row_margin_top_px: margin, row_padding_px: padding } = progress;
