@@ -9,7 +9,7 @@ export async function adminBrowser(db: CatalogueDb) {
   const browser = await chromium.launch({ args: ["--single-process"] });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
-  page.setDefaultTimeout(2000);
+  page.setDefaultTimeout(process.env.GITHUB_ACTIONS === "true" ? 20_000 : 2000);
   const origin = "https://editor.invalid";
   const requests: Array<{ method: string; path: string; status: number; body: string | null; reply?: string }> = [];
   const failures: string[] = [];

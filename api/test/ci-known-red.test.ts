@@ -34,6 +34,7 @@ beforeAll(async () => {
     load: 'throw Error("collection failed");',
     hook: `${pass} afterAll(${fail});`,
     both: `${pass} describe("inner", () => { it("red", ${fail}); afterAll(${fail}); });`,
+    sibling: `${pass} it("red", ${fail}); describe("inner", () => { ${pass} });`,
     repeat: `${pass} it("same", ${fail}); it("same", ${fail});`,
     onlyRed: `it("alone", ${fail});`,
     pending: `${pass} describe.skip("group", () => it("child", () => {})); it.todo("later");`,
@@ -57,10 +58,27 @@ beforeAll(async () => {
       testTimeout: 5000, hookTimeout: 10000, maxConcurrency: 1, retry: 0 };
     const files = await startTests(workerData.map(name => join(root, "test", name + ".test.mjs")),
       { config, importFile: path => import(path) });
+    async function report(name, task, errors = [], reportedVersion = version) {
+      const reporter = new ReportersMap.blob({ outputFile: name + ".json" });
+      reporter.onInit({ config, version: reportedVersion, projects: [], logger: { log() {} } });
+      await reporter.onTestRunEnd([{ task }], errors);
+    }
     for (const [index, task] of files.entries()) {
-      const reporter = new ReportersMap.blob({ outputFile: workerData[index] + ".json" });
-      reporter.onInit({ config, version, projects: [], logger: { log() {} } });
-      await reporter.onTestRunEnd([{ task }], []);
+      const name = workerData[index];
+      if (name !== "sibling") await report(name, task);
+      if (name === "mixed") {
+        await report("unhandled", task, [new Error("unhandled")]);
+        await report("otherVersion", task, [], version + "-other");
+      }
+      if (name === "sibling") {
+        const inner = task.tasks.find(child => child.name === "inner");
+        const result = inner.result;
+        inner.result = { state: "fail" };
+        await report("failedSuite", task);
+        inner.result = result;
+        delete inner.tasks[0].result;
+        await report("incomplete", task);
+      }
     }
   `);
   const worker = new Worker(writer, { workerData: Object.keys(fixtures) });
@@ -101,7 +119,20 @@ it("accepts an exact match and counts all shards", () => {
 it("names an extra red", () => rejects({ reds: "" }, red, "red new 1"));
 it("rejects a listed red that passed", () => rejects({ reds: red + "\n" + green }, green, "passed"));
 it("names both sides of a rename", () => rejects({ reds: red + " old" }, "new red: " + red + "\n", red + " old", "not found"));
-it("rejects a listed red that was skipped", () => rejects({ reds: red + "\n" + skip, skips: "" }, skip, "skipped new 1"));
+it("rejects a listed red that was skipped", () =>
+  rejects({ reds: red + "\n" + skip, skips: "" }, "listed red skipped: " + skip, "skipped new 1"));
+it("rejects an unhandled error alongside a known red", () =>
+  rejects({ fixture: "unhandled" }, "shard 1: 1 unhandled errors"));
+it("rejects exit 137 alongside a known red", () =>
+  rejects({ exit: "137" }, "shard 1: unexpected exit 137"));
+it("rejects a case without a result alongside a known red", () =>
+  rejects({ fixture: "incomplete", reds: "test/sibling.test.mjs > red", skips: "" },
+    "incomplete case: test/sibling.test.mjs > inner > ok"));
+it("rejects a failed suite without errors or red children alongside a known red", () =>
+  rejects({ fixture: "failedSuite", reds: "test/sibling.test.mjs > red", skips: "" },
+    "file failed: test/sibling.test.mjs > inner"));
+it("rejects a report from another Vitest version alongside a known red", () =>
+  rejects({ fixture: "otherVersion" }, "blob-1-16.json: incompatible or empty blob"));
 it("rejects a file that cannot load", () => rejects({ fixture: "load", reds: "", skips: "" }, "file failed: test/load.test.mjs"));
 it("rejects a file hook failure with only passing cases", () =>
   rejects({ fixture: "hook", reds: "", skips: "" }, "file failed: test/hook.test.mjs"));
