@@ -2,6 +2,7 @@
 // Source: reviews/P07-M3-e90b264f.md, blockers 1 and 2. On 4192a550 (P07 M2) both work.
 // Red on e90b264f: inspector/layout.ts counts a row whose field stands inside its label as empty and hides it, and on a Car
 // question it and the watcher in inspector/adapter.ts wake each other without end, so the page never answers.
+// Red on 35f630d4 (its review): a row of buttons whose words need the last 2 px of the row flips between joined and chips without end.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
@@ -78,6 +79,44 @@ describe("Car: the editor opens, its panel can be used and comes to rest", () =>
       return n;
     }));
     expect(changes, "changes in the last half second").toBe(0);
+    expect(editor.errors).toEqual([]);
+  }, 60_000);
+});
+
+describe("A row of buttons keeps one form when its words just fit", () => {
+  let editor: Editor;
+  beforeAll(async () => { editor = await startEditor(); }, 120_000);
+  afterAll(async () => { await editor?.stop(); });
+
+  for (const width of [1280, 390]) it(`at ${width}`, async () => {
+    await editor.open("part-headline", width);
+    await editor.tab("Style");
+    const joined = editor.page.locator('[data-insp-entry]:not([hidden]) [data-insp-form="joined"]').filter({ visible: true }).first();
+    await joined.waitFor({ timeout: 5_000 });
+    const seen = await within(30_000, "the joined row", joined.evaluate(async (group: any) => {
+      const page = globalThis as any, wait = (ms: number) => new Promise(done => setTimeout(done, ms));
+      const buttons = [...group.children].filter((b: any) => b.matches("button[aria-pressed]") && page.getComputedStyle(b).display !== "none");
+      // What the words need as a joined row, by the rule of inspector/layout.ts: 8 px a button, 1 px border on each side.
+      const pen = page.document.createElement("canvas").getContext("2d");
+      pen.font = `600 10.5px ${page.getComputedStyle(buttons[0]).fontFamily}`;
+      const need = Math.ceil(buttons.reduce((sum: number, b: any) => sum + pen.measureText(b.textContent.trim()).width + 8, 2));
+      let n = 0;
+      new page.MutationObserver((list: unknown[]) => { n += list.length; }).observe(group, { attributes: true, attributeFilter: ["data-insp-form"] });
+      const out: { spare: number; is: number; changes: number; form: string }[] = [];
+      for (const spare of [-1, 0, 1, 2, 3]) {
+        group.style.width = `${need + spare}px`;
+        await wait(500);
+        n = 0;
+        await wait(1_000);
+        out.push({ spare, is: group.offsetWidth - need, changes: n, form: group.getAttribute("data-insp-form") });
+      }
+      group.style.width = "";
+      return out;
+    }));
+    expect(seen.map(s => s.is), "the row has the width that was set").toEqual([-1, 0, 1, 2, 3]);
+    expect(seen.filter(s => s.changes > 1), "still changing its form after half a second").toEqual([]);
+    // The widths reach from one form to the other, or nothing was tried.
+    expect([seen[0]!.form, seen[4]!.form]).toEqual(["chips", "joined"]);
     expect(editor.errors).toEqual([]);
   }, 60_000);
 });
