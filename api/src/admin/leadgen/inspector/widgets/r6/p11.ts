@@ -673,7 +673,9 @@ registerInspectorWidget({
         });
       }).then(function () { return name; });
     }).then(function (name) {
-      if (name) tSay(view, 'Saved for the whole funnel.');
+      if (!name) return;
+      if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
+      tSay(view, 'Saved for the whole funnel.');
     }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {

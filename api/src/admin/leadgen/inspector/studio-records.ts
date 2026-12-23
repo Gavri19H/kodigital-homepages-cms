@@ -750,9 +750,15 @@ export function studioRecordsScript(): string {
   // other funnel on it stay as they are. The theme's name stays the saved theme's own (renamed on it, as before).
   function isObject(value) { return !!value && typeof value === 'object' && !Array.isArray(value); }
   function isName(path) { return path.split('.')[0] === 'name'; }
+  // Outside the funnel's own editor that holds only where the funnel already has its own value (a whole-funnel press
+  // stored it): there an edit of the saved theme would change the other funnels and not this one.
+  var ownValues = {};
+  function keptByFunnel(path) {
+    return !isName(path) && (!!document.getElementById('lg-quote-editor') ||
+      pathValue(ownValues, path.split('.').slice(0, 2)) !== undefined);
+  }
   function funnelValues(row, paths) {
-    return !funnelOwnTheme(row) && !!document.getElementById('lg-quote-editor') && !!savedThemeUrl(row)
-      && !(paths && paths.length && paths.every(isName));
+    return !funnelOwnTheme(row) && !!savedThemeUrl(row) && (!paths || paths.every(keptByFunnel));
   }
   function pathValue(object, keys) {
     return keys.reduce(function (node, key) { return isObject(node) && own(node, key) ? node[key] : undefined; }, object);
@@ -770,7 +776,8 @@ export function studioRecordsScript(): string {
     return view;
   }
   function registerSavedTheme() {
-    var savedItem = null, ownValues = {};
+    var savedItem = null;
+    ownValues = {};
     // One own value per place a PATCH merges (a group's key, a named dyn group, or a top-level setting): the
     // edited path's place takes what the editor now shows there. A cleared path drops the funnel's value, so the
     // saved theme's shows again.
@@ -860,12 +867,12 @@ export function studioRecordsScript(): string {
       // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
       assigned: function (row) { checkEngine(row); }
     });
-    // A save mixing the theme's name with other settings: the name goes to the saved theme, the rest to the funnel.
+    // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme.
     var write = savedThemeRecord.write;
     savedThemeRecord.write = function (record, paths) {
-      var names = paths.filter(isName), rest = paths.filter(function (path) { return !isName(path); });
-      if (!names.length || !rest.length) return write(record, paths);
-      return Promise.resolve(write(record, rest)).then(function () { return write(record, names); });
+      var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
+      if (!kept.length || !shared.length) return write(record, paths);
+      return Promise.resolve(write(record, kept)).then(function () { return write(record, shared); });
     };
   }
   // X3 (ruling 3b): a saved theme used by other funnels changes for all of them; ask once per page, as the
@@ -988,12 +995,7 @@ export function studioRecordsScript(): string {
             }
             return request(url, { method: 'PUT', headers: headers, body: JSON.stringify(funnelOwnBody(reply.body, theme, edited)) });
           });
-        }).then(function () {
-          [['funnel-theme', funnelTheme], ['theme', savedThemeRecord]].forEach(function (record) {
-            record[1].forget();
-            inspector.records(record[0], record[1]);
-          });
-        });
+        }).then(inspector.rereadTheme);
       });
     }
     inspector.action('look-funnel-reset', resetLook);
@@ -1061,6 +1063,13 @@ export function studioRecordsScript(): string {
     });
   }
   registerSavedTheme();
+  // After a press that stored values on the funnel: the theme rows of this page read them again.
+  inspector.rereadTheme = function () {
+    [['funnel-theme', funnelTheme], ['theme', savedThemeRecord]].forEach(function (record) {
+      record[1].forget();
+      inspector.records(record[0], record[1]);
+    });
+  };
   // C-37: on a funnel whose page runs on the classic engine, the saved-theme style settings only the dyn engine draws
   // (message look, picture tiles, motion…) are hidden, with one note where each group of them was. Never a disabled row.
   // FULL-INT3: asked when the saved-theme record is first read (register's assigned hook), never at panel start, so a
