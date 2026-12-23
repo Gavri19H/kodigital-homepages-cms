@@ -731,6 +731,7 @@ interface SaveRecord {
   pairWrites: Set<string>;
   version: string;
   tagged: boolean;
+  undoTheme?: { looks: Obj; status: number };
 }
 
 /** The funnel GET exposes its own looks separately. PUT replies omit them, so keep the accepted patch there. */
@@ -953,6 +954,12 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       const themeTag = frameThemeTag(tag);
       if (themeTag) records.get(`funnel:${record.targetId}`)!.version = themeTag;
     }
+    if (response.ok && undo && kind === "frame") {
+      const reply: unknown = await response.json().catch(() => null);
+      if (isObj(reply) && isObj(reply.theme)) {
+        record.undoTheme = { looks: parseObj(reply.theme.looks), status: response.status };
+      }
+    }
     if (response.ok && !undo) {
       written.delete(record);
       written.add(record);
@@ -984,7 +991,8 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       status = 0;
     }
     if (status >= 200 && status < 300) continue;
-    let restored = 0;
+    const restored = new Set<SaveRecord>();
+    const unsaved = new Set<Edit>();
     const undoOrder = [...written].reverse();
     // Restore the theme first because the frame PUT can move old colours into its looks.
     for (const [i, frame] of undoOrder.entries()) {
@@ -1002,15 +1010,32 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
           if (code < 200 || code >= 300) ok = false;
         }
         if (ok) {
-          if (undo.length) restored++;
+          if (undo.length) restored.add(done);
           result.written = result.written.filter(w => w.url !== done.url);
+          // Keep newly moved frame values. Only put back looks the funnel already had.
+          if (!done.undoTheme) continue;
+          const theme = records.get(`funnel:${done.targetId}`)!;
+          const looks: Obj = {};
+          for (const [role, values] of Object.entries(parseObj(theme.before.looks))) {
+            const now = parseObj(done.undoTheme.looks[role]);
+            const changed = Object.entries(parseObj(values)).filter(([key, value]) =>
+              value != null && JSON.stringify(value) !== JSON.stringify(now[key]));
+            if (changed.length) looks[role] = Object.fromEntries(changed);
+          }
+          if (!Object.keys(looks).length) continue;
+          const code = await send(theme, { method: "PUT", url: theme.url, body: { looks } }, true).catch(() => 0);
+          if (code < 200 || code >= 300) {
+            restored.delete(theme);
+            result.written = result.written.filter(w => w.url !== theme.url);
+            result.written.push({ url: theme.url, status: done.undoTheme.status });
+            for (const step of steps) if (step.record === theme) unsaved.add(step.edit);
+          }
         }
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
     }
-    if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored };
+    if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored: restored.size };
     // Include restored, failed and unsent edits once, even when an edit spans multiple records.
     const retained = new Set(result.written.map(w => w.url));
-    const unsaved = new Set<Edit>();
     for (const [i, step] of steps.entries()) {
       if (i >= index || !retained.has(step.record.url)) unsaved.add(step.edit);
     }
