@@ -46,8 +46,9 @@ function oldLooks(): PartLooks | undefined {
 
 // Stand-in only for P05's whole-store PUT (dyn-look-p05-clear-old.test.ts, W20).
 // Compare the complete snapshot, including entries unrelated to this press.
-type LostReply = "500" | "network";
+type LostReply = "500" | "network" | "before-store";
 function p05PutStandIn(body: { before: PartLooks; after: PartLooks }, lostReply?: LostReply) {
+  if (lostReply === "before-store") throw new TypeError("Connection lost before storing part_looks");
   const stored = oldLooks();
   if (!stored || !isDeepStrictEqual(stored, body.before)) return Response.json({}, { status: 412 });
   store(body.after);
@@ -59,7 +60,7 @@ function p05PutStandIn(body: { before: PartLooks; after: PartLooks }, lostReply?
 const state = () => storedState(db, { versions: false });
 
 async function batch(changes: LookChange[], prior: PartLooks = before, after: PartLooks = {}, dryRun = false,
-  lostReply?: LostReply) {
+  lostReply?: LostReply, undoLoss?: LostReply) {
   const send = routerFetch(db);
   const onRefused = vi.fn();
   let lastRequest: { method: string; url: string } | undefined;
@@ -79,7 +80,7 @@ async function batch(changes: LookChange[], prior: PartLooks = before, after: Pa
       if (method === "PUT" && url === ADMIN + oldUrl) {
         const body = JSON.parse(String(init.body));
         puts.push({ body, atPut: state() });
-        response = p05PutStandIn(body, puts.length === 1 ? lostReply : undefined);
+        response = p05PutStandIn(body, puts.length === 1 ? lostReply : undoLoss);
       } else {
         response = await send(url, init);
       }
@@ -272,4 +273,33 @@ it("13 · a missing part_looks row returns 412 and reports the funnel target thr
   for (const entry of result.refused) {
     expect(onRefused).toHaveBeenCalledWith(expect.any(Number), entry, "write");
   }
+});
+
+it.each([
+  { scenario: "14 · lost reply and lost undo leave the removal both written and refused",
+    loss: "network", undoLoss: "before-store", undoStatus: 0, retained: true },
+  { scenario: "15 · loss before storage and a 412 on undo leave nothing written",
+    loss: "before-store", undoLoss: undefined, undoStatus: 412, retained: false },
+] as const)("$scenario", async ({ loss, undoLoss, undoStatus, retained }) => {
+  const after = { "part-rating": { "props.show": "stars" } };
+  const prior = { ...before, ...after };
+  store(prior);
+  const initial = state();
+  const { result, puts, writes } = await batch([resetPart, funnel], prior, after, false, loss, undoLoss);
+  expect(puts.map(p => p.body)).toEqual([{ before: prior, after }, { before: after, after: prior }]);
+  expect(writes.filter(w => w.url === oldUrl).map(w => w.status)).toEqual([0, undoStatus]);
+  expect(puts[0]!.atPut.sections).not.toEqual(initial.sections);
+  expect(puts[0]!.atPut.funnels).not.toEqual(initial.funnels);
+  expect(state()).toEqual(initial);
+  expect(oldLooks()).toEqual(retained ? after : prior);
+  expect(result.ok).toBe(false);
+  expect(result.written.map(w => w.url)).toEqual(retained ? [oldUrl] : []);
+  const target = { scope: "funnel", targetId: FUNNEL };
+  expect(result.refused).toHaveLength(4);
+  expect(result.refused).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ...target, key: "part_looks" }),
+    expect.objectContaining({ ...target, role: "headline", key: "text.size" }),
+    expect.objectContaining({ ...target, role: "headline", key: "text.weight" }),
+    expect.objectContaining({ scope: "part", targetId: SEC.b, role: "headline", key: "text.size" }),
+  ]));
 });

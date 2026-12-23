@@ -639,6 +639,10 @@ type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] };
 type StylingChange = Pick<LookChange, "scope" | "targetId"> & { customStyling: string | null };
 type SavePreview = { requests: LookSaveRequest[]; refused: SaveLooksResult["refused"] };
 type Edit = { change: LookChange; index: number };
+type BatchStep = { request: SaveRequest } & (
+  | { edit: Edit; record: SaveRecord }
+  | { clearOld: NonNullable<SaveLooksOptions["clearOld"]> }
+);
 
 // A funnel's theme and frame have separate endpoints. Neither is the saved theme named by theme_id.
 const recordKey = (kind: RecordKind, targetId: string) => `${kind}:${targetId}` as const;
@@ -676,6 +680,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
   if ("current" in o && changes.length !== 1) throw new Error("Preview one edit at a time.");
   const refused: SaveLooksResult["refused"] = [];
   const edits: Edit[] = [];
+  let clearOldFunnel: Edit | undefined;
   const unknown = o.fetch && o.versions ? new Set(Object.keys(o.versions)) : undefined;
   for (const [index, input] of changes.entries()) {
     if ("customStyling" in input) {
@@ -684,6 +689,8 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
       return { requests: lookSaveRequests(plan), refused };
     }
     const change = { ...input, scope: input.scope ?? o.scope };
+    // Even an empty funnel edit identifies the target for a removal refusal.
+    if (o.fetch && o.clearOld && change.scope === "funnel") clearOldFunnel ??= { index, change };
     // Match the original targets even when all settings on one target fail validation.
     if (unknown?.size && change.targetId && !/[:\s]/.test(change.targetId)) {
       for (const key of recordKeys(change)) unknown.delete(key);
@@ -756,7 +763,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
       return Promise.resolve<SaveLooksResult>({ ok: false, refused, requests: [], written: [] });
     }
   }
-  return saveBatch(edits, refused, o);
+  return saveBatch(edits, refused, o, clearOldFunnel);
 }
 
 interface SaveRecord {
@@ -839,11 +846,14 @@ function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   return Object.keys(body).length ? [{ method: "PATCH", url, body }] : [];
 }
 
+function snapshotJson(body: Obj): string {
+  return JSON.stringify(body, (_, v: unknown) => isObj(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+}
+
 // If a transport omits the ETag, compare fresh snapshots before writing, including on undo.
 async function snapshotVersion(body: Obj): Promise<string> {
-  const value = JSON.stringify(body, (_, v: unknown) => isObj(v)
-    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
-  return `"look-${await sha256Hex(value)}"`;
+  return `"look-${await sha256Hex(snapshotJson(body))}"`;
 }
 
 function writeHeaders({ tagged, version }: SaveRecord): Record<string, string> {
@@ -856,11 +866,14 @@ function readFailure(error: unknown) {
   return error instanceof ReadFailure ? error : new ReadFailure("Could not load the settings. Reload and retry.");
 }
 
-async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: BatchOptions): Promise<SaveLooksResult> {
+async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: BatchOptions,
+  clearOldFunnel?: Edit): Promise<SaveLooksResult> {
   const result: SaveLooksResult = { ok: false, refused, requests: [], written: [] };
+  if (o.clearOld && refused.length) return result;
+  const clearOld = o.clearOld && snapshotJson(o.clearOld.before) !== snapshotJson(o.clearOld.after) ? o.clearOld : undefined;
   const base = o.admin.replace(/\/+$/, "");
   const records = new Map<string, SaveRecord>();
-  const steps: { edit: Edit; record: SaveRecord; request: SaveRequest }[] = [];
+  const steps: BatchStep[] = [];
   const read = async (kind: RecordKind, path: string, undo = false) => {
     const url = kind === "funnel" ? path + "?looks=1" : path;
     const response = await o.fetch(base + url, { method: "GET", headers: LOOK_VERSION });
@@ -880,13 +893,27 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     records.set(key, { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged, frameRecord,
       version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() });
   };
+  const report = (index: number, refusal: SaveLooksResult["refused"][number], phase: RefusalPhase) => {
+    refused.push(refusal);
+    o.onRefused?.(index, refusal, phase);
+  };
   const reject = ({ index, change }: Edit, reason: string, phase: RefusalPhase) => {
     const keys = Object.keys(change.changes);
     if (!keys.length && change.control) keys.push(change.control.id);
     for (const key of keys) {
-      const refusal = atTarget(change, { role: change.role, key, reason });
-      refused.push(refusal);
-      o.onRefused?.(index, refusal, phase);
+      report(index, atTarget(change, { role: change.role, key, reason }), phase);
+    }
+  };
+  const rejectClearOld = (reason: string, phase: RefusalPhase, failure?: unknown) => {
+    if (!clearOld) return;
+    // A lone removal has only the quote target and no input edit index.
+    const targetId = clearOldFunnel?.change.targetId ?? String(clearOld.quoteId);
+    const issues = isObj(failure) && Array.isArray(failure.issues) ? failure.issues.filter(isObj) : [];
+    if (!issues.length) issues.push({});
+    for (const issue of issues) {
+      report(clearOldFunnel?.index ?? -1, { scope: "funnel", targetId, role: "funnel",
+        key: typeof issue.path === "string" && issue.path ? issue.path : "part_looks",
+        reason: typeof issue.message === "string" && issue.message ? issue.message : reason }, phase);
     }
   };
   // A failed read cancels every pending edit before any record-dependent checks or writes.
@@ -903,6 +930,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
   } catch (error) {
     const reason = readFailure(error).message;
     for (const edit of edits) reject(edit, reason, "read");
+    rejectClearOld(reason, "read");
     return result;
   }
   // Plan the entire run before the first write. Keep repeated edits in order, on the same record snapshot.
@@ -919,9 +947,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         for (const [role, changes] of Object.entries(looks)) {
           const checked = checkChanges(role, changes, scope);
           for (const issue of checked.refused) {
-            const refusal = atTarget(edit.change, issue);
-            refused.push(refusal);
-            o.onRefused?.(edit.index, refusal, "check");
+            report(edit.index, atTarget(edit.change, issue), "check");
           }
           if (Object.keys(checked.kept).length) mapped[role] = checked.kept;
         }
@@ -946,7 +972,6 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         const target = frame && q.url === frame.url ? frame : record;
         const request = { ...q, headers: writeHeaders(target) };
         steps.push({ edit: item, record: target, request });
-        result.requests.push(request);
         target.current = afterRequest(target.kind, target.current, request);
       }
     };
@@ -969,6 +994,17 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       }
     }
   }
+  // A planning refusal cancels the entire press, even when the removal is a no-op.
+  if (o.clearOld && refused.length) return result;
+  if (clearOld) {
+    // The quote route checks the whole before snapshot in place of an ETag.
+    const { quoteId, before, after } = clearOld;
+    steps.push({ clearOld, request: {
+      method: "PUT", url: `${LG}/dyn/r6-m02/part-looks?quote=${quoteId}`,
+      body: { before, after }, headers: { "Content-Type": "application/json" },
+    } });
+  }
+  result.requests = steps.map(step => step.request);
   if (o.dryRun) return { ...result, ok: true };
 
   for (const record of records.values()) record.current = record.before;
@@ -1045,14 +1081,37 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     o.onResponse?.({ ...q, headers }, response.status, undo);
     return response.status;
   };
-  for (const [index, { record, request }] of steps.entries()) {
+  const putPartLooks = async (request: SaveRequest, undo: boolean) => {
+    const { method, url, headers, body } = request;
+    const response = await o.fetch(base + url, { method, headers, body: JSON.stringify(body) });
+    o.onResponse?.(request, response.status, undo);
+    return response;
+  };
+  for (const [index, step] of steps.entries()) {
+    const { request } = step;
     let status: number;
     let failedRead: ReadFailure | undefined;
-    try { status = await send(record, request, false); } catch (error) {
+    let failure: unknown;
+    try {
+      if ("clearOld" in step) {
+        const response = await putPartLooks(request, false);
+        status = response.status;
+        if (response.ok) result.written.push({ url: request.url, status });
+        else failure = await response.json().catch(() => null);
+      } else {
+        status = await send(step.record, request, false);
+      }
+    } catch (error) {
       if (error instanceof ReadFailure) failedRead = error;
       status = 0;
     }
     if (status >= 200 && status < 300) continue;
+    if ("clearOld" in step && (status === 0 || status >= 500)) {
+      // The PUT may have committed. Only a successful swap or a 412 rules out a retained removal.
+      const { before, after } = step.clearOld;
+      const undo = await putPartLooks({ ...request, body: { before: after, after: before } }, true).catch(() => undefined);
+      if (!undo?.ok && undo?.status !== 412) result.written.push({ url: request.url, status: 0 });
+    }
     // A versioned frame owns both columns, even when its restore fails.
     for (const done of written) {
       if (done.frameRecord) written.delete(frameTheme(done));
@@ -1081,16 +1140,19 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         }
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
     }
-    if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored: restored.size };
+    if (status === 409 || status === 412) result.conflict = { url: request.url, status, restored: restored.size };
     // Include restored, failed and unsent edits once, even when an edit spans multiple records.
     const retained = new Set(result.written.map(w => w.url));
     const unsaved = new Set<Edit>();
-    for (const [i, step] of steps.entries()) {
-      if (i >= index || !retained.has(step.record.url)) unsaved.add(step.edit);
+    for (const [i, item] of steps.entries()) {
+      if ("record" in item && (i >= index || !retained.has(item.record.url))) unsaved.add(item.edit);
     }
     const reason = failedRead?.message ?? (status ? `Could not save the changes (${status}). Reload and retry.`
       : "Could not save the changes. Check your connection and retry.");
-    for (const item of unsaved) reject(item, reason, failedRead ? "read" : "write");
+    const phase = failedRead ? "read" : "write";
+    for (const item of unsaved) reject(item, reason, phase);
+    // The last step either failed itself or was never sent.
+    rejectClearOld(reason, phase, failure);
     return result;
   }
   return { ...result, ok: true };
