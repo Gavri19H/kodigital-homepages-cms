@@ -320,7 +320,9 @@ function ruleFaults(rule: FamilyRule, u: UniverseRow, carried: boolean): string[
     const absent = (w.for_options ?? []).filter(o => !known.includes(o));
     if (absent.length) out.push(`with.for_options names no option of the rule: ${absent.join(", ")}`);
   }
-  if (!out.length && !carried) try { assertBindingFields(compile(rule, u, { kind: "", owner: "" }).row); } catch (e) { out.push((e as Error).message); }
+  // An empty `fields` beside a `with`: every value comes from the `with`. P01 takes this form into assertBindingFields with the reader.
+  const allFromWith = rule.fields?.length === 0 && list(rule.with).length > 0;
+  if (!out.length && !carried && !allFromWith) try { assertBindingFields(compile(rule, u, { kind: "", owner: "" }).row); } catch (e) { out.push((e as Error).message); }
   return out;
 }
 

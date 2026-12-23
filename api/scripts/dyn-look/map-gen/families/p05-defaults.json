@@ -282,7 +282,8 @@
   },
   {
    "items": [
-    "W01d corner-radius"
+    "W01d corner-radius",
+    "Also waits for P06: underlined fields and Phone with country picker"
    ],
    "match": {
     "control": "^part-defaults\\/buttons\\/exact-sizes\\/corner-radius$"
@@ -301,6 +302,32 @@
      "absent": {
       "answer_card:box.corners.all": "same",
       "input:box.corners.all": "same"
+     }
+    }
+   ]
+  },
+  {
+   "items": [
+    "W01d border-thickness",
+    "Also waits for P06: underlined fields and Phone with country picker"
+   ],
+   "match": {
+    "control": "^part-defaults\\/buttons\\/exact-sizes\\/border-thickness$"
+   },
+   "role": "answer_card",
+   "look_kind": "value",
+   "look": [
+    "box.border.width"
+   ],
+   "fields": [],
+   "with": [
+    {
+     "path": [
+      "dyn.shape.border"
+     ],
+     "absent": {
+      "answer_card:box.border.width": "same",
+      "input:box.border.width": "same"
      }
     }
    ]
