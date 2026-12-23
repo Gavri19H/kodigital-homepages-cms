@@ -1,0 +1,228 @@
+{
+ "plan": "P05",
+ "family": "defaults",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "B176"
+   ],
+   "match": {
+    "control": "^part-defaults\\/shapes\\/corners$"
+   },
+   "role": "button",
+   "look_kind": "preset",
+   "look": [
+    "box.corners.all"
+   ],
+   "fields": [
+    {
+     "path": "dyn.shape.corners",
+     "role": "button",
+     "key": "box.corners.all",
+     "options": {
+      "square": 0,
+      "soft": 4,
+      "rounded": 7,
+      "round": 9,
+      "pill": 999
+     }
+    },
+    {
+     "path": "dyn.shape.corners",
+     "role": "answer_card",
+     "key": "box.corners.all",
+     "options": {
+      "square": 0,
+      "soft": 4,
+      "rounded": 7,
+      "round": 9,
+      "pill": 999
+     }
+    },
+    {
+     "path": "dyn.shape.corners",
+     "role": "input",
+     "key": "box.corners.all",
+     "options": {
+      "square": 0,
+      "soft": 4,
+      "rounded": 7,
+      "round": 9,
+      "pill": 999
+     }
+    },
+    {
+     "path": "dyn.shape.corners",
+     "role": "info_card",
+     "key": "box.corners.all",
+     "options": {
+      "square": 0,
+      "soft": 4,
+      "rounded": 7,
+      "round": 9,
+      "pill": 999
+     }
+    },
+    {
+     "path": "dyn.shape.corners",
+     "role": "picture",
+     "key": "box.corners.all",
+     "options": {
+      "square": 0,
+      "soft": 4,
+      "rounded": 7,
+      "round": 9,
+      "pill": 999
+     }
+    }
+   ],
+   "scope": "theme"
+  },
+  {
+   "items": [
+    "B177"
+   ],
+   "match": {
+    "control": "^part-defaults\\/shapes\\/corners-exact-the-same-stored-corner-as-corners-above-in-px$"
+   },
+   "role": "button",
+   "look_kind": "value",
+   "look": [
+    "box.corners.all"
+   ],
+   "fields": [
+    {
+     "path": "dyn.shape.radius_px",
+     "role": "button",
+     "key": "box.corners.all"
+    },
+    {
+     "path": "dyn.shape.radius_px",
+     "role": "answer_card",
+     "key": "box.corners.all"
+    },
+    {
+     "path": "dyn.shape.radius_px",
+     "role": "input",
+     "key": "box.corners.all"
+    },
+    {
+     "path": "dyn.shape.radius_px",
+     "role": "info_card",
+     "key": "box.corners.all"
+    },
+    {
+     "path": "dyn.shape.radius_px",
+     "role": "picture",
+     "key": "box.corners.all"
+    }
+   ],
+   "scope": "theme"
+  },
+  {
+   "items": [
+    "B178"
+   ],
+   "match": {
+    "control": "^part-defaults\\/shapes\\/borders$"
+   },
+   "role": "button",
+   "look_kind": "preset",
+   "look": [
+    "box.border.width"
+   ],
+   "fields": [
+    {
+     "path": "dyn.shape.border",
+     "role": "button",
+     "key": "box.border.width",
+     "options": {
+      "none": 0,
+      "thin": 1,
+      "medium": 2,
+      "thick": 3
+     }
+    },
+    {
+     "path": "dyn.shape.border",
+     "role": "answer_card",
+     "key": "box.border.width",
+     "options": {
+      "none": 0,
+      "thin": 1,
+      "medium": 2,
+      "thick": 3
+     }
+    },
+    {
+     "path": "dyn.shape.border",
+     "role": "input",
+     "key": "box.border.width",
+     "options": {
+      "none": 0,
+      "thin": 1,
+      "medium": 2,
+      "thick": 3
+     }
+    },
+    {
+     "path": "dyn.shape.border",
+     "role": "info_card",
+     "key": "box.border.width",
+     "options": {
+      "none": 0,
+      "thin": 1,
+      "medium": 2,
+      "thick": 3
+     }
+    },
+    {
+     "path": "dyn.shape.border",
+     "role": "picture",
+     "key": "box.border.width",
+     "options": {
+      "none": 0,
+      "thin": 1,
+      "medium": 2,
+      "thick": 3
+     }
+    },
+    {
+     "path": "dyn.shape.border",
+     "role": "button",
+     "key": "box.border.style",
+     "options": {
+      "none": "solid",
+      "thin": "solid",
+      "medium": "solid",
+      "thick": "solid"
+     }
+    },
+    {
+     "path": "dyn.shape.border",
+     "role": "picture",
+     "key": "box.border.style",
+     "options": {
+      "none": "solid",
+      "thin": "solid",
+      "medium": "solid",
+      "thick": "solid"
+     }
+    },
+    {
+     "path": "dyn.shape.border",
+     "role": "picture",
+     "key": "box.border.colour",
+     "options": {
+      "none": "border",
+      "thin": "border",
+      "medium": "border",
+      "thick": "border"
+     }
+    }
+   ],
+   "scope": "theme"
+  }
+ ]
+}
