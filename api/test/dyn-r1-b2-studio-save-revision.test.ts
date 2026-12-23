@@ -28,7 +28,7 @@ const columns = ["public_id", "section_name", "activity", "vertical", "headline_
   "display_mode", "continue_timing_json", "dyn_json"];
 
 const TAG = /^"s-[0-9a-f]{8}(\.[0-9a-f]{8}){14}"$/;
-const REFUSED = "Someone else saved this section after you opened it, so nothing was saved. Reload to see their change, then make your edit again.";
+const REFUSED = "This section was saved after you opened it. Reload to see what is stored, then make your edit again.";
 let db: SqliteDb;
 // Another operator's save through the real API.
 async function otherSave(publicId: string, body: object) {
