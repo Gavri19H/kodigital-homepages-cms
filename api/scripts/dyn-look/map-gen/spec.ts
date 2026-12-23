@@ -171,10 +171,12 @@ export function compile(rule: FamilyRule, u: UniverseRow, base: BaseRow): Compil
     ...(rule.factor !== undefined && { factor: rule.factor }), ...(Object.keys(constants).length && { companions: constants }),
     ...(withs.length && { with: withs }), ...(Object.keys(nodes).length && { role_by_node: nodes }),
   };
-  const held = rule.look_kind === "funnel_action" ? "The press for the whole funnel does not save looks yet (P05 W20)."
-    : withs.length && !READER.with ? "Its value depends on a second setting, and the product cannot read that yet (REQUESTS line 1584)."
-      : Object.keys(nodes).length && !READER.role_by_node ? "Its element follows the kind of text, and the product cannot read that yet (PLAN-P01 A3)."
-        : sumOutside(rule, role, stated, scopeOf(rule, binding.owner));
+  const held = [
+    rule.look_kind === "funnel_action" && "The press for the whole funnel does not save looks yet (P05 W20).",
+    withs.length && !READER.with && "Its value depends on a second setting, and the product cannot read that yet (REQUESTS line 1584).",
+    Object.keys(nodes).length && !READER.role_by_node && "Its element follows the kind of text, and the product cannot read that yet (PLAN-P01 A3).",
+    sumOutside(rule, role, stated, scopeOf(rule, binding.owner)),
+  ].filter(Boolean).join(" ");
   const own = codePaths(binding);
   const beside = uniq(Object.values(rule.old_writes ?? {}).flatMap(w => Object.keys(w))).filter(p => !own.some(o => touches(o, p)));
   return { row, dropped, beside, ...(held && { held }) };
@@ -298,19 +300,22 @@ function ruleFaults(rule: FamilyRule, u: UniverseRow, carried: boolean): string[
     const indexed = f.path.split(".").includes("$row");
     for (const [option, value] of Object.entries(f.options ?? {})) test(`field ${f.path} option ${option}`, { [`${f.role}:${f.key}`]: indexed ? { items: { 0: value } } : value });
   }
-  const written = new Set<string>();
+  const written: { key: string; options?: readonly string[] }[] = [], known = [...Object.keys(stated), ...(rule.fields ?? []).flatMap(f => Object.keys(f.options ?? {}))];
   for (const w of list(rule.with)) {
-    if (typeof w.path !== "string" || !w.path) out.push("with has no path");
+    const paths = list(w.path);
+    if (!paths.length || paths.some(p => typeof p !== "string" || !p)) out.push("with has no path");
+    if (Array.isArray(w.path) && (!w.absent || w.values || w.any || w.sum)) out.push("with: a list of paths goes only with absent");
     const states = statesOf(w);
-    for (const values of states) test(`with ${w.path}`, values, () => true);
+    for (const values of states) test(`with ${paths.join(", ")}`, values, () => true);
     const keys = uniq(states.flatMap(v => Object.keys(v)).map(n => { const d = destination(n, role); return `${d.role}:${d.key}`; }));
-    for (const key of keys) if (written.has(key)) out.push(`two with entries write ${key}`);
-    keys.forEach(k => written.add(k));
+    // Entries for different options never apply together.
+    for (const key of keys) if (written.some(x => x.key === key && (!x.options || !w.for_options || x.options.some(o => w.for_options!.includes(o))))) out.push(`two with entries write ${key}`);
+    keys.forEach(key => written.push({ key, options: w.for_options }));
     if (w.sum) for (const name of keys) {
       const { role: r, key } = destination(name, role);
       if ([0, 1, 8, 100, 400, 1000].every(n => refusal(r, key, n, scope))) out.push(`with.sum: ${key} takes no number`);
     }
-    const absent = (w.for_options ?? []).filter(o => !Object.hasOwn(stated, o));
+    const absent = (w.for_options ?? []).filter(o => !known.includes(o));
     if (absent.length) out.push(`with.for_options names no option of the rule: ${absent.join(", ")}`);
   }
   if (!out.length && !carried) try { assertBindingFields(compile(rule, u, { kind: "", owner: "" }).row); } catch (e) { out.push((e as Error).message); }
