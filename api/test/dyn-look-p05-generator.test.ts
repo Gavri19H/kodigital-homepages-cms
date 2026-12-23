@@ -198,6 +198,39 @@ describe("validateFamilySpec refuses a spec that cannot be right (§3.2)", () =>
     await refused(control, spec(rule));
   });
 
+  // S0's answer in REQUESTS.csv file line 1854 (amends §3.2), for the shared corners that leave a button with its own alone.
+  const FILLED = "props.dyn.field_appearance.box_fill", BORDERED = "design_overrides.border_color", KEY = "input:box.corners.all";
+  const twice = (a: Obj, b: Obj) => corners({ with: [{ path: FILLED, any: { [KEY]: 16 }, ...a }, { path: BORDERED, any: { [KEY]: 24 }, ...b }] });
+  const NONE = { path: [FILLED, BORDERED], absent: { [KEY]: 16 }, for_options: ["rounded"] };
+  /** As a specs file holds it: without the forms left out here. */
+  const asFile = (rule: Rule) => JSON.parse(JSON.stringify(rule)) as Rule;
+  /** The options stand in `fields` only. */
+  const inFields = (name: string) => corners({ options: undefined, with: { ...NONE, absent: { "input:box.border.width": 2 }, for_options: [name] },
+    fields: [{ path: "design_overrides.corners", role: "input", key: "box.corners.all", options: { sharp: 0, rounded: 8, pill: 20 } }] });
+  it.each<[string, Rule]>([
+    ["a list of paths with absent", corners({ with: NONE })],
+    ["a list of paths with absent, in a list of entries, one per option", corners({ with: [NONE, { ...NONE, absent: { [KEY]: 24 }, for_options: ["pill"] }] })],
+    ["two entries for one key, each for other options", twice({ for_options: ["rounded"] }, { for_options: ["pill", "sharp"] })],
+    ["for_options with an option that stands in fields", inFields("rounded")],
+  ])("line 1854: accepted: %s", async (_name, rule) => {
+    expect(await faults(spec(asFile(rule)))).toEqual([]);
+  });
+  it.each<[string, Rule]>([
+    ["an empty list of paths", corners({ with: { ...NONE, path: [] } })],
+    ["a list of paths without absent", corners({ with: { path: NONE.path, for_options: ["rounded"] } })],
+    ["a list of paths with any", corners({ with: { ...NONE, absent: undefined, any: { [KEY]: 16 } } })],
+    ["a list of paths with absent and any", corners({ with: { ...NONE, any: { "input:box.border.width": 2 } } })],
+    ["a list of paths with absent and values", corners({ with: { ...NONE, values: { accent: { "input:box.border.width": 2 } } } })],
+    ["a list of paths with absent and sum", corners({ with: { ...NONE, sum: true } })],
+    ["two entries for one key and the same option", twice({ for_options: ["rounded"] }, { for_options: ["rounded"] })],
+    ["two entries for one key that share one of their options", twice({ for_options: ["rounded", "pill"] }, { for_options: ["pill", "sharp"] })],
+    ["two entries for one key, one of them for every option", twice({ for_options: ["rounded"] }, {})],
+    ["the same, the other way round", twice({}, { for_options: ["rounded"] })],
+    ["for_options with an option that stands nowhere", inFields("oval")],
+  ])("line 1854: refused: %s", async (_name, rule) => {
+    await refused(CORNERS, spec(asFile(rule)));
+  });
+
   it("two rules on one control are refused, in one file and across files", async () => {
     await refused(CORNERS, spec(corners(), corners()));
     await refused(CORNERS, spec(corners()), { ...spec({ ...corners(), match: { control: "^part-dropdown\\/style\\/corn" } }), plan: "P02" });
