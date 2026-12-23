@@ -162,6 +162,33 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
     return Object.keys(now).filter(k => now[k] !== before[k]);
   };
 
+  it("the answer to Reset to theme stays when the funnel list arrives after it", async () => {
+    const { page } = editor, was = editor.part("part-email"), node = structuredClone(was), list = "**/dyn/r6-m02/part-looks?**";
+    let arrive = () => {};
+    const held = new Promise<void>(go => { arrive = go; });
+    node.props = { ...node.props, dyn: { ...node.props?.dyn, field_appearance: { border_colour: "accent" } } };
+    editor.setPart("part-email", node);
+    await page.route(list, async route => { await held; await route.fallback(); });
+    try {
+      await editor.open("part-email", 1280);
+      await editor.tab("Style");
+      const asked = page.waitForRequest(r => r.url().includes("/part-looks?"));
+      await row("part-email").evaluate(el => {
+        for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true;
+        (el as any).scrollIntoView({ block: "center" });
+      });
+      await asked;
+      const [use, reset] = [0, 1].map(i => row("part-email").locator("button:visible").nth(i)) as [any, any];
+      expect(await use.isDisabled(), "the list has not arrived").toBe(true);
+      await reset.click();
+      expect(await row("part-email").innerText(), "the answer to the press").toMatch(/save to keep it/i);
+      arrive();
+      for (let i = 0; i < 100 && await use.isDisabled(); i++) await page.waitForTimeout(50);
+      expect(await use.isDisabled(), "the list has arrived").toBe(false);
+      expect(await row("part-email").innerText(), "the answer after the list").toMatch(/save to keep it/i);
+    } finally { arrive(); await page.unroute(list); editor.setPart("part-email", was); }
+  }, 60_000);
+
   // The three screens the plan names for the picture check; each is used by the first and the second funnel.
   describe.each(["part-subheadline", "part-scale", "part-slider"])("the press on %s", entry => {
     /** The press may move the part's own values to the funnel, so each try starts from the same part and funnels. */

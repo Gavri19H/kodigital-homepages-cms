@@ -96,7 +96,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
   }
   /** The theme as stored after one value was picked in the Themes page and saved. */
   async function saved(control: string, pick: { option: string } | { typed: string }, more?: Obj): Promise<Theme> {
-    const { page, call } = editor, name = SHAPES + control, theme = await newTheme(more);
+    const { page, call } = editor, name = control.includes("/") ? control : SHAPES + control, theme = await newTheme(more);
     const open = async () => {
       await page.goto(`https://studio.test/admin/leadgen/themes?theme=${theme}`);
       await page.locator('[data-insp-screen="part-defaults"]').first().evaluate(el => (el as unknown as { click(): void }).click());
@@ -199,6 +199,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
       const looks = Object.fromEntries(LOOK_ROLES.map(role => [role, effectiveLook(role, { old: { funnel: { theme: inline } }, rows })] as const).filter(([, v]) => Object.keys(v).length));
       expect(Object.keys(looks), "the shared corner is a look").not.toEqual([]);
       expect(faults(old, await draw({ funnel: { palette: {}, button_defaults, looks } }, false)).slice(0, 20)).toEqual([]);
+    }, TIMEOUT);
+
+    // REQUESTS.csv line 1896: the button's own step, with no shared corner stored, also draws on answers drawn as buttons.
+    it("the button's step alone: Continue and the answers drawn as buttons take it, picture answers do not", async () => {
+      const old = await oldSide("dyn.button_defaults.radius", "xl");
+      const took = ENTRIES.filter(e => [...differences(corner(bare, e), corner(old, e)).keys()].some(k => k.startsWith("border-top-left-radius")));
+      expect(took.sort(), "the parts with the step's corner").toEqual([...BUTTONS].sort());
+      const t = await saved("part-defaults/buttons/corners", { option: "Extra large" });
+      isLook(t, "dyn.button_defaults.radius");
+      expect(faults(old, await draw(t, false)).slice(0, 20)).toEqual([]);
     }, TIMEOUT);
 
     // Planted by hand on the step of the saved theme, where the button and the answers keep 20 px.
