@@ -250,11 +250,12 @@ export function same(a: string, b: string) {
   const words = (v: string) => v.replace(/(-?\d*\.?\d+(?:e-?\d+)?)(px|%)?/g, (_m, n: string, unit = "") => Math.abs(Number(n)) < 0.01 ? "0" : `n${unit}`);
   return x.length === y.length && words(a) === words(b) && x.every((n, i) => Math.abs(Number(n) - Number(y[i])) < 0.01);
 }
+export const NAMES = [...PROPS, ...PROPS.map(p => `::before ${p}`), ...PROPS.map(p => `::after ${p}`)];
 /** Look properties that differ between two drawings, on the elements both have the same number of. */
 export function differences(a: Drawing, b: Drawing): Map<string, string> {
-  const out = new Map<string, string>(), names = [...PROPS, ...PROPS.map(p => `::before ${p}`), ...PROPS.map(p => `::after ${p}`)];
+  const out = new Map<string, string>();
   for (const [key, list] of Object.entries(a)) if (b[key]?.length === list.length) list.forEach((css, i) => css.forEach((v, n) => {
-    if (!same(v, b[key]![i]![n]!)) out.set(`${names[n]} on ${key}#${i}`, `${v} → ${b[key]![i]![n]}`);
+    if (!same(v, b[key]![i]![n]!)) out.set(`${NAMES[n]} on ${key}#${i}`, `${v} → ${b[key]![i]![n]}`);
   }));
   return out;
 }

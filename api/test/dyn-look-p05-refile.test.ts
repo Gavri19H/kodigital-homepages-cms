@@ -22,7 +22,7 @@ import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { validateFrameConfig } from "../src/public/leadgen/designs/frames";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { ROOT, planted, MOVING, WORDS, closePages, counts, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
+import { ROOT, planted, MOVING, WORDS, NAMES, closePages, differences, measure, part, put, same, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { cardListed, pressCase } from "./helpers/dyn-look-p05-press-cases";
 
@@ -139,18 +139,36 @@ afterAll(closePages);
 
 type Result = { control: string; changes: string[]; unmeasured?: string };
 const results = new Map<string, Result>();
-/** What `drawn` has otherwise than `base`, apart from what already differs between two drawings of the same thing. */
-const changes = (base: Drawing, again: Drawing, drawn: Drawing) => {
-  const noise = differences(base, again);
-  return new Map([...differences(base, drawn)].filter(([what]) => !noise.has(what)));
+/** What `drawn` has otherwise than `base`, apart from what already differs between two drawings of the same thing.
+ *  Where the number of elements of a group changes, the P05 desk's rule of 23 December holds:
+ *  - behaviour: a changed number is a changed drawing;
+ *  - content: a changed number is expected; an element is a change when no element of its group looked like it before;
+ *  - content, and the group is empty on one side: there is nothing to compare, so the row is not measured (`empty`). */
+const compare = (kind: string, base: Drawing, again: Drawing, drawn: Drawing) => {
+  const noise = differences(base, again), empty: string[] = [], number: string[] = [];
+  const found = new Map([...differences(base, drawn)].filter(([what]) => !noise.has(what)));
+  for (const key of new Set([...Object.keys(base), ...Object.keys(drawn)])) {
+    const was = base[key] ?? [], now = drawn[key] ?? [], how = `${was.length} → ${now.length} elements`;
+    if (was.length === now.length || (again[key]?.length ?? 0) !== was.length) continue;
+    number.push(`${key}: ${how}`);
+    if (kind !== "content") found.set(`number of ${key}`, how);
+    else if (!was.length || !now.length) empty.push(`${key}: ${how}`);
+    else now.forEach((css, i) => {
+      // The element before that is most like it; none of its differences is left when it is the same.
+      const [near] = was.map(old => css.flatMap((v, n) => same(v, old[n]!) ? [] : [[NAMES[n]!, `${old[n]} → ${v}`] as const])).sort((a, b) => a.length - b.length);
+      for (const [name, change] of near!) found.set(`${name} on ${key}, new look #${i}`, change);
+    });
+  }
+  return { found, empty, number };
 };
 type Changes = Record<string, Map<string, string>>;
-/** Rows whose value brings or takes elements. differences() compares only kinds of element both drawings have the same number
- *  of, so on the others nothing was compared: no failure, but each such row is named in the run. */
-const skipped = new Map<string, Set<string>>();
-const skip = (control: string, option: string, where: string, base: Drawing, again: Drawing, drawn: Drawing) => {
-  const noise = counts(base, again), found = counts(base, drawn).filter(c => !noise.includes(c));
-  if (found.length) skipped.set(control, new Set([...skipped.get(control) ?? [], ...found.map(c => `${c} [${option}, ${where}]`)]));
+/** Rows whose value changes the number of elements: each is named in the run, whatever comes of it. */
+const numbers = new Map<string, Set<string>>();
+const changes = (row: MapRow, option: string, where: string, base: Drawing, again: Drawing, drawn: Drawing) => {
+  const { found, empty, number } = compare(row.kind, base, again, drawn);
+  if (number.length) numbers.set(row.control, new Set([...numbers.get(row.control) ?? [], ...number.map(n => `${n} [${option}, ${where}]`)]));
+  if (empty.length) results.get(row.control)!.unmeasured ??= `${option}: nothing to compare with, ${empty.join("; ")} on ${where}`;
+  return found;
 };
 /** The whole funnel button of a kind is judged by name in the theme-first test, where its press case is. */
 const pressed = (control: string) => BUTTON.test(control) && !!pressCase(control.split("/")[0]!);
@@ -209,8 +227,7 @@ async function drawParts(entry: string, rows: MapRow[]) {
         const words = other.has(n) ? rest[other.get(n)!] : undefined;
         if (base && again && rest[n] && (words || !other.has(n))) {
           const [a, b] = words ? [words, words] : [base, again];
-          skip(job.row.control, job.option, where, a, b, rest[n]!);
-          return [where, changes(a, b, rest[n]!)];
+          return [where, changes(job.row, job.option, where, a, b, rest[n]!)];
         }
         results.get(job.row.control)!.unmeasured ??= `${job.option}: the part is not drawn on ${where}`;
         return [where, new Map<string, string>()];
@@ -248,8 +265,7 @@ async function drawDocument(rows: MapRow[], done: Done) {
           for (const w of v.writes) undo.push(store(h, { ...w, value: "More words {n}" }));
           first = await draw();
         }
-        for (const where of Object.keys(base)) skip(row.control, v.option, where, first[where]!, second[where]!, drawn[where]!);
-        return Object.fromEntries(Object.keys(base).map(where => [where, changes(first[where]!, second[where]!, drawn[where]!)]));
+        return Object.fromEntries(Object.keys(base).map(where => [where, changes(row, v.option, where, first[where]!, second[where]!, drawn[where]!)]));
       } finally { while (undo.length) undo.pop()!(); }
     };
     for (const v of values) {
@@ -351,14 +367,14 @@ describe("every behaviour and content row, drawn in the four places", () => {
   it("no value of a row changes a look property, the guarded rows apart", async () => {
     const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
     for (const r of measured) if (pressed(r.control)) console.log(`P05-refile ${r.control}: judged by dyn-look-p05-theme-first.test.ts > ${pressCase(r.control.split("/")[0]!)}`);
-    for (const [control, found] of skipped) console.log(`P05-refile ${control}: NOT COMPARED on ${new Set([...found].map(f => f.split(":")[0])).size} kinds of element, first ${[...found][0]!.slice(0, 200)}`);
+    for (const [control, found] of numbers) console.log(`P05-refile ${control} (${measured.find(r => r.control === control) && filed.find(r => r.control === control)!.kind}): the number of elements changes in ${new Set([...found].map(f => f.split(":")[0])).size} groups, first ${[...found][0]!.slice(0, 200)}`);
     if (measured.some(r => heldCard(r.control))) {
       expect(readFileSync(new URL("./dyn-look-p05-box.test.ts", import.meta.url), "utf8"), "the reason for the hold is tested").toContain(CARD_REASON);
       console.log(`P05-refile ${CARD}: NOT RUN, held by S0 (lines 2101, 2176) until info_card is listed; counts only while dyn-look-p05-box.test.ts > ${CARD_REASON} is green`);
     }
     const changed = measured.filter(r => r.changes.length && !pressed(r.control) && !heldCard(r.control) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
-    console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size, notCompared: skipped.size })}`);
+    console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size, numbers: numbers.size })}`);
     expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);
   }, TIMEOUT);
 
@@ -381,6 +397,17 @@ describe("every behaviour and content row, drawn in the four places", () => {
     expect([b, c, d].map(x => differences(a!, x!).size)).toEqual([0, 1, 1]);
     const tries = (first: string, second?: string) => both({ page: new Map([["color", first]]) }, { page: new Map(second ? [["color", second]] : []) }).page!.size;
     expect([tries("red → blue"), tries(`red → ${MOVING}`, "red → blue"), tries("red → blue", "red → blue"), tries("red → blue", "red → green")]).toEqual([0, 0, 1, 1]);
+  });
+
+  it("planted: a behaviour row that takes an element away, a content row that adds an item in another colour, a group that was empty", () => {
+    const at = NAMES.indexOf("color"), item = (colour: string) => NAMES.map((_, n) => n === at ? colour : ""), list = (...colours: string[]): Drawing => ({ "LI ": colours.map(item) });
+    const of = (kind: string, a: Drawing, b: Drawing) => { const { found, empty, number } = compare(kind, a, a, b); return [[...found], empty, number.length]; };
+    expect(of("behaviour", list("red", "red"), list("red")), "behaviour, one taken away").toEqual([[["number of LI ", "2 → 1 elements"]], [], 1]);
+    expect(of("content", list("red"), list("red", "blue")), "content, one added in another colour").toEqual([[["color on LI , new look #1", "red → blue"]], [], 1]);
+    expect(of("content", {}, list("red")), "content, empty before").toEqual([[], ["LI : 0 → 1 elements"], 1]);
+    expect(of("content", list("red"), {}), "content, empty after").toEqual([[], ["LI : 1 → 0 elements"], 1]);
+    expect(of("content", list("red"), list("red", "red")), "content, one added that looks the same").toEqual([[], [], 1]);
+    expect(of("behaviour", list("red"), list("red")), "nothing changed").toEqual([[], [], 0]);
   });
 
   it("planted: a part whose screen is not reached is not measured; on its own screen the page's scripts draw its look", async () => {
