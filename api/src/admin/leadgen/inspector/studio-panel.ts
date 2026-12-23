@@ -44,7 +44,7 @@ export const studioPanelScript = `
   panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') back(); });
   if (inspector.on) inspector.on('populate', hide);
   document.addEventListener('click', function (e) {
-    if (selected && e.target.closest && e.target.closest('[data-insp-screen],[data-section-fields],[data-section-design],[data-outline-row]')) hide();
+    if (selected && e.target.closest && e.target.closest('[data-insp-screen],[data-section-design],[data-outline-row]')) hide();
   }, true);
 
   function show(url) {

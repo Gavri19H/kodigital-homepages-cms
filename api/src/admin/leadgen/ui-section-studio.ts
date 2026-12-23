@@ -86,7 +86,8 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
-import { sectionFields, selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
+import { fillSectionView, sectionViewCss, timingBar } from "./studio/section-view";
+import { selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
 import { builderContent, builderStyles } from "./builder-design";
 import { inspectorClientScript, inspectorClientScriptServed, renderInspectorV2, type InspectorDesignOptions } from "./inspector/engine";
 import { lazyWidgetChunkUrl } from "./inspector/adapter";
@@ -4075,7 +4076,7 @@ export function renderSectionStudio(
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, lazyWidgetsUrl ? { ...inspectorOptions, served: true } : inspectorOptions) || '<div data-insp-root></div>'}` : legacy;
+    ? `<div data-insp-legacy hidden>${legacy}</div>${fillSectionView(renderInspectorV2(inspector, lazyWidgetsUrl ? { ...inspectorOptions, served: true } : inspectorOptions), view, mapsKeyConfigured) || '<div data-insp-root></div>'}` : legacy;
   const moduleStyles = inspector ? `<style data-studio-modules>${modules.map(mod => mod.css).filter(Boolean).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
@@ -4112,6 +4113,7 @@ export function renderSectionStudio(
     }, canvasTheme, false, true);
     return builderContent(`<div class="studio-root" data-builder data-builder-studio>
 ${workspaceHeader(view, summary, inspector)}
+${timingBar}
 <div class="builder-grid">
   <aside class="studio-cell-library">
     <div class="studio-rail-tabs" role="tablist" aria-label="Rail"><button type="button" role="tab" data-rail-tab="layers" aria-selected="true">Layers</button><button type="button" role="tab" data-rail-tab="add" aria-selected="false">Add</button></div>
@@ -4125,7 +4127,7 @@ ${workspaceHeader(view, summary, inspector)}
   <div class="studio-cell-canvas">${canvas}</div>${tool(play, false, "")}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
-    ${sectionFields(view, mapsKeyConfigured)}
+    <div data-bind-banner hidden role="status"></div>
     <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
     <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
     ${inspectorHtml}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
@@ -4137,7 +4139,7 @@ ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels())}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
-<style data-builder-styles>${builderStyles}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+<style data-builder-styles>${builderStyles}${sectionViewCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
   return `<div class="studio-root">${topBar}
@@ -5491,9 +5493,11 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     openTab: function (name) {
       if (typeof name !== 'string') { return false; }
       var label = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-      if (['Content', 'Style', 'Animation', 'Action'].indexOf(label) === -1) { return false; }
+      if (['Content', 'Style', 'Animation', 'Action', 'Show when', 'Timing'].indexOf(label) === -1) { return false; }
       var entry = visibleInspectorEntry();
       var button = entry && entry.querySelector('[data-insp-tab-btn="' + label + '"]');
+      // Only the Section has a Timing tab.
+      if (!button && label === 'Timing' && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
       if (!button) { return false; }
       button.click();
       return true;
@@ -22092,6 +22096,7 @@ ${inspector ? "" : `
       }
       key = k.replace(/^.*\\./, '');
       markSaveFieldControl(key);
+      if (!focused && window.__studio && window.__studio.revealField) { focused = window.__studio.revealField(document.getElementById(SAVE_FIELD_CONTROL_IDS[key])); }
       fieldProblems.push({ path: k, message: String(fields[k]) });
     }
     // typeof-guarded (not a bare reference) — matches afterModelChange's own

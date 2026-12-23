@@ -22,7 +22,7 @@ import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { dynInspectorGroups } from "../dynamic/slots";
 import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, provideChunkBootstrap, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { bindingsForDesign, collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
-import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
+import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip, shownTabs } from "./render";
 import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
@@ -36,11 +36,14 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
+import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
 import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01-ids";
 import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";
+
+const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-part-timing hidden>Starts with the screen › Timing</button>';
 
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
@@ -291,12 +294,17 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
   const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
   const panels = entries.map((entry, index) => {
-    const tabs = entry.tabs.map((tab, index) => {
-      const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
-      return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
+    const section = entry.id === "section-settings";
+    const tabs = shownTabs(entry).map(({ label, controls }, index) => {
+      let fields = controls.map(renderControl).join("");
+      // The Studio page fills these with the section's own fields and the timeline (studio/section-view.ts fillSectionView).
+      if (section && label === "Content") fields = SECTION_SLOTS.titles + fields.replace('<details class="lg-insp-group"', tag => SECTION_SLOTS.place + tag);
+      if (section && label === "Timing") fields += SECTION_SLOTS.timing;
+      if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
+      return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${section ? "<span aria-hidden=\"true\">▣</span>Section" : escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
   }).join("");
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.

@@ -86,7 +86,7 @@ function timelineScript(builder: boolean): string {
       var input = stripInputFor(node.bind);
       copy = [input && input.value];
     }
-    var label = typeLabel(node.type);
+    var label = ${builder ? "window.__studio && window.__studio.partName ? window.__studio.partName(node) : typeLabel(node.type)" : "typeLabel(node.type)"};
     for (var i = 0; i < copy.length; i++) {
       if (typeof copy[i] !== 'string') { continue; }
       var text = copy[i].trim().replace(/\\s+/g, ' ');
@@ -123,6 +123,7 @@ function timelineScript(builder: boolean): string {
     rows.forEach(function (timing, index) {
       var row = document.createElement('div');
       if (nodes[index] === node) row.setAttribute('aria-current', 'true');
+      if (state.content.components.indexOf(nodes[index]) === -1) row.setAttribute('data-timing-inside', '');
       var label = document.createElement('span');
       label.textContent = labels[index];
       var range = document.createElement('span');

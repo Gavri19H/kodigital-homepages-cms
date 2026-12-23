@@ -264,7 +264,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   var hooks: any[] = (o.kinds && o.kinds.$hooks) || [];
 
   // One row of tabs above the open body, without a style sheet: each section's children join one wrapping flex box.
-  var HEAD = "order:0;flex:1 1 auto;width:auto;margin:0;padding:5px 2px;border:solid #E1E6EE;"
+  var HEAD = "order:0;flex:1 1 0;overflow-wrap:normal;width:auto;margin:0;padding:5px 2px;border:solid #E1E6EE;"
     + "font-size:10.5px;font-weight:600;text-align:center;cursor:pointer;";
   function edge(i: number): string { // one box around the row: only its ends are round and have a side border
     var first = i === 0, last = i === groups.length - 1;

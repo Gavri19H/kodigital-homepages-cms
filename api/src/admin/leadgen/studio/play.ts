@@ -418,7 +418,6 @@ const playTools = `<button type="button" data-play-screen title="Play this scree
     </details>
   </section>
   <button type="button" data-studio-overlay-toggle aria-pressed="false" title="Offer mapping overlay">Mapping on canvas</button>
-  <details data-screen-timeline><summary>Screen timeline · <span data-timing-speed>Normal</span></summary><div data-timing-rows></div></details>
   <details data-studio-events-panel><summary>Events</summary>
     <button type="button" data-studio-events-clear>Clear</button>
     <iframe id="lg-events-probe-frame" title="Test events" sandbox="allow-scripts" tabindex="-1" hidden></iframe>

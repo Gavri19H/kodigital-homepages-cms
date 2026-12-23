@@ -110,6 +110,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     for (const choice of choices) add(picker, "option", choice.label).value = choice.role;
     // Opens on the part's own look, not on a role that is drawn beside it.
     const beside = ["field_label", "error_text", "pinned_bar", "answer_list", "chart_label", "slot"];
+    // Nor on one this form does not draw. A car question as a dropdown, and every car model question, is a field without
+    // answer cards; of the sliders only from_to draws fields (the dial keeps its opening until its own roles exist).
+    const props = selected.props || {};
+    if (props.choice_source === "vehicle" && (props.vehicle_asks === "model" || /Dropdown/.test(partType)))
+      beside.push("answer_card", "answer_text", "answer_tick");
+    if (partType === "NumberRangeQuestion" && !["from_to", "radial"].includes(props.slider_type)) beside.push("input");
     picker.value = (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
     const tabs = add(root, "fieldset");
     const save = add(root, "button", "Save");

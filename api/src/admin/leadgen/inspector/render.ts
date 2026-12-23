@@ -172,6 +172,9 @@ const shortLabels: Record<string, string> = {
   "Readability check (every text on its background)": "Readability",
   "Warn me while I pick a colour (same check as the publish check)": "Check colours as I edit",
   "Parts, in order (drag here or in the outline)": "Parts",
+  "When to move on": "Move on",
+  "When the visual finishes": "Then",
+  "Screen timeline (read-only)": "Screen timeline",
   "Show where each setting comes from (theme, template or the part)": "Show setting sources",
   "Button fills while it waits; a tap skips the wait": "Fill while waiting · Tap to skip",
   "Build checklist (in the funnel editor’s top bar; reads the publish check)": "Build checklist",
@@ -680,12 +683,35 @@ const inspectorStyles = `
 [data-insp-drawing] .m-seg span:first-child{background:#1B3A5C}
 `;
 
+// WI-10a: the Section view's tabs as the approved prototype draws them (#v-studio). The catalogue keeps its own tab and
+// control ids, so every binding stays. "Colours" leaves when P08 gives those rows a home.
+const SECTION_LOOK = "section-settings/content/screen-look";
+export function shownTabs(entry: CatalogueEntry): readonly { label: string; controls: readonly CatalogueControl[] }[] {
+  const of = (tab: string) => entry.controls.filter(control => control.tab === tab);
+  if (entry.id !== "section-settings") return entry.tabs.map(tab => ({ label: tab, controls: of(tab) }));
+  const timing = of("Order and timing"), key = (control: CatalogueControl) => control.id.slice(control.id.lastIndexOf("/") + 1);
+  const moveOn = ["when-to-move-on", "move-on-after", "button-fills-while-it-waits-a-tap-skips-the-wait", "when-the-visual-finishes"];
+  const rank = (control: CatalogueControl) => key(control) === "screen-timeline-read-only" ? 2 : moveOn.includes(key(control)) ? 0 : 1;
+  const place = (control: CatalogueControl) => key(control) === "vertical-position";
+  // "Show as" and its pop-up rows stand open; the rest of the screen's look is one closed group.
+  const screen = CATALOGUE.find(item => item.id === "screen-settings")?.controls.filter(control => control.tab === "Look") ?? [];
+  const popup = screen.findIndex(control => key(control) === "show-as");
+  return [
+    { label: "Content", controls: [...screen.slice(popup),
+      { id: SECTION_LOOK, t: "group", label: "Screen look", tab: "Content", groupPath: [], isNew: false, items: [...screen.slice(0, popup), ...timing.filter(place)] }] },
+    { label: "Timing", controls: timing.filter(control => !place(control)).sort((a, b) => rank(a) - rank(b)) },
+    { label: "Show when", controls: of("Show when") },
+    { label: "Colours", controls: of("Colours") },
+  ];
+}
+
 export function renderTabStrip(entry: CatalogueEntry, assets = entry.id === CATALOGUE.find(item => item.kind === "part")?.id): string {
   const shared = assets
     ? `<style data-insp-styles>${inspectorStyles}</style><script data-insp-display>${displayScript}</script>` : "";
-  if (entry.tabs.length < 2) return shared;
-  const buttons = entry.tabs.map((tab, index) => {
-    const label = escapeHtml(tab);
+  const tabs = shownTabs(entry);
+  if (tabs.length < 2) return shared;
+  const buttons = tabs.map((tab, index) => {
+    const label = escapeHtml(tab.label);
     return `<button type="button" class="studio-tab" role="tab" data-insp-tab-btn="${label}" aria-selected="${index === 0}">${label}</button>`;
   }).join("");
   return shared + `<div class="studio-tabs" role="tablist">${buttons}</div>`;

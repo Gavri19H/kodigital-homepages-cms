@@ -249,11 +249,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] [data-part-toggle]{list-style:none;margin:6px;border:1px dashed #c3ccd9;border-radius:8px;padding:5px;text-align:center;color:var(--a-navy);font-weight:600;cursor:pointer}
 [data-builder-studio] .studio-part-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 [data-builder-studio] .studio-part-tiles button{font:400 11px/1.25 var(--a-font);padding:6px 4px;border-radius:8px}
-[data-builder-studio] :is(.builder-fields,.studio-parts){margin-bottom:8px;border-bottom:1px solid var(--a-line);padding:0 0 8px}
-[data-builder-studio] .builder-fields summary{cursor:pointer;color:var(--a-navy);font-weight:600;font-size:13px}
-[data-builder-studio] .builder-fields #lg-section-form input{width:100%}
-[data-builder-studio] #lg-section-form{display:grid;gap:8px;margin-top:8px}
-[data-builder-studio] #lg-section-form .form-group{margin:0}
+[data-builder-studio] .studio-parts{margin-bottom:8px;border-bottom:1px solid var(--a-line);padding:0 0 8px}
 [data-builder-studio] :is([data-section-links],[data-frame-pill-picker],[data-studio-frame-callout]){display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:6px}
 [data-builder-studio] :is([data-section-links],[data-frame-pill-picker],[data-studio-frame-callout]) :is(a,button){min-height:26px;font:600 11px/1.4 var(--a-font);padding:4px 8px;border-radius:999px;background:var(--a-tint);color:var(--a-navy);overflow-wrap:anywhere}
 [data-builder-studio] [data-studio-frame-callout] button{margin-left:auto}
