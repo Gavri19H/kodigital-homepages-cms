@@ -296,9 +296,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(between(before[0]!, 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
   }, TIMEOUT);
 
-  // The corner in px wins over the corner's step. A step pressed on a funnel must draw there although its saved theme holds a px
-  // corner, and the theme and the other funnel on it keep theirs. Planted: a press that takes the px corner from the funnel only.
-  P07_TODAY.it(P07_TODAY.name("Card: only the saved theme holds a corner in px; the pressed step draws on this funnel, the theme keeps its px"), async () => {
+  // The corner in px wins over the corner's step (REQUESTS.csv line 2016). A step pressed on a funnel must draw there although
+  // the funnel or its saved theme holds a px corner; the saved theme and the other funnel on it keep theirs. A press without a
+  // corner leaves the px alone and does not speak of it. Planted: a press that takes the px corner from the funnel only.
+  const CORNER = /This also replaces an exact card corner set for this funnel\./;
+  P07_TODAY.it.each([
+    ["this funnel holds a corner in px, the step draws", true, { "props.radius": "xl" }],
+    ["only the saved theme holds a corner in px, the step draws", false, { "props.radius": "xl" }],
+    ["a press without a corner leaves this funnel's corner in px", true, { "props.dyn.card_colour.colour": "accent" }],
+  ] as [string, boolean, Entry][])(P07_TODAY.name("Card: %s"), async (_name, mine, values) => {
     kinds.length = 0;
     const { roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners } } = JSON.parse(await saved()).item;
     const made = await editor.call("POST", "/themes", { name: "Card corner", roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners }, card_defaults: { radius_px: 12 } });
@@ -306,17 +312,26 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     const id = JSON.parse(made.text).item.id as string;
     for (const funnel of [first, second]) {
       const { card_defaults: _own, ...rest } = own(funnel);
-      editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...rest, theme_id: id }), funnel);
+      editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...rest, theme_id: id, ...(mine && funnel === first && { card_defaults: { radius_px: 14 } }) }), funnel);
     }
     const plain = part("part-card", 1), theme = await saved(id), other = own(second), before = [await draw(first, [plain]), await draw(second, [plain])];
     expect(JSON.parse(theme).item.card_defaults.radius_px, "the saved theme's corner in px").toBe(12);
-    only("part-card", { "props.radius": "xl" });
+    only("part-card", values);
     await press("part-card", first);
     expect.soft(await saved(id), "the saved theme").toBe(theme);
     expect.soft(own(second), "the other funnel's record").toEqual(other);
     expect.soft(own(first).theme_id, "this funnel stays on its saved theme").toBe(id);
     expect.soft(between(before[1]!, 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
-    expect(about(between(before[0]!, 0, await draw(first, [plain])), /^border-top-left-radius/), "this funnel draws the pressed corner").not.toEqual([]);
+    const corner = "props.radius" in values, change = between(before[0]!, 0, await draw(first, [plain]));
+    expect.soft(asked, "one question").toHaveLength(1);
+    expect.soft(CORNER.test(asked[0] ?? ""), "the question speaks of the exact corner").toBe(corner);
+    const drawn = new Set(about(change, /^border-top-left-radius/).map(l => /\[([^\]]+)\]$/.exec(l)![1]));
+    if (corner) expect([...drawn], "the pressed corner on the visitor page").toEqual(expect.arrayContaining(["page 390", "page 1280"]));
+    else {
+      expect.soft(own(first).card_defaults?.radius_px, "the corner in px").toBe(14);
+      expect.soft([...drawn], "the corner stays as drawn").toEqual([]);
+      expect(change, "the pressed colour is drawn").not.toEqual([]);
+    }
   }, TIMEOUT);
 
   it("a funnel whose saved theme was deleted: the toast press stores the toast's values and no other old value", async () => {
@@ -332,6 +347,21 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect({ dyn, looks, rest }, "other old values").toEqual({ dyn: {}, looks: {}, rest: {} });
     expect(own(second), "the other funnel's record").toEqual(other);
   }, TIMEOUT);
+
+  // One screen in two funnels has one stored part. The press takes its value away only when every other funnel that places the
+  // screen holds the same value in its own looks (REQUESTS.csv line 2017); until then the part keeps it.
+  P01_WRITE.it.each([["the same value: the part gives it up", "brand_primary"], ["another value: the part keeps it", "error"], ["no value: the part keeps it", null]] as [string, string | null][])(
+    P01_WRITE.name("a screen shared by two funnels, the other one holds %s"), async (_name, theirs) => {
+      if (theirs) editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { input: { "box.border.colour": theirs } } }), second);
+      only("part-email", { [BORDER]: "brand_primary" });
+      const other = own(second), before = [await draw(first, [editor.part("part-email")]), await draw(second, [editor.part("part-email")])];
+      await press("part-email", first);
+      expect.soft(own(first).looks?.input?.["box.border.colour"], "this funnel's own look").toBe("brand_primary");
+      expect.soft(read(editor.part("part-email"), BORDER), "the value on the shared part").toBe(theirs === "brand_primary" ? undefined : "brand_primary");
+      expect.soft(own(second), "the other funnel's record").toEqual(other);
+      expect.soft(between(before[1]!, 0, await draw(second, [editor.part("part-email")])), "the other funnel draws as before").toEqual([]);
+      expect(between(before[0]!, 0, await draw(first, [editor.part("part-email")])), "this funnel draws as before").toEqual([]);
+    }, TIMEOUT);
 
   P01_WRITE.it(P01_WRITE.name("kind: a press on Email also restyles Phone, except a Phone part with its own value"), async () => {
     const email = part("part-email", 1), phone = part("part-phone", 2), keeps = part("part-phone", 3);
