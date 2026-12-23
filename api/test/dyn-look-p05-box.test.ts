@@ -155,7 +155,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
   }, 60_000);
 
   // Today's press on a Card changes the main card of every screen and no Card part, so it is not offered there until the press
-  // writes the Card's own look. Button and Exit offer are read the same way: a reading that finds no box anywhere would pass.
+  // writes the Card's own look. Reset to theme stays (S0, answer to line 2119): it clears this Card's own style settings and works. Button and Exit offer are read the same way: a reading that finds no box anywhere would pass.
   const boxOn = async (entry: string, width: number) => {
     await editor.open(entry, width);
     await editor.tab("Style");
@@ -169,10 +169,24 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
         words: said.filter(text => [...panel.querySelectorAll("*")].some((n: any) => seen(n) && !n.children.length && n.textContent.trim() === text)) };
     }, [entry, HEADING, USE, RESET]);
   };
-  const BOX = { style: true, row: true, words: [HEADING, USE, RESET] }, NO_BOX = { style: true, row: false, words: [] };
-  it.skipIf(CARD_LISTED).each([390, 1280])("no box on Card at %i while info_card is not listed; Button and Exit offer have theirs", async width => {
+  const BOX = { style: true, row: true, words: [HEADING, USE, RESET] }, ONLY_RESET = { style: true, row: true, words: [RESET] };
+  it.skipIf(CARD_LISTED).each([390, 1280])("on Card at %i no Use for whole funnel and no heading, only Reset to theme, while info_card is not listed; Button and Exit offer have the whole box", async width => {
     expect({ card: await boxOn("part-card", width), button: await boxOn("part-button", width), exit: await boxOn("part-exit-offer", width) })
-      .toEqual({ card: NO_BOX, button: BOX, exit: BOX });
+      .toEqual({ card: ONLY_RESET, button: BOX, exit: BOX });
+  }, 60_000);
+  it.each([390, 1280])("Reset to theme on Card at %i clears its own colour, corners and shadow and nothing else, and the save keeps it", async width => {
+    const was = editor.part("part-card"), theme = await stored();
+    const own = { radius: "xl", shadow: "lg", dyn: { ...was.props?.dyn, card_colour: { colour: "accent", strength: "tint" } } };
+    editor.setPart("part-card", { ...structuredClone(was), props: { ...was.props, ...own, padding: "l" } });
+    try {
+      await show("part-card", width);
+      await row("part-card").getByRole("button", { name: RESET, exact: true }).click();
+      await editor.save();
+      const { props } = editor.part("part-card");
+      expect([props.radius, props.shadow, props.dyn?.card_colour], "its own corners, shadow and colour").toEqual([undefined, undefined, undefined]);
+      expect(props.padding, "its inner space, which the button does not speak of").toBe("l");
+      expect(await stored(), "the funnels and the saved theme").toEqual(theme);
+    } finally { editor.setPart("part-card", was); }
   }, 60_000);
   it("the box is on Card at 390 and 1280 as soon as info_card is listed", async () => {
     if (!CARD_LISTED) kinds.push("info_card");

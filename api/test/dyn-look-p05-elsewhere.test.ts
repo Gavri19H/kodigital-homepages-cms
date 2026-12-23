@@ -31,7 +31,7 @@ const saves = (control: string): [string, Write[]][] => Object.entries(CAPTURED[
 function owned(entry: string): Set<string> {
   const out = new Set<string>();
   for (const r of MAP_ROWS.filter(row => row.entry === entry && !BUTTON.test(row.control))) {
-    const b = r.binding as { path?: string; owns?: string[]; typePaths?: Record<string, string>; valueMap?: { path?: string }[] };
+    const b = r.binding;
     for (const p of [b.path, ...(b.owns ?? []), ...Object.values(b.typePaths ?? {}), ...(b.valueMap ?? []).map(v => v.path)]) if (p) out.add(p);
     for (const [, writes] of saves(r.control)) for (const w of writes) out.add(w.path);
   }
