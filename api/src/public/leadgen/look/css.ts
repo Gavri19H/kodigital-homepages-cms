@@ -6,9 +6,8 @@
 // desktop twins in ONE trailing `@container lg-page (min-width: <desktopMin>){…}` block (never @media: the editor
 // canvas is narrower than the page), preceded by `body:has(<scope>){container:lg-page / inline-size}` (lg-page exists today only
 // on frames with a page-level Columns/Grid). S2 lead review (F3, F4, m3, m4), overriding the draft brief: every
-// stored value uses !important (the look must beat inline colours, id-level frame rules and stick.ts' !important
-// rules), except display. Field edges read those values at normal priority. A part's rules stay heavier (the
-// [data-lg-look] tag) and are written after the theme's (precedence part >
+// declaration ends with !important (the look must beat inline colours, id-level frame rules and stick.ts' !important
+// rules); a part's rules stay heavier (the [data-lg-look] tag) and are written after the theme's (precedence part >
 // funnel > theme). The places pass one shared root `:is(#lg-funnel-root,.lg-preview)`: an element that is the root
 // (the page) is written as the root itself, and every selector — each part of a comma-list state pattern too — starts
 // with it. Element model v1 (draw-api §5): "frame" / "page" elements are theme scope only (skipped with a part
@@ -31,7 +30,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  readFieldDefaults, scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
+  scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
@@ -158,9 +157,7 @@ export const LOOK_CSS_TABLE: {
       keys: ["box.border.colour"],
       write: c => {
         const line = colour(c.get("box.border.colour"), "currentColor", CARD_BASE);
-        // Only the resting field reads this variable. Focus and invalid set border-color themselves.
-        return [[c.role === "input" ? "--lg-field-border" : "border-color", line],
-          ...visual(c, "chart_drawing", "--lg-dyn-visuals-line", line)];
+        return [["border-color", line], ...visual(c, "chart_drawing", "--lg-dyn-visuals-line", line)];
       },
     },
     one("box.border.style", "border-style", String),
@@ -171,15 +168,12 @@ export const LOOK_CSS_TABLE: {
       write: c => {
         const all = c.has("box.corners.all");
         const out: Decl[] = [];
-        // A joined field can have two free corners and two square ones.
-        if (all && c.role !== "input") {
+        if (all) {
           const radius = px(c.get("box.corners.all"));
           out.push(["border-radius", radius], ...visual(c, "chart_drawing", "--lg-dyn-visuals-segment-corners", radius));
         }
         for (const [key, property] of CORNERS) {
-          if (c.has(key) || (all && (c.role === "input" || c.get(key) !== undefined))) {
-            out.push([property, px(c.get(key) ?? c.get("box.corners.all"))]);
-          }
+          if (c.has(key) || (all && c.get(key) !== undefined)) out.push([property, px(c.get(key))]);
         }
         return out;
       },
@@ -753,61 +747,13 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
   })).join("");
 }
 
-/** Look values have the usual weight on the field's variables. Only free edges read them.
- *  Keep the readers here with the stored values so the design without a look needs no extra rules. */
-function fieldEdges(out: string[], selectors: string[], decls: Decl[], design?: EffectiveFunnelDesign): Decl[] {
-  const defaults = design && readFieldDefaults(design);
-  const look = defaults?.look;
-  const line = ".l1-contact-underline,[data-p03-look=underline],[data-lg-field-look=underline],[data-lg-field-look=underline] *";
-  const end = ":is(.l1-date-box,.l2-secret,[data-l2-valid-box]) > input";
-  // Match labelledInputs in the default funnel's inside-field theme.
-  const labelled = defaults?.label === "inside_field"
-    ? ",.lg-label + .lg-input,.lg-label + .lg-field-box > .lg-input,.lg-label + .lg-field-boxed > .lg-dropdown"
-    : "";
-  const reserved: Record<string, string> = {
-    "padding-left": `.lg-field-box > .lg-field-icon + input,.lg-currency-input,${end}:dir(rtl)`,
-    "padding-right": `.lg-dropdown,${end}:dir(ltr)`,
-    "padding-top": ".l1-contact-inside input,[data-p03-look=label_inside],[data-lg-field-look=inside]," +
-      "[data-lg-field-look=inside] *,[data-account-label=inside] *" + labelled,
-    "padding-bottom": ".l1-contact-inside input" + labelled,
-  };
-  const values: Decl[] = [];
-  const rest: Decl[] = [];
-  for (const [property, value] of decls) {
-    let except = reserved[property];
-    if (property.endsWith("-radius")) {
-      if (look === "underline") continue;
-      const left = property.endsWith("-left-radius");
-      except = `${line},.l1-phone-country input:dir(${left ? "ltr" : "rtl"}),.l1-phone-country>select:dir(${left ? "rtl" : "ltr"})`;
-    } else if (property.startsWith("border-")) {
-      // Includes the individual sides written by box.border.sides. Both theme variants own their bottom line.
-      if (look === "underline" || look === "filled") continue;
-      except = line;
-    }
-    if (!except) { rest.push([property, value]); continue; }
-    const variable = `--lg-field-${property}`;
-    values.push([variable, value]);
-    const free = selectors.map(sel => `${sel}:not(${except})`);
-    // Only padding and corners must beat inline field styles. Borders defer to focus and wrong answers.
-    const priority = property.startsWith("padding-") || property.endsWith("-radius") ? "!important" : "";
-    out.push(`${free.join(",")}{${property}:var(${variable})${priority}}`);
-  }
-  if (values.length) out.push(rule(selectors, values));
-  return rest;
-}
-
 /** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
 const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
 /** One role's rules for one pass (base, desktop or phone), appended to `out`. */
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
-  let baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
-  baseDecls.push(...writeBox(c));
-  if (def.id === "input" && baseDecls.length) {
-    const selectors = [...new Set(els.flatMap(el => forms(scope, el, partScope)))];
-    baseDecls = fieldEdges(out, selectors, baseDecls, c.design);
-  }
-  baseDecls.push(...writePlacement(c));
+  const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  baseDecls.push(...writeBox(c), ...writePlacement(c));
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))

@@ -1,12 +1,18 @@
 // M-2 / m-1 · A part height competes with a stored partner, never with the
 // card's built-in size. Read the tagged rules on the actual visitor grid.
-import { expect, it, onTestFinished } from "vitest";
+import { createHash } from "node:crypto";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
+import { load, VIEWPORTS, WIDTHS, type Width as ViewportWidth } from "../scripts/dyn-look/check7";
+import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import type { ThemeRecord } from "../src/public/leadgen/designs/theme";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { LOOK_SCOPE, lookCss } from "../src/public/leadgen/look/css";
 import type { Looks, LookValues } from "../src/public/leadgen/look/shape";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
+import { setup, teardown, type Check7Harness } from "./helpers/dyn-look-check7-pages";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
@@ -168,3 +174,139 @@ for (const width of widths) {
     }
   });
 }
+
+// B7 · Outer spacing preserves the drawn box and its contents.
+const TIMEOUT = 120_000;
+const PARTS = ["name", "address", "amount", "dropdown", "email", "phone", "date",
+  "button", "get-app", "card", "picture-answers"] as const;
+type Part = typeof PARTS[number];
+
+let browser: Promise<Browser> | undefined;
+afterAll(async () => {
+  await (await browser?.catch(() => undefined))?.close();
+  await teardown();
+}, TIMEOUT);
+
+// Check 7 stores one Studio tile per section, preceded by a heading. Open just that
+// section as the first screen so the visitor runtime decorates its actual controls.
+function draw(h: Check7Harness, part: Part, looks?: Looks): string {
+  const input = structuredClone(h.everyPart!.input);
+  const screen = input.sections.find(s => s.section.section_name === `part-${part}`)!;
+  input.sections = [{ ...screen, position: 0 }];
+  delete input.pages;
+  const content = JSON.parse(screen.section.content_json) as { components: LeadgenComponentNode[] };
+  const node = content.components[1]!;
+  if (part === "phone" || part === "date") {
+    const dyn = part === "date" ? { input_look: { clear_button_box: true } }
+      : { phone_country: { country: { picker: "flag_and_code", starts_in: "united_states",
+        countries_offered: [{ iso: "US", pattern: "nanp" }, { iso: "IL", pattern: "il" }] } } };
+    node.props = { ...node.props, dyn };
+    expect(validateSectionContent(content, "button").errors, part).toEqual([]);
+    screen.section.content_json = JSON.stringify(content);
+  }
+  const record: ThemeRecord = {
+    id: h.themeId, name: "Sample",
+    roles: { brand_primary: "#284460", accent: "#294FB7", error: "#C53142", success: "#168248",
+      page_bg: "#FFFFFF", card: "#FFFFFF", text: "#202030" },
+    typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
+    controls: { field_height: "medium", button_size: "m", corners: "rounded", field_focus_role: "accent",
+      ...(part === "email" && { field_look: "underline" }) },
+  };
+  input.funnel.theme_json = JSON.stringify({ theme_id: h.themeId, engine: "dyn", looks });
+  return h.today.page(input, record);
+}
+
+// load serves the local engine and packs (including the country picker and date
+// controls). All remaining requests stay offline, including fonts and pictures.
+async function visit<T>(width: ViewportWidth, part: Part, looks: Looks | undefined, read: (page: Page) => Promise<T>) {
+  const html = draw(await setup(), part, looks);
+  const page = await (await (browser ??= chromium.launch())).newPage({ viewport: VIEWPORTS[width] });
+  try {
+    page.setDefaultTimeout(5_000);
+    await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
+    await load(page, html, Object.keys(looks ?? {})[0] ?? "");
+    return await read(page);
+  } finally { await page.close(); }
+}
+
+async function visible(page: Page, selector: string) {
+  const element = page.locator(`[data-lg-section] ${selector}`).first();
+  await element.waitFor({ state: "visible" });
+  return element;
+}
+
+// The API TypeScript project has no DOM lib. Read only resolved CSS on the visible element.
+function style(element: Locator, ...properties: string[]): Promise<string[]> {
+  return element.evaluate((el: any, names) => {
+    const css = el.ownerDocument.defaultView.getComputedStyle(el);
+    return names.map(name => css.getPropertyValue(name));
+  }, properties);
+}
+
+const DROPDOWN = "select.lg-dropdown";
+const SPACE = { "place.above": 23, "place.below": 29 };
+
+for (const width of WIDTHS) {
+  describe(`B7-3 · space above and below at ${width} (2208, 2210)`, () => {
+    for (const [part, role, selector, padding, list] of [
+      ["button", "button", "button.lg-continue", "14px", null],
+      ["get-app", "button", ".lg-get-app-badge", "8px", ".lg-get-app"],
+      ["card", "info_card", ".lg-card-panel", "24px", null],
+      ["dropdown", "input", DROPDOWN, "15px", null],
+    ] as const) {
+      it(`${part} keeps its ${padding} top and bottom padding and its height`, async () => {
+        const measure = (spaced: boolean) => visit(width, part, spaced ? { [role]: SPACE } : undefined, async page => {
+          const box = await visible(page, selector);
+          if (spaced) await checkSpace(page, box, list);
+          return { padding: await style(box, "padding-top", "padding-bottom"),
+            height: Math.round((await box.boundingBox())!.height) };
+        });
+        const before = await measure(false);
+        const after = await measure(true);
+        const height = before.height;
+        const expected = { padding: [padding, padding], height };
+        expect({ before, after }).toEqual({ before: expected, after: expected });
+      }, TIMEOUT);
+    }
+  });
+
+  it(`B7-4 · answer_card keeps its inner space and picture drawing at ${width}`, async () => {
+    const measure = (spaced: boolean) => visit(width, "picture-answers", spaced ? { answer_card: SPACE } : undefined, async page => {
+      const card = await visible(page, ".lg-card-grid > .lg-card");
+      if (spaced) await checkSpace(page, card, ".lg-card-grid");
+      const box = (await card.boundingBox())!;
+      const inside = async (selector: string) => {
+        const child = (await card.locator(selector).boundingBox())!;
+        return [child.x - box.x, child.y - box.y, child.width, child.height];
+      };
+      return {
+        padding: await style(card, "padding-top", "padding-right", "padding-bottom", "padding-left"),
+        paint: await style(card, "border", "border-radius", "background-color", "box-shadow"),
+        size: [box.width, box.height], picture: await inside(".lg-card-img"), label: await inside(".lg-card-title"),
+      };
+    });
+    const before = await measure(false);
+    expect(parseFloat(before.padding[0]!)).toBeGreaterThan(0);
+    expect(parseFloat(before.padding[2]!)).toBeGreaterThan(0);
+    expect(await measure(true)).toEqual(before);
+  }, TIMEOUT);
+}
+
+// Listed elements put the space above on the list. Check both sides so dropping
+// the whole look cannot pass an inner-space comparison.
+async function checkSpace(page: Page, box: Locator, list: string | null) {
+  const top = list ? await visible(page, list) : box;
+  expect(await style(top, "margin-top")).toEqual(["23px"]);
+  expect(await style(box, "margin-bottom")).toEqual(["29px"]);
+}
+
+it("B7-6 · without a stored look the same parts emit byte-identical CSS", async () => {
+  const h = await setup();
+  const sheets = PARTS.map(part => {
+    const html = draw(h, part);
+    return [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]);
+  });
+  // Full, unnormalised visitor sheets on 83b999355. Preserve sheet and part boundaries.
+  expect(createHash("sha256").update(JSON.stringify(sheets)).digest("hex"))
+    .toBe("59afadd48f78315e271f3b2ae0d50ed35d89b2d8e004ab54bce02ba434ebef37");
+}, TIMEOUT);

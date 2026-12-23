@@ -1,5 +1,7 @@
-import { expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
+import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/index";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { saveLooks } from "../src/public/leadgen/look/save";
 import { partReadBack } from "../src/public/leadgen/look/write-through";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
@@ -140,4 +142,28 @@ it.each([
   expect(result.ok).toBe(true);
   const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as { theme_json: string };
   expect(JSON.parse(row.theme_json).looks.footer_row).toEqual({ "text.weight": 600, "text.colour": "#7A2E9B" });
+});
+
+describe("B7-5 · Part defaults / Buttons / Background (2213.1)", () => {
+  function save(other: { padding_px?: number }) {
+    const plan = planLookSave({
+      scope: "funnel", targetId: "sample", rows: MAP_ROWS,
+      current: { theme: { theme_id: "thm_x", button_defaults: { background_role: "accent", ...other } } },
+      control: { id: "part-defaults/buttons/background", value: "accent" },
+    });
+    const requests = lookSaveRequests(plan);
+    expect(requests.map(r => [r.method, r.url])).toEqual([["PUT", "/api/admin/leadgen/funnels/sample/theme"]]);
+    return requests[0]!.body;
+  }
+
+  const looks = { button: { "box.fill.colour": "accent" } };
+  it("sends button_defaults: null when the background was its last value", () => {
+    expect(save({})).toStrictEqual({ theme_json: { theme_id: "thm_x", button_defaults: null, looks } });
+  });
+
+  it("keeps the group's remaining padding", () => {
+    expect(save({ padding_px: 12 })).toStrictEqual({
+      theme_json: { theme_id: "thm_x", button_defaults: { padding_px: 12 }, looks },
+    });
+  });
 });
