@@ -141,7 +141,7 @@ async function camera() {
   return { shoot, version: browser.version() };
 }
 
-it.skipIf(!DIR)("the fixture funnel draws exactly as the base code draws it, in four places at 390 and 1280", async () => {
+it.skipIf(!DIR)(`${DIR ? "" : "NOT RUN without P05_REF_DIR, line 2547 · "}the fixture funnel draws exactly as the base code draws it, in four places at 390 and 1280`, async () => {
   const started = Date.now(), { pages, screens, draw } = await world(), { shoot, version } = await camera();
   const fixture = sha256(readFileSync(FIXTURE)), sha = git("rev-parse", "HEAD"), index = join(DIR, "index.json");
   if (CAPTURE) {

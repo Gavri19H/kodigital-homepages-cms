@@ -55,8 +55,9 @@ const HELD: Record<string, [line: number, fault: RegExp, row?: string]> = {
   // P01 B1e and P07 M3: the read-back says that no chip means the stored value.
   ...Object.fromEntries(["part-choice/style/corner-radius", "part-picture-answers/style/corner-radius", "part-multi-select/style/corner-radius",
     "part-headline/style/exact-size", "part-subheadline/style/exact-size", "part-trust/style/exact-size"].map(id => [id, [1962, UNSET]])),
-  // P01 clears the stored chip (exclusive keys, B1c), so a chip that is still stored is red. Left for P07 M3: no chip shows as picked.
-  ...Object.fromEntries(["part-picture-answers/style/exact-answer-text-size", "part-multi-select/style/exact-answer-text-size"].map(id => [id, [1962, DEFAULT_SIZE]])),
+  // P01 clears the stored chip (exclusive keys, B1c), so a chip that is still stored is red. Chip and exact size are stored under two
+  // settings and the read-back flag looks at the chip's own only, so "Medium" shows as picked with P07 M3 too: a line of its own.
+  ...Object.fromEntries(["part-picture-answers/style/exact-answer-text-size", "part-multi-select/style/exact-answer-text-size"].map(id => [id, [2590, DEFAULT_SIZE]])),
   // The family's own map row, S0 line 2023.
   ...Object.fromEntries([["part-choice", String.raw`design_overrides\.size\.height`], ["part-picture-answers", String.raw`look\.answer_card\.size\.min_height`], ["part-multi-select", String.raw`look\.answer_card\.size\.min_height`]]
     .flatMap(([entry, path]) => ["exact-card-height", "minimum-answer-height"].map(name => [`${entry}/style/${name}`, [2023, STAYS(path!), "PLAN-P03.md:1316"]]))),
@@ -179,7 +180,7 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
     expect([heldWith(email, stays, () => false), heldWith(email, stays, c => c !== email), heldWith(email, stays, () => true), heldWith(email, [...stays, other], () => false),
       heldWith(email, ["after typing 129: the chip is still stored: look.input.size.min_height = 60, look.input.text.size = 3"], () => false)]).toEqual([2023, 2023, undefined, undefined, undefined]);
     const size = "part-multi-select/style/exact-answer-text-size", medium = 'after typing 54: the chip "Medium" still shows as picked', stored = "after typing 54: the chip is still stored: look.answer_text.text.scale = 1.15";
-    expect([heldWith(size, [medium]), heldWith(size, [stored]), heldWith(size, [medium, stored]), heldWith(size, ['after typing 54: the chip "Large" still shows as picked'])]).toEqual([1962, undefined, undefined, undefined]);
+    expect([heldWith(size, [medium]), heldWith(size, [stored]), heldWith(size, [medium, stored]), heldWith(size, ['after typing 54: the chip "Large" still shows as picked'])]).toEqual([2590, undefined, undefined, undefined]);
     expect(Object.keys(HELD)).toHaveLength(18);
     expect(Object.keys(HELD).filter(held => !PAIRS.some(p => p.exact.id === held))).toEqual([]);
   });

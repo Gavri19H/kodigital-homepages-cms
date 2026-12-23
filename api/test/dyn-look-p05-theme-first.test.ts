@@ -28,11 +28,15 @@ const kinds = vi.hoisted(() => [] as string[]);
 vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: kinds }));
 const PRODUCT_LIST = new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url);
 const code = (path: string) => { const url = new URL(`../src/${path}`, import.meta.url); return existsSync(url) ? readFileSync(url, "utf8") : ""; };
-const clearOld = () => /\bclearOld\b/.test(code("public/leadgen/look/save.ts"));
 const UNSAVED = "Save the section first, then use its look.";
+/** P05 W20 part 2: the press route on the server. */
+const pressRoute = () => code("public/leadgen/dynamic/r6-m02/press-route.ts").includes(UNSAVED);
+/** P01's save that also takes the old value away. The press reaches it only through P05's route, so a case needs both. */
+const saveClears = () => /\bclearOld\b/.test(code("public/leadgen/look/save.ts"));
+const clearOld = () => saveClears() && pressRoute();
 /** What a held case waits for, and how the product shows that it is there. */
 const WAITS = {
-  /** P01: the save at funnel level that also takes the old value away (the answer is line 1827). */
+  /** P01: the save at funnel level that also takes the old value away (the answer is line 1827); and P05's press route. */
   "line 1803": clearOld,
   /** P07: the Button and Card press stops writing the saved theme; then P01 as above. */
   "line 1476": () => besideTheme() && clearOld(),
@@ -40,7 +44,7 @@ const WAITS = {
   "line 1804": () => besideTheme(),
   "line 2101": () => cardListed(),
   /** P05 W20 part 2: the press of a listed kind asks for a saved section first. The server decides and sends the sentence. */
-  "line 2045": () => code("public/leadgen/dynamic/r6-m02/press-route.ts").includes(UNSAVED),
+  "line 2045": pressRoute,
   "lines 1476 and 2101": () => besideTheme() && clearOld() && cardListed(),
   /** P01: old part_looks are read at funnel level. */
   "line 1473": () => /\b(part_looks|[pP]artLooks)\b/.test(["precedence", "project", "reader"].map(f => code(`public/leadgen/look/${f}.ts`)).join("\n")),
@@ -583,7 +587,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
 
   // P01's save is not built (line 1803): the server answers "not yet", and the page must say so and store nothing. The case ends
   // when that save is in.
-  it.skipIf(clearOld() || !WAITS["line 2045"]()).each(BOTH)("%s as a listed kind at %i, while the save is not built: the box says so and nothing is written", async (entry, width, values) => {
+  it.skipIf(!pressRoute() || saveClears()).each(BOTH)(`${pressRoute() ? saveClears() ? "ENDED, the save of line 1803 is there · " : "" : "HELD line 2045 · "}%s as a listed kind at %i, while the save is not built: the box says so and nothing is written`, async (entry, width, values) => {
     only(entry, values);
     const before = await everything();
     await press(entry, first, "use", undefined, width);
