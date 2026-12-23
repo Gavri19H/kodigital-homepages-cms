@@ -49,7 +49,7 @@ export const inspectorLayoutScript = `(function () {
         group.inspShape = '';
         return;
       }
-      var room = group.clientWidth;
+      var room = group.offsetWidth;
       if (!room) return;
       pen.font = '600 10.5px ' + getComputedStyle(list[0]).fontFamily;
       var need = list.reduce(function (sum, b) { return sum + pen.measureText(b.textContent.trim()).width + 8; }, 2);
