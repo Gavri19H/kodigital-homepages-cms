@@ -72,7 +72,7 @@ async function checkEditor(path: string, ...markers: string[]) {
   }
 }
 
-it("opens the full Studio from the Sections list Edit and Create links", async () => {
+it("opens the full Studio from the Sections list Edit and Create links", { timeout: 60_000 }, async () => {
   const list = await listPage("sections");
   expect(list.includes("inspector=")).toBe(false);
   const edit = list.match(/href="\/admin\/leadgen\/(sections\/lgs_\w+\/edit)"[^>]*>Edit<\/a>/)?.[1];
@@ -108,7 +108,9 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
     // Design: approved prototype #v-studio, Layers (tools/p10/checklists/D-02-layers.json): plain names in every place that names a part (canvas tag,
     // breadcrumb, messages), not only in Layers (PLAN-P07 WI-05). The classic page (?inspector=1) stays as it is, byte for byte.
     const names = async (url: string) => {
-      const { types } = JSON.parse(miniDocument(await get(url)).querySelector("#lg-studio-meta")!.textContent) as { types: Record<string, { label: string }> };
+      // Only that one script: the small DOM takes over 5 s to read this page whole.
+      const html = await get(url), at = html.indexOf('id="lg-studio-meta"'), meta = html.slice(html.lastIndexOf("<", at), html.indexOf("</script>", at) + 9);
+      const { types } = JSON.parse(miniDocument(meta).querySelector("#lg-studio-meta")!.textContent) as { types: Record<string, { label: string }> };
       return ["CardPanel", "Stack", "GridContainer", "Columns", "QuestionHeadline", "Subheadline", "ContinueButton", "ButtonAnswerGroup", "ImageBlock"]
         .map(type => types[type]!.label);
     };
