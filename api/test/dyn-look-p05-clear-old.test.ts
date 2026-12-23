@@ -109,6 +109,32 @@ describe.skipIf(!hasSqlite || !existsSync(QUOTES))("W20: part_looks from { befor
     expect(stored()).toBe(JSON.stringify(rest));
   });
 
+  // Read, compare and write are not one step: another save can land in between. It goes in just before the first statement that writes the store.
+  const other = { "part-rating": { "props.show": "stars" } };
+  it.each([
+    ["changes the stored looks", { "part-text": TEXT, "part-rating": RATING }, { "part-text": TEXT }, other],
+    ["stores the first looks", {}, { "part-text": TEXT }, other],
+    ["removes the stored looks", { "part-text": TEXT, "part-rating": RATING }, { "part-text": TEXT }, null],
+  ] as [string, Looks, Looks, Looks | null][])("another save %s between the read and the write: 412, and it stays", async (_what, before, after, theirs) => {
+    if (Object.keys(before).length) store(before);
+    const prepare = db.prepare.bind(db);
+    let landed = "";
+    db.prepare = sql => {
+      if (!landed && /^\s*(INSERT|UPDATE|REPLACE|DELETE|WITH)\b/i.test(sql) && sql.includes("leadgen_dyn_quote_settings")) {
+        landed = sql;
+        if (theirs) prepare("INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at) VALUES (16, 'part_looks', ?, 'theirs')").run(JSON.stringify(theirs));
+        else prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = 16 AND area = 'part_looks'").run();
+      }
+      return prepare(sql);
+    };
+    const reply = await put({ before, after });
+    db.prepare = prepare;
+    expect(landed, "the route got as far as its write").not.toBe("");
+    expect.soft(reply.status).toBe(412);
+    expect.soft(stored(), "the other save").toBe(theirs ? JSON.stringify(theirs) : undefined);
+    expect((await put({ before: theirs ?? {}, after: { "part-text": TEXT } })).status, "the next press, from what is stored now").toBe(200);
+  });
+
   it("half a call, or something that is no record of looks: 400, nothing written; an unknown funnel: 404", async () => {
     const before = { "part-text": TEXT };
     store(before);
