@@ -177,7 +177,7 @@ it("finds the consent tile, inserts its neutral defaults and routes an optional 
   const tile = QUESTION_TILES.find(candidate => candidate.entryId === "part-tick-box")!;
   expect(tile.find).toBe(CATALOGUE.find(entry => entry.id === tile.entryId)!.find);
   expect(tile.find.split(" ")).toContain("consent");
-  expect(searchParts("consent")).toContainEqual(expect.objectContaining({ entryId: tile.entryId, name: "Tick box (consent)" }));
+  expect(searchParts("consent")).toContainEqual(expect.objectContaining({ entryId: tile.entryId, name: "Tick box" }));
   const ui = studio();
   const node = ui.island.insert(tile.defaultType, { where: "end" }, tile.childTypes, tile.defaultProps);
   ui.island.select(node.question_id);
