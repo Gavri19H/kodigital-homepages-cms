@@ -1530,6 +1530,8 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   // per thing), interpolated from the one server map so the pill, the
   // apply-confirm sentences and the tiles cannot drift.
   var PROGRESS_LABELS = {"hidden":"No progress bar","bar":"Bar","dots":"Dots","numbered":"Numbered","percent":"Percent","icon_on_track":"Icon on track"};
+  // The page frame's settings by their path, in the words of their panel (A/B dialog).
+  var SETTING_NAMES = {"header.enabled":"Show the header","header.logo_alt":"Header logo description for screen readers","header.logo_size":"Header logo size","mobile.logo_size":"Header logo size on phones","header.row_height_px":"Header row height","header.logo_align":"Header alignment","header.brand_name_mode":"Header brand name","header.brand_name":"Header brand name","header.sticky":"Header stays on top while scrolling","header.background_role":"Header background","header.secure_badge.enabled":"Header secure badge","header.secure_badge.text":"Header badge text","progress.style":"Progress style","progress.icon":"Progress marker icon on track","progress.color_role":"Progress colour","progress.show_label":"Show the progress label","progress.label_active":"Progress active and completed steps","progress.label_upcoming":"Progress upcoming steps","progress.align":"Progress alignment","progress.position":"Progress position","mobile.progress_position":"Progress position on phones","progress.thickness":"Progress thickness","progress.width":"Progress width","progress.sticky":"Progress stays on top while scrolling","progress.row_height_px":"Progress sticky row minimum height","progress.row_margin_top_px":"Progress space above sticky row","progress.row_padding_px":"Progress sticky row vertical padding","background.role":"Background colour","background.style":"Background style","section_slot.max_width_px":"Content area width on desktop","mobile.side_margin_px":"Content area side margin on phones","section_slot.align":"Content area alignment","section_slot.card":"Content area card around the questions","section_slot.padding":"Content area padding","back.style":"Back button look","back.label":"Back button label","back.history_fallback":"On the first screen go back to the previous page","disclosure.enabled":"Show the disclosure","disclosure.location":"Disclosure where it goes","disclosure.link_label":"Disclosure link label","disclosure.text":"Disclosure text","trust_strip.enabled":"Trust strip logos","trust_strip.source":"Trust strip logos from","benefit_bar.enabled":"Benefit bar","footer.enabled":"Show the footer","footer.palette_scope.background":"Footer background","footer.palette_scope.text":"Footer text","footer.palette_scope.link":"Footer links","footer.typography_scope.size":"Footer text size","footer.link_underline":"Footer underline links","footer.link_separator":"Footer between links","footer.block_gap":"Footer space between blocks","redirect.badge_on":"Show the redirect badge","redirect.badge_text":"Redirect badge","redirect.headline":"Redirect headline","redirect.message_on":"Show the redirect message","redirect.message":"Redirect message","redirect.countdown_line":"Redirect countdown line","redirect.stay_label":"Redirect stay here label","redirect.corners":"Redirect corners","redirect.headline_size":"Redirect headline size","redirect.shadow":"Redirect shadow","redirect.animation":"Redirect animation","redirect.animation_role":"Redirect animation colour","redirect.track_role":"Redirect animation track","redirect.animation_size":"Redirect animation size","redirect.show_seconds":"Show the redirect seconds","redirect.only_headline":"Animation only version headline","redirect.only_message":"Animation only version message","redirect.only_link":"Animation only version link text"};
   function progressStyleLabel(v) {
     return (v !== null && v !== undefined && PROGRESS_LABELS[v]) ? PROGRESS_LABELS[v] : String(v);
   }
@@ -3286,8 +3288,8 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     for (i = 0; i < layers.length; i++) { if (getPath(layers[i], path) !== undefined) { return true; } }
     return false;
   }
-  // Every leaf that would move on the new arm, counted. Deliberately a COUNT
-  // and not a sentence: designs/frames.ts computeTemplateApply already owns the
+  // Every leaf that would move on the new arm, counted and named (S0, 24 Dec).
+  // Names only, not a sentence per leaf: designs/frames.ts computeTemplateApply already owns the
   // operator register for "what changes" (the apply dialog paints its words
   // above), and a second set of sentences here would be two wordings for one
   // event — the drift this slice exists to remove. Walks the template's OWN
@@ -3299,7 +3301,12 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     if (typeof a !== 'object' && typeof b !== 'object') { return false; }
     return JSON.stringify(a) === JSON.stringify(b);
   }
-  function countArmChanges(cand, prefix, acc) {
+  function settingName(path) {
+    if (SETTING_NAMES[path]) { return SETTING_NAMES[path]; }
+    var words = path.replace(/[._]/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  function countArmChanges(cand, prefix, acc, names) {
     var cur = currentEffectiveFrame();
     var key;
     var path;
@@ -3309,10 +3316,11 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       if (prefix === '' && (key === 'template' || key === 'version')) { continue; }
       path = prefix === '' ? key : prefix + '.' + key;
       value = cand[key];
-      if (isRecord(value)) { acc = countArmChanges(value, path, acc); continue; }
+      if (isRecord(value)) { acc = countArmChanges(value, path, acc, names); continue; }
       if (value === undefined) { continue; }
       if (pinnedAbove(path)) { continue; }
       if (sameLeaf(getPath(cur, path), value)) { continue; }
+      if (names) { names.push(settingName(path)); }
       acc = acc + 1;
     }
     return acc;
@@ -3442,12 +3450,13 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       el.appendChild(text('This funnel already uses this template \u2014 both arms would look the same.'));
       return;
     }
-    var total = countArmChanges(chosen.frame_json || {}, '', 0);
+    var names = [];
+    var total = countArmChanges(chosen.frame_json || {}, '', 0, names);
     if (total === 0) {
       el.appendChild(text('Nothing this template sets would change on the new arm \u2014 this funnel\u2019s own saved layout settings already decide those.'));
       return;
     }
-    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting.' : ' layout settings.')));
+    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting: ' : ' layout settings: ') + names.join(', ') + '.'));
   }
   function findTemplateByDbId(dbId) {
     var i;

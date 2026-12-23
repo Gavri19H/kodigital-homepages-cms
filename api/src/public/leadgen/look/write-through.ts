@@ -432,12 +432,14 @@ export function looklessChoice(row: MapRow, value: unknown): boolean {
 export const followsTemplate = (row: MapRow): boolean => row.kind === "look" && row.binding?.owner === "frame" &&
   Object.values(row.options).some(look => !Object.keys(look).length);
 
-/** A control's id in the words of its panel: "theme-progress/look/thickness" is "Progress thickness". */
+/** A control's id in the words of its panel, with its group: "theme-progress/look/thickness" is "Progress thickness",
+ *  "theme-header/header/show-the-header" is "Show the header". The label's help text in brackets is left out. */
 export function settingName(control: string): string {
-  const [entry = "", ...path] = control.split("/");
-  const area = entry === "theme-frame" ? path[0]! : entry.replace("theme-", "");
-  const words = path.at(-1)!.replace(/-e-g-.*$/, "").replace(/-/g, " ");
-  const name = words.startsWith(area) ? words : `${area} ${words}`;
+  const [entry = "", ...path] = control.split("/").map(slug => slug.replace(/-/g, " "));
+  const words = path.at(-1)!.replace(/(?<=.) (e g|from site settings|must contain|icons with) .*$/, "");
+  const area = entry === "theme frame" ? path.at(-2)! : entry.replace("theme ", "");
+  const name = area.split(" ").some(word => word.length > 3 && words.split(" ").includes(word)) ? words
+    : words.startsWith("show the ") ? words.replace("show the ", `show the ${area} `) : `${area} ${words}`;
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
