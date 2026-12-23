@@ -6,6 +6,13 @@ import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-recor
 import { QUOTE_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { LOOK_VERSION } from "../src/admin/leadgen/record-etag";
 import { ADMIN, FUNNEL, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
+import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
+import { renderScreenHost, screenHostScript } from "../src/admin/leadgen/inspector/screen-host";
+import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
+import admin from "../src/admin/router";
+import { env } from "./helpers/x06-a2-sqlite";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { useDocument } from "./helpers/dyn-look-b3";
 import { miniDocument } from "./helpers/mini-dom";
 import type { SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -16,7 +23,7 @@ const initial = { version: 1, template: "header-footer", header: { enabled: true
 const heading = { ...initial, header: { ...initial.header, tagline: "First edit" } };
 const margin = { ...initial, mobile: { side_margin_px: 17 } };
 const colour = { ...initial, header: { ...initial.header, background_role: "own_315478" } };
-const reason = "Someone else made changes, so nothing was saved. Reload and retry.";
+const reason = "Changes were made in another tab or by someone else. Review your changes and press Save again.";
 let db: SqliteDb;
 let send: typeof fetch;
 function start(config: object, design: object | null = null) {
@@ -234,11 +241,11 @@ it.each([true, false])("a theme edit and a plain frame edit (theme first %s)", a
   expect(JSON.parse(saved.frame_record.theme_json!)).toEqual(palette);
 });
 
-it("a legacy API write still works, but a versioned save cannot omit the revision", async () => {
+it("REQUESTS 1771: only a specific revision opts into a comparison", async () => {
   expect((await put(frame, { frame_config_json: heading }, undefined, false)).status).toBe(200);
-  for (const tag of [undefined, "*"]) {
-    expect.soft((await save(margin, tag)).status).toBe(412);
-    expect.soft((await read()).body.frame_config).toMatchObject(heading);
+  for (const [tag, draft] of [[undefined, margin], ["*", initial]] as const) {
+    expect.soft((await save(draft, tag)).status).toBe(200);
+    expect.soft((await read()).body.frame_config).toMatchObject(draft);
   }
 });
 
@@ -269,11 +276,243 @@ it.each(["writes a look", "only retains an existing look", "classic"])("keep-eng
     });
     expect(result.headers.get("ETag")).toBe((await read()).tag);
   } else if (existing) {
-    expect.soft(saved.frame_record).toEqual(opened.body.frame_record);
-    expect(result.status).toBe(409);
+    // S0, 23 Dec: removing the last newer setting retains the look and the engine together.
+    expect(result.status).toBe(200);
+    expect(saved.frame_config).toEqual(margin);
+    expect(JSON.parse(saved.frame_record.theme_json!)).toEqual({ ...existing, engine: "dyn" });
+    expect(result.headers.get("ETag")).toBe((await read()).tag);
   } else {
     expect(result.status).toBe(200);
     expect(saved.frame_record.theme_json).toBeNull();
     expect(saved.frame_config).toMatchObject(colour);
   }
 });
+
+// The real quote Save, inspector queue, look panel and record providers share a document and fetch.
+// A second tab has its own scripts but the same database. Only the transport is local.
+async function tab(between?: () => Promise<void>) {
+  const boot = { funnel_public_id: FUNNEL, selected_variant_is_control: true, sections: [],
+    frame: await (await send(ADMIN + frame)).json(), theme: await (await send(ADMIN + theme)).json() };
+  const document = miniDocument(`<html><head></head><body>
+    <div id="lg-quote-editor" data-funnel-public-id="${FUNNEL}">
+    <button id="lg-variant-save">Save</button><p id="lg-quote-ok" hidden></p><p id="lg-quote-error" hidden></p>
+    ${renderTemplatesTabPanel(true, [], true)}<input data-theme-key="palette.brand_primary" type="text">
+    ${renderScreenHost({ live: true, sectionPublicId: null, quoteId: 61 }, ["theme-frame", "part-defaults"])}
+    <script id="lg-quote-data" type="application/json">${JSON.stringify(boot)}</script></div></body></html>`);
+  useDocument(document);
+  const window = { addEventListener() {}, clearTimeout() {}, setTimeout() {}, confirm: () => true,
+    location: { hash: "", search: "?funnel=" + FUNNEL },
+    __LG_INSPECTOR__: undefined as undefined | { assignFunnelTheme(id: string, theme: object): Promise<void> } };
+  const writes: number[] = [];
+  async function fetch(path: string, init?: RequestInit) {
+    const reply = await send(ADMIN + path, init);
+    if (init?.method === "PUT" && path === frame) writes.push(reply.status);
+    if (init?.method === "PUT" && path === theme && reply.ok && between) await between();
+    return reply;
+  }
+  const scope = { window, document, fetch, Event, FormData, URLSearchParams, setTimeout: window.setTimeout };
+  runInNewContext([QUOTE_EDITOR_SCRIPT_V2, themeScreenClientScript("funnel-theme"), studioRecordsScript(),
+    screenHostScript(false)].join("\n;\n"), scope);
+  const field = (selector: string) => document.querySelector(selector)!;
+  const edit = (selector: string, value: string) => {
+    const input = field(selector);
+    input.value = value;
+    input.fire("input");
+    input.fire("change");
+  };
+  async function open(name: string) {
+    field(`[data-insp-screen="${name}"]`).click();
+    await settle();
+  }
+  await open("theme-frame");
+  const phone = '[data-insp-control="theme-frame/background/content-area/side-margin-on-phones"] input';
+  async function press() {
+    const button = field("#lg-variant-save");
+    button.click();
+    for (let n = 0; button.disabled && n < 100; n++) await settle();
+    expect(button.disabled).toBe(false);
+    return field("#lg-quote-error").hidden ? field("#lg-quote-ok").textContent : field("#lg-quote-error").textContent;
+  }
+  const saved = async () => expect(await press()).toMatch(/^Saved\./);
+  return {
+    request: scope.fetch, writes, press, saved, phone: () => field(phone).value,
+    async margin(px: number) { await open("theme-frame"); edit(phone, String(px)); },
+    title(value: string) { edit('[data-frame-key="header.tagline"]', value); },
+    async colour(value: string) { edit('[data-theme-key="palette.brand_primary"]', value); await saved(); },
+    async pick(value: string) {
+      await window.__LG_INSPECTOR__!.assignFunnelTheme(FUNNEL, { version: 1, palette: { brand_primary: value } });
+    },
+    async look(radius: number) {
+      await open("part-defaults");
+      const kind = field('[data-look-kind="headline"]');
+      if (kind.querySelector("[data-look-kind-toggle]")!.getAttribute("aria-expanded") !== "true") {
+        kind.querySelector("[data-look-kind-toggle]")!.click();
+        await settle();
+      }
+      const input = kind.querySelector('[data-look-key="box.corners.all"]')!.querySelector('[data-look-input] input[type="number"]')!;
+      input.value = String(radius);
+      input.fire("change");
+      kind.querySelector("[data-look-save]")!.click();
+      for (let n = 0; n < 100 && kind.querySelector("[data-look-status]")!.textContent === "Saving…"; n++) await settle();
+      expect(kind.querySelector("[data-look-status]")!.textContent).toBe("Saved.");
+    },
+  };
+}
+
+it.each(["colour", "look", "pick"] as const)("one tab: %s then frame, first press five times", async action => {
+  const ui = await tab();
+  for (let i = 1; i <= 5; i++) {
+    const value = "#31457" + i;
+    if (action === "look") await ui.look(i);
+    else await ui[action](value);
+    if (action === "colour") await ui.margin(10 + i);
+    else ui.title("Title " + i);
+    await ui.saved();
+    const saved = (await read()).body;
+    expect(saved.frame_config).toMatchObject(action === "colour"
+      ? { mobile: { side_margin_px: 10 + i } } : { header: { tagline: "Title " + i } });
+    expect(JSON.parse(saved.frame_record.theme_json!)).toMatchObject(action === "look"
+      ? { looks: { headline: { "box.corners.all": i } } } : { palette: { brand_primary: value } });
+    expect(ui.writes).toEqual(Array(i).fill(200));
+  }
+});
+
+it("one tab: frame first, then theme, both drafts open in either order", async () => {
+  const ui = await tab();
+  await ui.margin(12);
+  await ui.saved();
+  await ui.colour("#435678");
+  ui.title("Together");
+  await ui.margin(15);
+  await ui.saved();
+  expect((await read()).body.frame_config).toMatchObject({ header: { tagline: "Together" }, mobile: { side_margin_px: 15 } });
+  await ui.margin(17);
+  ui.title("Reversed");
+  await ui.look(8);
+  await ui.pick("#315478");
+  await ui.saved();
+  expect((await read()).body.frame_config).toMatchObject({ header: { tagline: "Reversed" }, mobile: margin.mobile });
+  expect(ui.writes).toEqual([200, 200, 200, 200, 200]);
+});
+
+it("another tab saves a frame between our theme write and its re-read", async () => {
+  const ui = await tab(async () => {
+    // The second editor opens on the theme just stored, while the first is still waiting for its reply.
+    const fresh = await editor(QUOTE_EDITOR_SCRIPT_V2, "header.tagline", "First edit");
+    expect(await fresh.save()).toBe("Saved.");
+  });
+  await ui.colour("#324567");
+  await ui.margin(17);
+  expect(await ui.press()).toContain(reason);
+  expect(ui.phone()).toBe("17");
+  expect((await read()).body.frame_config).toEqual(heading);
+  await ui.saved();
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
+  expect(ui.writes).toEqual([412, 200]);
+});
+
+it("a new caller can save a frame with both drafts open, without naming either panel", async () => {
+  const ui = await tab();
+  await ui.margin(17);
+  ui.title("Keep both drafts");
+  const result = await ui.request(frame, { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ frame_config_json: { ...initial, section_slot: { card: "bare" } } }) });
+  expect(result.status).toBe(200);
+  await ui.saved();
+  expect(ui.writes).toEqual([200, 200, 200]);
+  expect((await read()).body.frame_config).toMatchObject({
+    mobile: margin.mobile, header: { tagline: "Keep both drafts" }, section_slot: { card: "bare" },
+  });
+});
+
+it("a foreign frame before our theme stays foreign, then the next own save follows a successful retry", async () => {
+  const ui = await tab();
+  expect((await save(margin, (await read()).tag)).status).toBe(200);
+  await ui.pick("#314678");
+  ui.title("Kept");
+  expect(await ui.press()).toMatch(/someone else/i);
+  expect((await read()).body.frame_config).toEqual(margin);
+  await ui.saved();
+  await ui.look(6);
+  ui.title("Next");
+  await ui.saved();
+  expect(ui.writes).toEqual([412, 200, 200]);
+  expect((await read()).body.frame_config).toMatchObject({ mobile: margin.mobile, header: { tagline: "Next" } });
+});
+
+const looks = { headline: { "text.size": 30 } };
+const quote = "lgq_" + "61".padStart(26, "0");
+const lane = { ...initial, progress: { style: "dyn_sections" } };
+function plainSections() {
+  db.prepare("UPDATE leadgen_sections SET content_json = ?").run(JSON.stringify({ components: [
+    { type: "QuestionHeadline", question_id: "heading", props: { text: "Question" } },
+  ] }));
+}
+
+it.each([true, false])("unversioned frame maps a colour while removing progress (look already stored %s)", async retained => {
+  plainSections();
+  start(lane, retained ? { looks } : null);
+  const reply = await put(frame, { frame_config_json: colour }, undefined, false);
+  expect(reply.status).toBe(retained ? 200 : 409);
+  const saved = (await read()).body;
+  if (retained) expect(JSON.parse(saved.frame_record.theme_json!)).toMatchObject({ engine: "dyn", looks });
+  else {
+    expect(saved.frame_config).toEqual(lane);
+    expect(saved.frame_record.theme_json).toBeNull();
+  }
+});
+
+// S0 23 Dec 20:20Z. Locations on f907f5c53. Each route removes the only newer-engine input.
+const removals = {
+  "quotes-handlers.ts:3367 delete shared page": async () => {
+    db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE section_id = 64").run();
+    db.prepare("INSERT INTO leadgen_funnel_pages (id, public_id, quote_id, position) VALUES (61, ?, 61, 0)")
+      .run("lgpg_" + "61".padStart(26, "0"));
+    db.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position, page_id) VALUES (61, 64, 0, 61)").run();
+    db.prepare("UPDATE leadgen_sections SET dyn_json = ? WHERE id = 64").run(JSON.stringify({ reveal: { reveal: "one_by_one" } }));
+    return send(ADMIN + "/api/admin/leadgen/quotes/" + quote + "/shared-page", { method: "DELETE" });
+  },
+  "frame-handlers.ts:277 unversioned progress style": async () => {
+    db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?").run(JSON.stringify(lane));
+    return put(frame, { frame_config_json: { ...initial, progress: { style: "bar" } } }, undefined, false);
+  },
+  "frame-handlers.ts:960 remove quote default template": async () => {
+    db.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (61, ?, 'Example', ?)")
+      .run("lgft_" + "61".padStart(26, "0"), JSON.stringify(lane));
+    db.prepare("INSERT INTO leadgen_quote_default_template (quote_public_id, frame_template_id) VALUES (?, 61)").run(quote);
+    return send(ADMIN + "/api/admin/leadgen/frame-template-records/61", { method: "DELETE" });
+  },
+  "dynamic/l7/settings-handlers.ts:285 clear popups": async () => {
+    db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (61, 'popups', ?)")
+      .run(JSON.stringify({ rules: [], note: "stored by an older editor" }));
+    return put("/api/admin/leadgen/dyn/l7/settings?quote=" + quote, { rules: [] }, undefined, false);
+  },
+  "themes-handlers.ts:796 clear saved theme motion": async () => {
+    const cache = makeKvStub();
+    const record = { id: "sample", name: "Sample", roles: { brand_primary: "#135678", accent: "#356782",
+      page_bg: "#ffffff", card: "#eeeeee", text: "#222222", success: "#117755", error: "#990000" },
+      typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
+      controls: { field_height: "medium", button_size: "m", corners: "rounded" },
+      dyn: { motion: { speed: "quick", enter: "fade_up", screen: "fade", selected: "filled", reduce: true } } };
+    cache.store.set("lg-funnel-themes", JSON.stringify({ sample: record }));
+    db.prepare("UPDATE leadgen_funnels SET theme_json = json_set(coalesce(theme_json,'{}'), '$.theme_id', 'sample')").run();
+    return admin.request("/api/admin/leadgen/themes/sample", { method: "PATCH",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dyn: { motion: null } }) },
+      { ...env(db), CACHE: cache.kv });
+  },
+};
+for (const [site, remove] of Object.entries(removals)) {
+  it.each([true, false])(site + " (look retained %s)", async retained => {
+    plainSections();
+    start(initial, retained ? { looks } : null);
+    const reply = await remove();
+    expect(reply.status, await reply.text()).toBe(retained ? 200 : 409);
+    const saved = JSON.parse((await read()).body.frame_record.theme_json ?? "{}");
+    if (site.includes("default template")) {
+      expect(db.prepare("SELECT frame_template_id FROM leadgen_quote_default_template").get())
+        .toEqual({ frame_template_id: retained ? null : 61 });
+    }
+    if (retained) expect(saved).toMatchObject({ engine: "dyn", looks });
+    else expect(saved.engine).toBeUndefined();
+  });
+}

@@ -365,8 +365,8 @@ export function studioRecordsScript(): string {
     ? 'No funnel uses this theme yet. Apply it to a funnel to set its header, progress and page frame.'
     : 'No funnel uses this section yet. Add it to a funnel to change this.';
   var quoteEditor = document.getElementById('lg-quote-editor');
-  var assignmentChanged = 'The assigned theme changed. Reload the page to review it.';
-  var couldNotLoad = 'These settings could not be loaded. Reload the page to try again.';
+  var assignmentChanged = 'The theme changed in another tab or by someone else. Review the assigned theme before saving.';
+  var couldNotLoad = 'Could not load these settings. Try again.';
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
   // them and says so once at the top of each of those groups (never a disabled row per control).
@@ -717,7 +717,7 @@ export function studioRecordsScript(): string {
               var keys = owner === 'frame' ? path.split('.') : [path.split('.')[0]];
               var current = JSON.stringify(pathValue(fresh, keys));
               if (current !== JSON.stringify(pathValue(before, keys)) && current !== JSON.stringify(pathValue(next, keys))) {
-                throw new Error('Another editor changed these settings. Reload the page to review the saved values.');
+                throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
               }
             });
             paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
@@ -741,6 +741,13 @@ export function studioRecordsScript(): string {
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
     } };
+    if (owner === 'frame') provider.advance = function (id, previous, saved) {
+      if (!funnel || funnel.public_id !== id || !etag || etag.replace(/^W\//, '') !== previous) return;
+      etag = saved.frame_version;
+      renewTag = false;
+      remember(def.read(saved));
+      inspector.records(owner, provider, cached);
+    };
     inspector.records(owner, provider);
     return provider;
   }
@@ -1205,7 +1212,7 @@ export function studioRecordsScript(): string {
     // Only successful writes from this editor advance its funnel context.
     // The screen bindings are chosen at page load, so either owner can have
     // open controls or pending paths when the assignment changes.
-    inspector.themeAssignmentChanged = 'The theme changed in another tab. Reload to review it.';
+    inspector.themeAssignmentChanged = assignmentChanged;
     inspector.acceptFunnelTheme = function (id, theme) {
       if (!contextRequest) return;
       return contextRequest.then(function (row) {
@@ -1296,16 +1303,65 @@ export function studioRecordsScript(): string {
     read: function (body) { return body.frame_config || {}; },
     body: function (record) { return { frame_config_json: record }; },
     saved: function (body, submitted, row) {
-      if (quoteEditor && quoteEditor.acceptPageFrame) quoteEditor.acceptPageFrame(row.public_id, body);
+      if (quoteEditor && quoteEditor.acceptPageFrame) {
+        quoteEditor.acceptPageFrame(row.public_id, body);
+        if (row.public_id === templateTarget && body.frame_version) templateVersion = body.frame_version;
+      }
       return body.frame_config || {};
     }
   });
-  if (quoteEditor) quoteEditor.refreshPageFrame = function (id, saved) {
-    if (!contextRequest) return;
-    contextRequest.then(function (row) {
-      if (!row || row.public_id !== id) return;
-      pageFrame.forget();
-      inspector.records('frame', pageFrame, saved);
+  // The quote and inspector islands share this tab's fetch. Observe the write
+  // receipt here so even a new caller participates without a list of save buttons.
+  // A GET is evidence of our write only if BOTH ends of the transition match.
+  var templateTarget, templateVersion, lastFrame;
+  if (quoteEditor) {
+    var data = document.getElementById('lg-quote-data');
+    var opened = data && JSON.parse(data.textContent);
+    templateTarget = opened && opened.funnel_public_id;
+    templateVersion = opened && opened.frame && opened.frame.frame_version;
+    document.addEventListener('lg:target-funnel-frame', function (event) {
+      if (!event.detail || !event.detail.frame) return;
+      templateTarget = event.detail.funnel_public_id;
+      templateVersion = event.detail.frame.frame_version;
+    });
+    quoteEditor.refreshPageFrame = function (id, saved) {
+      // Templates can also acknowledge a deliberate retry after a 412.
+      if (lastFrame && id === templateTarget && id === lastFrame.id &&
+          JSON.stringify(saved) === JSON.stringify(lastFrame.config)) {
+        templateVersion = lastFrame.version;
+        return;
+      }
+      // Older servers and empty acknowledgements have no receipt.
+      if (!contextRequest) return;
+      contextRequest.then(function (row) {
+        if (!row || row.public_id !== id) return;
+        pageFrame.forget();
+        inspector.records('frame', pageFrame, saved);
+      });
+    };
+  }
+  var transport = globalThis.fetch;
+  if (transport) globalThis.fetch = function (input, options) {
+    var response = transport(input, options);
+    var url = typeof input === 'string' ? input : String(input.url || input);
+    var origin = window.location && window.location.origin;
+    if (origin && url.indexOf(origin + '/') === 0) url = url.slice(origin.length);
+    if (url.indexOf('/api/admin/leadgen/') !== 0 || !/^(PUT|PATCH|POST|DELETE)$/i.test(options && options.method || input.method)) return response;
+    return response.then(function (reply) {
+      var receipt = reply.ok && reply.headers && reply.headers.get('X-Frame-Change');
+      if (!receipt) return reply;
+      var change = JSON.parse(receipt);
+      var projection = change.projected ? reply.clone().json()
+        : request('/funnels/' + encodeURIComponent(change.id) + '/frame').then(function (fresh) { return fresh.body; });
+      return projection.then(function (saved) {
+        if (saved.frame_version !== change.version) return;
+        if (change.projected) lastFrame = { id: change.id, version: change.version, config: saved.frame_config };
+        pageFrame.advance(change.id, change.previous, saved);
+        if (change.id === templateTarget && templateVersion === change.previous && quoteEditor.acceptPageFrame) {
+          quoteEditor.acceptPageFrame(change.id, saved);
+          templateVersion = change.version;
+        }
+      }).then(function () { return reply; }, function () { return reply; });
     });
   };
   // C-9 / C-17b: a pop-up section opened from the Sections list (no funnel in view) edits the pop-up rules of a funnel
