@@ -116,7 +116,8 @@ async function refusedBatch({ role, field }: Scenario, failure: Failure, interve
   expect(JSON.parse(during!.frame_config_json)).not.toHaveProperty(field);
   expect(JSON.parse(during!.theme_json!).looks[role][fill]).toBe(next);
   expect(result.ok).toBe(false);
-  expect(result.refused.map(r => [r.role, r.key]).sort()).toEqual([[role, fill], ["headline", "text.size"]].sort());
+  const expected = intervene ? [["headline", "text.size"]] : [[role, fill], ["headline", "text.size"]];
+  expect(result.refused.map(r => [r.role, r.key]).sort()).toEqual(expected.sort());
   return result;
 }
 

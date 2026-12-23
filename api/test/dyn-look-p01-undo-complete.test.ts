@@ -332,7 +332,6 @@ it.each([
   const remaining = Object.keys(before).filter(url => !isDeepStrictEqual(before[url], after[url]));
   expect(result.ok).toBe(false);
   expect.soft(result.written.map(w => w.url).sort(), "committed changes must not disappear from written").toEqual(remaining.sort());
-  // The response was lost after commit. A partial rollback still needs a retry.
-  const retained = remaining.includes(path) && (path !== framePath || remaining.includes(themePath));
-  expectNamed(result, retained ? [] : [edit]);
+  // N1: the lost response makes this the failed step even when its record remains written.
+  expectNamed(result, [edit]);
 });
