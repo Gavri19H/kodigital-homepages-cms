@@ -6,8 +6,6 @@
 //
 // The pairs are the design's own: an exact field says "replaces <the chips' name>" beside its unit. A pair that P07's
 // WI-13 sweep finds beyond those is added to MORE. Both controls are used where the editor draws them, on the Style tab.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -108,7 +106,7 @@ it("the design names its pairs, on every part that has one", () => {
   expect(ALONE).toEqual(["part-yes-no/style/exact-card-height"]); // "replaces Answer height", and Yes / No has no such chips
 });
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U26: one value, one control", () => {
+describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(() => editor?.stop());

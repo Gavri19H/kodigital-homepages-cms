@@ -43,8 +43,6 @@ const API = fileURLToPath(new URL("..", import.meta.url));
 const GEN = "scripts/dyn-look/map-gen", MAP = "src/public/leadgen/look/map";
 const CARRY = "p05-carry.json";
 const TIMEOUT = 300_000;
-const hasBrowser = existsSync(chromium.executablePath());
-const itWithBrowser = it.skipIf(!hasBrowser);
 const HELD = process.env.P05_RUN_HELD !== "1";
 
 const re = (control: string) => `^${control.replace(/[/]/g, "\\/")}$`;
@@ -523,7 +521,7 @@ function pressed(row: MapRow, node: Obj, path: string): Obj {
 }
 
 describe("forms that need no new reader (§3.2)", () => {
-  itWithBrowser("an option that names another role becomes one field per destination: both are drawn, saved and shown again", async () => {
+  it("an option that names another role becomes one field per destination: both are drawn, saved and shown again", async () => {
     built();
     const row = candidates(twoRoles())(CARD);
     const path = "design_overrides.size.height";
@@ -545,7 +543,7 @@ describe("forms that need no new reader (§3.2)", () => {
     expect(mergedLooks(next.look, plan.looks)).toEqual({ answer_card: { "size.min_height": 52 }, answer_text: { "text.weight": 300 } });
   }, TIMEOUT);
 
-  itWithBrowser("\"same\" in companions: the second destination takes the control's own stored value", async () => {
+  it("\"same\" in companions: the second destination takes the control's own stored value", async () => {
     built();
     const { with: _with, ...plain } = fill;
     const row = candidates({ ...plain, companions: { "input:box.border.colour": "same" } } as Rule)(FILL);
@@ -567,7 +565,7 @@ describe("forms that need no new reader (§3.2)", () => {
   }, TIMEOUT);
 
   // The old drawings themselves, so a held case below can never pass on two pages that both ignore the fields.
-  itWithBrowser("the old fields draw what the with rules say", async () => {
+  it("the old fields draw what the with rules say", async () => {
     const corner = async (part: Obj) => (await drawn(part, SELECT)).corners;
     expect([await corner(dropdown("rounded")), await corner(dropdown("rounded", true)), await corner(dropdown("pill", true)),
       await corner(dropdown(undefined, true)), await corner(dropdown())]).toEqual(["8px", "16px", "20px", "16px", "12px"]);
@@ -584,7 +582,7 @@ describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what t
     ["absent does not apply when the second field is stored", fill, FILL, dropdown("pill", true), "props.dyn.field_appearance.box_fill", SELECT],
     ["$with: the second field's own value", strength, STRENGTH, text(true), "props.dyn.text_look.box_strength", TEXT],
   ];
-  itWithBrowser.each(cases)("%s", async (_name, rule, control, node, path, selector) => {
+  it.each(cases)("%s", async (_name, rule, control, node, path, selector) => {
     built();
     const row = candidates(rule)(control);
     expect(row.kind).toBe("look");
@@ -598,7 +596,7 @@ describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what t
     expect(looksOf(candidates(strength)(STRENGTH), node)).toEqual({});
   }, TIMEOUT);
 
-  itWithBrowser("\"same\" inside with: the control's own stored value, on the destination the entry names", async () => {
+  it("\"same\" inside with: the control's own stored value, on the destination the entry names", async () => {
     built();
     const rule = { ...fill, companions: undefined, with: { path: fill.with.path, values: { rounded: { "input:box.border.colour": "same" } } } };
     const after = async (corner: string) => drawn(pressed(candidates(rule as Rule)(FILL), dropdown(corner, true), "props.dyn.field_appearance.box_fill"), SELECT);
@@ -607,7 +605,7 @@ describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what t
     expect(pill.border).not.toBe(pill.fill);
   }, TIMEOUT);
 
-  itWithBrowser.each<[string, string | undefined, string | undefined]>([
+  it.each<[string, string | undefined, string | undefined]>([
     ["both entries apply", undefined, undefined], ["only the first applies", "rounded", "accent"], ["only the second applies", "pill", undefined], ["none applies", "pill", "accent"],
   ])("a list: %s", async (_name, corner, border) => {
     built();

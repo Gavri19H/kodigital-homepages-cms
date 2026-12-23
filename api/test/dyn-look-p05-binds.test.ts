@@ -1,7 +1,5 @@
 // P05 W22 · R7-452, R7-238 (PLAN-P05 §5.1 W22): in the real editor, on every part, no Style or Animation control says
 // "Not available yet", as a row or on an option, and a Choice part on a live funnel's section opens editable.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -35,7 +33,7 @@ const inCatalogue = (entry: string, tab: string) => {
   return ids;
 };
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("every Style and Animation control works", () => {
+describe.skipIf(!hasSqlite)("every Style and Animation control works", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(() => editor?.stop());

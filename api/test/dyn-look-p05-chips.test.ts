@@ -4,8 +4,6 @@
 //
 // A control whose row is not mapped has no chips; dyn-look-p05-offered.test.ts counts those. The old side of a control
 // that writes more than one field comes from W01b's capture (P05_STATE, dyn-look-p05-draw.ts); no capture is a failure.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
@@ -22,7 +20,7 @@ const NIGHT = [["part-picture-answers/style/picture-shape", "Round, rising above
 const MAPPED = OPTION_CONTROLS.filter(c => rowOf(c).kind === "look" && rowOf(c).look_kind === "preset");
 const TIMEOUT = 900_000;
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("a chip does what the old option did", () => {
+describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(async () => { await editor?.stop(); await closePages(); });

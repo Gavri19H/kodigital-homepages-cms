@@ -10,7 +10,6 @@
 // when the code it waits for is there (WAITS below); P05_RUN_HELD=1 and P05_FINAL=1 run them all.
 import { existsSync, readFileSync } from "node:fs";
 import { Hono } from "hono";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { withFunnelOwnValues } from "../src/public/leadgen/designs/theme";
 import { checkoutOfferHandler } from "../src/public/leadgen/dynamic/l8/public-route";
@@ -79,7 +78,7 @@ const unlanded = (list: readonly string[], rows: readonly MapRow[]) =>
 const TOAST_VALUES = { style: "outline", corner: "square" };
 const FA = "props.dyn.field_appearance", BORDER = `${FA}.border_colour`, FILL = `${FA}.box_fill`;
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the press of the whole funnel look", () => {
+describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   let editor: Editor, quote: number, first: string, second: string, start: Obj[];
   const asked: string[] = [];
   const sql = (text: string, ...args: (string | number)[]) => editor.db.prepare(text).all(...args) as Obj[];

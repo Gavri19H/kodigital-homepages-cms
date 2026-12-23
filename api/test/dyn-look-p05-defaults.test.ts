@@ -4,8 +4,6 @@
 //
 // Which parts a setting reaches is read from the old drawing (the base code with the old setting stored), never from the
 // map files. The drawing screen has one part of every kind of surface.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Looks } from "../src/public/leadgen/look/index";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
@@ -54,7 +52,7 @@ type Seen = Record<string, (Drawing | null)[]>;
 /** `funnel` = the funnel's own theme_json: beside the saved theme it names, or a whole theme of its own. */
 type Theme = { dyn?: Obj; looks?: Looks; scales?: Obj; button_defaults?: Obj; funnel?: Obj };
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the shared shapes of a theme are looks on every part they reach", () => {
+describe.skipIf(!hasSqlite)("the shared shapes of a theme are looks on every part they reach", () => {
   let editor: Editor, bare: Seen, plain: Seen;
   const parts = [...PLAIN.map((entry, i) => part(entry, i + 1)), ...FIXED], roots = [...parts.map(p => `[data-question-id="${p.question_id}"]`), `.lg-question-card:has([data-question-id="${parts[0]!.question_id}"])`]; // each screen has its own card
 
