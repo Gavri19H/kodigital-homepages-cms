@@ -565,6 +565,16 @@ it("sends back the revision it read or last saved and shows the stale-save messa
   expect(status.textContent).toBe("Used by a section.");
 });
 
+it("shows a refused engine switch in its own words, not as somebody else's save (B5, S0 line 2689 (e))", async () => {
+  const { root, status, fetch } = await boot();
+  const error = 'This save would switch the funnel\'s engine: "Harbour" still runs the older engine.';
+  fetch.mockResolvedValueOnce(Response.json({ error, funnels: ["lgf_1"], how: "Use Move to the new engine" }, { status: 409 }));
+  edit(field(root, "Sample value for Weight"), "81");
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status.textContent).toBe(error);
+});
+
 it("sends no revision when the read carried none (older server)", async () => {
   const { root, fetch } = await boot();
   edit(field(root, "Sample value for Weight"), "81"); // INT-F10: Save is on only after a change
