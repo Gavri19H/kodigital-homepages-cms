@@ -68,8 +68,8 @@ async function templateCard(editor: Page) {
   return templates.locator('[data-tplbox-panel="background"] [data-frame-key="section_slot.card"]');
 }
 
-async function chooseNone() {
-  const { db, context } = await fixture();
+async function chooseNone(withLook = true) {
+  const { db, context } = await fixture(withLook);
   const editor = await context.newPage();
   const url = `https://editor.invalid/admin/leadgen/quotes/${quote}/edit?inspector=2#tab=templates`;
   expect((await editor.goto(url))?.status()).toBe(200);
@@ -177,7 +177,7 @@ it("B2b F1 · top Save waits for Templates None and Theme Page frame phone margi
 }, 45_000);
 
 it("B2b F2 · a Theme 503 names both the unsaved Theme and pending Templates card and never says Saved.", async () => {
-  const { db, editor } = await chooseNone();
+  const { db, editor } = await chooseNone(false);
   const small = await smallBodyText(editor);
   expect(await small.getAttribute("aria-pressed")).toBe("false");
   await small.click();
