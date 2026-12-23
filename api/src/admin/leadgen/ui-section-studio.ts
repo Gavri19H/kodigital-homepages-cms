@@ -22198,7 +22198,7 @@ ${inspector ? "" : `
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
           routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
-          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields });` : ""}
+          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields, fix_url: res.body && res.body.fix_url });` : ""}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}

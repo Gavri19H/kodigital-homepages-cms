@@ -1201,6 +1201,8 @@ registerInspectorWidget({
       var search = document.querySelector('[data-part-search]');
       if (inside && search) button(host, 'Add a part inside', 'Add a part inside', function () {
         if (studio.selected() !== record && record.question_id) studio.select(record.question_id);
+        var add = document.querySelector('[data-rail-tab="add"]');
+        if (add) add.click(); // the list of parts stands behind this tab
         document.getElementById('lg-add-parts-tab').click();
         inside.click();
         search.value = '';
