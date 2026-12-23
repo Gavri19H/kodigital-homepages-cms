@@ -107,9 +107,8 @@ const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
   // By the rule of 2265: these two only take one named element away until its condition or its screen, and the map rows say so.
   "theme-frame/buttons/show-this-button-when": [goesAway("DIV lg-frame-cta.lg-frame-cta--header_right.lg-frame-region#0", "Add condition")],
   "theme-frame/logos/images/show-on": [goesAway("DIV lg-frame-image.lg-frame-image--m.lg-frame-region#0", "First screen only", "A range of screens", "Chosen screens")],
-  // Contract §6 rule 2, X20 and 2473: the stick itself is behaviour, and nothing else on the two rows.
+  // Contract §6 rule 2, X20 and 2473: the stick itself is behaviour, and nothing else on the row (its sister on the progress row: HELD_GAP).
   "theme-header/header/header-stays-on-top-while-scrolling": [e => /^position on HEADER lg-header#0 \(sticky → static\) \[sample false, /.test(e)],
-  "theme-progress/look/stays-on-top-while-scrolling": [e => /^position on DIV lg-frame-progress\S*#0 \(sticky → static\) \[sample false, /.test(e)],
   // By the rule of 2265, the map row says so: another image adds the logo with its own box; the editor's mark for a missing logo
   // goes when there is an image or No logo is picked.
   "theme-header/header/logo": [e => /^number of (HEADER lg-header|DIV lg-header-inner|IMG lg-logo-img) *\(0 → 1 elements\) \[Another image from the Media library, /.test(e),
@@ -121,9 +120,14 @@ const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
 /** HELD by S0 (line 2307): the editor puts a STYLE element between two answer grids, so 18 px come back there. The hold is
  *  printed, ends by itself when P06's fix is in (nothing left to hold is a failure), and never passes the final gate. */
 const gap = (grid: string) => (e: string) => new RegExp(`^margin-top on DIV ${grid}#0 \\(0px → 18px\\) \\[off, (canvas|preview|play) 1280[,\\]]`).test(e);
+/** WAITS FOR S0 (lines 2508, 2509), not accepted yet: the one rule of the sticky row (designs/default-funnel/styles.ts,
+ *  frameProgressStickyRules) gives it three values. S0 has said yes to the stick itself (line 2473). */
+const STICKS = "theme-progress/look/stays-on-top-while-scrolling";
 const HELD_GAP: Record<string, (e: string) => boolean> = {
   "part-picture-answers/style/show-each-answer-s-small-line-under-its-label": gap("lg-card-grid"),
   "part-multi-select/style/show-each-answer-s-small-line-under-its-label": gap("lg-card-grid\\.lg-multi"),
+  [STICKS]: e => /^(position on DIV E#0 \(sticky → relative\)|z-index on DIV E#0 \(30 → 1\)|background-color on DIV E#0 \(rgb\(255, 255, 255\) → rgba\(0, 0, 0, 0\)\)) \[sample false, /
+    .test(e.replace(/ on DIV lg-frame-progress\.\S*#0 /, " on DIV E#0 ")),
 };
 const heldGap = (control: string, e: string) => process.env.P05_FINAL !== "1" && !!HELD_GAP[control]?.(e);
 const expected = (control: string, e: string) => !!ACCEPTED[control]?.some(is => is(e)) || heldGap(control, e);
@@ -494,7 +498,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const left = new Map(measured.map(r => [r.control, r.changes.filter(c => !expected(r.control, c))]));
     for (const r of measured) if (ACCEPTED[r.control]) console.log(`P05-refile ${r.control}: accepted by name (S0) for ${r.changes.length - left.get(r.control)!.length} effects, first ${r.changes.find(c => expected(r.control, c)) ?? "none"}`);
     const over = measured.filter(r => HELD_GAP[r.control] && process.env.P05_FINAL !== "1" && !r.changes.some(c => heldGap(r.control, c))).map(r => r.control);
-    for (const r of measured) if (HELD_GAP[r.control] && !over.includes(r.control)) console.log(`P05-refile ${r.control}: HELD by S0 (line 2307) until P06 moves the STYLE element, ${r.changes.filter(c => heldGap(r.control, c)).length} effects, first ${r.changes.find(c => heldGap(r.control, c)) ?? "none"}`);
+    for (const r of measured) if (HELD_GAP[r.control] && !over.includes(r.control)) console.log(`P05-refile ${r.control}: ${r.control === STICKS ? "WAITS FOR S0 (lines 2508, 2509), NOT ACCEPTED YET" : "HELD by S0 (line 2307) until P06 moves the STYLE element"}, ${r.changes.filter(c => heldGap(r.control, c)).length} effects, first ${r.changes.find(c => heldGap(r.control, c)) ?? "none"}`);
     expect(over, "nothing is left to hold: take the row out of HELD_GAP").toEqual([]);
     const changed = measured.filter(r => left.get(r.control)!.length && !pressed(r.control) && !heldCard(r.control) && ![HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(left.get(r.control)!.map(c => c.split(" (")[0])).size} changes, first ${left.get(r.control)![0]!.slice(0, 200)}`);
