@@ -258,7 +258,7 @@ export const sectionViewScript = String.raw`
   // The Must be answered switch is a pending edit until Save, so "Required when" reads the switch, not the stored part.
   if (inspectorApi.on) inspectorApi.on('changes', function () {
     var node = selectedNode(), box = one('[data-insp-entry]:not([hidden]) [data-insp-control$="/must-be-answered"] input');
-    if (node && box) renderConditionSentences(Object.assign({}, node, { required: box.checked }));
+    if (node && box && typeof renderConditionSentences === 'function') renderConditionSentences(Object.assign({}, node, { required: box.checked }));
   });
 
   // --- the full Timing view
