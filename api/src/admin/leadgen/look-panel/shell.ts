@@ -10,8 +10,8 @@
 //   onChange(key, value) on every edit; null = back to not set (reset);
 //   kinds  = kinds/index.ts kindsSource(): each value is drawn by the kind its control names, else by the kind "field".
 //            Without kinds every value is drawn by the built-in input.
-// The tabs are one row (plan v2 §6 F1) and one is always open; its line lists the set values in plain words, as the
-// tooltip of a closed tab does. A preset chip writes its option's keys; the monitor button on a value edits its
+// The tabs are one row (plan v2 §6 F1) and one is always open; the tooltip of a closed tab lists
+// its set values in plain words. A preset chip writes its option's keys; the monitor button on a value edits its
 // "@desktop" twin. The shell stores nothing: the caller saves.
 import type { LookPanelRole } from "./model";
 
@@ -259,8 +259,13 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   var hooks: any[] = (o.kinds && o.kinds.$hooks) || [];
 
   // One row of tabs above the open body, without a style sheet: each section's children join one wrapping flex box.
-  var HEAD = "order:0;flex:1 1 auto;width:auto;margin:0 -1px 0 0;padding:5px 2px;border:1px solid var(--c-border,#d0d5dd);border-radius:0;"
+  var HEAD = "order:0;flex:1 1 auto;width:auto;margin:0;padding:5px 2px;border:solid #E1E6EE;"
     + "font-size:10.5px;font-weight:600;text-align:center;cursor:pointer;";
+  function edge(i: number): string { // one box around the row: only its ends are round and have a side border
+    var first = i === 0, last = i === groups.length - 1;
+    return "border-width:1px " + (last ? 1 : 0) + "px 1px " + (first ? 1 : 0) + "px;border-radius:"
+      + (first ? 7 : 0) + "px " + (last ? "7px 7px " : "0 0 ") + (first ? 7 : 0) + "px;";
+  }
   var ROW = "order:1;flex:0 0 100%;min-width:0;";
   var tabRow = el("div", { "data-look-tabs": "", style: "display:flex;flex-wrap:wrap;margin:6px 0" });
   var groups = o.model.tabs.map(function (tab) { return tab.group; });
@@ -276,15 +281,13 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     var section = el("section", { "data-look-tab": tab.group, style: "display:contents" });
     var head = el("button", { type: "button", "data-look-tab-toggle": tab.group, "aria-expanded": "false" });
     var title = el("span", { "data-look-tab-label": "" }, tab.label);
-    var line = el("p", { "data-look-summary": "", style: ROW + "margin:6px 0" });
     var body = el("div", { "data-look-tab-body": "", style: ROW });
     head.appendChild(title);
     function place(): void {
       var open = openGroup === tab.group;
       body.hidden = !open;
-      line.hidden = !open || !anySet();
       head.setAttribute("aria-expanded", String(open));
-      head.setAttribute("style", HEAD + (open ? "background:var(--c-primary);color:#fff" : "background:transparent;color:inherit"));
+      head.setAttribute("style", HEAD + edge(groups.indexOf(tab.group)) + (open ? "background:var(--c-primary);color:#fff" : "background:#fff;color:#6B7486"));
       head.setAttribute("title", open || !anySet() ? "" : summary());
     }
     openers.push(place);
@@ -303,7 +306,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       next.focus();
       next.click();
     });
-    [head, line, body].forEach(function (node) { section.appendChild(node); });
+    [head, body].forEach(function (node) { section.appendChild(node); });
     tabRow.appendChild(section);
 
     function anySet(): boolean {
@@ -319,9 +322,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       });
       return parts.length ? parts.join(", ") : "Nothing set";
     }
-    function tell(): void { line.textContent = summary(); place(); }
-    refreshers.push(tell);
-    tell();
+    refreshers.push(place);
+    place();
     hooks.forEach(function (hook) { guarded(function () { hook.beforeGroup(body, o.role); }); });
 
     tab.presets.forEach(function (preset) {
