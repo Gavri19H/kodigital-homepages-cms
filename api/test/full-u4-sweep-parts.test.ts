@@ -43,7 +43,7 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
     // and (2) the real inspector client holding a half-filled Show when ("+ Add condition" before its field).
     const studioChecks = (inspectorApi: unknown) => runInNewContext(check + "\n" +
       studio.slice(studio.indexOf("function pendingSectionEdit()"), studio.indexOf("function inspectorSectionColumns(")) +
-      "\n({ ownersChanged: ownersChanged, pendingSectionEdit: pendingSectionEdit })", { inspectorApi }) as
+      "\n({ ownersChanged: ownersChanged, pendingSectionEdit: pendingSectionEdit })", { inspectorApi, followInputs() {} }) as
       { ownersChanged(): boolean; pendingSectionEdit(): unknown };
     const refusing = (name: string) => studioChecks({ collectOwners() { throw Object.assign(new Error("half-filled"), { name }); } });
     expect(refusing("InspectorSaveError").ownersChanged()).toBe(false);

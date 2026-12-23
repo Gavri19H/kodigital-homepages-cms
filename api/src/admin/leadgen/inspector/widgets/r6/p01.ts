@@ -17,7 +17,7 @@ import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
 // C-12: On phones is the catalogue's chips row (not the older drop-down), on both entries.
 const PICS_CONTROLS = ["part-choice/style/look", "part-picture-answers/style/look",
   "part-choice/style/picked-answer-looks", "part-picture-answers/style/picked-answer-looks",
-  "part-choice/style/on-phones", "part-picture-answers/style/on-phones"];
+  "part-choice/style/on-phones", "part-picture-answers/style/on-phones", "part-choice/content/answer-type"];
 function findControl(controls: readonly CatalogueControl[], id: string): CatalogueControl | undefined {
   for (const control of controls) {
     if (control.id === id) return control;
@@ -67,7 +67,7 @@ const looks = String.raw`
   var PICTURE_LOOKS = ${JSON.stringify(PICTURE_LOOK_VALUES)};
   var PICKED_LOOKS = ${JSON.stringify(PICKED_VALUES)};
   var PHONE_COLS = ${JSON.stringify(PHONE_COLS)};
-  var LOOK_USES = ['choice-look', 'picture-look', 'picked-look', 'phone-cols'];
+  var LOOK_USES = ['choice-look', 'choice-type', 'picture-look', 'picked-look', 'phone-cols'];
   function dynGroup(record, key) {
     var dyn = record && record.props && record.props.dyn;
     return dyn && dyn[key] && typeof dyn[key] === 'object' ? dyn[key] : {};
@@ -95,7 +95,7 @@ const looks = String.raw`
     var look = dynGroup(record, 'choice_look').look;
     return Object.keys(CHOICE_LOOKS).find(function (name) {
       var item = CHOICE_LOOKS[name];
-      return !item.tall && item.type === record.type && item.look === look;
+      return !item.tall && item.look === look && (look !== undefined || item.type === record.type);
     });
   }
   function pictureLookOf(record) {
@@ -113,14 +113,18 @@ const looks = String.raw`
   }
   // Type changes and K5a-13 looks go through the Studio's own swap rule (undo step, reselect). Tall cards rides
   // on the node before the swap so the reselected panel already shows it.
-  function swapChoiceLook(slot, ctx, name) {
+  // CRB-006: a look keeps the part's type; only Buttons and Icon cards name one. typeOnly (Content's Answer type): the
+  // part type changes and the look stays. Every look is valid on both types.
+  function swapChoiceLook(slot, ctx, name, typeOnly) {
     var node = api.studio && api.studio.selected && api.studio.selected();
     var target = CHOICE_LOOKS[name];
     if (!node || !target || (node.type !== 'ButtonAnswerGroup' && node.type !== 'IconCardAnswerGrid')) return;
     var current = choiceLookOf(node);
     if (current === name) return;
     var look = dynGroup(node, 'choice_look').look;
-    if (node.type === 'ButtonAnswerGroup' && look === undefined && (target.tall || name === 'Buttons')) {
+    var type = target.tall || target.look ? node.type : target.type;
+    // Tall cards on or off, and nothing else: no swap.
+    if (node.type === type && look === undefined && !target.look) {
       slot.lookPick = target.tall ? 'tall_cards' : 'none';
       press(slot.buttons, name);
       api.onInput(ctx.controlId);
@@ -130,16 +134,16 @@ const looks = String.raw`
     // type change the old explicit value is the destination's implicit one.
     var oldGroup = node.type === 'ButtonAnswerGroup' ? 'choice_look' : 'answer_style';
     var oldSubtitles = dynGroup(node, oldGroup).subtitles;
-    if (node.type !== target.type) setGroup(node, oldGroup, 'subtitles', undefined);
+    if (node.type !== type) setGroup(node, oldGroup, 'subtitles', undefined);
     var hadTall = dynGroup(node, 'answer_style').look === 'tall_cards';
     if (target.tall) setGroup(node, 'answer_style', 'look', 'tall_cards');
-    else if (hadTall) setGroup(node, 'answer_style', 'look', undefined);
-    var swapTo = target.tall ? { option: 'Buttons', type: 'ButtonAnswerGroup' } : { option: name, type: target.type, look: target.look };
+    else if (hadTall && !typeOnly) setGroup(node, 'answer_style', 'look', undefined);
+    var swapTo = { option: name, type: type, look: typeOnly ? look : target.look };
     var swapped = typeof api.studio.swapType === 'function' && api.studio.swapType(node, swapTo) !== false;
     if (!swapped) {
       setGroup(node, oldGroup, 'subtitles', oldSubtitles);
       setGroup(node, 'answer_style', 'look', hadTall ? 'tall_cards' : undefined);
-      press(slot.buttons, current);
+      press(slot.buttons, slot.shown);
     }
   }
   function mountLook(slot, ctx, use) {
@@ -150,7 +154,7 @@ const looks = String.raw`
       button.addEventListener('click', function (event) {
         event.stopPropagation();
         var name = button.value;
-        if (use === 'choice-look') { swapChoiceLook(slot, ctx, name); return; }
+        if (use === 'choice-look' || (use === 'choice-type' && name !== slot.shown)) { swapChoiceLook(slot, ctx, name, use === 'choice-type'); return; }
         // X9 (C-33): the picture Look is a toggle. The pressed look clicked again is cleared: a look picked here goes
         // back to what is stored (original bytes); the stored look itself is removed ('' = no look, the plain tile).
         if (use === 'picture-look') {
@@ -177,7 +181,8 @@ const looks = String.raw`
   function populateLook(record, slot, use) {
     slot.pick = undefined;
     slot.lookPick = undefined;
-    slot.shown = use === 'choice-look' ? choiceLookOf(record) : use === 'picture-look' ? pictureLookOf(record) :
+    slot.shown = use === 'choice-look' ? choiceLookOf(record) :
+      use === 'choice-type' ? (record.type === 'IconCardAnswerGrid' ? 'Icon cards' : 'Buttons') : use === 'picture-look' ? pictureLookOf(record) :
       use === 'phone-cols' ? phoneColsOf(record) : pickedLookOf(record);
     press(slot.buttons, slot.shown);
   }

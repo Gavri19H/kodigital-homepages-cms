@@ -175,25 +175,29 @@ const eventsScript = `
     });
     return rows;
   }
-  // Reading the Event plan costs requests: wait until the person opens the row's tab (opening a part reads nothing).
+  // Reading the Event plan costs requests: wait until the person opens the row's tab and closed
+  // groups (opening a part reads nothing).
   function m08WhenShown(slot, run) {
     var tab = slot.closest('[data-insp-tab]');
     if (slot.m08Stop) slot.m08Stop();
     slot.m08Stop = null;
-    if (!tab || !tab.hidden) { run(); return; }
+    var groups = [];
+    for (var at = slot.parentNode; at && at !== tab; at = at.parentNode) if (at.tagName === 'DETAILS') groups.push(at);
+    function shown() { return !(tab && tab.hidden) && groups.every(function (group) { return group.open; }); }
+    if (shown()) { run(); return; }
     var observer = null;
     function check() {
-      if (tab.hidden || !slot.m08Stop) return;
+      if (!shown() || !slot.m08Stop) return;
       slot.m08Stop();
       slot.m08Stop = null;
       run();
     }
     var live = true;
     var onClick = function () { if (live) Promise.resolve().then(check); };
-    // The tab section turns visible when the person opens it: watch its hidden attribute (browsers) and any click.
+    // Watch the tab's and the groups' own attributes (browsers) and any click.
     if (typeof MutationObserver !== 'undefined') {
       observer = new MutationObserver(check);
-      observer.observe(tab, { attributes: true, attributeFilter: ['hidden'] });
+      [tab].concat(groups).forEach(function (el) { if (el) observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'open'] }); });
     }
     document.addEventListener('click', onClick, true);
     slot.m08Stop = function () {

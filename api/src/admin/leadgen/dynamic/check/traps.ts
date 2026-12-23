@@ -5,7 +5,8 @@ import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2
 import { parseTiming } from "../../../../public/leadgen/dynamic/l4/shared/timing-plan";
 
 export type CheckLevel = "block" | "warning";
-export type CheckTab = "content" | "style" | "animation" | "action";
+// The Studio tab that holds the setting. "action" is Content with its group "After" open (Studio's openTab); "timing" is the Section's.
+export type CheckTab = "content" | "style" | "animation" | "action" | "show when" | "timing";
 
 export interface CheckNode {
   type: string;
@@ -165,7 +166,7 @@ export const deadEnds: CheckRule = model => {
     occurrences.set(base, occurrence);
     if (page.every(screen => lacksAdvance(screen, page.length === 1))) {
       findings.push({ rule: "dead_end", level: "block", message: `Screen ${number} has no way forward`,
-        section: first.section, tab: "action", key: occurrence === 1 ? base : `${base}.${occurrence}` });
+        section: first.section, tab: "timing", key: occurrence === 1 ? base : `${base}.${occurrence}` });
     }
   }
   return findings;
