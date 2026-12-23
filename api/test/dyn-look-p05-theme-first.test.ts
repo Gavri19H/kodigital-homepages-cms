@@ -280,13 +280,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     await page.waitForTimeout(1_000); // the panel reads its records first
     const before = [areas(), screens()] as const;
     const pressed = await control.evaluate(el => {
-      const all = [...(el as any).querySelectorAll("button, input[type=checkbox]")], next = all.find((b: any) => !b.disabled && !b.checked && b.getAttribute("aria-pressed") !== "true");
+      const all = [...(el as any).querySelectorAll("button, input[type=checkbox]")], next = all.find((b: any) => !b.disabled && b.getAttribute("aria-pressed") !== "true"); // a tick box: the other value
       next?.click();
       return !!next;
     });
     expect(pressed, "there is a value to pick").toBe(true);
     await page.waitForTimeout(1_000);
-    if (await page.locator("#lg-section-save").isEnabled()) await editor.save();
+    // Saved wherever the product keeps it: the base writes the quote's settings, not the screen.
+    if (await page.locator("#lg-section-save").isEnabled()) {
+      const all = page.locator("[data-insp-save-all]"), writes = editor.writes.length;
+      await page.locator("#lg-section-save").click();
+      for (let i = 0; i < 100 && editor.writes.length === writes; i++) { if (await all.isVisible()) await all.click(); await page.waitForTimeout(50); }
+      expect(editor.writes.length, "the save was sent").toBeGreaterThan(writes);
+      await page.waitForTimeout(1_000);
+    }
     const now = screens();
     expect.soft(areas(), "the funnel's settings").toEqual(before[0]);
     expect(Object.keys(now).filter(k => now[k] !== before[1][k]), "the screens that changed").toEqual([id]);
