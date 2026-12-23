@@ -562,14 +562,16 @@ export const module: StudioModule = {
         });
       });
     }
-    function sectionBody(id, model, device, inFrame) {
+    // theme: undefined follows the Studio's own theme choice; an id or null (the default look) is the overlay's.
+    function sectionBody(id, model, device, inFrame, chosenTheme) {
       var version = preview && preview.querySelector('[data-preview-version]');
       var site = preview && preview.querySelector('[data-preview-site]');
       var body = buildBody({ content: model.content, designOverrides: model.design_overrides, viewport: device, funnelPublicId: inFrame && picker ? picker.value : null,
         variantPublicId: inFrame && version ? version.value : null, siteId: inFrame && site ? site.value : null });
       var theme = preview && preview.querySelector('[data-studio-preview-theme]');
       var design = document.getElementById('lg-preview-design');
-      if (theme && theme.value) body.theme_id = theme.value;
+      if (chosenTheme !== undefined) { if (chosenTheme) body.theme_id = chosenTheme; }
+      else if (theme && theme.value) body.theme_id = theme.value;
       if (design && design.value) body.design_id = design.value;
       if (id) body.section_public_id = id;
       body.headline = model.headline_text;
@@ -582,13 +584,13 @@ export const module: StudioModule = {
       body.display_mode = model.display_mode;
       return body;
     }
-    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen) {
+    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen, chosenTheme) {
       // frame_context returns composed markup before the handler's runtime branch.
-      var body = sectionBody(id, model, device, false);
+      var body = sectionBody(id, model, device, false, chosenTheme);
       body.runtime = true;
       if (/"(conditional|continue_visible_when|requiredWhen)"/.test(body.content_json)) body.play_screen = true;
       // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
-      if (themeFrom) body.theme_from = themeFrom;
+      if (themeFrom && chosenTheme === undefined) body.theme_from = themeFrom;
       if (/"(Checkout|Visual|Rating|button_look|button_action|stick|conditional|units)"/.test(body.content_json)) {
         body.studio_play = true;
         if (sampleScreen) body.studio_answers = answers || {};
@@ -805,6 +807,9 @@ export const module: StudioModule = {
         }
         doc.head.appendChild(css);
         shell.className += ' ' + frame.className;
+        // With a theme picked by id the preview route leaves this mark out, and the theme's own styles need it.
+        var template = frame.getAttribute('data-frame-template');
+        if (template && !shell.hasAttribute('data-frame-template')) shell.setAttribute('data-frame-template', template);
         shell.removeAttribute('style');
         shell.removeChild(mount);
         // The slot can contain Back and progress just before its placeholder.
@@ -840,6 +845,14 @@ export const module: StudioModule = {
         Array.prototype.forEach.call(doc.querySelectorAll('script[data-lg-runtime-version],script[data-lg-dyn-engine],script[data-lg-dyn-pack]'),
           function (tag) { tag.parentNode.removeChild(tag); });
         doc.body.appendChild(dynamicEngine);
+        if (answers) {
+          // Before the packs, so the answers stand when a part starts, as they do for a visitor. An answer that
+          // comes after a filling chart has started jumps it to its end.
+          var samples = doc.createElement('script');
+          samples.textContent = '(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
+            JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
+          doc.body.appendChild(samples);
+        }
         packs.forEach(function (tag) { doc.body.appendChild(tag); });
       }
       if (first.frameLayout) {
@@ -874,10 +887,6 @@ export const module: StudioModule = {
       if (openPopup) {
         bridge.textContent += '\\ndocument.addEventListener("DOMContentLoaded", function () { window.__LG_DYN__.actions.' +
           ${JSON.stringify(ACTION_OPEN_POPUP)} + '({section:' + JSON.stringify(openPopup).replace(/</g, '\\\\u003c') + ',via:"preview"}); });';
-      }
-      if (answers && dynamicEngine) {
-        bridge.textContent += '\\n(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
-          JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
       }
       doc.body.appendChild(bridge);
       return '<!doctype html>' + doc.documentElement.outerHTML;
@@ -974,23 +983,36 @@ export const module: StudioModule = {
       stop();
       if (!host) return;
       var funnel = picker && picker.value;
-      if (fromStart && !funnel) { status.textContent = 'Choose a funnel in Preview in to play from the start.'; return; }
+      if (fromStart && !funnel) { status.textContent = 'Choose a funnel under ⋯ to play from the start.'; return; }
       var controller = request = new AbortController();
-      var signal = controller.signal;
+      status.textContent = 'Loading Play…';
+      buildPage({ fromStart: fromStart, funnel: funnel, device: viewport(), signal: controller.signal }).then(function (html) {
+        if (request !== controller) return;
+        pendingHtml = html;
+        showFrame('Play this screen', 'allow-scripts', ${jsonForScriptTag(playShell)});
+      }).catch(function (error) {
+        if (request !== controller) return;
+        stop();
+        status.textContent = error.message || 'Could not load the screen for Play.';
+      });
+    }
+    // The whole visitor page as one document: the edited screen, and in Play the screens after it. It owns no frame, so
+    // Play and the Preview overlay each show their own. The overlay names the version and theme, and asks for one screen.
+    function buildPage(options) {
+      var fromStart = options.fromStart, funnel = options.funnel, device = options.device, signal = options.signal;
+      var theme = options.theme;
       var editedId = studio.state().public_id;
       var draft = studio.draftSection();
       var answers = answersForPlay();
-      var device = viewport();
       var themeFrom = null;
-      status.textContent = 'Loading Play…';
       var popupLook = {};
       function unit(id) {
         if (id === editedId) return screenDocument(id, withPopupLook(draft, popupLook), device, signal, answers, themeFrom,
-          !fromStart && mode === 'sample');
+          !fromStart && mode === 'sample', theme);
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
           row.content = row.content_json;
           row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom);
+          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom, false, theme);
         });
       }
       var result;
@@ -1006,15 +1028,19 @@ export const module: StudioModule = {
             return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers);
           });
       } else {
-        result = selectedVariant(funnel, editedId, signal).then(function (variant) {
+        result = (options.variant ? Promise.resolve(options.variant) : selectedVariant(funnel, editedId, signal)).then(function (variant) {
           themeFrom = { funnel_public_id: funnel, variant_public_id: variant };
           // The composed variant preview resolves the shared first page before
           // the chosen variant's screens (quotes-handlers.ts, sectionsFromPages).
           var site = preview && preview.querySelector('[data-preview-site]');
           var toggle = preview && preview.querySelector('[data-preview-frame]');
-          var options = { mode: 'frame', play_header: !toggle || toggle.checked };
-          if (site && site.value) options.site_id = site.value;
-          return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, options);
+          var body = { mode: 'frame', play_header: !toggle || toggle.checked };
+          if (site && site.value && picker && funnel === picker.value) body.site_id = site.value;
+          if (theme !== undefined) {
+            body.draft_theme = theme ? { theme_id: theme } : null;
+            if (options.overrides) body.draft_frame_overrides = Object.assign({}, options.overrides, { theme: undefined, theme_id: undefined });
+          }
+          return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, body);
         }).then(function (reply) {
           var sections = reply.config.sections;
           var ids = sections.filter(function (s) {
@@ -1024,7 +1050,7 @@ export const module: StudioModule = {
           if (!fromStart) {
             var at = ids.indexOf(editedId);
             if (at > 0) before = ids.slice(0, at);
-            ids = at < 0 ? [editedId] : ids.slice(at);
+            ids = at < 0 || options.alone ? [editedId] : ids.slice(at);
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
@@ -1048,6 +1074,7 @@ export const module: StudioModule = {
             if (Object.keys(vars).length) quote.variables = vars;
             var previewed = !fromStart && draft.display_mode === 'popup' ? editedId : null;
             var rules = settings[0].rules.filter(function (rule) {
+              if (options.alone) return false;
               if (previewed && rule.popup === previewed) return false;
               return !rule.where.length || rule.where.some(function (id) { return ids.indexOf(id) !== -1; });
             });
@@ -1109,16 +1136,9 @@ export const module: StudioModule = {
           });
         });
       }
-      result.then(function (html) {
-        if (request !== controller) return;
-        pendingHtml = html;
-        showFrame('Play this screen', 'allow-scripts', ${jsonForScriptTag(playShell)});
-      }).catch(function (error) {
-        if (request !== controller) return;
-        stop();
-        status.textContent = error.message || 'Could not load the screen for Play.';
-      });
+      return result;
     }
+    window.__LG_INSPECTOR__.visitorPage = buildPage;
     window.addEventListener('message', function (event) {
       var data = event.data;
       if (!frame || event.source !== frame.contentWindow || !data) return;
@@ -1155,8 +1175,10 @@ export const module: StudioModule = {
       frame.contentWindow.postMessage('lg-play-pause', '*');
     });
     if (preview) {
-      var edit = preview.querySelector('.studio-preview-edit');
-      if (edit) edit.addEventListener('click', stop);
+      var refresh = preview.querySelector('[data-preview-refresh]');
+      if (refresh) refresh.addEventListener('click', stop);
+      var jump = document.querySelector('[data-preview-screen]');
+      if (jump) jump.addEventListener('change', stop);
       function contextChanged() {
         extraVariant = null;
         otherQuestions = [];
@@ -1167,6 +1189,8 @@ export const module: StudioModule = {
       Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-in],[data-preview-version],[data-preview-site],[data-preview-frame],[data-studio-preview-theme]'),
         function (control) { control.addEventListener('change', contextChanged); });
       Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-device]'), function (device) { device.addEventListener('click', contextChanged); });
+      var design = document.getElementById('lg-preview-design');
+      if (design) design.addEventListener('change', contextChanged);
     }
     function draftChanged() {
       if (toolsPanel.hidden) stop();

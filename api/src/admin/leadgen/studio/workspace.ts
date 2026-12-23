@@ -3,26 +3,37 @@ import { renderStudioTools } from "../inspector/screen-host";
 import type { InspectorContext } from "../inspector/types";
 import type { StudioMappingSummary, StudioSectionView } from "../ui-section-studio";
 import { module as preview } from "./preview";
+import { previewOverlayHtml } from "./preview-overlay";
 
 // The IDs are the section owner's actual inputs. A preview choice or opening a
 // menu must never change the section record.
 export function workspaceHeader(view: StudioSectionView, summary: StudioMappingSummary, inspector: InspectorContext): string {
   const complete = summary.required_fields_total > 0 && summary.required_fields_total === summary.required_mapped_total;
   const status = view.public_id ? view.status : "New";
-  const chip = `Section · <span data-studio-status="${escapeHtml(status)}">${escapeHtml(status)}</span>
-    <span class="studio-dirty-dot" data-studio-dirty-indicator data-dirty="false" role="status">Unsaved changes</span>`;
-  const actions = `<a href="/admin/leadgen/sections" class="studio-back">‹ Sections</a>
-    <button type="button" data-section-fields>Section details</button>
-    <button type="button" data-section-design>Design overrides</button>
-    <button type="button" data-studio-mapping-badge data-publishable="${summary.publishable}" data-mapping-complete="${complete}">Mapping ${summary.required_mapped_total}/${summary.required_fields_total}</button>
-    <div data-studio-tools>${renderStudioTools()}</div>
-    <button type="button" id="lg-section-archive"${!view.public_id || view.status === "archived" ? " disabled" : ""}>Archive</button>`;
-  return `<div class="studio-topbar" data-studio-topbar>
+  const start = `<a href="/admin/leadgen/sections" class="studio-back">‹ Sections</a>
     <input id="lg-section-name" name="section_name" required aria-label="Section name" title="Section*" placeholder="Name this section" value="${escapeHtml(view.section_name)}">
-    <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { chip, actions })}</div>
-    <button type="button" class="studio-chip-fit" data-studio-validation-chip data-issue-count="0" aria-live="polite">Check</button>
-    <button type="button" id="lg-section-save" class="btn btn-primary">Save</button>
-  </div>`;
+    <span class="studio-unsaved" data-studio-dirty-indicator data-dirty="false" role="status" title="Unsaved changes">Unsaved changes</span>
+    <span class="studio-status" data-studio-status="${escapeHtml(status)}">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>
+    <i class="studio-bar-break"></i>
+    ${view.public_id ? `<button type="button" class="studio-usage" data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>` : ""}
+    <span class="builder-spacer"></span>
+    <button type="button" class="studio-chip-fit" data-studio-validation-chip data-issue-count="0" aria-live="polite">Checks</button>`;
+  const actions = `<button type="button" data-studio-act="undo" title="Undo">Undo</button>
+        <button type="button" data-studio-act="redo" title="Redo">Redo</button>
+        <button type="button" data-section-fields>Section details</button>
+        <button type="button" data-section-design>Design overrides</button>
+        <button type="button" data-studio-mapping-badge data-publishable="${summary.publishable}" data-mapping-complete="${complete}">Offer mapping ${summary.required_mapped_total}/${summary.required_fields_total}</button>
+        <div data-studio-tools>${renderStudioTools()}</div>
+        <div data-more-extra></div>
+        <button type="button" id="lg-section-archive"${!view.public_id || view.status === "archived" ? " disabled" : ""}>Archive</button>`;
+  const end = `<button type="button" id="lg-section-save" class="btn btn-primary">Save</button>
+    ${view.public_id ? `<div class="studio-usage-list" id="lg-usage-list" data-studio-usage-list role="region" aria-label="Where this section is used" hidden></div>` : ""}`;
+  return `<div class="studio-topbar" data-studio-topbar>
+    ${start}
+    <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions })}</div>
+    ${end}
+  </div>
+  ${previewOverlayHtml}`;
 }
 
 export function sectionFields(view: StudioSectionView, maps: boolean): string {
@@ -65,22 +76,18 @@ export function sectionFields(view: StudioSectionView, maps: boolean): string {
   </details>`;
 }
 
-// Undo, grouping, placement and selection commands on the outline use the
-// same handlers as keyboard shortcuts. Only the choice tools are contextual.
+// Grouping, placement and selection commands on the outline use the same
+// handlers as keyboard shortcuts. Only the choice tools are contextual. The
+// page's scripts keep the breadcrumb and scope state; Layers shows the place.
 export function selectionTools(): string {
   return `<div data-studio-selection-toolbar>
     <div hidden>
-      ${["undo", "redo", "duplicate", "delete", "move-out", "group-stack", "group-cardpanel", "group-grid", "group-columns", "ungroup", "add-before", "add-after"]
+      ${["duplicate", "delete", "move-out", "group-stack", "group-cardpanel", "group-grid", "group-columns", "ungroup", "add-before", "add-after"]
         .map(act => `<button type="button" data-studio-act="${act}"></button>`).join("")}
       <label data-studio-move-into-field hidden><select data-studio-move-into><option value="">Move into a group</option></select></label>
     </div>
-    <nav data-studio-breadcrumb aria-label="Selection breadcrumb"></nav>
-    <div data-builder-scope role="group" aria-label="Editing scope">
-      <button type="button" data-scope-pill="frame" disabled>Funnel layout</button>
-      <button type="button" data-scope-pill="section" aria-pressed="true">Section</button>
-      <button type="button" data-scope-pill="component" aria-pressed="false" disabled>Part</button>
-      <button type="button" data-scope-pill="choice" aria-pressed="false" disabled>Choice</button>
-    </div>
+    <nav data-studio-breadcrumb aria-label="Selection breadcrumb" hidden></nav>
+    <div data-builder-scope hidden></div>
     <div data-toolbar-cluster="structure" hidden>
       <button type="button" data-studio-act="move-up">↑ Move up</button>
       <button type="button" data-studio-act="move-down">↓ Move down</button>
@@ -166,6 +173,92 @@ function compactAnswerRow(row) {
     }
   });
 }
+// ⋯ takes an entry from another part of the Studio: window.__studio.more.add({ id, label, open }).
+window.__studio = window.__studio || {};
+window.__studio.more = { add: function (entry) {
+  var host = document.querySelector('[data-more-extra]');
+  if (!host) return;
+  var button = host.querySelector('[data-more-entry="' + entry.id + '"]') || document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('data-more-entry', entry.id);
+  button.textContent = entry.label;
+  button.onclick = entry.open;
+  if (!button.parentNode) host.appendChild(button);
+} };
+// "Undo" and "Redo" in ⋯ run the page's own history, like the shortcuts.
+['undo', 'redo'].forEach(function (act) {
+  var button = document.querySelector('[data-studio-topbar] [data-studio-act="' + act + '"]');
+  if (button) button.addEventListener('click', function () { inspectorApi.studio[act](); });
+});
+// "Used in N quote" opens one list: each quote with its funnels, then the locks.
+(function () {
+  var chip = document.querySelector('[data-studio-usage]');
+  var list = document.querySelector('[data-studio-usage-list]');
+  if (!chip || !list) return;
+  var edited = window.location && window.location.search && new URLSearchParams(window.location.search).get('funnel');
+  function add(parent, tag, text) {
+    var el = document.createElement(tag);
+    if (text) el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  }
+  function draw(rows, liveIds) {
+    var quotes = [], byQuote = Object.create(null);
+    rows.forEach(function (row) {
+      var quote = byQuote[row.quote_public_id];
+      if (!quote) quotes.push(quote = byQuote[row.quote_public_id] = { name: row.quote_name, funnels: [], seen: Object.create(null) });
+      var id = row.funnel_public_id || 'shared';
+      if (quote.seen[id]) return;
+      quote.seen[id] = true;
+      var live = row.funnel_public_id ? liveIds.indexOf(row.funnel_public_id) !== -1
+        : liveIds.quotes.indexOf(row.quote_public_id) !== -1;
+      quote.funnels.push((row.funnel_name || row.quote_name + ' (shared screen)') + ' · ' +
+        (row.funnel_public_id && row.funnel_public_id === edited ? 'this funnel' : live ? 'live' : 'not live'));
+    });
+    list.textContent = '';
+    if (!quotes.length) add(list, 'p', 'No quote uses this section yet.');
+    quotes.forEach(function (quote) {
+      add(list, 'b', quote.name);
+      var funnels = add(list, 'ul');
+      quote.funnels.forEach(function (text) { add(funnels, 'li', text); });
+    });
+    add(list, 'b', 'Locks');
+    add(list, 'p', liveIds.length ? 'A live funnel uses this section, so saved answer values, analytics names and question names are locked.'
+      : 'Nothing is locked: no live funnel uses this section.');
+    if (!document.querySelector('[data-insp-screen="existing-funnels"]')) return;
+    var more = add(list, 'button', 'Usage & locks ›');
+    more.type = 'button';
+    more.addEventListener('click', function () {
+      show(false);
+      document.querySelector('[data-insp-screen="existing-funnels"]').click();
+    });
+  }
+  function show(open) {
+    list.hidden = !open;
+    chip.setAttribute('aria-expanded', String(open));
+  }
+  chip.addEventListener('click', function () {
+    show(list.hidden);
+    if (list.hidden) return;
+    if (!list.firstChild) add(list, 'p', 'Loading…');
+    saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
+      return liveVariantRows(body.usage.variants, body.live_funnels).then(function (live) {
+        var ids = distinctUsage(live, 'funnel_public_id');
+        ids.quotes = distinctUsage(live, 'quote_public_id');
+        draw(body.usage.variants, ids);
+      });
+    }).catch(function () {
+      list.textContent = '';
+      add(list, 'p', 'Could not load where this section is used. Press again to retry.');
+    });
+  });
+  document.addEventListener('click', function (event) {
+    if (!list.hidden && !chip.contains(event.target) && !list.contains(event.target)) show(false);
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && !list.hidden) { show(false); chip.focus(); }
+  });
+}());
 (function () {
   var shell = document.querySelector('[data-builder-studio]');
   if (!shell) return;
@@ -233,7 +326,7 @@ function compactAnswerRow(row) {
     if (el.closest('[data-section-auction]')) openAuctionRulesNav();
     if (el.closest('[data-section-design]')) one('[data-studio-drawer-tab="design"]').click();
     if (el.closest('[data-close-work],[data-focus-qid],[data-check-fix]')) closeWork();
-    if (el.closest('[data-section-fields],[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,.studio-preview-edit,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
+    if (el.closest('[data-section-fields],[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,[data-more-extra] button,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
     if (el.closest('[data-insp-live-text]')) one('[data-insp-screen="existing-funnels"]').click();
     if (el.closest('[data-part-id]')) palette.open = false;
     if (el.closest('[data-outline-current-section]')) fields.open = true;
@@ -244,6 +337,7 @@ function compactAnswerRow(row) {
   }, true);
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
+    if (one('[data-preview-overlay]:not([hidden])')) return;
     if (one('.builder-menu[open]')) closeMenus(null);
     else if (!work.hidden) closeWork();
     else palette.open = false;

@@ -36,7 +36,7 @@ export const checkPanelScript = `
       var section = panel.getAttribute('data-section');
       var list = panel.querySelector('[data-check-rows]');
       var status = panel.querySelector('[data-check-status]');
-      var remote = [], request = 0;
+      var remote = [], request = 0, checked = false;
 
       function draw(row, level) {
         var line = document.createElement('li');
@@ -100,7 +100,7 @@ export const checkPanelScript = `
         if (chip) {
           var total = n + groups.block.length;
           chip.setAttribute('data-issue-count', String(total));
-          chip.textContent = total === 0 ? 'No issues' : total + (total === 1 ? ' issue' : ' issues');
+          chip.textContent = total ? 'Checks (' + total + ')' : checked ? 'Checks ✓' : 'Checks';
         }
       }
       function refresh() {
@@ -116,6 +116,7 @@ export const checkPanelScript = `
             if (current !== request) { return; }
             if (!Array.isArray(result.findings)) { throw new Error(); }
             remote = result.findings;
+            checked = true;
             status.textContent = '';
             render();
           }).catch(function () {
