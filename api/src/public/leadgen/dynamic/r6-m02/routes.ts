@@ -78,7 +78,9 @@ export function sampleNode(entry: string, look: Record<string, unknown> = {}): R
   if (!key) return null;
   const [head, predicates] = key.split("?") as [string, string | undefined];
   const [type, kind] = head.split(":") as [string, string | undefined];
-  const node: Record<string, unknown> = { type, question_id: "q_m02_look_probe", props: kind ? defaultVisualProps(kind as VisualKind) : {} };
+  // What the type map does not say and the kind's own validator asks for.
+  const needs = entry === "part-iconlist" ? { role: "body" } : entry === "part-car" ? { vehicle_asks: "make" } : {};
+  const node: Record<string, unknown> = { type, question_id: "q_m02_look_probe", props: kind ? defaultVisualProps(kind as VisualKind) : needs };
   for (const term of predicates ? predicates.split("&") : []) {
     const [field, value] = term.split("=") as [string, string | undefined];
     const keys = field.split(".");
