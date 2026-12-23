@@ -9,6 +9,9 @@ import { generateCatalogue } from "../scripts/inspector/spec-gen";
 import { CATALOGUE, CATALOGUE_SHA } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { ENTRY_OWNER } from "../src/admin/leadgen/inspector/spec/index";
 import type { CatalogueControl, CatalogueEntry } from "../src/admin/leadgen/inspector/types";
+import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { module as play } from "../src/admin/leadgen/studio/play";
+import { parseHtml } from "./helpers/mini-dom";
 
 const apiDir = fileURLToPath(new URL("../", import.meta.url));
 const approvedDir = resolve(apiDir, "../../funnel-cms-plan/lanes/FINAL/catalogue/specs");
@@ -116,13 +119,34 @@ describe("shipped inspector catalogue", () => {
     assertCatalogue(CATALOGUE);
   });
 
-  it("preserves the Button's tabs, shared Advanced group, picture choices and per-option new flag", () => {
+  // Rewrite 8 (P07 M3): the panel a person sees, from the prototype (proto-1280-insp.png and proto-375-insp.png):
+  // "Every part: Content · Style · Animation · Show when", with no Part id and no raw data (they stand on the developer page).
+  // The developer page draws the same panel, so a row may also leave the Studio through the Studio's own style: such rows are taken out here first.
+  const parts = CATALOGUE.filter(e => e.kind === "part").map(e => e.id);
+  const hidden = [...play.css!.matchAll(/html:not\(\[data-developer\]\) :is\(([\s\S]*?)\)\{display:none!important\}/g)]
+    .flatMap(m => m[1]!.split(",")).flatMap(s => /^\s*\[data-insp-control\$="([^"]+)"\]\s*$/.exec(s)?.[1] ?? []);
+  it("has parts to draw", () => { expect(parts.length).toBeGreaterThan(0); });
+  it.each(parts)("draws %s with the prototype's four tabs, no Part id and no raw data", id => {
+    const panel = parseHtml(renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true }, { entries: [id] }))
+      .querySelector(`[data-insp-entry="${id}"]`)!;
+    for (const row of panel.querySelectorAll("[data-insp-control]")) {
+      if (hidden.some(end => row.getAttribute("data-insp-control")!.endsWith(end))) row.parentNode!.removeChild(row);
+    }
+    expect(panel.querySelectorAll("[data-insp-tab-btn]").map(b => b.textContent.trim())).toEqual(["Content", "Style", "Animation", "Show when"]);
+    expect(panel.querySelectorAll("[data-insp-control]").map(c => c.getAttribute("data-insp-control")!)
+      .filter(c => /\/(part-id|raw-part-data)$/.test(c))).toEqual([]);
+    // No words on the panel: the page's styles and scripts (the first panel carries them), and the start buttons of Checkout's
+    // "Warnings on this part", which its own script replaces by the warnings before a person sees them (widgets/advanced.ts, warningsView).
+    for (const gone of panel.querySelectorAll("style,script,[data-insp-covers]")) {
+      const covers = gone.getAttribute("data-insp-covers");
+      if (covers === null || covers.endsWith("/warnings-on-this-part")) gone.parentNode!.removeChild(gone);
+    }
+    expect(panel.textContent).not.toMatch(/\bPart id\b|\braw (part )?data\b/i);
+  });
+
+  it("preserves the Button's picture choices and per-option new flag", () => {
     const button = CATALOGUE.find(e => e.id === "part-button")!;
-    expect(button.tabs).toEqual(["Content", "Style", "Animation", "Action"]);
     const controls = new Map(flatten(button.controls).map(c => [c.id, c]));
-    expect(controls.get("part-button/content/advanced/part-id")).toMatchObject({
-      label: "Part id", groupPath: ["Advanced"], drawn: "c_7f3a2c", suffix: "read-only",
-    });
     // catalogue drawings ship (W0 review M5)
     expect(controls.get("part-button/style/look")?.options).toEqual([
       { label: "Filled", isNew: false, m: "m-bf" },
