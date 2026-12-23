@@ -4,8 +4,10 @@
 //    beside them belongs to the saved theme, also when both are saved together.
 // 2. Exit offers: a press copies the settings this offer has, and only those, into every exit offer of the funnel. It asks
 //    before it replaces a look, "no" changes nothing, and an offer without a look has nothing to give.
-// EXPECTED is P05's proposal of 23 December (the exit offer in its second version); S0 has not ruled yet. Each case first
-// shows that its setup is there.
+// 3. A save that writes the saved theme and the funnel: "no" to the question about the shared theme stores neither, and when
+//    the funnel's half fails the message says which half is stored. "Saved." stands nowhere, and the next Save sends the rest.
+// 4. A Button row in the quote editor's Part defaults, changed after a Button's press: the saved theme and funnel B stay.
+// EXPECTED is S0's ruling of 23 December. Each case first shows that its setup is there.
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,15 +27,20 @@ const send = async (method: string, path: string, body?: unknown): Promise<Obj> 
 const own = (funnel: string): Obj => JSON.parse(sql("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!.theme_json ?? "{}");
 const theme = async (): Promise<Obj> => (await send("GET", `/themes/${editor.ids.theme}`)).item;
 
-/** The answer toast as the funnel's visitor page sets it, read from the page in the browser. */
-async function toastOf(funnel: string): Promise<Obj> {
+/** The funnel's visitor page. */
+async function pageOf(funnel: string): Promise<string> {
   const today = await todayRenderer(), one = sql("SELECT * FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!;
   const input = await today.resolve(env(editor.db).DB, { site_id: "p05", quote_id: one.quote_id, enabled: 1, settings_overrides_json: null }, one,
     sql("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY id", one.id)[0]!);
+  return today.page(input as never, await theme());
+}
+/** The answer toast as the funnel's visitor page sets it, read from the page in the browser. */
+async function toastOf(funnel: string): Promise<Obj> {
+  const html = await pageOf(funnel);
   const page = await editor.page.context().browser()!.newPage();
   try {
     await page.route("**/*", r => r.abort());
-    await page.setContent(today.page(input as never, await theme()), { waitUntil: "domcontentloaded" });
+    await page.setContent(html, { waitUntil: "domcontentloaded" });
     return await page.evaluate(`(() => { const css = getComputedStyle(document.querySelector("#lg-funnel-root"));
       return Object.fromEntries(["bg", "border", "radius", "place"].map(k => [k, css.getPropertyValue("--lg-dyn-toast-" + k).trim()])); })()`) as Obj;
   } finally { await page.close(); }
@@ -136,14 +143,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: afte
     await save();
     await reload();
     const A = editor.ids.funnel, before = { A: await toastOf(A), B: await toastOf(second), other: own(second), T: await theme() }, sent = editor.writes.length;
-    await pick("message-look", "Soft");
+    await pick("where-it-shows", "Bottom of the screen");
     if (together) await pick("stays-for", "7");
     await save();
     const after = await toastOf(A), T = await theme();
     console.log("TOAST change", JSON.stringify({ together, wrote: wrote(sent), asked, own: own(A).dyn, seconds: [before.T.dyn.popups?.toast_seconds, T.dyn.popups?.toast_seconds] }));
-    expect.soft({ ...after, bg: "", border: "" }, "corners and place of funnel A").toEqual({ ...before.A, bg: "", border: "" });
-    expect.soft(after.bg, "funnel A draws the new look").not.toBe(before.A.bg);
+    expect.soft({ ...after, place: "" }, "look and corners of funnel A").toEqual({ ...before.A, place: "" });
+    expect.soft(after.place, "funnel A draws it at the new place").not.toBe(before.A.place);
     expect.soft(T.dyn.toast, "the saved theme's toast").toEqual(before.T.dyn.toast);
+    if (!together) expect.soft(JSON.stringify(T), "the saved theme's whole record, byte for byte").toBe(JSON.stringify(before.T));
     expect.soft(await toastOf(second), "funnel B draws its toast as before").toEqual(before.B);
     expect.soft(own(second), "funnel B's own record").toEqual(before.other);
     if (together) {
@@ -152,7 +160,102 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: afte
       expect.soft(own(A).dyn?.popups?.toast_seconds, "and not beside it").toBeUndefined();
     }
     await reload();
-    expect.soft((await rows()).look, "the row shows the new look").toBe("Soft");
+    expect.soft((await rows()).place, "the row shows the new place").toBe("Bottom of the screen");
+  }, TIMEOUT);
+
+  it("after the press, a cleared toast row shows the saved theme's value again, and this funnel draws it", async () => {
+    await pressToast();
+    await save();
+    await reload();
+    const before = await theme(), B = await toastOf(second);
+    await pick("corners", "Rounded"); // the row's first option: it takes the stored value away
+    await save();
+    await reload();
+    console.log("TOAST clear", JSON.stringify({ rows: await rows(), own: own(editor.ids.funnel).dyn }));
+    expect.soft((await rows()).corners, "the row shows the saved theme's Pill").toBe("Pill");
+    expect.soft((await toastOf(editor.ids.funnel)).radius, "funnel A draws it").toBe(B.radius);
+    expect.soft(JSON.stringify(await theme()), "the saved theme's whole record").toBe(JSON.stringify(before));
+  }, TIMEOUT);
+
+  /** The lines of the page a person can read, those that were there before left out. */
+  const lines = async (before: string[] = []) => ((await editor.page.evaluate("document.body.innerText")) as string).split("\n").map(l => l.trim()).filter(l => l && !before.includes(l));
+  it("one save with a toast row and \"Stays for\", and \"no\" to the question about the shared theme → neither is stored, and the box says so", async () => {
+    await pressToast();
+    await save();
+    await reload();
+    const A = editor.ids.funnel, before = { A: JSON.stringify(own(A)), T: JSON.stringify(await theme()) }, sent = editor.writes.length;
+    asked.length = 0;
+    answer = false;
+    await pick("where-it-shows", "Bottom of the screen");
+    await pick("stays-for", "7");
+    const seen = await lines();
+    await save();
+    const said = await lines(seen);
+    console.log("TOAST no", JSON.stringify({ asked, wrote: wrote(sent), said }));
+    expect(asked.some(q => q.includes("used by 2 funnels")), "it asks about the shared theme").toBe(true);
+    expect.soft(JSON.stringify(own(A)), "funnel A's own record").toBe(before.A);
+    expect.soft(JSON.stringify(await theme()), "the saved theme's record").toBe(before.T);
+    expect.soft(said.filter(l => /\bSaved\.|^Saved$/.test(l)), "nothing claims it is saved").toEqual([]);
+    expect.soft(said.join("\n"), "the box says it is not saved").toMatch(/not saved|could not save/i);
+  }, TIMEOUT);
+
+  it("one save with a toast row and \"Stays for\", and the funnel's half fails → the message says which half is stored, and the next Save sends the rest", async () => {
+    await pressToast();
+    await save();
+    await reload();
+    const A = editor.ids.funnel, before = { A: JSON.stringify(own(A)), T: await theme() };
+    let broken = true, refused = 0;
+    await editor.page.route(url => url.pathname.endsWith(`/funnels/${A}/theme`), route => {
+      if (!broken || route.request().method() === "GET") return route.fallback();
+      refused++;
+      return route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"planted by the test"}' });
+    });
+    const shared = (from: number) => editor.writes.slice(from).filter(w => w.path.endsWith(`/themes/${editor.ids.theme}`)).length, sent = editor.writes.length;
+    await pick("where-it-shows", "Bottom of the screen");
+    await pick("stays-for", "7");
+    const seen = await lines();
+    await save();
+    const said = await lines(seen);
+    console.log("TOAST 500", JSON.stringify({ refused, wrote: wrote(sent), said }));
+    expect.soft(refused, "the toast row goes to the funnel's own address, which fails").toBe(1);
+    expect.soft((await theme()).dyn.popups?.toast_seconds, "\"Stays for\" is stored in the saved theme").toBe(7);
+    expect.soft((await theme()).dyn.toast, "the saved theme's toast").toEqual(before.T.dyn.toast);
+    expect.soft(JSON.stringify(own(A)), "funnel A's own record").toBe(before.A);
+    expect.soft(said.filter(l => /\bSaved\.|^Saved$/.test(l)), "nothing claims it is saved").toEqual([]);
+    const told = said.join(" ");
+    expect.soft(told, "the message names what is stored").toMatch(/(shared|saved) theme[^.]* (is|was|has been) saved|saved the (shared|saved) theme/i);
+    expect.soft(told, "and what is not").toMatch(/funnel[^.]*\bnot\b[^.]*saved|(could not|not) saved?[^.]*funnel/i);
+    broken = false;
+    const again = editor.writes.length;
+    await save();
+    console.log("TOAST again", JSON.stringify({ wrote: wrote(again), own: own(A).dyn }));
+    expect.soft(own(A).dyn?.toast?.place, "the next Save stores the toast row on funnel A").toBe("bottom");
+    expect.soft(shared(again), "and does not write the shared theme again").toBe(0);
+  }, TIMEOUT);
+
+  it("after a Button's press, a Button row in the quote editor's Part defaults changes this funnel only", async () => {
+    const A = editor.ids.funnel, button = "part-button", { page } = editor;
+    await editor.open(button, 1280, `${editor.ids.quote}&funnel=${A}`);
+    await editor.tab("Style");
+    const from = editor.writes.length;
+    await (await show(button + WHOLE)).locator("button:visible").first().click();
+    await expect.poll(() => wrote(from).length, { message: "SETUP: the press stores something", timeout: 5_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(800);
+    const T = JSON.stringify(await theme()), B = { own: JSON.stringify(own(second)), page: await pageOf(second) }, mine = JSON.stringify(own(A)), sent = editor.writes.length;
+    expect(await pageOf(second), "SETUP: two drawings of funnel B are the same").toBe(B.page);
+    await page.goto(`https://studio.test/admin/leadgen/quotes/${editor.ids.quote}/edit?funnel=${A}`);
+    await page.locator('[data-insp-screen="part-defaults"]').first().evaluate(el => (el as any).click());
+    await page.waitForTimeout(1_000);
+    const letters = await show("part-defaults/buttons/letters");
+    await letters.locator("button").first().waitFor({ state: "visible" });
+    await letters.locator('button[aria-pressed="false"]:visible').first().click(); // the one it is not on now
+    await page.locator("[data-insp-host-save]:visible").first().click();
+    await page.waitForTimeout(2_000);
+    console.log("BUTTON", JSON.stringify({ pressed: wrote(from).slice(0, 2), changed: wrote(sent), asked, own: own(A) }));
+    expect.soft(JSON.stringify(own(A)), "funnel A's own record takes the change").not.toBe(mine);
+    expect.soft(JSON.stringify(await theme()), "the saved theme's whole record").toBe(T);
+    expect.soft(JSON.stringify(own(second)), "funnel B's own record").toBe(B.own);
+    expect.soft(await pageOf(second) === B.page, "funnel B's page is the same").toBe(true);
   }, TIMEOUT);
 
   type Look = { shape?: string; panel?: string };
@@ -193,6 +296,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: afte
   }, TIMEOUT);
   it("exit offers: pressed in one with only a shape → the others take the shape and keep their panel colour", async () => {
     const shape = "card", got = await pressExit([OWN, OTHER, { shape }], true);
+    expect.soft(got.asked, "it asks once").toBe(1);
     expect(got.after).toEqual([{ ...OWN, shape }, { ...OTHER, shape }, { shape }]);
   }, TIMEOUT);
   it.each([["yes", true], ["no", false]])("exit offers: pressed in one with both while another has its own look → a question; %s", async (_say, say) => {
