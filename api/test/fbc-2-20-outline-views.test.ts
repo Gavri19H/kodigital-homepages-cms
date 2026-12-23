@@ -58,8 +58,9 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
     const chunk = await servedWidgetChunk(rendered, env(db));
     const document = miniDocument("<html><body></body></html>");
     // Keep the served panels this section can open. Mini-dom walks its entire tree for each query.
+    // The Section's own view is one of them: it holds the name, headline and subtitle fields, which then come with [data-insp-root].
     const content: LeadgenSectionContent = JSON.parse(row.content_json);
-    const entries = new Set([toast, popup, ...tree(content.components).map(node => entryForNode(node))]);
+    const entries = new Set([toast, popup, "section-settings", ...tree(content.components).map(node => entryForNode(node))]);
     const inspector = rendered.querySelector("[data-insp-root]")!;
     for (const el of inspector.children) {
       const entry = el.getAttribute("data-insp-entry");
@@ -69,7 +70,7 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
     for (const selector of ['[data-studio-module="outline"]', "#lg-studio-meta", "#lg-section-data", "#lg-inspector-bootstrap",
       "[data-insp-root]", "#lg-section-save", "#lg-section-name", "#lg-section-activity", "#lg-section-vertical",
       "#lg-section-headline", "#lg-section-subheadline", "[data-studio-dirty-indicator]"]) {
-      document.body!.appendChild(rendered.querySelector(selector)!);
+      if (!document.querySelector(selector)) document.body!.appendChild(rendered.querySelector(selector)!);
     }
     const panel = (entry: string) => document.querySelector(`[data-insp-entry="${entry}"]`)!;
     // The engine inserts Back before the tabs. Supply mini-dom's missing insertion primitive.

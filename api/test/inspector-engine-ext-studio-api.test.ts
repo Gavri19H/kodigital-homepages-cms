@@ -86,6 +86,7 @@ function island(id: number, qid: string, tab?: string) {
     between(script, "  function walkTree(", "  function internalFieldsOf("),
     between(script, "  function moveWithin(", "  // dynfunnel T8 (e):"),
     between(script, "  function regenerateIds(", "  function wrapSelection("),
+    between(script, "  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
     between(script, "  function nodeRowId(", "  // A row-id worn by exactly ONE"),
     between(script, "  function afterModelChange(", "  // --- R4a E3-NEW-7"),
     between(script, "  function reopenQuery(", "  // §6.2/§6.4 per-choice selection:"),
