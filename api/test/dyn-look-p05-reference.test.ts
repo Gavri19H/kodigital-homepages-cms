@@ -13,6 +13,7 @@ import { chromium, type Browser, type BrowserContext } from "playwright";
 import sharp from "sharp";
 import { afterAll, expect, it } from "vitest";
 import type { Check7Harness, Place, Stage } from "./helpers/dyn-look-check7-pages";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./helpers/dyn-look-p05-fixture-load";
 
 type Row = Record<string, string | number | null>;
@@ -57,7 +58,7 @@ async function world() {
       body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
     await kit.settle(promises);
     return { status: res.status, text: await res.text() };
-  }, fixture);
+  }, fixture, id => markOlderEngine(h.db, id));
   const row = (table: string, id: string) => h.db.prepare(`SELECT * FROM ${table} WHERE public_id=?`).get(id) as Row;
   const funnel = row("leadgen_funnels", ids.funnel), variant = row("leadgen_funnel_variants", ids.variant);
   const site = { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id };

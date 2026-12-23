@@ -34,6 +34,7 @@ import { runInNewContext } from "node:vm";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern; see test/leadgen-rework-templates-ui.test.ts) ---
 
@@ -576,6 +577,7 @@ describeDb("R2 P8 S4.2 · apply-confirm promises are measured against the real a
     const { env } = newHarness();
     const q = await createQuote(env);
     const funnel = q.funnels[0]!.public_id;
+    await markOlderEngine(env.DB, funnel); // B3-1 F1: a new funnel loses the Centre pinned here; its own case comes with that repair
     await apiJson(env, `${API}/funnels/${funnel}/frame`, jsonInit("PUT", {
       frame_config_json: { template: "centered", version: 1, progress: { align: "center", thickness: "l" } },
     }));

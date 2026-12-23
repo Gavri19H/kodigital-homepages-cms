@@ -18,6 +18,7 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
+import { LG_DYN_ENGINE_FILE } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { funnelTabTitle } from "../src/public/leadgen/serve";
 import type { ResolvedActivatedFunnel } from "../src/public/leadgen/resolver";
 import {
@@ -28,6 +29,7 @@ import {
   loadDatabaseSync,
   type SqliteDb,
 } from "./helpers/leadgen-analytics-harness";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 const DatabaseSync = loadDatabaseSync();
 const describeDb = DatabaseSync === null ? describe.skip : describe;
@@ -129,6 +131,8 @@ async function shell(env: Env): Promise<{ html: string; head: string; body: stri
   return { html, head: html.slice(0, headEnd), body: html.slice(headEnd), res };
 }
 
+const funnelIdOf = (sdb: SqliteDb) => (sdb.prepare("SELECT public_id FROM leadgen_funnels LIMIT 1").get() as { public_id: string }).public_id;
+
 function funnelNameOf(sdb: SqliteDb): string {
   return (sdb.prepare("SELECT funnel_name FROM leadgen_funnels LIMIT 1").get() as { funnel_name: string }).funnel_name;
 }
@@ -156,16 +160,19 @@ describeDb("funnel page head (owner Q4)", () => {
     expect(head).toContain(`<title>${HOST}</title>`);
   });
 
-  it("the body carries the funnel's own identity and the head loads the deferred v23 runtime", async () => {
+  it.each(["older", "newer"] as const)("the body carries the funnel's own identity and the head loads the deferred runtime (%s funnel)", async kind => {
     const { env, sdb } = await harness("Money Lantern");
+    if (kind === "older") await markOlderEngine(sdb, funnelIdOf(sdb)); // a new funnel is born on the newer engine, with its own runtime file
     const { head, body } = await shell(env);
     const config = /<script type="application\/json" id="lg-config">([\s\S]*?)<\/script>/.exec(body);
     expect(config).not.toBeNull();
     const parsed = JSON.parse(config![1]!) as { funnel_name?: string };
     // the config the engine reads (and analytics carries) keeps the internal name
     expect(JSON.stringify(parsed)).toContain(JSON.stringify(funnelNameOf(sdb)).slice(1, -1));
-    expect(head.match(/<script src="\/lg\/runtime\/23\.js" defer onerror="[^"]+"><\/script>/g)).toHaveLength(1);
-    expect(body).not.toContain('src="/lg/runtime/23.js"');
+    if (kind === "older") expect(head.match(/<script src="\/lg\/runtime\/23\.js" defer onerror="[^"]+"><\/script>/g)).toHaveLength(1);
+    // The newer page's tag has no second try after a failed load (proposed as F4).
+    else expect(head.split(`<script src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}" defer`)).toHaveLength(2);
+    expect(body).not.toContain(kind === "older" ? 'src="/lg/runtime/23.js"' : LG_DYN_ENGINE_FILE);
     expect(LEADGEN_TEMPLATE_VERSION).toBe(23);
   });
 

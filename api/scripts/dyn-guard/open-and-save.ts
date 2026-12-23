@@ -13,6 +13,7 @@ import type { BoardPage, BoardPageSlot, StructureBody, VariantNode } from "../..
 import type { LeadgenSectionAnswerMapApi, LeadgenSectionApi, LeadgenSectionAvailableOfferApi } from "../../src/admin/leadgen/db-types";
 import { autoAdvanceEligibility, rewriteRetiredNodeToPrimitive, type LeadgenComponentNode } from "../../src/public/leadgen/components/content-schema";
 import { getFunnelDesign } from "../../src/public/leadgen/designs/registry";
+import { editorThemeJson } from "../../src/public/leadgen/designs/theme";
 import type { L12ScreenCondition, L12Settings } from "../../src/public/leadgen/dynamic/l12/area";
 import type { ProgressSettings } from "../../src/public/leadgen/dynamic/l6/progress-types";
 import { SPAN_TOKEN_RE } from "../../src/public/leadgen/dynamic/shared/variables";
@@ -363,7 +364,9 @@ async function drive(io: OpenSaveIO, snapshot: Dump, only?: Only): Promise<Route
         const opened = await get(fpath + suffix, fid);
         // No stored theme/frame means inheritance. The editor only PUTs on
         // an explicit edit. Never materialize its displayed template defaults.
-        if (opened && (opened[field] !== null || f[input] != null)) {
+        // A theme column with only the engine marker or looks holds no theme (the editor's view).
+        const stored = input === "theme_json" ? editorThemeJson(f[input]) : f[input];
+        if (opened && (opened[field] !== null || stored != null)) {
           await save("PUT", fpath + suffix, fid, () => {
             assert(opened[field] && typeof opened[field] === "object", "Missing stored " + field);
             return { [input]: opened[field] };

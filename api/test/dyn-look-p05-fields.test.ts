@@ -10,6 +10,7 @@ import admin from "../src/admin/router";
 import { studioCanvasFrameSrcdoc } from "../src/admin/leadgen/ui-section-studio";
 import { DYN_PATH, runtimeScript } from "./helpers/dyn-look-check7-charts";
 import { drawPlace, setup, teardown, type Check7Harness, type Stage } from "./helpers/dyn-look-check7-pages";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./helpers/dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 
@@ -48,7 +49,7 @@ async function shown(f: Fixture): Promise<Record<string, Shown>> {
       const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
       await settle(promises);
       return { status: res.status, text: await res.text() };
-    }, f);
+    }, f, id => markOlderEngine(h.db, id));
     const row = (table: string, id: string) => h.db.prepare(`SELECT * FROM ${table} WHERE public_id=?`).get(id) as Obj;
     const funnel = row("leadgen_funnels", ids.funnel), variant = row("leadgen_funnel_variants", ids.variant), themesJson = h.store.get("lg-funnel-themes")!;
     const input = await h.today.resolve(h.env.DB, { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id } as never, funnel as never, variant as never);
