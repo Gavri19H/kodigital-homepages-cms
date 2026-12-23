@@ -9,6 +9,7 @@ import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { FOLLOW_TEMPLATE, renderControl } from "../src/admin/leadgen/inspector/render";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import admin from "../src/admin/router";
+import { funnelRunsDynEngine } from "../src/admin/leadgen/sections-handlers";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import { ADMIN, FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
@@ -23,12 +24,21 @@ const CASES = [
 ];
 const THEME = "thm_inspector", url = `${ADMIN}/api/admin/leadgen/funnels/${FUNNEL}/frame`;
 let db: SqliteDb, world: ReturnType<typeof env>, record: Obj | null;
-beforeEach(() => { db = seed(); world = env(db); record = null; });
+beforeEach(() => {
+  db = seed(); record = null;
+  const kv = new Map<string, string>(); // env()'s own store is always empty
+  world = { ...env(db), CACHE: { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => void kv.set(k, v), delete: async (k: string) => void kv.delete(k) } as never };
+});
 afterEach(() => { db.close(); });
 
 const frameOf = (progress: Obj = {}): Obj => ({ version: 1, template: "centered", progress: { style: "bar", ...progress } });
 const store = (frame: Obj, theme: Obj | null) => db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
   .run(JSON.stringify(frame), theme && JSON.stringify(theme), FUNNEL);
+/** Two seeded sections use settings of the newer engine; without them the funnel stays on the older one. */
+async function olderFunnel() {
+  db.prepare(`DELETE FROM leadgen_funnel_variant_sections WHERE section_id IN (SELECT id FROM leadgen_sections WHERE content_json LIKE '%"dyn"%')`).run();
+  expect(await funnelRunsDynEngine(world.DB, world.CACHE, FUNNEL)).toBe(false);
+}
 const stored = () => {
   const row = db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
   return { progress: JSON.parse(row.frame_config_json).progress as Obj, looks: JSON.parse(row.theme_json ?? "null")?.looks as Obj | undefined };
@@ -72,6 +82,7 @@ for (const engine of ["newer", "older"] as const) for (const on of ["leadgen_fun
       const theme = engine === "newer" ? { engine: "dyn" } : null;
       template(on, { [key]: templates });
       store(frameOf(), theme);
+      if (engine === "older") await olderFunnel();
       const fromTemplate = await page();
       store(frameOf({ [key]: empty }), theme);
       const chosen = await page();
@@ -99,6 +110,7 @@ for (const engine of ["newer", "older"] as const) for (const on of ["leadgen_fun
       await save(frameOf());
       expect.soft(stored().progress[key]).toBeUndefined();
       expect.soft(await page() === fromTemplate, "the template's value is back").toBe(true);
+      expect(await funnelRunsDynEngine(world.DB, world.CACHE, FUNNEL)).toBe(engine === "newer");
     });
   });
 
@@ -153,6 +165,7 @@ describe("Follow the template", () => {
 
   it.each(CASES)("$control: works on the older engine too", async ({ key, empty }) => {
     store(frameOf({ [key]: empty }), null);
+    await olderFunnel();
     await save(frameOf({ [key]: null }));
     expect(stored().progress).toEqual({ style: "bar" });
   });

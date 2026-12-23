@@ -26,6 +26,7 @@
 // real payloads. It is a reproduction, not a claim: every assertion about
 // today's behaviour runs the shipped bytes.
 
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -573,11 +574,13 @@ describeDb("R2 P8 S4.2 · apply-confirm promises are measured against the real a
     expect(drive.error().length).toBeGreaterThan(0);
   });
 
-  it("the count of unnamed A/B-arm changes ignores what the funnel's own config pins", async () => {
+  // S0's word is open for "newer: 2". There a pick that equals what lies below stores nothing, so Centre follows the
+  // arm's template (Left) and the dialog counts it, with the width.
+  it.each([["older", 1], ["newer", 2]] as const)("the count of unnamed A/B-arm changes ignores what the funnel's own config pins (%s funnel)", async (engine, count) => {
     const { env } = newHarness();
     const q = await createQuote(env);
     const funnel = q.funnels[0]!.public_id;
-    await markOlderEngine(env.DB, funnel); // B3-1 F1: a new funnel loses the Centre pinned here; its own case comes with that repair
+    if (engine === "older") await markOlderEngine(env.DB, funnel); // a new funnel is born on the newer engine
     await apiJson(env, `${API}/funnels/${funnel}/frame`, jsonInit("PUT", {
       frame_config_json: { template: "centered", version: 1, progress: { align: "center", thickness: "l" } },
     }));
@@ -589,7 +592,7 @@ describeDb("R2 P8 S4.2 · apply-confirm promises are measured against the real a
     const before = await apiJson(env, `${API}/funnels/${funnel}/frame`);
     const api = confirmApi({ funnel_public_id: funnel, quote_public_id: q.public_id, frame: before, overrides: null });
     // align + thickness are pinned by the funnel; only `width` can move.
-    expect(api.countArmChanges(tpl["frame_json"], "", 0)).toBe(1);
+    expect(api.countArmChanges(tpl["frame_json"], "", 0)).toBe(count);
   });
 });
 
