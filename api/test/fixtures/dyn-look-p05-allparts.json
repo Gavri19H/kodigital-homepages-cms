@@ -331,7 +331,20 @@
      "labels": []
     }
    ],
-   "price_lists": [],
+   "price_lists": [
+    {
+     "key": "exit_offer",
+     "name": "Exit offer",
+     "kind": "extra",
+     "items": [
+      {
+       "product": "plan_a",
+       "price_cents": 800,
+       "provider_ref": "coupon_plan_a"
+      }
+     ]
+    }
+   ],
    "codes": {
     "from_link": false,
     "items": []
@@ -419,7 +432,7 @@
        "design_overrides": {
         "corners": "rounded",
         "size": {
-         "height": "medium"
+         "height": "large"
         },
         "buttonBackground": "surface_wash"
        }
@@ -520,7 +533,7 @@
         "choice_text": {
          "align": "center",
          "emphasis": "semi_bold",
-         "size": "m",
+         "size": "l",
          "size_px": 22,
          "text_color_role": "brand_primary"
         }
@@ -528,13 +541,13 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "columns": 2,
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -638,7 +651,7 @@
         "choice_text": {
          "align": "center",
          "emphasis": "semi_bold",
-         "size": "m",
+         "size": "l",
          "size_px": 22,
          "text_color_role": "brand_primary"
         },
@@ -647,13 +660,13 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "columns": 2,
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -752,7 +765,7 @@
         "choice_text": {
          "align": "center",
          "emphasis": "semi_bold",
-         "size": "m",
+         "size": "l",
          "size_px": 22,
          "text_color_role": "brand_primary"
         }
@@ -760,13 +773,13 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "columns": 2,
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -844,7 +857,7 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
@@ -929,12 +942,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1040,7 +1053,7 @@
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1113,7 +1126,7 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
@@ -1188,12 +1201,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1272,12 +1285,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1345,12 +1358,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1422,7 +1435,7 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
@@ -1496,12 +1509,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1569,12 +1582,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1651,12 +1664,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1724,12 +1737,12 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
         "corners": "rounded",
@@ -1811,18 +1824,18 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
-        "columns": 2,
+        "columns": 3,
         "size": {
-         "height": "medium",
+         "height": "large",
          "width": "l"
         },
-        "corners": "rounded",
-        "gridGap": "0.25rem",
-        "border_color": "accent",
+        "corners": "pill",
+        "gridGap": "1rem",
+        "border_color": "brand",
         "buttonBackground": "surface_wash",
         "iconColor": "accent"
        }
@@ -1888,7 +1901,7 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
@@ -2189,7 +2202,7 @@
           "look": "small_caps"
          },
          "title_appearance": {
-          "size": "medium",
+          "size": "large",
           "size_px": 22
          },
          "spacing": {
@@ -2261,7 +2274,7 @@
           "loop": "float"
          },
          "text_look": {
-          "size": "medium",
+          "size": "large",
           "size_px": 22,
           "weight": "regular",
           "line_height_pct": 150,
@@ -2363,7 +2376,7 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
@@ -2430,7 +2443,7 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
@@ -2994,7 +3007,7 @@
        "layout": {
         "nudge_x": 4,
         "nudge_y": 4,
-        "align": "center",
+        "align": "end",
         "width": "m"
        },
        "design_overrides": {
@@ -3325,7 +3338,7 @@
           "mode": "slides",
           "nav": "dashes",
           "peek": true,
-          "space_between_slides": "medium",
+          "space_between_slides": "large",
           "dot_tab_colour": "accent",
           "tab_track_colour": "surface_wash",
           "tab_border": "none",
@@ -3519,7 +3532,7 @@
         },
         "background": "transparent",
         "shadow": "sm",
-        "padding": "m"
+        "padding": "l"
        },
        "children": [
         {
@@ -3699,7 +3712,7 @@
         },
         "ring": {
          "look": "dot",
-         "size": "medium",
+         "size": "large",
          "thickness": "medium",
          "ring_ends": "square",
          "animation": "starts_full",
@@ -3972,7 +3985,7 @@
          "line_style": "dashed",
          "arrows": true,
          "words_sit": "plain_text",
-         "size": "medium",
+         "size": "large",
          "lines_appear": "with_words",
          "lit_words": "with_rest",
          "repeat": "glow_keeps_travelling_round"
@@ -4162,7 +4175,7 @@
          }
         },
         "laurel_badge_text": "Sample {n}",
-        "size": "medium",
+        "size": "large",
         "alignment": "centre",
         "stars_fill": "at_once",
         "fill_seconds": 0.3
@@ -4966,7 +4979,14 @@
        "type": "ContinueButton",
        "question_id": "q_allparts_125",
        "props": {
-        "label": "Continue"
+        "label": "Continue",
+        "dyn": {
+         "button_action": {
+          "do": "price_list",
+          "list": "exit_offer",
+          "close_popup": true
+         }
+        }
        }
       }
      ]
@@ -4977,7 +4997,12 @@
       "width": "m",
       "side_by_side": true,
       "pull_up": "md",
-      "space": "xs"
+      "space": "xs",
+      "height": "m",
+      "nudge": {
+       "x": 4,
+       "y": 4
+      }
      },
      "exit_offer": {
       "appear": "fade_up",
@@ -5898,7 +5923,7 @@
       "@section:part-headline"
      ],
      "shape": "sheet_card",
-     "panel": "page_background"
+     "panel": "button_primary_bg"
     },
     {
      "id": "part-exit-offer",
@@ -5910,7 +5935,7 @@
       "@section:part-text"
      ],
      "shape": "sheet_card",
-     "panel": "page_background"
+     "panel": "button_primary_bg"
     },
     {
      "id": "theme-popups",
@@ -5928,7 +5953,9 @@
    "counter": {
     "place": "header",
     "format": "step_words",
-    "hide_on": []
+    "hide_on": [],
+    "total": 80,
+    "start_offset": 3
    }
   },
   "flow": {
