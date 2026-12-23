@@ -100,10 +100,10 @@ const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
   "theme-frame/background/background-image": [more("IMG lg-frame-bg-img", "Choose from the library"),
     e => /^background-color on DIV lg-frame-background\S*#0 \(rgba\(0, 0, 0, 0\) → rgb\(255, 255, 255\)\) \[Choose from the library, (page|canvas|preview|play) 390[,\]]/.test(e)],
   "part-number/style/show-live-value-above-the-number-field": [more("SPAN", "sample true"), more("SMALL", "sample true")], // 2265: the added value line
-  // 2292: the loop wrapper. 2331: it takes the slides' box over from the part's own box, so these three values move into it;
+  // 2292: the loop wrapper. 2331, 2337 (closed: these 20 effects): it takes the slides' box over from the part's own box, so these three values move into it;
   // `deck` below names a wrapper that does not have them.
-  "part-story/animation/at-the-last-slide": [more("DIV [loop deck]", "Loop"), e => /^min-width on DIV #0 \(0px → auto\) \[Loop, page /.test(e),
-    e => /^(display on DIV #0 \(grid → block\)|grid-template-columns on DIV #0 \(minmax\(0px, 1fr\) → none\)) \[Loop, (canvas|preview) /.test(e)],
+  "part-story/animation/at-the-last-slide": [more("DIV [loop deck]", "Loop"), e => /^min-width on DIV #0 \(0px → auto\) \[Loop, (page|play) (390|1280)[,\]]/.test(e),
+    e => /^(display on DIV #0 \(grid → block\)|grid-template-columns on DIV #0 \(minmax\(0px, 1fr\) → none\)) \[Loop, (canvas|preview) (390|1280)[,\]]/.test(e)],
   "part-reviews/style/more-style/stars": [e => /^number of (DIV lg-dyn-rating|SPAN|svg|path) *\(\d+ → 0 elements\) \[Hidden, /.test(e)], // 2292: the rating is left out
   // 2292: links the label to the field; without a typed label it writes Email (Phone) above it (components/presets.ts, contactInputLabel).
   "part-email/style/link-the-label-to-the-email-box": [more("LABEL lg-label", "sample true")],
@@ -511,7 +511,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const good: [string, string][] = [[loop, "number of DIV [loop deck] (0 → 1 elements) [Loop, page 390]"], [image, "number of IMG lg-frame-bg-img (0 → 1 elements) [Choose from the library, page 1280]"], [image, `${colour} 390, the screen of the parts]`],
       ["part-reviews/style/more-style/stars", "number of svg  (5 → 0 elements) [Hidden, play 390]"], ["part-number/style/show-live-value-above-the-number-field", "number of SPAN  (1 → 2 elements) [sample true, page 390]"], ["part-email/style/link-the-label-to-the-email-box", "number of LABEL lg-label (0 → 1 elements) [sample true, page 390]"]];
     expect(good.flatMap(([c, e]) => of(c, e))).toEqual([]);
-    const bad: [string, string][] = [[loop, "number of DIV  (5 → 6 elements) [Loop, page 390]"], [loop, "color on DIV #0 (red → blue) [Loop, page 390]"], [image, `${colour} 1280]`], [image, "opacity on IMG lg-frame-bg-img#0 (1 → 0.5) [Choose from the library, page 390]"],
+    const bad: [string, string][] = [[loop, "number of DIV  (5 → 6 elements) [Loop, page 390]"], [loop, "color on DIV #0 (red → blue) [Loop, page 390]"], [loop, "min-width on DIV #0 (0px → auto) [Loop, canvas 390]"], [loop, "min-width on DIV #1 (0px → auto) [Loop, play 390]"], [loop, "display on DIV #0 (grid → block) [Loop, play 390]"], [image, `${colour} 1280]`], [image, "opacity on IMG lg-frame-bg-img#0 (1 → 0.5) [Choose from the library, page 390]"],
       ["part-reviews/style/more-style/stars", "number of P  (5 → 0 elements) [Hidden, page 390]"], ["part-number/style/show-live-value-above-the-number-field", "number of SMALL  (0 → 2 elements) [sample true, page 390]"], ["part-email/style/link-the-label-to-the-email-box", "number of LABEL lg-label (1 → 0 elements) [sample true, page 390]"],
       [line, "margin-top on DIV lg-card-grid#0 (0px → 18px) [off, page 1280]"], [line, "margin-top on DIV lg-card-grid#0 (0px → 12px) [off, canvas 1280]"], [multi, "margin-top on DIV lg-card-grid.lg-multi#0 (0px → 18px) [off, canvas 390]"], ["part-choice/style/corners", "margin-top on DIV lg-card-grid#0 (0px → 18px) [off, canvas 1280]"]];
     expect(bad.filter(([c, e]) => !of(c, e).length)).toEqual([]);
