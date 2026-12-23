@@ -101,6 +101,9 @@ const scriptOf = (name: string) => packs.get(name) ?? [...packs].find(([file]) =
 /** A page's own requests stay open, as in dyn-look-p05-asold.ts. Answered with "not found", a visitor page gives up on its visit
  *  after 3.2 seconds, shows its error notice and enters the screen again: a slow machine measured that, a fast one the page before. */
 const open = (route: Route) => /^(fetch|xhr|ping)$/.test(route.request().resourceType());
+const noNotice = async (page: Page, where: string) => {
+  if (await page.locator(".lg-runtime-notice").count()) throw new Error(`${where}: the page shows its error notice, so this is no drawing of the value`);
+};
 /** One page for each place and width, so a drawing is measured in all of them at the same time. */
 const pages = new Map<string, { page: Page; html: string }>();
 
@@ -190,7 +193,9 @@ export async function measureVisitor(roots: string[], html: string, prices: (bod
       await settled(page);
       const before = await look();
       await page.waitForTimeout(100);
-      return [`page ${width}`, still(before, await look())] as const;
+      const after = await look();
+      await noNotice(page, `page ${width}`);
+      return [`page ${width}`, still(before, after)] as const;
     } finally { await page.close(); }
   }))) as Record<string, (Drawing | null)[]>;
 }
@@ -241,7 +246,7 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
       const first = await look();
       await page.waitForTimeout(100);
       const second = await look();
-      if (second.some(d => d && Object.keys(d).some(key => key.includes("lg-runtime-notice")))) throw new Error(`${where}: the page shows its error notice, so this is no drawing of the value`);
+      await noNotice(page, where);
       return still(first, second);
     };
     if (!visitor || planted.stay) return [[where, await twice()]] as const;

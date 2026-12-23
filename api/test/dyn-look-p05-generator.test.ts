@@ -481,6 +481,7 @@ async function drawn(part: Obj, selector: string) {
     page = await browser.newPage({ viewport: { width: 390, height: 900 } });
     const js = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
     await page.route("**/*", route => {
+      if (/^(fetch|xhr|ping)$/.test(route.request().resourceType())) return; // left open, as in helpers/dyn-look-p05-draw.ts
       const { pathname } = new URL(route.request().url()), script = js.get(pathname.split("/").pop()!);
       return pathname === "/" ? route.fulfill({ contentType: "text/html", body: html })
         : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });

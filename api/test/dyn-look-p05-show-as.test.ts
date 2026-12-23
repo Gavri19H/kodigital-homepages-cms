@@ -53,6 +53,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Show as, 
       const { origin, pathname } = new URL(route.request().url()), name = pathname.split("/").pop()!;
       if (origin !== ORIGIN) return route.abort();
       if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      // Without an answer Next waits; after "not found" the page gives up after 3.2 seconds, shows its error notice and starts the screen again.
+      if (pathname === "/lg/attempt") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ funnel_attempt_id: "p05-visit" }) });
       const js = scripts.get(name) ?? [...scripts].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
       return js === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: js });
     });
@@ -60,7 +62,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Show as, 
     return page;
   };
   /** What stands on the page: the sections a visitor sees, and for the notice whether it lies in a dialog over the page. */
-  const seen = (page: Page) => page.evaluate(([first, notice, last]) => {
+  const seen = async (page: Page) => {
+    expect(await page.locator(".lg-runtime-notice").count(), "the page works, it shows no error notice").toBe(0);
+    return onPage(page);
+  };
+  const onPage = (page: Page) => page.evaluate(([first, notice, last]) => {
     const w = globalThis as any, el = (id: string) => w.document.querySelector(`[data-lg-section-id="${id}"]`), box = (n: any) => n.getBoundingClientRect();
     const shown = (n: any) => !!n && n.checkVisibility({ visibilityProperty: true }) && box(n).height > 0;
     const it = el(notice), dialog = it?.closest('[role="dialog"]'), names = { [first]: "first", [notice]: "notice", [last]: "last" };
