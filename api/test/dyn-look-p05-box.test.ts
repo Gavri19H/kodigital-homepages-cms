@@ -5,16 +5,25 @@
 //     use the screen, even when the address names it. "Writes" is read from the database, wherever the press stores a look.
 import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
+// The product's list of kinds whose press carries a real look, as it is; the Card case adds one to it.
+const kinds = vi.hoisted(() => [] as string[]);
+vi.mock("../src/public/leadgen/look/funnel-look-roles.json", async original => {
+  kinds.push(...(await original<{ default: string[] }>()).default);
+  return { default: kinds };
+});
+const CARD_LISTED = (JSON.parse(readFileSync(new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url), "utf8")) as string[]).includes("info_card");
+
 const HEADING = "Whole funnel look", USE = "Use for whole funnel", RESET = "Reset to theme";
 const NAMES = { first: "All parts", second: "Quiet harbour", third: "Walk challenge" };
 const ENTRIES = JSON.stringify(CATALOGUE).match(/"id":"[^"/]+\/style\/[^"]*look-for-the-whole-funnel"/g)!.map(m => m.slice(6).split("/")[0]!);
-const P07S = ["part-button", "part-card", "part-create-account", "part-popup", "part-exit-offer"];
+/** No box on Card until info_card is listed (S0, REQUESTS.csv line 2101): its own case is below. */
+const P07S = ["part-button", ...(CARD_LISTED ? ["part-card"] : []), "part-create-account", "part-popup", "part-exit-offer"];
 /** HELD, REQUESTS.csv line 1828: the boxes of these parts stand in files that are not P05's. The cases switch on by
  *  themselves when the pop-up's box gives up its old words; P05_RUN_HELD=1 and P05_FINAL=1 run them too. */
 const P07_ON = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1"
@@ -139,10 +148,36 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
     return wrong;
   };
   it.each([375, 1280])("reads and draws as designed on every Style tab at %i", async width => {
-    expect(await wrongBoxes([...new Set(ENTRIES)].filter(e => !P07S.includes(e)), width)).toEqual({});
+    expect(await wrongBoxes([...new Set(ENTRIES)].filter(e => !P07S.includes(e) && e !== "part-card"), width)).toEqual({});
   }, 400_000);
   it.skipIf(!P07_ON).each(P07S)(`${P07_CASE}the box of %s reads and draws as designed at 375 and 1280`, async entry => {
     expect({ 375: await wrongBoxes([entry], 375), 1280: await wrongBoxes([entry], 1280) }).toEqual({ 375: {}, 1280: {} });
+  }, 60_000);
+
+  // Today's press on a Card changes the main card of every screen and no Card part, so it is not offered there until the press
+  // writes the Card's own look. Button and Exit offer are read the same way: a reading that finds no box anywhere would pass.
+  const boxOn = async (entry: string, width: number) => {
+    await editor.open(entry, width);
+    await editor.tab("Style");
+    await editor.page.waitForTimeout(500);
+    return editor.page.evaluate(([entry, ...said]) => {
+      const doc = (globalThis as any).document, panel = [...doc.querySelectorAll(`[data-insp-entry="${entry}"]`)].find((p: any) => p.checkVisibility());
+      for (const group of panel.querySelectorAll("details")) group.open = true;
+      const seen = (n: any) => n.checkVisibility({ visibilityProperty: true }) && n.getBoundingClientRect().height > 0;
+      const rows = [...panel.querySelectorAll(`[data-insp-control^="${entry}/style/"]`)].filter(seen).map((n: any) => n.getAttribute("data-insp-control").split("/").pop());
+      return { style: rows.some(r => r !== "look-for-the-whole-funnel"), row: rows.includes("look-for-the-whole-funnel"),
+        words: said.filter(text => [...panel.querySelectorAll("*")].some((n: any) => seen(n) && !n.children.length && n.textContent.trim() === text)) };
+    }, [entry, HEADING, USE, RESET]);
+  };
+  const BOX = { style: true, row: true, words: [HEADING, USE, RESET] }, NO_BOX = { style: true, row: false, words: [] };
+  it.skipIf(CARD_LISTED).each([390, 1280])("no box on Card at %i while info_card is not listed; Button and Exit offer have theirs", async width => {
+    expect({ card: await boxOn("part-card", width), button: await boxOn("part-button", width), exit: await boxOn("part-exit-offer", width) })
+      .toEqual({ card: NO_BOX, button: BOX, exit: BOX });
+  }, 60_000);
+  it("the box is on Card at 390 and 1280 as soon as info_card is listed", async () => {
+    if (!CARD_LISTED) kinds.push("info_card");
+    try { expect([await boxOn("part-card", 390), await boxOn("part-card", 1280)]).toEqual([BOX, BOX]); }
+    finally { if (!CARD_LISTED) kinds.pop(); }
   }, 60_000);
 
   /** Everything stored for a funnel's look, by quote; "saved theme" = the themes several funnels may share. */

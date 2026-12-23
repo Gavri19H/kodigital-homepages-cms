@@ -35,6 +35,8 @@ const WAITS = {
   "line 1476": () => besideTheme() && clearOld(),
   /** P07 alone: the same press while its kind is not in the list yet. */
   "line 1804": () => besideTheme(),
+  "line 2101": () => CARD_LISTED(),
+  "lines 1476 and 2101": () => besideTheme() && clearOld() && CARD_LISTED(),
   /** P01: old part_looks are read at funnel level. */
   "line 1473": () => /\b(part_looks|[pP]artLooks)\b/.test(["precedence", "project", "reader"].map(f => code(`public/leadgen/look/${f}.ts`)).join("\n")),
   /** P01's section scope (line 1204), then P06 A-4: the two settings no longer belong to the whole quote. */
@@ -42,6 +44,9 @@ const WAITS = {
   /** P06 C-3 (U346, the pop-up) and C-4 (U015, the toast): the product carries the popup kind. */
   "line 882": () => (JSON.parse(code("public/leadgen/look/funnel-look-roles.json") || "[]") as string[]).includes("popup"),
 };
+/** S0, line 2101: today's press on a Card changes the main card of the screens and no Card part, and the box is hidden there.
+ *  What a Card press does to other Card parts waits until info_card is listed, together with line 1800 (P01 C1). */
+const CARD_LISTED = () => (JSON.parse(code("public/leadgen/look/funnel-look-roles.json") || "[]") as string[]).includes("info_card");
 const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
 /** `it`, or a skipped `it` with the line it waits for in its name. */
 const waits = (line: keyof typeof WAITS) => {
@@ -49,7 +54,7 @@ const waits = (line: keyof typeof WAITS) => {
   return { it: it.skipIf(!on), name: (text: string) => on ? text : `HELD ${line} · ${text}` };
 };
 const PER_SCREEN = ["count-this-screen-in-the-progress-same-as-this-screen-being-", "keep-on-top-while-scrolling-this-screen-overrides-the-funnel"];
-const P01_WRITE = waits("line 1803"), P07_PRESS = waits("line 1476"), P07_TODAY = waits("line 1804"), P01_READ = waits("line 1473"), SCREEN_SCOPE = waits("line 857"), POPUP = waits("line 882");
+const P01_WRITE = waits("line 1803"), P07_PRESS = waits("line 1476"), P07_TODAY = waits("line 1804"), P01_READ = waits("line 1473"), SCREEN_SCOPE = waits("line 857"), POPUP = waits("line 882"), CARD = waits("line 2101"), CARD_PRESS = waits("lines 1476 and 2101");
 const LISTED = ["input", "answer_card", "button", "info_card", "popup"], TIMEOUT = 400_000;
 
 const read = (o: unknown, path: string) => path.split(".").reduce<any>((v, k) => v?.[k], o);
@@ -240,6 +245,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
 
   const PRESSES = [
     ["part-button", "button", { "design_overrides.buttonBackground": "accent" }],
+  ] as const;
+  // A Card has no press before its kind is listed (line 2101), so its case is this one: the press once info_card is listed.
+  const CARD_PRESSES = [
     ["part-card", "info_card", { "props.radius": "xl" }],
   ] as const;
   const FIELDS = [
@@ -269,6 +277,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   const SAVED = "a funnel on a saved theme, %s: the theme and the other funnel stay, this funnel gets the look";
   P01_WRITE.it.each<Press>(FIELDS)(P01_WRITE.name(SAVED), pressed, TIMEOUT);
   P07_PRESS.it.each<Press>(PRESSES)(P07_PRESS.name(SAVED), pressed, TIMEOUT);
+  CARD_PRESS.it.each<Press>(CARD_PRESSES)(CARD_PRESS.name(SAVED), pressed, TIMEOUT);
   POPUP.it.each<Press>(POPUPS)(POPUP.name(SAVED), pressed, TIMEOUT);
 
   // W20 part 1. The old press wrote the saved theme here, so the base is this case's planted fault.
@@ -292,7 +301,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
 
   // Values beside a deleted theme draw nothing, so a press must not bring them back to life.
   // The same for Button and Card: today's press, only without the saved-theme write.
-  P07_TODAY.it.each(PRESSES)(P07_TODAY.name("the press before its kind is listed, %s: this funnel gets the look beside its saved theme, which stays"), async (entry, _role, values) => {
+  const BESIDE = "the press before its kind is listed, %s: this funnel gets the look beside its saved theme, which stays";
+  const beside = async (entry: string, _role: string, values: Entry) => {
     kinds.length = 0;
     const plain = part(entry, 1), was = own(first), other = own(second), theme = await saved(), before = [await draw(first, [plain]), await draw(second, [plain])];
     expect(was.theme_id, "the funnel stands on the saved theme").toBe(editor.ids.theme);
@@ -305,18 +315,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect.soft(asked[0], "the question").toMatch(/Parts that set their own look keep it\.$/);
     expect.soft(between(before[1]!, 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
     expect(between(before[0]!, 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
-  }, TIMEOUT);
+  };
+  P07_TODAY.it.each(PRESSES)(P07_TODAY.name(BESIDE), beside, TIMEOUT);
 
   // The corner in px wins over the corner's step (REQUESTS.csv line 2016). A step pressed on a funnel must draw there although
   // the funnel or its saved theme holds a px corner; the saved theme and the other funnel on it keep theirs. A press without a
   // corner leaves the px alone and does not speak of it. Planted: a press that takes the px corner from the funnel only.
   const CORNER = /This also replaces an exact card corner set for this funnel\./;
-  P07_TODAY.it.each([
+  CARD.it.each([
     ["this funnel holds a corner in px, the step draws", true, { "props.radius": "xl" }],
     ["only the saved theme holds a corner in px, the step draws", false, { "props.radius": "xl" }],
     ["a press without a corner leaves this funnel's corner in px", true, { "props.dyn.card_colour.colour": "accent" }],
-  ] as [string, boolean, Entry][])(P07_TODAY.name("Card: %s"), async (_name, mine, values) => {
-    kinds.length = 0;
+  ] as [string, boolean, Entry][])(CARD.name("Card: %s"), async (_name, mine, values) => {
+    kinds.splice(0, kinds.length, "info_card"); // unlisted, a Card has no box to press
     const { roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners } } = JSON.parse(await saved()).item;
     const made = await editor.call("POST", "/themes", { name: "Card corner", roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners }, card_defaults: { radius_px: 12 } });
     expect(made.status, made.text.slice(0, 300)).toBeLessThan(300);
@@ -405,7 +416,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   it("a Legal note that sticks to the bottom: its look reaches the other notes, its position is neither sent nor stored for the kind", async () => {
     const COLOUR = "design_overrides.featureColor", STICK = "props.dyn.stick", plain = part("part-legal", 1);
     for (const path of [STICK, "design_overrides"]) put(plain, path, undefined);
-    only("part-legal", { [COLOUR]: "brand_primary", [STICK]: { to: "bottom" } });
+    only("part-legal", { [COLOUR]: "accent", [STICK]: { to: "bottom" } });
     const before = await draw(first, [plain]), sent = editor.writes.length, refused: string[] = [];
     const answers = (res: { status(): number; url(): string }) => { if (res.status() >= 400) refused.push(`${res.status()} ${new URL(res.url()).pathname}`); };
     editor.page.on("response", answers);
