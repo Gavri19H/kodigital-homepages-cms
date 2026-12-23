@@ -770,7 +770,7 @@ describe.skipIf(HELD)("W11, W14, W16: content settings and the lists per element
     const bad = edited(shape, t => { const s = JSON.parse(t) as Obj, of = s.values["place.variant"].enum_per_role; of.answer_card = of.answer_card.filter((v: string) => v !== "pills"); return JSON.stringify(s); }, run);
     expect(bad.filter(t => !t.ok).map(t => t.title).join()).toContain("part-choice/style/look");
   }, TIMEOUT);
-  // The owner decides if there is a look for returning visitors at all (P05-R-03). R7-223 follows that answer.
+  // P05-R-03, accepted by the owner on 23 December: one generic element for a look by visitor condition, only if the existing rule can't do it (P04's period).
   it.todo("R6A-17 HELD 1505: planted: a returning visitor sees the first-visit look → red");
   it.todo("R7-223 HELD 1505: planted: a theme used only by a look rule does not count as in use → red");
 });

@@ -138,7 +138,9 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{color:inherit;padding:0;background:none;border:0}
 [data-builder] [data-insp-live-text]::after{content:" ·"}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]:hover{text-decoration:underline;box-shadow:none}
-[data-builder] section[aria-labelledby=lg-insp-changes-title]:has([data-insp-no-changes]:not([hidden])){display:none}
+[data-builder] section[aria-labelledby=lg-insp-changes-title]:has([data-insp-no-changes]:not([hidden])),
+[data-builder-studio] section[aria-labelledby=lg-insp-changes-title]{display:none}
+[data-builder-studio] [data-checkout-show] .lg-insp-toggle{flex-direction:row-reverse;justify-content:space-between;padding:6px 0;border-bottom:1px solid #EEF1F6}
 [data-builder] :is([data-insp-widget-slot],.table-wrapper,.lg-qpanel){overflow-x:auto;min-width:0}
 [data-builder] .builder-menu{position:relative;flex:none;margin:0;padding:0;border:0}
 [data-builder] .builder-menu>summary{list-style:none;padding:4px 7px;min-width:24px}
@@ -565,7 +567,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-native=traffic-split] .lg-insp-control:has(#lg-a-offer-results:empty),
 [data-builder] [data-insp-native=traffic-split] [data-insp-control="scr-traffic-split/offers/offer-buttons"]>.form-label,
 [data-builder] [data-insp-native=traffic-split] [data-insp-control="scr-traffic-split/offers/search"]>.form-label,
-[data-builder] .lg-insp-control:has(>[data-insp-widget-slot]>fieldset>legend)>.form-label{display:none}
+[data-builder] .lg-insp-control:not([data-insp-control$="/content/offer-from"]):has(>[data-insp-widget-slot]>fieldset>legend)>.form-label{display:none}
 [data-builder] :is(.builder-theme,.lg-tpl2-right,.lg-insp-native) .lg-insp-screens,
 [data-builder] [data-insp-root] .studio-tabs,[data-builder] .studio-tabs,[data-builder] .lg-qtabs,[data-builder] .leadgen-tabs{
   flex-wrap:wrap;row-gap:4px;overflow:visible}

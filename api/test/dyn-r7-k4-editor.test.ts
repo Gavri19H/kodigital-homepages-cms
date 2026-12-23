@@ -10,6 +10,9 @@ import admin from "../src/admin/router";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 
+// Slow on purpose: these cases need more than the 5 s a run without CI gives (S0, REQUESTS line 2602).
+vi.setConfig({ testTimeout: 60_000 });
+
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
 

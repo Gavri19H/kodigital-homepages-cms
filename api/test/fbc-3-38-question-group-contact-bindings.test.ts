@@ -78,7 +78,7 @@ it("accounts for every control of all 21 entries once and passes conformance on 
 });
 
 // X7 / ruling C-30 ("+ Value" beside every visitor text box): a part whose panel has no value store draws one hidden
-// "Values from answers" store row (data-insp-values-anchor) after its Content rows; every catalogue row stays in order.
+// "Values from answers" store row (data-insp-values-anchor) after its Content rows. The order on the screen is locked in inspector-engine-render.
 // The question group's visitor texts need that store; the contact group draws none.
 function withValueStore(entry: string, ids: readonly string[]): string[] {
   const split = ids.findIndex(id => !id.startsWith(entry + "/content/"));
@@ -91,7 +91,7 @@ function expectHiddenValueStore(rows: readonly MiniNode[], entry: string): void 
   expect(stores[0]!.querySelector('[data-insp-widget-slot="values"]')).not.toBeNull();
 }
 
-it.each([[grid, 32, true], [contact, 25, false]] as const)("draws all %s controls in catalogue order and explains pending rows", (entry, count, valueStore) => {
+it.each([[grid, 32, true], [contact, 25, false]] as const)("draws all %s controls and explains pending rows", (entry, count, valueStore) => {
   const ids = engine.allControlsOf([entry]);
   const html = engine.renderInspectorV2({ live: false, sectionPublicId: null, quoteId: null }, { entries: [entry] });
   const fields = miniDocument(html).querySelectorAll("[data-insp-control]");
