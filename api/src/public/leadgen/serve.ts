@@ -139,7 +139,7 @@ import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML, type Render
 import { headerScreenFor } from "./dynamic/l6/progress-types";
 import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig, type EffectiveFrameConfig, type FrameOverrides, type StoredFrameConfig } from "./designs/frames";
 import {
-  followTheme, resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, withoutFunnelOwnValues,
+  followTheme, hasInlinePicks, readThemeForDisplay, resolveTokens, winningThemeId, withFunnelOwnValues, withoutFunnelOwnValues,
 } from "./designs/theme";
 import type {
   EffectiveFunnelDesign,
@@ -865,14 +865,12 @@ export function resolveFrameComposition(
 ): LeadgenFrameComposition | null {
   const rawFrame = parseJsonRecordColumn(source.frame_config_json ?? null);
 
-  // theme_json: applied only when structurally valid (validateTheme is the
-  // save-time gate; serve re-checks so drifted/corrupt json can never feed
-  // resolveTokens junk scales). Invalid → base design (theme = null).
+  // Unknown inline keys are ignored on display. Invalid known values still fall back to the base design.
   const rawTheme = parseJsonRecordColumn(source.theme_json ?? null);
   let theme: ThemeJson | null = null;
   if (rawTheme !== null) {
     // D9/B3: the funnel's own values beside theme_id draw through its saved theme record (withFunnelOwnValues).
-    theme = validateTheme(withoutFunnelOwnValues(rawTheme)).theme;
+    theme = readThemeForDisplay(withoutFunnelOwnValues(rawTheme)).theme;
   }
 
   let frameSource: LeadgenFrameSource = source;
@@ -908,12 +906,12 @@ export function resolveFrameComposition(
     //     corrupt/schema-invalid frame stays on the exact legacy fail-safe
     //     path (R4-48, 13 §13.3), themed or not;
     //   • the funnel must carry a STRUCTURALLY VALID theme (the `theme`
-    //     resolved by validateTheme above, not the raw column) — a drifted/
+    //     resolved by readThemeForDisplay above, not the raw column) — a drifted/
     //     corrupt theme_json resolves to null here and takes the legacy fork
     //     exactly as before;
     //   • a themeless frameless funnel (the overwhelming legacy majority)
     //     still returns null, byte-identical.
-    const inlineDesignKeys: ReadonlyArray<keyof ThemeJson> = [
+    const inlineDesignKeys: ReadonlyArray<keyof ThemeJson & string> = [
       "palette",
       "typography",
       "scales",
@@ -923,10 +921,10 @@ export function resolveFrameComposition(
     const hasInlineDesign =
       frameColumnTrulyAbsent &&
       theme !== null &&
-      inlineDesignKeys.some((k) => {
+      (hasInlinePicks(theme) || inlineDesignKeys.some((k) => {
         const v = (theme as Record<string, unknown>)[k];
         return typeof v === "object" && v !== null && !Array.isArray(v);
-      });
+      }));
     // R2 P3 BLOCKER FIX (leg 2 of 2 — "a saved template alone is a frame").
     // P2 (above) taught this gate that an EXPLICIT THEME is design intent
     // worth synthesizing a least-chrome frame for. An APPLIED SAVED TEMPLATE

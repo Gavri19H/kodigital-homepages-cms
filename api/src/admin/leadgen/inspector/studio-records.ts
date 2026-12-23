@@ -1,5 +1,5 @@
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
-import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
+import { FUNNEL_TOKEN_ROLE_LABELS, INLINE_THEME_LABELS, inlineThemeRefusal, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
@@ -782,6 +782,45 @@ export function studioRecordsScript(): string {
     return copy;
   }
   var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
+  var inlineSettings = ${jsonForScriptTag(Object.fromEntries(Object.keys(INLINE_THEME_LABELS).map(path => [path, inlineThemeRefusal(path)])))};
+  var editingInline = false;
+  // Save normally rebases each owner before sending its changes. Refuse these edits
+  // before that happens so every other pending field stays in the same draft.
+  function showInlineRefusals(changes) {
+    var messages = [];
+    var previous = root.querySelectorAll('[data-insp-inline-refusal]');
+    if (editingInline) changes.forEach(function (change) {
+      if (!own(inlineSettings, change.path)) return;
+      var message = inlineSettings[change.path];
+      if (messages.indexOf(message) !== -1) return;
+      messages.push(message);
+      var row = root.querySelector('[data-insp-control="' + change.control + '"]');
+      if (!row) return;
+      if (!row.querySelector('[data-insp-inline-refusal]')) {
+        var note = document.createElement('p');
+        note.className = 'form-help';
+        note.setAttribute('role', 'status');
+        note.setAttribute('data-insp-inline-refusal', '');
+        note.textContent = message;
+        row.appendChild(note);
+      }
+    });
+    Array.prototype.forEach.call(previous, function (note) {
+      if (messages.indexOf(note.textContent) === -1) note.parentNode.removeChild(note);
+    });
+    return messages;
+  }
+  if (!Array.isArray(themeFunnels) && inspector.on && inspector.changes && inspector.saveOwners) {
+    inspector.on('changes', showInlineRefusals);
+    var saveOwners = inspector.saveOwners;
+    inspector.saveOwners = function (options) {
+      if (editingInline && (!options || !options.except || options.except.indexOf('theme') === -1)) {
+        var messages = showInlineRefusals(inspector.changes());
+        if (messages.length) return Promise.resolve({ saved: [], failed: [{ owner: 'theme', message: messages.join(' ') }] });
+      }
+      return saveOwners(options);
+    };
+  }
   var savedThemeRecord = null;
   // D9/B3 (owner decision, 12-17: "the funnel's own edit wins for values edited after the release"): in a funnel's
   // own editor (the quote editor) a funnel on a saved theme keeps what is edited here as its own values beside
@@ -937,7 +976,7 @@ export function studioRecordsScript(): string {
       // D9/B3: a funnel-editor save changes nothing shared, so nothing is asked.
       shared: function (row, paths) { return funnelValues(row, paths) ? Promise.resolve() : askSharedTheme(row); },
       // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
-      assigned: function (row) { checkEngine(row); }
+      assigned: function (row) { editingInline = funnelOwnTheme(row); checkEngine(row); }
     });
     // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme. The
     // shared half goes first, with its question: a No then saves nothing. A later failure says which half is saved.
@@ -946,6 +985,10 @@ export function studioRecordsScript(): string {
       if (!paths.length) return;
       // Read first: which half a setting belongs to depends on the funnel's own values.
       return Promise.resolve(savedThemeRecord.read()).then(function () {
+        if (editingInline) {
+          var blocked = paths.filter(function (path) { return own(inlineSettings, path); });
+          if (blocked.length) return Promise.reject(new Error(blocked.map(function (path) { return inlineSettings[path]; }).join(' ')));
+        }
         var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
         if (!kept.length || !shared.length) return write(record, paths);
         return Promise.resolve(write(record, shared)).then(function () {

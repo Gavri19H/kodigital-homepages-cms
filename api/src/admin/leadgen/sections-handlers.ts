@@ -61,7 +61,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
 import {
-  resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
+  readThemeForDisplay, resolveTokens, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
 } from "../../public/leadgen/designs/theme";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
@@ -2335,7 +2335,7 @@ async function resolveSectionPreviewFrame(
   // the Themes canvas uses — the Themes tab's section chooser previews ANY
   // active section, including ones that belong to no variant, so it cannot
   // use the variant endpoint (which 400s "section_public_id is not a section
-  // of this variant"). Validated with the SAME validateTheme gate the stored
+  // of this variant"). Validated with the SAME display reader the stored
   // column takes: structurally invalid → 400 (never a silent fallback);
   // absent → the funnel's STORED theme_json, byte-identical to today.
   let draftTheme: Record<string, unknown> | null = null;
@@ -2343,7 +2343,7 @@ async function resolveSectionPreviewFrame(
     const rawDraftTheme = raw["draft_theme"];
     if (!isRecord(rawDraftTheme)) {
       fields["frame_context.draft_theme"] = "frame_context.draft_theme must be a JSON object";
-    } else if (validateTheme(rawDraftTheme).theme === null) {
+    } else if (readThemeForDisplay(rawDraftTheme).theme === null) {
       fields["frame_context.draft_theme"] = "frame_context.draft_theme is not a valid theme";
     } else {
       draftTheme = rawDraftTheme;

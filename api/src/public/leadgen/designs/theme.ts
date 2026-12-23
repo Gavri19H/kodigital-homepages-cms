@@ -775,7 +775,20 @@ export interface ThemeFieldDefaults {
 // recursively through the theme, so aliases cannot cycle).
 export type ThemePaletteValue = string;
 
+// Display-only picks travel with the validated theme. They cannot be copied into
+// a write by serializing it, or supplied by an unchecked JSON object.
+const INLINE_PICKS = Symbol("inlineThemePicks");
+interface InlinePicks {
+  controls?: Partial<Pick<ThemeRecordControls, "button_size" | "field_height" | "field_look" | "field_label">>;
+  typography?: Partial<Pick<ThemeRecordTypography, "base_px" | "headline_px" | "headline_weight" | "line_height" | "small_labels">>;
+}
+
+export function hasInlinePicks(theme: ThemeJson): boolean {
+  return theme[INLINE_PICKS] !== undefined;
+}
+
 export interface ThemeJson {
+  readonly [INLINE_PICKS]?: InlinePicks;
   version?: 1;
   palette?: Partial<Record<FunnelTokenRole, ThemePaletteValue>>;
   typography?: ThemeTypography;
@@ -1512,7 +1525,7 @@ export function readThemeTextStyle(design: FunnelDesign | EffectiveFunnelDesign)
   return TEXT_STYLE_STASH in design ? design[TEXT_STYLE_STASH] : undefined;
 }
 
-function applyRecordTextStyle(design: EffectiveFunnelDesign, typography: ThemeRecordTypography): ThemeRecordTypography {
+function applyRecordTextStyle<T extends ThemeTextStyle>(design: EffectiveFunnelDesign, typography: T) {
   if (typography.line_height === undefined && typography.small_labels === undefined) return typography;
   const { line_height, small_labels, ...other } = typography;
   const { value } = validateThemeTypographyExtras({ line_height, small_labels });
@@ -1949,11 +1962,12 @@ export function resolveTokens(
   // before this change; both write the same token from the same table, so the
   // order is immaterial — this position is what makes the record and inline
   // paths converge on ONE applier.)
-  applyButtonSizeStep(design, inlineButtonMinHeight(theme) ?? safeRecordButtonSize(record));
+  const controls = record?.controls ?? theme[INLINE_PICKS]?.controls;
+  applyButtonSizeStep(design, inlineButtonMinHeight(theme) ?? safeRecordButtonSize(controls?.button_size));
   // R2 F-2: and the record's `controls.field_height` IS the base field box's
   // min-height (styles.ts `.lg-input`), on the same shared ladder. Same
   // record-only, fail-soft contract — plus (R2 F-3) the same inline arm.
-  applyFieldHeightStep(design, inlineFieldMinHeight(theme) ?? safeRecordFieldHeight(record));
+  applyFieldHeightStep(design, inlineFieldMinHeight(theme) ?? safeRecordFieldHeight(controls?.field_height));
 
   // --- typography (§9.3) ----------------------------------------------------
   const sizeScale: ThemeSizeScale = theme.typography?.size ?? safeRecordSize(record) ?? "m";
@@ -1988,7 +2002,10 @@ export function resolveTokens(
     applyDisplayFont(design, safeThemeRecordFontStack(record.typography.headline_font, !!ownFont));
     applyBodyFont(design, record.typography.body_follows_heading === true
       ? design.page.fontDisplay : safeThemeRecordFontStack(record.typography.body_font, !!ownFont));
-
+  }
+  // Share exact sizes and weight without inheriting a record's fonts, palette or defaults.
+  const type = record?.typography ?? theme[INLINE_PICKS]?.typography;
+  if (type) {
     // R5 SEAM-1 (base_px consumer): record.typography.base_px was validated
     // at write time (themes-handlers.ts: finite number, 10-24) and round-
     // tripped through KV since the Themes-manager Phase A slice, but nothing
@@ -2023,10 +2040,7 @@ export function resolveTokens(
     // read access from this slice to confirm no LIVE `lg-funnel-themes`
     // record already carries a hand-edited non-16 value — worth a spot check
     // before this ships.
-    const rawBasePx = record.typography.base_px;
-    const safeBasePx = Number.isFinite(rawBasePx)
-      ? Math.min(24, Math.max(10, rawBasePx))
-      : THEME_RECORD_BASE_PX_DEFAULT;
+    const safeBasePx = recordBasePx(type.base_px);
     const basePxFactor = safeBasePx / THEME_RECORD_BASE_PX_DEFAULT;
     if (basePxFactor !== 1) {
       scaleFontSizes(design as unknown as Record<string, unknown>, basePxFactor);
@@ -2042,7 +2056,7 @@ export function resolveTokens(
     // validator exists for this field yet, P6b) — an invalid/absent value
     // defaults to "m" (identity), never reaching scaleCssLength with a factor
     // a real validated record could not have produced.
-    const recordDisplaySize = safeRecordDisplaySize(record.typography.display_size);
+    const recordDisplaySize = safeRecordDisplaySize(record?.typography.display_size);
     if (THEME_DISPLAY_SIZE_FACTORS[recordDisplaySize] !== 1) {
       scaleDisplayFontSizes(design, THEME_DISPLAY_SIZE_FACTORS[recordDisplaySize]);
     }
@@ -2052,17 +2066,17 @@ export function resolveTokens(
     // display ramp). Off-list values (a hand-edited record) are ignored, the
     // same defense in depth as safeRecordDisplaySize. Absent => no write =>
     // byte-identical.
-    const headlinePx = record.typography.headline_px;
+    const headlinePx = type.headline_px;
     if (isHeadlinePx(headlinePx)) {
       design.headline.fontSizeDesktop = px(headlinePx);
       design.headline.fontSizeMobile = px(headlinePx);
     }
-    const headlineWeight = record.typography.headline_weight;
+    const headlineWeight = type.headline_weight;
     if (isHeadlineWeight(headlineWeight)) design.headline.fontWeight = String(headlineWeight);
   }
 
   // contract A20 (text boxes zoom phones), L6a-10
-  if (followsTheme) {
+  if (followsTheme || type?.base_px !== undefined) {
     const fieldSize = /^(\d*\.?\d+)(rem|px)$/.exec(design.input.fontSize);
     if (fieldSize && Number(fieldSize[1]) < (fieldSize[2] === "rem" ? 1 : 16)) {
       design.input.fontSize = "16px";
@@ -2311,8 +2325,10 @@ export function resolveTokens(
     // R2 F-3: the forked (inline) funnel publishes the SAME node-tier
     // inherit-default the preset published — see inlineThemeControls.
     const fields = theme.field_defaults;
-    const extras = fields ? applyFieldDefaults(design, roles, {
-      field_focus_role: fields.focus_role, field_look: fields.look, field_label: fields.label,
+    if (type) applyRecordTextStyle(design, type);
+    const extras = fields || controls ? applyFieldDefaults(design, roles, {
+      field_focus_role: fields?.focus_role, field_look: fields?.look ?? controls?.field_look,
+      field_label: fields?.label ?? controls?.field_label,
     }) : {};
     const inlineControls = inlineThemeControls(theme, extras);
     if (inlineControls !== undefined) result.theme_controls = inlineControls;
@@ -2646,8 +2662,7 @@ function safeRecordDisplaySize(value: unknown): ThemeDisplaySizeScale {
 // validated at write time (themes-handlers.ts validateThemeBody) and re-checked
 // on the KV read (theme-store.ts isThemeRecordShape), but an off-table value
 // must never reach the lookup and write `undefined` into a CSS declaration.
-function safeRecordButtonSize(record: ThemeRecord | null): string | undefined {
-  const size: unknown = record?.controls?.button_size;
+function safeRecordButtonSize(size: unknown): string | undefined {
   return typeof size === "string" && (THEME_RECORD_BUTTON_SIZES as readonly string[]).includes(size)
     ? THEME_RECORD_BUTTON_SIZE_TO_MIN_HEIGHT[size as ThemeRecordButtonSize]
     : undefined;
@@ -2663,8 +2678,7 @@ function applyButtonSizeStep(design: EffectiveFunnelDesign, minHeight: string | 
 
 // R2 F-2 — the same pair for `controls.field_height` -> the base `.lg-input`
 // min-height token (styles.ts). Same defense-in-depth + fail-soft contract.
-function safeRecordFieldHeight(record: ThemeRecord | null): string | undefined {
-  const height: unknown = record?.controls?.field_height;
+function safeRecordFieldHeight(height: unknown): string | undefined {
   return typeof height === "string" && (THEME_RECORD_FIELD_HEIGHTS as readonly string[]).includes(height)
     ? THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT[height as ThemeRecordFieldHeight]
     : undefined;
@@ -2726,8 +2740,8 @@ function inlineFieldMinHeight(theme: ThemeJson): string | undefined {
 // chosen step after the fork. Absent inline axes ⇒ undefined ⇒ byte-identical
 // to before (the node tier's own DEFAULT_SIZE_THEME_CONTROLS still applies).
 function inlineThemeControls(theme: ThemeJson, extras: FieldControlExtras): ThemeRecordControls | undefined {
-  const field: unknown = theme.field_defaults?.min_height;
-  const button: unknown = theme.button_defaults?.min_height;
+  const field: unknown = theme.field_defaults?.min_height ?? theme[INLINE_PICKS]?.controls?.field_height;
+  const button: unknown = theme.button_defaults?.min_height ?? theme[INLINE_PICKS]?.controls?.button_size;
   const known =
     (typeof field === "string" && (THEME_FIELD_MIN_HEIGHTS as readonly string[]).includes(field)) ||
     (typeof button === "string" && (THEME_BUTTON_MIN_HEIGHTS as readonly string[]).includes(button));
@@ -3295,6 +3309,104 @@ function labelList(values: readonly string[], labels: Readonly<Record<string, st
   return values.map((v) => labels[v] ?? v).join(", ");
 }
 
+function recordBasePx(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(24, Math.max(10, value))
+    : THEME_RECORD_BASE_PX_DEFAULT;
+}
+
+// These paths are readable on an inline theme before they are writable. The inspector
+// and the storage routes use the same labels and refusal.
+export const INLINE_THEME_LABELS: Readonly<Record<string, string>> = {
+  "controls.button_size": "Size",
+  "controls.field_height": "Field height",
+  "controls.field_look": "Field look",
+  "controls.field_label": "Label",
+  "typography.headline_weight": "Heading weight",
+  "typography.base_px": "Body text size, exact",
+  "typography.headline_px": "Heading size, exact",
+  "typography.line_height": "Line height",
+  "typography.small_labels": "Small labels",
+};
+
+export function inlineThemeRefusal(path: string): string {
+  return `To set ${INLINE_THEME_LABELS[path]}, give this funnel a saved theme first (Themes tab).`;
+}
+
+const THEME_FIELD_DEFAULT_FIELDS = {
+  min_height: "field_min_height", focus_role: "role", look: "field_look", label: "field_label",
+} satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>;
+
+const TYPOGRAPHY_KEYS = new Set(["display", "body", "size", "display_size", "body_follows_heading"]);
+const SCALE_SPECS: Array<[key: string, values: readonly string[], label: string]> = [
+  ["spacing", THEME_SPACING_SCALES, "spacing scale"],
+  ["radius", THEME_RADIUS_SCALES, "corner radius scale"],
+  ["shadow", THEME_SHADOW_SCALES, "shadow level"],
+];
+const SCALE_KEYS = new Set(SCALE_SPECS.map(([key]) => key));
+
+// Keep the strict validator as the only gate for the original vocabulary. Unknown
+// fields are discarded only for display. Invalid known values reach the strict
+// gate, including invalid new picks (which it already refuses by name).
+function inlineTheme(raw: unknown, draw: boolean): ThemeValidation {
+  if (!isRecord(raw) || "theme_id" in raw) return validateTheme(raw);
+  const base = { ...raw };
+  const picks: Record<string, Record<string, unknown>> = {};
+  const refused: Problem[] = [];
+  if (draw) {
+    for (const key of Object.keys(base)) if (!THEME_TOP_KEYS.has(key) && key !== "controls") delete base[key];
+  }
+  function group(name: string, known: (key: string) => boolean, checked?: Record<string, unknown>) {
+    const fields = base[name];
+    if (!isRecord(fields)) return;
+    const kept = { ...fields };
+    for (const [key, value] of Object.entries(fields)) {
+      const path = name + "." + key;
+      if (checked && Object.hasOwn(INLINE_THEME_LABELS, path)) {
+        if (checked[key] === undefined || checked[key] !== value) continue;
+        delete kept[key];
+        if (draw) (picks[name] ??= {})[key] = value;
+        else refused.push({ path: "theme." + path, scope: "theme", severity: "error", message: inlineThemeRefusal(path) });
+      } else if (draw && !known(key)) delete kept[key];
+    }
+    if (Object.keys(kept).length === 0 && (Object.keys(fields).length || (draw && name === "controls"))) delete base[name];
+    else base[name] = kept;
+  }
+  if (isRecord(base.controls)) {
+    const controls = base.controls;
+    group("controls", () => false, {
+      ...validateThemeControlsExtras(controls).value,
+      button_size: safeRecordButtonSize(controls.button_size) && controls.button_size,
+      field_height: safeRecordFieldHeight(controls.field_height) && controls.field_height,
+    });
+  }
+  if (isRecord(base.typography)) {
+    const type = base.typography;
+    group("typography", key => TYPOGRAPHY_KEYS.has(key), {
+      ...validateThemeTypographyExtras(type).value, ...readRecordHeadlineType(type).value, base_px: recordBasePx(type.base_px),
+    });
+  }
+  if (draw) {
+    group("palette", isFunnelTokenRole);
+    group("scales", key => SCALE_KEYS.has(key));
+    group("button_defaults", key => Object.hasOwn(THEME_BUTTON_DEFAULT_FIELDS, key));
+    group("card_defaults", key => Object.hasOwn(THEME_CARD_DEFAULT_FIELDS, key));
+    group("field_defaults", key => Object.hasOwn(THEME_FIELD_DEFAULT_FIELDS, key));
+  }
+  const result = validateTheme(base);
+  if (refused.length) return { theme: null, problems: [...result.problems, ...refused] };
+  if (result.theme && Object.keys(picks).length) Object.defineProperty(result.theme, INLINE_PICKS, { value: picks });
+  return result;
+}
+
+export function readThemeForDisplay(raw: unknown): ThemeValidation {
+  return inlineTheme(raw, true);
+}
+
+export function validateThemeForSave(raw: unknown): ThemeValidation {
+  return inlineTheme(withoutFunnelOwnValues(raw), false);
+}
+
 export function validateTheme(raw: unknown): ThemeValidation {
   const problems: Problem[] = [];
   const push = (severity: ProblemSeverity, path: string, message: string): void => {
@@ -3387,8 +3499,7 @@ export function validateTheme(raw: unknown): ThemeValidation {
       push("error", "theme.typography", "Typography settings must be a group of settings.");
     } else {
       for (const key of Object.keys(typography)) {
-        if (key === "body_follows_heading" && typeof typography[key] === "boolean") continue;
-        if (key !== "display" && key !== "body" && key !== "size" && key !== "display_size") {
+        if (!TYPOGRAPHY_KEYS.has(key) || (key === "body_follows_heading" && typeof typography[key] !== "boolean")) {
           push("error", `theme.typography.${key}`, `'${key}' isn't a recognised typography setting.`);
         }
       }
@@ -3431,14 +3542,8 @@ export function validateTheme(raw: unknown): ThemeValidation {
     if (!isRecord(scales)) {
       push("error", "theme.scales", "Scale settings must be a group of settings.");
     } else {
-      const SCALE_SPECS: Array<[key: string, values: readonly string[], label: string]> = [
-        ["spacing", THEME_SPACING_SCALES, "spacing scale"],
-        ["radius", THEME_RADIUS_SCALES, "corner radius scale"],
-        ["shadow", THEME_SHADOW_SCALES, "shadow level"],
-      ];
-      const known = new Set(SCALE_SPECS.map(([k]) => k));
       for (const key of Object.keys(scales)) {
-        if (!known.has(key)) {
+        if (!SCALE_KEYS.has(key)) {
           push("error", `theme.scales.${key}`, `'${key}' isn't a recognised scale setting.`);
         }
       }
@@ -3463,12 +3568,7 @@ export function validateTheme(raw: unknown): ThemeValidation {
   // R2 F-3 — the field box, validated through the SAME helper (unknown key ->
   // error, off-vocabulary value -> error) so the new axis can never be looser
   // than its two siblings.
-  validateComponentDefaults(raw["field_defaults"], "theme.field_defaults", "field", push, {
-    min_height: "field_min_height",
-    focus_role: "role",
-    look: "field_look",
-    label: "field_label",
-  } satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>);
+  validateComponentDefaults(raw["field_defaults"], "theme.field_defaults", "field", push, THEME_FIELD_DEFAULT_FIELDS);
   const dyn = raw["dyn"];
   if (dyn !== undefined && (!isRecord(dyn) || Object.values(dyn).some((group) => !isRecord(group)))) {
     push("error", "theme.dyn", "Theme style settings must be grouped by name.");

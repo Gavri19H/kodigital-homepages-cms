@@ -33,8 +33,8 @@ import {
   type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import {
-  editorThemeJson, funnelOwnThemeValues, isThemeIdRef, resolveTokens, THEME_OWN_VALUE_KEYS, themeJsonKind, validateTheme,
-  withFunnelOwnValues, withoutFunnelOwnValues,
+  editorThemeJson, funnelOwnThemeValues, isThemeIdRef, readThemeForDisplay, resolveTokens, THEME_OWN_VALUE_KEYS,
+  themeJsonKind, validateThemeForSave, withFunnelOwnValues,
 } from "../../public/leadgen/designs/theme";
 import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
@@ -196,6 +196,10 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   }
 
   const themeJson = await frameLooksThrough(c, funnel, raw);
+  if (themeJson !== undefined) {
+    const checked = validateThemeForSave(parsedJsonRecord(themeJson));
+    if (!checked.theme) return c.json({ error: "Validation failed", problems: checked.problems }, 400);
+  }
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
@@ -274,11 +278,8 @@ async function frameLooksShown(
 // GET/PUT /funnels/:id/theme (04 §4.8 rows 3–4)
 // ---------------------------------------------------------------------------
 
-// {theme, effective_tokens}: the stored theme + the resolved role→value table
-// (09 §9.2 resolveTokens over the control variant's base design) the editor
-// swatch grid renders. `theme` may be structurally invalid stored drift — the
-// additive problems say so; effective_tokens then resolve the VALID part
-// (exactly what serve applies: an invalid theme falls back to base design).
+// Keep the editor's stored theme and resolve its swatches like the visitor page.
+// Ignore unknown inline keys. A bad known value falls back to the control variant's base design.
 async function themeProjection(
   db: D1Database,
   funnel: LeadgenFunnelRow,
@@ -290,15 +291,14 @@ async function themeProjection(
   const problems: Problem[] = [];
   let theme: ThemeJson | ThemeIdRef | null = null;
   if (stored !== null) {
-    const validation = validateTheme(stored);
+    const validation = readThemeForDisplay(stored);
     problems.push(...validation.problems);
     theme = validation.theme;
   }
   const design = getFunnelDesign(await funnelBaseDesignId(db, funnel));
-  // v3.1 §10.1: a {theme_id} theme resolves its KV record here so
-  // effective_tokens reflects the SAME roles the runtime/preview paths would
-  // apply — an unknown/deleted id degrades to the base design (resolveTokens'
-  // documented fallback), never a thrown error on a read.
+  // v3.1 §10.1: resolve the same KV record as the page and previews.
+  // Missing or deleted records fall back to the base design.
+  // The funnel's own values below apply only when the record exists.
   const themeRecord = theme !== null && isThemeIdRef(theme) ? await getThemeRecord(cache, theme.theme_id) : null;
   // D9/B3: the funnel's own values beside theme_id draw on top of its saved theme; `own` (only when it holds any)
   // is what the saved theme's rows show over that record in this funnel's editor (studio-records.ts).
@@ -354,7 +354,7 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   }
   // 14 §14.3: same validation/versioning rules as the frame PUT. The §9.3
   // custom-hex palette rows are WARNINGS — they persist with the save.
-  const validation = validateTheme(withoutFunnelOwnValues(raw));
+  const validation = validateThemeForSave(raw);
   if (validation.theme === null) {
     return c.json({ error: "Validation failed", problems: validation.problems }, 400);
   }
@@ -491,7 +491,7 @@ async function putFunnelOwnDyn(
     else next["looks"] = looks;
   }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
-  const validation = validateTheme(withoutFunnelOwnValues(next));
+  const validation = validateThemeForSave(next);
   if (validation.theme === null) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
   const serialized = Object.keys(next).length === 0 ? null : JSON.stringify(next);
   if ((funnel.theme_json ?? null) === serialized) {
