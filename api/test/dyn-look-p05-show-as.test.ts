@@ -7,7 +7,6 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
-import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
 import { renderers } from "./helpers/dyn-look-base";
 import { call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -54,8 +53,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Show as, 
       const { origin, pathname } = new URL(route.request().url()), name = pathname.split("/").pop()!;
       if (origin !== ORIGIN) return route.abort();
       if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
-      const js = pathname.startsWith("/lg/runtime/") ? LEADGEN_RUNTIME_JS
-        : scripts.get(name) ?? [...scripts].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
+      const js = scripts.get(name) ?? [...scripts].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
       return js === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: js });
     });
     await page.goto(`${ORIGIN}/`, { waitUntil: "load" });
