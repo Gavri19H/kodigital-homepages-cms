@@ -175,6 +175,23 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(change.filter(c => !/^border-.*-color/.test(c)), "nothing else changes").toEqual([]);
   }, TIMEOUT);
 
+  // The old colour draws, so the press wants to take it away; the route refuses that, because an undo could not put it back
+  // (dyn-look-p05-clear-old.test.ts). Planted: the press keeps what it wrote before the refusal, or writes the old store.
+  P01_WRITE.it(P01_WRITE.name("the old store refuses to give up its value: the press writes nothing at all"), async () => {
+    const CODE = "#ff0000";
+    const route = await editor.call("PUT", `/dyn/r6-m02/part-looks?quote=${quote}`, { entry: "part-email", look: { [BORDER]: CODE } });
+    expect(route.status, "today's press refuses the old value").toBe(400);
+    editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { input: { "box.border.colour": "brand_primary" } } }), second);
+    old({ "part-email": { [BORDER]: CODE } });
+    only("part-email", { [BORDER]: "brand_primary" });
+    const before = await everything(), sent = editor.writes.length;
+    await press("part-email", first);
+    expect(asked, "the press got as far as its question").toHaveLength(1);
+    expect(editor.writes.slice(sent).some(w => w.path.endsWith("/part-looks") && "before" in JSON.parse(w.body || "{}")), "the old store was asked").toBe(true);
+    await editor.page.waitForTimeout(1_000); // the undo of what was written before the refusal
+    expect(await everything(), "the funnels, the saved theme, the parts and the old store").toBe(before);
+  }, TIMEOUT);
+
   P01_WRITE.it(P01_WRITE.name("two funnels on one quote: the old value goes only after both have pressed, and a press never touches the other funnel"), async () => {
     old({ "part-email": { [BORDER]: "accent" } });
     const plain = part("part-email", 1), other = own(second), before = await draw(second, [plain]);
