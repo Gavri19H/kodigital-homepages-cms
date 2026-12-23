@@ -4,11 +4,14 @@
 //   2. the other option changes the type and nothing else, the part stays selected, and one Undo brings the old part back
 //      byte for byte;
 //   3. saved and loaded again, the new option is the picked one;
-//   4. the picked option pressed again changes nothing: no step to undo, nothing to save.
+//   4. the picked option pressed again changes nothing: no step to undo, nothing to save;
+//   5. the old look of the part stays, in both directions. Only "Show each answer's small line" goes with the switch to
+//      icon cards, which always show it, and does not come back.
 // Fails while the setting is missing. Planted: the setting writes a look key.
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { part as plain } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -17,17 +20,17 @@ const ENTRY = "part-choice", CONTROL = "part-choice/content/answer-type", TAB = 
 const TYPES: Record<string, string> = { Buttons: "ButtonAnswerGroup", "Icon cards": "IconCardAnswerGrid" };
 
 /** Every answer has an icon of its own (icon cards need one), and the first also has a picture. */
-const choice = (option: string, look?: string): Obj => ({
+const choice = (option: string, dyn: Obj = {}): Obj => ({
   ...plain(ENTRY, 1), type: TYPES[option],
   choices: ["shield", "umbrella", "lock"].map((icon, i) => ({ label: `Answer ${i + 1}`, value: `answer_${i + 1}`, analytics_id: `answer_id_${i + 1}`, icon })),
-  props: { dyn: { ...(look && { choice_look: { look } }),
+  props: { dyn: { ...dyn,
     answer_media: { place: "left", size: "s", items: { answer_1: { kind: "picture", media: "hero.webp", alt: "Hero" } } } } },
   look: { answer_card: { "box.border.colour": "accent" } },
 });
 
 /** What a press on `option` did to the part beyond its type. */
 function faults(before: Obj, after: Obj, option: string): string[] {
-  const out: string[] = [], text = (v: unknown) => JSON.stringify(v);
+  const out: string[] = [], text = (v: unknown) => JSON.stringify(v, (_k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
   if (after.type !== TYPES[option]) out.push(`the type is ${after.type}`);
   if (text(after.look) !== text(before.look)) out.push(`CRB-006: the setting wrote a look key: ${text(after.look)}`);
   for (const [i, a] of (before.choices as Obj[]).entries()) if (text(a) !== text(after.choices?.[i])) out.push(`answer ${i + 1} is ${text(after.choices?.[i])}`);
@@ -104,8 +107,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: 
       } finally { back(); }
     }, 90_000);
 
-    it.each([["Buttons", undefined], ["Icon cards", undefined], ["Buttons", "pills"]])(`%s with the look %s at ${width}: shows its type, and the picked option pressed again changes nothing`, async (type, look) => {
-      const back = start(choice(type, look));
+    it.each([["Buttons", undefined], ["Icon cards", undefined], ["Buttons", "pills"], ["Icon cards", "pills"]])(`%s with the look %s at ${width}: shows its type, and the picked option pressed again changes nothing`, async (type, look) => {
+      const back = start(choice(type, look && { choice_look: { look } }));
       try {
         await show(width);
         expect(await picked()).toEqual([type]);
@@ -118,5 +121,28 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: 
         expect(await unsaved(), "something to save").toBe("false");
       } finally { back(); }
     }, 60_000);
+
+    it.each<[string, Obj, Obj]>([
+      ["choice_look.look pills", { choice_look: { look: "pills" } }, { choice_look: { look: "pills" } }],
+      ["answer_style.look tall_cards", { answer_style: { look: "tall_cards" } }, { answer_style: { look: "tall_cards" } }],
+      ["choice_look.look pills beside the small line", { choice_look: { look: "pills", subtitles: true } }, { choice_look: { look: "pills" } }],
+    ])(`Buttons to Icon cards, saved, and back at ${width}: %s`, async (_name, dyn, kept) => {
+      const part = choice("Buttons", dyn), back = start(part);
+      try {
+        await show(width);
+        // The part as it must be after each press, its type apart.
+        const want = { ...editor.part(ENTRY), props: choice("Buttons", kept).props };
+        const now = async () => JSON.parse(await selected()) as Obj;
+        await press("Icon cards");
+        await expect.poll(picked).toEqual(["Icon cards"]);
+        expect(faults(want, await now(), "Icon cards"), "as icon cards").toEqual([]);
+        await editor.save();
+        expect(faults(want, editor.part(ENTRY), "Icon cards"), "the saved part").toEqual([]);
+        await show(width);
+        await press("Buttons");
+        await expect.poll(picked).toEqual(["Buttons"]);
+        expect(faults(want, await now(), "Buttons"), "back as buttons").toEqual([]);
+      } finally { back(); }
+    }, 90_000);
   }
 });
