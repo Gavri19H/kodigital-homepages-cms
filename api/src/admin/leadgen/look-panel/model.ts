@@ -23,8 +23,13 @@ export type LookControl =
   | { kind: "object"; fields: Readonly<Record<string, LookControl>> };
 
 export interface LookPanelKey { key: string; label: string; control: LookControl }
-/** A preset row's chips: each option writes its look values (the same keys the tab edits). */
-export interface LookPanelPreset { control: string; label: string; options: { label: string; values: LookValues }[] }
+/** A preset row's chips: each option writes its look values (the same keys the tab edits). `field` = the key whose exact
+ *  field stands beside the chips. `pair` = [the chips' key, the exact key that replaces it]: the one set last is kept, and
+ *  the chips' key has no row of its own when `field` is the exact key. */
+export interface LookPanelPreset {
+  control: string; label: string; options: { label: string; values: LookValues }[];
+  field?: string; pair?: readonly [string, string];
+}
 export interface LookPanelTab { group: LookGroup; label: string; keys: LookPanelKey[]; presets: LookPanelPreset[] }
 /** One element kind's look: its tabs in fixed order; `states` = the states its role file declares. */
 export interface LookPanelRole { role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[] }
@@ -173,15 +178,53 @@ function presetsOf(role: RoleId, rows: readonly MapRow[]): Map<LookGroup, LookPa
   return out;
 }
 
+const OTHER_NAMES: Readonly<Record<string, string>> = { "place.align": "Line up inside", "size.width": "Exact width" };
+const presetKeys = (p: LookPanelPreset) => [...new Set(p.options.flatMap(option => Object.keys(option.values)))];
+/** The values a preset stores, as one id: a minimum height counts alone (its paddings and box sizing come with it). */
+const presetStores = (p: LookPanelPreset) => {
+  const keys = presetKeys(p);
+  return keys.includes("size.min_height") ? "size.min_height" : keys.sort().join();
+};
+
+/** One stored value = one row with one name (S0, REQUESTS file lines 1991 and 2043). For a theme or a funnel, of several chip rows with one name, or
+ *  for one stored value, the theme's own row wins; else the row stays only where all of them have the same options (or, for
+ *  different names, where one carries the exact field's name). A picked part has its own rows only, and keeps them all.
+ *  A row that is alone for its value gets the exact field beside its chips. */
+function onePresetPerValue(all: readonly LookPanelPreset[], labels: ReadonlyMap<string, string>, scope: LookScope): LookPanelPreset[] {
+  const fieldOf = (p: LookPanelPreset) => {
+    const keys = presetKeys(p);
+    const key = keys.includes("size.min_height") && labels.has("size.height") ? "size.height"
+      : keys.length === 1 ? keys[0]! : keys.find(k => labels.get(k) === p.label);
+    return key !== undefined && labels.has(key) ? key : undefined;
+  };
+  const choose = (list: readonly LookPanelPreset[], same: (p: LookPanelPreset) => string) => list.flatMap(p => {
+    const twins = list.filter(q => same(q) === same(p));
+    const themes = twins.filter(q => /^(part-defaults|theme-[^/]+)\//.test(q.control));
+    const left = themes.length ? themes : twins;
+    const name = labels.get(fieldOf(p) ?? "");
+    const one = left.find(q => left.length === 1 || q.label === name && left.some(other => other.label !== name))
+      ?? (left.every(q => JSON.stringify(q.options) === JSON.stringify(left[0]!.options)) ? left[0]! : undefined);
+    if (!one || twins[0] !== p) return [];
+    return [left.every(q => q.label === one.label) ? one : { ...one, label: name ?? one.label }];
+  });
+  const kept = scope === "part" ? all : choose(choose(all, p => p.label), presetStores);
+  return kept.map(p => {
+    if (kept.some(q => q !== p && presetStores(q) === presetStores(p))) return p;
+    const field = fieldOf(p), stores = presetStores(p);
+    const pair = stores === "size.min_height" && field === "size.height" ? [stores, field] as const
+      : stores === "size.max_width" && labels.has("size.width") ? [stores, "size.width"] as const : undefined;
+    return { ...p, ...(field && { field }), ...(pair && { pair }) };
+  });
+}
+
 /** The panel model of one element kind: tabs Box, Text, Size, Placement, States (only the declared states) and
  *  Motion (in / out × 5 values), each key with its plain-English label and control, and the preset chips. */
 export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, scope: LookScope = "part"): LookPanelRole {
   const def = roleById(role);
   if (!def) throw new Error(`"${role}" is not a page element that has a look.`);
   const presets = presetsOf(role, rows);
-  const tabs = LOOK_TABS.map(({ group, label }) => ({
-    group, label, presets: presets.get(group) ?? [],
-    keys: tabKeys(role, group, scope).flatMap(key => {
+  const tabs = LOOK_TABS.map(({ group, label }) => {
+    const keys = tabKeys(role, group, scope).flatMap((key): LookPanelKey[] => {
       const hit = RESOLVE(key);
       const spec = hit && lookSpecOn(hit.spec, role); // v2: a per-role value (enum_per_role) as this role's choices
       // One element, several parts: each part offers only the drawings its own rows hold (ST-184). Its other settings stay.
@@ -190,8 +233,13 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
       const control = values && full?.kind === "select" ? { ...full, options: full.options.filter(v => values.has(v)) } : full;
       if (values?.size === 0) return [];
       return hit && control ? [{ key, label: hit.label, control }] : [];
-    }),
-  }));
+    });
+    const chips = onePresetPerValue(presets.get(group) ?? [], new Map(keys.map(k => [k.key, k.label])), scope);
+    // A value beside chips takes their name. Where chips of another value have its name, it says what else it does.
+    const named = (k: LookPanelKey) => chips.find(p => p.field === k.key)?.label
+      ?? (chips.some(p => p.label === k.label) ? OTHER_NAMES[k.key] : undefined) ?? k.label;
+    return { group, label, presets: chips, keys: keys.map(k => ({ ...k, label: named(k) })) };
+  });
   const states = STATE_NAMES.filter(name => Object.hasOwn(def.states ?? {}, name));
   return { role, label: def.label, states, tabs };
 }

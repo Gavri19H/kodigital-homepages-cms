@@ -11,8 +11,8 @@
 //   kinds  = kinds/index.ts kindsSource(): each value is drawn by the kind its control names, else by the kind "field".
 //            Without kinds every value is drawn by the built-in input.
 // The tabs are one row (plan v2 §6 F1) and one is always open; the tooltip of a closed tab lists
-// its set values in plain words. A preset chip writes its option's keys; the monitor button on a value edits its
-// "@desktop" twin. The shell stores nothing: the caller saves.
+// its set values in plain words. A preset chip writes its option's keys and stands in one row with the exact
+// field of the same value (model.ts); the monitor button on a value edits its "@desktop" twin. The shell stores nothing: the caller saves.
 import type { LookPanelRole } from "./model";
 
 export interface LookTabsOptions {
@@ -62,9 +62,21 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (typeof value === "string") return HEX.test(value) ? value.toUpperCase() : words(value).replace(/(\d)px$/, "$1 px");
     return Array.isArray(value) ? "custom curve" : "custom";
   }
+  // Two values for one property (chips and an exact value): the one set last replaces the other. A minimum height goes
+  // to 0, not to "not set", or the default minimum would hold a smaller exact height.
+  var pairs: any[] = o.model.tabs.flatMap(function (tab) { return tab.presets.flatMap(function (p) { return p.pair ? [p.pair] : []; }); });
   function set(key: string, value: unknown): void {
     if (value === null || value === undefined) delete values[key];
     else values[key] = value;
+    var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
+    if (value !== null && value !== undefined) pairs.forEach(function (pair) {
+      var at = [pair[0] + end, pair[1] + end].indexOf(key);
+      if (at < 0) return;
+      var other = pair[1 - at] + end;
+      if (values[other] === undefined) return;
+      if (other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
+      o.onChange(other, values[other] ?? null);
+    });
     o.onChange(key, value === undefined ? null : value);
     refreshers.forEach(function (fn) { fn(); });
   }
@@ -322,7 +334,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var parts: string[] = [];
       tab.keys.forEach(function (k) {
         [k.key, k.key + DESKTOP].forEach(function (key) {
-          if (values[key] === undefined) return;
+          if (values[key] === undefined || (k.key === "size.min_height" && values[key] === 0)) return;
           parts.push((key === k.key ? k.label : k.label + " on desktop") + " " + said(values[key], k.control));
         });
       });
@@ -332,7 +344,10 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     place();
     hooks.forEach(function (hook) { guarded(function () { hook.beforeGroup(body, o.role); }); });
 
+    // key -> the preset row that also holds this key's exact field; end = "@desktop" while the row edits that twin.
+    var shared: Record<string, { row: any; preset: any; end: string; refresh(): void; on(): any; own(): string[] }> = {};
     tab.presets.forEach(function (preset) {
+      var line = { row: null as any, preset: preset as any, end: "", refresh: function () {}, on: function (): any {}, own: function (): string[] { return []; } };
       var row = el("div", { "data-look-preset": preset.control });
       row.appendChild(el("span", {}, preset.label));
       var picks = preset.options.map(function (choice) {
@@ -343,10 +358,23 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       });
       // A preset writes several keys, so it uses the chips' own row, not ctx (one value).
       var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
-        return picks[i]!.every(function (key) { return same(values[key], preset.options[i]!.values[key]); });
+        return picks[i]!.every(function (key) { return same(values[key + line.end], preset.options[i]!.values[key]); });
       }, function (i) {
-        picks[i]!.forEach(function (key) { set(key, preset.options[i]!.values[key] ?? null); });
+        picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null); });
       });
+      line.row = row;
+      line.refresh = chips.refresh;
+      // What Reset takes back: the chips' main value, and everything the picked chip wrote.
+      line.on = function () {
+        return preset.options.filter(function (choice) {
+          return Object.keys(choice.values).length > 0 && Object.keys(choice.values).every(function (key) { return same(values[key + line.end], choice.values[key]); });
+        })[0];
+      };
+      line.own = function () {
+        var on = line.on();
+        return (on ? Object.keys(on.values) : preset.pair ? [preset.pair[0]] : []).map(function (key) { return key + line.end; });
+      };
+      if (preset.field) shared[preset.field] = line;
       refreshers.push(chips.refresh);
       chips.nodes.forEach(function (chip) { row.appendChild(chip); });
       body.appendChild(row);
@@ -354,7 +382,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (!tab.keys.length) body.appendChild(el("p", { "data-look-empty": "" }, "This element has nothing to set here."));
 
     tab.keys.forEach(function (k) {
-      var row = el("div", { "data-look-key": k.key });
+      if (tab.presets.some(function (p) { return p.pair && p.pair[0] === k.key && p.field !== k.key; })) return; // held by the chips' row
+      var line = shared[k.key];
+      var row = line ? line.row : el("div");
+      // The chips' own value where the field edits another one (a minimum height beside the exact height).
+      var hiddenKey: string = line && line.preset.pair && line.preset.pair[0] !== k.key ? line.preset.pair[0] : "";
+      row.setAttribute("data-look-key", k.key);
       var label = el("span", {}, k.label);
       var holder = el("span", { "data-look-input": "" });
       var desktop = el("button", { type: "button", "data-look-desktop": "", "aria-pressed": "false",
@@ -362,6 +395,10 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var reset = el("button", { type: "button", "data-look-reset": "" }, "Reset");
       var onDesktop = false;
       function key(): string { return onDesktop ? k.key + DESKTOP : k.key; }
+      /** The stored values this row shows. */
+      function held(): string[] {
+        return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
+      }
       function draw(): void {
         // A kind that placed the desktop switch in its field gives it back before each drawing.
         function empty(): void {
@@ -377,20 +414,24 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
           var kind = kindOf(k.control);
           if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
         } else builtIn();
-        reset.hidden = values[key()] === undefined;
-        row.setAttribute("data-look-editing", key());
+        // A minimum that no chip means and no exact value replaces would else be stored and not seen.
+        var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
+        if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
+        reset.hidden = !held().length;
+        row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }
       desktop.addEventListener("click", function () {
         onDesktop = !onDesktop;
+        if (line) { line.end = onDesktop ? DESKTOP : ""; line.refresh(); }
         desktop.setAttribute("aria-pressed", String(onDesktop));
         draw();
         if (desktop.parentNode !== row) desktop.focus(); // moving it lost the focus
       });
-      reset.addEventListener("click", function () { set(key(), null); });
+      reset.addEventListener("click", function () { held().forEach(function (name) { set(name, null); }); });
       refreshers.push(draw);
-      [label, holder, desktop, reset].forEach(function (node) { row.appendChild(node); });
+      (line ? [holder, desktop, reset] : [label, holder, desktop, reset]).forEach(function (node) { row.appendChild(node); });
       draw();
-      body.appendChild(row);
+      if (!line) body.appendChild(row);
     });
     hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
