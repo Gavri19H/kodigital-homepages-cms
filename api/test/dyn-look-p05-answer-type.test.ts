@@ -7,13 +7,16 @@
 //   4. the picked option pressed again changes nothing: no step to undo, nothing to save;
 //   5. the old look of the part stays, in both directions. Only "Show each answer's small line" goes with the switch to
 //      icon cards, which always show it, and does not come back.
+//   6. saved as icon cards, the visitor page draws icon cards; a switch that is refused (S0, line 2190: here answers without
+//      icons, which icon cards need) leaves the picked option on the old type and the part as it was.
 // Fails while the setting is missing. Planted: the setting writes a look key.
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
-import { part as plain } from "./helpers/dyn-look-p05-draw";
+import { ROOT, closePages, measure, part as plain } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { lookFixture } from "./helpers/dyn-look-places";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const ENTRY = "part-choice", CONTROL = "part-choice/content/answer-type", TAB = "Content";
@@ -54,7 +57,15 @@ it("planted, CRB-006: a setting that writes a look key, or loses an answer's val
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: Choice's answer type is one Content setting", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
-  afterAll(() => editor?.stop());
+  afterAll(async () => { await editor?.stop(); await closePages(); });
+  /** What the visitor page draws for a stored part, at both widths: how many icon cards, and how many plain buttons. */
+  const visitor = async (part: Obj) => {
+    const seen = await measure([ROOT(part.question_id)], lookFixture({ parts: [part] }));
+    return Object.fromEntries(Object.entries(seen).filter(([where]) => where.startsWith("page ")).map(([where, [drawn]]) => {
+      const count = (name: string) => Object.entries(drawn ?? {}).filter(([key]) => key.split(" ")[1]!.split(".").includes(name)).reduce((n, [, list]) => n + list.length, 0);
+      return [where, { cards: count("lg-card"), buttons: count("lg-btn-answer") }];
+    }));
+  };
 
   const setting = () => editor.page.locator(`[data-insp-control="${CONTROL}"]`).first();
   const picked = () => setting().locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
@@ -104,8 +115,25 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: 
         expect(faults(stored, editor.part(ENTRY), to), "the saved part").toEqual([]);
         await show(width);
         expect(await picked(), "picked after a reload").toEqual([to]);
+        const draws = to === "Icon cards" ? { cards: 3, buttons: 0 } : { cards: 0, buttons: 3 };
+        expect(await visitor(editor.part(ENTRY)), "drawn on the visitor page").toEqual({ "page 390": draws, "page 1280": draws });
       } finally { back(); }
     }, 90_000);
+
+    it(`answers without icons at ${width}: the switch to Icon cards is refused, the picked option stays Buttons and the part stays as it was`, async () => {
+      const part = choice("Buttons");
+      for (const c of part.choices) delete c.icon;
+      const back = start(part);
+      try {
+        await show(width);
+        const before = await selected();
+        await press("Icon cards");
+        await editor.page.waitForTimeout(500);
+        expect(await picked(), "picked").toEqual(["Buttons"]);
+        expect(await selected(), "the part").toBe(before);
+        expect(await unsaved(), "something to save").toBe("false");
+      } finally { back(); }
+    }, 60_000);
 
     it.each([["Buttons", undefined], ["Icon cards", undefined], ["Buttons", "pills"], ["Icon cards", "pills"]] as [string, string | undefined][])(`%s with the look %s at ${width}: shows its type, and the picked option pressed again changes nothing`, async (type, look) => {
       const back = start(choice(type, look ? { choice_look: { look } } : undefined));

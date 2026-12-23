@@ -131,8 +131,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   }
   const row = (entry: string) => editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first();
   /** Opens a part from one of the two funnels and presses the box's first ("use") or second ("reset") button. */
-  async function press(entry: string, funnel: string, which: "use" | "reset" = "use", beforehand?: () => Promise<void>) {
-    await editor.open(entry, 1280, `${editor.ids.quote}&funnel=${funnel}`);
+  async function press(entry: string, funnel: string, which: "use" | "reset" = "use", beforehand?: () => Promise<void>, width: 390 | 1280 = 1280) {
+    await editor.open(entry, width, `${editor.ids.quote}&funnel=${funnel}`);
     await beforehand?.();
     await editor.tab("Style");
     await row(entry).evaluate(el => {
@@ -471,13 +471,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   // writes nothing and says why; after a press the editor holds the section as it is stored now, so the next Save is not refused
   // (412). Planted: today's press, which writes at once. A kind that is not listed keeps today's press.
   const SAVES = [["part-email", { [BORDER]: "brand_primary" }], ["part-button", { "design_overrides.buttonBackground": "accent" }]] as [string, Entry][];
+  const BOTH = SAVES.flatMap(([entry, values]) => ([390, 1280] as const).map(width => [entry, width, values] as const));
   const shipped = () => kinds.splice(0, kinds.length, ...JSON.parse(readFileSync(PRODUCT_LIST, "utf8")));
-  SAVED_FIRST.it.each(SAVES)(SAVED_FIRST.name("%s as a listed kind, a press with unsaved edits: nothing is written and the box says to save first"), async (entry, values) => {
+  SAVED_FIRST.it.each(BOTH)(SAVED_FIRST.name("%s as a listed kind at %i, a press with unsaved edits: nothing is written and the box says to save first"), async (entry, width, values) => {
     only(entry, values);
     const before = await everything();
-    await press(entry, first, "use", () => edit(entry));
+    await press(entry, first, "use", () => edit(entry), width);
     expect.soft(await everything(), "the funnels, the saved theme, the parts and the old store").toBe(before);
-    expect.soft(await editor.page.getByText(UNSAVED, { exact: true }).filter({ visible: true }).count(), "the message is on screen").toBeGreaterThan(0);
+    const said = editor.page.getByText(UNSAVED, { exact: true }).filter({ visible: true }).first();
+    expect.soft(await said.count(), "the message is on screen").toBe(1);
+    const [button, text] = [await row(entry).locator("button:visible").first().boundingBox(), await said.count() ? await said.boundingBox() : null];
+    // Where the person pressed: inside the window, at most three lines from the button's edge (Reset can stand between them).
+    expect.soft(text && button && { above: text.y < button.y, far: text.y - (button.y + button.height) > 72, out: text.y + text.height > (await editor.page.evaluate(() => (globalThis as any).innerHeight)) },
+      "the message stands under the pressed button").toEqual({ above: false, far: false, out: false });
     expect(await editor.page.locator("#lg-section-save").isEnabled(), "the edit is still there to save").toBe(true);
   }, TIMEOUT);
 
@@ -493,10 +499,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(editor.part("part-email").look?.input?.["size.width"], "the edit can still be saved").toBe("300px");
   }, TIMEOUT);
 
-  const thenSave = async (entry: string, values: Entry) => {
+  const thenSave = async (entry: string, width: 390 | 1280, values: Entry) => {
     only(entry, values);
     const looks = () => JSON.stringify([entries(), own(first)]), before = looks();
-    await press(entry, first);
+    await press(entry, first, "use", undefined, width);
     const given = looks(), part = JSON.stringify(editor.part(entry));
     expect(given, "the press gives the funnel the look").not.toBe(before);
     await edit(entry);
@@ -504,9 +510,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect.soft(JSON.stringify(editor.part(entry)), "the edit is stored").not.toBe(part);
     expect(looks(), "the look stays on the funnel").toBe(given);
   };
-  it.each(SAVES)("%s, a press and then Save: the save is taken and the look stays on the funnel", async (entry, values) => { shipped(); await thenSave(entry, values); }, TIMEOUT);
+  it.each(BOTH)("%s at %i, a press and then Save: the save is taken and the look stays on the funnel", async (...one) => { shipped(); await thenSave(...one); }, TIMEOUT);
   // The press that also takes the value from the stored part: the case where an old copy in the editor would be refused.
-  P01_WRITE.it(P01_WRITE.name("a listed kind, a press and then Save: the save is taken and the look stays on the funnel"), () => thenSave(...SAVES[0]!), TIMEOUT);
+  P01_WRITE.it(P01_WRITE.name("a listed kind, a press and then Save: the save is taken and the look stays on the funnel"), () => thenSave(...BOTH[1]!), TIMEOUT);
 
   // REQUESTS.csv line 2057: the refile test cannot judge these buttons, because their press is meant to change the drawing. So
   // each kind is pressed here, with the product's own list of kinds and the values its fixture part holds. Button and
