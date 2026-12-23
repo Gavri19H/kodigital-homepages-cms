@@ -1522,6 +1522,10 @@ d("B3-1 F2 — a new funnel: the template also replaces the settings that are ke
     const dry = await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: tpl.publicId, dry_run: true });
     expect(dry.status).toBe(200);
     expect(dry.json.replaced_customisations.slice().sort()).toEqual(replacedByTemplate.map(([path]) => path).slice().sort());
+    const said = new Map((dry.json.changes as Array<{ path: string; from: unknown; to: unknown }>).map(change => [change.path, change]));
+    for (const [path, value] of replacedByTemplate) {
+      expect([said.get(path)?.from, said.get(path)?.to], `${path}: from the value that really stands there`).toEqual([value, template.get(path)]);
+    }
     expect((dry.json.confirmations as string[]).join(" ")).toContain("you had customised");
     expect(dry.json.confirmations, "the looks by name, before the press").toContain(
       "It replaces looks you set: Progress colour, Progress show the label, Progress position, Progress thickness. Undo brings them back.");
