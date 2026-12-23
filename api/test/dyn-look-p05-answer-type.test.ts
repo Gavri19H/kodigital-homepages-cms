@@ -11,8 +11,6 @@
 //   7. a switch that is refused (S0, line 2190) leaves the picked option on the old type and the part as it was. Nothing in the
 //      product refuses between these two types, so the refusal is planted: the Studio's swapType answers no.
 // Fails while the setting is missing. Planted: the setting writes a look key.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { ROOT, closePages, measure, part as plain } from "./helpers/dyn-look-p05-draw";
@@ -55,7 +53,7 @@ it("planted, CRB-006: a setting that writes a look key, or loses an answer's val
   expect(faults(before, { ...good, props: {} }, "Icon cards")).toEqual(["props is {}"]);
 });
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: Choice's answer type is one Content setting", () => {
+describe.skipIf(!hasSqlite)("CRB-006: Choice's answer type is one Content setting", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(async () => { await editor?.stop(); await closePages(); });
