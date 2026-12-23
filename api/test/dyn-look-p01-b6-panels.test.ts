@@ -134,7 +134,7 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     const names = new Map<string, string>();
     for (const key of Object.keys(changes)) {
       const row = panel.locator('[data-look-key="' + key.replace(/@desktop$/, "") + '"]');
-      const label = await row.locator(":scope > span:has(+ [data-look-input])").innerText();
+      const label = await row.locator(":scope > span:not([data-here-dot]):not([data-look-input])").first().innerText();
       names.set(key, label + (key.endsWith("@desktop") ? " on desktop" : ""));
     }
     // Catch a success message even if the panel replaces it with a refusal before the next paint.
