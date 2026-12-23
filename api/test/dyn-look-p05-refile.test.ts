@@ -95,6 +95,9 @@ const more = (group: string, value: string) => (e: string) => {
   return m?.[1] === group && Number(m[3]) === Number(m[2]) + 1 && m[4] === value;
 };
 const goesAway = (element: string, ...values: string[]) => (e: string) => values.some(v => e.startsWith(`display on ${element} (block → none) [${v}, `));
+/** S0, line 2511: the one rule of the sticky progress row (frameProgressStickyRules) gives it three values, and its background is
+ *  the page's own. So the funnel is drawn on a page of its own colour (BESIDE), and only that colour passes. */
+const STICKS = "theme-progress/look/stays-on-top-while-scrolling", PAGE = [221, 238, 255];
 const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
   // 2249: the picture's own element, and the colour of the layer behind it on a phone (designs/dyn-frame.ts:30).
   "theme-frame/background/background-image": [more("IMG lg-frame-bg-img", "Choose from the library"),
@@ -107,8 +110,10 @@ const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
   // By the rule of 2265: these two only take one named element away until its condition or its screen, and the map rows say so.
   "theme-frame/buttons/show-this-button-when": [goesAway("DIV lg-frame-cta.lg-frame-cta--header_right.lg-frame-region#0", "Add condition")],
   "theme-frame/logos/images/show-on": [goesAway("DIV lg-frame-image.lg-frame-image--m.lg-frame-region#0", "First screen only", "A range of screens", "Chosen screens")],
-  // Contract §6 rule 2, X20 and 2473: the stick itself is behaviour, and nothing else on the row (its sister on the progress row: HELD_GAP).
+  // Contract §6 rule 2, X20 and 2473: the stick itself is behaviour, and nothing else on the row.
   "theme-header/header/header-stays-on-top-while-scrolling": [e => /^position on HEADER lg-header#0 \(sticky → static\) \[sample false, /.test(e)],
+  [STICKS]: [["position", "sticky", "relative"], ["z-index", "30", "1"], ["background-color", `rgb(${PAGE.join(", ")})`, "rgba(0, 0, 0, 0)"]].map(([name, on, off]) =>
+    e => e.replace(/ on DIV lg-frame-progress\.\S*#0 /, " on ROW ").startsWith(`${name} on ROW (${on} → ${off}) [sample false, `)),
   // By the rule of 2265, the map row says so: another image adds the logo with its own box; the editor's mark for a missing logo
   // goes when there is an image or No logo is picked.
   "theme-header/header/logo": [e => /^number of (HEADER lg-header|DIV lg-header-inner|IMG lg-logo-img) *\(0 → 1 elements\) \[Another image from the Media library, /.test(e),
@@ -120,14 +125,9 @@ const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
 /** HELD by S0 (line 2307): the editor puts a STYLE element between two answer grids, so 18 px come back there. The hold is
  *  printed, ends by itself when P06's fix is in (nothing left to hold is a failure), and never passes the final gate. */
 const gap = (grid: string) => (e: string) => new RegExp(`^margin-top on DIV ${grid}#0 \\(0px → 18px\\) \\[off, (canvas|preview|play) 1280[,\\]]`).test(e);
-/** WAITS FOR S0 (lines 2508, 2509), not accepted yet: the one rule of the sticky row (designs/default-funnel/styles.ts,
- *  frameProgressStickyRules) gives it three values. S0 has said yes to the stick itself (line 2473). */
-const STICKS = "theme-progress/look/stays-on-top-while-scrolling";
 const HELD_GAP: Record<string, (e: string) => boolean> = {
   "part-picture-answers/style/show-each-answer-s-small-line-under-its-label": gap("lg-card-grid"),
   "part-multi-select/style/show-each-answer-s-small-line-under-its-label": gap("lg-card-grid\\.lg-multi"),
-  [STICKS]: e => /^(position on DIV E#0 \(sticky → relative\)|z-index on DIV E#0 \(30 → 1\)|background-color on DIV E#0 \(rgb\(255, 255, 255\) → rgba\(0, 0, 0, 0\)\)) \[sample false, /
-    .test(e.replace(/ on DIV lg-frame-progress\.\S*#0 /, " on DIV E#0 ")),
 };
 const heldGap = (control: string, e: string) => process.env.P05_FINAL !== "1" && !!HELD_GAP[control]?.(e);
 const expected = (control: string, e: string) => !!ACCEPTED[control]?.some(is => is(e)) || heldGap(control, e);
@@ -406,6 +406,7 @@ const BESIDE: Record<string, Write[]> = {
   // is, and the picture is stored without being chosen.
   "theme-header/header/logo": [LOGO[0]!],
   "theme-header/header/header-stays-on-top-while-scrolling": LOGO, // without a logo or a name the band is empty
+  [STICKS]: [{ owner: "theme", path: "roles.page_bg", value: `#${PAGE.map(n => n.toString(16)).join("")}` }],
   "theme-header/extras/own-tagline": [{ owner: "frame", path: "header.tagline", value: "Other words" }],
   // Without a stored background the first picture also creates the record, and with it the page's own background colour.
   "theme-frame/background/background-image": [{ owner: "frame", path: "background", value: { role: "page_background", style: "flat" } }],
@@ -498,7 +499,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const left = new Map(measured.map(r => [r.control, r.changes.filter(c => !expected(r.control, c))]));
     for (const r of measured) if (ACCEPTED[r.control]) console.log(`P05-refile ${r.control}: accepted by name (S0) for ${r.changes.length - left.get(r.control)!.length} effects, first ${r.changes.find(c => expected(r.control, c)) ?? "none"}`);
     const over = measured.filter(r => HELD_GAP[r.control] && process.env.P05_FINAL !== "1" && !r.changes.some(c => heldGap(r.control, c))).map(r => r.control);
-    for (const r of measured) if (HELD_GAP[r.control] && !over.includes(r.control)) console.log(`P05-refile ${r.control}: ${r.control === STICKS ? "WAITS FOR S0 (lines 2508, 2509), NOT ACCEPTED YET" : "HELD by S0 (line 2307) until P06 moves the STYLE element"}, ${r.changes.filter(c => heldGap(r.control, c)).length} effects, first ${r.changes.find(c => heldGap(r.control, c)) ?? "none"}`);
+    for (const r of measured) if (HELD_GAP[r.control] && !over.includes(r.control)) console.log(`P05-refile ${r.control}: HELD by S0 (line 2307) until P06 moves the STYLE element, ${r.changes.filter(c => heldGap(r.control, c)).length} effects, first ${r.changes.find(c => heldGap(r.control, c)) ?? "none"}`);
     expect(over, "nothing is left to hold: take the row out of HELD_GAP").toEqual([]);
     const changed = measured.filter(r => left.get(r.control)!.length && !pressed(r.control) && !heldCard(r.control) && ![HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(left.get(r.control)!.map(c => c.split(" (")[0])).size} changes, first ${left.get(r.control)![0]!.slice(0, 200)}`);
@@ -565,6 +566,10 @@ describe("every behaviour and content row, drawn in the four places", () => {
       ["part-reviews/style/more-style/stars", "number of P  (5 → 0 elements) [Hidden, page 390]"], ["part-number/style/show-live-value-above-the-number-field", "number of SMALL  (0 → 2 elements) [sample true, page 390]"], ["part-email/style/link-the-label-to-the-email-box", "number of LABEL lg-label (1 → 0 elements) [sample true, page 390]"],
       [line, "margin-top on DIV lg-card-grid#0 (0px → 18px) [off, page 1280]"], [line, "margin-top on DIV lg-card-grid#0 (0px → 12px) [off, canvas 1280]"], [multi, "margin-top on DIV lg-card-grid.lg-multi#0 (0px → 18px) [off, canvas 390]"], ["part-choice/style/corners", "margin-top on DIV lg-card-grid#0 (0px → 18px) [off, canvas 1280]"]];
     expect(bad.filter(([c, e]) => !of(c, e).length)).toEqual([]);
+    const row = "DIV lg-frame-progress.lg-frame-progress--align-center.lg-frame-region#0", at = "[sample false, page 390]", paint = (from: string) => `background-color on ${row} (${from} → rgba(0, 0, 0, 0)) ${at}`;
+    expect(of(STICKS, `position on ${row} (sticky → relative) ${at}`, `z-index on ${row} (30 → 1) ${at}`, paint("rgb(221, 238, 255)")), "the sticky row").toEqual([]);
+    const other = [paint("rgb(255, 255, 255)"), `position on ${row} (sticky → static) ${at}`, `min-height on ${row} (40px → 0px) ${at}`, `z-index on DIV lg-frame-steps#0 (30 → 1) ${at}`];
+    expect(of(STICKS, ...other), "a fixed white, another value, a fourth effect, another element").toEqual(other);
     const css = (...v: string[]) => NAMES.map(n => v[TAKEN.indexOf(n)] ?? ""), story = (wrapper: string[]) => deck({ "DIV ": [css("grid", "0px", "minmax(0px, 1fr)")] }, { "DIV ": [css("block", "auto", "none")], "DIV [loop deck]": [wrapper] }).map(([p, how]) => `${p} (${how}) [Loop, canvas 390]`);
     expect(story(css("grid", "0px", "minmax(0px, 1fr)")), "the wrapper has what the part's box had").toEqual([]);
     expect(of(loop, ...story(css("block", "0px", "none"))), "the wrapper without its grid").toHaveLength(2);
