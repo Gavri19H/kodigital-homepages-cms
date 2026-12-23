@@ -121,8 +121,10 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
   });
 }
 
-function checkTabs(entry: CatalogueEntry): void {
-  const html = renderTabStrip(entry);
+function checkTabs(source: CatalogueEntry): void {
+  const html = renderTabStrip(source);
+  // WI-10a: the Section view shows the design's Content, Timing and Show when. "Colours" stays as a fourth tab until P08 gives it a home.
+  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] } : source;
   if (entry.tabs.length < 2) {
     expect(html).toBe("");
     return;
