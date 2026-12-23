@@ -26,7 +26,6 @@
 // real payloads. It is a reproduction, not a claim: every assertion about
 // today's behaviour runs the shipped bytes.
 
-import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -35,6 +34,7 @@ import { runInNewContext } from "node:vm";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern; see test/leadgen-rework-templates-ui.test.ts) ---
 
@@ -237,12 +237,15 @@ const CONFIRM_FNS = [
   "shadowLayers",
   "pinnedAbove",
   "sameLeaf",
+  "settingName",
   "countArmChanges",
   "templateSummary",
 ] as const;
 
 interface ConfirmApi {
   countArmChanges(frameJson: unknown, prefix: string, acc: number): number;
+  /** The A/B dialog's sentence with this template picked. */
+  abEffectLine(template: Json): string;
   templateSummary(frameJson: unknown): string;
 }
 
@@ -253,13 +256,17 @@ interface ConfirmApi {
 function confirmApi(boot: Json): ConfirmApi {
   const src = islandSource();
   const body =
-    [sliceIslandVar(src, "boot"), sliceIslandVar(src, "PROGRESS_LABELS")].join("\n") +
+    [sliceIslandVar(src, "boot"), sliceIslandVar(src, "PROGRESS_LABELS"), sliceIslandVar(src, "SETTING_NAMES")].join("\n") +
     "\n" +
-    CONFIRM_FNS.map((n) => sliceIslandFn(src, n)).join("\n") +
+    [...CONFIRM_FNS, "clearChildren", "text", "abEffectLine"].map((n) => sliceIslandFn(src, n)).join("\n") +
     `\nboot = ${JSON.stringify(boot)};\n` +
-    "({ countArmChanges: countArmChanges, templateSummary: templateSummary })";
+    "var line = { firstChild: null, said: '', appendChild: function (node) { this.said += node; } }, picked = null;\n" +
+    "function byId(id) { return id === 'lg-tpl-ab-effect' ? line : id === 'lg-tpl-ab-template-select' ? { value: 'picked' } : null; }\n" +
+    "function findTemplateByDbId() { return picked; }\nfunction abCurrentTemplateId() { return ''; }\n" +
+    "({ countArmChanges: countArmChanges, templateSummary: templateSummary," +
+    " abEffectLine: function (template) { picked = template; line.said = ''; abEffectLine(); return line.said; } })";
   return runInNewContext(body, {
-    document: { getElementById: () => null },
+    document: { getElementById: () => null, createTextNode: (words: string) => words },
     window: { location: { hash: "" } },
     JSON,
     Object,
@@ -573,9 +580,9 @@ describeDb("R2 P8 S4.2 · apply-confirm promises are measured against the real a
     expect(drive.error().length).toBeGreaterThan(0);
   });
 
-  // S0's word is open for "newer: 2". There a pick that equals what lies below stores nothing, so Centre follows the
-  // arm's template (Left) and the dialog counts it, with the width.
-  it.each([["older", 1], ["newer", 2]] as const)("the count of unnamed A/B-arm changes ignores what the funnel's own config pins (%s funnel)", async (engine, count) => {
+  // S0, 24 Dec: on a new funnel a pick that equals what lies below stores nothing, so Centre follows the arm's template
+  // (Left): the arm really changes in two settings, and the dialog names both.
+  it.each([["older", ["Progress width"]], ["newer", ["Progress alignment", "Progress width"]]] as const)("the count of unnamed A/B-arm changes ignores what the funnel's own config pins (%s funnel)", async (engine, names) => {
     const { env } = newHarness();
     const q = await createQuote(env);
     const funnel = q.funnels[0]!.public_id;
@@ -591,7 +598,8 @@ describeDb("R2 P8 S4.2 · apply-confirm promises are measured against the real a
     const before = await apiJson(env, `${API}/funnels/${funnel}/frame`);
     const api = confirmApi({ funnel_public_id: funnel, quote_public_id: q.public_id, frame: before, overrides: null });
     // align + thickness are pinned by the funnel; only `width` can move.
-    expect(api.countArmChanges(tpl["frame_json"], "", 0)).toBe(count);
+    expect(api.countArmChanges(tpl["frame_json"], "", 0)).toBe(names.length);
+    expect(api.abEffectLine(tpl)).toBe(`The new arm differs from the current one in ${names.length} layout setting${names.length === 1 ? "" : "s"}: ${names.join(", ")}.`);
   });
 });
 

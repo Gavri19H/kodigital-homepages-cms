@@ -1098,7 +1098,7 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
   it("a value that differs from EVERY template base: preserved when the template is silent, named when it is not", async () => {
     const h = harness();
     const { funnelPublic } = await newPristineFunnel(h);
-    await markOlderEngine(h.sdb, funnelPublic); // the column is where the older engine keeps the thickness; the newer one keeps it as a look
+    await markOlderEngine(h.sdb, funnelPublic); // B3-1 F2: on a new funnel the template neither names nor replaces the thickness; its own case comes with that repair
     const t1 = await newSavedTemplate(h, "ROASTC F9 Diff One");
     const t2 = await newSavedTemplateB(h, "ROASTC F9 Diff Two");
 
