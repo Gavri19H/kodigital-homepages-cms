@@ -39,7 +39,9 @@ export interface FamilyRule {
 }
 export interface FamilySpec { plan: string; family: string; version: number; rules: FamilyRule[] }
 /** One control's row before generation (base-rows.json): what no family spec says. */
-export interface BaseRow { kind: MapRow["kind"]; role?: string; owner: MapRow["owner"]; why?: string; binding?: MapBinding }
+export interface BaseRow { kind: MapRow["kind"]; role?: string; owner: MapRow["owner"]; why?: string; binding?: MapBinding;
+  /** Filed as behaviour, ruled a look (behaviour-classification-2026-12-22.json, MISFILED-LOOK). */
+  misfiled?: true }
 
 const RULE_KEYS = new Set(["items", "match", "role", "role_by_node", "look_kind", "look", "options", "options_by_entry", "fields", "item_path",
   "rows", "scope", "with", "old_writes", "factor", "companions", "desktop", "picture_source"]);
@@ -66,6 +68,11 @@ export const controls = () => universe ??= mapUniverse();
 function codePaths(b: MapBinding): string[] {
   return uniq([b.path, ...(b.owns ?? []), ...b.valueMap.map(e => e.path ?? ""), ...Object.values(b.typePaths ?? {})]).filter(Boolean);
 }
+/** One path is, or lies below, the other; $row is any index. */
+const touches = (a: string, b: string) => {
+  const x = a.split("."), y = b.split(".");
+  return x.slice(0, y.length).every((part, i) => part === y[i] || part === "$row" || y[i] === "$row");
+};
 const covers = (owned: readonly string[], path: string) => owned.some(p => path === p || path.startsWith(p + "."));
 
 /** The controls whose id the pattern matches, and which of them the rule applies to. */
@@ -76,6 +83,7 @@ export function matches(rule: FamilyRule): { named: UniverseRow[]; hit: Universe
   return { named, hit: path === undefined ? named : named.filter(u => covers(codePaths(codeBinding(u)), path)) };
 }
 
+const statedOf = (rule: FamilyRule, u: UniverseRow): Options => ({ ...rule.options, ...rule.options_by_entry?.[u.entry] });
 const ROOT_OWNER = { part: "part", section: "section", theme: "theme" } as const;
 /** The code's binding, narrowed to the stored fields the rule reads. */
 function bindingOf(rule: FamilyRule, u: UniverseRow): MapBinding {
@@ -83,19 +91,26 @@ function bindingOf(rule: FamilyRule, u: UniverseRow): MapBinding {
   const items = rule.item_path && rule.rows ? list(rule.rows).map(name => rule.item_path!.replace("$row", name)) : list(rule.item_path);
   const written = uniq(Object.values(rule.old_writes ?? {}).flatMap(w => Object.keys(w)));
   const own = codePaths(code);
+  const proof = own.length ? undefined : bindingEvidence(u);
+  const stores = own.length ? own : proof?.paths ?? [];
+  if (stores.length) for (const [option, w] of Object.entries(rule.old_writes ?? {})) {
+    if (!Object.keys(w).some(p => stores.some(o => touches(o, p)))) throw new Error(`old_writes ${option} writes ${Object.keys(w).join(", ") || "nothing"}; the control stores ${stores.join(", ")}`);
+  }
   const paths = uniq(rule.fields ? rule.fields.map(f => f.path) : items.length ? items : rule.match.binding_path ? [rule.match.binding_path]
     : own.length ? written.filter(p => covers(own, p)) : written);
   if (!paths.length || paths.every(p => own.includes(p) && (code.path === p || code.kind === "scalar"))) return code;
   const outside = own.length ? paths.filter(p => !covers(own, p)) : [];
   if (outside.length) throw new Error(`the control does not store ${outside.join(", ")}`);
   if (code.kind === "scalar") throw new Error(`the control stores ${code.path}, not ${paths.join(", ")}`);
-  const proof = own.length ? undefined : bindingEvidence(u);
   const scope = rule.scope ?? "part";
   const owner = code.owner || proof?.owner
     || (scope === "funnel" ? /^theme-(frame|header|progress)$/.test(u.entry) ? "frame" : "funnel-theme" : ROOT_OWNER[scope]);
   // Each option that writes one field of several keeps its own field (C6).
   const writes = Object.entries(rule.old_writes ?? {}).map(([option, w]) => [option, Object.entries(w)] as const);
   const perOption = paths.length > 1 && rule.options && !rule.fields && !items.length && writes.every(([, w]) => w.length <= 1);
+  const samples = writes.flatMap(([, w]) => w.map(([, stored]) => optionKey(stored)));
+  const missing = perOption ? Object.keys(statedOf(rule, u)).filter(o => !samples.includes(o)) : [];
+  if (missing.length) throw new Error(`old_writes has no sample for option ${missing.join(", ")}`);
   return {
     ...code, kind: (code.kind || proof?.binding.kind || "widget") as MapBindingKind, owner, path: "",
     valueMap: perOption ? writes.flatMap(([option, w]) => w.map(([path, stored]) => ({ option, stored, path }))) : code.valueMap,
@@ -117,6 +132,8 @@ export interface Compiled {
   held?: string;
   /** Options the rule states and this control does not have. */
   dropped: string[];
+  /** Paths old_writes names beside the control's own: a press writes them too, or the spec has a mistake. */
+  beside: string[];
 }
 
 /** The one step from a rule to a row. `base` supplies what the format has no field for. */
@@ -125,7 +142,7 @@ export function compile(rule: FamilyRule, u: UniverseRow, base: BaseRow): Compil
   const binding: MapBinding = { ...(base.kind === "look" && base.binding ? base.binding : bindingOf(rule, u)) };
   const role = rule.role_by_node?.[u.entry] ?? rule.role ?? "";
   const nodes = Object.fromEntries(Object.entries(rule.role_by_node ?? {}).filter(([node]) => !controls().some(c => c.entry === node)));
-  const stated: Options = { ...rule.options, ...rule.options_by_entry?.[u.entry] };
+  const stated = statedOf(rule, u);
   const known = binding.valueMap.map(e => optionKey(e.stored));
   // Stored data can hold an option the control no longer offers; a carried row keeps drawing it.
   const dropped = known.length && base.kind !== "look" ? Object.keys(stated).filter(k => !known.includes(k)) : [];
@@ -157,27 +174,26 @@ export function compile(rule: FamilyRule, u: UniverseRow, base: BaseRow): Compil
   const held = rule.look_kind === "funnel_action" ? "The press for the whole funnel does not save looks yet (P05 W20)."
     : withs.length && !READER.with ? "Its value depends on a second setting, and the product cannot read that yet (REQUESTS line 1584)."
       : Object.keys(nodes).length && !READER.role_by_node ? "Its element follows the kind of text, and the product cannot read that yet (PLAN-P01 A3)."
-        : sumOutside(rule, role, scopeOf(rule, binding.owner));
-  return { row, dropped, ...(held && { held }) };
+        : sumOutside(rule, role, stated, scopeOf(rule, binding.owner));
+  const own = codePaths(binding);
+  const beside = uniq(Object.values(rule.old_writes ?? {}).flatMap(w => Object.keys(w))).filter(p => !own.some(o => touches(o, p)));
+  return { row, dropped, beside, ...(held && { held }) };
 }
 
 /** with.sum: the smallest and the largest total this control and its second field can give (§3.2). */
-function sumOutside(rule: FamilyRule, role: string, scope: LookScope): string | undefined {
+function sumOutside(rule: FamilyRule, role: string, stated: Options, scope: LookScope): string | undefined {
   for (const w of list(rule.with)) if (w.sum) {
-    for (const [name, added] of numbersOf(statesOf(w))) {
+    for (const [name, value] of statesOf(w).flatMap(v => Object.entries(v))) {
       const { role: r, key } = destination(name, role);
-      const own = rule.options ? Object.values(rule.options).flatMap(o => Object.entries(o)).filter(([k, v]) =>
-        typeof v === "number" && destination(k, role).role === r && destination(k, role).key === key).map(([, v]) => v as number) : rangeOf(key);
+      const added = typeof value === "number" ? [value] : rangeOf(key);
+      const options = Object.entries(stated).filter(([o]) => !w.for_options || w.for_options.includes(o)).flatMap(([, o]) => Object.entries(o));
+      const own = options.length ? options.flatMap(([k, v]) =>
+        typeof v === "number" && destination(k, role).role === r && destination(k, role).key === key ? [v] : []) : rangeOf(key);
       for (const total of [Math.min(0, ...own) + Math.min(0, ...added), Math.max(0, ...own) + Math.max(0, ...added)]) {
         if (refusal(r, key, total, scope)) return `Together with its second setting it can reach ${total}, which ${key} does not take.`;
       }
     }
   }
-}
-function numbersOf(values: readonly Readonly<Record<string, LookValue>>[]): Map<string, number[]> {
-  const out = new Map<string, number[]>();
-  for (const v of values) for (const [k, n] of Object.entries(v)) if (typeof n === "number") out.set(k, [...(out.get(k) ?? []), n]);
-  return out;
 }
 function rangeOf(key: LookKey): readonly number[] {
   const spec = LOOK_SHAPE.values[parseLookKey(key)?.base ?? ""];
@@ -185,17 +201,18 @@ function rangeOf(key: LookKey): readonly number[] {
   return forms.flatMap(f => typeof f === "object" ? f.px ?? f.num ?? f.int ?? [] : []);
 }
 
-/** Why the look check refuses the value; "same" and "$with" stand for any value the key can take. */
-function refusal(role: string, key: LookKey, value: unknown, scope: LookScope): string | undefined {
+/** Why the look check refuses the value. With `filled_in`, "same" and "$with" stand for any value the key can take. */
+function refusal(role: string, key: LookKey, value: unknown, scope: LookScope, filled_in = false): string | undefined {
   if (!lookKeyOffered(role, key)) return `${role} has no ${key}`;
   const check = (v: unknown) => validateLook({ [role]: { [key]: v } }, scope)[0]?.message;
-  if (!/"(same|\$with)"/.test(JSON.stringify(value) ?? "")) return check(value);
+  if (!filled_in || !/"(same|\$with)"/.test(JSON.stringify(value) ?? "")) return check(value);
   const filled = (sample: unknown) => JSON.parse(JSON.stringify(value).replace(/"(same|\$with)"/g, () => JSON.stringify(sample)));
   const tries = ["accent", "#336699", 0, 1, 8, 100, 400, 1000, "8px", "md", "center", true].map(s => check(filled(s)));
   return tries.includes(undefined) ? undefined : tries[0];
 }
 
-const EXEMPT = (spec: FamilySpec) => spec.plan === "P05" && spec.family === "carry";
+/** The rows mapped before the generator, one rule each. */
+export const isCarry = (spec: FamilySpec) => spec.plan === "P05" && spec.family === "carry";
 /** Every fault of these spec files together, one line each, naming the control. Empty = clean. */
 export function validateFamilySpec(specs: readonly FamilySpec[]): string[] {
   const faults: string[] = [];
@@ -213,12 +230,15 @@ export function validateFamilySpec(specs: readonly FamilySpec[]): string[] {
           : `${file} ${name}: matches no control`);
         continue;
       }
+      const strange = Object.keys(rule.options_by_entry ?? {}).filter(e => !found.hit.some(u => u.entry === e));
+      if (strange.length) faults.push(`${file} ${name}: options_by_entry names ${strange.join(", ")}, where the rule matches nothing`);
       for (const u of found.hit) {
         const fail = (why: string) => { faults.push(`${file} ${u.control}: ${why}`); };
-        const before = taken.get(u.control);
+        // A sender's rule may stand beside the carried one: it replaces it when it lands.
+        const place = `${isCarry(spec)} ${u.control}`, before = taken.get(place);
         if (before) fail(`two rules match it (${before} and ${file})`);
-        taken.set(u.control, file);
-        ruleFaults(rule, u, EXEMPT(spec)).forEach(fail);
+        taken.set(place, file);
+        ruleFaults(rule, u, isCarry(spec)).forEach(fail);
       }
     }
   }
@@ -238,7 +258,8 @@ function ruleFaults(rule: FamilyRule, u: UniverseRow, carried: boolean): string[
   }
   if (!["value", "preset", "state", "motion"].includes(rule.look_kind)) out.push(`look_kind ${rule.look_kind} is not in the format`);
   const role = rule.role_by_node?.[u.entry] ?? rule.role ?? "";
-  for (const r of [role, ...Object.values(rule.role_by_node ?? {})]) if (!LOOK_ROLES.includes(r)) out.push(`"${r}" is not an element`);
+  const roles = uniq([role, ...Object.values(rule.role_by_node ?? {})]);
+  for (const r of roles) if (!LOOK_ROLES.includes(r)) out.push(`"${r}" is not an element`);
   if (!Array.isArray(rule.look) || !rule.look.length) { out.push("look names no key"); return out; }
   // S0 lines 1569, 1585: the rule's own keys decide its kind. Companions and extra option keys may be of another family.
   for (const key of rule.look) {
@@ -246,16 +267,16 @@ function ruleFaults(rule: FamilyRule, u: UniverseRow, carried: boolean): string[
     const kind = group === "state" || group === "motion" ? group : undefined;
     if (!group) out.push(`"${key}" is not a look key`);
     else if ((kind ?? "") !== (rule.look_kind === "state" || rule.look_kind === "motion" ? rule.look_kind : "")) out.push(`look_kind ${rule.look_kind} does not take ${key}`);
-    else if (!rule.fields && !lookKeyOffered(role, key)) out.push(`${role} has no ${key}`);
+    else if (!rule.fields) for (const r of roles) if (!lookKeyOffered(r, key)) out.push(`${r} has no ${key}`);
   }
   if (rule.rows !== undefined && !rule.item_path?.includes("$row")) out.push("rows needs an item_path with $row");
 
   let scope: LookScope;
   try { scope = scopeOf(rule, bindingOf(rule, u).owner); } catch (e) { return [...out, (e as Error).message]; }
-  const test = (where: string, values: Readonly<Record<string, unknown>> | undefined) => {
-    for (const [name, value] of Object.entries(values ?? {})) {
-      const { role: r, key } = destination(name, role);
-      const why = refusal(r, rule.desktop && !key.endsWith("@desktop") ? key + "@desktop" : key, value, scope);
+  const test = (where: string, values: Readonly<Record<string, unknown>> | undefined, filled_in: (v: unknown) => boolean = () => false) => {
+    for (const [name, value] of Object.entries(values ?? {})) for (const own of roles) {
+      const { role: r, key } = destination(name, own);
+      const why = refusal(r, rule.desktop && !key.endsWith("@desktop") ? key + "@desktop" : key, value, scope, filled_in(value));
       if (why) out.push(`${where} ${name}: ${why}`);
     }
   };
@@ -263,15 +284,16 @@ function ruleFaults(rule: FamilyRule, u: UniverseRow, carried: boolean): string[
   for (const options of [...groups, ...(rule.fields ?? []).map(f => f.options ?? {})]) if (Object.hasOwn(options, "null")) {
     out.push('the option key "null" is never read (nothing stored supplies no look): leave the option out');
   }
-  for (const options of groups) for (const [option, values] of Object.entries(options)) test(`option ${option}`, values);
-  const stated: Options = { ...rule.options, ...rule.options_by_entry?.[u.entry] };
+  // "$with" has a value only beside a with; "same" would be the option's own name.
+  for (const options of groups) for (const [option, values] of Object.entries(options)) test(`option ${option}`, values, v => rule.with !== undefined && !JSON.stringify(v).includes('"same"'));
+  const stated = statedOf(rule, u);
   const names = uniq(Object.values(stated).flatMap(o => Object.keys(o)).map(n => { const d = destination(n, role); return `${d.role}:${d.key}`; }));
   if (names.some(n => destination(n, role).role !== role)) for (const [option, values] of Object.entries(stated)) {
     const has = Object.keys(values).map(n => { const d = destination(n, role); return `${d.role}:${d.key}`; });
     const missing = names.filter(n => !has.includes(n));
     if (missing.length) out.push(`option ${option} does not state ${missing.join(", ")}: every option states every destination`);
   }
-  test("companion", rule.companions);
+  test("companion", rule.companions, v => v === "same");
   for (const f of rule.fields ?? []) {
     const indexed = f.path.split(".").includes("$row");
     for (const [option, value] of Object.entries(f.options ?? {})) test(`field ${f.path} option ${option}`, { [`${f.role}:${f.key}`]: indexed ? { items: { 0: value } } : value });
@@ -280,7 +302,7 @@ function ruleFaults(rule: FamilyRule, u: UniverseRow, carried: boolean): string[
   for (const w of list(rule.with)) {
     if (typeof w.path !== "string" || !w.path) out.push("with has no path");
     const states = statesOf(w);
-    for (const values of states) test(`with ${w.path}`, values);
+    for (const values of states) test(`with ${w.path}`, values, () => true);
     const keys = uniq(states.flatMap(v => Object.keys(v)).map(n => { const d = destination(n, role); return `${d.role}:${d.key}`; }));
     for (const key of keys) if (written.has(key)) out.push(`two with entries write ${key}`);
     keys.forEach(k => written.add(k));

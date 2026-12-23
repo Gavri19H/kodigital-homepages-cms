@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rowRoles } from "../../../src/public/leadgen/look/project";
 import type { MapRow } from "../../../src/public/leadgen/look/map/index";
-import { codeBinding, compile, controls, matches, rowHash, validateFamilySpec, type BaseRow, type FamilyRule, type FamilySpec } from "./spec";
+import { codeBinding, compile, controls, isCarry, matches, rowHash, validateFamilySpec, type BaseRow, type FamilyRule, type FamilySpec } from "./spec";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const LOOK = fileURLToPath(new URL("../../../src/public/leadgen/look/", import.meta.url));
@@ -38,45 +38,46 @@ export function generate(candidates: boolean) {
   const landed = landedRows(), failed = json<Record<string, Proof>>(join(HERE, "failed.json"), {});
   const faults = validateFamilySpec(specs), report: string[] = [], rows: MapRow[] = [];
   let count = 0;
-  const rules = new Map<string, FamilyRule>();
-  if (!faults.length) for (const rule of specs.flatMap(s => s.rules)) for (const u of matches(rule).hit) rules.set(u.control, rule);
+  const rules = new Map<string, FamilyRule>(), carry = new Map<string, FamilyRule>();
+  if (!faults.length) for (const s of specs) for (const rule of s.rules) for (const u of matches(rule).hit) (isCarry(s) ? carry : rules).set(u.control, rule);
   for (const u of faults.length ? [] : controls()) {
     const was = base[u.control], rule = rules.get(u.control);
     if (!was) { faults.push(`${u.control}: no row in base-rows.json`); continue; }
     const carried = was.kind === "look";
     if (was.binding) report.push(`binding ${u.control}: the map file says ${was.binding.kind}, the code says ${codeBinding(u).kind || "none"}`);
-    const today: MapRow = { control: u.control, entry: u.entry, binding: codeBinding(u), kind: was.kind, look_kind: "", role: was.role ?? "",
+    // What the control has until a rule of a sender lands: its carried row, or its row in base-rows.json.
+    let today: MapRow = { control: u.control, entry: u.entry, binding: codeBinding(u), kind: was.kind, look_kind: "", role: was.role ?? "",
       look: [], options: {}, desktop: false, why: was.why ?? "", owner: was.owner };
+    const old = carry.get(u.control);
+    if (old && !carried) { faults.push(`${u.control}: the carry spec holds a row that was not mapped`); continue; }
+    if (old) today = compile(old, u, was).row;
     if (!rule) {
-      if (carried) faults.push(`${u.control}: a carried row without a rule; a mapped row is never un-mapped`);
+      if (carried && !old) faults.push(`${u.control}: a carried row without a rule; a mapped row is never un-mapped`);
+      if (carried && !passes(today, landed)) report.push(`carried ${u.control}: mapped, no passing proof of this row`);
       rows.push(today);
       continue;
     }
-    const { row, held, dropped } = compile(rule, u, was);
+    const { row, held, dropped, beside } = compile(rule, u, { kind: "", owner: was.owner });
     for (const option of dropped) report.push(`option ${u.control}: the control has no "${option}", left out`);
+    if (beside.length) report.push(`beside ${u.control}: old_writes also names ${beside.join(", ")}`);
     const proven = passes(row, landed), guarded = GUARDED.includes(u.entry) && was.kind === "behaviour";
-    if (!carried) count++;
-    if (carried) {
-      if (!proven) report.push(`carried ${u.control}: mapped, no passing proof of this row`);
-      rows.push(row);
-    } else if (held) {
-      report.push(`held ${u.control}: ${held}`);
-      rows.push(guarded ? today : listed(was, row, held));
-    } else if (candidates || proven) rows.push(row);
-    else if (guarded) faults.push(`${u.control}: a guarded behaviour row is refiled only by the run that lands its mapping row, and nothing proves it`);
+    count++;
+    if (!held && (candidates || proven)) { rows.push(row); continue; }
+    const no = failed[u.control];
+    const why = held ?? (no?.hash === rowHash(row) ? `Drawn unlike the old setting: ${no.difference}. Owner: ${no.owner}.` : "A rule exists, but no proof run has passed it yet.");
+    if (carried && !old) faults.push(`${u.control}: a mapped row keeps its carry rule until the new rule is proven`);
+    else if (guarded && !held) faults.push(`${u.control}: a guarded behaviour row is refiled only by the run that lands its mapping row, and nothing proves it`);
     else {
-      const no = failed[u.control];
-      const why = no?.hash === rowHash(row) ? `Drawn unlike the old setting: ${no.difference}. Owner: ${no.owner}.` : "A rule exists, but no proof run has passed it yet.";
-      report.push(`unproven ${u.control}: ${why}`);
-      rows.push(listed(was, row, why));
+      report.push(`${held ? "held" : "unproven"} ${u.control}: ${why}`);
+      rows.push(carried || guarded ? today : listed(was, row, why));
     }
   }
   for (const control of Object.keys(base)) if (!controls().some(u => u.control === control)) faults.push(`${control}: base-rows.json names no control of the catalogue`);
   const files = new Map<string, string>();
   for (const entry of new Set(controls().map(u => u.entry))) files.set(join(LOOK, "map", `${entry}.json`), text(rows.filter(r => r.entry === entry)));
   // W20: an element kind saves for the whole funnel once every row of every entry that draws it has landed.
-  // ponytail: a row ruled behaviour or content still blocks its entry; mark the ruling in base-rows.json when S0 gives it.
-  const open = new Set(rows.filter(r => r.kind !== "look" || !passes(r, landed)).map(r => r.entry));
+  // A row ruled behaviour or content blocks nothing; one of the misfiled rows does until it lands.
+  const open = new Set(rows.filter(r => r.kind === "" || (r.kind === "look" ? !passes(r, landed) : base[r.control]?.misfiled)).map(r => r.entry));
   const kinds = (entry: (e: string) => boolean) => new Set(rows.filter(r => entry(r.entry)).flatMap(r => r.kind === "look" ? rowRoles(r) : r.role ? [r.role] : []));
   const blocked = kinds(e => open.has(e));
   if (!candidates) files.set(join(LOOK, "funnel-look-roles.json"), JSON.stringify([...kinds(e => !open.has(e))].filter(r => !blocked.has(r)).sort()) + "\n");
@@ -99,7 +100,7 @@ if (process.argv[1] && /generate\.ts$/.test(process.argv[1])) {
     process.exitCode = differs.length ? 1 : 0;
   } else if (flags.includes("--score")) {
     const value = (flag: string) => flags.includes(flag) ? flags[flags.indexOf(flag) + 1] : undefined;
-    const { record } = await import("./score");
-    process.exitCode = record(value("--census"), value("--run"));
+    // Not awaited: score.ts imports this file, and would wait for it to finish first.
+    void import("./score").then(({ record }) => { process.exitCode = record(value("--census"), value("--run")); });
   } else for (const [file, out] of files) if (!existsSync(file) || readFileSync(file, "utf8") !== out) writeFileSync(file, out);
 }

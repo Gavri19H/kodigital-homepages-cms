@@ -47,13 +47,14 @@ export function record(census = "-", run = new Date().toISOString().replace(/[-:
   return code;
 }
 
-/** Two recorded runs in a row with no rise in proven rows and no fall in census reds. */
+/** Two recorded runs in a row with no rise in proven rows and no fall in census reds. Runs without a census number cannot show that. */
 function stop(): number {
-  const runs = readFileSync(join(env("P05_STATE"), "score.tsv"), "utf8").trim().split("\n").slice(1).map(l => l.split("\t"));
-  const [first, ...later] = runs.slice(-3);
-  if (!first || later.length < 2) { console.log("fewer than three runs: go on"); return 0; }
-  const stuck = later.every((r, i) => { const before = [first, ...later][i]!; return Number(r[2]) <= Number(before[2]) && !(Number(r[7]) < Number(before[7])); });
-  console.log(stuck ? `stop: no progress in ${later.map(r => r[0]).join(" and ")}` : "go on");
+  const all = readFileSync(join(env("P05_STATE"), "score.tsv"), "utf8").trim().split("\n").slice(1).map(l => l.split("\t"));
+  const runs = all.filter(r => /^\d+$/.test(r[7] ?? "")).slice(-3);
+  if (all.length > runs.length) console.log(`${all.filter(r => !/^\d+$/.test(r[7] ?? "")).length} runs have no census number and are left out`);
+  if (runs.length < 3) { console.log("fewer than three runs with a census number: go on"); return 0; }
+  const stuck = runs.slice(1).every((r, i) => Number(r[2]) <= Number(runs[i]![2]) && Number(r[7]) >= Number(runs[i]![7]));
+  console.log(stuck ? `stop: no progress in ${runs.slice(1).map(r => r[0]).join(" and ")}` : "go on");
   return stuck ? 1 : 0;
 }
 
