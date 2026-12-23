@@ -140,6 +140,8 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
       if (source) {
         try { trial(JSON.parse(key)); continue; } catch { /* ordinary string */ }
       }
+      // A switch lists no choices, and its key is the JSON text of a boolean: "false" as a text would count as on.
+      if (key === "true" || key === "false") trial(key === "true");
       trial(key);
     }
     for (const e of entries) trial(e.stored, e.path || home);

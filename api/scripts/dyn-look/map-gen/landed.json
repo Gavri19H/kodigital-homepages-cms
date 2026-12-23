@@ -1,0 +1,34 @@
+{
+ "theme-header/header/show-the-header": {
+  "hash": "977e81fed68721abfd86281f1890dcdce514d2dbd3a85e5be2db80a2d7e20362",
+  "run": "draft"
+ },
+ "theme-header/header/logo-size": {
+  "hash": "7cd6b0278538592c77427d4eecef1ffc74787a9ca6561a3ccb07856b2ee804b3",
+  "run": "draft"
+ },
+ "theme-header/header/logo-size-on-phones": {
+  "hash": "b18acf8aab7e6d76a4f8d34d5a2ca8cd85179a19afbfa756d7298457f9c88ff4",
+  "run": "draft"
+ },
+ "theme-header/header/header-row-height": {
+  "hash": "9e8fac77459c0f6058d72e2ce47804f79febdce3132a5349ae4c2a24b7296860",
+  "run": "draft"
+ },
+ "theme-header/header/alignment": {
+  "hash": "b7bf3bef5e19c6260582bb62119738e70bffd9300fc91ecffdc454816cb3fd23",
+  "run": "draft"
+ },
+ "theme-header/header/brand-name": {
+  "hash": "1d4c05cb062a4dc379d790914ea4705fc7f49f0cd4a30983cdefce31365c7891",
+  "run": "draft"
+ },
+ "theme-header/extras/secure-badge": {
+  "hash": "bd9a04fe05e2d641fa4cf006ddd2e105aeb10c65fec2c27f558335faeaeb123a",
+  "run": "draft"
+ },
+ "theme-progress/look/width": {
+  "hash": "deead2008b37434e6aae1aabe9c782c5226d4f02b24a3b10787b7a5ffccda8ab",
+  "run": "draft"
+ }
+}
