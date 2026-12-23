@@ -605,7 +605,7 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
     const at = (key: string) => only(words.row(key), "SELECT");
     expect(at("text.case").children.map(n => n.textContent)).toEqual(["Not set", "none", "upper", "lower", "title"]);
     expect(picked(at("text.case"))).toBe("upper");
-    expect(picked(at("text.align"))).toBe("As the theme: center");
+    expect(picked(at("text.align"))).toBe("Theme: center");
     choose(at("text.case"), "title");
     choose(at("text.case"), "Not set");
     expect(words.written).toEqual([["text.case", "title"], ["text.case", null]]);
@@ -629,6 +629,15 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
     expect([roles().value, hex().value]).toEqual(["", "#12ABEF"]);
     enter(hex(), "");
     expect(written).toEqual([["box.fill.colour", "text_muted"], ["box.fill.colour", "#12ABEF"], ["box.fill.colour", null]]);
+  });
+
+  it("a theme value that is a colour code shows as \"Theme: own colour\" in the empty list, never as the code", () => {
+    const grey = { "box.fill.colour": "#0F1F3D14" };
+    for (const kind of ["none", "colour"]) { // the built-in control, and a kind that asks for the swatch
+      const { row } = drawKind(kind, ctx => ctx.field.appendChild(ctx.helpers.swatch(ctx)), {}, grey);
+      const list = only(row("box.fill.colour"), "SELECT");
+      expect([kind, picked(list), list.children.map(n => n.textContent).filter(text => text.includes("#"))]).toEqual([kind, "Theme: own colour", []]);
+    }
   });
 
   it("chips: one choice writes its value; several choices write a list that grows and shrinks, and null when it is empty", () => {
