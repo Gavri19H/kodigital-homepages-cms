@@ -4,7 +4,8 @@
 //   1. a part with Buttons and a look, switched to Icon cards: Look still shows that look as chosen, also after save and reload;
 //   2. a part with Icon cards: a press on a look keeps the type, stores that look and nothing else, one Undo takes it back, and
 //      after save and reload the visitor page draws it at both widths. The same from one look to another;
-//   3. only the options Buttons and Icon cards of that row set the type, and they clear the look.
+//   3. only the options Buttons and Icon cards of that row set the type, and they clear the look;
+//   4. Circle side shows only while List with circles is picked, on both types (S0, REQUESTS line 2409).
 // Control, green without the fix: a look given through the Studio's own swap, which can keep the type, passes the same checks.
 // Planted: a press that changes the type, stores nothing or leaves the old look behind is caught; a page without the look too.
 import { existsSync } from "node:fs";
@@ -49,7 +50,7 @@ function faults(before: Obj, after: Obj, look: string): string[] {
 }
 
 it("planted, CRB-006: a look that changes the type, is not stored, or leaves the old look behind is caught", () => {
-  const before = choice(CARDS), old = choice(CARDS, "Pills"), good = { ...before, look: { answer_card: { "place.variant": "pills" } } };
+  const before = choice(CARDS), old = choice(CARDS, "Pills"), good: Obj = { ...before, look: { answer_card: { "place.variant": "pills" } } };
   expect(faults(before, good, "Pills")).toEqual([]);
   expect(faults(old, good, "Pills")).toEqual([]);
   expect(faults(before, { ...good, type: BUTTONS }, "Pills")).toEqual([`CRB-006: the look changed the type to ${BUTTONS}`]);
@@ -113,6 +114,31 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: 
         expect.soft(await unlike(now, { ...choice(CARDS, look), question_id: now.question_id }), "the visitor page draws the look on icon cards").toEqual([]);
       } finally { back(); }
     }, 90_000);
+
+    // What the row says when the part is opened, and while the look changes under it.
+    it.each([["Buttons", BUTTONS], ["Icon cards", CARDS]])(`%s at ${width}: Circle side shows only while List with circles is picked`, async (_name, type) => {
+      const circleSide = async () => {
+        await editor.page.locator(`[data-insp-control="${ENTRY}/style/circle-side"]`).evaluateAll(els => els.forEach(el => { for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; }));
+        return editor.page.locator(`[data-insp-control="${ENTRY}/style/circle-side"]`).filter({ visible: true }).count();
+      };
+      for (const look of ["none", ...NAMES]) {
+        const back = start(choice(type, look === "none" ? undefined : look));
+        try {
+          await show(width, "Style");
+          expect.soft(await circleSide(), `opened with the look ${look}`).toBe(look === "List with circles" ? 1 : 0);
+        } finally { back(); }
+      }
+      const back = start(choice(type));
+      try {
+        await show(width, "Style");
+        for (const look of ["List with circles", "Pills", "List with circles", "Tall cards"]) {
+          await press(LOOK, look);
+          await expect.poll(() => picked(LOOK)).toEqual([look]);
+          expect.soft(await circleSide(), `after a press on ${look}`).toBe(look === "List with circles" ? 1 : 0);
+        }
+        expect.soft(JSON.parse(await selected()).type, "the type").toBe(type);
+      } finally { back(); }
+    }, 120_000);
 
     // From no look, and from another look: Tall cards is stored elsewhere than the others, so both directions of it are here.
     it.each<[string, string]>([...NAMES.map((n): [string, string] => ["none", n]), ["Pills", "Tall cards"], ["Tall cards", "Pills"], ["Pills", "List with circles"],
