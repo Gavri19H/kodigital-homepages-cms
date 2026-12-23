@@ -1,7 +1,6 @@
-// FULL-U1 (sweep B2): "Look for the whole funnel › Use this look for every part of this kind" on a Button is never a
-// refused write. (i) A funnel that uses a saved theme (theme_json {"theme_id"} alone — funnel 41 of the committed
-// snapshot fixture, quote 16) takes the default on that saved theme (ruling C-34: PATCH /themes/:id, its fill in
-// button_style, after the shared-theme question when other funnels use it), never next to theme_id in theme_json.
+// FULL-U1 (sweep B2): "Whole funnel look › Use for whole funnel" on a Button is never a refused write. (i) A funnel that
+// uses a saved theme (theme_json {"theme_id"} alone — funnel 41 of the committed snapshot fixture, quote 16) takes the
+// default in its own theme_json, beside theme_id (S0 row 896); the saved theme, which other funnels may use, stays as it is.
 // (ii) A Button look the funnel default cannot store (Text link) is not sent; the reason is shown where it was pressed.
 // Driven through the real inspector client and Studio records scripts on the real stored part (Walk 13's button).
 import { readFileSync } from "node:fs";
@@ -11,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { entryForNode, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
-import { validateTheme } from "../src/public/leadgen/designs/theme";
+import { validateTheme, withoutFunnelOwnValues } from "../src/public/leadgen/designs/theme";
 import { miniDocument } from "./helpers/mini-dom";
 
 type Part = LeadgenComponentNode;
@@ -26,7 +25,7 @@ const read = <T>(name: string): T => JSON.parse(readFileSync(new URL(name, SNAP)
 const sections = read<{ public_id: string; content_json: string }[]>("leadgen_sections.json");
 const funnels = read<{ id: number; public_id: string; quote_id: number; theme_json: string | null }[]>("leadgen_funnels.json");
 const themes = read<Record<string, Record<string, unknown>>>("kv/lg-funnel-themes.json");
-const useLook = "Use this look for every part of this kind";
+const useLook = "Use for whole funnel";
 
 function page(options: { look: string; colours?: boolean; theme?: "saved" | "gone" | "inline"; otherFunnels?: number;
   confirmed?: boolean }) {
@@ -50,7 +49,7 @@ function page(options: { look: string; colours?: boolean; theme?: "saved" | "gon
     if (path === funnelUrl + "/theme" && method === "GET") return Response.json({ theme: themeRef, effective_tokens: {}, problems: [] });
     if (path === funnelUrl + "/theme" && method === "PUT") {
       // The real PUT gate (frame-handlers.ts putFunnelThemeHandler → validateTheme).
-      const accepted = validateTheme(body.theme_json);
+      const accepted = validateTheme(withoutFunnelOwnValues(body.theme_json));
       if (!accepted.theme) return Response.json({ error: "Validation failed", problems: accepted.problems }, { status: 400 });
       return Response.json({ theme: accepted.theme, effective_tokens: {}, problems: [] });
     }
@@ -104,31 +103,29 @@ describe("FULL-U1 B2 — Use this look for every Button is never a refused write
   beforeAll(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
   afterAll(() => { vi.unstubAllGlobals(); });
 
-  it("(i) a funnel on a saved theme: the default goes to that theme (button_style.fill), nothing next to theme_id", async () => {
+  it("(i) a funnel on a saved theme: the default goes to this funnel, beside its theme_id; the saved theme is not written", async () => {
     const ui = page({ look: "Outline", colours: true, theme: "saved" });
     const before = structuredClone(ui.record());
     ui.button.click();
-    await nextTurn(); await nextTurn();
+    await nextTurn(); await nextTurn(); await nextTurn();
     expect(ui.confirm).toHaveBeenCalledOnce();
-    // Only the changed groups are sent (C-37); the theme_id reference stays the funnel's only theme setting.
-    expect(ui.writes()).toEqual([{ method: "PATCH", url: ui.themeUrl, body: {
-      button_style: { ...(before.button_style as object), fill: "outline" },
-      button_defaults: { background_role: "accent" },
-    } }]);
-    expect(ui.writes().some(call => call.url === ui.funnelUrl + "/theme")).toBe(false);
+    // Only the values that change stand beside theme_id; every other value still comes from the saved theme (S0 row 896).
+    expect(ui.writes()).toEqual([{ method: "PUT", url: ui.funnelUrl + "/theme", body: { theme_json: {
+      theme_id: "thm_new-theme-2", button_style: { fill: "outline" }, button_defaults: { background_role: "accent" },
+    } } }]);
+    expect(ui.record()).toEqual(before);
     expect(ui.feedback()).toContain("Saved as the funnel default.");
   });
 
-  it("(i) the saved theme is shared: its question comes first; declined → nothing written", async () => {
-    const ui = page({ look: "Soft", theme: "saved", otherFunnels: 1 });
-    ui.confirm.mockImplementation((question?: string) => !/used by 2 funnels/.test(question ?? ""));
-    ui.button.click();
-    await nextTurn(); await nextTurn(); await nextTurn();
-    expect(ui.confirm.mock.calls.map(call => call[0])).toEqual([
-      expect.stringMatching(/^Use this look for every button in this funnel\?/),
-      expect.stringMatching(/^This theme is used by 2 funnels — change it for all\?/),
-    ]);
-    expect(ui.writes()).toEqual([]);
+  it("(i) the saved theme is shared: one question, about this funnel; declined → nothing written, accepted → only this funnel", async () => {
+    for (const confirmed of [false, true]) {
+      const ui = page({ look: "Soft", theme: "saved", otherFunnels: 1, confirmed });
+      ui.button.click();
+      await nextTurn(); await nextTurn(); await nextTurn();
+      expect(ui.confirm.mock.calls.map(call => call[0])).toEqual([expect.stringMatching(/^Use this look for every button in this funnel\?/)]);
+      expect(ui.writes().map(call => call.method + " " + call.url)).toEqual(confirmed ? ["PUT " + ui.funnelUrl + "/theme"] : []);
+      expect(ui.feedback().includes("Saved as the funnel default.")).toBe(confirmed);
+    }
   });
 
   it("(i) a saved theme deleted since: the funnel's own theme replaces the dangling reference", async () => {

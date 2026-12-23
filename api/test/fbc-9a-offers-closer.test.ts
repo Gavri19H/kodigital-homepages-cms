@@ -476,7 +476,7 @@ it("Use this look for every part of this kind copies the open rule's shape and p
   const confirm = vi.fn(() => true);
   Object.assign(ui.scope.window ?? {}, { confirm });
   ui.field("style/look-for-the-whole-funnel").querySelectorAll("button")
-    .find(button => button.textContent === "Use this look for every part of this kind")!.click();
+    .find(button => button.textContent === "Use for whole funnel")!.click();
   expect(await ui.client.saveOwners()).toEqual({ saved: [owner], failed: [] });
   expect(JSON.parse(ui.stored())).toEqual({ rules: [{ ...rules[0], shape: "sheet", panel: popupPanels[0] }, rules[1]] });
 });

@@ -9,8 +9,8 @@ import { validateSectionContent, type LeadgenComponentNode } from "../src/public
 import { validateTheme, type ThemeJson } from "../src/public/leadgen/designs/theme";
 import { miniDocument } from "./helpers/mini-dom";
 
-const useLook = "Use this look for every part of this kind";
-const resetLook = "Back to the funnel default";
+const useLook = "Use for whole funnel";
+const resetLook = "Reset to theme";
 const saved = "Saved as the funnel default.";
 type Part = LeadgenComponentNode;
 type Provider = {
