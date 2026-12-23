@@ -28,7 +28,8 @@ afterAll(() => vi.unstubAllGlobals());
 
 async function openShapes(dyn?: Record<string, Record<string, unknown>>) {
   const { kv } = makeKvStub();
-  const env = buildEnv(makeFakeDb().db, kv);
+  const env = buildEnv(makeFakeDb([{ match: "FROM leadgen_funnels WHERE id = ?",
+    row: { id: 1, public_id: "lgf_shapes", quote_id: 1, theme_json: JSON.stringify({ theme_id: theme.id }) } }]).db, kv);
   const record = dyn ? { ...theme, dyn } : theme;
   const original = JSON.stringify({ [theme.id]: record });
   await kv.put(LEADGEN_THEMES_KV_KEY, original);
@@ -37,6 +38,8 @@ async function openShapes(dyn?: Record<string, Record<string, unknown>>) {
     if (url === "/api/admin/leadgen/quotes/1/funnels") {
       return Response.json({ items: [{ public_id: "lgf_shapes", quote_id: 1, theme_json: { theme_id: theme.id } }] });
     }
+    // The theme rows also read the funnel's own theme settings. The real route answers, by number: "lgf_shapes" is no real id.
+    if (url === "/api/admin/leadgen/funnels/lgf_shapes/theme") url = "/api/admin/leadgen/funnels/1/theme";
     return admin.request(url, init, env);
   });
   const document = miniDocument(renderInspectorV2({ sectionPublicId: null, quoteId: 1, live: true }, { entries: [entry] }));
