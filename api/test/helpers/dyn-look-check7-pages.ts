@@ -542,8 +542,9 @@ function neighbourContent(ids: readonly string[]): string {
 
 /** Keep the fixture where it draws the role, including both X34 progress drawings. The visitor page
  *  draws the entire selected version, the other places draw one of that version's sections. */
-export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
+export async function drawPlace(h: Check7Harness, place: Place, record: Obj | null, role?: string,
   progress: Progress | null = progressOf(role), predecessor?: string): Promise<string> {
+  record ??= {};
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
   // The page takes the saved row directly. Studio and Play read it from the database.
