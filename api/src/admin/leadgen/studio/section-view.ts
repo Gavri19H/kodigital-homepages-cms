@@ -64,6 +64,9 @@ export const sectionViewCss = `
 ${sectionPanel}>[data-insp-back],${sectionPanel}>.studio-tabs+[data-insp-back]{display:none}
 ${sectionPanel}[data-insp-entry]>.builder-group{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 13px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
 ${sectionPanel}>.builder-group>span{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:11px}
+[data-builder-studio] [data-insp-entry^=part-]>.builder-group:has(>b){display:flex;align-items:center;gap:6px;margin:0 0 8px;font:400 12.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
+[data-builder-studio] [data-insp-entry^=part-]>.builder-group>span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:12px}
+[data-builder-studio] [data-insp-entry^=part-]>.builder-group>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder-studio] [data-insp-root] .studio-tabs [data-insp-tab-btn]{border-radius:6px}
 ${sectionPanel} :is(.lg-insp-control>.form-label,.form-group label,.builder-pair label){font-size:10.5px;letter-spacing:normal;text-transform:none}
 ${sectionPanel} #lg-section-form>.form-group,${sectionPanel} [data-insp-tab=Content]>:is(.builder-pair,[data-answer-status]){margin:0 0 8px}
