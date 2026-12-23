@@ -6,7 +6,7 @@ import type { openCatalogue } from "./catalogue-store";
 export type CatalogueDb = Awaited<ReturnType<typeof openCatalogue>>;
 
 export async function adminBrowser(db: CatalogueDb) {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   // The cases check that a result comes, not how fast; a missing one stays red. Macs keep 2 s, so a slow editor shows there.

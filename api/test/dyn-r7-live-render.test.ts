@@ -162,7 +162,7 @@ it.skipIf(probe.status !== 0)("reproduces the hashes from live git and compares 
   checkHashes(baseline);
   if (!hasBrowser) return;
   const current = await renderCases(false);
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   try {
     const context = await browser.newContext({ javaScriptEnabled: false, reducedMotion: "reduce" });
     await context.route("**/*", route => route.abort());

@@ -15,7 +15,7 @@ import type { Data } from "./catalogue-edits";
 export async function openVisitorBrowser() {
   const registry = (await build({ entryPoints: ["src/public/leadgen/dynamic/client/registry.ts"],
     bundle: true, write: false, format: "iife", platform: "browser", target: "es2019" })).outputFiles[0]!.text;
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.route("**/*", route => route.abort());

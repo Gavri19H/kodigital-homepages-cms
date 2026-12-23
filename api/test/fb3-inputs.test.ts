@@ -256,7 +256,7 @@ it("inherits the muted role and display scale and validates live values", () => 
 
 it.skipIf(!hasBrowser)("scopes computed live values to just the edited field", async () => {
   const { first, visitor, preview } = liveValueStyles();
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   try {
     const page = await browser.newPage({ javaScriptEnabled: false });
     await page.route("**/*", route => route.abort());

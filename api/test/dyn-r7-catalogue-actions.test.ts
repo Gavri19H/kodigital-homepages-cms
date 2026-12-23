@@ -248,7 +248,7 @@ it.skipIf(!hasBrowser)("follows every catalogue link, including the active versi
 
   const html = renderInspectorV2({ sectionPublicId: null, quoteId: 16, live: true },
     { entries: [...new Set(ids.map(id => id.split("/")[0]!))] });
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   try {
     const page = await browser.newPage();
     const origin = "https://catalogue.invalid/admin/leadgen/quotes/example/edit";
@@ -285,7 +285,7 @@ it.skipIf(!hasBrowser)("follows every catalogue link, including the active versi
 
 it.skipIf(!hasBrowser)("filters the Studio library, reads the picked section's usage and moves the analytics window without writing", async () => {
   const db = await openCatalogue();
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   try {
     const page = await browser.newPage();
     const errors: string[] = [];

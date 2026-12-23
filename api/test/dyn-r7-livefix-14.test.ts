@@ -46,7 +46,7 @@ beforeAll(async () => {
   if (!existsSync(chromium.executablePath())) return;
   db = await openCatalogue();
   db.store.set("lg-funnel-themes", readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"));
-  browser = await chromium.launch({ args: ["--single-process"] });
+  browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   const context = await browser.newContext();
   editor = await context.newPage();
   page = await context.newPage();

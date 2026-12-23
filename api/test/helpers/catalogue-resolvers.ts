@@ -391,7 +391,7 @@ async function cardPresentation(row: Data, path: string) {
 }
 
 async function checkCards(auction: Data, path: string, rendered: ReturnType<typeof renderBanners>) {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   try {
     const page = await browser.newPage();
     await page.route("**/*", route => route.abort());

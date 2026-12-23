@@ -209,7 +209,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     // Keep the page's server-rendered controls and JSON bootstrap. Run just
     // the installed rule editor and its real condition builder.
     const html = (await page(db, path)).replace(/<script(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/gi, "");
-    const browser = await chromium.launch({ args: ["--single-process"] });
+    const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
     const origin = "https://catalogue.invalid";
     const outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       new Response(carrierBody([{ name: "Sample", bid: 12 }])));

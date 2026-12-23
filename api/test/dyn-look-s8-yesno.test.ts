@@ -31,7 +31,7 @@ it("explicit side_by_side draws two columns under a card theme; absent look unch
 
 // Every theme answer layout (grid, list, card), phone and desktop: drawn in a real browser.
 it.skipIf(!existsSync(chromium.executablePath()))("explicit side_by_side draws side by side in every theme layout", async () => {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
   try {
     const page = await browser.newPage();
     await page.route("**/*", route => route.abort());

@@ -39,7 +39,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       keys: [...store.keys()].filter(name => name.startsWith(prefix ?? "")).map(name => ({ name })),
       list_complete: true, cacheStatus: null,
     });
-    browser = await chromium.launch({ args: ["--single-process"] });
+    browser = await chromium.launch({ args: process.env.GITHUB_ACTIONS === "true" ? [] : ["--single-process"] });
     page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));
