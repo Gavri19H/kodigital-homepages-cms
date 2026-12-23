@@ -36,7 +36,8 @@ export const inspectorLayoutScript = `(function () {
       return Array.prototype.some.call(box.childNodes, function (child) {
         if (child.nodeType === 3) return !!child.data.trim();
         if (child.nodeType !== 1 || child.matches('summary,script,style,template') || gone(child)) return false;
-        if (child.matches('.form-label,legend') && child.parentElement === box && box.hasAttribute('data-insp-control')) return false;
+        // A label that holds its own field is not a heading. A help button in a heading doesn't count.
+        if (child.matches('.form-label,legend') && child.parentElement === box && box.hasAttribute('data-insp-control') && !child.querySelector('input,select,textarea')) return false;
         return child.matches(holds) || filled(child);
       });
     }
@@ -45,12 +46,17 @@ export const inspectorLayoutScript = `(function () {
       // Picture tiles, and choices where several can be on, keep their own form.
       if (list.length < 2 || list.some(function (b) { return b.children.length; }) || group.closest('[data-insp-several]')) {
         group.removeAttribute('data-insp-form');
+        group.inspShape = '';
         return;
       }
       var room = group.clientWidth;
       if (!room) return;
       pen.font = '600 10.5px ' + getComputedStyle(list[0]).fontFamily;
       var need = list.reduce(function (sum, b) { return sum + pen.measureText(b.textContent.trim()).width + 8; }, 2);
+      // Another script may answer every write in its rows (inspector/adapter.ts), so the same buttons are measured once.
+      var same = [room, need].concat(list.map(function (b) { return b.textContent; })).join('|');
+      if (group.inspShape === same) return;
+      group.inspShape = same;
       group.setAttribute('data-insp-form', need <= room ? 'joined' : 'chips');
       if (group.scrollWidth > group.clientWidth) group.setAttribute('data-insp-form', 'chips'); // a word would be cut off
     }
