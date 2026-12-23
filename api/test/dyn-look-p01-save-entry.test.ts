@@ -1,5 +1,7 @@
 // D-97 / RG-01. The theme supplies the design language. Reject one setting
 // in preview, then save every accepted setting where edited, all or nothing.
+import { progressColours, stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
+import { todayRenderer } from "./helpers/dyn-look-base";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-proposal";
 import type { LookValue, ProposalV1 } from "../src/admin/leadgen/looks-copy/types";
@@ -207,4 +209,107 @@ it("B1 · a refused key names its part and target", async () => {
   const names = entries.map(entry => entry.match(/lgs_\w+|ImageBlock|\b\d+\b|picture\.size\.width/g)?.sort());
   expect(names).toEqual(expect.arrayContaining(parts.map(({ section, partType, partIndex }) =>
     [section, partType, String(partIndex), "picture.size.width"].sort())));
+});
+
+// REQUESTS 1761. A frame PUT can move an old colour into the funnel theme.
+// Undo must preserve the visitor's colour and exactly one source for it.
+const header = { field: "background_role", role: "header_row", key: "box.fill.colour", colour: "#315478" } as const;
+const fill = { field: "color_role", role: "progress_fill", key: "box.fill.colour", colour: "#376251" } as const;
+const labels = [
+  { field: "label_upcoming", role: "progress_label", key: "state.upcoming.text_colour", colour: "#795381" },
+  { field: "label_active", role: "progress_label", key: "state.picked.text_colour", colour: "#642986" },
+] as const;
+type FrameColour = typeof header | typeof fill | typeof labels[number];
+
+async function frameColour(targetId: string, { field, role, key }: FrameColour) {
+  const row = db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(targetId) as {
+    id: number; quote_id: number; frame_config_json: string; theme_json: string | null;
+  };
+  const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ?").get(row.id);
+  const visitor = await todayRenderer();
+  const input = await visitor.resolve(env(db).DB, { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id }, row, variant);
+  const html = visitor.page(input, null);
+  const frame = JSON.parse(row.frame_config_json);
+  const old = frame[field === "background_role" ? "header" : "progress"]?.[field];
+  const look = JSON.parse(row.theme_json ?? "{}").looks?.[role]?.[key];
+  const stored = [old?.replace(/^own_/, "#"), look].filter(value => value !== undefined);
+  if (field === "background_role") {
+    expect(html).toMatch(/class="[^"]*\blg-frame-header(?: |")/);
+    const drawn = /\.lg-frame-header(?![\w-])[^{<>}]*\{[^}]*background-color:(#[\da-f]+)/.exec(html)?.[1];
+    return { drawn, stored };
+  }
+  if (field === "color_role") {
+    expect(html).toMatch(/class="[^"]*\blg-progress-fill(?: |")/);
+    const drawn = /\.lg-progress-fill\{background-color:(#[\da-f]+)/.exec(html)?.[1];
+    return { drawn, stored };
+  }
+  const classes = /class="([^"]*\blg-frame-progress--dyn_sections\b[^"]*)"/.exec(html)?.[1];
+  expect(classes).toBeDefined();
+  const drawn = stepLabelColours(field === "label_active", "currentColor", progressColours(classes!)).color;
+  return { drawn, stored };
+}
+
+it.each([
+  ...[header, fill, ...labels].map(item => ({ ...item, refusal: 412, second: false })),
+  { ...header, refusal: 500, second: false },
+  { ...header, refusal: "disconnect", second: false },
+  { ...header, refusal: 412, second: true },
+])("B1 · $field survives $refusal (second funnel $second)", async item => {
+  const targets: { targetId: string; item: FrameColour }[] = [{ targetId: FUNNEL, item }];
+  if (item.second) {
+    const targetId = "lgf_" + "62".padStart(26, "0");
+    db.prepare(`INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status)
+      VALUES (62, ?, 61, 'Second', 'active')`).run(targetId);
+    db.prepare(`INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label, traffic_allocation_bp)
+      VALUES (62, ?, 62, 'B', 10000)`).run("lgn_" + "62".padStart(26, "0"));
+    db.prepare(`INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position)
+      SELECT 62, section_id, position FROM leadgen_funnel_variant_sections WHERE variant_id = 61`).run();
+    targets.push({ targetId, item: fill });
+  }
+  for (const { targetId, item: { field, colour } } of targets) {
+    const value = colour.replace("#", "own_");
+    const frame = { version: 1, template: "header-footer", ...(field === "background_role"
+      ? { header: { enabled: true, background_role: value } }
+      : { progress: { style: field === "color_role" ? "bar" : "dyn_sections", [field]: value } }) };
+    db.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?")
+      .run(JSON.stringify(frame), targetId);
+  }
+  const read = () => Promise.all(targets.map(({ targetId, item }) => frameColour(targetId, item)));
+  const before = await read();
+  expect(before).toEqual(targets.map(({ item: { colour } }) => ({ drawn: colour, stored: [colour] })));
+
+  const send = routerFetch(db);
+  const section = ADMIN + "/api/admin/leadgen/sections/" + SEC.c;
+  const writes: number[] = [];
+  let during: Awaited<ReturnType<typeof read>> | undefined;
+  const race = async (url: string, init: RequestInit) => {
+    if (url !== section || init.method !== "PATCH") return send(url, init);
+    during = await read();
+    if (item.refusal === "disconnect") throw new TypeError("Connection lost");
+    if (item.refusal === 500) return new Response(null, { status: 500 });
+    const other = await send(url, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content_json: { components: [{
+        id: "sc1", question_id: "sc1", type: "QuestionHeadline", props: { text: "Edited elsewhere" },
+      }] } }),
+    });
+    writes.push(other.status);
+    const response = await send(url, init);
+    writes.push(response.status);
+    return response;
+  };
+  const result = await saveLooks([
+    ...targets.map(({ targetId, item: { role, key } }) => ({
+      scope: "funnel" as const, targetId, role, changes: { [key]: "#872341" },
+    })),
+    { scope: "part", targetId: SEC.c, role: "headline", changes: { "text.size": 31 },
+      part: { partType: "QuestionHeadline", partIndex: 0 } },
+  ], { scope: "funnel", admin: ADMIN, fetch: race });
+  expect(during).toEqual(targets.map(() => ({ drawn: "#872341", stored: ["#872341"] })));
+  expect(result).toMatchObject({ ok: false, written: [] });
+  if (item.refusal === 412) {
+    expect(writes).toEqual([200, 412]);
+    expect(result.conflict).toMatchObject({ status: 412, restored: targets.length * 2 });
+  }
+  expect(await read()).toEqual(before);
 });
