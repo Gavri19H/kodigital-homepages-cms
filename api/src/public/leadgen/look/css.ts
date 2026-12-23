@@ -38,6 +38,7 @@ import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
+import { exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
@@ -122,7 +123,7 @@ const CORNERS = [
   ["box.corners.tl", "border-top-left-radius"], ["box.corners.tr", "border-top-right-radius"],
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
 ] as const;
-const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"] as const;
+const SHADOW = exclusivePartners("box.shadow.step");
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
@@ -1149,7 +1150,14 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
     for (const [role, values] of Object.entries(level)) {
       if (role === "__proto__") continue;
       if (role === CUSTOM_STYLING) { if (typeof values === "string") out[role] = values; continue; }
-      if (isObj(values)) out[role] = { ...(isObj(out[role]) ? out[role] : {}), ...values };
+      if (!isObj(values)) continue;
+      const inherited = out[role];
+      if (isObj(inherited)) {
+        for (const key of Object.keys(values)) {
+          for (const other of exclusivePartners(key)) delete inherited[other];
+        }
+      }
+      out[role] = { ...(isObj(inherited) ? inherited : {}), ...values };
     }
   }
   return out as Looks;
@@ -1172,6 +1180,19 @@ export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: L
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
+// A component overlays a separate page sheet. Unlike font-size and shadow, the two heights
+// draw distinct properties. Reset the competing property only on elements that accept it.
+const componentRules: typeof roleRules = (out, scope, def, registry, partScope, els, c) => {
+  roleRules(out, scope, def, registry, partScope, els, c);
+  const reset = (key: string, decl: Decl) => {
+    if (c.has(key) || !exclusivePartners(key).some(c.has)) return;
+    const targets = els.filter(el => !el.only || el.only.includes(key)).flatMap(el => forms(scope, el, partScope));
+    if (targets.length) out.push(rule(targets, [decl]));
+  };
+  reset("size.height", ["height", "auto"]);
+  reset("size.min_height", ["min-height", "0"]);
+};
+
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
@@ -1185,8 +1206,10 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined && !seen.has(id)) {
       seen.add(id);
-      const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design };
-      css += lookCss(scope, node.look as Looks, breakpoints, part) + lookSideCss(scope, node.look as Looks, breakpoints, part);
+      const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign() };
+      const writer = typeof node.type === "string" ? componentRules : roleRules;
+      css += drawLooks(scope, node.look as Looks, breakpoints, part, writer, true) +
+        lookSideCss(scope, node.look as Looks, breakpoints, part);
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }

@@ -29,10 +29,9 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
-import shape from "./shape.v2.json";
 
 type Obj = Record<string, unknown>;
 /** One role's changes: a value sets the key, null removes it. */
@@ -336,14 +335,6 @@ function withoutCleared(scope: LookScope, records: Records, clear: readonly Look
   return next;
 }
 
-const pairedKeys = new Map<LookKey, LookKey>();
-for (const [a, b] of shape.exclusive_pairs) {
-  for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
-    pairedKeys.set(a + suffix, b + suffix);
-    pairedKeys.set(b + suffix, a + suffix);
-  }
-}
-
 // A section record can contain several parts with the same role.
 const pairTarget = (path: number[] | undefined, role: RoleId, key: LookKey) => JSON.stringify([path, role, key]);
 
@@ -435,13 +426,14 @@ export function lookSavePlanner(deps: {
         throw new Error(`${issue?.message ?? invalid.reason} (${words(dest)}, saved on the ${scope})`);
       }
       const saved = stored[dest];
+      let legacy: LookValues | undefined;
       for (const [key, value] of Object.entries(changes)) {
         // Replace only a previous choice. Keep direct values and companions written in this save.
-        const other = value !== null && pairedKeys.get(key);
-        if (other && !Object.hasOwn(changes, other)
-          && !deps.pairWrites?.has(pairTarget(records.nodePath, dest, other))
-          && ((isObj(saved) && Object.hasOwn(saved, other)) || Object.hasOwn(effectiveLook(dest, original), other))) {
-          changes[other] = null;
+        if (value !== null) for (const other of exclusivePartners(key)) {
+          if (Object.hasOwn(changes, other) || deps.pairWrites?.has(pairTarget(records.nodePath, dest, other))) continue;
+          if ((isObj(saved) && Object.hasOwn(saved, other)) || Object.hasOwn(legacy ??= effectiveLook(dest, original), other)) {
+            changes[other] = null;
+          }
         }
         const field = indexedField(dest, key);
         if (!field) continue;
@@ -883,11 +875,13 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
   };
   const load = async (kind: RecordKind, targetId: string, url: string) => {
     const key = recordKey(kind, targetId);
-    if (records.has(key)) return;
+    const existing = records.get(key);
+    if (existing) return existing;
     const { body, version, tagged, frameRecord } = await read(kind, url);
     const record = { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged, frameRecord,
       version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() };
     records.set(key, record);
+    return record;
   };
   const reject = ({ index, change }: Edit, reason: string, phase: RefusalPhase) => {
     const keys = Object.keys(change.changes);
@@ -903,8 +897,13 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     for (const { change: { scope, targetId } } of edits) {
       const id = encodeURIComponent(targetId);
       if (scope === "funnel") {
-        await load(scope, targetId, `${LG}/funnels/${id}/theme`);
-        await load("frame", targetId, `${LG}/funnels/${id}/frame`);
+        const funnel = await load(scope, targetId, `${LG}/funnels/${id}/theme`);
+        const frame = await load("frame", targetId, `${LG}/funnels/${id}/frame`);
+        // A transport can omit ?looks=1. The versioned frame snapshot also carries the stored theme.
+        if (!funnel.before.looks && frame.frameRecord && frameThemeTag(frame.beforeVersion) === funnel.beforeVersion) {
+          const looks = parseObj(frame.frameRecord.theme_json).looks;
+          if (isObj(looks)) funnel.before = funnel.current = { ...funnel.before, looks };
+        }
       } else {
         await load(scope, targetId, `${LG}/${scope === "theme" ? "themes" : "sections"}/${id}`);
       }
@@ -948,7 +947,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       const requests = lookSaveRequests(planned);
       for (const [dest, values] of Object.entries(mapped ?? { [role]: changes })) {
         for (const [key, value] of Object.entries(values)) {
-          if (value !== null && pairedKeys.has(key)) record.pairWrites.add(pairTarget(planned.nodePath, dest, key));
+          if (value !== null && exclusivePartners(key).length) record.pairWrites.add(pairTarget(planned.nodePath, dest, key));
         }
       }
       for (const q of requests) {
