@@ -3,6 +3,7 @@
 // compared with them, never the other way round. P05_OLDSIDE = the capture file, for the comparison of every spec.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
@@ -59,6 +60,8 @@ const NOT_OFFERED: readonly (readonly [control: string, option: string | null, w
   ...["part-number/style/more-style/height", "part-tick-box/style/more-placement/height"].map(control => [control, DRAG,
     "the handle measures a field that is not drawn, so dragging it stores nothing"] as const),
 ];
+/** A read-only row stores nothing, whatever options it shows: its one proof is that the record is unchanged after a save (PLAN-P05 W01b). */
+const READ_ONLY = "read-only";
 /** The rows and options without a capture that are not on the list, and the lines of the list that are wrong. */
 function captureFaults(wanted: ReadonlyMap<string, readonly string[]>, captured: Record<string, Capture>, problems: readonly { control: string; option?: string }[],
   list: typeof NOT_OFFERED = NOT_OFFERED): string[] {
@@ -66,7 +69,8 @@ function captureFaults(wanted: ReadonlyMap<string, readonly string[]>, captured:
   for (const [control, options] of wanted) {
     const got = captured[control] ?? {};
     if (!Object.keys(got).length) { if (!listed(control, null)) faults.push(control); continue; }
-    for (const option of options) if (!Object.hasOwn(got, option) && !listed(control, option)) faults.push(`${control}: ${option}`);
+    if (options[0] === READ_ONLY && !isDeepStrictEqual(got, { [READ_ONLY]: [] })) faults.push(`${control}: a read-only row, but its capture is not one "${READ_ONLY}" entry with nothing stored`);
+    else for (const option of options) if (!Object.hasOwn(got, option) && !listed(control, option)) faults.push(`${control}: ${option}`);
   }
   for (const [control, option] of list) {
     const name = option === null ? control : `${control}: ${option}`, got = captured[control] ?? {};
@@ -78,15 +82,18 @@ function captureFaults(wanted: ReadonlyMap<string, readonly string[]>, captured:
 }
 
 describe("W01b: the list of what the old editor does not offer", () => {
-  const wanted = new Map([["a", ["One", "Two"]], ["b", ["One"]]]), one = [{ owner: "part", path: "p", value: 1 }];
+  const wanted = new Map([["a", ["One", "Two"]], ["b", ["One"]], ["c", [READ_ONLY]]]), one = [{ owner: "part", path: "p", value: 1 }], still = { [READ_ONLY]: [] };
   const list = [["a", "Two", "why"], ["b", null, "why"]] as const, told = [{ control: "a", option: "Two" }, { control: "b" }];
   it.each<[string, Record<string, Capture>, typeof told, string[]]>([
-    ["only listed things missing, each reported by the run → no fault", { a: { One: one } }, told, []],
-    ["an option missing that is not listed", { a: { Three: one } }, told, ["a: One"]],
-    ["a row missing that is not listed", {}, told, ["a"]],
-    ["a listed option that was captured", { a: { One: one, Two: one } }, told, ["a: Two is on the list, but it was captured"]],
-    ["a listed row that was captured", { a: { One: one }, b: { One: one } }, told, ["b is on the list, but it was captured"]],
-    ["a listed option the run never tried", { a: { One: one } }, [told[1]!], ["a: Two is on the list, but the run did not report it"]],
+    ["only listed things missing, each reported by the run → no fault", { a: { One: one }, c: still }, told, []],
+    ["an option missing that is not listed", { a: { Three: one }, c: still }, told, ["a: One"]],
+    ["a row missing that is not listed", { c: still }, told, ["a"]],
+    ["a listed option that was captured", { a: { One: one, Two: one }, c: still }, told, ["a: Two is on the list, but it was captured"]],
+    ["a listed row that was captured", { a: { One: one }, b: { One: one }, c: still }, told, ["b is on the list, but it was captured"]],
+    ["a listed option the run never tried", { a: { One: one }, c: still }, [told[1]!], ["a: Two is on the list, but the run did not report it"]],
+    ["a read-only row that was not captured", { a: { One: one } }, told, ["c"]],
+    ["a read-only row that stored something", { a: { One: one }, c: { [READ_ONLY]: one } }, told, ['c: a read-only row, but its capture is not one "read-only" entry with nothing stored']],
+    ["a read-only row captured by its options", { a: { One: one }, c: { Left: [] } }, told, ['c: a read-only row, but its capture is not one "read-only" entry with nothing stored']],
   ])("planted: %s", (_, captured, problems, faults) => { expect(captureFaults(wanted, captured, problems, list)).toEqual(faults); });
 });
 
@@ -99,7 +106,7 @@ describe("W01b: the captures of this run", () => {
   // The binding comes from the code; a row without one is "unbound" and is captured too.
   const wanted = MAP_ROWS.filter(r => (r.binding as { kind?: string } | undefined)?.kind !== "scalar");
 
-  const asked = new Map(wanted.map(({ control }) => [control, (controls.get(control)?.options ?? [])
+  const asked = new Map(wanted.map(({ control, binding }) => [control, (binding as { kind?: string } | undefined)?.kind === "readonly" ? [READ_ONLY] : (controls.get(control)?.options ?? [])
     .map(o => typeof o === "string" ? o : String((o as { label?: unknown }).label ?? ""))] as const));
 
   it("every line of the list names a row and an option of today's catalogue", () => {
