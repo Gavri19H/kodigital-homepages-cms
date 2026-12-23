@@ -90,7 +90,9 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     (rivals[base] || []).forEach(function (step) {
       var steps = (o.model.drawn || {})[step], numbers = rivals[step] || [];
       if (!steps) return;
-      var place: any = (end ? [[values, ""]] : []).concat([[below, end], [below, ""]] as any).filter(function (at: any) {
+      // Merged values (inherited) hold the lower levels' base width too, so what lies below at this width counts first.
+      var places: any[] = !end ? [[below, ""]] : o.model.inherited ? [[below, end], [values, ""]] : [[values, ""], [below, end], [below, ""]];
+      var place: any = places.filter(function (at: any) {
         return [step].concat(numbers).some(function (name) { return at[0][name + at[1]] !== undefined; });
       })[0];
       var under = place && place[0][step + place[1]], mine = replaced[step + end], from = mine !== undefined ? mine : under;
@@ -98,8 +100,9 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var draws = from === undefined ? {} : steps[from as string];
       if (!draws) return;
       var left = numbers.filter(function (name) { return name !== base && values[name + end] !== undefined; });
-      // Something else was changed too: this number takes the step's value. Otherwise the step itself is back.
-      if (from !== undefined && left.some(function (name) { return !same(values[name + end], draws![name]); })) {
+      // All five are here and another one was changed too: this number takes the step's value. Otherwise (also from None,
+      // which stores no colour) the step itself is back: a part of the five would draw a hard edge.
+      if (from !== undefined && left.length === numbers.length - 1 && left.some(function (name) { return !same(values[name + end], draws![name]); })) {
         stays = values[base + end] = draws[base];
         return;
       }

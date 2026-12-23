@@ -437,13 +437,13 @@ describe("several picks, one save: only the last one is kept", () => {
     reset("box.shadow.spread");
     expect(stored).toEqual({});
   });
-  it("None over a step below, then Reset of each number: nothing stays", async () => {
+  it("None over a step below, then Reset of one number: nothing stays", async () => {
     const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "lg" } } });
     const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
     chip(popup, SHADOW, "None").fire("click");
     await save(p, popup);
     expect(storedFunnelTheme(f).looks).toEqual({ popup: NONE });
-    for (const key of Object.keys(NONE)) one(one(popup, "data-look-key", key), "data-look-reset").fire("click");
+    one(one(popup, "data-look-key", "box.shadow.y"), "data-look-reset").fire("click");
     await save(p, popup);
     expect(storedFunnelTheme(f).looks?.popup ?? {}).toEqual({});
   });
@@ -494,6 +494,93 @@ describe("several picks, one save: only the last one is kept", () => {
     await save(p, popup);
     expect(await looks(f, "popup") ?? {}).toEqual({});
   });
+  it.each([
+    ["a step", { "box.shadow.step@desktop": "xl" }],
+    ["five numbers", { "box.shadow.x@desktop": 1, "box.shadow.y@desktop": 6, "box.shadow.blur@desktop": 20, "box.shadow.spread@desktop": 2, "box.shadow.colour@desktop": "#112233" }],
+  ])("Reset in a later visit on desktop, over the theme's own desktop %s: the funnel stores nothing", async (_, desktop) => {
+    const f = await setup({ newer: true, themeLooks: { info_card: { "box.shadow.step": "lg", ...desktop } } });
+    const open = async () => {
+      const p = await bootPanel(f, "editor"), card = await openKind(p, "info_card"), row = one(card, "data-look-key", "box.shadow.blur");
+      one(row, "data-look-desktop").fire("click");
+      return { p, card, row };
+    };
+    let at = await open();
+    type(at.card, "box.shadow.blur", "40");
+    await save(at.p, at.card);
+    expect(storedFunnelTheme(f).looks.info_card["box.shadow.blur@desktop"]).toBe(40);
+    at = await open();
+    one(at.row, "data-look-reset").fire("click");
+    await save(at.p, at.card);
+    expect(storedFunnelTheme(f).looks?.info_card ?? {}).toEqual({});
+  });
+
+  // Every short run of clicks on one shadow, on each panel, over each thing that can lie below, with and without a save in
+  // between. Whatever is left must draw a whole shadow: an offset or a blur without a colour is the hard edge nobody chose.
+  it("no run of picks, numbers, Resets and visits leaves a broken shadow", () => {
+    const KEYS = ["x", "y", "blur", "spread", "colour"].map(name => `box.shadow.${name}`), STEP = "box.shadow.step";
+    const LARGE = { "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" };
+    const drawn = { [STEP]: { md: { ...LARGE, "box.shadow.y": 4 }, lg: LARGE, xl: { ...LARGE, "box.shadow.y": 16, "box.shadow.blur": 48 } } };
+    type Values = Record<string, any>;
+    const at = (numbers: Values, end: string) => Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key + end, value]));
+    const FIVE = { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" };
+    const BELOW: Values[] = [{}, { [STEP]: "lg" }, FIVE, { [STEP]: "lg", [`${STEP}@desktop`]: "xl" }, { [STEP]: "lg", ...at(FIVE, "@desktop") }];
+    const OWN: Values[] = [{}, { [STEP]: "xl" }];
+    // One level over another: at each width the upper level's form of the choice hides the other form below.
+    const over = (low: Values, high: Values) => ({ ...Object.fromEntries(Object.entries(low).filter(([key]) => {
+      const end = key.endsWith("@desktop") ? "@desktop" : "";
+      return key.startsWith(STEP) ? !KEYS.some(k => k + end in high) : !(STEP + end in high);
+    })), ...high });
+    const model = lookPanelRole("popup"), box = { ...model, tabs: model.tabs.filter(tab => tab.group === "box") };
+    const problems: string[] = [];
+    let runs = 0;
+    const tryRun = (panel: "theme" | "funnel" | "part", low: Values, own: Values, end: string, ops: readonly string[]) => {
+      const stored: Values = { ...own };
+      let host!: Node;
+      const visit = () => {
+        host = new Node("DIV", fakeDocument());
+        lookTabs(host, {
+          role: "popup", model: { ...box, drawn, ...(panel === "part" ? {} : { inherited: low }) },
+          values: panel === "funnel" ? over(low, stored) : { ...stored }, ...(panel === "part" && { grey: low }),
+          onChange: (key, value) => { if (value === null) delete stored[key]; else stored[key] = value; },
+        });
+        if (end) for (const key of ["box.shadow.y", "box.shadow.blur", "box.shadow.spread"]) one(one(host, "data-look-key", key), "data-look-desktop").fire("click");
+      };
+      visit();
+      for (const op of ops) {
+        const [what, key] = op.split(" ");
+        if (what === "visit") visit();
+        else if (what === "chip") chip(host, SHADOW, key!).fire("click");
+        else if (what === "reset") {
+          const button = one(one(host, "data-look-key", `box.shadow.${key}`), "data-look-reset");
+          if (!button.hidden) button.fire("click");
+        } else type(host, `box.shadow.${key}`, "40");
+      }
+      runs++;
+      const page = over(low, stored);
+      // None, then a number typed: the person starts an own shadow and has not picked its colour yet. As before this piece.
+      if (ops.includes("chip None") && ops.filter(op => op !== "visit").at(-1)!.startsWith("type")) return stored;
+      for (const width of ["", "@desktop"]) {
+        const shadow = (key: string) => page[key + width];
+        const broken = shadow("box.shadow.colour") === undefined && KEYS.slice(0, 4).some(key => shadow(key))
+          && !(width && KEYS.some(key => page[key] !== undefined));
+        const both = STEP + width in stored && KEYS.some(key => key + width in stored);
+        if (broken || both) problems.push(`${panel} below ${JSON.stringify(low)} own ${JSON.stringify(own)} ${end} ${ops.join(", ")} -> ${JSON.stringify(stored)}`);
+      }
+      return stored;
+    };
+    for (const panel of ["theme", "funnel", "part"] as const) for (const low of panel === "theme" ? [{}] : BELOW) for (const own of OWN) for (const end of ["", "@desktop"]) {
+      const hasStep = STEP in { ...low, ...own } || STEP + end in low;
+      if (!hasStep) continue; // a lone number over nothing is the person's own start of a new shadow
+      const OPS = ["type blur", "type spread", "reset blur", "reset y", "reset spread", "visit", ...(end ? [] : ["chip None", "chip Soft"])];
+      for (const a of OPS) for (const b of OPS) for (const c of OPS) tryRun(panel, low, own, end, [a, b, c]);
+      // What was there before comes back when the only edit is taken back.
+      expect(tryRun(panel, low, own, end, ["type blur", "reset blur"]), `${panel} ${JSON.stringify([low, own, end])}`).toEqual(own);
+      if (!Object.keys(own).length) expect(tryRun(panel, low, own, end, ["type blur", "visit", "reset blur"]), `${panel} later ${JSON.stringify([low, end])}`).toEqual({});
+    }
+    expect(runs).toBeGreaterThan(3000);
+    expect(problems.slice(0, 12), `${problems.length} of ${runs}`).toEqual([]);
+  }, 60_000);
+
   it("a kind with an old stored pair still saves another setting", async () => {
     const old = { "text.size": 27, "text.scale": 1.1 };
     const f = await setup({ newer: true });
