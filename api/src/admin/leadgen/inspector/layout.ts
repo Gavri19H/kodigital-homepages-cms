@@ -36,7 +36,8 @@ export const inspectorLayoutScript = `(function () {
       return Array.prototype.some.call(box.childNodes, function (child) {
         if (child.nodeType === 3) return !!child.data.trim();
         if (child.nodeType !== 1 || child.matches('summary,script,style,template') || gone(child)) return false;
-        if (child.matches('.form-label,legend') && child.parentElement === box && box.hasAttribute('data-insp-control')) return false;
+        // A label that holds its own field is not a heading. A help button in a heading doesn't count.
+        if (child.matches('.form-label,legend') && child.parentElement === box && box.hasAttribute('data-insp-control') && !child.querySelector('input,select,textarea')) return false;
         return child.matches(holds) || filled(child);
       });
     }
