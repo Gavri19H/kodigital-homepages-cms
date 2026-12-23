@@ -3,6 +3,7 @@
 //   GET ?quote=&section=         that funnel when it uses the section, else every funnel that does (W27, S-8327dc3d)
 //   GET ?section=<id|public id>  every funnel that uses the section (its screens, shared pages and pop-ups; ruling C-9)
 //   PUT ?quote=<id|public id>    { entry, look: { "<part path>": value } } sets that kind's funnel look
+//   PUT ?quote=<id|public id>    { before, after } moves the whole store from one to the other, or answers 412 (W20)
 // The PUT accepts only the paths of the part's own Style controls (look-units.ts over the live bindings) and checks
 // every value with the section validator on a sample part of that kind. Saving the stored bytes again writes nothing.
 import type { DynAdminRoute, DynIssue } from "../registry";
@@ -138,6 +139,48 @@ export async function lookIssues(entry: string, look: Record<string, unknown>): 
   return issues;
 }
 
+const isPartLookRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const isPartLooksArea = (v: unknown): v is Looks => isPartLookRecord(v) && Object.values(v).every(look => isPartLookRecord(look) && Object.keys(look).length > 0);
+
+/** What stops a change of the stored looks: each value it adds, changes or takes away must pass the check of today's
+ *  press. Undo sends the change the other way round, so a value that could not be put back is not taken away either.
+ *  A refused old value that stays as it is stops nothing. */
+export async function partLooksChangeIssues(was: Looks, next: Looks): Promise<DynIssue[]> {
+  const issues: DynIssue[] = [];
+  const same = (a: unknown, b: unknown) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
+  for (const [from, to] of [[was, next], [next, was]] as const) {
+    for (const [entry, look] of Object.entries(to)) {
+      const old = from[entry] ?? {};
+      const changed = Object.fromEntries(Object.entries(look).filter(([field, value]) => !same(value, old[field])));
+      if (!Object.keys(changed).length) continue;
+      const now = withLook({}, look), then = withLook({}, old);
+      // A group holds several settings: only the one that moves counts.
+      issues.push(...(await lookIssues(entry, changed)).filter(({ path }) => {
+        const keys = path.slice(entry.length + 1).split(".");
+        const at = (node: unknown) => keys.reduce<unknown>((v, key) => isPartLookRecord(v) ? v[key] : undefined, node);
+        return !same(at(now), at(then));
+      }));
+    }
+  }
+  return issues;
+}
+
+async function storePartLooks(c: AdminContext, row: { quote_id: number; quote_public_id: string; name: string; json: string | null }, next: Looks): Promise<Response> {
+  const json = JSON.stringify(next);
+  // The stored bytes again: no write, no cache purge.
+  if (row.json === json) return c.json({ funnels: [funnelOf(row)] });
+  // Slice 3.1d: a save that would switch a funnel's engine is refused.
+  const { engineSwitchRefusal } = await import("../../look/engine-guard");
+  const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: row.quote_id, area: PART_LOOKS_AREA, json }] });
+  if (refused) return c.json(refused, 409);
+  await c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
+    VALUES (?, ?, ?, datetime('now'))
+    ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`)
+    .bind(row.quote_id, PART_LOOKS_AREA, json).run();
+  c.set("r6m02SavedQuoteId", row.quote_id);
+  return c.json({ funnels: [{ ...funnelOf(row), looks: next }] });
+}
+
 export const partLooksGetRoute: DynAdminRoute = {
   lane: "r6-m02", method: "GET", path,
   async handler(c: AdminContext) {
@@ -164,6 +207,18 @@ export const partLooksPutRoute: DynAdminRoute = {
     const row = await quoteRow(c.env.DB, c.req.query("quote") ?? "");
     if (!row) return c.json({ error: "Funnel not found" }, 404);
     const body = await readJsonBody(c);
+    // The press that carries looks (W20, REQUESTS line 1803): the whole area as read and as it must stand.
+    if (body && ("before" in body || "after" in body)) {
+      const { before, after } = body;
+      if (!isPartLookRecord(before) || !isPartLooksArea(after)) return c.json({ error: "Check the funnel look." }, 400);
+      // What is stored, not what the GET shows: it shows a store it can't read as empty.
+      if (JSON.stringify(parseJsonColumn(row.json) ?? {}) !== JSON.stringify(before)) {
+        return c.json({ error: "The funnel look changed in the meantime. Reload the page." }, 412);
+      }
+      const issues = await partLooksChangeIssues(before as Looks, after);
+      if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
+      return storePartLooks(c, row, after);
+    }
     const entry = body?.entry;
     const look = body?.look;
     if (typeof entry !== "string" || !(M02_ENTRY_SET.has(entry) || sectionLookKind(entry))) {
@@ -178,18 +233,6 @@ export const partLooksPutRoute: DynAdminRoute = {
     if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
     const stored = funnelOf(row).looks;
     const next: Looks = { ...stored, [entry]: look as Record<string, unknown> };
-    const json = JSON.stringify(next);
-    // The stored bytes again: no write, no cache purge.
-    if (row.json === json) return c.json({ funnels: [funnelOf(row)] });
-    // Slice 3.1d: a save that would switch a funnel's engine is refused.
-    const { engineSwitchRefusal } = await import("../../look/engine-guard");
-    const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: row.quote_id, area: PART_LOOKS_AREA, json }] });
-    if (refused) return c.json(refused, 409);
-    await c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
-      VALUES (?, ?, ?, datetime('now'))
-      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`)
-      .bind(row.quote_id, PART_LOOKS_AREA, json).run();
-    c.set("r6m02SavedQuoteId", row.quote_id);
-    return c.json({ funnels: [{ ...funnelOf(row), looks: next }] });
+    return storePartLooks(c, row, next);
   },
 };
