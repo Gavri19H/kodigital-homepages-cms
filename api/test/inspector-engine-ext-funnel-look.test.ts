@@ -275,7 +275,7 @@ describe("Look for the whole funnel", () => {
     expect(ui.puts()).toEqual([{ method: "PUT", url: ui.themeUrl, body: { theme_json: { ...ui.theme,
       card_defaults: { background_role: "accent", radius: "md", shadow: "sm" } } } }]);
     expect(ui.confirm).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^Use this look for every card in this funnel\? Parts that set their own look keep it\.$/i));
+      expect.stringMatching(/^Use this look for every card in this funnel\? This also replaces an exact card corner set for this funnel\. Parts that set their own look keep it\.$/i));
     expectWritePaths(ui, ["card_defaults.background_role", "card_defaults.radius", "card_defaults.shadow"]);
   });
 
