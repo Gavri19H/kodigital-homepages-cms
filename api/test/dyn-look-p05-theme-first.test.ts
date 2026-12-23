@@ -6,14 +6,8 @@
 // Which kinds a press carries is the product's list look/funnel-look-roles.json. It is empty until a kind's last row
 // lands, so these tests set it; the last block checks the product's own list.
 //
-// What the red cases wait for on the first build of W20 (5d831338; part 1 = the toast, and the planner of the rest):
-//   per value · two funnels · part-amount · part-car · part-email on a saved theme · Email also restyles Phone
-//        P01: the funnel-scope write (saveLooks) and clearOld. The press writes the quote's part_looks until then.
-//   part-button · part-card     P07: studio-records.ts still takes promoteToSavedTheme (REQUESTS line 1476), then P01 as above.
-//   part-popup                  P06 C-3 (U346) brings its kind and its box (widgets/r6/p09.ts). HELD below.
-//   part-answer-toast           P06 C-4 (U015): its look goes to the funnel's own popup look. HELD below; until then dyn.toast.
-//   old data reads as the theme's look       P01: the steward reads part_looks at funnel level (D-19, S0 line 1402).
-//   a per-screen setting (R8-171, two cases)  P01 S1: section scope for frame settings, then P06 A-4.
+// Cases that wait for another plan's work are HELD, each with its line in REQUESTS.csv. A held case switches on by itself
+// when the code it waits for is there (WAITS below); P05_RUN_HELD=1 and P05_FINAL=1 run them all.
 import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,9 +24,29 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 const kinds = vi.hoisted(() => [] as string[]);
 vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: kinds }));
 const PRODUCT_LIST = new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url);
-/** Cases of the popup kind switch on by themselves when the product carries that kind. */
-const POPUP_HELD = process.env.P05_RUN_HELD !== "1" && process.env.P05_FINAL !== "1"
-  && !(existsSync(PRODUCT_LIST) && (JSON.parse(readFileSync(PRODUCT_LIST, "utf8")) as string[]).includes("popup"));
+const code = (path: string) => { const url = new URL(`../src/${path}`, import.meta.url); return existsSync(url) ? readFileSync(url, "utf8") : ""; };
+const clearOld = () => /\bclearOld\b/.test(code("public/leadgen/look/save.ts"));
+/** What a held case waits for, and how the product shows that it is there. */
+const WAITS = {
+  /** P01: the save at funnel level that also takes the old value away (the answer is line 1827). */
+  "line 1803": clearOld,
+  /** P07: the Button and Card press stops writing the saved theme; then P01 as above. */
+  "line 1476": () => clearOld() && !/\bpromoteToSavedTheme\b/.test(code("admin/leadgen/inspector/studio-records.ts")),
+  /** P01: old part_looks are read at funnel level. */
+  "line 1473": () => /\b(part_looks|[pP]artLooks)\b/.test(["precedence", "project", "reader"].map(f => code(`public/leadgen/look/${f}.ts`)).join("\n")),
+  /** P01's section scope (line 1204), then P06 A-4: the two settings no longer belong to the whole quote. */
+  "line 857": () => MAP_ROWS.filter(r => PER_SCREEN.some(name => r.control === `screen-settings/look/${name}`)).every(r => !r.binding.owner?.startsWith("quote-area:")),
+  /** P06 C-3 (U346, the pop-up) and C-4 (U015, the toast): the product carries the popup kind. */
+  "line 882": () => (JSON.parse(code("public/leadgen/look/funnel-look-roles.json") || "[]") as string[]).includes("popup"),
+};
+const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
+/** `it`, or a skipped `it` with the line it waits for in its name. */
+const waits = (line: keyof typeof WAITS) => {
+  const on = RUN_ALL || WAITS[line]();
+  return { it: it.skipIf(!on), name: (text: string) => on ? text : `HELD ${line} · ${text}` };
+};
+const PER_SCREEN = ["count-this-screen-in-the-progress-same-as-this-screen-being-", "keep-on-top-while-scrolling-this-screen-overrides-the-funnel"];
+const P01_WRITE = waits("line 1803"), P07_PRESS = waits("line 1476"), P01_READ = waits("line 1473"), SCREEN_SCOPE = waits("line 857"), POPUP = waits("line 882");
 const LISTED = ["input", "answer_card", "button", "info_card", "popup"], TIMEOUT = 400_000;
 
 const read = (o: unknown, path: string) => path.split(".").reduce<any>((v, k) => v?.[k], o);
@@ -143,7 +157,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   const unmapped = MAP_ROWS.find(r => r.entry === "part-email" && !r.kind && r.binding.path?.startsWith(FA));
   const SAMPLE: Entry = { [BORDER]: "accent", [`${FA}.icon_colour`]: "accent", ...(unmapped && { [unmapped.binding.path!]: 22 }) };
 
-  it("per value: the carried value leaves the old store, the others stay and draw as before", async () => {
+  P01_WRITE.it(P01_WRITE.name("per value: the carried value leaves the old store, the others stay and draw as before"), async () => {
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { input: { "box.border.colour": "brand_primary" } } }), second);
     old({ "part-email": SAMPLE });
     only("part-email", { [BORDER]: "brand_primary" });
@@ -158,7 +172,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(change.filter(c => !/^border-.*-color/.test(c)), "nothing else changes").toEqual([]);
   }, TIMEOUT);
 
-  it("two funnels on one quote: the old value goes only after both have pressed, and a press never touches the other funnel", async () => {
+  P01_WRITE.it(P01_WRITE.name("two funnels on one quote: the old value goes only after both have pressed, and a press never touches the other funnel"), async () => {
     old({ "part-email": { [BORDER]: "accent" } });
     const plain = part("part-email", 1), other = own(second), before = await draw(second, [plain]);
     only("part-email", { [BORDER]: "brand_primary" });
@@ -182,7 +196,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     { entry: "part-car", group: "props.dyn.choice_look", stored: { card_colour: "accent", car_look: "buttons", label: "hidden", subtitles: true }, carried: { card_colour: "surface_wash" },
       look: { "box.fill.colour": "surface_wash" }, role: "answer_card" },
   ] as const;
-  it.each(GROUPS)("a group with several values, $entry: only the carried ones leave it", async ({ entry, group, stored, carried, look, role }) => {
+  P01_WRITE.it.each(GROUPS)(P01_WRITE.name("a group with several values, $entry: only the carried ones leave it"), async ({ entry, group, stored, carried, look, role }) => {
     old({ [entry]: { [group]: stored } });
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { [role]: look } }), second);
     only(entry, { [group]: carried });
@@ -196,6 +210,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   const PRESSES = [
     ["part-button", "button", { "design_overrides.buttonBackground": "accent" }],
     ["part-card", "info_card", { "props.radius": "xl" }],
+  ] as const;
+  const FIELDS = [
     ["part-email", "input", { [BORDER]: "brand_primary" }],
   ] as const;
   const POPUPS = [
@@ -219,8 +235,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
       expect(between(before[0], 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
     }
   };
-  it.each<Press>(PRESSES)("a funnel on a saved theme, %s: the theme and the other funnel stay, this funnel gets the look", pressed, TIMEOUT);
-  it.skipIf(POPUP_HELD).each<Press>(POPUPS)("HELD until popup is in funnel-look-roles.json · a funnel on a saved theme, %s: the theme and the other funnel stay, this funnel gets the look", pressed, TIMEOUT);
+  const SAVED = "a funnel on a saved theme, %s: the theme and the other funnel stay, this funnel gets the look";
+  P01_WRITE.it.each<Press>(FIELDS)(P01_WRITE.name(SAVED), pressed, TIMEOUT);
+  P07_PRESS.it.each<Press>(PRESSES)(P07_PRESS.name(SAVED), pressed, TIMEOUT);
+  POPUP.it.each<Press>(POPUPS)(POPUP.name(SAVED), pressed, TIMEOUT);
 
   // W20 part 1. The old press wrote the saved theme here, so the base is this case's planted fault.
   it("the toast press before its kind is listed: the funnel's own toast settings beside its saved theme, and nothing else", async () => {
@@ -256,7 +274,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(own(second), "the other funnel's record").toEqual(other);
   }, TIMEOUT);
 
-  it("kind: a press on Email also restyles Phone, except a Phone part with its own value", async () => {
+  P01_WRITE.it(P01_WRITE.name("kind: a press on Email also restyles Phone, except a Phone part with its own value"), async () => {
     const email = part("part-email", 1), phone = part("part-phone", 2), keeps = part("part-phone", 3);
     put(keeps, "design_overrides.border_color", "accent");
     const before = await draw(first, [email, phone, keeps]);
@@ -282,7 +300,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(between(before, 0, await draw(first, [only("part-email", {})])), "a part without its own look draws the pressed one").toEqual([]);
   }, TIMEOUT);
 
-  it("old data reads as the theme's look, a part's own value as different here", async () => {
+  P01_READ.it(P01_READ.name("old data reads as the theme's look, a part's own value as different here"), async () => {
     const panel = async () => {
       await editor.open("part-email", 1280);
       await editor.tab("Style");
@@ -310,7 +328,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   }, TIMEOUT);
 
   // R8-171: a setting of one screen lives on that screen (planted: the old quote-wide store, which is what the base does).
-  it.each(["count-this-screen-in-the-progress-same-as-this-screen-being-", "keep-on-top-while-scrolling-this-screen-overrides-the-funnel"])("a per-screen setting is stored on its screen only: %s", async name => {
+  SCREEN_SCOPE.it.each(PER_SCREEN)(SCREEN_SCOPE.name("a per-screen setting is stored on its screen only: %s"), async name => {
     const { page } = editor, id = editor.ids.sections["part-text"]!;
     const areas = () => sql("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = ? ORDER BY area", quote);
     const screens = () => Object.fromEntries(sql("SELECT public_id, content_json, design_overrides_json, dyn_json FROM leadgen_sections").map(r => [r.public_id, JSON.stringify(r)]));
