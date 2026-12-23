@@ -100,7 +100,7 @@ import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { markupRecord } from "./look/reader";
 import { partLookRows } from "./look/write-through";
-import { flattenComponents, LEADGEN_MAX_CONTAINER_DEPTH } from "./components/content-schema";
+import { flattenComponents, isChildrenBearingType, LEADGEN_MAX_CONTAINER_DEPTH } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
 // warning (frame_scope_component) already reads.
@@ -1041,6 +1041,23 @@ function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): L
 }
 
 type PageMarkup = { nodes: LeadgenComponentNode[]; answers?: ReturnType<typeof projectSectionComponents> };
+type PageLooks = { saved?: Looks; funnel?: Looks; parts?: readonly unknown[] };
+
+// partLookSheet walks every child. At the renderer's depth limit only leaves still draw.
+// Trim corrupt trees for CSS alone, keeping the pack and hydration inputs untouched.
+function drawnParts(parts: readonly unknown[], depth = 1): readonly unknown[] {
+  if (depth > LEADGEN_MAX_CONTAINER_DEPTH) {
+    const leaves = parts.filter(node => !isChildrenBearingType((node as LeadgenComponentNode | null)?.type));
+    return leaves.length === parts.length ? parts : leaves;
+  }
+  let trimmed: unknown[] | undefined;
+  parts.forEach((node, i) => {
+    if (!node || typeof node !== "object" || !("children" in node) || !Array.isArray(node.children)) return;
+    const children = drawnParts(node.children, depth + 1);
+    if (children !== node.children) (trimmed ??= parts.slice())[i] = { ...node, children };
+  });
+  return trimmed ?? parts;
+}
 
 // The ordered `<section data-lg-section …>` list — wrapper contract EXACTLY
 // per 03 §3.2 (data-lg-section + data-lg-section-id + data-lg-index +
@@ -1223,7 +1240,7 @@ export function dynamicPageCss(
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
   // draw-api v1 §2/§8: the saved theme's looks and the funnel's own (theme_json.looks; D9: the funnel's value wins per
   // key). Their sheet and the parts' look sheet come LAST; nothing stored → nothing added (bytes unchanged).
-  looks?: { saved?: Looks; funnel?: Looks },
+  looks?: PageLooks,
   markup?: readonly PageMarkup[],
   marker?: boolean,
 ): string {
@@ -1256,7 +1273,8 @@ export function dynamicPageCss(
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
     themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
-    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design });
+    partLookSheet(LOOK_SCOPE, looks?.parts ? drawnParts(looks.parts) : visible.sections.flatMap(section => section.components),
+      breakpoints, { design });
 }
 
 function dynamicRuntimeTags(
@@ -1264,7 +1282,7 @@ function dynamicRuntimeTags(
   framePacks: readonly string[] = [],
   frameCss = "",
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
-  looks?: { saved?: Looks; funnel?: Looks },
+  looks?: PageLooks,
   markup?: readonly PageMarkup[],
   marker?: boolean,
 ): string {
@@ -1446,6 +1464,7 @@ function renderFunnelShell(
     dynamicPage,
   );
   const header = drawn.header?.[0]?.section;
+  let headerNodes: LeadgenComponentNode[] = [];
   let headerSlots: RenderQuoteFrameInput["headerSlots"];
   if (dynamicPage && composition?.frame.header.enabled && header && config.header) {
     const nodes = parseSectionComponents(header.content_json);
@@ -1463,6 +1482,7 @@ function renderFunnelShell(
       errorBoundFields: new Set(), answerKeyClaims,
     }, partId));
     headerSlots = renderHeaderSlots(parts, config.header.slots);
+    if (Object.keys(headerSlots).length) headerNodes = nodes;
   }
 
   // (b) the client render config, baked in-request
@@ -1516,7 +1536,7 @@ function renderFunnelShell(
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
         dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
-        looks, markup, marker) :
+        { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
