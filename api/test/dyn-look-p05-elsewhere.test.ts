@@ -5,7 +5,7 @@
 //   2. "Card around it" only puts the part into a new card part, or takes that card away.
 //   3. Which messages, marks and buttons show, and for how long, changes no style of the toast; the eye on the password and
 //      the button's place on the screen store nothing but themselves.
-// The other three have their proof in older tests: screen-settings/look/show-as in fbc-1-20-popup-rules, the disclosure text
+// The other three have their proof in older tests: screen-settings/look/show-as in dyn-l7-show-as (what it stores), the disclosure text
 // in leadgen-disclosure-popup, Generate (theme-frame/logos/images/btns-6) in fbc-8b-18-bind-frame.
 // part-headline "side by side" is a look that is still filed as behaviour; it is one of the 18 guarded rows of the refile test.
 // The values are the old editor's own saves (P05_STATE/oldside-*.json), never the map's.

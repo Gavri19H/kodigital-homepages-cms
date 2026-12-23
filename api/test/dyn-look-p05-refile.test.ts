@@ -202,7 +202,7 @@ async function drawDocument(rows: MapRow[], done: Done) {
   const [base, again] = [await draw(), await draw()];
   for (const [n, row] of rows.entries()) {
     if (n && rows[n - 1]!.entry !== row.entry) done(rows[n - 1]!.entry);
-    const values = valuesOf(row);
+    const values = row.control === STEP_NAMES ? otherNames(h) : valuesOf(row);
     if (typeof values === "string") { results.get(row.control)!.unmeasured = values; continue; }
     /** The document with the value, compared with `from` (two drawings of it without the value). */
     const look = async (v: (typeof values)[number], [first, second]: [typeof base, typeof base]): Promise<Changes> => {
@@ -237,6 +237,15 @@ async function drawDocument(rows: MapRow[], done: Done) {
   done(rows.at(-1)!.entry);
 }
 class NotStored extends Error {}
+/** The captured save of "+ Add step" replaces the whole list by one step without screens, so no step is the current one any
+ *  more. What the row holds is the names: the same steps are drawn with other names. */
+const STEP_NAMES = "theme-progress/style/step-names-named-steps";
+function otherNames(h: Obj): ReturnType<typeof valuesOf> {
+  const row = h.db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=? AND area='progress'").get(h.funnel.quote_id);
+  const steps = JSON.parse(row?.json || "{}").sections?.segments as Obj[] | undefined;
+  if (!steps?.length) return "the drawn funnel has no named steps";
+  return [{ option: "other names", writes: [{ owner: "quote-area:progress", path: "sections.segments", value: steps.map((s, i) => ({ ...s, label: `Other name ${i + 1}` })) }] }];
+}
 /** What a control needs beside it before its value is a record the product accepts; both drawings have it. */
 const BESIDE: Record<string, Write[]> = {
   "theme-header/header/logo": [{ owner: "frame", path: "header.logo_media_id", value: "hero.webp" }],
