@@ -770,7 +770,7 @@ export async function leadgenSectionsNewPage(c: UiContext): Promise<Response> {
 // per-Offer labels fetch the old mapping grid needed returns with the D2
 // §8.7 mapping panel; D1 renders the summary + preserves answer_maps.)
 export async function leadgenSectionEditorPage(c: UiContext): Promise<Response> {
-  const idParam = c.req.param("id") ?? "";
+  const idParam = c.req.param("id") ?? c.req.query("section") ?? ""; // ?section= : the developer page
   // S2-B4: the editor opens the read-back view (a mapped look control shows its value from the part's new key).
   const got = await apiJson<SectionDetail>(
     c.env,

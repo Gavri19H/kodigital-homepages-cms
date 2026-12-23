@@ -327,6 +327,13 @@ it("opens the shipped panels without writing, then saves each Studio edit to its
     });
     expect(ui.client.collectOwners()).toEqual([]);
     const screenRow = (label: string) => document.querySelectorAll('[data-outline-row="screen"]').find(el => el.textContent === label);
+    // Layers lists only the open section (D-02); the funnel's screens open from the top bar's ⋯ until they move to Quote › Screens.
+    expect(screenRow("Original screen")).toBeUndefined();
+    const entry = document.querySelectorAll("button").find(button => button.textContent === "Funnel screens");
+    expect(entry, "Funnel screens in the top bar's ⋯").toBeTruthy();
+    entry!.click();
+    (entry as { onclick?: () => void }).onclick?.(); // the small test page runs listeners only; a browser runs onclick too
+    await vi.waitFor(() => expect(screenRow("Original screen")).toBeDefined());
     screenRow("Original screen")!.click();
     document.querySelector("[data-outline-settings]")!.click();
     const pageName = field(document, outline, "Screen name").querySelector("input")!;
@@ -352,7 +359,7 @@ it("opens the shipped panels without writing, then saves each Studio edit to its
     const partName = field(document, outline, name).querySelector("input")!;
     partName.value = "Intro for editors";
     partName.fire("input");
-    await vi.waitFor(() => expect(document.querySelector('[data-outline-qid="intro"] [data-outline-row="part"]')!.textContent).toBe("Intro for editors"));
+    await vi.waitFor(() => expect(document.querySelector('[data-outline-qid="intro"] [data-outline-row="part"]')!.textContent).toBe("Text Intro for editors")); // plain name, then the typed name in place of the first words
     expect(writes()).toHaveLength(writesBeforePart);
     expect((await save()).status).toBe(200);
     const partPatch = JSON.parse(String(writes().at(-1)![1].body));

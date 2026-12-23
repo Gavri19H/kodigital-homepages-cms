@@ -184,7 +184,11 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
     keys: tabKeys(role, group, scope).flatMap(key => {
       const hit = RESOLVE(key);
       const spec = hit && lookSpecOn(hit.spec, role); // v2: a per-role value (enum_per_role) as this role's choices
-      const control = spec && lookControl(spec);
+      // One element, several parts: each part offers only the drawings its own rows hold (ST-184). Its other settings stay.
+      const values = key === "place.variant" && rows !== MAP_ROWS ? new Set(rows.filter(r => r.kind === "look" && r.role === role).flatMap(r => Object.values(r.options).flatMap(o => o[key] ?? []))) : undefined;
+      const full = spec && lookControl(spec);
+      const control = values && full?.kind === "select" ? { ...full, options: full.options.filter(v => values.has(v)) } : full;
+      if (values?.size === 0) return [];
       return hit && control ? [{ key, label: hit.label, control }] : [];
     }),
   }));

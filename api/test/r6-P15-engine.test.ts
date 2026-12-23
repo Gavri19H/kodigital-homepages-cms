@@ -98,6 +98,8 @@ describe.skipIf(!existsSync(directory))("walk snapshot through the V2 editor", (
     const content = JSON.parse(stored.content_json);
     const before = JSON.stringify(content);
     const document = miniDocument(html);
+    // Design: PLAN-P07 WI-03. The switch for the setting sources is a developer tool: only the developer page keeps its row.
+    document.documentElement.setAttribute("data-developer", "");
     const values = new Map<string, string>();
     const localStorage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) };
     const window = { location: { search: "?inspector=2" }, localStorage } as any;

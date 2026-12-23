@@ -4,6 +4,7 @@ import { module as addPart } from "../src/admin/leadgen/studio/add-part";
 import { module as libraryBox } from "../src/admin/leadgen/studio/library-box";
 import { module as preview } from "../src/admin/leadgen/studio/preview";
 import { module as play } from "../src/admin/leadgen/studio/play";
+import { miniDocument } from "./helpers/mini-dom";
 
 const cases = [
   { mod: outline, key: "outline", region: "left", root: /^<section\b[^>]*\sclass="studio-outline"/ },
@@ -34,7 +35,11 @@ describe("Studio modules", () => {
   it("mounts the funnel preview from the top region", () => {
     expect(preview.key).toBe("preview");
     expect(preview.region).toBe("top");
-    expect(preview.html({} as never)).toContain("Preview in");
+    // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): "Preview in" is gone from the bar; ▶ Preview opens the
+    // overlay, which has the Theme list (PLAN-P07 WI-01 + WI-14a). The Funnel picker stays, in ⋯.
+    const controls = miniDocument("<body>" + preview.html({} as never) + "</body>");
+    expect(controls.querySelectorAll("label, button").filter(node => node.textContent.includes("Preview in"))).toEqual([]);
+    expect(controls.querySelector("[data-preview-in]")).toBeTruthy();
     expect(preview.css).toContain(".studio-preview-canvas");
     expect(preview.script).toContain("window.__LG_INSPECTOR__.module('preview'");
   });

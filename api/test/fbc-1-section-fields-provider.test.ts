@@ -108,6 +108,8 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     const save = () => ui.submit(url, { method: "PATCH", headers: { "Content-Type": "application/json" } });
     const writes = () => fetch.mock.calls.filter(([, init]) => init?.method && init.method !== "GET");
     const patch = () => JSON.parse(String(writes().at(-1)![1].body));
+    // The page opens on its Section view a moment after it loads. Wait for that, as a person does.
+    await new Promise(resolve => setImmediate(resolve));
     return { ...ui, panel, input, edit, save, patch, writes, document };
   }
 

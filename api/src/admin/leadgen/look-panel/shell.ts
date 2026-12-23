@@ -109,7 +109,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     }
     if (control.kind === "number") {
       var wrap = el("span", { "data-look-control": "number" });
-      var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step) });
+      // The browser sizes a number field for its largest number only; the grey theme value also carries its unit ("2 px").
+      var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step), style: "min-width:11ch" });
       var n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
       field.value = isFinite(n) ? String(n) : "";
       if (greyValue !== undefined) field.setAttribute("placeholder", show(greyValue, control));
@@ -191,7 +192,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     return { nodes: nodes, refresh: refresh };
   }
 
-  // What a kind gets for one value (kinds/index.ts KindCtx). `raw` is the model's control, `twin` the row's desktop switch.
+  // What a kind gets for one value (kinds/index.ts KindCtx). "raw" is the model's control, "twin" the row's desktop switch.
   function context(key: string, raw: any, holder: any, onDesktop: boolean, twin: any): any {
     var full = onDesktop ? key + DESKTOP : key;
     var all: any[] = raw.kind === "switch" ? raw.alts : [raw];
@@ -264,7 +265,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   var hooks: any[] = (o.kinds && o.kinds.$hooks) || [];
 
   // One row of tabs above the open body, without a style sheet: each section's children join one wrapping flex box.
-  var HEAD = "order:0;flex:1 1 auto;width:auto;margin:0;padding:5px 2px;border:solid #E1E6EE;"
+  var HEAD = "order:0;flex:1 1 0;overflow-wrap:normal;width:auto;margin:0;padding:5px 2px;border:solid #E1E6EE;"
     + "font-size:10.5px;font-weight:600;text-align:center;cursor:pointer;";
   function edge(i: number): string { // one box around the row: only its ends are round and have a side border
     var first = i === 0, last = i === groups.length - 1;

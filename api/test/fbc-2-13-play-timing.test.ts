@@ -211,22 +211,27 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     expect(runtime.head!.textContent).toContain("[data-lg-back][hidden]+[data-play-back-preview]{display:inline-flex!important}");
   });
 
-  it("serves Play only in the new Studio and uses only its device for the visible preview", async () => {
+  // Design: proto-1280-studio.png draws nothing under the canvas; 01-INTEGRATION §5 "Developer tools: a separate developer page, linked from Advanced".
+  it("serves the test tools on the developer page only, and nothing under the Studio canvas", async () => {
     const section = await saveSection("Studio controls");
     const path = "/admin/leadgen/sections/" + section.public_id + "/edit";
     const classic = await page(db, path + "?inspector=1");
     expect(classic).not.toContain("data-play-controls");
     expect(classic).not.toContain("lg-play-document");
     const inspector = miniDocument(await page(db, path + "?inspector=2"));
-    expect(inspector.querySelector('[data-studio-module-region="canvas"] [data-play-screen]')).not.toBeNull();
+    const tools = ["[data-play-screen]", "[data-play-controls]", "[data-studio-events-panel]", "[data-sample-questions]", "[data-studio-overlay-toggle]"];
+    for (const tool of tools.slice(0, 4)) expect(inspector.querySelector('[data-studio-module-region="canvas"] ' + tool), tool).toBeNull();
+    expect(inspector.querySelector("[data-studio-overlay-toggle]")).toBeNull();
+    const developer = miniDocument(await page(db, "/admin/leadgen/developer?section=" + section.public_id));
+    for (const tool of tools) expect(developer.querySelector(tool), tool).not.toBeNull();
     expect(inspector.querySelector('[data-studio-topbar] [data-play-screen]')).toBeNull();
     expect(inspector.getElementById("lg-preview-frame")).toBeNull();
     expect(inspector.querySelectorAll("iframe.studio-preview-canvas")).toHaveLength(1);
-    expect(inspector.getElementById("lg-events-probe-frame")!.hidden).toBe(true);
-    expect(inspector.getElementById("lg-events-probe-frame")).not.toBeNull();
-    const script = inspector.querySelectorAll("script").find(tag => tag.textContent.includes("lg-play-document"));
+    expect(inspector.getElementById("lg-events-probe-frame")).toBeNull();
+    expect(developer.getElementById("lg-events-probe-frame")!.hidden).toBe(true);
+    const script = developer.querySelectorAll("script").find(tag => tag.textContent.includes("lg-play-document"));
     expect(() => new Script(script!.textContent)).not.toThrow();
-  });
+  }, 30000);
 
   it("boots the server's preview with unsaved draft fields and advances at 5,000 ms", async () => {
     const saved = await saveSection("Loading", { continue_timing: timer(12), dyn: reveal(2), display_mode: "popup" });

@@ -86,7 +86,8 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
-import { sectionFields, selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
+import { fillSectionView, sectionViewCss, timingBar } from "./studio/section-view";
+import { selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
 import { builderContent, builderStyles } from "./builder-design";
 import { inspectorClientScript, inspectorClientScriptServed, renderInspectorV2, type InspectorDesignOptions } from "./inspector/engine";
 import { lazyWidgetChunkUrl } from "./inspector/adapter";
@@ -102,7 +103,7 @@ import { STUDIO_SCREEN_ACTIONS_SCRIPT } from "./inspector/studio-screen-actions"
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
-import { module as outline } from "./studio/outline";
+import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
 import { module as preview } from "./studio/preview";
@@ -793,13 +794,15 @@ export const STUDIO_ROLE_LABELS: Record<(typeof FUNNEL_TOKEN_ROLES)[number], str
 // studio metadata (max depth rides along so the island never hardcodes it).
 // Wave 2 additions: the 14 §9.1 roles with labels + the DEFAULT design's
 // resolved role values (swatch chips; exact-match Convert for legacy hex).
-export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = []): string {
+export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = [], labels: Readonly<Record<string, string>> = {}): string {
   const resolved = resolveTokens(getFunnelDesign(null), null, null);
+  const types: Record<string, { label?: string }> = { ...tileMeta, ...studioTypeMeta() };
+  for (const [type, label] of Object.entries(labels)) if (types[type]) types[type] = { ...types[type], label };
   return (
     jsonBlob("lg-component-seeds", componentSeedTemplates()) +
     jsonBlob("lg-studio-meta", {
       max_depth: LEADGEN_MAX_CONTAINER_DEPTH,
-      types: { ...tileMeta, ...studioTypeMeta() },
+      types,
       ...(ruleFields.length ? { dyn_rule_fields: ruleFields } : {}),
       ...(mapsFillFields.length ? { maps_fill_fields: mapsFillFields } : {}),
       roles: resolved.roles,
@@ -4073,7 +4076,7 @@ export function renderSectionStudio(
   const inspectorHtml = inspector
     // C2: the screen itself (no part selected) opens the catalogue's screen entries (int/scr switcher).
     // INT-M18 ruling: one entries list = union of int/order's STUDIO_INSPECTOR_ENTRIES and int/scr's screen entries.
-    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector, lazyWidgetsUrl ? { ...inspectorOptions, served: true } : inspectorOptions) || '<div data-insp-root></div>'}` : legacy;
+    ? `<div data-insp-legacy hidden>${legacy}</div>${fillSectionView(renderInspectorV2(inspector, lazyWidgetsUrl ? { ...inspectorOptions, served: true } : inspectorOptions), view, mapsKeyConfigured) || '<div data-insp-root></div>'}` : legacy;
   const moduleStyles = inspector ? `<style data-studio-modules>${modules.map(mod => mod.css).filter(Boolean).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
@@ -4110,18 +4113,21 @@ export function renderSectionStudio(
     }, canvasTheme, false, true);
     return builderContent(`<div class="studio-root" data-builder data-builder-studio>
 ${workspaceHeader(view, summary, inspector)}
+${timingBar}
 <div class="builder-grid">
   <aside class="studio-cell-library">
-    ${tool(outline)}${looksTool(copyLookModule)}
-    <details data-part-palette><summary data-part-toggle>+ Add part</summary>${tool(addPart)}${tool(libraryBox)}</details>
+    <div class="studio-rail-tabs" role="tablist" aria-label="Rail"><button type="button" role="tab" data-rail-tab="layers" aria-selected="true">Layers</button><button type="button" role="tab" data-rail-tab="add" aria-selected="false">Add</button></div>
+    ${tool(outline)}<div data-rail-copy hidden>${looksTool(copyLookModule)}</div>
+    <details data-part-palette><summary></summary>${tool(addPart)}${tool(libraryBox)}</details>
     <div data-studio-library hidden><button type="button" data-add-component="QuestionGrid" data-add-starter="questions_one_screen"></button></div>
-    <div class="builder-group">Funnel</div>
-    ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}
+    <div data-rail-funnel hidden><div class="builder-group">Funnel</div>
+    ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
-  <main class="builder-desk"><div class="studio-cell-canvas">${canvas}</div>${tool(play)}</main>
+  <main class="builder-desk"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
+  <div class="studio-cell-canvas">${canvas}</div>${tool(play, false, "")}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
-    ${sectionFields(view, mapsKeyConfigured)}
+    <div data-bind-banner hidden role="status"></div>
     <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
     <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
     ${inspectorHtml}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
@@ -4131,9 +4137,9 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields)}
+${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels())}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
-<style data-builder-styles>${builderStyles}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+<style data-builder-styles>${builderStyles}${sectionViewCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
   return `<div class="studio-root">${topBar}
@@ -4813,6 +4819,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         }
         var previewTheme = typeof canvasThemeId === 'function' ? canvasThemeId() : '';
         if (previewTheme) { previewBody.theme_id = previewTheme; }
+        var previewDesign = document.getElementById('lg-preview-design');
+        if (previewDesign && previewDesign.value) { previewBody.design_id = previewDesign.value; }
         if (previewBody.continue_timing || previewBody.dyn || /"(button_look|hidden_typing|Checkout)"/.test(previewBody.content_json)) {
           previewBody.studio_canvas = true;
           var funnel = document.querySelector('[data-preview-in]'), version = document.querySelector('[data-preview-version]');
@@ -5485,9 +5493,11 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     openTab: function (name) {
       if (typeof name !== 'string') { return false; }
       var label = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-      if (['Content', 'Style', 'Animation', 'Action'].indexOf(label) === -1) { return false; }
+      if (['Content', 'Style', 'Animation', 'Action', 'Show when', 'Timing'].indexOf(label) === -1) { return false; }
       var entry = visibleInspectorEntry();
       var button = entry && entry.querySelector('[data-insp-tab-btn="' + label + '"]');
+      // Only the Section has a Timing tab.
+      if (!button && label === 'Timing' && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
       if (!button) { return false; }
       button.click();
       return true;
@@ -5620,6 +5630,8 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         JSON.stringify(canvasFrameContext()) !== canvasFrameKey) redrawCanvasDraft();
   };
   inspectorApi.studio.on('change', redrawCanvasDraft);
+  var canvasDesignSel = document.getElementById('lg-preview-design');
+  if (canvasDesignSel) { canvasDesignSel.addEventListener('change', redrawCanvasDraft); }
   var canvasThemeSel = document.getElementById('lg-preview-theme');
   if (canvasThemeSel) {
     canvasThemeSel.addEventListener('change', function () {
@@ -8562,7 +8574,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var chip = document.querySelector('[data-studio-validation-chip]');
     if (chip) {
       chip.setAttribute('data-issue-count', String(issues.length));
-      chip.textContent = issues.length === 0 ? 'No issues' : (issues.length === 1 ? '1 issue' : issues.length + ' issues');
+      chip.textContent = ${inspector ? "issues.length ? 'Checks (' + issues.length + ')' : 'Checks'" : "issues.length === 0 ? 'No issues' : (issues.length === 1 ? '1 issue' : issues.length + ' issues')"};
     }
     var list = document.querySelector('[data-studio-validation-list]');
     if (!list) { return; }
@@ -10497,10 +10509,14 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function renderScopeHeader() {
     var header = document.querySelector('${inspector ? "[data-builder-scope]" : "[data-studio-scope-header]"}');${inspector ? `
     var count = document.querySelector('[data-used-count]');
+    var used = document.querySelector('[data-studio-usage]');
+    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' quote' : ' quotes');
     if (count) count.textContent = usageQuoteCount === null ? '' : '· ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');` : ""}
     if (!header) { return; }
     var node = selectedNode();
-    if (scopeState !== 'section' && !node) { scopeState = 'section'; }
+    if (scopeState !== 'section' && !node) { scopeState = 'section'; }${inspector ? `
+    // A choice picked on the canvas changes the selection without a 'select' event: studio/add-part.ts watches this.
+    header.setAttribute('data-scope', scopeState + (node ? ' ' + node.question_id : ''));` : ""}
     var nameEl = header.querySelector('[data-scope-editing-name]');
     var affectsEl = header.querySelector('[data-scope-affects]');
     var whatEl = header.querySelector('[data-scope-what-it-is]');
@@ -20412,7 +20428,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       mapped += live.required_mapped;${inspector ? " if (live.state === 'invalid' || live.state === 'incomplete') { publishable = false; }" : ""}
     }
     var complete = total > 0 && mapped === total;
-    badge.textContent = ${inspector ? "'Mapping ' + mapped + '/' + total" : "'Mapping ' + mapped + ' / ' + total + ' complete'"};
+    badge.textContent = ${inspector ? "'Offer mapping ' + mapped + '/' + total" : "'Mapping ' + mapped + ' / ' + total + ' complete'"};
     badge.setAttribute('data-mapping-complete', complete ? 'true' : 'false');
     badge.setAttribute('data-mapping-total', String(total));
     badge.setAttribute('data-publishable', ${inspector ? "publishable" : "complete"} ? 'true' : 'false');
@@ -22079,7 +22095,8 @@ ${inspector ? "" : `
         if (node && node.question_id) { selectComponent(node.question_id); focused = true; }
       }
       key = k.replace(/^.*\\./, '');
-      markSaveFieldControl(key);
+      markSaveFieldControl(key);${inspector ? `
+      if (!focused && window.__studio && window.__studio.revealField) { focused = window.__studio.revealField(document.getElementById(SAVE_FIELD_CONTROL_IDS[key])); }` : ""}
       fieldProblems.push({ path: k, message: String(fields[k]) });
     }
     // typeof-guarded (not a bare reference) — matches afterModelChange's own
@@ -22134,7 +22151,7 @@ ${inspector ? "" : `
         // navigation) PATCHes, never double-POSTs.
         if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? `
         saveBtn.disabled = true;
-        emitStudioEvent('saved', { body: res.body });
+        emitStudioEvent('saved', { body: res.body, sectionId: state.public_id, revision: state.revision });
         return Promise.resolve(ownerSave).then(function (complete) {
           saveBtn.disabled = false;
           res.ownersPending = complete === false;
