@@ -208,6 +208,18 @@ function watchWrites(page: Page) {
   };
 }
 
+/** The reviews' slides buttons tell the panel nothing by themselves: they are stored with the next change of another field of
+ *  their group (r6/p11.ts). So another field is touched that leaves its own value as it was. */
+const TOUCH: Readonly<Record<string, Readonly<Record<string, string>>>> = { "part-reviews/animation/slides": {
+  "Every 4 s": "the press alone stores nothing: 4 typed again in Seconds per slide",
+  Off: "the press alone stores nothing: On phones, visitors can swipe switched off and on again" } };
+async function touch(page: Page, name: string): Promise<void> {
+  const row = (id: string) => page.locator(`[data-insp-control="part-reviews/animation/${id}"] input`).first();
+  if (name === "Off") for (let i = 0; i < 2; i++) await row("on-phones-visitors-can-swipe").evaluate((el: any) => el.click());
+  else { await row("seconds-per-slide").fill(""); await row("seconds-per-slide").fill("4"); await row("seconds-per-slide").blur(); }
+  await page.waitForTimeout(120);
+}
+
 async function put(page: Page, control: Control, s: Sample): Promise<void> {
   const field = page.locator(`[data-insp-control="${control.row}"]`).locator(FIELDS).nth(s.field);
   const kind = await field.evaluate((el: any) => el.tagName === "SELECT" ? "select" : el.tagName === "BUTTON" ? "button" : el.type as string);
@@ -233,6 +245,7 @@ async function put(page: Page, control: Control, s: Sample): Promise<void> {
     await field.blur();
   }
   await page.waitForTimeout(120);
+  if (TOUCH[control.id]?.[s.name]) await touch(page, s.name);
   if (kind === "button" && /upload|library|^choose|pick from|choose an image/i.test(s.pressed)) await giveFile(page, await files, /font/i.test(s.pressed));
   if (kind === "button" && /^(\+ ?)?add\b/i.test(s.pressed)) await fillNewEntry(page, control);
   // "Custom (drag the edge)" of a height only shows the handle on the canvas: the drag stores the value.
@@ -799,7 +812,7 @@ async function drive(context: BrowserContext, place: Place, control: Control, ou
       if (!got) continue;
       const { stored, writes, ...how } = got;
       (out.captures[control.id] ??= {})[name] = neutral(stored, { ...known, ...place.names?.() });
-      (out.requests[control.id] ??= {})[name] = { ...how, writes: writes.map(({ method, path, body }) => ({ method, path, body })) };
+      (out.requests[control.id] ??= {})[name] = { ...how, ...TOUCH[control.id]?.[name] && { also: TOUCH[control.id]![name] }, writes: writes.map(({ method, path, body }) => ({ method, path, body })) };
     }
   } catch (e) { fail(e); } finally { await page.close(); }
 }
