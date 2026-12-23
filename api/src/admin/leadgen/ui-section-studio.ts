@@ -10976,7 +10976,8 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // 1500px under the pointer, so a double-click edited another card, and the
   // focus in the inspector made the canvas Delete key do nothing).
   function selectChoice(qid, value, index, fromCanvas) {
-    if (typeof clearDisarm !== 'undefined') { clearDisarm(); }
+    if (typeof clearDisarm !== 'undefined') { clearDisarm(); }${inspector ? `
+    var pickedBefore = [selectedQuestionId, selectedChoiceValue, selectedChoiceIndex].join('|');` : ""}
     selectedQuestionId = qid || null;
     var node = selectedNode();
     if (!node || typeMeta(node.type).choice !== true) { selectComponent(qid); return; }
@@ -10993,7 +10994,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // old standalone 'choices' tab) — open Content, not a dead panel key.
     setInspectorTab('content');
     // populateInspector/setInspectorTab may have re-scoped — re-assert CHOICE.
-    scopeState = 'choice';
+    scopeState = 'choice';${inspector ? `
+    // The panel and Layers follow an answer like any other part (selectComponent). The same answer again changes nothing.
+    if ([selectedQuestionId, selectedChoiceValue, selectedChoiceIndex].join('|') !== pickedBefore) {
+      if (inspectorApi.select) { inspectorApi.select(node); }
+      emitStudioEvent('select', { qid: selectedQuestionId });
+    }` : ""}
     if (fromCanvas === true) { markCurrentChoiceRow(); } else { focusChoiceRow(selectedChoiceKey()); }
     renderScopeHeader();
     updateCanvasToolbar();
@@ -18501,8 +18507,11 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       if (cardEl && el.contains(cardEl) && typeMeta(el.getAttribute('data-component-type')).choice === true &&
           !(typeof isVehicleSourceQid === 'function' && isVehicleSourceQid(el.getAttribute('data-question-id')))) {
         if (typeof canvasIsCurrent !== 'undefined' && !canvasIsCurrent() && !canvasCardMatchesPaint(el.getAttribute('data-question-id'), choiceKeyOfEl(cardEl))) { canvasBehindRefusal(); return; }
-        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);${inspector ? `
-        if (el.getAttribute('data-component-type') === 'ImageCardAnswerGrid' && ev.target.closest('.lg-card-img, .lg-card-img-placeholder')) {
+${inspector ? `        // Like a picture part: the first press picks the answer, a press on the picked one opens the pictures window.
+        var pickedChoice = selectedQuestionId === el.getAttribute('data-question-id') ? selectedChoiceKey() : null;
+` : ""}        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);${inspector ? `
+        if (pickedChoice && pickedChoice.value !== null && pickedChoice.value === selectedChoiceValue && pickedChoice.index === selectedChoiceIndex &&
+            el.getAttribute('data-component-type') === 'ImageCardAnswerGrid' && ev.target.closest('.lg-card-img, .lg-card-img-placeholder')) {
           inspectorApi.studio.openMediaPicker({ qid: el.getAttribute('data-question-id'), value: choiceKeyOfEl(cardEl) });
         }` : ""}
         return;
