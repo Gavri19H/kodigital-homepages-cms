@@ -122,6 +122,15 @@ describe("a refused value can be corrected where the page leads", () => {
 });
 
 describe("the title typed last is stored", () => {
+  it.each(HOMES)("4. first in the %s, then in the Section", async home => {
+    const id = sections[home];
+    await open(id);
+    await typeAt(home, "Typed first");
+    await typeInSection("headline", "Typed last");
+    expect(await save(id)).toEqual([{ status: 200, sent: { headline_text: "Typed last" } }]);
+    expect(await stored(id)).toEqual({ ...START, headline_text: "Typed last" });
+  }, TIMEOUT);
+
   it.each(HOMES)("4. first in the Section, then in the %s", async home => {
     const id = sections[home];
     await open(id);
