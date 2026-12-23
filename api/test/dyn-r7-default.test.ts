@@ -119,9 +119,14 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
     for (const tool of ["[data-play-screen]", "[data-screen-timeline]"]) {
       expect(controls.querySelector(".builder-desk " + tool), tool).toBeNull();
     }
+    // Studio, made simple (checklist D-06): the pickers stand in Section › Content, once, in no form of their own.
+    const page = miniDocument(content); // the Section panel stands below the part above
     for (const key of ["activity", "vertical"]) {
-      expect(controls.querySelector('details[open] select[name="' + key + '"]')).toBeTruthy();
+      expect(page.querySelectorAll('select[name="' + key + '"]').length, key).toBe(1);
+      expect(page.querySelector('[data-insp-entry="section-settings"] [data-insp-tab="Content"] select[name="' + key + '"]'), key).toBeTruthy();
+      expect(page.querySelector('details select[name="' + key + '"]'), key).toBeFalsy();
     }
+    expect(content.includes("Section details"), "Section details").toBe(false);
     for (const marker of ["data-answer-status", "data-preview-design", "data-screen-timeline", "data-vehicle-headline-tip"]) {
       expect(content.split(marker).length - 1, marker).toBe(1);
     }
