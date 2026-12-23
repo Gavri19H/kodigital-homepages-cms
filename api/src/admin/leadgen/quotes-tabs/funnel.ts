@@ -1836,9 +1836,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
-      var step1 = frameDirty
-        ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })${inspectorHost ? `
-        : savePageFrame();` : `
+      var step1 = ${inspectorHost ? `savePageSettings(funnelBase).then(function () {
+        return frameDirty
+          ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
+          : { ok: true, body: null };
+      });` : `frameDirty
+        ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
         : Promise.resolve({ ok: true, body: null });`}
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
@@ -5194,16 +5197,27 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
-  ${inspectorHost ? `// The host tracks its own changes, including chip clicks. Its frame provider
-  // synchronizes Templates on success and retains the draft on failure.
-  function savePageFrame() {
+  ${inspectorHost ? `// Templates and the host both write the whole frame. When Templates
+  // owns this write, keep the host's frame draft for its own Save.
+  function savePageSettings(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
-    var skipped = { ok: true, body: null };
-    if (!inspector || !inspector.saveOwners) return Promise.resolve(skipped);
-    return inspector.saveOwners({ except: ['theme', 'funnel-theme', 'site', 'section',
-      'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'] }).then(function (report) {
-      if (report.failed.length) throw new Error(report.failed[0].message);
-      return skipped;
+    if (!inspector && !root.querySelector('[data-insp-host]')) return Promise.resolve();
+    if (!inspector || inspector.failed || !inspector.saveOwners) {
+      return Promise.reject(new Error('Settings could not be saved. Reload and try again.'));
+    }
+    var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
+    if (frameDirty) except.push('frame');
+    return inspector.saveOwners({ except: except }).then(function (report) {
+      if (report.failed.length) {
+        throw new Error(report.failed.map(function (failure) {
+          var name = failure.owner === 'theme' || failure.owner === 'funnel-theme' ? 'Theme'
+            : failure.owner === 'frame' ? 'Frame' : 'Settings';
+          return name + ' changes were not saved. ' + failure.message;
+        }).join(' '));
+      }
+      if (funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
+        throw new Error('The selected funnel changed. Review your changes and save again.');
+      }
     });
   }
   ` : ""}function markDirtyFor(el) {

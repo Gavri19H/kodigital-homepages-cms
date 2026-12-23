@@ -27,7 +27,7 @@ export function dynFrameCss(
   if (!frame) return "";
   let css = "";
   const bg = frame.background;
-  const sideMargin = frame.mobile.side_margin_px;
+  const sideMargin = frame.mobile.side_margin_px ?? 0;
   if (bg.style === "flat" && bg.image_media_id === null && !(isFramePixelCount(sideMargin, 1))) {
     css += `@media (max-width: ${breakpoints.mobileMax}){` +
       '#lg-funnel-root [data-frame-region="background"]{background:none}}';
