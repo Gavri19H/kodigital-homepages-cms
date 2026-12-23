@@ -11,15 +11,11 @@ import {
   LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookUnitsFor,
 } from "../../../../../public/leadgen/dynamic/r6-m02/look-units";
 import { ACTION_LOOK_ENTRIES, M02_ENTRY_SET, PART_LOOK_TYPES } from "../../../../../public/leadgen/dynamic/r6-m02/looks";
+import { FUNNEL_LOOK_HEADING, FUNNEL_LOOK_HINT, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../../adapter";
 
 export const WIDGET_ID = "r6-m02";
-// At most 4 words each (PLAN-P05 W27; P07's text lint). The hint is one line of at most 12.
-export const FUNNEL_LOOK_HEADING = "Whole funnel look";
-export const USE_CAPTION = "Use for whole funnel";
-export const RESET_CAPTION = "Reset to theme";
-const FUNNEL_LOOK_HINT = "Parts with their own look keep it.";
 
 // FULL-U1 (sweep B1): per kind, what the reset never removes (lookResetKeeps) and the content lists whose items lose
 // only their look fields (LOOK_RESET_KEEPS).

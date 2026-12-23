@@ -3,6 +3,8 @@ import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/l
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
+import { funnelOwnBody } from "../../../public/leadgen/dynamic/r6-m02/funnel-look";
+import { RESET_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
 import type { sectionRowToApi } from "../sections-handlers";
 import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
@@ -95,8 +97,8 @@ export function studioRecordsScript(): string {
     entry.id, { name: entry.name.toLowerCase(),
       targets: FUNNEL_DEFAULT_TARGETS[entry.id]!.map(({ from, path, clears }) => ({
         from, path, clears,
-        // FULL-U1 (sweep B2, ruling C-34): on a funnel that uses a saved theme the default is written to that theme;
-        // its button fill lives in button_style (ThemeRecord), every other key under the same path.
+        // On a funnel that uses a saved theme the default stands beside it, at the saved theme's own places:
+        // the button fill lives in button_style (ThemeRecord), every other key under the same path.
         saved: path === "button_defaults.fill" ? "button_style.fill" : path,
         // The values the funnel-wide default can store (theme.ts THEME_BUTTON_STYLES); a part look outside them
         // (Text link) is never sent.
@@ -903,6 +905,7 @@ export function studioRecordsScript(): string {
   if (typeof inspector.action === 'function') {
     var looks = ${jsonForScriptTag(looks)};
     var promotions = Promise.resolve();
+    var funnelOwnBody = ${embedFn(funnelOwnBody)};
     Array.prototype.forEach.call(root.querySelectorAll('[data-insp-entry]'), function (panel) {
       var id = panel.getAttribute('data-insp-entry');
       if (own(looks, id)) return;
@@ -932,44 +935,64 @@ export function studioRecordsScript(): string {
       Object.keys(body.fields || {}).forEach(function (key) { reasons.push(body.fields[key]); });
       lookMessage(reasons.length ? reasons.join(' ') : error.message || String(error));
     }
-    function promoteToSavedTheme(look, values, reference) {
+    // The look's values in a theme record of the funnel; returns the paths that changed.
+    function putDefaults(record, look, values) {
+      var paths = [];
+      look.targets.forEach(function (target) {
+        if (copyPath(record, values, target.path.split('.'), 0)) paths.push(target.path);
+      });
+      // An exact corner size wins over the named one, so the card would keep its old corners.
+      if (own(values.card_defaults, 'radius') && values.card_defaults.radius !== undefined &&
+        copyPath(record, {}, ['card_defaults', 'radius_px'], 0)) paths.push('card_defaults.radius_px');
+      return paths;
+    }
+    function keepBesideSavedTheme(look, values, reference) {
       return Promise.resolve(savedThemeRecord.read()).then(function (theme) {
         if (!theme) throw new Error(savedThemeRecord.why);
-        var paths = [];
         if (!own(theme, 'id')) {
           // The saved theme is gone: the funnel's own theme replaces the dangling reference (as its own style rows do).
           var inline = JSON.parse(JSON.stringify(reference));
           delete inline.theme_id;
-          paths.push('theme_id');
-          look.targets.forEach(function (target) {
-            if (copyPath(inline, values, target.path.split('.'), 0)) paths.push(target.path);
-          });
+          var paths = ['theme_id'].concat(putDefaults(inline, look, values));
           return Promise.resolve(funnelTheme.write(inline, paths)).then(function () {
             inspector.records('funnel-theme', funnelTheme);
           });
         }
-        var next = JSON.parse(JSON.stringify(theme));
+        var edited = {};
         look.targets.forEach(function (target) {
-          var keys = target.path.split('.');
+          var keys = target.path.split('.'), saved = target.saved.split('.');
           var value = own(values, keys[0]) ? values[keys[0]][keys[1]] : undefined;
-          // A part with no value of its own already draws the theme's default: that key stays as it is.
+          // A part with no value of its own already draws the funnel's default: that key stays as it is.
           if (value === undefined) return;
-          var saved = target.saved.split('.');
-          var edited = {};
-          edited[saved[0]] = {};
+          if (!own(edited, saved[0])) edited[saved[0]] = {};
           edited[saved[0]][saved[1]] = value;
-          if (copyPath(next, edited, saved, 0)) paths.push(target.saved);
         });
-        if (!paths.length) return;
-        return Promise.resolve(savedThemeRecord.write(next, paths)).then(function () {
-          inspector.records('theme', savedThemeRecord);
+        if (!Object.keys(edited).length) return;
+        return funnelContext().then(function (row) {
+          var url = funnelUrl(row, 'theme');
+          return request(url).then(function (reply) {
+            if (!reply.body.theme || reply.body.theme.theme_id !== theme.id) throw new Error(assignmentChanged);
+            var headers = { 'Content-Type': 'application/json' };
+            if (reply.etag) headers['If-Match'] = reply.etag;
+            // As in putDefaults; null also switches off the saved theme's exact size, for this funnel only.
+            var ownCard = reply.body.own && reply.body.own.card_defaults;
+            if (own(edited.card_defaults, 'radius') && (own(ownCard, 'radius_px') || own(theme.card_defaults, 'radius_px'))) {
+              edited.card_defaults.radius_px = null;
+            }
+            return request(url, { method: 'PUT', headers: headers, body: JSON.stringify(funnelOwnBody(reply.body, theme, edited)) });
+          });
+        }).then(function () {
+          [['funnel-theme', funnelTheme], ['theme', savedThemeRecord]].forEach(function (record) {
+            record[1].forget();
+            inspector.records(record[0], record[1]);
+          });
         });
       });
     }
     inspector.action('look-funnel-reset', resetLook);
     inspector.action('look-funnel-default', function (ctx) {
       // Both captions belong to one catalogue control. C5 dispatch includes the clicked caption.
-      if (ctx.caption === 'Back to the funnel default') return resetLook(ctx);
+      if (ctx.caption === '${RESET_CAPTION}') return resetLook(ctx);
       var look = partLook(ctx);
       if (!look) return;
       Array.prototype.forEach.call(root.querySelectorAll('[data-look-funnel-note]'), function (note) { note.parentNode.removeChild(note); });
@@ -1011,18 +1034,17 @@ export function studioRecordsScript(): string {
         });
         return;
       }
-      if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? Parts that set their own look keep it.')) return;
+      if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? ' +
+        (values.card_defaults && values.card_defaults.radius !== undefined ? 'This also replaces an exact card corner set for this funnel. ' : '') +
+        'Parts that set their own look keep it.')) return;
       // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
       promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
         if (!record) throw new Error(funnelTheme.why);
-        // FULL-U1 (sweep B2 i, ruling C-34): a funnel that uses a saved theme ({theme_id} alone) takes the default on
-        // that theme (the theme's own shared-change question first); a saved theme deleted since is no saved theme.
-        if (own(record, 'theme_id')) return promoteToSavedTheme(look, values, record);
+        // S0 row 896: on a saved theme the default stands beside theme_id as this funnel's own; the saved theme, which
+        // other funnels share, is never written. A saved theme deleted since is no saved theme.
+        if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
         var next = JSON.parse(JSON.stringify(record));
-        var paths = [];
-        look.targets.forEach(function (target) {
-          if (copyPath(next, values, target.path.split('.'), 0)) paths.push(target.path);
-        });
+        var paths = putDefaults(next, look, values);
         return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
           if (paths.length) inspector.records('funnel-theme', funnelTheme);
         });

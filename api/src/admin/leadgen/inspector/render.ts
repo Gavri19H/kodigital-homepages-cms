@@ -1,4 +1,5 @@
 import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
+import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
 import { SPEC_FILES } from "./spec";
@@ -166,6 +167,7 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
 // Catalogue labels include parenthetical author notes. Store keys, option
 // values and action captions stay unchanged when shortening the field name.
 const shortLabels: Record<string, string> = {
+  "Look for the whole funnel": FUNNEL_LOOK_HEADING,
   "Show (today’s status and type filters, as chips)": "Show",
   "Count this screen in the progress (same as this screen being in a progress step)": "Include in progress",
   "Keep on top while scrolling (this screen overrides the funnel’s \"Stays on top\")": "Keep on top",
@@ -267,10 +269,11 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
     }
     case "btns": {
-      const buttons = actionCaptions(control).map(caption => {
+      const funnelLook = binding?.kind === "action" && binding.action === "look-funnel-default";
+      const buttons = (funnelLook ? [USE_CAPTION, RESET_CAPTION] : actionCaptions(control)).map(caption => {
         let action = binding?.kind === "action" ? binding.action : caption;
         if (action === "look-save" && caption === "Apply a saved look") action = "look-apply";
-        if (action === "look-funnel-default" && caption === "Back to the funnel default") action = "look-funnel-reset";
+        if (action === "look-funnel-default" && caption === RESET_CAPTION) action = "look-funnel-reset";
         return `<button type="button" data-insp-action="${escapeHtml(action)}"${disabled}>${escapeHtml(caption)}</button>`;
       }).join("");
       return `<div class="lg-insp-buttons">${buttons}</div>`;
