@@ -84,6 +84,8 @@ it("places the form sources, inspector and modules in a single workspace", () =>
   expect(doc.querySelectorAll("[data-studio-module]")).toHaveLength(7);
   for (const mod of modules) {
     const root = doc.querySelector(`[data-studio-module="${mod.key}"]`)!;
+    // P07 WI-03: the play module's tools stand on the developer page, so the Studio keeps its place and draws nothing in it.
+    if (mod.key === "play") { expect([root.getAttribute("data-studio-module-region"), root.textContent, root.children.length]).toEqual([mod.region, "", 0]); continue; }
     expect([root.getAttribute("data-studio-module-region"), root.textContent]).toEqual([mod.region, `${mod.key}/17`]);
   }
   expect(doc.querySelectorAll("style[data-studio-modules]").map(el => el.textContent.match(/^(.*?)\n\[data-studio-module="different-here"\].*?\n\[data-studio-module="copy-look"\]/s)?.[1])).toEqual([modules.map(mod => mod.css).join("\n")]);
