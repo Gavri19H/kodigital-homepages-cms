@@ -375,8 +375,9 @@ function readInPage({ roots, detail }: { roots: string[]; detail?: [number, numb
 /** In the page, before anything else: a seeded Math.random, and every animation that ever runs written down. */
 const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2147483647; window.__p05 = [];
   window.__p05look = () => { for (const a of document.getAnimations()) { if (!a.effect || !a.effect.target) continue;
-    const t = a.effect.getTiming(), text = JSON.stringify([a.effect.pseudoElement, t.delay, t.duration, t.iterations, t.fill, t.easing, t.direction, a.effect.getKeyframes()]);
-    if (!window.__p05.some(m => m.el === a.effect.target && m.text === text)) window.__p05.push({ el: a.effect.target, text }); } }; }`;
+    const t = a.effect.getTiming(), text = JSON.stringify([a.constructor.name, a.effect.pseudoElement, t.delay, t.duration, t.iterations, t.fill, t.easing, t.direction, a.effect.getKeyframes()]);
+    if (!window.__p05.some(m => m.el === a.effect.target && m.text === text)) window.__p05.push({ el: a.effect.target, text }); } };
+  document.addEventListener("animationstart", window.__p05look, true); }`; // a short one can be over before the first look
 
 interface Shot { page: Page; seen: Seen[]; png: Buffer }
 async function camera() {
@@ -490,6 +491,8 @@ export function besideOthers(seen: Pick<Compared, "changes" | "once" | "missing"
   return [...only.map(c => `beside other copies only: ${c.where}, ${c.property}: ${c.old} / ${c.look}`.slice(0, 300)),
     ...(seen?.once ?? []).map(t => `beside other copies: ${t}`), ...seen?.missing?.startsWith(UNSTEADY) ? [`beside other copies: ${seen.missing}`] : []];
 }
+/** A transition is seen only by chance and ends in the style that is read anyway, so it counts on a motion row alone. */
+const motionOf = (u: Unit, s: Seen) => u.row.look_kind === "motion" ? s.motion : s.motion.filter(t => !t.includes(' ["CSSTransition",'));
 const hasState = (u: Unit, state: string) => u.row.look_kind === "state" && statesOf(u.row).includes(state);
 const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] === b.rect![1];
 
@@ -536,7 +539,7 @@ export async function openAsold() {
         const apart = await pixelsApart(a, b, n);
         if (apart) found.set("picture", ["0 pixels", `${apart} pixels differ`]);
         // Every row, not only a motion one: an endless animation is read at its first moment, so another distance shows here alone.
-        if (JSON.stringify(x.motion) !== JSON.stringify(y.motion)) found.set("animations", [x.motion.join("; ").slice(0, 400), y.motion.join("; ").slice(0, 400)]);
+        if (JSON.stringify(motionOf(u, x)) !== JSON.stringify(motionOf(u, y))) found.set("animations", [x.motion.join("; ").slice(0, 400), y.motion.join("; ").slice(0, 400)]);
         return found;
       }));
       const states = live ? [...new Set(units.flatMap(u => u.row.look_kind === "state" ? statesOf(u.row) : []))].filter(s => INPUT[s]) : [];
@@ -555,7 +558,7 @@ export async function openAsold() {
           // one flicker is no evidence.
           const unlike = async (a: Shot, b: Shot, n: number) => {
             const x = a.seen[n]!, c = b.seen[n]!;
-            return JSON.stringify([x.css, x.around, x.motion]) !== JSON.stringify([c.css, c.around, c.motion]) || !!(x.rect && c.rect && samePlace(x, c)) && await pixelsApart(a, b, n) > 0;
+            return JSON.stringify([x.css, x.around, motionOf(units[n]!, x)]) !== JSON.stringify([c.css, c.around, motionOf(units[n]!, c)]) || !!(x.rect && c.rect && samePlace(x, c)) && await pixelsApart(a, b, n) > 0;
           };
           const moving: number[] = [];
           if (bare) for (const n of units.keys()) if (mine(n) && !out[n]!.moved && await unlike(old, bare, n) && await unlike(look, bare, n)) moving.push(n);
