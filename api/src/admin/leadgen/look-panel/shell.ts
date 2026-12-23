@@ -192,7 +192,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     return { nodes: nodes, refresh: refresh };
   }
 
-  // What a kind gets for one value (kinds/index.ts KindCtx). `raw` is the model's control, `twin` the row's desktop switch.
+  // What a kind gets for one value (kinds/index.ts KindCtx). "raw" is the model's control, "twin" the row's desktop switch.
   function context(key: string, raw: any, holder: any, onDesktop: boolean, twin: any): any {
     var full = onDesktop ? key + DESKTOP : key;
     var all: any[] = raw.kind === "switch" ? raw.alts : [raw];
