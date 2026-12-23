@@ -35,6 +35,7 @@ import admin from "../src/admin/router";
 import { renderThemesTabPanel } from "../src/admin/leadgen/quotes-tabs/themes";
 import { renderTemplatesTabPanel, LOGO_UNREACHABLE_CANVAS_TEXT } from "../src/admin/leadgen/quotes-tabs/templates";
 import { mintPublicId } from "../src/leadgen/ids";
+import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import type { Env } from "../src/env";
 
 // ---------------------------------------------------------------------------
@@ -910,6 +911,28 @@ describeDb("B3-1 F3 — a new funnel's Templates canvas draws what its visitor s
       expect(drawn, JSON.stringify(change) + " draws like its save").toEqual(await h.draw());
       await h.put({ ...draft, progress: { ...draft.progress, position: "in_card", show_label: false, thickness: "l" } });
       expect(h.looks()).toEqual(looks);
+    }
+    h.sdb.close();
+  });
+
+  it("an unsaved \"Follow the template\" (null) draws the template's value, as its save would, and writes nothing", async () => {
+    const h = await seed();
+    const thick = effectiveFrame("centered").frame;
+    thick.progress.thickness = "l";
+    h.sdb.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (901, 'lgft_f3', 'F3 thick', ?)").run(JSON.stringify(thick));
+    h.sdb.prepare("UPDATE leadgen_funnels SET frame_template_id = 901").run();
+    const bar = (progress: object = {}) => ({ ...frame, progress: { style: "bar", ...progress } });
+    await h.put(bar());
+    const fromTemplate = await h.draw();
+    for (const pick of ["s", "m"]) { // Thin is stored as a look, Medium in the frame
+      await h.put(bar({ thickness: pick }));
+      const [picked, looks] = [await h.draw(), h.looks()];
+      expect(picked, pick).not.toEqual(fromTemplate);
+      expect(await h.draw({ draft_frame_config: bar({ thickness: null }) }), `unsaved, over ${pick}`).toEqual(fromTemplate);
+      expect(h.looks(), "a preview saves nothing").toEqual(looks);
+      expect(await h.draw(), "a preview saves nothing").toEqual(picked);
+      await h.put(bar({ thickness: null }));
+      expect(await h.draw(), `saved, over ${pick}`).toEqual(fromTemplate);
     }
     h.sdb.close();
   });
