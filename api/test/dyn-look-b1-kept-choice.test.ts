@@ -163,6 +163,30 @@ describe("Follow the template", () => {
     }
   });
 
+  it("a look of its own that is none of the options is named, drawn, and taken back by the template or a pick", async () => {
+    const own = { engine: "dyn", looks: { progress_track: { "size.height": "5px" } } };
+    const read = async () => await (await admin.request(url, {}, world)).json() as Obj;
+    template("leadgen_funnels", { thickness: "l" });
+    store(frameOf(), { engine: "dyn" });
+    const fromTemplate = await page();
+    expect(await read()).not.toHaveProperty("unmatched_presets");
+    for (const pick of [null, "m", "l"]) {
+      store(frameOf(), own);
+      expect(await page() === fromTemplate).toBe(false);
+      const shown = await read();
+      expect(shown.unmatched_presets).toEqual([CASES[0]!.control]);
+      expect(shown.frame_config).toEqual(frameOf());
+      await save(frameOf({ thickness: pick }));
+      expect(await read()).not.toHaveProperty("unmatched_presets");
+      expect(stored().progress).toEqual({ style: "bar", ...(pick === "m" && { thickness: "m" }) });
+      expect(stored().looks?.progress_track?.["size.height"]).toBe(pick === "l" ? "12px" : undefined);
+      if (pick === null) expect(await page()).toBe(fromTemplate);
+    }
+    store({ version: 1, template: "centered" }, own);
+    await save({ version: 1, template: "centered", progress: { thickness: null } });
+    expect(JSON.parse((db.prepare("SELECT frame_config_json f FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj).f)).toEqual({ version: 1, template: "centered" });
+  });
+
   it.each(CASES)("$control: works on the older engine too", async ({ key, empty }) => {
     store(frameOf({ [key]: empty }), null);
     await olderFunnel();
@@ -170,7 +194,7 @@ describe("Follow the template", () => {
     expect(stored().progress).toEqual({ style: "bar" });
   });
 
-  it.each(CASES)("$control: the row offers it once, and picking it sends null only for a stored value", ({ control, key, empty }) => {
+  it.each(CASES)("$control: the row offers it once, and picking it sends null", ({ control, key, empty }) => {
     const bindings = Object.assign({}, ...SPEC_FILES.map(file => file.bindings));
     const collected = (record: Obj, pick: string) => {
       const state = load(record, { live: false });
@@ -178,7 +202,7 @@ describe("Follow the template", () => {
       return collect(state, bindings, () => pick, () => undefined).record as Obj;
     };
     expect(collected(frameOf({ [key]: empty }), FOLLOW_TEMPLATE).progress[key]).toBeNull();
-    expect(collected(frameOf(), FOLLOW_TEMPLATE).progress).toEqual({ style: "bar" });
+    expect(collected(frameOf(), FOLLOW_TEMPLATE).progress).toEqual({ style: "bar", [key]: null });
     const rows = (list: readonly any[]): any[] => list.flatMap(row => [row, ...rows(row.items ?? [])]);
     const offered = CATALOGUE.flatMap(entry => rows(entry.controls)).filter(row => bindings[row.id]?.kind === "scalar"
       && renderControl(row, bindings[row.id]).split(`data-insp-option="${FOLLOW_TEMPLATE}"`).length === 2).map(row => row.id);

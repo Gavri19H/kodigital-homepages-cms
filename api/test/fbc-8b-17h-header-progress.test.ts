@@ -382,14 +382,15 @@ it("shows saved template settings on both screens and overrides only the chosen 
 });
 
 it("says a setting follows the template only while the funnel stores no value of its own", () => {
-  for (const [progress, pressed] of [[{}, ["Thick", "Follow the template"]], [{ thickness: "l" }, ["Thick"]]] as const) {
+  const looks = { unmatched_presets: [look + "thickness"] };
+  for (const [progress, own, pressed] of [[{}, {}, ["Thick", "Follow the template"]], [{ thickness: "l" }, {}, ["Thick"]], [{}, looks, []]] as const) {
     const ui = inspector();
     const frame = { template: "centered", progress } as StoredFrameConfig;
     const effective = effectiveFrame(frame).frame;
     effective.progress.thickness = "l";
     const boot = ui.document.createElement("script");
     boot.setAttribute("id", "lg-quote-data");
-    boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effective } });
+    boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effective, ...own } });
     ui.document.body!.appendChild(boot);
     ui.open("theme-progress", frame);
     const row = ui.document.querySelector(`[data-insp-control="${look}thickness"]`)!;

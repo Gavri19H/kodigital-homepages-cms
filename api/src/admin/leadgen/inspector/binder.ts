@@ -211,8 +211,8 @@ function collectEdits(
     var destination = path;
     var picked = value;
     if (binding.owner === "frame" && value === "Follow the template") {
-      // Null, not a missing field: the save must also remove a look the funnel stored for this setting.
-      value = stored.read(loaded, path) === undefined ? undefined : null;
+      // Null, not a missing field: the save must also remove a look the funnel stored for this setting, field or not.
+      value = null;
     } else if (value === binding.absentOption) {
       value = undefined;
     } else if (binding.valueMap && !(binding.colour === "theme-role" && typeof value === "string" && /^own_[0-9a-f]{6}$/i.test(value))) {
