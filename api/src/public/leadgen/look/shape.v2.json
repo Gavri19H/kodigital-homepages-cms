@@ -297,6 +297,7 @@
         "antialiased"
       ]
     },
+    "text.balance": "bool",
     "size.width": {
       "not_on": ["picture"],
       "oneOf": [
@@ -931,12 +932,12 @@
   },
   "count": {
     "box": 30,
-    "text": 13,
+    "text": 14,
     "size": 6,
     "place": 21,
     "states": 85,
     "motion": 19,
-    "total": 174
+    "total": 175
   },
   "roles": [
     {
