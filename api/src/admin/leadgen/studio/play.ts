@@ -1180,13 +1180,12 @@ export const module: StudioModule = {
         });
       }
     });
-    root.querySelector('[data-play-screen]').addEventListener('click', function () { start(false); });
-    // For a Play button elsewhere (the full Timing view): its status words show in that button's bar.
-    window.__LG_INSPECTOR__.playScreen = function (bar) {
-      if (inMemory && bar) bar.appendChild(status);
-      start(false);
-    };
-    root.querySelector('[data-play-start]').addEventListener('click', function () { start(true); });
+    var statusHome = status.parentNode;
+    function startIn(place, fromStart) { place.appendChild(status); start(fromStart); }
+    root.querySelector('[data-play-screen]').addEventListener('click', function () { startIn(statusHome, false); });
+    root.querySelector('[data-play-start]').addEventListener('click', function () { startIn(statusHome, true); });
+    // The full Timing view plays without these buttons and gives its own place for the words (studio/section-view.ts).
+    window.__LG_INSPECTOR__.playScreen = function (place) { startIn(place, false); };
     pause.addEventListener('click', function () {
       if (!frame || pause.disabled) return;
       pause.disabled = true;

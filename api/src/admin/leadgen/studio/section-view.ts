@@ -8,7 +8,7 @@ import type { StudioSectionView } from "../ui-section-studio";
 /** Where the engine leaves room for the section's own fields. */
 export const SECTION_SLOTS = { titles: "<!--section-titles-->", place: "<!--section-place-->", timing: "<!--section-timing-->" } as const;
 
-function sectionPicker(view: StudioSectionView, key: "activity" | "vertical", label: string, prompt: string) {
+function studioSectionPicker(view: StudioSectionView, key: "activity" | "vertical", label: string, prompt: string) {
   const value = escapeHtml(view[key]);
   return `<div class="builder-pair">
       <label for="lg-section-${key}">${label}</label>
@@ -34,8 +34,8 @@ export function fillSectionView(html: string, view: StudioSectionView, maps: boo
       ${sectionTitleField("subheadline", "Subtitle", view.subheadline_text ?? "")}
       <span data-vehicle-headline-tip hidden>Vehicle · {make} · {year}</span>
     </form>`,
-    place: `${sectionPicker(view, "activity", "Activity", "Choose an activity")}
-      ${sectionPicker(view, "vertical", "Vertical", "Choose a vertical")}
+    place: `${studioSectionPicker(view, "activity", "Activity", "Choose an activity")}
+      ${studioSectionPicker(view, "vertical", "Vertical", "Choose a vertical")}
       <button type="button" data-answer-status aria-label="On answer status (read-only)">
         On answer · <span>${view.continue_mode === "auto_advance" ? "Go to next" : "Wait for Continue"}</span> ›
       </button>
@@ -53,7 +53,7 @@ export function fillSectionView(html: string, view: StudioSectionView, maps: boo
 
 /** The top bar of the full Timing view. "‹ Sections" goes one step back, to the Studio; Save presses the Studio's own Save. */
 export const timingBar = `<div class="studio-timing-bar" data-timing-bar hidden>
-    <a href="/admin/leadgen/sections" data-timing-close>‹ Sections</a><b data-timing-name></b><i></i>
+    <a href="/admin/leadgen/sections" data-timing-close>‹ Sections</a><b data-timing-name></b><span data-timing-status></span>
     <button type="button" data-timing-play>▶ Play</button>
     <button type="button" class="btn btn-primary" data-timing-save>Save</button>
   </div>`;
@@ -79,7 +79,8 @@ ${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-screen-timeline]{d
 [data-builder-studio] .studio-timing-bar[hidden]{display:none}
 [data-builder-studio] .studio-timing-bar a{font-size:11px;color:var(--a-muted);background:var(--a-tint);padding:2px 8px;border-radius:6px;text-decoration:none}
 [data-builder-studio] .studio-timing-bar b{font-size:13px;min-width:0;overflow-wrap:anywhere}
-[data-builder-studio] .studio-timing-bar i{flex:1}
+[data-builder-studio] [data-timing-status]{flex:1 1 0;min-width:0;min-height:1.45em;font:400 11px/1.45 var(--a-font);color:var(--a-muted);text-align:right}
+@media(max-width:900px){[data-builder-studio] [data-timing-status]{order:1;flex-basis:100%;text-align:left}[data-builder-studio] [data-timing-name]{flex:1 1 0}}
 [data-builder-studio][data-timing-view] :is(.studio-topbar,.studio-cell-library,[data-studio-module=play]>:not([data-play-status])){display:none}
 @media(min-width:901px){
  [data-builder-studio][data-timing-view] .builder-grid{grid-template-columns:minmax(0,1fr) 300px}
@@ -160,13 +161,33 @@ export const sectionViewScript = String.raw`
       link.textContent = 'Starts ' + startWords(node) + ' › Timing';
     });
     // The section's own list says when a shown title is taken off the screen, and puts it back.
-    all('[data-bound-toggle]', function (box) { box.checked = findBoundNode(box.getAttribute('data-bound-toggle')) !== null; });
+    all('[data-bound-toggle]', function (box) {
+      var bind = box.getAttribute('data-bound-toggle');
+      box.checked = findBoundNode(bind) !== null;
+      if (box.checked) delete switchedOff[bind];
+    });
+  }
+  // "Show" off keeps the part, so that on puts back the same part: in its card or group, after the part it stood after.
+  var switchedOff = {};
+  function switchOff(bind, node) {
+    var ref = findRef(node.question_id);
+    switchedOff[bind] = { node: node, parent: ref.parent && ref.parent.question_id,
+      before: ref.list.slice(0, ref.index).map(function (item) { return item.question_id; }) };
+    removeNode(node.question_id);
+  }
+  function switchOn(kept) {
+    var parent = kept.parent && findRef(kept.parent), list = parent ? parent.node.children || (parent.node.children = []) : state.content.components;
+    var at = list.length;
+    while (at > 0 && kept.before.indexOf(list[at - 1].question_id) === -1) at--;
+    list.splice(at, 0, kept.node);
+    afterModelChange();
   }
   all('[data-bound-toggle]', function (box) {
     // On click: the input event that follows redraws this list and would put the old state back first.
     box.addEventListener('click', function () {
       var bind = box.getAttribute('data-bound-toggle'), node = findBoundNode(bind);
-      if (!box.checked) { if (node) removeNode(node.question_id); return; }
+      if (!box.checked) { if (node) switchOff(bind, node); return; }
+      if (!node && switchedOff[bind]) { switchOn(switchedOff[bind]); return; }
       if (node || !insertBoundNodeAtTop(bind) || bind !== 'section_subheadline') return;
       var list = state.content.components, title = findBoundNode('section_headline');
       if (title && list[1] === title) { list.splice(0, 2, title, list[0]); afterModelChange(); }
@@ -201,7 +222,7 @@ export const sectionViewScript = String.raw`
     }
     if (el.closest('[data-timing-open]')) fullTiming(true);
     if (el.closest('[data-timing-close]')) { event.preventDefault(); fullTiming(false); }
-    if (el.closest('[data-timing-play]')) one('[data-play-screen]').click();
+    if (el.closest('[data-timing-play]')) inspectorApi.playScreen(one('[data-timing-status]'));
     if (el.closest('[data-timing-save]')) save.click();
   });
   document.addEventListener('keydown', function (event) {
