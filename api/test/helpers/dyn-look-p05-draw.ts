@@ -6,6 +6,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../../src/public/leadgen/dynamic/packs.generated";
 import type { MapRow } from "../../src/public/leadgen/look/map/index";
+import { inspectorBootstrapJson } from "../../src/admin/leadgen/inspector/engine";
 import { writesOf } from "./dyn-look-behaviour-probe";
 import { makePart, parts as prepare } from "./dyn-look-check7-inputs";
 import { PLACES, teardown, type Place } from "./dyn-look-check7-pages";
@@ -73,6 +74,7 @@ export const captures = (): Record<string, Record<string, Write[]>> => {
   return Object.assign({}, ...readdirSync(dir).filter(f => /^oldside-.*\.json$/.test(f)).sort().map(f => JSON.parse(readFileSync(join(dir, f), "utf8"))));
 };
 export const WORDS = "other words";
+const EDITOR = (JSON.parse(inspectorBootstrapJson()) as { bindings: Record<string, unknown> }).bindings;
 /** The values to draw for a row, or why there are none. */
 export function valuesOf(row: MapRow, captured = captures()): Values[] | string {
   if (row.binding.kind === "readonly") return [];
@@ -85,8 +87,11 @@ export function valuesOf(row: MapRow, captured = captures()): Values[] | string 
     if (/^a "text(area)?" control/.test(writes)) return [{ option: WORDS, writes: [{ owner: row.binding.owner, path: row.binding.path, value: "Sample words {n}" }] }]; // {n}: the redirect line is refused without it
     return `${writes}; no captured save`;
   }
-  return writes.map(w => ({ option: w.option, writes: [...w.remove.map(path => ({ owner: w.owner, path, value: null })),
-    ...(w.path === null ? [] : [{ owner: w.owner, path: w.path, value: w.value }])] }));
+  // The probe's sample number can stand outside the control's own limits, where the editor lets nobody go: then the middle of them.
+  const limits = (EDITOR[row.control] as { number?: { min?: number; max?: number } } | undefined)?.number ?? {}, { min = -Infinity, max = Infinity } = limits;
+  const within = (value: unknown) => typeof value === "number" && (value < min || value > max) ? Math.round((min + max) / 2) : value;
+  return writes.map(w => ({ option: within(w.value) === w.value ? w.option : `sample ${within(w.value)}`, writes: [...w.remove.map(path => ({ owner: w.owner, path, value: null })),
+    ...(w.path === null ? [] : [{ owner: w.owner, path: w.path, value: within(w.value) }])] as Write[] }));
 }
 
 let browser: Browser | undefined;
