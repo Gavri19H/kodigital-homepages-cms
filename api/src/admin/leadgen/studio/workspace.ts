@@ -4,6 +4,7 @@ import type { InspectorContext } from "../inspector/types";
 import type { StudioMappingSummary, StudioSectionView } from "../ui-section-studio";
 import { module as preview } from "./preview";
 import { previewOverlayHtml } from "./preview-overlay";
+import { sectionViewScript } from "./section-view";
 
 // The IDs are the section owner's actual inputs. A preview choice or opening a
 // menu must never change the section record.
@@ -20,7 +21,6 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
     <button type="button" class="studio-chip-fit" data-studio-validation-chip data-issue-count="0" aria-live="polite">Checks</button>`;
   const actions = `<button type="button" data-studio-act="undo" title="Undo">Undo</button>
         <button type="button" data-studio-act="redo" title="Redo">Redo</button>
-        <button type="button" data-section-fields>Section details</button>
         <button type="button" data-section-design>Design overrides</button>
         <button type="button" data-studio-mapping-badge data-publishable="${summary.publishable}" data-mapping-complete="${complete}">Offer mapping ${summary.required_mapped_total}/${summary.required_fields_total}</button>
         <div data-studio-tools>${renderStudioTools()}</div>
@@ -36,49 +36,8 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
   ${previewOverlayHtml}`;
 }
 
-export function sectionFields(view: StudioSectionView, maps: boolean): string {
-  function picker(key: "activity" | "vertical", label: string, prompt: string) {
-    const value = escapeHtml(view[key]);
-    return `<div class="builder-pair">
-      <label for="lg-section-${key}">${label}</label>
-      <select id="lg-section-${key}" name="${key}" data-studio-${key} required>
-        <option value="${value}" selected>${value || prompt}</option>
-      </select>
-      <button type="button" data-studio-new-${key} aria-label="Create a new ${key}" title="Create a new ${key}">+</button>
-    </div>`;
-  }
-
-  function title(id: string, label: string, value: string, required = "") {
-    return `<div class="form-group">
-      <label for="lg-section-${id}">${label}</label>
-      <input id="lg-section-${id}" name="${id}_text" value="${escapeHtml(value)}"${required}>
-      <span data-bound-chip="section_${id}" hidden>Hidden · <button type="button" data-bound-show="section_${id}">Show</button></span>
-    </div>`;
-  }
-  return `<details class="builder-fields" open>
-    <summary>Section details</summary>
-    <form id="lg-section-form" novalidate>
-      ${picker("activity", "Activity", "Choose an activity")}
-      ${picker("vertical", "Vertical", "Choose a vertical")}
-      ${title("headline", "Question headline *", view.headline_text, " required")}
-      ${title("subheadline", "Subheadline · optional", view.subheadline_text ?? "")}
-      <span data-vehicle-headline-tip hidden>Vehicle · {make} · {year}</span>
-      <button type="button" data-answer-status aria-label="On answer status (read-only)">
-        On answer · <span>${view.continue_mode === "auto_advance" ? "Go to next" : "Wait for Continue"}</span> ›
-      </button>
-      <span data-maps-strip-chip>Maps · ${maps ? "Connected" : "Offline"}</span>
-    </form>
-    <div data-section-links>
-      <button type="button" data-section-layout>Funnel layout <span data-used-count></span> ›</button>
-      <button type="button" data-section-auction>Auction rules ›</button>
-    </div>
-    <div data-bind-banner hidden role="status"></div>
-  </details>`;
-}
-
-// Grouping, placement and selection commands on the outline use the same
-// handlers as keyboard shortcuts. Only the choice tools are contextual. The
-// page's scripts keep the breadcrumb and scope state; Layers shows the place.
+// Undo, grouping, placement and selection commands on the outline use the
+// same handlers as keyboard shortcuts. Only the choice tools are contextual.
 export function selectionTools(): string {
   return `<div data-studio-selection-toolbar>
     <div hidden>
@@ -106,7 +65,7 @@ export function selectionTools(): string {
   </div>`;
 }
 
-export const workspaceScript = String.raw`
+export const workspaceScript = sectionViewScript + String.raw`
 // Keep the original controls in their row. Collectors, locks, the media
 // picker and reorder all identify the answer through this same ancestor.
 function compactAnswerRow(row) {
@@ -263,27 +222,9 @@ window.__studio.more = { add: function (entry) {
   var shell = document.querySelector('[data-builder-studio]');
   if (!shell) return;
   function one(selector) { return shell.querySelector(selector); }
-  var fields = one('.builder-fields');
   var palette = one('[data-part-palette]');
   var work = one('[data-studio-drawer]');
   var last;
-  function reveal(input) {
-    var panel = one('[data-funnel-panel]');
-    if (panel && !panel.hidden) panel.querySelector('[data-panel-close]').click();
-    fields.open = true;
-    input.focus();
-  }
-  var timeline = one('[data-screen-timeline]');
-  if (timeline) {
-    var groups = window.__LG_STUDIO_DYN__ && window.__LG_STUDIO_DYN__._groups;
-    var timing = groups && groups.motion_timeline;
-    if (timing) {
-      var refreshTimeline = function () { timing.populate(selectedNode(), timeline); };
-      inspectorApi.studio.on('select', refreshTimeline);
-      inspectorApi.studio.on('change', refreshTimeline);
-      timeline.addEventListener('toggle', refreshTimeline);
-    } else timeline.hidden = true;
-  }
   var status = one('[data-answer-status]');
   function showAnswerMode() {
     if (!status) return;
@@ -295,14 +236,7 @@ window.__studio.more = { add: function (entry) {
     inspectorApi.studio.on('change', showAnswerMode);
     if (inspectorApi.on) inspectorApi.on('changes', showAnswerMode);
     status.addEventListener('click', function () {
-      var section = one('[data-outline-current-section]');
-      if (section) section.click();
-      else {
-        var record = sectionProvider.read();
-        if (record) inspectorApi.openView('section-settings', record, { owner: 'section' });
-      }
-      var tab = one('[data-insp-entry="section-settings"] [data-insp-tab-btn="Order and timing"]');
-      if (tab) { tab.click(); tab.focus(); }
+      if (window.__studio.openSection('Timing')) one('[data-insp-entry="section-settings"] [data-insp-tab-btn="Timing"]').focus();
     });
   }
   function closeWork() {
@@ -317,19 +251,18 @@ window.__studio.more = { add: function (entry) {
   shell.addEventListener('click', function (event) {
     var el = event.target;
     closeMenus(el);
-    if (el.closest('[data-section-fields],[data-studio-change-pair]')) {
+    if (el.closest('[data-studio-change-pair]')) {
       closeWork();
-      reveal(one(el.closest('[data-studio-change-pair]') ? '#lg-section-activity' : '#lg-section-headline'));
+      window.__studio.revealField(one('#lg-section-activity'));
     }
     var layout = el.closest('[data-section-layout]');
     if (layout) openQuoteBuilderNav(layout);
     if (el.closest('[data-section-auction]')) openAuctionRulesNav();
     if (el.closest('[data-section-design]')) one('[data-studio-drawer-tab="design"]').click();
     if (el.closest('[data-close-work],[data-focus-qid],[data-check-fix]')) closeWork();
-    if (el.closest('[data-section-fields],[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,[data-more-extra] button,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
+    if (el.closest('[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,[data-more-extra] button,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
     if (el.closest('[data-insp-live-text]')) one('[data-insp-screen="existing-funnels"]').click();
     if (el.closest('[data-part-id]')) palette.open = false;
-    if (el.closest('[data-outline-current-section]')) fields.open = true;
   });
   shell.addEventListener('click', function (event) {
     var trigger = event.target.closest('[data-studio-validation-chip],[data-studio-mapping-badge],[data-studio-open-mapping-drawer],[data-section-design]');

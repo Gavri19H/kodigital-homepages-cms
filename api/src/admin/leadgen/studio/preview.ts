@@ -294,10 +294,16 @@ export const module = {
       doc.addEventListener('click', function (event) {
         event.preventDefault();
         if (docVersion !== renderVersion || visiting()) return;
-        var part = event.target.closest('[data-question-id]');
-        if (part) studio.select(part.getAttribute('data-question-id'));
+        // Charts, stars and the checkout carry their own id (bindDynCanvasTargets, dynamic/studio-slots.ts).
+        var part = event.target.closest('[data-question-id],[data-lg-dyn-id]');
+        if (part) studio.select(part.getAttribute('data-question-id') || partOf(part.getAttribute('data-lg-dyn-id'), studio.state().content.components));
       });
     });
+    function partOf(id, nodes) {
+      return (nodes || []).reduce(function (found, node) {
+        return found || ((node.id || node.question_id) === id ? node.question_id : partOf(id, node.children));
+      }, null);
+    }
     // Use the native request here. The Build canvas's island-local fetch adds
     // studio_hidden_buttons for editing (ui-section-studio.ts, STUDIO_HIDDEN_BUTTON_CANVAS).
     function read(path, body) {
