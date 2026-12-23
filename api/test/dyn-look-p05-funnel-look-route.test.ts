@@ -38,13 +38,18 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     return made.public_id as string;
   };
 
+  /** "Move to the new engine", as the product does it. */
+  const newer = async (funnel: string) => {
+    const { token } = await send("GET", `/dyn/looks-move/${funnel}/compare`);
+    await send("POST", `/dyn/looks-move/${funnel}`, { token });
+  };
+
   beforeAll(async () => {
     editor = await startEditor();
     first = editor.ids.funnel;
     quote = sql("SELECT q.id, q.public_id FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id WHERE f.public_id = ?", first)[0] as typeof quote;
     second = await sister("Second funnel", ["part-email", "part-button"]);
-    const { token } = await send("GET", `/dyn/looks-move/${second}/compare`);
-    await send("POST", `/dyn/looks-move/${second}`, { token });
+    await newer(second);
     await send("PUT", `/funnels/${second}/theme`, { theme_json: { theme_id: editor.ids.theme } });
     start = [...sql("SELECT id, content_json AS json FROM leadgen_sections").map(r => ({ ...r, table: "leadgen_sections", column: "content_json" })),
       ...sql("SELECT id, theme_json AS json FROM leadgen_funnels").map(r => ({ ...r, table: "leadgen_funnels", column: "theme_json" }))] as typeof start;
@@ -233,6 +238,48 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     if (PRODUCT_LIST.length) return expect(res.status).not.toBe(501);
     expect([res.status, await res.json()]).toEqual([501, { error: NOT_YET }]);
     expect(await everything() === planned, "nothing is written").toBe(true);
+  });
+
+  // S0 (REQUESTS.csv, the answer on the part's own value): it goes "only when every other funnel that places this screen, in any
+  // quote, holds the SAME value for that key in its own looks". These two sets add places, so they stand after the cases above.
+  describe("a section that stands only on the quote's shared page", () => {
+    let id: string;
+    beforeAll(async () => {
+      const { section: shape } = fixture().screens.find(s => s.entry === "part-phone")!;
+      const node = { ...structuredClone(editor.part("part-phone")), question_id: "q_p05_shared", design_overrides: { border_color: "accent" } } as Obj;
+      delete node.props?.dyn;
+      const made = await send("POST", "/sections", { ...shape, dyn: undefined, section_name: "P05 shared page", content_json: { components: [
+        { type: "QuestionHeadline", question_id: "q_p05_shared_top", bind: "section_headline" }, node, { type: "ContinueButton", question_id: "q_p05_shared_go", props: { label: "Next" } }] } });
+      id = made.public_id;
+      await send("POST", `/quotes/${editor.ids.quote}/shared-page`, { name: "Entry", sections: [{ section_id: made.id }] });
+    }, TIMEOUT);
+    const shared = () => ({ funnel: first, section: id, entry: "part-phone", question_id: "q_p05_shared", look: { [PRESET]: "accent" } });
+    it("the other funnel has no look of its own: only the funnel's change, the part keeps its value", async () => {
+      expect(await ask(shared())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "accent" })] } });
+    });
+    it("the other funnel holds the same value: the part gives it up", async () => {
+      looksOf(second, { input: { [KEY]: "accent" } });
+      expect(await ask(shared())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "accent" }),
+        { ...partChange("part-phone", "input", "PhoneInputQuestion", KEY), targetId: id }] } });
+    });
+  });
+
+  describe("a funnel of another quote that shows the same screen", () => {
+    let other: string;
+    beforeAll(async () => {
+      const made = (await send("POST", "/quotes", { ...fixture().quote as Obj, quote_name: "P05 another quote" })).funnels[0];
+      other = made.public_id;
+      await newer(other);
+      await send("PUT", `/variants/${made.variants[0].public_id}`, { pages: [{ name: "one", slots: [{ kind: "fixed", section_id: editor.ids.sections["part-phone"] }] }] });
+    }, TIMEOUT);
+    const phone = () => stored("part-phone", { [PRESET]: "accent" });
+    it("it has no look of its own: only the funnel's change, the part keeps its value", async () => {
+      expect(await ask(phone())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "accent" })] } });
+    });
+    it("it holds the same value: the part gives it up", async () => {
+      looksOf(other, { input: { [KEY]: "accent" } });
+      expect(await ask(phone())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "accent" }), partChange("part-phone", "input", "PhoneInputQuestion", KEY)] } });
+    });
   });
 
   // A quote of its own: one newer setting anywhere around a funnel already puts it on the newer engine.
