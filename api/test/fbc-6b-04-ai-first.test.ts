@@ -150,7 +150,7 @@ function studio(available: boolean, pictureRead?: (url: string, init?: RequestIn
     close: () => document.getElementById("lg-media-picker-close")!.click() };
 }
 
-it("opens either answer picture in one click, reopens on Create, and applies a library pick to its target", async () => {
+it("opens either answer picture on the second press, reopens on Create, and applies a library pick to its target", async () => {
   const ui = studio(true);
   const before = JSON.stringify(ui.part);
   const image = ui.grid.querySelector(".lg-card-img")!, emptyBox = ui.grid.querySelector(".lg-card-img-placeholder")!;
@@ -195,7 +195,7 @@ it("keeps unavailable generation inert when the Studio click handlers are wired"
   expect(ui.redraw).toHaveBeenCalledTimes(0);
 });
 
-it("opens a standalone Picture in one click and applies the uploaded library pick to its input target", async () => {
+it("opens a standalone Picture on the second press and applies the uploaded library pick to its input target", async () => {
   const ui = studio(false);
   ui.photo.querySelector("img")!.click(); // picks it (S0, REQUESTS line 1999)
   expect(ui.picker.classList.contains("lg-hidden")).toBe(true);
