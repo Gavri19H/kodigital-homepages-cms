@@ -137,7 +137,7 @@ const ruleEditorHtml = `
     <option value="all">Match ALL of these</option><option value="any">Match ANY of these</option>
   </select>
   <div data-l12-show-rows></div>
-  <button type="button" class="btn btn-sm btn-secondary" data-l12-show-add>+ Add condition</button>`;
+  <button type="button" class="btn btn-sm btn-secondary" data-l12-show-add>+ Condition</button>`;
 
 const ruleScript = `
   // dynamic/l12/flow-tab.ts:192–349 and 452–453. Each editor gets its own lookup for the

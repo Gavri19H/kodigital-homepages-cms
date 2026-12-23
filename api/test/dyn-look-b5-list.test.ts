@@ -2,7 +2,8 @@
 //   1. "Offer from" stands above its list, also where the price list below has a heading of its own;
 //   2. the old list "Changes" at the foot of the panel is not shown; it stays in the page, because other code reads it;
 //   3. the switches under "Show" have the name on the left, the switch on the right and a thin line below.
-// Red on the base: 1 in Add-on offer, 2 and 3. Checkout with only Payment on has its own frozen check, tools/p07/checks/WI-37-labels.
+//   4. a rule is added with "+ Condition" everywhere in the Studio, as in every part's Show when tab.
+// Red on the base: 1 in Add-on offer, 2, 3 and 4. Checkout with only Payment on has its own frozen check, tools/p07/checks/WI-37-labels.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -28,6 +29,15 @@ describe.skipIf(!hasSqlite)("the Checkout panels as drawn", () => {
       await editor.page.locator('[data-insp-control="part-headline/content/headline"]').first().locator("input, textarea").first().fill("Another made-up title");
       await expect.poll(() => list.locator("[data-insp-changes]").textContent(), { message: "the page still has the change" }).toContain("Headline");
       expect(await list.isVisible()).toBe(false);
+    }, 60_000);
+
+    it("4. the words + Condition, also in Create account and in Continue when", async () => {
+      await editor.open("part-create-account", width);
+      await editor.tab("Show when");
+      const add = editor.page.locator("[data-l12-show-add]:visible").first();
+      await add.waitFor();
+      expect(await add.textContent()).toBe("+ Condition");
+      expect(await editor.page.locator("[data-builder-studio]").getByText("+ Add condition", { exact: true }).count()).toBe(0);
     }, 60_000);
 
     it("3. the switches under Show", async () => {

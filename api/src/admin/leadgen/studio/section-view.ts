@@ -120,7 +120,7 @@ export const sectionViewScript = String.raw`
   var save = document.getElementById('lg-section-save');
 
   // --- the Show when tab as the prototype draws it: one box per rule; "Required when" opens its fields from its box
-  all('[data-rules-add-condition],[data-rules-add-row],[data-reqcond-add-row]', function (button) { button.textContent = '+ Condition'; });
+  all('[data-rules-add-condition],[data-rules-add-row],[data-reqcond-add-row],[data-continuecond-add-row]', function (button) { button.textContent = '+ Condition'; });
   var required = one('[data-reqcond-wrap]'), requiredBox = one('[data-reqcond-sentence]');
   function openRequired(open) {
     required[open ? 'removeAttribute' : 'setAttribute']('data-reqcond-closed', '');
