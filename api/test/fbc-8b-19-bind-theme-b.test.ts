@@ -375,6 +375,31 @@ it("reads template pointers and usage, previews before applying, and uses the nu
   expect(writes.at(-1)).toEqual({ url: "/quotes/q", body: { default_template_id: 7 } });
 });
 
+it("offers Undo after an apply that replaced looks, and sends exactly what the apply answered with", async () => {
+  const writes: unknown[] = [], undo = { frame_template_id: 1, revision: "r" };
+  const network: typeof fetch = async (input, init) => {
+    const url = String(input).replace("/api/admin/leadgen", "");
+    if (init?.method !== "GET") {
+      const body = JSON.parse(String(init?.body)); writes.push(body);
+      return Response.json(body.dry_run || body.undo ? { confirmations: ["It replaces looks you set."] } : { undo });
+    }
+    if (url === "/quotes/q") return Response.json({ public_id: "q", funnels: [{ public_id: "f", frame_template_id: 1, variants: [] }] });
+    if (url === "/frame-template-records") return Response.json({ items: [1, 7].map(id => ({ id, public_id: "ft" + id, name: "Frame " + id })) });
+    throw new Error("Unexpected request " + url);
+  };
+  const panel = ui("theme-templates", "frame", network);
+  panel.open({}); await nextTurn();
+  const button = () => panel.document.querySelector("[data-theme-screen-status] button");
+  expect(button()).toBeNull();
+  panel.edit(templates + "this-funnel-uses", "7"); await nextTurn();
+  expect(panel.confirm.mock.lastCall?.[0]).toContain("It replaces looks you set.");
+  expect(writes).toEqual([{ template_id: 7, dry_run: true }, { template_id: 7 }]);
+  expect(button()?.textContent).toBe("Undo");
+  button()!.click(); await nextTurn();
+  expect(writes.at(-1)).toEqual({ undo });
+  expect(button()).toBeNull();
+});
+
 it("shows answer defaults and the selected frame's alignment without editing either record", () => {
   const defaults = ui("part-defaults", "funnel-theme");
   const theme = { button_defaults: { layout: "list", selected: "mark" }, dyn: { number_look: { look: "slider" } } };
