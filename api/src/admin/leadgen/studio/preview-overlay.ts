@@ -199,7 +199,7 @@ export const previewOverlayScript = `
           var funnel = picked || (placed && rows.find(function (row) { return row.public_id === placed.funnel_public_id; })) ||
             rows.find(function (row) { return row.status === 'active'; }) || rows[0];
           var arm = version(funnel, picked ? variant.value : placed && placed.variant_public_id);
-          var look = arm ? { funnel: funnel.public_id, variant: arm.public_id } : { funnel: '', theme: null };
+          var look = arm ? { funnel: funnel.public_id, variant: arm.public_id, theme: '' } : { funnel: '', theme: null };
           var value = add(quotes, quote.quote_name + ' · ' + themeName(funnel, arm, themes), look);
           if (picked || (start === undefined && usage[0] && usage[0].quote_public_id === quote.public_id)) {
             start = value;
