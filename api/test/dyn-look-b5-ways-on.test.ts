@@ -1,0 +1,154 @@
+// B5 · what the operators of cards 001 and 002 ran into by hand (crews/B3-CARDS.csv; S0, 23 Dec): the editor stopped them and
+// didn't say how to go on. In the real editor in Chromium over a fresh in-memory database; every request is answered here.
+//   Move     a save refused because of the engine says where the button is, "Fix" goes to that button in a new tab, so nothing
+//            typed is lost, and the question before the move names the funnel.
+//   Card     "Add a part inside" opens the list of parts.
+//   Save     what "Save" asks on a screen in live funnels stands on top of the page, not at the edge of the panel.
+import { existsSync } from "node:fs";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import admin from "../src/admin/router";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const ORIGIN = "https://studio.test";
+type Obj = Record<string, any>;
+
+describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("the editor says how to go on, at %i", width => {
+  let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, quote: Obj, screen = "";
+  const asked: string[] = [];
+  let ask: (path: string, init: RequestInit) => Promise<Response>;
+  const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
+    const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 300)}`);
+    return JSON.parse(text) as Obj;
+  };
+  beforeAll(async () => { browser = await chromium.launch(); });
+  afterAll(async () => { await browser?.close(); });
+  beforeEach(async () => {
+    asked.length = 0;
+    db = createDb();
+    addSite(db, "main", "Main", "finance");
+    const { kv, store } = makeKvStub();
+    kv.list = async ({ prefix } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix ?? "")).map(name => ({ name })), list_complete: true, cacheStatus: null });
+    const bindings = { ...env(db), CACHE: kv };
+    ask = async (path, init) => {
+      const later: Promise<unknown>[] = [];
+      const res = await admin.request(path, init, bindings, { waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
+        exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
+      await Promise.all(later);
+      return res;
+    };
+    const section = async (section_name: string) => send("POST", "/sections", { section_name, activity: "quote_funnel", vertical: "finance",
+      headline_text: section_name, status: "active", continue_mode: "button", content_json: { components: [
+        { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" },
+        { type: "CardPanel", question_id: "q_card", children: [{ type: "TextBlock", question_id: "q_in", props: { text: "In the card" } }] },
+        { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }] } });
+    const first = await section("First screen"), here = await section("Your day");
+    screen = here.public_id;
+    quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "quote_funnel", verticals: ["finance"], status: "active" });
+    await send("PUT", `/quotes/${quote.id}/shared-page`, { sections: [{ section_id: first.id }] });
+    await send("PUT", `/variants/${quote.funnels[0].variants[0].id}`, { sections: [{ section_id: here.id }] });
+    context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
+    context.setDefaultTimeout(10_000);
+    await context.route("**/*", async route => {
+      const req = route.request(), url = new URL(req.url());
+      if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
+      const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+    });
+    context.on("page", p => p.on("dialog", d => { asked.push(d.message()); d.accept().catch(() => {}); }));
+  });
+  afterEach(async () => { await context?.close(); db?.close(); });
+
+  const funnel = () => quote.funnels[0].public_id as string;
+  const move = async () => { const { token } = await send("GET", `/dyn/looks-move/${funnel()}/compare`); await send("POST", `/dyn/looks-move/${funnel()}`, { token }); };
+  const live = () => send("PUT", `/quotes/${quote.id}/activation/main`, { enabled: true, slug: "harbour" });
+  const open = async () => {
+    page = await context.newPage();
+    await page.goto(`${ORIGIN}/admin/leadgen/sections/${screen}/edit?quote_id=${quote.public_id}`);
+    await page.locator("[data-outline-path]").first().waitFor();
+    await page.waitForTimeout(1_500); // the panels read their records first
+  };
+  const pick = (qid: string) => page.locator(`[data-outline-qid="${qid}"] [data-outline-row="part"]`).first().click();
+  const stored = () => (db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as { content_json: string }).content_json;
+  /** The title gets an exact size, a value only the new engine draws. */
+  const exactSize = async () => {
+    await pick("q_title");
+    await page.locator('[data-insp-entry="part-headline"] [data-insp-tab-btn="Style"]').click();
+    const size = page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first();
+    await size.fill("31");
+    await size.blur();
+  };
+
+  it("a save refused because of the engine leads to the button; after the move the same tab saves what was typed", async () => {
+    // A new funnel may start on the new engine; this one is an older one.
+    db.prepare("UPDATE leadgen_funnels SET theme_json = NULL").run();
+    await open();
+    const before = stored();
+    await exactSize();
+    await page.locator("#lg-section-save").click();
+    const said = page.locator("#lg-section-error");
+    await said.filter({ hasText: "engine" }).waitFor({ state: "visible" });
+    expect.soft(await said.innerText(), "the way to the button").toContain("Templates › Settings › Part and motion defaults › Answers");
+    expect(stored(), "nothing was saved").toBe(before);
+
+    await page.locator("[data-studio-validation-chip]:visible, [data-studio-check-chip]:visible").first().click();
+    const row = page.locator("li[data-level=block]").filter({ hasText: "engine" });
+    const [there] = await Promise.all([context.waitForEvent("page"), row.locator("[data-check-fix]").click()]);
+    const button = there.locator("[data-lg-looks-move-open]");
+    await button.waitFor({ state: "visible" });
+    await expect.poll(() => button.evaluate(b => b === (b as any).ownerDocument.activeElement), { message: "the button is ready to press" }).toBe(true);
+    await button.click();
+    await there.locator("[data-lg-looks-compare-card]").first().waitFor();
+    expect.soft((await there.locator("[data-lg-looks-compare-card] h4").allInnerTexts()).join(), "each screen by its name").toMatch(/^Card 1 · First screen,Card 2 · Your day$/);
+    await there.locator("[data-lg-looks-move-confirm]").click();
+    await there.locator("[data-lg-looks-move-result]").filter({ hasText: "Moved" }).waitFor();
+    expect.soft(asked, "the question names the funnel").toEqual(["Move Harbour funnel to the new engine? Live pages will use the new engine."]);
+
+    await page.bringToFront();
+    await page.locator("#lg-section-save").click();
+    await expect.poll(stored, { timeout: 8_000 }).toContain("31");
+  }, 90_000);
+
+  it("Add a part inside a Card opens the list of parts, and the part picked there lands in the card", async () => {
+    await move();
+    await open();
+    await pick("q_card");
+    await page.locator('[data-insp-entry="part-card"]').getByRole("button", { name: "Add a part inside", exact: true }).first().click();
+    const search = page.locator("[data-part-search]");
+    await search.waitFor({ state: "visible" });
+    expect(await search.evaluate(s => s === (s as any).ownerDocument.activeElement), "ready to type").toBe(true);
+    await page.locator('[data-part-id="part-text"]:visible').first().click();
+    await expect.poll(() => page.evaluate(() => (globalThis as any).window.__studio.state?.().content.components[1].children.length
+      ?? (globalThis as any).window.__LG_INSPECTOR__.studio.state().content.components[1].children.length)).toBe(2);
+  }, 60_000);
+
+  it("on a screen in a live funnel, Save asks on top of the page; Cancel keeps everything unsaved, Save for all saves", async () => {
+    await move();
+    await live();
+    await open();
+    const before = stored();
+    await exactSize();
+    const all = page.locator("[data-insp-save-all]"), notice = page.locator("[data-insp-live-notice]");
+    /** The button is on the screen and nothing lies over it; the question stands over the page, not in the panel. */
+    const seen = async () => {
+      await all.waitFor({ state: "visible" });
+      const box = (await all.boundingBox())!;
+      expect.soft(box.y >= 0 && box.y + box.height <= 900 && box.x >= 0 && box.x + box.width <= width, `on the screen: ${JSON.stringify(box)}`).toBe(true);
+      expect.soft(await all.evaluate(b => { const r = (b as any).getBoundingClientRect(); return (b as any).ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; }), "nothing over it").toBe(true);
+      const save = (await page.locator("#lg-section-save").boundingBox())!;
+      expect.soft(Math.abs(box.y - save.y), "near Save").toBeLessThan(160);
+      expect.soft(await notice.evaluate(n => (n as any).ownerDocument.defaultView.getComputedStyle(n).position)).toBe("fixed");
+    };
+    await page.locator("#lg-section-save").click();
+    await seen();
+    await notice.locator("[data-insp-save-cancel]").click();
+    expect(await notice.evaluate(n => (n as any).ownerDocument.defaultView.getComputedStyle(n).position), "back in the panel").not.toBe("fixed");
+    expect(stored()).toBe(before);
+    await page.locator("#lg-section-save").click();
+    await all.click();
+    await expect.poll(stored, { timeout: 8_000 }).toContain("31");
+  }, 60_000);
+});
