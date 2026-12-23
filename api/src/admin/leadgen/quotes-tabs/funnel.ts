@@ -1837,8 +1837,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
       var step1 = frameDirty
-        ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
-        : Promise.resolve({ ok: true, body: null });
+        ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })${inspectorHost ? `
+        : savePageFrame();` : `
+        : Promise.resolve({ ok: true, body: null });`}
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
@@ -5193,10 +5194,22 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
-  function markDirtyFor(el) {
+  ${inspectorHost ? `// The host tracks its own changes, including chip clicks. Its frame provider
+  // synchronizes Templates on success and retains the draft on failure.
+  function savePageFrame() {
+    var inspector = window.__LG_INSPECTOR__;
+    var skipped = { ok: true, body: null };
+    if (!inspector || !inspector.saveOwners) return Promise.resolve(skipped);
+    return inspector.saveOwners({ except: ['theme', 'funnel-theme', 'site', 'section',
+      'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'] }).then(function (report) {
+      if (report.failed.length) throw new Error(report.failed[0].message);
+      return skipped;
+    });
+  }
+  ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
-    // Brief step 33: the settings host saves its own edits (its Save button); they never arm this guard.
+    // The settings host tracks its own drafts separately from the Templates controls.
     if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }

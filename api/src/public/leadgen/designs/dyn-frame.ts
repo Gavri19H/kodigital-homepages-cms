@@ -32,7 +32,16 @@ export function dynFrameCss(
       '#lg-funnel-root [data-frame-region="background"]{background:none}}';
   }
   const width = frame.section_slot.max_width_px;
-  if (hasQuestionCardChoice(frame)) {
+  const explicitCard = hasQuestionCardChoice(frame);
+  // The look sheet shares this render's resolved design. Keep the inset out
+  // of both the serialized tokens and the frame CSS on pages without looks.
+  if (design) {
+    const inset = explicitCard && frame.section_slot.card === "bare" && sideMargin === 0;
+    Object.defineProperty(design, "bareSlotPhoneInset", {
+      value: inset ? design.content.paddingMobile : undefined, configurable: true,
+    });
+  }
+  if (explicitCard) {
     const bare = frame.section_slot.card === "bare";
     const card = "#lg-funnel-root[data-frame-template] .lg-frame-slot--" + frame.section_slot.card + " .lg-question-card";
     // Keep the unit wrapper (stack spacing and content-margin cancellation).
