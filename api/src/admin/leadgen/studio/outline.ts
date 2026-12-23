@@ -1533,6 +1533,8 @@ export const module: StudioModule = {
       press = null;
     }
     parts.addEventListener('pointermove', function (event) {
+      // The button was let go outside the list: that press is over.
+      if (press && !event.buttons) press = null;
       if (press && press.pointer === event.pointerId && Math.abs(event.clientX - press.x) + Math.abs(event.clientY - press.y) > 4) startPress();
       if (!drag || drag.pointer !== event.pointerId) return;
       preview(pointerItem(event), event.clientY);
