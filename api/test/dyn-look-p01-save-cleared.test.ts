@@ -27,6 +27,12 @@ async function fixture() {
   const db = seed();
   onTestFinished(() => db.close());
   const { kv, store } = makeKvStub();
+  // A save's cache purge lists by prefix; the shared stub's list ignores it and would wipe the themes key.
+  Object.assign(kv, {
+    async list(o?: { prefix?: string }) {
+      return { keys: [...store.keys()].filter(k => k.startsWith(o?.prefix ?? "")).map(name => ({ name })), list_complete: true, cursor: "" };
+    },
+  });
   store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [theme.id]: theme }));
   db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
     .run(JSON.stringify({ theme_id: theme.id }), FUNNEL);
