@@ -19,6 +19,7 @@ import { chromium } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { lookHeldControls, lookPanelKinds } from "../src/admin/leadgen/look-panel/model";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
+import { validateFrameConfig } from "../src/public/leadgen/designs/frames";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
 import { MOVING, WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
@@ -185,7 +186,13 @@ async function drawDocument(rows: MapRow[], done: Done) {
     const look = async (v: (typeof values)[number], [first, second]: [typeof base, typeof base]): Promise<Changes> => {
       const undo: (() => void)[] = [];
       try {
+        if (BESIDE[row.control]) {
+          for (const w of BESIDE[row.control]!) undo.push(store(h, w));
+          accepted(h);
+          [first, second] = [await draw(), await draw()];
+        }
         for (const w of v.writes) undo.push(store(h, w));
+        if (v.writes.some(w => w.owner === "frame")) accepted(h);
         const drawn = await draw();
         // Typed words are compared with other typed words: the first words in an empty record also create that record.
         if (v.option === WORDS) {
@@ -208,6 +215,16 @@ async function drawDocument(rows: MapRow[], done: Done) {
   done(rows.at(-1)!.entry);
 }
 class NotStored extends Error {}
+/** What a control needs beside it before its value is a record the product accepts; both drawings have it. */
+const BESIDE: Record<string, Write[]> = {
+  "theme-header/header/logo": [{ owner: "frame", path: "header.logo_media_id", value: "hero.webp" }],
+  "theme-frame/logos/show-on": [{ owner: "frame", path: "brand_logos", value: { enabled: true, layout: "row", items: [{ media_id: "hero.webp", alt: "Logo" }] } }],
+};
+/** A frame the product refuses is dropped whole, and the page falls back to the default theme: that is no drawing of the value. */
+function accepted(h: Obj) {
+  const { config, problems } = validateFrameConfig(JSON.parse(h.db.prepare("SELECT frame_config_json AS json FROM leadgen_funnels WHERE id=?").get(h.funnel.id).json || "{}"));
+  if (!config) throw new NotStored(`the product refuses the frame: ${problems.filter(p => p.severity === "error").map(p => p.path).join(", ")}`);
+}
 /** One write into the drawing harness's stored records; returns the way back. */
 function store(h: Obj, w: Write): () => void {
   const area = /^quote-area:(.+)$/.exec(w.owner)?.[1];
