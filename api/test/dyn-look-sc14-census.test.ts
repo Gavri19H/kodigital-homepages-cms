@@ -74,8 +74,8 @@ const ownerless = all.filter(c => !c.declared.owner);
 
 it("joins all 1,714 unique catalogue controls to one row each and pins the three counts per file", () => {
   expect(report.problems).toEqual([]);
-  expect(report.controls.size).toBe(1714);
-  expect(new Set(ids(all)).size).toBe(1714);
+  expect(report.controls.size).toBe(1715); // 1714 and part-bars-chart/animation/all-bars-take (S0, REQUESTS.csv row 2799)
+  expect(new Set(ids(all)).size).toBe(1715);
   expect(ids(all)).toEqual(fixture.controls);
   expect(MAP_ROWS.map(r => report.controls.get(censusKey(r))?.row)).toEqual(MAP_ROWS);
   expect(new Set(all.map(c => c.entry))).toEqual(new Set(Object.keys(BASE)));
