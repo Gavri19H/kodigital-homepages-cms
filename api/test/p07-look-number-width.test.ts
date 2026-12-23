@@ -49,8 +49,9 @@ async function ink(key: string): Promise<number> {
   await ui.page.mouse.move(0, 0);
   const shot = (await box(key).screenshot()).toString("base64");
   return ui.page.evaluate(async data => {
-    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))]));
-    const canvas = new OffscreenCanvas(image.width, image.height), g = canvas.getContext("2d")!;
+    const browser = globalThis as any; // the project's types have no browser names
+    const image = await browser.createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))]));
+    const canvas = new browser.OffscreenCanvas(image.width, image.height), g = canvas.getContext("2d");
     g.drawImage(image, 0, 0);
     const { data: px, width, height } = g.getImageData(0, 0, image.width, image.height);
     const dark = (x: number, y: number) => { const i = (y * width + x) * 4; return px[i]! + px[i + 1]! + px[i + 2]! < 600; };
@@ -63,7 +64,7 @@ async function ink(key: string): Promise<number> {
 async function cut(key: string): Promise<string> {
   const text = (await box(key).inputValue()) || (await box(key).getAttribute("placeholder"))!;
   const page = await ink(key);
-  await box(key).evaluate(el => { for (const [k, v] of [["width", "240px"], ["max-width", "none"], ["min-width", "240px"]]) (el as HTMLElement).style.setProperty(k!, v!, "important"); });
+  await box(key).evaluate(el => { for (const [k, v] of [["width", "240px"], ["max-width", "none"], ["min-width", "240px"]]) (el as any).style.setProperty(k!, v!, "important"); });
   const whole = await ink(key);
   expect(whole, `${key} draws "${text}" at all`).toBeGreaterThan(5);
   return page >= whole - 1 ? "" : `${key}: ${page} of ${whole} pixels of "${text}"`;
