@@ -37,6 +37,7 @@ import {
   themeJsonKind, validateThemeForSave, withFunnelOwnValues,
 } from "../../public/leadgen/designs/theme";
 import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
+import { sha256Hex } from "../../public/leadgen/auction/parse";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { resolveEffectiveFrameOnly, resolveSavedFrameTemplateDefaultsFor } from "../../public/leadgen/resolver";
 import { resolveSiteBranding } from "../../leadgen/branding";
@@ -142,6 +143,19 @@ function frameProjection(
   };
 }
 
+// The quote boot blob and target picker carry JSON only. Include the same
+// two-column revision as record-etag's frame ETag without opting other
+// records into versioning. Use the board's synchronous digest here.
+function frameVersion(frame: string | null, theme: string | null): string {
+  return `"f-${sha256Hex(frame ?? "null")}.${sha256Hex(theme ?? "null")}"`;
+}
+
+function frameReply(c: AdminContext, frame: string | null, payload: Record<string, unknown>, theme: string | null) {
+  const frame_version = frameVersion(frame, theme);
+  if (wantsLookVersion(c)) c.header("ETag", frame_version);
+  return c.json({ ...payload, frame_version });
+}
+
 export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
@@ -173,7 +187,7 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
     const validation = validateFrameConfig(view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   }
-  return recordJson(c, funnel.frame_config_json, { ...projection, ...snapshot }, funnel.theme_json);
+  return frameReply(c, funnel.frame_config_json, { ...projection, ...snapshot }, funnel.theme_json);
 }
 
 export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> {
@@ -181,8 +195,10 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
-  const guarded = wantsLookVersion(c) && await guardRecord(c, funnel.frame_config_json, funnel.theme_json);
+  const guarded = wantsLookVersion(c) && (c.req.header("If-Match") === frameVersion(funnel.frame_config_json, funnel.theme_json)
+    || await guardRecord(c, funnel.frame_config_json, funnel.theme_json));
   if (guarded instanceof Response) return guarded;
+  if (wantsLookVersion(c) && !guarded) return staleRecord(c);
 
   // Batch undo validates the original pair, but must never migrate its old fields or reserialize either column.
   if (Object.hasOwn(body, "restore")) {
@@ -234,7 +250,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     if (Object.keys(raw.mobile).length === 0) delete raw.mobile;
   }
 
-  const themeJson = await frameLooksThrough(c, funnel, raw);
+  let themeJson = await frameLooksThrough(c, funnel, raw);
   if (themeJson !== undefined) {
     const checked = validateThemeForSave(parsedJsonRecord(themeJson));
     if (!checked.theme) return c.json({ error: "Validation failed", problems: checked.problems }, 400);
@@ -258,10 +274,22 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     projection["frame_config"] = await frameLooksShown(c, funnel, raw, view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
     projection["bumped_variants"] = 0;
-    return recordJson(c, serialized, projection, funnel.theme_json);
+    return frameReply(c, serialized, projection, funnel.theme_json);
   }
-  // Slice 3.1c: a save that would switch the funnel's engine is refused.
-  const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { frame_config_json: serialized, theme_json: themeJson })] });
+  // If a mapped edit replaces the last dynamic setting, keep the marker in
+  // the same guarded write. Check every served version again with the marker.
+  const check = () => engineSwitchRefusal(c.env, {
+    funnels: [rowAfterSave(funnel, { frame_config_json: serialized, theme_json: themeJson })],
+  });
+  let refused = await check();
+  // Only a versioned edit can commit the pair atomically against what it read.
+  if (refused && guarded && themeJson !== undefined) {
+    const next = parsedJsonRecord(themeJson);
+    if (isRecord(next?.looks) && JSON.stringify(next.looks) !== JSON.stringify(parsedJsonRecord(funnel.theme_json)?.looks)) {
+      themeJson = JSON.stringify({ ...next, engine: "dyn" });
+      refused = await check();
+    }
+  }
   if (refused) return c.json(refused, 409);
 
   // The frame projection reads both columns and mapped edits can write both.
@@ -280,7 +308,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   if (themeJson !== undefined && wantsLookVersion(c)) projection["theme"] = parsedJsonRecord(themeJson);
   projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   projection["bumped_variants"] = bumped;
-  return recordJson(c, serialized, projection, savedTheme);
+  return frameReply(c, serialized, projection, savedTheme);
 }
 
 // S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
