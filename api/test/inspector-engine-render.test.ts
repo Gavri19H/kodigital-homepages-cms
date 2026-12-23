@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { renderControl, renderTabStrip } from "../src/admin/leadgen/inspector/render";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import type { Binding, CatalogueControl, CatalogueEntry } from "../src/admin/leadgen/inspector/types";
+import { VALUE_ANCHOR_SUFFIX } from "../src/admin/leadgen/inspector/value-fields";
 import { parseHtml, type MiniNode } from "./helpers/mini-dom";
 
 function flatten(controls: readonly CatalogueControl[]): CatalogueControl[] {
@@ -124,7 +126,9 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
 function checkTabs(source: CatalogueEntry): void {
   const html = renderTabStrip(source);
   // WI-10a: the Section view shows the design's Content, Timing and Show when. "Colours" stays as a fourth tab until P08 gives it a home.
-  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] } : source;
+  // WI-10b (S0 rows 708 and 709, prototype .segA): every part shows the same four tabs. The catalogue's "Action" tab is not drawn.
+  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] }
+    : source.kind === "part" ? { ...source, tabs: ["Content", "Style", "Animation", "Show when"] } : source;
   if (entry.tabs.length < 2) {
     expect(html).toBe("");
     return;
@@ -137,6 +141,40 @@ function checkTabs(source: CatalogueEntry): void {
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+/** The open rows of Content, top to bottom, by the last word of their id. The order is the prototype's (studio-prototype.html, var I), with the
+ *  rows it draws and the Studio has. The prototype has no panel for Multi-select: it keeps the catalogue's order, with "Saves to" first and what
+ *  happens after an answer right under the answers, as in the prototype's Picture cards. */
+const TEXT_ROWS = ["values-from-answers", "role", "highlight-words", "linked-words", "shorten-long-text"];
+const CONTENT_ORDER: [string, string[]][] = [
+  ["part-text", ["text", ...TEXT_ROWS]],
+  ["part-headline", ["headline", "values-from-answers", "highlight-words"]],
+  ["part-subheadline", ["subheadline", "values-from-answers", "highlight-words"]],
+  ["part-picture-answers", ["save-the-answer-as", "answers", "after-an-answer", "message-per-answer", "wait-before-moving-on"]],
+  ["part-bars-chart", ["bars-1-to-8", "value-shown"]],
+  ["part-slides", ["slides", "continue-goes-through-the-slides-first"]],
+  ["part-card", ["parts-inside", "show-at-most"]],
+  ["part-rating", ["stars", "score", "avatar-shows", "value"]],
+  ["part-sticky", ["parts-inside"]],
+  ["part-button", ["label", "on-tap", "settings-for-the-chosen-action"]],
+  ["part-line-chart", ["starts-at", "ends-at", "runs-across", "to-date", "labels-on-the-points"]],
+  ["part-picture", ["show", "picture"]],
+  ["part-foldout", ["items", "first-item-starts-open", "only-one-open-at-a-time"]],
+  ["part-checkout", ["offer-from", "warnings-on-this-part", "show"]],
+  ["part-plan-cards", ["offer-from", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"]],
+  ["part-addon-offer", ["offer-from"]],
+  ["part-multi-select", ["save-the-answer-as", "answers", "when-picked-set", "after-an-answer", "message-after-an-answer", "least-picks", "most-picks",
+    "if-the-answer-is-wrong-too-few-picked-say", "pre-picked-answers", "help-line-under-the-answers", "answer-order",
+    "keep-only-this-answer-answers-and-other-last-when-shuffled", "units-for-these-answers", "values-from-answers"]],
+];
+const rowId = (row: MiniNode) => row.getAttribute("data-insp-control") ?? row.getAttribute("data-insp-group")!;
+/** Every row and group of one tab as [the group it stands in, its id], top to bottom. The page's hidden anchor for value buttons is no row. */
+function panelRows(id: string, tab: string): [string, string][] {
+  const panel = parseHtml(renderInspectorV2({ quoteId: null, sectionPublicId: null, live: true }, { entries: [id] }));
+  return panel.querySelectorAll("[data-insp-control], [data-insp-group]")
+    .filter(row => rowId(row).startsWith(id + "/") && !rowId(row).endsWith(VALUE_ANCHOR_SUFFIX) && row.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") === tab)
+    .map(row => { const group = (row.parentNode as MiniNode).closest("[data-insp-group]"); return [group ? rowId(group) : "", rowId(row)]; });
+}
 
 describe("catalogue inspector renderer", () => {
   it("covers all 101 entries and all 14 catalogue kinds", () => {
@@ -160,6 +198,24 @@ describe("catalogue inspector renderer", () => {
         expect(element.closest('[data-insp-type="pics"], [data-insp-type="color"]')).not.toBeNull();
       }
     }
+  });
+
+  it.each(CONTENT_ORDER)("Content of %s has its open rows in the design's order and the rest in one group after them", (id, rows) => {
+    expect(panelRows(id, "Content").filter(([group]) => !group).map(([, row]) => row.slice(row.lastIndexOf("/") + 1))).toEqual([...rows, "after"]);
+  });
+
+  it("every other row of Multi-select keeps the catalogue's order", () => {
+    const id = "part-multi-select", entry = CATALOGUE.find(item => item.id === id)!;
+    const flat = (list: readonly CatalogueControl[]): string[] => list.flatMap(item => item.t === "note" ? [] : [item.id, ...flat(item.items ?? [])]);
+    for (const tab of ["Style", "Animation"]) {
+      const ids = flat(entry.controls.filter(control => control.tab === tab));
+      expect(ids.length, tab).toBeGreaterThan(1);
+      expect(panelRows(id, tab).map(([, row]) => row), tab).toEqual(ids);
+    }
+    expect(panelRows(id, "Show when").map(([, row]) => row)).toEqual([id + "/action/show-when", id + "/action/must-be-answered-only-when"]);
+    expect(panelRows(id, "Content").filter(([group]) => group === id + "/content/after").map(([, row]) => row)).toEqual([
+      ...["name-in-reports", "must-be-answered", "if-it-is-not-answered-say", "where-the-answer-goes", "pop-up-to-open", "only-after-these-answers", "then-go-to"]
+        .map(row => id + "/action/" + row), id + "/content/advanced"]);
   });
 
   it("uses each field's own binding, including inside a catalogue group", () => {
@@ -272,7 +328,8 @@ describe("catalogue inspector renderer", () => {
     expect([option.textContent, option.getAttribute("data-insp-option")]).toEqual([label, label]);
     const to = `/admin/leadgen?name="A&B"`;
     expect(parseHtml(renderControl(source, { kind: "link", to })).querySelector("a")?.getAttribute("href")).toBe(to);
-    const entry = { ...CATALOGUE[0]!, tabs: [label, "Second"] };
+    // WI-10b: a part's tab names are fixed, so a screen's panel carries the catalogue's own names here.
+    const entry = { ...CATALOGUE.find(item => item.kind === "screen" && item.id !== "section-settings")!, tabs: [label, "Second"] };
     expect(renderTabStrip(entry)).toBe(renderTabStrip({ ...entry }));
     checkTabs(entry);
     expect(parseHtml(renderTabStrip(entry)).querySelector("small")).toBeNull();

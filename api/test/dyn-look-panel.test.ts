@@ -692,7 +692,12 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
       enter(only(corners, "INPUT"), "14");
       choose(only(row("text.case"), "SELECT"), "upper");
       expect(written).toEqual([["box.corners.all", 12], ["box.corners.all@desktop", 14], ["text.case", "upper"]]);
-      const wanted = lookPanelRole("answer_card").tabs.flatMap(tab => tab.keys.map(k => k.key));
+      // The exact field of a value that also has chips stands beside them, first in its tab (S0, REQUESTS file lines 1991 and 2043).
+      const besideChips = ["box.corners.all", "box.border.colour", "place.variant", "place.content_align"];
+      const wanted = lookPanelRole("answer_card").tabs.flatMap(tab => {
+        const keys = tab.keys.map(k => k.key);
+        return [...besideChips.filter(key => keys.includes(key)), ...keys.filter(key => !besideChips.includes(key))];
+      });
       const drawn = having(host, "data-look-key").filter(n => walk(n).some(c => c.tagName === "INPUT" || c.tagName === "SELECT"));
       expect(drawn.map(n => n.getAttribute("data-look-key"))).toEqual(wanted);
     } finally { errors.mockRestore(); }
@@ -763,6 +768,12 @@ const tableRows = (e: (typeof KIND_TABLE)[number]) => MAP_READ.filter(r => (e.ro
   && r.role === "") && (!e.control || e.control.test(r.control)));
 /** A kind's rows: those whose role is the kind, plus the empty-role rows the table links to it. */
 const rowsOf = (role: string) => [...MAP_READ.filter(r => r.role === role), ...KIND_TABLE.filter(e => e.kind === role).flatMap(tableRows)];
+
+/** S0, REQUESTS file line 1933: an old control is hidden only when its row is a mapped look that draws it. These four rows are not mapped, so they stay. */
+const NOT_MAPPED: Record<string, string[]> = {
+  headline: ["part-text/style/more-placement/pull-up-over-the-part-above"],
+  unit_switch: ["selected-unit-background", "switch-text-size", "switch-text-weight"].map(id => `part-number/style/${id}`),
+};
 
 /** One look value per kind that the funnel scope accepts (the first offered key that takes one of a few plain values). */
 function oneLook(role: string): Record<string, unknown> {
@@ -905,7 +916,7 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
     it(`${role}: every old control writing its values is a look row, an R-b behaviour row, or hidden while a look for it is stored`, async () => {
       const report = kindReport(role, rowsOf(role), await drawEditor());
       console.log(report.line);
-      expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual([]);
+      expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual(NOT_MAPPED[role] ?? []);
     }, 120_000);
   }
 });

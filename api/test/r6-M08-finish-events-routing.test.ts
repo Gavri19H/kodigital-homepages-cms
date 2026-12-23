@@ -150,9 +150,13 @@ function open(node: LeadgenComponentNode, section: Section, opts: { routes?: Rec
     .find(candidate => candidate.getAttribute("data-insp-option") === option)!;
   const pressed = (id: string) => field(id).querySelectorAll("[data-insp-option]")
     .filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.getAttribute("data-insp-option"));
-  const tab = (id: string, name: string) => field(id).closest("[data-insp-entry]")!.querySelectorAll("[data-insp-tab-btn]")
-    .find(button => button.getAttribute("data-insp-tab-btn") === name)!.click();
-  return { inspector, write, field, chip, pressed, tab, requests, document };
+  // The row stands in Content, in the closed group "After": a person opens the tab, then each closed group around the row.
+  const reveal = (id: string) => {
+    field(id).closest("[data-insp-entry]")!.querySelectorAll("[data-insp-tab-btn]")
+      .find(button => button.getAttribute("data-insp-tab-btn") === "Content")!.click();
+    for (let at = field(id).parentNode; at; at = at.parentNode) if (at.tagName === "DETAILS") { at.setAttribute("open", ""); Object.assign(at, { open: true }); at.click(); }
+  };
+  return { inspector, write, field, chip, pressed, reveal, requests, document };
 }
 
 function tileNode(type: string, kind?: string): LeadgenComponentNode {
@@ -289,13 +293,13 @@ describe.skipIf(!hasSnapshot)("Events it sends (walk Event plan, quote 16)", () 
   const quote = { id: 16, public_id: "lgq_01M99DB8M0K7Y53H7NS2S9TE17", quote_name: "Walk challenge (CMS build)", funnels: [] };
   const routes = { "/api/admin/leadgen/quotes/16": quote, "/api/admin/leadgen/dyn/l11/quotes/lgq_01M99DB8M0K7Y53H7NS2S9TE17/connectors": area };
 
-  it("Line chart on Walk 38: lists the paywall_section_viewed cell and links to this funnel's Event plan, only once the tab opens", async () => {
+  it("Line chart on Walk 38: lists the paywall_section_viewed cell and links to this funnel's Event plan, only once its group opens", async () => {
     const { section, parts } = sectionOf(82);
     const node = parts.find(part => (part.type as string) === "Visual")!;
     const ui = open(node, section, { routes });
     await settle();
     expect(ui.requests.filter(m08Request)).toEqual([]);
-    ui.tab(EVENTS("part-line-chart"), "Action");
+    ui.reveal(EVENTS("part-line-chart"));
     await settle();
     const row = ui.field(EVENTS("part-line-chart"));
     expect(row.querySelectorAll("[data-m08-event]").map(li => li.textContent)).toEqual(["paywall_section_viewed · Amplitude"]);
@@ -317,7 +321,7 @@ describe.skipIf(!hasSnapshot)("Events it sends (walk Event plan, quote 16)", () 
       ["/api/admin/leadgen/quotes/" + quote.public_id]: quote,
       "/api/admin/leadgen/dyn/l11/quotes/lgq_01M99DB8M0K7Y53H7NS2S9TE17/connectors": area,
     } });
-    ui.tab(EVENTS("part-scale"), "Action");
+    ui.reveal(EVENTS("part-scale"));
     await settle();
     const row = ui.field(EVENTS("part-scale"));
     expect(row.querySelectorAll("[data-m08-event]")).toHaveLength(0);
@@ -394,7 +398,7 @@ describe("Part links and per-part event readouts never edit a screen", () => {
     if (kind) node.props = { ...node.props, kind };
     const original = structuredClone(node);
     const ui = open(node, { public_id: "lgs_new", continue_mode: "button" }, { routes });
-    ui.tab(EVENTS(entry), "Action");
+    ui.reveal(EVENTS(entry));
     await settle();
     const field = ui.field(EVENTS(entry));
     expect(field.querySelector("a")?.getAttribute("href")).toBe("/admin/leadgen/quotes/lgq_local/edit#tab=dyn-connectors");

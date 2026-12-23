@@ -146,8 +146,11 @@ it("opens and saves a stored Checkout unchanged, then saves one grouped message 
   const edited = ui.client.collect(node);
   expect(edited).toEqual({ changed: true, record: checkoutPart({ ...node.props, texts: { secure_checkout: "", pay: "Pay membership" } }) });
   expect(validateCheckout(edited.record)).toEqual([]);
-  const show = ui.field("content/show").querySelectorAll("button");
-  show.find(chip => chip.textContent === "Order summary")!.click();
+  // WI-37 (S0 row 2132 a, prototype's Checkout panel): "Show" is one switch per thing, no longer a chip.
+  const summary = ui.field("content/show").querySelectorAll('input[role="switch"]').find(input => input.getAttribute("aria-label") === "Order summary")!;
+  expect(summary.checked).toBe(true);
+  summary.checked = false;
+  summary.fire("change");
   expect(ui.client.collect(node).record).toEqual({ ...edited.record, props: { ...edited.record.props, show: { summary: false } } });
 });
 
