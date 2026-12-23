@@ -50,6 +50,9 @@ const THEME: Record<string, Want[]> = {
     ["place", "Alignment", SIDES], ["place", "Line up inside", field]],
   info_card: [["box", "Corners", both(...STEPS)], ["size", "Width", both("Small", "Medium", "Large", "Full")], ["size", "Maximum width", none], ["size", "Exact width", field]],
   review_card: [["box", "Corners", CORNERS]],
+  // Two parts name this gap differently and store the same value: one row under the exact field's own name (S0, third answer).
+  group_box: [["place", "Space between items", both("Extra small", "Small", "Medium", "Large", "Extra large")],
+    ["place", "Space between questions", none], ["place", "Space between boxes", none]],
   picture: [["box", "Corners", field], ["place", "Alignment", "one with a field"]], // the picture's own name does not change
 };
 const CONTACT = "Stack?children.0.type=NameFieldsGroup&children.1.type=EmailInputQuestion&children.2.type=PhoneInputQuestion&!props.dyn.show_as&!props.dyn.stick&!props.dyn.scratch";
@@ -273,7 +276,7 @@ describe.each([390, 1280])("a picked part in the Studio at %i", width => {
     expect(twice).toEqual([]);
   });
 
-  // Two parts share the group box and name its gap differently: each shows its own chips under its own name (the theme's row waits for S0).
+  // Two parts share the group box and name its gap differently: each shows its own chips under its own name (the theme's one row is in THEME).
   const gap = both("Extra small", "Small", "Medium", "Large", "Extra large"), QUESTIONS = "Space between questions", BOXES = "Space between boxes";
   it.each([["the question group", "QuestionGrid", "part-question-group", QUESTIONS], ["the contact form", CONTACT, "part-contact", BOXES]])(
     "%s has one row for its gap, under its own name", async (_what, key, entry, name) => {
