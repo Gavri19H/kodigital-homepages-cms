@@ -1123,6 +1123,7 @@
 "part-bars-chart/animation/starts":{"kind":"","owner":"S3","why":"When the entrance plays (with section / after part above / on scroll): motion.in.start, read by the player (l5/client/motion.ts:89-90). Not mapped yet. Owner: P04."},
 "part-bars-chart/animation/extra-wait-before-it-starts":{"kind":"","owner":"S3","why":"Wait before the entrance: motion.in.delay_ms (factor 1000), read by the player. Not mapped yet. Owner: P04."},
 "part-bars-chart/animation/bars-grow":{"kind":"","owner":"S3","why":"Bars grow together or one after another: entrance stagger; sequence on/off cannot be set by stagger_ms alone. Not mapped yet. Owner: P06."},
+"part-bars-chart/animation/all-bars-take":{"kind":"","owner":"S3","why":"Grow duration of all bars together: props.fill.seconds, read by the bars drawer (l6/client/core.ts) while no grow setting of its own is stored. Not mapped yet. Owner: P04."},
 "part-bars-chart/animation/each-bar-takes":{"kind":"","owner":"S3","why":"Grow duration of each bar: motion duration the bars drawer does not read. Not mapped yet. Owner: P04."},
 "part-bars-chart/animation/gap-between-bars":{"kind":"","owner":"S3","why":"Stagger between bars: motion stagger the bars drawer does not read. Not mapped yet. Owner: P04."},
 "part-bars-chart/animation/speed":{"kind":"","owner":"S3","why":"Grow curve: motion curve the bars drawer does not read. Not mapped yet. Owner: P04."},
