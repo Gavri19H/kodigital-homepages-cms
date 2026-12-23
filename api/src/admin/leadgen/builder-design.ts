@@ -246,7 +246,6 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .studio-outline [data-outline-selected]+[data-outline-handle]{color:#cfe0f2}
 [data-builder-studio] .studio-outline [data-outline-issue]{padding:2px 6px;border:0;color:#A3302A;font-size:11px;text-align:left;max-width:100%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-builder-studio] [data-outline-parts]{max-height:48vh;overflow:auto;scrollbar-width:thin}
-[data-builder-studio] [data-part-toggle]{list-style:none;margin:6px;border:1px dashed #c3ccd9;border-radius:8px;padding:5px;text-align:center;color:var(--a-navy);font-weight:600;cursor:pointer}
 [data-builder-studio] .studio-part-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 [data-builder-studio] .studio-part-tiles button{font:400 11px/1.25 var(--a-font);padding:6px 4px;border-radius:8px}
 [data-builder-studio] .studio-parts{margin-bottom:8px;border-bottom:1px solid var(--a-line);padding:0 0 8px}
