@@ -1580,10 +1580,7 @@ export const module: StudioModule = {
       partMenu.open = false;
       if (action === 'select-all') { choose(cardsBeside(refs[0]), qid); return; }
       if (action === 'duplicate') {
-        // ponytail: one undo step per copy; one step for all needs a batch in the Studio's own duplicate.
-        refs.forEach(function (s) {
-          studio.duplicate(s.ref.node.question_id);
-        });
+        studio.duplicateAll(refs.map(function (s) { return s.ref.node.question_id; }));
         var copy = studio.selected();
         if (copy && !own(ownerIds, copy.question_id) && rowsById[copy.question_id] &&
             rowsById[copy.question_id][0].getAttribute('data-outline-qid') !== copy.question_id) selectShown(copy.question_id);
@@ -1595,6 +1592,7 @@ export const module: StudioModule = {
         refs.forEach(function (s) { s.ref.list.splice(s.ref.list.indexOf(s.ref.node), 1); });
         chosen = [];
         changed(null);
+        studio.deletedParts(refs.length);
         return;
       }
       if (type && types[type] && types[type].container && refs.every(function (s) { return s.wrap && s.ref.list === ref.list; })) {

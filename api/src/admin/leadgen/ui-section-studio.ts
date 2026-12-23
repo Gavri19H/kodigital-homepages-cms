@@ -5471,6 +5471,15 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       if (copy) { selectComponent(copy.question_id); }
       return copy;
     },
+    // Several copies are one undo step: the steps between the first and the last copy go.
+    duplicateAll: function (qids) {
+      var before = lastSnapshot, copy = null;
+      qids.forEach(function (qid) { copy = duplicateNode(qid) || copy; });
+      if (!copy) { return; }
+      var first = undoStack.lastIndexOf(before);
+      if (first >= 0) { undoStack.length = first + 1; }
+      selectComponent(copy.question_id);
+    },
     // A full drop in Section settings is a single vertical canvas move, including leaving a shared row.
     reorderPart: function (qid, target) {
       var ref = findRef(qid);
@@ -5584,6 +5593,8 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       return null;
     },
     remove: deleteSelectedWithUndo,
+    // The note with Undo after several parts were deleted in one step (outline.ts).
+    deletedParts: function (count) { showUndoToast(count + ' parts'); },
     afterModelChange: afterModelChange,
     issues: computeIssues,
     on: function (event, fn) {
