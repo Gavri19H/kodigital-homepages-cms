@@ -1,24 +1,25 @@
 // Inspector widgets of full-editor slice M02 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
 // Register only the ids listed in ./m02-ids.ts, in that order.
 //
-// "r6-m02" — Look for the whole funnel (catalogue 0-shared.js STD.funnelLook): "Use this look for every part of this
-// kind" stores this part's own Style settings as the funnel's look for its kind (quote area part_looks, PUT
-// /dyn/r6-m02/part-looks, on the press, after a confirm — as the button and card looks do); "Back to the funnel default"
-// clears this part's own Style settings through the engine's clearPaths (saved with the section, like any edit).
-// From a funnel (quote_id) the funnel is that one; from the Sections list (ruling C-9) it is the funnel that uses the
-// section, or the one the person picks when several do. The widget never writes on its own: open + Save writes nothing.
+// "r6-m02" — "Whole funnel look" (catalogue 0-shared.js STD.funnelLook, D-75): "Use for whole funnel" stores this part's
+// own Style settings as the funnel's look for its kind (quote area part_looks, PUT /dyn/r6-m02/part-looks, on the press,
+// after a confirm); "Reset to theme" clears this part's own Style settings through the engine's clearPaths (saved with
+// the section, like any edit). The funnel is one that uses the section: the one the editor was opened from, or the one
+// the person picks when several do. The widget never writes on its own: open + Save writes nothing.
 import { embedFn } from "../../../embed-fn";
 import {
   LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookUnitsFor,
 } from "../../../../../public/leadgen/dynamic/r6-m02/look-units";
 import { ACTION_LOOK_ENTRIES, M02_ENTRY_SET, PART_LOOK_TYPES } from "../../../../../public/leadgen/dynamic/r6-m02/looks";
-import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../../public/leadgen/designs/theme";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../../adapter";
 
 export const WIDGET_ID = "r6-m02";
-export const USE_CAPTION = "Use this look for every part of this kind";
-export const RESET_CAPTION = "Back to the funnel default";
+// At most 4 words each (PLAN-P05 W27; P07's text lint). The hint is one line of at most 12.
+export const HEADING = "Whole funnel look";
+export const USE_CAPTION = "Use for whole funnel";
+export const RESET_CAPTION = "Reset to theme";
+const HINT = "Parts with their own look keep it.";
 
 // FULL-U1 (sweep B1): per kind, what the reset never removes (lookResetKeeps) and the content lists whose items lose
 // only their look fields (LOOK_RESET_KEEPS).
@@ -27,14 +28,13 @@ const RESET_KEEPS = Object.fromEntries([...M02_ENTRY_SET].map(entry => [entry, {
   items: Object.fromEntries(Object.entries(LOOK_RESET_KEEPS[entry] ?? {}).filter(([, fields]) => fields.length)),
 }]));
 
+// The picker stands last: it appears once the funnels are read, and must not move the buttons.
 const html = () => `<div class="lg-insp-m02">`
-  + `<p class="form-help" data-m02-default role="status">Loading the funnel…</p>`
-  + `<label class="form-help" data-m02-pick-label hidden>Which funnel? `
-  + `<select class="form-select" data-m02-funnel aria-label="Which funnel"><option value="">Pick a funnel</option></select></label>`
-  + `<p class="form-help" data-m02-part></p>`
   + `<div class="lg-insp-buttons"><button type="button" data-m02-use>${USE_CAPTION}</button>`
   + `<button type="button" data-m02-reset>${RESET_CAPTION}</button></div>`
-  + `<p class="form-help" data-m02-note role="status" hidden></p></div>`;
+  + `<p class="form-help" data-m02-note role="status">${HINT}</p>`
+  + `<label class="form-help" data-m02-pick-label hidden>Which funnel? `
+  + `<select class="form-select" data-m02-funnel aria-label="Which funnel"><option value="">Pick a funnel</option></select></label></div>`;
 
 registerInspectorWidget({
   id: WIDGET_ID,
@@ -58,9 +58,8 @@ registerInspectorWidget({
     slot.setAttribute('data-insp-widget-slot', 'r6-m02');
     slot.setAttribute('data-insp-covers', id);
     slot.innerHTML = ${jsonForScriptTag(html())};
-    var group = buttons.parentNode;
-    group.textContent = '';
-    group.appendChild(slot);
+    // In place of the button row, never inside it: the row paints its first child as the main button.
+    buttons.parentNode.parentNode.replaceChild(slot, buttons.parentNode);
     data.bindings[id] = { kind: 'widget', widget: 'r6-m02', covers: [id], owns: [] };
     return true;
   };
@@ -69,7 +68,6 @@ registerInspectorWidget({
   var m02ResetPathsOf = ${embedFn(lookResetPaths)};
   var m02Keeps = ${jsonForScriptTag(RESET_KEEPS)};
   var m02Lists = new Map();
-  var m02RoleLabels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
   function m02Own(record, key) { return record != null && Object.prototype.hasOwnProperty.call(record, key); }
   function m02Read(record, path) {
     return path.split('.').reduce(function (parent, key) {
@@ -92,7 +90,9 @@ registerInspectorWidget({
     return found ? decodeURIComponent(found[1]) : null;
   }
   function m02Funnels(quoteId) {
-    var query = quoteId !== null ? 'quote=' + encodeURIComponent(quoteId) : 'section=' + encodeURIComponent(m02SectionRef() || '');
+    // With both, the route answers the quote's funnel only when it uses this section, else the funnels that do.
+    var query = [quoteId === null ? '' : 'quote=' + encodeURIComponent(quoteId), m02SectionRef() ? 'section=' + encodeURIComponent(m02SectionRef()) : '']
+      .filter(Boolean).join('&') || 'section=';
     if (!m02Lists.has(query)) {
       m02Lists.set(query, m02Request(query).then(function (body) { return body.funnels || []; }, function (error) {
         m02Lists.delete(query);
@@ -111,69 +111,32 @@ registerInspectorWidget({
     var picked = view.picker.value;
     return view.funnels.filter(function (funnel) { return String(funnel.quote_id) === picked; })[0] || null;
   }
-  function m02Option(unit, value) {
-    var binding = data.bindings[unit.id] || {};
-    var match = (binding.valueMap || []).filter(function (entry) {
-      return JSON.stringify(entry.stored) === JSON.stringify(value);
-    })[0];
-    if (match) return match.option;
-    if (typeof value === 'string' && m02Own(m02RoleLabels, value)) return m02RoleLabels[value];
-    if (typeof value === 'string' || typeof value === 'number') return String(value);
-    if (typeof value === 'boolean') return value ? 'On' : 'Off';
-    return 'set';
-  }
-  function m02Describe(view, look) {
-    var record = {};
-    Object.keys(look).forEach(function (path) {
-      var keys = path.split('.'), at = record;
-      keys.slice(0, -1).forEach(function (key) { if (!at[key] || typeof at[key] !== 'object') at[key] = {}; at = at[key]; });
-      at[keys[keys.length - 1]] = look[path];
-    });
-    var parts = [];
-    view.units.forEach(function (unit) {
-      var value = m02Read(record, unit.paths[0]);
-      if (value === undefined) {
-        var other = unit.paths.slice(1).filter(function (path) { return m02Read(record, path) !== undefined; })[0];
-        if (!other) return;
-        value = m02Read(record, other);
-      }
-      parts.push(unit.label + ': ' + m02Option(unit, value));
-    });
-    return parts.join(' · ');
-  }
   function m02Enable(button, on, why) {
     if (on) { button.removeAttribute('disabled'); button.removeAttribute('title'); }
     else { button.setAttribute('disabled', ''); button.setAttribute('title', why); }
   }
-  function m02Note(view, text) {
-    view.note.textContent = text || '';
-    view.note.hidden = !text;
+  function m02Note(view, text) { view.note.textContent = text; }
+  // What the box says before a press: why the button waits, or what it leaves alone.
+  function m02Hint(view) {
+    if (view.error) return 'Could not load the funnel. Reload the page.';
+    if (view.funnels && !view.funnels.length) return 'Add this section to a funnel first.';
+    if (view.funnels && !m02Target(view)) return 'Pick the funnel first.';
+    return ${jsonForScriptTag(HINT)};
   }
-  function m02Show(slot) {
+  function m02Show(slot, said) {
     var view = slot.m02;
     var row = slot.closest('[data-insp-control]');
-    // studio-records.ts hides this row for kinds outside FUNNEL_DEFAULT_TARGETS; M02 draws them.
-    if (row) row.hidden = false;
-    var kind = view.name.toLowerCase();
-    if (view.error) view.status.textContent = 'Could not load the funnel. ' + view.error;
-    else if (!view.funnels) view.status.textContent = 'Loading the funnel…';
-    else if (!view.funnels.length) view.status.textContent = 'No funnel uses this section yet. Add it to a funnel to give every ' + kind + ' one look.';
-    view.pickLabel.hidden = !view.funnels || view.funnels.length < 2;
-    var target = m02Target(view);
-    if (view.funnels && view.funnels.length > 1 && !target) {
-      view.status.textContent = view.funnels.length + ' funnels use this section. Pick the funnel whose look you want to see or set.';
-    } else if (target) {
-      var look = target.looks && target.looks[view.entry];
-      var said = look && m02Describe(view, look);
-      view.status.textContent = look
-        ? 'Funnel default in ' + target.name + ': ' + (said || 'set') + '.'
-        : target.name + ' has no funnel default for ' + kind + ' yet: each ' + kind + ' uses its own look.';
+    if (row) {
+      // studio-records.ts hides this row for kinds outside FUNNEL_DEFAULT_TARGETS; M02 draws them.
+      row.hidden = false;
+      var heading = row.querySelector('.form-label');
+      if (heading) heading.textContent = ${jsonForScriptTag(HEADING)};
     }
-    var own = view.record && m02Resets(view, view.record).some(function (path) { return m02Read(view.record, path) !== undefined; });
-    view.part.textContent = !view.paths.length ? 'This part has no look settings yet.'
-      : own ? 'This part sets its own look.' : 'This part follows the funnel default.';
-    m02Enable(view.use, !!target, view.funnels && !view.funnels.length ? 'No funnel uses this section yet.' : 'Pick a funnel first.');
+    view.pickLabel.hidden = !view.funnels || view.funnels.length < 2;
+    m02Enable(view.use, !!m02Target(view), view.funnels ? m02Hint(view) : 'Loading the funnel…');
     m02Enable(view.reset, view.paths.length > 0, 'This part has no look settings yet.');
+    m02Note(view, said || m02Hint(view));
+    view.note.title = view.error || '';
   }
   // FULL-INT: the funnel list is read once the row is on screen (IntersectionObserver), or at once where the page has
   // no observer; a page without fetch (script-only hosts) never reads it. Opening a part therefore costs no request
@@ -241,7 +204,7 @@ registerInspectorWidget({
       if (value !== undefined) look[path] = JSON.parse(JSON.stringify(value));
     });
     if (!Object.keys(look).length) {
-      m02Note(view, 'This part has no look of its own yet. Change its Style first, then use it for the whole funnel.');
+      m02Note(view, 'Change the style of this part first.');
       return;
     }
     var kind = view.name.toLowerCase();
@@ -253,9 +216,8 @@ registerInspectorWidget({
     }).then(function (body) {
       var saved = body.funnels && body.funnels[0];
       if (saved) target.looks = saved.looks;
-      m02Note(view, 'Saved as the funnel default for every ' + kind + ' in ' + target.name + '.');
-      m02Show(slot);
-    }, function (error) { m02Note(view, 'Could not save the funnel default. ' + error.message); });
+      m02Show(slot, 'Saved for the whole funnel.');
+    }, function (error) { m02Note(view, 'Could not save. ' + error.message); });
   }
   // FULL-U1 (sweep B1): the look paths this part can give back to the funnel default — never what makes it its kind
   // or content it needs (a bars chart's bars and direction, a scratch card's cover).
@@ -268,17 +230,15 @@ registerInspectorWidget({
     var current = view.record && m02CurrentPart(view);
     var paths = current ? m02Resets(view, current) : [];
     var own = paths.some(function (path) { return m02Read(current, path) !== undefined; });
-    if (!own) { m02Note(view, 'This part already follows the funnel default.'); return; }
+    if (!own) { m02Note(view, 'This part already follows the theme.'); return; }
     var plan = m02Keeps[view.entry] || { keeps: [], items: {} };
     window.__LG_INSPECTOR__.clearPaths(paths, plan.keeps);
     var kept = view.units.filter(function (unit) {
       return !m02ResetPathsOf(unit.paths, plan.keeps, {}, current).length &&
         unit.paths.some(function (path) { return m02Read(current, path) !== undefined; });
     }).map(function (unit) { return unit.label.toLowerCase(); });
-    m02Note(view, 'This part now follows the funnel default' + (kept.length
-      ? ' (it keeps its own ' + kept.join(' and ') + ': every ' + view.name.toLowerCase() + ' needs one)' : '') + '. Save to keep it.');
     view.record = m02CurrentPart(view);
-    m02Show(slot);
+    m02Show(slot, 'Follows the theme' + (kept.length ? ', except ' + (kept.length === 1 ? kept[0] : kept.length + ' settings it needs') : ' now') + '. Save to keep it.');
   }
 
   window.__LG_INSPECTOR__.widget('${WIDGET_ID}', {
@@ -288,8 +248,8 @@ registerInspectorWidget({
       var view = slot.m02 = {
         entry: entry, name: (data.entries[entry] && data.entries[entry].name) || 'part', quoteId: ctx.quoteId,
         units: units, paths: m02PathsOf(units), funnels: null, record: null,
-        status: slot.querySelector('[data-m02-default]'), picker: slot.querySelector('[data-m02-funnel]'),
-        pickLabel: slot.querySelector('[data-m02-pick-label]'), part: slot.querySelector('[data-m02-part]'),
+        picker: slot.querySelector('[data-m02-funnel]'),
+        pickLabel: slot.querySelector('[data-m02-pick-label]'),
         use: slot.querySelector('[data-m02-use]'), reset: slot.querySelector('[data-m02-reset]'),
         note: slot.querySelector('[data-m02-note]')
       };
@@ -299,7 +259,7 @@ registerInspectorWidget({
           var target = event.target;
           if (!target || !target.closest || !target.closest('.lg-insp-m02')) return;
           event.stopPropagation();
-          if (type === 'change' && target === view.picker) { m02Note(view, ''); m02Show(slot); }
+          if (type === 'change' && target === view.picker) m02Show(slot);
           if (type === 'click' && target.closest('[data-m02-use]')) m02Use(slot);
           if (type === 'click' && target.closest('[data-m02-reset]')) m02Reset(slot);
         });
@@ -308,7 +268,6 @@ registerInspectorWidget({
     populate: function (record, slot) {
       var view = slot.m02;
       view.record = record;
-      m02Note(view, '');
       m02Show(slot);
       m02LoadWhenShown(slot);
     },

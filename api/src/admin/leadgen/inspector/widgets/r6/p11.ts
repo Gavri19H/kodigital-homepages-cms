@@ -8,6 +8,7 @@ import { MAX_SHOWN } from "../../../../../public/leadgen/dynamic/reviews/model";
 import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS, TOAST_TEXT_PX } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
 import { funnelOwnBody } from "../../../../../public/leadgen/dynamic/r6-m02/funnel-look";
 import { embedFn } from "../../../embed-fn";
+import { HEADING, RESET_CAPTION, USE_CAPTION } from "./m02";
 import { registerInspectorWidget } from "../../adapter";
 import { groups as afterAnswerEditors } from "../../../dynamic/l2/after-answer";
 import {
@@ -625,6 +626,13 @@ registerInspectorWidget({
     });
   }
   var funnelOwnBody = ${embedFn(funnelOwnBody)};
+  // The same words as every other part's box (r6/m02.ts).
+  function funnelLabels(row) {
+    var words = ${JSON.stringify([HEADING, USE_CAPTION, RESET_CAPTION])};
+    [row.querySelector('.form-label')].concat(Array.prototype.slice.call(row.querySelectorAll('[data-insp-action]'))).forEach(function (item, at) {
+      if (item && words[at]) item.textContent = words[at];
+    });
+  }
   function funnelLook(view, reset) {
     var toast = toastRead(view);
     if (reset) {
@@ -633,7 +641,7 @@ registerInspectorWidget({
       Object.keys(toastColours).forEach(function (key) { delete view.toast[key]; });
       delete view.toast.text_size_px;
       toastShow(view);
-      tSay(view, 'This toast follows the funnel default again. Save to keep it.');
+      tSay(view, 'Follows the theme now. Save to keep it.');
       toastEdit(view);
       return;
     }
@@ -646,10 +654,10 @@ registerInspectorWidget({
     var context = window.__LG_INSPECTOR__.funnelContext;
     tSay(view, 'Finding the funnel…');
     (context ? context() : Promise.resolve(null)).then(function (funnel) {
-      if (!funnel) { tSay(view, 'No funnel uses this section yet. Add it to a funnel to set its default.'); return null; }
+      if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
       var name = funnel.funnel_name || funnel.public_id;
       if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
-      tSay(view, 'Saving the funnel default…');
+      tSay(view, 'Saving…');
       var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
       return libraryCall(themeUrl, { credentials: 'same-origin' }).then(function (reply) {
         var id = reply.theme && reply.theme.theme_id;
@@ -665,8 +673,8 @@ registerInspectorWidget({
         });
       }).then(function () { return name; });
     }).then(function (name) {
-      if (name) tSay(view, 'Saved as the funnel default for answer toasts in ' + name + '.');
-    }, function (error) { tSay(view, (error && error.message) || 'The funnel default could not be saved.'); });
+      if (name) tSay(view, 'Saved for the whole funnel.');
+    }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {
     mount: function (slot, ctx) {
@@ -718,7 +726,7 @@ registerInspectorWidget({
       onRow(T + 'content/values-from-answers', function (caption) { valueButton(view, caption !== '+ Value'); });
       onRow(T + 'content/advanced/raw-part-data', function (caption) { drawRaw(view, caption === 'View' ? 'view' : 'edit'); });
       onRow(T + 'content/advanced/saved-looks', function (caption) { savedLooks(view, caption === 'Apply a saved look'); });
-      onRow(T + 'style/look-for-the-whole-funnel', function (caption) { funnelLook(view, caption === 'Back to the funnel default'); });
+      onRow(T + 'style/look-for-the-whole-funnel', function (caption) { funnelLook(view, caption === ${JSON.stringify(RESET_CAPTION)}); });
       var height = view.rows[T + 'style/more-placement/height'];
       if (height) height.addEventListener('click', function (event) {
         var option = event.target.closest('[data-insp-option]');
@@ -739,7 +747,7 @@ registerInspectorWidget({
       // studio-records.ts hides "Look for the whole funnel" on entries without funnel-default targets; this widget
       // writes the toast's funnel default (the theme's Short messages) itself.
       var whole = view.rows[T + 'style/look-for-the-whole-funnel'];
-      if (whole) whole.hidden = false;
+      if (whole) { whole.hidden = false; funnelLabels(whole); }
       tSay(view, '');
       drawRaw(view, null);
       drawFollows(view, record);
