@@ -717,7 +717,7 @@ const DRAWN_CONTENT: Readonly<Record<string, readonly string[]>> = {
 const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
 const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
-  "part-plan-cards/action/discount-while-a-timer-runs": "Sale price while a timer runs" };
+  "part-plan-cards/action/discount-while-a-timer-runs": "Sale price until a timer ends" };
 function partTabs(entry: CatalogueEntry, of: (tab: string) => readonly CatalogueControl[]) {
   const content = of("Content");
   const rows = of("Action").flatMap(control => lastPart(control) === "limits-and-reveal" ? control.items ?? [] : [control])

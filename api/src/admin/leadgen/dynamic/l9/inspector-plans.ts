@@ -1033,6 +1033,10 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
       });
     });
     add(host, 'p', timed.querySelector('[role="status"]').textContent).setAttribute('role', 'status');
+    // The prototype's row is a sentence with the picked timer's name; a timer the quote doesn't list has no name to show.
+    var picked = timed.querySelector('#l9-timed-timer');
+    var timer = children(picked, 'option').filter(function (o) { return o.value && o.value === picked.value && o.textContent !== 'Custom (kept)'; })[0];
+    host.parentNode.querySelector('.form-label').textContent = 'Sale price until ' + (timer ? timer.textContent : 'a timer') + ' ends';
   }
   function keepSource(select) {
     children(select, 'option').forEach(function (option) {
