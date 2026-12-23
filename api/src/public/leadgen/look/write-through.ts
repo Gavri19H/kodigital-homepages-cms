@@ -477,6 +477,11 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       else delete next.looks;
     } else continue;
     out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
+    // A choice without look values ("Medium", "Centre") is still a choice: without its field the page template's own
+    // value would show again. A reset (null) stores nothing.
+    const option = value != null && Object.hasOwn(row.options, optionKey(value)) ? row.options[optionKey(value)] : undefined;
+    const home = selector?.path ?? bindingHomes(row)[0];
+    if (option && home && !Object.keys(option).length) out.frame = setPath(structuredClone(out.frame), home, value);
   }
   return out;
 }

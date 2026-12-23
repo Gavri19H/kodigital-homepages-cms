@@ -22,9 +22,8 @@ it.each([
   { style: "dyn_sections", from: "Thin", height: "5px" },
   { style: "bar", from: "Thin", height: design.progress.height },
   { style: "dyn_counter", from: "unset", height: "6px" },
-])("$style from $from to Medium stores and draws the unmodified default", ({ style, from, height }) => {
+])("$style from $from to Medium stores the choice and no look, and draws the unmodified default", ({ style, from, height }) => {
   const original = { theme: {}, frame: { progress: { style } } };
-  const before = JSON.stringify(original);
   const thin = { progress: { style, thickness: "s" } };
   const stored = from === "Thin" ? writeFrameEdits("f", {}, thin, frameLookEdits(original.frame, thin, undefined))! : original;
   if (from === "Thin") {
@@ -36,7 +35,7 @@ it.each([
   const edits = frameLookEdits(stored.frame, medium, looks);
   const kept = frameWithoutEchoes(stored.frame, medium, looks);
   const saved = writeFrameEdits("f", stored.theme, kept, edits) ?? { theme: stored.theme, frame: kept };
-  expect(JSON.stringify(saved)).toBe(before);
+  expect(saved).toStrictEqual({ theme: {}, frame: medium });
 
   const [today, drawn] = [original, saved].map(({ theme, frame }) => {
     const css = themeLookSheet(LOOK_SCOPE, { funnel: funnelLooksOf(theme) }, design.breakpoints);
@@ -58,7 +57,7 @@ it.each([
   }
 });
 
-it("at funnel scope, Medium after Thin stores the same theme and frame as a null reset", () => {
+it("at funnel scope, Medium after Thin clears the look like a null reset and keeps the choice in the frame", () => {
   const row = rowsFor("theme-progress").find(r => r.control === "theme-progress/look/thickness")!;
   const selector = { path: row.binding.path };
   const frame = { progress: { style: "bar" } };
@@ -68,8 +67,8 @@ it("at funnel scope, Medium after Thin stores the same theme and frame as a null
 
   const medium = writeFrameEdits("f", thin.theme, thin.frame, [{ row, selector, value: "m" }]);
   const reset = writeFrameEdits("f", thin.theme, thin.frame, [{ row, selector, value: null }]);
-  expect(medium).toStrictEqual(reset);
-  expect(medium).toStrictEqual({ theme: {}, frame });
+  expect(reset).toStrictEqual({ theme: {}, frame });
+  expect(medium).toStrictEqual({ theme: {}, frame: { progress: { ...frame.progress, thickness: "m" } } });
 });
 
 it("Follow theme clears the headline weight written by Bold", () => {
