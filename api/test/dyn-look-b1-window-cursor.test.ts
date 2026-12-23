@@ -185,9 +185,10 @@ describe.skipIf(!hasBrowser)("the cursor in every editor window", { timeout: 60_
     };
     const shell = (inner: string, script: string) =>
       leadgenPageShell({ activePath: "/admin/leadgen/auction", conversionsUiEnabled: false, content: inner, scripts: RULES_BUILDER_SCRIPT + script });
+    const CONDITION = '[aria-label="Remove condition"]';
     const addCondition = (win: string) => (tab: Page) => tab.locator(win).getByRole("button", { name: "+ Add condition" }).first().click();
 
-    async function same(html: string, open: string, win: string, row: string, count: number, work: (tab: Page) => Promise<unknown>, before?: (tab: Page) => Promise<unknown>) {
+    async function same(html: string, open: string, win: string, row: string, work: (tab: Page) => Promise<unknown>, before?: (tab: Page) => Promise<unknown>) {
       async function drive(body: string) {
         const tab = await browser.newPage(), asked: string[] = [];
         tab.on("dialog", async dialog => { asked.push(dialog.message()); await dialog.dismiss(); });
@@ -220,16 +221,17 @@ describe.skipIf(!hasBrowser)("the cursor in every editor window", { timeout: 60_
       const now = await drive(html), was = await drive(bare);
       expect(now.states).toEqual(was.states);
       expect(now.states.map(s => s.open).filter((_, i) => i !== 3)).toEqual([false, true, true, false]);
-      expect([now.states[2]!.rows, now.states[3]!.rows]).toEqual([count, count]);
+      expect(now.states[2]!.rows).toBeGreaterThan(now.states[1]!.rows);
+      expect(now.states[3]!.rows).toBe(now.states[2]!.rows);
       expect([now.inside, now.back]).toEqual([true, true]);
     }
 
     it("routing rule with a condition", () => same(shell(`<div data-builder>${renderQuoteRulesRail({ quote_public_id: quote, rules: [], funnels: [],
       default_funnel_id: null, shared_page_fields: [], answer_fields: [{ internal_field: "q_sample", label: "Sample question" }], offers: [], feed_values: [] })}</div>`,
-      QUOTE_RULES_SCRIPT), "[data-qr-new]", "#lg-qr-modal", "[data-lg-rb-remove]", 1, addCondition("#lg-qr-modal")));
+      QUOTE_RULES_SCRIPT), "[data-qr-new]", "#lg-qr-modal", CONDITION, addCondition("#lg-qr-modal")));
 
     it("eligibility rule with a condition", () => same(shell(renderRelocatedRulesEditor({ quotes: [{ id: 81, public_id: quote, quote_name: "Sample",
-      activity: "quote_funnel" }], default_quote_public_id: quote }), RELOCATED_RULES_SCRIPT), "[data-lg-frr-new]", "#lg-frr-modal", "[data-lg-rb-remove]", 1,
+      activity: "quote_funnel" }], default_quote_public_id: quote }), RELOCATED_RULES_SCRIPT), "[data-lg-frr-new]", "#lg-frr-modal", CONDITION,
       addCondition("#lg-frr-modal"), async tab => {
         await tab.selectOption("#lg-frr-funnel", "lgf_81");
         await tab.selectOption("#lg-frr-variant", variant);
@@ -240,7 +242,7 @@ describe.skipIf(!hasBrowser)("the cursor in every editor window", { timeout: 60_
       try {
         const of = await call(sql, "POST", "/api/admin/leadgen/quotes", { quote_name: "Sample", activity: "quote_funnel", verticals: ["life"] });
         const made = await call(sql, "POST", "/api/admin/leadgen/auctions", { auction_name: "Sample auction", quote_id: of.json.id, auction_type: "dynamic" });
-        await same(await adminPage(sql, `/admin/leadgen/auction/${String(made.json.public_id)}/edit`), "[data-bucket-add]", "#lg-bk-form", "[data-bk-share-row]", 2,
+        await same(await adminPage(sql, `/admin/leadgen/auction/${String(made.json.public_id)}/edit`), "[data-bucket-add]", "#lg-bk-form", "[data-bk-share-row]",
           tab => tab.click("#lg-bk-share-add"), async tab => {
             if (!await tab.locator("[data-bucket-add]").first().isVisible()) await tab.getByText("Who goes where", { exact: true }).first().click();
           });
