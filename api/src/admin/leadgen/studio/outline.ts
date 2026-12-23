@@ -389,6 +389,7 @@ export const module: StudioModule = {
         });
         valueNames = names;
         valueRows.forEach(function (row) { paintWords(row.label, row.words); });
+        paintPartTitle();
         // A value added while this read was in flight is read next.
         loadValueNames(sectionId);
       });
@@ -826,8 +827,30 @@ export const module: StudioModule = {
     }
     // Choice scope also rebuilds the Studio's crumb buttons without selecting another part.
     if (breadcrumb && typeof MutationObserver !== 'undefined') new MutationObserver(syncBreadcrumb).observe(breadcrumb, { childList: true });
+    // The inspector's title is the row's: its icon, plain name and first words.
+    function paintPartTitle() {
+      var node = studio.selected && studio.selected();
+      var head = node && document.querySelector('[data-insp-root] [data-insp-entry^="part-"]:not([hidden])>.builder-group');
+      // The answers table and the toast are views of the selected question with a name of their own.
+      if (!head || root.querySelector('[data-outline-view="' + head.parentNode.getAttribute('data-insp-entry') + '"]')) return;
+      var name = plainName(node, entryName(node)), words = rowWords(node, name);
+      var icon = document.createElement('span'), title = document.createElement('b');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = typeMark('part', node, null, name);
+      title.textContent = name;
+      if (wordsText(words)) {
+        title.appendChild(document.createTextNode(' · '));
+        title.appendChild(document.createElement('span')).setAttribute('data-outline-words', '');
+        paintWords(title, words);
+      }
+      title.setAttribute('title', title.textContent);
+      head.textContent = '';
+      head.appendChild(icon);
+      head.appendChild(title);
+    }
     function syncSelection(detail) {
       syncBreadcrumb();
+      paintPartTitle();
       var selected = studio.selected && studio.selected();
       var qid = detail ? detail.qid : (selected && selected.question_id);
       if (detail) {
