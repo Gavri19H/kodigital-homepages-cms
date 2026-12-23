@@ -828,7 +828,7 @@ export function studioRecordsScript(): string {
       if (value === undefined || value === null) {
         if (place.length < keys.length && pathValue(values, place) !== undefined) {
           shown = JSON.parse(JSON.stringify(shown || {}));
-          if (document.getElementById('lg-quote-editor') || !own(standardChoice, path)) {
+          if (quoteEditor || !own(standardChoice, path)) {
             copyPath(shown, pathValue(saved, place) || {}, keys.slice(place.length), 0);
           } else if (standardChoice[path]) shown[keys[2]] = standardChoice[path];
           // The server refuses a group without a value beside theme_id.
