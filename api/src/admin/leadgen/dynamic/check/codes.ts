@@ -278,7 +278,7 @@ export const unknownValues: CheckRule = async (model, ctx) => {
     }
     const key = `unknown_value.${site.where}.${ref}`;
     if (findings.has(key)) continue;
-    const tab = site.context === "text" ? "content" : "action";
+    const tab = site.context === "text" ? "content" : "show when";
     findings.set(key, { rule: "unknown_value", level: "block", key,
       message: `“${ref}” is not a known value in the ${site.context}`,
       ...(site.section && { section: site.section }), ...(site.qid && { qid: site.qid }),
