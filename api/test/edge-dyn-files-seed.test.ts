@@ -164,7 +164,7 @@ describe("a page on the newer engine during a release", () => {
       await expectServed(h, origin, files);
       expect(await nextProcess(h, origin)).toEqual({ asked: 1, written: [] });
       const { seedPageFiles } = await import("../src/edge/static-cache"), asked = h.match.mock.calls.length;
-      await seedPageFiles(origin, html(tags(...files.toReversed())));
+      await seedPageFiles(origin, html(tags(...[...files].reverse())));
       expect(h.match.mock.calls.length, "the same process asks nothing more").toBe(asked);
     });
 
