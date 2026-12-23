@@ -118,6 +118,10 @@ export interface ScalarBinding extends BindingTarget {
    *  listed paths that hold a value, e.g. a gap the validator accepts only with One by one (l6/visual-model.ts:487–494).
    *  INT-M18 union: the array form is WC-3's, the record form is WC-4's; readers branch on Array.isArray. */
   clears?: readonly string[] | Readonly<Record<string, readonly string[]>>;
+  /** Set by the engine (overruledSteps) on a control with steps: the number fields that win over it. While one holds a
+   *  value no step is marked; the stored step stays, so it is marked again when the field is emptied. Picking a step
+   *  empties them. */
+  overruledBy?: readonly string[];
   /** WC-3: catalogue options with no storage yet. Drawn disabled ("Not available yet"); need no stored mapping. */
   unavailable?: readonly string[];
   /** WC-4: an optional settings object the validator requires whole. A write under an absent `path` first stores

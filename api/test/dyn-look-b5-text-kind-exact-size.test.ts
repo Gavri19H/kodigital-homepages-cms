@@ -1,7 +1,8 @@
 // B5-1, P01's and S0's condition (23 Dec, REQUESTS "YOUR THREE LINES IN OUR FILES"): a Text whose kind was changed, with an exact
 // size. The size goes with the text to the new kind, and no step of "Size" shows as picked beside it, for all four kinds of
 // this part. Emptying the field gives the kind its own size back, and a second save changes nothing.
-// WAITS FOR P01-A3E (the exact size follows the drawn kind): RED until this branch stands on it. It is not skipped, so it can't be forgotten.
+// WAITS FOR P01-A3E (the exact size follows the drawn kind) and for `draws` on the map row part-text/style/size (REQUESTS line
+// 2730; the rule itself: dyn-look-b5-steps-beside-exact): RED until this branch stands on both. It is not skipped, so it can't be forgotten.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
@@ -15,6 +16,25 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(() => editor?.stop());
+
+  it.each([390, 1280])("at %i: exact size stored, no step marked; field emptied, saved, loaded: the stored step is marked again", async width => {
+    const before = editor.part("part-text"), row = (id: string) => editor.page.locator(`[data-insp-control="${id}"]`).first();
+    const size = async () => {
+      await editor.open("part-text", width);
+      await editor.tab("Style");
+      return row(`${ENTRY}/${SIZE}`).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
+    };
+    const type = async (value: string) => { const field = row(`${ENTRY}/${EXACT}`).locator("input").first(); await field.fill(value); await field.blur(); await editor.save(); };
+    try {
+      const plain = makePart("part-text", 1) as Record<string, any>;
+      editor.setPart("part-text", { ...plain, props: { ...plain.props, role: "body", dyn: { text_look: { size: "large" } } }, question_id: before.question_id } as never);
+      expect(await size(), "as stored").toEqual(["Large"]);
+      await type("17");
+      expect(await size(), "beside 17 px").toEqual([]);
+      await type("");
+      expect(await size(), "after emptying the field").toEqual(["Large"]);
+    } finally { editor.setPart("part-text", before); }
+  }, 120_000);
 
   describe.each([390, 1280])("at %i", width => {
     it.each(KINDS)("from %s to %s", async (from, to, stored) => {

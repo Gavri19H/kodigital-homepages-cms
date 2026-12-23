@@ -37,7 +37,7 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
-import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
 import { rowRoles } from "../../../public/leadgen/look/project";
 import { pairedKeys, rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
@@ -52,7 +52,32 @@ const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
 function mergedBindings(): Record<ControlId, DesignBinding> {
-  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  const bindings = withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  for (const [id, fields] of Object.entries(overruledSteps())) {
+    const binding = bindings[id];
+    if (binding?.kind === "scalar") bindings[id] = { ...binding, overruledBy: fields };
+  }
+  return bindings;
+}
+
+/** A map row whose old field is not a look value yet can still say which look key it draws. Wanted from P01 (REQUESTS line 2730). */
+type DrawingRow = MapRow & { draws?: readonly string[] };
+
+/** Controls with steps → the paths of the number fields of the same part that draw the same property and win over them.
+ *  Only pairs of which one row has no look value: where both have one, the read-back names the step (unmatched_presets). */
+export function overruledSteps(rows: readonly DrawingRow[] = MAP_ROWS): Record<ControlId, string[]> {
+  const out: Record<ControlId, string[]> = {};
+  const scalars = rows.filter(row => row.role !== "" && row.binding?.kind === "scalar" && row.binding.owner === "part");
+  const drawn = (row: DrawingRow) => row.draws ?? rowRoles(row).flatMap(role => rowKeys(row, role));
+  // A Text is drawn in another role per kind, so one shared role is enough.
+  const roles = (row: DrawingRow) => [row.role, ...rowRoles(row), ...Object.values(row.role_by_node ?? {})];
+  for (const steps of scalars.filter(row => row.binding.valueMap?.length)) for (const field of scalars) {
+    if (field.binding.valueMap?.length || field.entry !== steps.entry || !(steps.draws || field.draws)) continue;
+    const keys = drawn(field);
+    if (roles(steps).some(role => roles(field).includes(role))
+      && drawn(steps).some(key => keys.includes(key) || keys.includes(pairedKeys.get(key) ?? ""))) (out[steps.control] ??= []).push(field.binding.path);
+  }
+  return out;
 }
 
 // X1 (review M7), conductor rules C-29 / C-31: when the key is absent, a row shows what the part really does today.
@@ -796,7 +821,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
-    if (stored === undefined && unmatchedPreset(record, id)) {
+    if ((stored === undefined && unmatchedPreset(record, id)) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
       value = undefined;
       reading.unmatched = true;
     }
