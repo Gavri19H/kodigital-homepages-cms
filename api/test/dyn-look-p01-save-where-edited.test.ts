@@ -400,3 +400,107 @@ it("R7-121 · None at zero phone margin keeps equal gutters in every place", asy
     await check("Play", play.frameLocator('iframe[title="Playing screen"]'));
   }
 }, 45_000);
+
+async function openBodySize(editor: Page) {
+  await editor.locator('[data-template-view="settings"]').click();
+  await editor.locator('[data-insp-screen="theme-fonts"]').click();
+  const fonts = editor.locator('[data-insp-entry="theme-fonts"]');
+  await fonts.getByRole("tab", { name: "Sizes", exact: true }).click();
+  return fonts.getByRole("group", { name: "Body text size", exact: true });
+}
+
+async function editBodySize(alsoChangeFrame: boolean) {
+  const db = await frameFixture("card");
+  const { page } = await openVisitor(db);
+  const editor = await page.context().newPage();
+  const url = `https://editor.invalid/admin/leadgen/quotes/${quote}/edit?inspector=2#tab=templates`;
+  expect((await editor.goto(url))?.status()).toBe(200);
+  if (alsoChangeFrame) {
+    const card = await openThemeCard(editor);
+    await card.getByRole("button", { name: "Card", pressed: true }).waitFor();
+    await card.getByRole("button", { name: "None" }).click();
+    await card.getByRole("button", { name: "None", pressed: true }).waitFor();
+  }
+  const size = await openBodySize(editor);
+  await size.getByRole("button", { name: "Small", pressed: false }).click();
+  await size.getByRole("button", { name: "Small", pressed: true }).waitFor();
+  return { db, editor };
+}
+
+// D-01 top Save and D-13 Templates › Settings. Hold the theme write so the
+// banner cannot claim success just because an earlier step has completed.
+async function topSave(editor: Page, failTheme: boolean) {
+  const ok = editor.locator("#lg-quote-ok");
+  const error = editor.locator("#lg-quote-error");
+  const successes = await ok.evaluateHandle(node => {
+    const messages: string[] = [];
+    const view = node.ownerDocument.defaultView!;
+    new view.MutationObserver(() => {
+      if (node.getClientRects().length && view.getComputedStyle(node).visibility === "visible") {
+        messages.push(node.textContent ?? "");
+      }
+    }).observe(node, { attributes: true, childList: true, subtree: true });
+    return messages;
+  });
+  const themeStatuses: number[] = [];
+  const frameStatuses: number[] = [];
+  editor.on("response", response => {
+    if (response.request().method() !== "PUT") return;
+    const path = new URL(response.url()).pathname;
+    if (path === themePath) themeStatuses.push(response.status());
+    if (path === framePath) frameStatuses.push(response.status());
+  });
+  let started!: () => void, release!: () => void;
+  const writing = new Promise<void>(resolve => { started = resolve; });
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await editor.route("**" + themePath, async route => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    started();
+    await pending;
+    // The server gives no clue about the edit. The top banner must name it.
+    if (failTheme) return route.fulfill({ status: 503, json: { error: "Try again." } });
+    await route.fallback();
+  });
+  await editor.locator("#lg-variant-save").click();
+  const result = editor.locator("#lg-quote-ok:visible, #lg-quote-error:visible").first().waitFor();
+  try {
+    // On the broken path the banner arrives without a PUT. Still check reload.
+    await Promise.race([writing, result]);
+    expect.soft(await successes.jsonValue(), "Saved before the theme write completed").toEqual([]);
+  } finally {
+    release();
+  }
+  await result;
+  await editor.locator("#lg-variant-save:enabled").waitFor();
+  return { ok, error, successes: await successes.jsonValue(), themeStatuses, frameStatuses };
+}
+
+it("B2b · top Save saves a Theme-panel edit", async () => {
+  const { db, editor } = await editBodySize(false);
+  const { ok, themeStatuses } = await topSave(editor, false);
+  expect.soft(themeStatuses, "Body text size must be written before Saved").toEqual([200]);
+  expect.soft(await ok.isVisible()).toBe(true);
+  expect.soft(await ok.innerText()).toMatch(/^Saved\./);
+  expect((await editor.reload())?.status()).toBe(200);
+  const reopened = await openBodySize(editor);
+  const stored = await call(db, "GET", themePath);
+  expect(stored.status).toBe(200);
+  expect.soft(stored.json.theme).toMatchObject({ typography: { size: "s" } });
+  await reopened.getByRole("button", { name: "Small", pressed: true }).waitFor();
+}, 45_000);
+
+it("B2b · top Save names the unsaved Theme edit after a successful frame write and never says Saved.", async () => {
+  const { db, editor } = await editBodySize(true);
+  const { ok, error, successes, themeStatuses, frameStatuses } = await topSave(editor, true);
+  expect.soft(frameStatuses).toEqual([200]);
+  expect.soft(themeStatuses, "The theme write must reach the forced failure").toEqual([503]);
+  expect.soft(successes, "Even a temporary success banner is misleading").toEqual([]);
+  expect.soft(await ok.isVisible()).toBe(false);
+  expect.soft(await error.isVisible()).toBe(true);
+  const reason = await error.innerText();
+  expect.soft(reason).toMatch(/\b(theme|fonts?|body text size)\b/i);
+  expect.soft(reason).not.toMatch(/(?:^|[.!?]\s+)Saved\./i);
+  const stored = await call(db, "GET", themePath);
+  expect(stored.status).toBe(200);
+  expect(stored.json.theme).toBeNull();
+}, 45_000);
