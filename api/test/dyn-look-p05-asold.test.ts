@@ -1,0 +1,67 @@
+// P05 W01, the proof run (PLAN-P05 §5.0): every mapped look row draws exactly what its old field draws, in the four places
+// at 390 and 1280 (test/helpers/dyn-look-p05-asold.ts says how).
+//   M/tools/heavy.sh run env P05_STATE=<M/state/P05> npx vitest run test/dyn-look-p05-asold.test.ts [-t "<entry>"]
+// P05_STATE holds the captured Studio saves (oldside-*.json), the ratchet's baseline (asold-baseline.json, written from the
+// first full run) and what a run leaves: asold-<run>.json (every row) and asold-reds-<run>.tsv (every row that differs).
+// P05_ROWS=<pattern> draws only those controls (a trial; it never passes). P05_RUN names the run. P05_FINAL=1 = P05's final gate: nothing may differ.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
+import { asoldFiles, isMapped, judge, openAsold, WIDTHS, type Baseline, type EditorResult, type RowResult } from "./helpers/dyn-look-p05-asold";
+import { PLACES } from "./helpers/dyn-look-check7-pages";
+
+const STATE = process.env.P05_STATE ?? "", FINAL = process.env.P05_FINAL === "1", TIMEOUT = 5_400_000;
+const RUN = process.env.P05_RUN ?? `proof-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
+const CARRY = join(import.meta.dirname, "../scripts/dyn-look/map-gen/families/p05-carry.json");
+const BASELINE = join(STATE, "asold-baseline.json");
+const ONLY = process.env.P05_ROWS ? new RegExp(process.env.P05_ROWS) : null;
+const rows = MAP_ROWS.filter(r => isMapped(r) && (!ONLY || ONLY.test(r.control))), started = Date.now(), all: RowResult[] = [], edited: EditorResult[] = [];
+
+/** Rows mapped before P05: the carry spec's rules match them. Without the spec every mapped row is one. */
+const carriedRules: RegExp[] | null = existsSync(CARRY) ? (JSON.parse(readFileSync(CARRY, "utf8")).rules as { match: { control: string } }[]).map(r => new RegExp(`^(?:${r.match.control})$`)) : null;
+const carried = (control: string) => !carriedRules || carriedRules.some(r => r.test(control));
+const baseline: Baseline | null = STATE && existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : null;
+
+let opened: ReturnType<typeof openAsold> | undefined;
+const open = () => opened ??= openAsold(); // no Chromium = a failed run
+afterAll(async () => {
+  const proof = await opened?.catch(() => undefined);
+  if (proof) {
+    const verdict = judge(all, { carried, baseline, final: FINAL });
+    console.log(`asold_json ${JSON.stringify({ run: RUN, rows: all.length, of: rows.length, writes: proof.counts().writes, places: PLACES.length, widths: WIDTHS.length,
+      flagged: verdict.flagged.length, flagged_carried: verdict.carried.length, not_measured: all.filter(r => r.unmeasured.length).length, inert: all.filter(r => r.inert && !r.unmeasured.length).length,
+      editor_leg: { rows: edited.length, passed: edited.filter(r => !r.faults.length).length, not_driven: edited.filter(r => r.faults.some(f => f.startsWith("not driven"))).length },
+      baseline: baseline?.flagged.length ?? null, loads: proof.counts().loads, minutes: +((Date.now() - started) / 60_000).toFixed(1) })}`);
+    if (STATE) {
+      writeFileSync(join(STATE, `asold-${RUN}.json`), JSON.stringify(all, null, 1) + "\n");
+      writeFileSync(join(STATE, `asold-editor-${RUN}.json`), JSON.stringify(edited, null, 1) + "\n");
+      const by = new Map(rows.map(r => [r.control, r as MapRow & { owner?: string }]));
+      const seen = (r: RowResult) => r.changes.some(c => !c.property.includes(" on ")) ? "picture" : "same picture"; // a longhand alone moves no pixel
+      const lines = all.flatMap(r => r.changes.map(c => [r.control, carried(r.control) ? "carried" : "new", by.get(r.control)?.owner ?? "", seen(r), c.where, c.property, c.old, c.look]));
+      writeFileSync(join(STATE, `asold-reds-${RUN}.tsv`), [["control", "row", "owner", "seen", "where", "property", "old field", "look"], ...lines].map(l => l.map(x => String(x).replace(/\s+/g, " ")).join("\t")).join("\n") + "\n");
+    }
+    await proof.close();
+  }
+}, TIMEOUT);
+
+describe("a mapped look row draws as its old field", () => {
+  for (const entry of asoldFiles(rows)) it(entry, async () => {
+    const results = await (await open()).prove(rows.filter(r => r.entry === entry));
+    all.push(...results);
+    for (const r of results) for (const c of r.changes.slice(0, 6)) console.log(`draws-as-old ${r.control} [${c.where}] ${c.property}: old ${c.old.slice(0, 120)}, look ${c.look.slice(0, 120)}`);
+    const { faults, carried: known } = judge(results, { carried, baseline, final: FINAL });
+    if (known.length) console.log(`carried rows that differ (${baseline ? "named by " + baseline.run : "no baseline yet"}): ${known.join(", ")}`);
+    expect(faults).toEqual([]);
+    expect(ONLY, "a trial over some rows is not a pass").toBeNull();
+  }, TIMEOUT);
+});
+
+describe("the editor stores the look and shows it again (W01c)", () => {
+  for (const entry of asoldFiles(rows)) it(`editor: ${entry}`, async () => {
+    const results = await (await open()).editorLeg(rows.filter(r => r.entry === entry));
+    edited.push(...results);
+    expect(results.flatMap(r => r.faults.map(f => `${r.control}: ${f}`))).toEqual([]);
+    expect(ONLY, "a trial over some rows is not a pass").toBeNull();
+  }, TIMEOUT);
+});

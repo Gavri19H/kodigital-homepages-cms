@@ -120,7 +120,7 @@ async function camera() {
     const page = await context.newPage();
     try {
       await page.clock.install({ time: new Date("2026-12-14T12:00:00Z") });
-      await page.clock.pauseAt(new Date("2026-12-14T12:00:01Z"));
+      await page.clock.pauseAt(new Date("2026-12-14T13:00:00Z")); // far enough that a slow machine never gets there first
       await page.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.href === ORIGIN + "/") return route.fulfill({ contentType: "text/html", body: html });

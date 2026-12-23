@@ -1,0 +1,786 @@
+// P05 W01: draws-as-old v2. Every mapped look row, each option or sample: the fixture funnel with the OLD field stored,
+// against the same funnel after the product saved that value as a look (planLookSave + lookSaveRequests, which clear the
+// old field). Drawn in the four places at 390 and 1280 and compared per element: the picture (0 pixels), every computed
+// longhand, for a motion row every animation's keyframes and timing, for a state row the same after real input.
+// One adapter between P05 and check 7's harness (PLAN-P05 §3.1); it moves to P01's drawn.ts when D1a merges.
+//
+// A part row is drawn many copies to a screen, one per value, old copies on one page and look copies in the same places on
+// the other. A difference is reported when a second drawing shows it too and two drawings of the old side do not.
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium, type Browser, type Page } from "playwright";
+import sharp from "sharp";
+import admin from "../../src/admin/router";
+import { entryForNode } from "../../src/admin/leadgen/inspector/engine";
+import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
+import { studioDrawing } from "../../src/admin/leadgen/studio/dynamic-preview";
+import { studioOffersScript } from "../../src/admin/leadgen/studio/play";
+import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
+import { ACTION_OPEN_POPUP } from "../../src/public/leadgen/dynamic/shared/actions";
+import { effectiveLook, rowRoles } from "../../src/public/leadgen/look/project";
+import { roleById } from "../../src/public/leadgen/look/index";
+import { lookSaveRequests, planLookSave, rowKeys, type LookSaveInput } from "../../src/public/leadgen/look/save";
+import type { LookValue } from "../../src/public/leadgen/look/shape";
+import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
+import { ownedPaths, sameDrawing, writesOf } from "./dyn-look-behaviour-probe";
+import { DYN_PATH, runtimeScript } from "./dyn-look-check7-charts";
+import { makePart, parts as prepare } from "./dyn-look-check7-inputs";
+import { PLACES, setup, teardown, type Check7Harness, type Place, type Stage } from "./dyn-look-check7-pages";
+import { drawPlace } from "./dyn-look-check7-pages";
+import { loadFixture, type Fixture } from "./dyn-look-p05-fixture-load";
+import { ctxCapture, settle } from "./leadgen-analytics-harness";
+
+type Obj = Record<string, any>;
+type Row = Record<string, string | number | null>;
+/** One stored field: `value` null = the save removes it. The form of P05_STATE/oldside-<run>.json (W01b). */
+export interface Write { owner: string; path: string; value: unknown }
+export type Captures = Record<string, Record<string, Write[]>>;
+export interface Change { where: string; property: string; old: string; look: string }
+export interface RowResult {
+  control: string; entry: string; writes: number;
+  /** What differs between the old field and its look, one line per property and place. */
+  changes: Change[];
+  /** Options whose drawing is not one of the changes above because it could not be made or compared. */
+  unmeasured: string[];
+  /** No option changes the drawing at all, so an equal drawing proves nothing. */
+  inert: boolean;
+}
+
+export const WIDTHS = [390, 1280] as const;
+const API = join(import.meta.dirname, "../.."), THEMES_KEY = "lg-funnel-themes", ORIGIN = "https://lg-p05.invalid", RUN_MS = 4_000;
+const PER_SCREEN = 16;
+/** Differing elements described per part and drawing: enough to name what is wrong. */
+const ELEMENTS = 3;
+const leaves = (entry: string) => /popup|exit-offer/.test(entry);
+/** Parts that cannot stand twice on one screen. */
+const ALONE = /^part-button$|popup|exit-offer|sticky|checkout|plan-cards|addon-offer|create-account|story|toast|loading-steps|question-group|contact|address/;
+
+// ---- rows and values -----------------------------------------------------------------------------------------------------
+
+export const isMapped = (r: MapRow) => r.kind === "look" && (r.look.length > 0 || Object.keys(r.options).length > 0 || !!r.binding.fields?.length);
+/** INT §22: every map file is drawn as old; a file whose rows must all be mapped is one without an empty kind. */
+export const asoldFiles = (rows: readonly MapRow[] = MAP_ROWS) => [...new Set(rows.map(r => r.entry))];
+const GUARDED = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
+/** Why a row of a guarded file may be unmapped: its exact id is listed, or its own reason names what the shape lacks. */
+const excused = (row: MapRow) => /\(v1 key absent: |^§6 rule 2 shortcut\b/.test(row.why) || !!row.role || /^theme-frame\/(?!background\/)/.test(row.control)
+  || readFileSync(join(API, "src/public/leadgen/look/i5-g1-unmapped.txt"), "utf8").split("\n").some(line => line.split(" | ")[0] === row.control);
+
+export function readCaptures(dir = process.env.P05_STATE): Captures {
+  if (!dir || !existsSync(dir)) return {};
+  return Object.assign({}, ...readdirSync(dir).filter(f => /^oldside-.*\.json$/.test(f)).sort().map(f => JSON.parse(readFileSync(join(dir, f), "utf8"))));
+}
+
+interface Value { option: string; writes: Write[]; value?: unknown }
+/** The values to draw for a row: a captured Studio save, else its binding's own. A text = why there are none. */
+export function valuesOf(row: MapRow, captures: Captures): Value[] | string {
+  const own = captures[row.control];
+  if (own) return Object.entries(own).map(([option, writes]) => ({ option, writes }));
+  const writes = writesOf(row);
+  if (typeof writes === "string") return `${writes}; no captured save`;
+  return writes.map(w => ({ option: w.option, value: w.value, writes: [...w.remove.map(path => ({ owner: w.owner, path, value: null })),
+    ...(w.path === null ? [] : [{ owner: w.owner, path: w.path, value: w.value }])] }));
+}
+
+// ---- the stored records --------------------------------------------------------------------------------------------------
+
+const parse = (v: unknown): Obj => typeof v === "string" && v ? JSON.parse(v) : {};
+function put(record: Obj, path: string, value: unknown) {
+  const keys = path.split("."), leaf = keys.pop()!;
+  let at: Obj = record;
+  for (const k of keys) {
+    if (at[k] === null || typeof at[k] !== "object") { if (value === null) return; at[k] = {}; }
+    at = at[k];
+  }
+  if (value === null || value === undefined) delete at[leaf]; else at[leaf] = structuredClone(value);
+}
+/** Everything a screen is drawn from. */
+interface Stored { section: Row; theme: Obj; funnelTheme: Obj; frame: Obj; areas: Record<string, Obj> }
+const COLUMNS: Record<string, string> = { dyn: "dyn_json", continue_timing: "continue_timing_json", design_overrides_json: "design_overrides_json", image_json: "image_json" };
+
+/** The same records with the funnel's and the saved theme's own settings left out: its colours, fonts and frame stay. */
+function plainTheme(s: Stored): Stored {
+  const { button_style: _b, button_defaults: _d, card_defaults: _k, scales: _s, extra_roles: _e, ...theme } = s.theme;
+  const { typography: _t, button_defaults: _f, card_defaults: _g, scales: _h, ...funnelTheme } = s.funnelTheme;
+  const { field_height, button_size, corners } = theme.controls, { headline_font, body_font, base_px } = theme.typography; // the ones a record must have
+  return { ...s, theme: { ...theme, controls: { field_height, button_size, corners }, typography: { headline_font, body_font, base_px }, dyn: {} }, funnelTheme };
+}
+
+type Found = { list: Obj[]; index: number; path: number[] };
+/** The part of `entry` in a section's parts, the first one in reading order. */
+function find(list: Obj[], entry: string, path: number[] = []): Found | null {
+  for (const [index, node] of list.entries()) {
+    if (entryForNode(node as never) === entry) return { list, index, path: [...path, index] };
+    const inside = Array.isArray(node.children) && find(node.children, entry, [...path, index]);
+    if (inside) return inside;
+  }
+  return null;
+}
+const renamed = (node: Obj, tag: string): Obj => JSON.parse(JSON.stringify(node), (k, v) => k === "question_id" ? `${v}${tag}` : v);
+
+/** Marks a failure of this harness: it stays in the result whatever a later drawing shows. */
+const FAULT = "the proof itself failed: ";
+/** The value could not be stored or drawn here: not measured. */
+class CannotDraw extends Error {}
+/** The product would not save the value as a look: a difference. */
+class Refused extends Error {}
+function asked<T>(save: () => T): T { try { return save(); } catch (e) { throw new Refused((e as Error).message); } }
+
+/** The fixture funnel saved through the product's own routes into check 7's in-test database. */
+async function world() {
+  const h = await setup();
+  const fixture = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-p05-allparts.json"), "utf8")) as Fixture;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const { ctx, promises } = ctxCapture();
+    Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
+    const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
+    await settle(promises);
+    return { status: res.status, text: await res.text() };
+  };
+  const ids = await loadFixture(call, fixture);
+  const row = (table: string, id: string) => h.db.prepare(`SELECT * FROM ${table} WHERE public_id=?`).get(id) as Row;
+  const themes = () => JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>;
+  const quote = row("leadgen_funnels", ids.funnel).quote_id!;
+  const screen = (entry: string) => ids.sections[entry] ? row("leadgen_sections", ids.sections[entry]) : undefined;
+  const areaRows = () => h.db.prepare("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id=?").all(quote) as { area: string; json: string }[];
+  const read = (entry: string): Stored => {
+    const section = screen(entry), f = row("leadgen_funnels", ids.funnel);
+    if (!section) throw new CannotDraw(`the fixture funnel has no screen for ${entry}`);
+    return { section, theme: themes()[ids.theme]!, funnelTheme: parse(f.theme_json), frame: parse(f.frame_config_json),
+      areas: Object.fromEntries(areaRows().map(a => [a.area, parse(a.json)])) };
+  };
+  const write = (s: Stored) => {
+    h.db.prepare("UPDATE leadgen_sections SET content_json=?, dyn_json=?, continue_timing_json=?, design_overrides_json=?, image_json=?, display_mode=? WHERE id=?")
+      .run(s.section.content_json!, s.section.dyn_json!, s.section.continue_timing_json!, s.section.design_overrides_json!, s.section.image_json!, s.section.display_mode!, s.section.id!);
+    h.db.prepare("UPDATE leadgen_funnels SET theme_json=?, frame_config_json=? WHERE public_id=?").run(JSON.stringify(s.funnelTheme), JSON.stringify(s.frame), ids.funnel);
+    h.db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id=?").run(quote);
+    for (const [area, json] of Object.entries(s.areas)) h.db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)").run(quote, area, JSON.stringify(json));
+    h.store.set(THEMES_KEY, JSON.stringify({ ...themes(), [ids.theme]: s.theme }));
+  };
+  /** Runs `use` with `s` stored; what was stored before is put back. */
+  const stored = async <T>(entry: string, s: Stored, use: () => Promise<T>): Promise<T> => {
+    const before = read(entry);
+    write(s);
+    try { return await use(); } finally { write(before); }
+  };
+  const popupRules = (fixture.settings.popups as unknown as { rules: { popup: string; where: string[] }[] }).rules;
+  const placed = (entry: string) => fixture.screens.find(s => s.entry === entry)!.placed !== false;
+  const bars = (parse(screen("part-bars-chart")!.content_json).components as Obj[]).find(c => c.type === "Visual")!;
+  /** Check 7's helper runs Studio's painters only for a screen with a bars chart, or one named part-beforeafter
+   *  (REQUESTS, P05 to P01, 23 Dec): give it that in the canvas and Preview, on both sides. */
+  const forStudio = (section: Row): Row => {
+    const text = String(section.content_json), content = parse(text);
+    if (/"compare":\{/.test(text)) return { ...section, section_name: "part-beforeafter" };
+    return /"type":"Visual"/.test(text) && !/"kind":"bars"/.test(text)
+      ? { ...section, content_json: JSON.stringify({ ...content, components: [...content.components, bars] }) } : section;
+  };
+  /** The entry's screen in the four places. The page and Play show it first of three, so a row that shows later steps has some. */
+  const draw = (entry: string, s: Stored): Promise<Record<Place, string>> => stored(entry, s, async () => {
+    const funnel = row("leadgen_funnels", ids.funnel), variant = row("leadgen_funnel_variants", ids.variant), own = screen(entry)!;
+    const input = await h.today.resolve(h.env.DB, { site_id: "offline", settings_overrides_json: null, quote_id: funnel.quote_id }, funnel, variant);
+    const rule = placed(entry) ? undefined : popupRules.find(r => r.popup === `@section:${entry}`);
+    const under = rule ? ids.sections[rule.where[0]!.replace("@section:", "")] : own.public_id;
+    const at = input.sections.findIndex(x => x.section.public_id === under), popup = input.popups?.find(p => p.section.id === own.id);
+    if (at < 0 || (rule && !popup)) throw new CannotDraw(`${entry} is not on the visitor page`);
+    const plain = ["part-text", "part-divider"].filter(e => e !== entry).map(e => input.sections.find(x => x.section.public_id === ids.sections[e])!);
+    const page = { ...input, sections: [input.sections[at]!, ...plain].map((x, position) => ({ ...x, position })), popups: popup ? [{ ...popup, position: 3 }] : [] } as unknown as Stage["input"];
+    const out = {} as Record<Place, string>;
+    for (const place of PLACES) {
+      const section = place === "canvas" || place === "preview" ? forStudio(own) : own;
+      const stage: Check7Harness = { ...h, funnel, variant, sections: [section], section, input: page, themesJson: h.store.get(THEMES_KEY)!, themeId: ids.theme, record: s.theme,
+        canvasShell: studioCanvasFrameSrcdoc(JSON.parse(String(section.content_json)), h.today.design(variant.funnel_design_id as string | null),
+          { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string }) };
+      stage.everyPart = stage;
+      let html = await drawPlace(stage, place, s.theme);
+      if (place === "page" && /"type":"Checkout"/.test(String(section.content_json))) {
+        const { offers } = await studioDrawing(h.env.DB, JSON.parse(String(section.content_json)).components, {}, ids.funnel, ids.variant);
+        html = html.replace("</head>", () => studioOffersScript(offers) + "</head>");
+      }
+      if (place === "play" && rule) {
+        const manual = { ...rule, popup: own.public_id, trigger: { kind: "manual" }, where: [], once: false };
+        html = html.replace(/(<script type="application\/json" id="lg-config">)([\s\S]*?)(<\/script>)/, (_all, open: string, json: string, end: string) =>
+          open + JSON.stringify({ ...JSON.parse(json), dyn: { quote: { popups: { rules: [manual] } } } }).replace(/</g, "\\u003c") + end)
+          .replace(/<\/body><\/html>$/, () => `<script>document.addEventListener("DOMContentLoaded", () => window.__LG_DYN__.actions.${ACTION_OPEN_POPUP}(${JSON.stringify({ section: own.public_id, via: "preview" })}));</script></body></html>`);
+      }
+      out[place] = html;
+    }
+    return out;
+  });
+  /** The records after the product saved `inputs` at a funnel or theme, through its own routes. */
+  const saveRecords = (entry: string, s: Stored, scope: "funnel" | "theme", changes: (current: unknown) => LookSaveInput[]): Promise<Stored> => stored(entry, s, async () => {
+    const count = changes(null).length;
+    for (let i = 0; i < count; i++) {
+      const now = read(entry);
+      for (const r of asked(() => lookSaveRequests(planLookSave(changes(scope === "theme" ? now.theme : { theme: now.funnelTheme, frame: now.frame })[i]!)))) {
+        const reply = await call(r.method, r.url.replace("/api/admin/leadgen", ""), r.body);
+        if (reply.status !== 200) throw new Refused(`${r.method} ${r.url} answered ${reply.status} ${reply.text.slice(0, 200)}`);
+      }
+    }
+    return read(entry);
+  });
+  return { h, ids, call, read, stored, draw, saveRecords, screen, frames: Object.values(h.progress).map(p => parse(p.frame)) };
+}
+
+// ---- one value: its old side, its look side and neither --------------------------------------------------------------------
+
+/** The look a row reads from old fields, as changes to save (for a control that writes more than one field). */
+function readThrough(row: MapRow, records: Obj): { role: string; changes: Record<string, LookValue> }[] {
+  return rowRoles(row).map(role => ({ role, changes: effectiveLook(role, { rows: [row], old: records } as never) as Record<string, LookValue> }))
+    .filter(x => Object.keys(x.changes).length);
+}
+const inputsFor = (row: MapRow, v: Value, base: { scope: "part" | "funnel" | "theme"; targetId: string; current: unknown }, records: Obj): LookSaveInput[] =>
+  Object.hasOwn(v, "value") && !row.binding.fields
+    ? [{ ...base, rows: MAP_ROWS_WITH(row), control: { id: row.control, value: v.value ?? null } } as LookSaveInput]
+    : readThrough(row, records).map(x => ({ ...base, rows: MAP_ROWS_WITH(row), role: x.role, changes: x.changes }) as LookSaveInput);
+/** The product's rows with this one in place of its own (a planted or candidate row). */
+const MAP_ROWS_WITH = (row: MapRow) => MAP_ROWS.map(r => r.control === row.control ? row : r);
+
+interface Sides<T> { old: T; look: T; bare: T }
+function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
+  const elsewhere = v.writes.find(w => w.owner !== "part");
+  if (elsewhere) throw new CannotDraw(`it writes the ${elsewhere.owner} record from a part`);
+  const typed = (path: string) => path === row.binding.path ? row.binding.typePaths?.[base.type] ?? path : path;
+  const bare = structuredClone(base);
+  for (const path of new Set([...ownedPaths(row), ...v.writes.map(w => typed(w.path))])) if (!path.includes("$row")) put(bare, path, null);
+  const old = structuredClone(bare);
+  for (const w of v.writes) put(old, typed(w.path), w.value);
+  if (!isMapped(row)) return { bare, old, look: bare };
+  let content: Obj = { components: [old] };
+  const current = () => ({ section: { content_json: content }, nodePath: [0], entry: row.entry });
+  const count = inputsFor(row, v, { scope: "part", targetId: "example", current: current() }, { part: { node: old } }).length;
+  for (let i = 0; i < count; i++) {
+    const input = inputsFor(row, v, { scope: "part", targetId: "example", current: current() }, { part: { node: old } })[i]!;
+    content = (asked(() => lookSaveRequests(planLookSave(input)))[0]!.body as Obj).content_json;
+  }
+  return { bare, old, look: content.components[0] };
+}
+
+// ---- the camera --------------------------------------------------------------------------------------------------------------
+
+interface Seen { rect: number[] | null; css: string[]; around: string[]; motion: string[] }
+/** In the page: per root the strip of the page it stands in, a digest of every computed longhand of each of its elements
+ *  and of the boxes around it, and its animations. */
+function readInPage({ roots, detail }: { roots: string[]; detail?: [number, number] }): Seen[] | Record<string, string> {
+  const w = globalThis as any, all = roots.map(r => w.document.querySelector(r));
+  // Every longhand once: the logical names (border-inline-start-color, block-size) repeat the physical ones, and a style
+  // variable (--lg-...) is no longhand: what it draws shows in the longhands that read it.
+  const names = ([...w.getComputedStyle(w.document.documentElement)] as string[]).filter(n => !n.startsWith("--") && !/-(block|inline)(-|$)|^(block|inline)-size$|^border-(start|end)-(start|end)-radius$/.test(n));
+  const skip = /^(SCRIPT|STYLE|TEMPLATE|TITLE|META|LINK|HEAD)$/;
+  // A part's spacing sits on the boxes around it: up to the last one that holds no other part.
+  const parts = [...w.document.querySelectorAll("[data-question-id]")];
+  const box = (own: any) => {
+    let found = own;
+    if (own.hasAttribute("data-question-id")) while (found.parentElement && !parts.some(o => !own.contains(o) && !o.contains(own) && found.parentElement.contains(o))) found = found.parentElement;
+    return found;
+  };
+  // The part's own elements first, then the boxes around it: those are compared only when both sides have as many (a look
+  // may add a wrapper that draws nothing; what it moves shows in the picture).
+  const elements = (own: any) => {
+    const root = box(own), all = [root, ...root.querySelectorAll("*")].filter((e: any) => !skip.test(e.tagName));
+    const around = all.filter((e: any) => e !== own && e.contains(own));
+    return { root, inside: all.filter((e: any) => !around.includes(e)), around };
+  };
+  // From the part above to the part below, over the whole page width.
+  const strip = (own: any) => {
+    const r = own.getBoundingClientRect(), page = w.document.documentElement;
+    if (own === w.document.body) return [0, 0, page.scrollWidth, page.scrollHeight];
+    const others = parts.filter(o => !o.contains(own) && !own.contains(o)).map(o => o.getBoundingClientRect()).filter(o => o.width && o.height);
+    const top = Math.max(-w.scrollY, ...others.map(o => o.bottom).filter(y => y <= r.top)), bottom = Math.min(page.scrollHeight - w.scrollY, ...others.map(o => o.top).filter(y => y >= r.bottom));
+    return [0, Math.min(top, r.top) + w.scrollY, page.scrollWidth, Math.max(bottom, r.bottom) - Math.min(top, r.top)];
+  };
+  const css = (el: any) => {
+    const out: Record<string, string> = {};
+    for (const pseudo of [null, "::before", "::after"]) {
+      const s = w.getComputedStyle(el, pseudo);
+      if (pseudo && (s.content === "none" || s.content === "normal")) continue;
+      for (const n of names) out[(pseudo ?? "") + n] = s.getPropertyValue(n);
+    }
+    return out;
+  };
+  if (detail) { const { inside, around } = elements(all[detail[0]]), el = [...inside, ...around][detail[1]]; return { ...css(el), "": `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}` }; }
+  const digest = (text: string) => { let a = 7, b = 11; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b + c, 2654435761) ^ (b >>> 13); } return `${a}.${b}`; };
+  return all.map((own: any) => {
+    if (!own) return { rect: null, css: [], around: [], motion: [] };
+    const { root, inside, around } = elements(own), sum = (e: any) => digest(Object.values(css(e)).join("|"));
+    return { rect: strip(own), css: inside.map(sum), around: around.map(sum),
+      motion: ((w.__p05 ?? []) as { el: any; text: string }[]).filter(m => root.contains(m.el)).map(m => `${inside.indexOf(m.el)} ${m.text}`).sort() };
+  });
+}
+/** In the page, before anything else: a seeded Math.random, and every animation that ever runs written down. */
+const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2147483647; window.__p05 = [];
+  window.__p05look = () => { for (const a of document.getAnimations()) { if (!a.effect || !a.effect.target) continue;
+    const t = a.effect.getTiming(), text = JSON.stringify([a.effect.pseudoElement, t.delay, t.duration, t.iterations, t.fill, t.easing, t.direction, a.effect.getKeyframes()]);
+    if (!window.__p05.some(m => m.el === a.effect.target && m.text === text)) window.__p05.push({ el: a.effect.target, text }); } }; }`;
+
+interface Shot { page: Page; seen: Seen[]; png: Buffer }
+async function camera() {
+  if (!existsSync(chromium.executablePath())) throw new Error("no Chromium for Playwright on this machine: nothing was drawn, so nothing passes");
+  const browser: Browser = await chromium.launch();
+  let loads = 0;
+  const open = async (html: string, width: number, leave: boolean): Promise<Page> => {
+    // A context of its own: pages of one context share one clock, and several are open at once.
+    const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, timezoneId: "UTC", locale: "en-US" });
+    await context.addInitScript(WATCH);
+    const page = await context.newPage();
+    loads++;
+    await page.clock.install({ time: new Date("2026-12-14T12:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-12-14T13:00:00Z")); // far enough that a slow machine never gets there first
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.href === ORIGIN + "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (url.pathname === "/media/allparts/right.webp") return route.fulfill({ contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#f0c9a8"/></svg>' });
+      if (/^(fetch|xhr|ping)$/.test(route.request().resourceType())) return; // left open: an answer would race the stopped clock
+      const js = url.origin === ORIGIN && url.pathname.startsWith(DYN_PATH) ? runtimeScript(url.pathname + url.search) : undefined;
+      return js === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: js });
+    });
+    await page.goto(ORIGIN + "/", { waitUntil: "load" });
+    if (leave) await page.evaluate('document.dispatchEvent(new MouseEvent("mouseleave", { clientY: -1 }))');
+    await run(page, RUN_MS);
+    return page;
+  };
+  const run = async (page: Page, ms: number) => {
+    for (let t = 0; t < ms; t += 500) { await page.evaluate("window.__p05look()"); await page.clock.runFor(500); await page.evaluate("document.fonts.ready.then(() => 0)"); }
+  };
+  const read = async (page: Page, roots: string[]): Promise<Shot> => ({ page,
+    // The picture first: it brings every finite animation to its end, for both sides alike.
+    png: await page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" }),
+    seen: await page.evaluate(`((__name) => (${readInPage.toString()})(${JSON.stringify({ roots })}))((f) => f)`) as Seen[] });
+  const detail = (page: Page, roots: string[], at: [number, number]) =>
+    page.evaluate(`((__name) => (${readInPage.toString()})(${JSON.stringify({ roots, detail: at })}))((f) => f)`) as Promise<Record<string, string>>;
+  type Serve = (method: string, path: string, body: string | null, revision?: string) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
+  const editor = async (serve: Serve): Promise<Page> => {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 2000 } })).newPage();
+    page.setDefaultTimeout(5_000);
+    page.on("dialog", d => { d.accept().catch(() => {}); });
+    await page.route("**/*", async route => {
+      const q = route.request(), url = new URL(q.url());
+      if (url.origin !== EDITOR) return route.abort();
+      return route.fulfill(await serve(q.method(), url.pathname + url.search, q.postData(), q.headers()["if-match"]));
+    });
+    return page;
+  };
+  return { open, run, read, detail, editor, loads: () => loads, close: () => browser.close() };
+}
+
+/** Pixels that differ inside each side's own strip. */
+async function pixelsApart(a: Shot, b: Shot, root: number): Promise<number> {
+  const cut = async (s: Shot) => {
+    const img = sharp(s.png), { width = 1, height = 1 } = await img.metadata(), [x, y, w, h] = s.seen[root]!.rect!;
+    const left = Math.min(Math.max(0, Math.floor(x!)), width - 1), top = Math.min(Math.max(0, Math.floor(y!)), height - 1);
+    return img.extract({ left, top, width: Math.max(1, Math.min(Math.ceil(w!) + 1, width - left)), height: Math.max(1, Math.min(Math.ceil(h!) + 1, height - top)) })
+      .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  };
+  const [p, q] = await Promise.all([cut(a), cut(b)]);
+  if (p.info.width !== q.info.width || p.info.height !== q.info.height) return Math.max(p.info.width * p.info.height, q.info.width * q.info.height);
+  let n = 0;
+  for (let i = 0; i < p.data.length; i += 4) if (p.data.readUInt32LE(i) !== q.data.readUInt32LE(i)) n++;
+  return n;
+}
+
+// ---- the proof ---------------------------------------------------------------------------------------------------------------
+
+/** What a state row's input is, per state its keys name. A state the page shows by itself needs none. */
+const INPUT: Record<string, (page: Page, target: string) => Promise<void>> = {
+  picked: (page, target) => page.locator(target).first().click({ force: true, timeout: 2_000 }),
+  hover: (page, target) => page.locator(target).first().hover({ force: true, timeout: 2_000 }),
+  pressed: async (page, target) => { await page.locator(target).first().hover({ force: true, timeout: 2_000 }); await page.mouse.down(); },
+  focus: (page, target) => page.locator(target).first().focus({ timeout: 2_000 }),
+  stuck: page => page.evaluate("window.scrollTo(0, 400)") as Promise<void>,
+};
+const statesOf = (row: MapRow) => [...new Set([...row.look, ...Object.values(row.options).flatMap(o => Object.keys(o))]
+  .map(k => /^state\.([^.]+)\./.exec(k)?.[1]).filter((s): s is string => !!s))];
+
+interface Unit { row: MapRow; option: string; root: string }
+type Docs = Record<Place, string>;
+interface Compared { changes: Change[]; moved: boolean; missing?: string; pushed?: boolean }
+const hasState = (u: Unit, state: string) => u.row.look_kind === "state" && statesOf(u.row).includes(state);
+const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] === b.rect![1];
+
+/** One row through the real editor (W01c). `drawn`: how its drawing is known. */
+export interface EditorResult { control: string; faults: string[]; drawn: "" | "same record" | "drawn" }
+const EDITOR = "http://localhost";
+
+export async function openAsold() {
+  const cam = await camera(), w = await world();
+  const { stored } = w;
+  let writes = 0;
+
+  /** One screen's sides compared for every unit on it, everywhere. A difference counts when a second drawing of both sides
+   *  shows it too and two drawings of the old side do not. The side without the field is drawn until every unit moved. */
+  async function compare(docs: Sides<Docs>, units: Unit[], leave: boolean): Promise<Compared[]> {
+    const out = units.map((): Compared => ({ changes: [], moved: false })), roots = units.map(u => u.root);
+    for (const place of PLACES) for (const width of WIDTHS) {
+      const where = `${place} ${width}`, live = place === "page" || place === "play", opened: Page[] = [];
+      const shoot = async (side: keyof Sides<Docs>, state?: string): Promise<Shot> => {
+        const page = await cam.open(docs[side][place], width, leave && place === "page");
+        opened.push(page);
+        if (!state) return cam.read(page, roots);
+        for (const [n, u] of units.entries()) if (hasState(u, state)) {
+          const inside = (roleById(u.row.role)?.elements ?? []).filter(e => !e.pseudo).map(e => u.root === "body" ? e.selector : `${u.root} ${e.selector}, ${u.root}${e.selector}`).join(", ");
+          await INPUT[state]!(page, inside).catch(e => { out[n]!.missing ??= `${state} on ${where}: ${String(e.message).split("\n")[0]}`; });
+        }
+        await cam.run(page, 500);
+        return cam.read(page, roots);
+      };
+      /** Per unit, what differs between two drawings: property → [first, second]. */
+      const differs = async (a: Shot, b: Shot, only: (n: number) => boolean) => Promise.all(units.map(async (u, n) => {
+        const found = new Map<string, [string, string]>(), x = a.seen[n]!, y = b.seen[n]!;
+        if (!only(n) || !x.rect || !y.rect) return found;
+        if (x.css.length !== y.css.length) found.set("element count", [String(x.css.length), String(y.css.length)]);
+        const same = x.around.length === y.around.length, mine = same ? [...x.css, ...x.around] : x.css, theirs = same ? [...y.css, ...y.around] : y.css;
+        if (x.css.length === y.css.length) for (const i of mine.map((d, k) => d === theirs[k] ? -1 : k).filter(k => k >= 0).slice(0, ELEMENTS)) {
+          const [p, q] = await Promise.all([cam.detail(a.page, roots, [n, i]), cam.detail(b.page, roots, [n, i])]);
+          for (const prop of Object.keys(p)) if (prop && !sameDrawing(prop, p, q)) found.set(`${prop} on ${p[""]}`, [p[prop]!, q[prop] ?? ""]);
+        }
+        const apart = await pixelsApart(a, b, n);
+        if (apart) found.set("picture", ["0 pixels", `${apart} pixels differ`]);
+        if (u.row.look_kind === "motion" && JSON.stringify(x.motion) !== JSON.stringify(y.motion)) found.set("animations", [x.motion.join("; ").slice(0, 400), y.motion.join("; ").slice(0, 400)]);
+        return found;
+      }));
+      const states = live ? [...new Set(units.flatMap(u => u.row.look_kind === "state" ? statesOf(u.row) : []))].filter(s => INPUT[s]) : [];
+      try {
+        for (const state of [undefined, ...states]) { // the canvas and Preview take no input: a state shows there as at rest
+          const mine = (n: number) => !state || hasState(units[n]!, state);
+          const [old, look, bare] = await Promise.all([shoot("old", state), shoot("look", state), out.some((v, n) => mine(n) && !v.moved) ? shoot("bare", state) : undefined]);
+          for (const n of units.keys()) if (mine(n)) {
+            const x = old.seen[n]!, y = look.seen[n]!, c = bare?.seen[n];
+            if (!x.rect || !y.rect) out[n]!.missing ??= `the part is not drawn on ${where}${x.rect ? " with its look" : ""}`;
+            if (c && (JSON.stringify([x.css, x.around, x.motion]) !== JSON.stringify([c.css, c.around, c.motion]) || (x.rect && c.rect && !out[n]!.moved && await pixelsApart(old, bare!, n) > 0 && samePlace(x, c)))) out[n]!.moved = true;
+          }
+          const first = await differs(old, look, mine);
+          if (!first.some(f => f.size)) continue;
+          const [old2, look2] = await Promise.all([shoot("old", state), shoot("look", state)]), again = (n: number) => first[n]!.size > 0;
+          const [second, noise] = [await differs(old2, look2, again), await differs(old, old2, again)];
+          for (const [n, u] of units.entries()) for (const [property, [was, now]] of first[n]!) {
+            if (!second[n]!.has(property) || noise[n]!.has(property)) continue;
+            // A copy pushed down by a longer one above it stands on another piece of the page's background: drawn again elsewhere.
+            if (property === "picture" && first[n]!.size === 1 && !samePlace(old.seen[n]!, look.seen[n]!)) { out[n]!.pushed = true; continue; }
+            out[n]!.changes.push({ where: `${u.option}, ${where}${state ? `, ${state}` : ""}`, property, old: was, look: now });
+          }
+        }
+      } finally { await Promise.all(opened.map(p => p.context().close())); }
+    }
+    return out;
+  }
+  const drawSides = async (entry: string, s: Sides<Stored>): Promise<Sides<Docs>> =>
+    ({ old: await w.draw(entry, s.old), look: await w.draw(entry, s.look), bare: await w.draw(entry, s.bare) });
+
+  const results = new Map<string, RowResult>();
+  const take = (u: Unit, v: Compared, moved: Set<string>) => {
+    const r = results.get(u.row.control)!;
+    r.changes.push(...v.changes);
+    if (v.missing) r.unmeasured.push(`${u.option}: ${v.missing}`);
+    if (v.moved) moved.add(u.row.control);
+  };
+  /** Runs one value; a value that cannot be stored or drawn is not measured, a save the product refuses is a difference. */
+  const attempt = async (row: MapRow, option: string, run: () => Promise<void> | void) => {
+    try { await run(); } catch (e) {
+      const r = results.get(row.control)!, text = (e as Error).message.split("\n")[0]!;
+      if (e instanceof Refused) r.changes.push({ where: `${option}, save`, property: "save", old: "stored", look: text.slice(0, 300) });
+      else r.unmeasured.push(`${option}: ${e instanceof CannotDraw ? "" : FAULT}${text}`);
+    }
+  };
+
+  /** Rows stored on a part: copies of the part on its own fixture screen, one per value. */
+  async function partRows(entry: string, jobs: { row: MapRow; v: Value }[], base: Obj, s: Stored, moved: Set<string>) {
+    const size = ALONE.test(entry) ? 1 : PER_SCREEN;
+    const ready: { row: MapRow; v: Value; sides: Sides<Obj> }[] = [];
+    for (const { row, v } of jobs) await attempt(row, v.option, () => { ready.push({ row, v, sides: partSides(row, v, base) }); });
+    const put = (nodes: Obj[]): Stored => {
+      const content = parse(s.section.content_json), at = find(content.components, entry)!;
+      at.list.splice(at.index, 1, ...nodes);
+      return { ...s, section: { ...s.section, content_json: JSON.stringify(content) } };
+    };
+    const sidesOf = (some: typeof ready): Sides<Stored> => ({ old: put(some.map((x, i) => renamed(x.sides.old, `_p${i}`))),
+      look: put(some.map((x, i) => renamed(x.sides.look, `_p${i}`))), bare: put(some.map((x, i) => renamed(x.sides.bare, `_p${i}`))) });
+    for (let queue = ready; queue.length;) {
+      const batch = queue.slice(0, size), units = batch.map((x, n): Unit => ({ row: x.row, option: x.v.option, root: `[data-question-id="${x.sides.old.question_id}_p${n}"]` }));
+      queue = queue.slice(size);
+      let verdicts: Compared[] | undefined, fault: unknown;
+      try { verdicts = await compare(await drawSides(entry, sidesOf(batch)), units, leaves(entry)); } catch (e) { fault = e; }
+      if (!verdicts && batch.length === 1) await attempt(batch[0]!.row, batch[0]!.v.option, () => { throw fault; });
+      // Not drawable together, or pushed out of place by a neighbour: each of those again on a screen of its own.
+      else for (const [n, x] of batch.entries()) {
+        const v = verdicts?.[n];
+        if (v && !v.pushed && !(v.missing && batch.length > 1)) { take(units[n]!, v, moved); continue; }
+        await attempt(x.row, x.v.option, async () => {
+          const unit = { ...units[n]!, root: `[data-question-id="${x.sides.old.question_id}_p0"]` };
+          take(unit, (await compare(await drawSides(entry, sidesOf([x])), [unit], leaves(entry)))[0]!, moved);
+        });
+      }
+    }
+  }
+  /** Rows stored on the funnel, its frame, the saved theme or the quote: the entry's whole screen, one value at a time. */
+  async function recordRow(entry: string, row: MapRow, v: Value, s: Stored, moved: Set<string>) {
+    await attempt(row, v.option, async () => {
+      const base = structuredClone(s);
+      const at = (s: Stored, owner: string): Obj => {
+        if (owner === "theme") return s.theme;
+        if (owner === "funnel-theme") return s.funnelTheme;
+        if (owner === "frame") return s.frame;
+        const area = /^quote-area:(.+)$/.exec(owner)?.[1];
+        if (area) return s.areas[area] ??= {};
+        throw new CannotDraw(`no drawing of the ${owner} record yet`);
+      };
+      const bare = structuredClone(base);
+      for (const path of ownedPaths(row)) if (!path.includes("$row")) put(at(bare, row.binding.owner), path, null);
+      for (const x of v.writes) put(at(bare, x.owner), x.path, null);
+      const old = structuredClone(bare);
+      for (const x of v.writes) put(at(old, x.owner), x.path, x.value);
+      const unit = { row, option: v.option, root: "body" };
+      if (!isMapped(row)) { take(unit, (await compare(await drawSides(entry, { old, look: bare, bare }), [unit], leaves(entry)))[0]!, moved); return; }
+      const scope = row.binding.owner === "theme" ? "theme" as const : ["frame", "funnel-theme"].includes(row.binding.owner) ? "funnel" as const : null;
+      if (!scope) throw new CannotDraw(`${row.binding.owner} has no look level yet (P01 S1)`);
+      const targetId = scope === "theme" ? w.ids.theme : w.ids.funnel;
+      const records = scope === "theme" ? { theme: { theme: old.theme } } : { funnel: { theme: old.funnelTheme, frame: old.frame } };
+      const look = await w.saveRecords(entry, old, scope, current => inputsFor(row, v, { scope, targetId, current }, records));
+      take(unit, (await compare(await drawSides(entry, { old, look, bare }), [unit], leaves(entry)))[0]!, moved);
+    });
+  }
+
+  /** Every value of every given row, drawn both ways. */
+  /** A mapped row: its old field against its look. A behaviour or content row: with its field against without it. */
+  async function prove(rows: readonly MapRow[], captures: Captures = readCaptures()): Promise<RowResult[]> {
+    for (const row of rows) results.set(row.control, { control: row.control, entry: row.entry, writes: 0, changes: [], unmeasured: [], inert: false });
+    for (const entry of new Set(rows.map(r => r.entry))) {
+      const jobs: { row: MapRow; v: Value }[] = [];
+      for (const row of rows) if (row.entry === entry) {
+        const values = valuesOf(row, captures), r = results.get(row.control)!;
+        if (typeof values === "string") { r.unmeasured.push(values); continue; }
+        r.writes = values.length; writes += values.length;
+        jobs.push(...values.map(v => ({ row, v })));
+      }
+      if (!jobs.length) continue;
+      if (!w.screen(entry)) { for (const { row, v } of jobs) results.get(row.control)!.unmeasured.push(`${v.option}: the fixture funnel has no screen for ${entry}`); continue; }
+      const moved = new Set<string>(), onPart = jobs.filter(j => j.row.binding.owner === "part"), rest = jobs.filter(j => j.row.binding.owner !== "part");
+      // On a plain part and theme, so no other stored option hides the row's. A row that changes nothing there (an icon
+      // colour needs an icon) is drawn again on the fixture's full theme, then on its full part or another progress frame.
+      const full = w.read(entry), bare = plainTheme(full);
+      const again = (list: typeof jobs) => {
+        const still = list.filter(j => !moved.has(j.row.control));
+        for (const { row } of still) { const r = results.get(row.control)!; Object.assign(r, { changes: [], unmeasured: r.unmeasured.filter(t => t.includes(FAULT)) }); }
+        return still;
+      };
+      const own = onPart.length ? find(parse(full.section.content_json).components, entry) : null;
+      if (onPart.length && !own) for (const { row, v } of onPart) results.get(row.control)!.unmeasured.push(`${v.option}: its screen holds no ${entry}`);
+      else if (own) {
+        const plain = Object.hasOwn(ADD_PART_TYPES, entry) ? makePart(entry, 1) as Obj : own.list[own.index]!;
+        if (Object.hasOwn(ADD_PART_TYPES, entry)) prepare[entry]?.(plain as never);
+        for (const [node, s] of [[plain, bare], [plain, full], [own.list[own.index]!, full]] as const) {
+          const list = again(onPart);
+          if (list.length) await partRows(entry, list, node, s, moved);
+        }
+      }
+      for (const s of [bare, full, ...w.frames.map(frame => ({ ...full, frame }))])
+        for (const { row, v } of again(rest)) await recordRow(entry, row, v, s, moved);
+      for (const { row } of jobs) results.get(row.control)!.inert = !moved.has(row.control);
+    }
+    return rows.map(r => results.get(r.control)!);
+  }
+
+  // W01c, the editor leg: the real inspector sets the control, Studio's own Save stores it, and it is there after a reload.
+  let studio: Page | undefined;
+  /** The real editor, served by the product's admin router from the same in-test database. */
+  async function editor(): Promise<Page> {
+    if (studio) return studio;
+    studio = await cam.editor(async (method, path, body, revision) => {
+      const res = await admin.request(path, { method, headers: { "content-type": "application/json", ...(revision && { "if-match": revision }) }, ...(body && { body }) }, w.h.env,
+        { waitUntil() {}, passThroughOnException() {}, exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } } as never);
+      return { status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) };
+    });
+    return studio;
+  }
+  const rowOn = (page: Page, control: string) => page.locator(`[data-insp-control="${control}"]`).first();
+  /** Opens the control's panel: the part in the Studio, else its screen in the Studio or on the Themes page. */
+  async function openControl(row: MapRow, s: Stored, qid: string | null): Promise<Page> {
+    const page = await editor();
+    if (qid || row.entry === "screen-settings") await page.goto(`${EDITOR}/admin/leadgen/sections/${s.section.public_id}/edit?quote_id=${w.ids.quote}`);
+    else {
+      await page.goto(`${EDITOR}/admin/leadgen/themes?theme=${s.theme.id}`);
+    }
+    if (qid) await page.locator(`[data-outline-qid="${qid}"]`).first().click();
+    else await page.evaluate(`document.querySelector('[data-insp-screen="${row.entry}"]')?.click()`);
+    const control = rowOn(page, row.control), unfold = () => page.evaluate("document.querySelectorAll('[data-insp-root] details, [data-insp-entry] details').forEach(d => d.open = true)");
+    await control.waitFor({ state: "attached" });
+    await unfold();
+    for (const tab of await page.locator("[data-insp-tab-btn]:visible").all()) { if (await control.isVisible()) break; await tab.click(); await unfold(); }
+    if (!await control.isVisible()) throw new Error("the control is not on its panel");
+    return page;
+  }
+  /** Sets the value as a person does; returns what the control must show after a reload. Null: it shows this value already. */
+  async function setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null> {
+    const at = rowOn(page, row.control), option = at.locator(`[data-insp-option=${JSON.stringify(v.option)}]`);
+    if (await option.count()) {
+      if (await option.first().getAttribute("aria-pressed") === "true") return null;
+      await option.first().click();
+      return async () => await option.first().getAttribute("aria-pressed") === "true" ? null : `${v.option} is not the picked option`;
+    }
+    const box = at.locator("input[type=checkbox]").first();
+    if (typeof v.value === "boolean" && await box.count()) {
+      if (await box.isChecked() === v.value) return null;
+      await box.setChecked(v.value, { force: true });
+      return async () => await box.isChecked() === v.value ? null : "the switch shows the other value";
+    }
+    const list = at.locator("select:visible").first(), text = at.locator("input:not([type=checkbox]):not([type=color]):visible").first();
+    if (await list.count()) {
+      const pick = await list.locator("option").evaluateAll((all, want) => (all as unknown as { value: string }[]).map(o => o.value).find(x => x === want), String(v.value));
+      if (pick !== undefined && pick === await list.inputValue()) return null;
+      if (pick !== undefined) { await list.selectOption(pick); return async () => await list.inputValue() === pick ? null : `the list shows ${await list.inputValue()}`; }
+    }
+    if (!await text.count()) throw new Error("no way to set this control is known to the proof");
+    const own = typeof v.value === "string" && /^own_/.test(v.value) ? v.value.replace("own_", "#") : v.value === "accent" || v.value === "error" ? "#336699" : String(v.value);
+    if ((await text.inputValue()).toLowerCase() === own.toLowerCase()) return null;
+    await text.fill(own);
+    await text.press("Tab");
+    return async () => (await text.inputValue()).toLowerCase() === own.toLowerCase() ? null : `it shows ${await text.inputValue()}, not ${own}`;
+  }
+  async function editorRow(row: MapRow, captures: Captures): Promise<EditorResult> {
+    const r: EditorResult = { control: row.control, faults: [], drawn: "" }, full = w.read(row.entry), values = valuesOf(row, captures);
+    if (typeof values === "string") return { ...r, faults: [`not driven: ${values}`] };
+    // Picking the editor's own default clears the old field and stores nothing, which is right; the next value is driven then.
+    for (const v of values) {
+      const one = await editorValue(row, r, full, v, v === values.at(-1) ? values[0]! : values.at(-1)!);
+      if (one) return one;
+    }
+    return { ...r, faults: ["no look was stored for any of its values"] };
+  }
+  /** Null: this value is the control's default, or stored already. */
+  async function editorValue(row: MapRow, r0: EditorResult, full: Stored, v: Value, other: Value): Promise<EditorResult | null> {
+    const r = { ...r0, faults: [] as string[] }, onPart = row.binding.owner === "part";
+    const content = parse(full.section.content_json), at = onPart ? find(content.components, row.entry) : null;
+    if (onPart && !at) return { ...r, faults: [`not driven: its screen holds no ${row.entry}`] };
+    const node = at?.list[at.index], qid = node ? String(node.question_id) : null;
+    const plain = node && Object.hasOwn(ADD_PART_TYPES, row.entry) ? { ...makePart(row.entry, 1) as Obj, question_id: qid } as Obj : node;
+    if (plain && plain !== node) prepare[row.entry]?.(plain as never);
+    const withNode = (n: Obj): Stored => { at!.list[at!.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
+    const start = structuredClone(onPart ? withNode(other === v ? partSides(row, v, plain!).bare : partSides(row, other, plain!).old) : full);
+    return stored(row.entry, start, async () => {
+      try {
+        const page = await openControl(row, start, qid), shows = await setValue(page, row, v);
+        if (!shows) return null;
+        const save = page.locator(qid || row.entry === "screen-settings" ? "#lg-section-save" : "[data-insp-host-save]").first();
+        if (await save.isDisabled()) return { ...r, faults: ["the editor sees nothing to save"] };
+        const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
+        if (reply.status() !== 200) return { ...r, faults: [`Save answered ${reply.status()}`] };
+        await page.waitForTimeout(300);
+        const after = w.read(row.entry), saved = onPart ? find(parse(after.section.content_json).components, row.entry)!.list : null;
+        const now = saved ? saved.find(n => n.question_id === qid)! : null;
+        // With a saved theme chosen, the Themes page stores the funnel's part defaults in that theme.
+        const onTheme = row.binding.owner === "theme" || row.binding.owner === "funnel-theme" && JSON.stringify(after.theme) !== JSON.stringify(start.theme);
+        const looks: Obj = now ? now.look ?? {} : onTheme ? after.theme.looks ?? {} : after.funnelTheme.looks ?? {};
+        const keys = rowRoles(row).flatMap(role => rowKeys(row, role).map(k => [role, k] as const));
+        const record = now ?? (onTheme ? after.theme : row.binding.owner === "frame" ? after.frame : after.funnelTheme);
+        const left = ownedPaths(row).filter(p => !p.includes("$row") && p.split(".").reduce<any>((o, k) => o?.[k], record) !== undefined);
+        if (!keys.some(([role, k]) => looks[role]?.[k] !== undefined)) { if (!left.length) return null; r.faults.push("no look was stored"); }
+        if (left.length) r.faults.push(`the old field is still stored: ${left.join(", ")}`);
+        await openControl(row, after, qid);
+        const wrong = await shows();
+        if (wrong) r.faults.push(`after a reload ${wrong}`);
+        // The same stored look as the proof drew needs no second drawing; another one is drawn against the old field.
+        if (now && Object.hasOwn(v, "value") && !r.faults.length) {
+          const sides = partSides(row, v, plain!);
+          if (JSON.stringify(sides.look.look) === JSON.stringify(now.look)) r.drawn = "same record";
+          else {
+            const docs = await drawSides(row.entry, { old: withNode(sides.old), look: after, bare: withNode(sides.bare) });
+            const [d] = await compare(docs, [{ row, option: v.option, root: `[data-question-id="${qid}"]` }], leaves(row.entry));
+            r.drawn = "drawn";
+            if (d!.changes.length) r.faults.push(`what the editor stored draws otherwise: ${d!.changes[0]!.property} [${d!.changes[0]!.where}] ${d!.changes[0]!.old} → ${d!.changes[0]!.look}`);
+          }
+        }
+        return r;
+      } catch (e) { return { ...r, faults: [...r.faults, `not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`] }; }
+    });
+  }
+  /** One look row after another through the real editor. */
+  const editorLeg = async (rows: readonly MapRow[], captures: Captures = readCaptures()) => {
+    const out: EditorResult[] = [];
+    for (const row of rows) out.push(await editorRow(row, captures));
+    return out;
+  };
+  return { prove, editorLeg, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
+}
+
+// ---- the verdict of a run ------------------------------------------------------------------------------------------------------
+
+export interface Baseline { run: string; flagged: string[] }
+/** Pass = every row measured, no new row with a difference, and no carried row flagged beyond the first full run's (a
+ *  ratchet: its count may only fall and it may name no other row). At P05's final gate nothing may be flagged. */
+export function judge(results: readonly RowResult[], o: { carried: (control: string) => boolean; baseline?: Baseline | null; final?: boolean }) {
+  const flagged = results.filter(r => r.changes.length).map(r => r.control), faults: string[] = [];
+  for (const r of results) {
+    if (r.unmeasured.length) faults.push(`not measured: ${r.control} (${r.unmeasured[0]})`);
+    else if (r.inert && !r.changes.length) faults.push(`inert, no value changes the drawing: ${r.control}`);
+  }
+  const carried = flagged.filter(o.carried);
+  if (o.final) faults.push(...flagged.map(c => `differs at the final gate: ${c}`));
+  else faults.push(...flagged.filter(c => !o.carried(c)).map(c => `a new row landed with a difference: ${c}`), ...o.baseline ? ratchetFaults(carried, o.baseline.flagged) : []);
+  return { flagged, carried, faults };
+}
+/** The carried rows that differ may only become fewer (INT §23). */
+export function ratchetFaults(flagged: readonly string[], baseline: readonly string[]): string[] {
+  const faults = flagged.filter(c => !baseline.includes(c)).map(c => `a carried row the baseline run did not name: ${c}`);
+  if (flagged.length > baseline.length) faults.push(`carried rows with a difference rose from ${baseline.length} to ${flagged.length}`);
+  return faults;
+}
+
+// ---- any rows, one verdict each (M/state/P05/w01-interface.md) -------------------------------------------------------------------
+
+export type Verdict = "proven" | "flagged" | "listed" | "refiled" | "unchanged" | "not measured";
+export interface Result {
+  rows: { control: string; verdict: Verdict; changes: { property: string; before: string; after: string; where: string }[] }[];
+  /** One line per fault, the control first. */
+  red: string[]; p05_listed: number; p05_refiled: number;
+}
+let shared: ReturnType<typeof openAsold> | undefined;
+const opened = () => shared ??= openAsold();
+export async function closeProof(): Promise<void> {
+  const proof = await shared?.catch(() => undefined);
+  shared = undefined;
+  await proof?.close();
+}
+/** The rows that change a look and were filed as behaviour or content (S0 row 1400); the list is kept with the plan. */
+const misfiled = (): Set<string> => {
+  const file = process.env.P05_CLASSIFICATION;
+  return new Set(file ? (JSON.parse(readFileSync(file, "utf8")).rows as { control: string; verdict: string }[]).filter(r => r.verdict === "MISFILED-LOOK").map(r => r.control) : []);
+};
+const line = (control: string, c: Result["rows"][number]["changes"][number]) => `${control}: ${c.property} ${c.before} → ${c.after} [${c.where}]`;
+
+export async function proveRows(rows: readonly MapRow[]): Promise<Result> {
+  const drawn = rows.filter(r => r.kind !== ""), looks = misfiled(), out: Result = { rows: [], red: [], p05_listed: 0, p05_refiled: 0 };
+  const results = drawn.length ? await (await opened()).prove(drawn) : [];
+  for (const row of rows) {
+    const { control } = row, r = results.find(x => x.control === control);
+    const changes = (r?.changes ?? []).map(c => ({ property: c.property, before: c.old, after: c.look, where: c.where }));
+    let verdict: Verdict;
+    if (!r) {
+      verdict = looks.has(control) ? "refiled" : "listed";
+      if (GUARDED.includes(row.entry) && !excused(row)) out.red.push(`${control}: not mapped, in a file whose rows must be`);
+    } else if (!isMapped(row) && looks.has(control)) verdict = "refiled";
+    else if (changes.length) { verdict = "flagged"; out.red.push(line(control, changes[0]!)); }
+    else if (r.unmeasured.length) { verdict = "not measured"; out.red.push(`${control}: not measured (${r.unmeasured[0]})`); }
+    else if (!isMapped(row)) verdict = "unchanged";
+    else if (r.inert) { verdict = "not measured"; out.red.push(`${control}: no value changes the drawing, so an equal drawing proves nothing`); }
+    else verdict = "proven";
+    if (verdict === "listed") out.p05_listed++;
+    if (verdict === "refiled") out.p05_refiled++;
+    out.rows.push({ control, verdict, changes });
+  }
+  return out;
+}
+/** W01c for the given rows: the same result, a fault of the editor as its change. */
+export async function editorLeg(rows: readonly MapRow[]): Promise<Result> {
+  const results = await (await opened()).editorLeg(rows);
+  const out = results.map(r => ({ control: r.control, verdict: r.faults.length ? "flagged" as const : "proven" as const,
+    changes: r.faults.map(f => ({ property: "editor", before: "its look stored, its old field gone, shown again after a reload", after: f, where: "editor" })) }));
+  return { rows: out, red: out.filter(r => r.changes.length).map(r => `${r.control}: ${r.changes.map(c => c.after).join("; ")}`), p05_listed: 0, p05_refiled: 0 };
+}
+/** The files whose rows must all be mapped (INT §22): the guarded ones, and every other file that holds no empty kind. */
+export const g1Files = (rows: readonly MapRow[]) => asoldFiles(rows).filter(e => GUARDED.includes(e) || rows.every(r => r.entry !== e || r.kind !== ""));
+export function g1WithFile(file: string, rows: readonly MapRow[]): readonly string[] {
+  const empty = rows.filter(r => r.entry === file && r.kind === "").map(r => r.control);
+  if (empty.length) throw new Error(`${file} cannot join the files whose rows must be mapped: no kind on ${empty.join(", ")}`);
+  return [...new Set([...g1Files(rows), file])];
+}
+export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
