@@ -58,8 +58,8 @@ const NO_LOOK = [
   "part-date/style/look", "part-date/style/clear-button-in-the-box", "part-address/style/layout-of-the-boxes",
   // what counts as progress
   "theme-progress/style/fills-by",
-  // S0 row 1399, the P05 desk's list of 23 December, each with the classification's reason. Not here: Reviews layout and
-  // "steps not started yet", which are half a look (REQUESTS.csv line 2056), and the whole-funnel buttons (line 2057).
+  // S0 row 1399, the P05 desk's list of 23 December, each with the classification's reason. Not here: the
+  // whole-funnel buttons (REQUESTS.csv line 2057).
   "part-tick-box/style/look", // which control answers: box, switch or two buttons
   "part-loading-steps/animation/different-time-per-step", // how long each step fills
   "part-scale/style/zone-labels", // which words show
@@ -71,6 +71,9 @@ const NO_LOOK = [
   "part-timer/style/position", // where it sticks on the screen
   "part-plan-stages/animation/auto-play", // when the next stage shows
   "part-story/animation/wait-before-the-first-slide", // when the next slide shows
+  // S0, line 2066: half a look, and behaviour as a whole, because one control writes one stored value and has one owner.
+  "part-reviews/style/layout", // a stack, a grid or slides the visitor moves through; leaving the slides clears their settings
+  "part-loading-steps/style/more-style/steps-not-started-yet", // which steps show: later ones are dimmed or stay away until their turn
 ];
 /** Which words show: a hidden label is clipped, so screen readers keep it. Its 13 sisters on the other questions do the same. */
 const HIDDEN_WORDS = "part-name/style/question-label-on-the-page";
