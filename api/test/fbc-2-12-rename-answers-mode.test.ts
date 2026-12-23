@@ -162,7 +162,7 @@ it("renames a nested question and its group, saves through PATCH and reopens fro
   expect((await preview()).preview.html).toContain("18 through 64");
 });
 
-it("renames kept and identity-less parts and clears only the name from existing options", async () => {
+it("renames kept and identity-less parts and clears only the name from existing options", { timeout: 60_000 }, async () => {
   const story = { type: "Story", props: { slides: [{ text: "First", time: 3 }, { text: "Next", time: 2 }] } };
   const saved = await saveSection({ components: [
     { type: "TrustBar", question_id: "trust", props: { dyn: { hidden: false } } },

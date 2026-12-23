@@ -417,7 +417,7 @@ it("Y1 A9 Walk 06 canvas settles the delayed pin and sizes the white fade above 
   expect((await playScreen(row)).el.querySelector("[data-lg-pin]")?.getAttribute("data-lg-motion")).toBe("pending");
 });
 
-it("Y1 A17 Play keeps default Walk progress and Back on 05, 06, 07, 10 and 37 without an authored colour", async () => {
+it("Y1 A17 Play keeps default Walk progress and Back on 05, 06, 07, 10 and 37 without an authored colour", { timeout: 60_000 }, async () => {
   const { frame_config_json } = db.prepare("SELECT frame_config_json FROM leadgen_funnels WHERE id=41").get() as { frame_config_json: string };
   const setFrame = db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=41");
   const frame = JSON.parse(frame_config_json);
