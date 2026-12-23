@@ -2,9 +2,10 @@
 // whether the editor last used a size chip or entered an exact size.
 import { chromium } from "playwright";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import * as vehicles from "../src/leadgen/vehicles/store";
 import { saveLooks } from "../src/public/leadgen/look/save";
-import type { Looks } from "../src/public/leadgen/look/shape";
+import { checkLookKeys, LOOK_ROLES, LOOK_SHAPE, lookKeyOffered, type Looks } from "../src/public/leadgen/look/shape";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
@@ -156,4 +157,42 @@ for (const pair of pairs) describe(`B1c · ${pair.entry} · ${pair.role}`, () =>
       expect(sibling![role]).toMatchObject({ [exact.key]: exact.stored });
     }
   });
+});
+
+// S0 1902 · Button answers use the Box corner choices alongside the shared card corner.
+it("answer_card offers the button-answer corners key", async () => {
+  const key = "box.corners.button";
+  const shared = "box.corners.all";
+  for (const role of LOOK_ROLES) {
+    expect(lookKeyOffered(role, key), `${role} · ${key}`).toBe(role === "answer_card");
+  }
+  const forms = (path: string) => {
+    const spec = LOOK_SHAPE.values[path];
+    return typeof spec === "object" ? spec.oneOf : undefined;
+  };
+  expect(forms(key)).toEqual(forms(shared));
+  const boxControl = (role: string, path: string) => lookPanelRole(role).tabs
+    .find(tab => tab.group === "box")?.keys.find(item => item.key === path)?.control;
+  const corners = boxControl("button", shared);
+  expect(corners).toBeDefined();
+  expect(boxControl("answer_card", key)).toEqual(corners);
+
+  const changes = { [shared]: 12, [key]: "md" };
+  const { kept, refused } = checkLookKeys({ answer_card: changes, button: { [key]: "md" } }, "theme");
+  expect(kept).toEqual({ answer_card: changes });
+  expect(refused).toEqual([{ role: "button", key, reason: expect.stringMatching(/corner/i) }]);
+
+  const db = seed();
+  onTestFinished(() => db.close());
+  await markNewerEngine(db, FUNNEL);
+  const node = makePart("part-choice", 1);
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
+    .run(JSON.stringify({ components: [node] }), SEC.a);
+  const result = await saveLooks([{
+    scope: "part", targetId: SEC.a, part: { partType: String(node.type), partIndex: 0 },
+    role: "answer_card", changes,
+  }], { scope: "part", admin: ADMIN, fetch: routerFetch(db) });
+  expect(result).toMatchObject({ ok: true, refused: [] });
+  expect(result.written).toHaveLength(1);
+  expect(reload(db)[0]!.answer_card).toMatchObject({ [shared]: 12, [key]: "md" });
 });
