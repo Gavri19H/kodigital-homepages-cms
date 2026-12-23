@@ -74,5 +74,6 @@ export function sectionGuardColumns(row: object): { column: string; value: unkno
     .map(column => ({ column, value: record[column] ?? null }));
 }
 
+// It names nobody: the newer save can be this person's own, stored while its answer got lost on the way back.
 export const SECTION_CHANGED_MESSAGE =
-  "Someone else saved this section after you opened it, so nothing was saved. Reload to see their change, then make your edit again.";
+  "This section was saved after you opened it. Reload to see what is stored, then make your edit again.";
