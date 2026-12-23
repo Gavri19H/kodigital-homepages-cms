@@ -272,10 +272,22 @@ function renderBoardLibrary(pageSections: AvailableSection[], structure: Structu
 // chip (kebab menu {A/B this slot, Slot rule, Remove}) from a funnel-page chip
 // (kebab menu {Move up, Move down, Remove} — the a11y menu-equivalent of the
 // move drag, §8.2). data-slot-id/data-slot-kind ride when known (funnel chips).
+/** The pencil on a placed section (prototype #v-quote, "Edit screen"): a link to its editor. A place that shows one of
+ *  several sections (A/B, by rule) asks which one. `query` = the quote and funnel it is opened from; none on the older board. */
+function renderChipEdit(sections: { section_id: string; section_name: string }[], query?: string): string {
+  const items = query === undefined ? [] : sections.filter(s => s.section_id !== "")
+    .map(s => ({ label: s.section_name, value: `/admin/leadgen/sections/${encodeURIComponent(s.section_id)}/edit?${query}` }));
+  if (items.length === 0) return "";
+  if (items.length > 1) return `
+    <span class="lg-chip-edit" data-chip-edit="${escapeHtml(JSON.stringify(items))}" role="button" tabindex="0" aria-haspopup="menu" title="Edit screen" aria-label="Edit one of these screens">✎</span>`;
+  return `
+    <a class="lg-chip-edit" href="${escapeHtml(items[0]!.value)}" title="Edit screen" aria-label="${escapeHtml(`Edit ${items[0]!.label}`)}">✎</a>`;
+}
+
 function renderSectionChip(
   name: string,
   sectionPublicId: string,
-  opts: { scope: "shared" | "funnel"; slotId?: number; slotKind?: string; mappingStatus?: string },
+  opts: { scope: "shared" | "funnel"; slotId?: number; slotKind?: string; mappingStatus?: string; edit?: string },
 ): string {
   const menuName = opts.scope === "shared" ? "shared-chip" : "funnel-chip";
   const slotAttrs = opts.slotId !== undefined ? ` data-slot-id="${opts.slotId}" data-slot-kind="${escapeHtml(opts.slotKind ?? "fixed")}"` : "";
@@ -283,7 +295,7 @@ function renderSectionChip(
   return `<div class="lg-sec-chip" data-sec-chip data-chip-scope="${opts.scope}" data-section-public-id="${escapeHtml(sectionPublicId)}"${slotAttrs}${opts.scope === "shared" ? ' data-pin="8.2-shared-chip"' : ""}>
     <span class="lg-grip lg-chip-grip" data-chip-grip aria-hidden="true">${BOARD_ICON.grip}</span>
     <span class="lg-map-dot" data-mapping-status="${dot}" title="${escapeHtml(MAPPING_DOT_TITLES[dot])}"></span>
-    <span class="lg-sc-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+    <span class="lg-sc-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>${opts.edit ?? ""}
     <span class="lg-kebab-btn lg-chip-kebab" data-chip-kebab data-chip-menu="${menuName}" role="button" tabindex="0" aria-label="Section options">${BOARD_ICON.kebab}</span>
   </div>`;
 }
@@ -347,19 +359,20 @@ function chipLabelFor(slot: BoardPage["slots"][number]): string {
   return primary?.section_name ?? "empty";
 }
 
-function renderSharedColumn(sharedPage: SharedPageBody | null | undefined): string {
+function renderSharedColumn(sharedPage: SharedPageBody | null | undefined, query?: string): string {
   const slots = sharedPageSlots(sharedPage);
   let chips: string;
   if (slots !== null && slots.length > 0) {
     chips = slots
       .map((slot) => {
         const primary = slot.candidates[0];
-        return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "shared", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status });
+        return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "shared", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status, edit: renderChipEdit(slot.candidates, query) });
       })
       .join("");
   } else {
     chips = (sharedPage?.sections ?? [])
-      .map((s) => renderSectionChip(s.section_name, s.section_public_id, { scope: "shared", mappingStatus: s.mapping_status }))
+      .map((s) => renderSectionChip(s.section_name, s.section_public_id, { scope: "shared", mappingStatus: s.mapping_status,
+        edit: renderChipEdit([{ section_id: s.section_public_id, section_name: s.section_name }], query) }))
       .join("");
   }
   // P8 B5: rendered as the board's TOP BAND (see renderBuilderPanel — it is a
@@ -386,11 +399,11 @@ function renderSharedColumn(sharedPage: SharedPageBody | null | undefined): stri
 }
 
 
-function renderBoardPageCard(page: BoardPage, index: number): string {
+function renderBoardPageCard(page: BoardPage, index: number, query?: string): string {
   const chips = page.slots
     .map((slot) => {
       const primary = slot.candidates[0];
-      return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "funnel", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status });
+      return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "funnel", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status, edit: renderChipEdit(slot.candidates, query) });
     })
     .join("");
   return `<div class="lg-page-card" data-page-card data-page-public-id="${escapeHtml(page.page_id)}" data-page-index="${index}" data-pin="8.2-page-card">
@@ -487,8 +500,10 @@ function renderFunnelColumn(
   void runningArms;
   const templateName = templateLabelFor(funnel, templates);
 
+  const query = builder ? new URLSearchParams({ quote_id: structure.quote.public_id, funnel: funnel.public_id }).toString() : undefined;
+
   const body = pages.length > 0
-    ? pages.map((p, i) => renderBoardPageCard(p, i)).join("") +
+    ? pages.map((p, i) => renderBoardPageCard(p, i, query)).join("") +
       `<div class="lg-add-page" data-add-page role="button" tabindex="0">${BOARD_ICON.plus} + Add page</div>`
     // Appendix A-1 (verbatim): empty funnel column.
     : `<div class="lg-empty-col-body"><div class="lg-empty-hint" data-pin="A-1-empty-funnel">${builder ? "No pages yet" : "No pages yet — drag a section here or click + Add page."}</div><div class="lg-add-page" data-add-page role="button" tabindex="0">${BOARD_ICON.plus} + Add page</div></div>`;
@@ -810,7 +825,7 @@ export function renderBuilderPanel(
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
     ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId)}
     <div class="lg-board-center">
-      ${renderSharedColumn(structure.shared_page ?? null)}
+      ${renderSharedColumn(structure.shared_page ?? null, builder ? new URLSearchParams({ quote_id: structure.quote.public_id }).toString() : undefined)}
       <div class="lg-board" data-board data-pin="8.2-board">
         <div class="lg-board-cols" data-board-cols>
           ${funnelCols}
@@ -7462,7 +7477,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
 
     var fk = t.closest('[data-funnel-kebab]');
     if (fk) { ev.stopPropagation(); var fcol = fk.closest('[data-funnel-col]'); openMenu('funnel', fk, { funnelPub: fcol.getAttribute('data-funnel-public-id') }); return; }
-    var ck = t.closest('[data-chip-kebab]');
+${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
+    if (ce) { ev.stopPropagation(); openPopoverList(ce, JSON.parse(ce.getAttribute('data-chip-edit')), function (href) { window.location.href = href; }, true); return; }
+` : ""}    var ck = t.closest('[data-chip-kebab]');
     if (ck) { ev.stopPropagation(); var chip2 = ck.closest('[data-sec-chip]'); var which = ck.getAttribute('data-chip-menu'); openMenu(which, ck, { chip: chip2 }); return; }
     var pk = t.closest('[data-page-kebab]');
     if (pk) { ev.stopPropagation(); var pcard = pk.closest('[data-page-card]'); openMenu('page', pk, { pageCard: pcard }); return; }
