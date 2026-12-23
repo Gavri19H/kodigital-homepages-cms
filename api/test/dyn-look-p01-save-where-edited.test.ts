@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chromium, type Page } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
 import admin from "../src/admin/router";
@@ -148,4 +149,156 @@ it("R7-121 · Templates › Card around the questions › None survives reload a
   } finally {
     await browser.close();
   }
+}, 45_000);
+
+const framePath = api + "/funnels/" + FUNNEL + "/frame";
+const themePath = api + "/funnels/" + FUNNEL + "/theme";
+const visitorUrl = "https://visitor.example/lg";
+
+async function frameFixture(card: "card" | "bare", withLook = false) {
+  const db = await fixture();
+  const frame = {
+    version: 1, template: "centered", section_slot: { card, max_width_px: 430 },
+    background: { role: "surface_wash", style: "flat" }, mobile: { side_margin_px: 0 },
+  };
+  const saved = await call(db, "PUT", framePath, { frame_config_json: frame });
+  expect(saved.status, JSON.stringify(saved.json)).toBe(200);
+  // Vary only the presence of a stored look, without prescribing any horizontal spacing.
+  const looks = { headline: { "text.weight": 500 } };
+  if (withLook) {
+    const theme = await call(db, "PUT", themePath, { looks });
+    expect(theme.status, JSON.stringify(theme.json)).toBe(200);
+  }
+  expect((await call(db, "GET", themePath + "?looks=1")).json.looks).toEqual(withLook ? looks : {});
+  expect((await call(db, "GET", framePath)).json.frame_config).toMatchObject(frame);
+  return db;
+}
+
+async function openVisitor(db: ReturnType<typeof seed>) {
+  addSite(db, "visitor", "Example", "finance");
+  db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
+  db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', ?, 1)").run(quote);
+
+  const browser = await chromium.launch();
+  onTestFinished(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  context.setDefaultTimeout(8000);
+  const bindings = env(db);
+  const visitor = { ...bindings, CACHE: makeKvStub().kv, EDGE_INNER: "1" };
+  await context.route("**/*", async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const editor = url.origin === "https://editor.invalid" && url.pathname.includes("/admin/leadgen/");
+    const live = url.origin === "https://visitor.example" &&
+      (url.pathname === "/lg" || url.pathname.startsWith("/lg/runtime/"));
+    if (!editor && !live) return route.abort();
+    const { ctx, promises } = ctxCapture();
+    Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
+    const response = editor
+      ? await admin.request(url.pathname + url.search, {
+        method: req.method(), headers: req.headers(), body: req.postData() ?? undefined,
+      }, bindings, ctx)
+      : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, visitor, ctx);
+    await Promise.all(promises);
+    await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+      body: Buffer.from(await response.arrayBuffer()) });
+  });
+  const page = await context.newPage();
+  const response = await page.goto(visitorUrl);
+  expect(response?.status()).toBe(200);
+  return { page, response: response! };
+}
+
+async function openThemeCard(editor: Page) {
+  // The Theme screens live in Templates › Settings. Layout has a separate card selector.
+  await editor.locator('[data-template-view="settings"]').click();
+  await editor.locator('[data-insp-screen="theme-frame"]').click();
+  const area = editor.locator('[data-insp-group="theme-frame/background/content-area"]');
+  if (!(await area.evaluate(node => node.hasAttribute("open")))) await area.locator("summary").click();
+  return area.getByRole("group", { name: "Card around the questions" });
+}
+
+it("R7-121 · Theme › Card around the questions › None, top Save", async () => {
+  const db = await frameFixture("card");
+  const { page } = await openVisitor(db);
+  const original = page.locator(slot + ".lg-frame-slot--card .lg-question-card:visible").first();
+  expect((await original.boundingBox())?.height, "initial card").toBeGreaterThan(0);
+
+  const editor = await page.context().newPage();
+  const url = `https://editor.invalid/admin/leadgen/quotes/${quote}/edit?inspector=2#tab=templates`;
+  expect((await editor.goto(url))?.status()).toBe(200);
+  const card = await openThemeCard(editor);
+  await card.getByRole("button", { name: "Card", pressed: true }).waitFor();
+  await card.getByRole("button", { name: "None" }).click();
+  await card.getByRole("button", { name: "None", pressed: true }).waitFor();
+
+  // Keep the PUT pending until we have checked the status. The real router handles it on release.
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await editor.route("**" + framePath, async route => {
+    if (route.request().method() === "PUT") await pending;
+    await route.fallback();
+  });
+  const saved = editor.locator("#lg-quote-ok");
+  const shown = saved.waitFor({ state: "visible" });
+  const request = editor.waitForRequest(req => req.method() === "PUT" && new URL(req.url()).pathname === framePath);
+  const first = Promise.race([request, shown]);
+  try {
+    await editor.locator("#lg-variant-save").click();
+    const put = await first;
+    expect(put, "Top Save showed Saved without sending the frame PUT").toBeDefined();
+    expect(put!.postDataJSON()).toMatchObject({ frame_config_json: { section_slot: { card: "bare" } } });
+    expect(await saved.isVisible(), "Saved while the frame PUT is pending").toBe(false);
+    const returned = editor.waitForResponse(response => response.request() === put);
+    release();
+    const response = await Promise.race([returned, shown]);
+    expect(response?.status(), "The frame PUT must succeed before Saved").toBe(200);
+  } finally {
+    release();
+  }
+  await shown;
+  expect(await saved.innerText()).toMatch(/^Saved\b/);
+  expect((await call(db, "GET", framePath)).json.frame_config).toMatchObject({ section_slot: { card: "bare" } });
+  expect((await editor.reload())?.status()).toBe(200);
+  const reopened = await openThemeCard(editor);
+  await reopened.getByRole("button", { name: "None", pressed: true }).waitFor();
+  for (const width of [390, 1280]) await checkBarePage(page, width);
+}, 45_000);
+
+it("R7-121 · None on phones keeps equal gutters", async () => {
+  const db = await frameFixture("bare", true);
+  const { page } = await openVisitor(db);
+  for (const width of [390, 375]) {
+    await checkBarePage(page, width);
+    // Measure the actual question content inside the transparent wrapper.
+    const heading = page.locator(`${slot} [data-lg-section-id="${SEC.a}"] .lg-headline`).first();
+    const { left, right } = await heading.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return { left: rect.left, right: node.ownerDocument.defaultView!.innerWidth - rect.right };
+    });
+    const label = `question at ${width}: left ${left}px, right ${right}px`;
+    expect.soft(left, label).toBeGreaterThan(0);
+    expect.soft(right, label).toBeGreaterThan(0);
+    expect.soft(Math.abs(left - right), label).toBeLessThanOrEqual(1);
+  }
+}, 45_000);
+
+it("R7-121 · a funnel with no stored look is unchanged", async () => {
+  const db = await frameFixture("bare");
+  const { page, response } = await openVisitor(db);
+  // Live identity only. Captured from /lg and its runtime on 4a5900554 with this zero-margin frame.
+  const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+  expect.soft(sha256(await response.body())).toBe("7fc28bb5b3382b5a59b6def6ad99266a327655f2d35818f6be888f67a3e0eb8a");
+  // This fixture loads only inline styles, including one added by the runtime at boot.
+  const root = page.locator('#lg-funnel-root[data-lg-ready="1"]');
+  type Sheet = { ownerNode: { textContent: string | null } | null };
+  const sheets = await root.evaluate(node => Array.from(node.ownerDocument.styleSheets,
+    (sheet: Sheet) => sheet.ownerNode?.textContent ?? ""));
+  expect.soft(sheets.map(sha256)).toEqual([
+    "137cc40c08bb1f9c3a24155a02a4dac1f3018c3d4124bc3bd3f743df6853769c", // dynamic theme
+    "2b7e8521c7fc1573b8f472b96cc191fbf4b310b54fee88951cf2a66a2d95788d", // page
+    "7464173d20e4bd186b6cbf2a53e09bbca56739bc7cd321e255233d5b5279422f", // runtime image sizing
+    "56280063a4d7bd5ecde67d3cef5b73c5a9cbb060d8f610a21bd0c6044c97b4f2", // frame
+  ]);
+  await checkBarePage(page, 390);
 }, 45_000);
