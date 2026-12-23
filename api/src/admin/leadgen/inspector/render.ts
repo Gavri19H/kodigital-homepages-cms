@@ -720,11 +720,14 @@ const DRAWN_CONTENT: Readonly<Record<string, readonly string[]>> = {
 const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
 const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
-  "part-plan-cards/action/discount-while-a-timer-runs": "Sale price until a timer ends" };
-function partTabs(entry: CatalogueEntry, of: (tab: string) => readonly CatalogueControl[]) {
+  "part-plan-cards/action/discount-while-a-timer-runs": "Sale price until a timer ends", "part-plan-cards/style/layout": "Plans look",
+  role: "Kind", "shorten-long-text": "More / Less", "values-from-answers": "+ Variable", "parts-inside": "Inside", "show-at-most": "Show up to" };
+const inDrawnWords = (control: CatalogueControl): CatalogueControl => ({ ...control, ...(control.items && { items: control.items.map(inDrawnWords) }),
+  label: DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? control.label });
+function partTabs(entry: CatalogueEntry, stored: (tab: string) => readonly CatalogueControl[]) {
+  const of = (tab: string) => stored(tab).map(inDrawnWords);
   const content = of("Content");
-  const rows = of("Action").flatMap(control => lastPart(control) === "limits-and-reveal" ? control.items ?? [] : [control])
-    .map(control => ({ ...control, label: DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? control.label }));
+  const rows = of("Action").flatMap(control => lastPart(control) === "limits-and-reveal" ? control.items ?? [] : [control]);
   const take = (keys: readonly string[]) => keys.flatMap(key => rows.filter(row => lastPart(row) === key));
   const first = take(["save-the-answer-as"]), rules = take(SHOW_RULES), pause = take(PAUSE_ROWS);
   const open = [...(entry.id === "part-button" ? take(["on-tap", "settings-for-the-chosen-action"]) : []), ...take(ANSWER_ROWS), ...take(DRAWN_ROWS)];
