@@ -91,6 +91,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("#lg-section-save").click();
     const said = page.locator("#lg-section-error");
     await said.filter({ hasText: "engine" }).waitFor({ state: "visible" });
+    expect.soft(await said.innerText(), "which funnel").toContain('"Harbour quote · Harbour funnel" still runs the older engine');
     expect.soft(await said.innerText(), "the way to the button").toContain("Templates › Settings › Part and motion defaults › Answers");
     expect(stored(), "nothing was saved").toBe(before);
 
