@@ -624,3 +624,109 @@ it.each([header, fill])("B1 · both stored $field keeps another session's colour
 it("B1 · frame only background_role survives 412 with the original requests", async () => {
   await refusedColour(header, 412, "frame only");
 });
+
+// B1w3 · Later part 412 for header old-only and both-different is covered by
+// "B1 · frame only background_role survives 412 with the original requests"
+// and "B1 · both stored background_role survives 412", respectively.
+const starts = ["look only", "old field only", "both different", "both equal", "neither"] as const;
+const frameStarts = ["both different", "old field only"] as const;
+it.each([
+  ...(["look only", "both equal", "neither"] as const).map(start => ({ ...header, start, refuse: "part" })),
+  ...starts.map(start => ({ ...fill, start, refuse: "part" })),
+  ...[header, fill].flatMap(item => frameStarts.map(start => ({ ...item, start, refuse: "frame" }))),
+])("B1 · $field from $start after $refuse 412", async item => {
+  const { role, field, key, start, refuse } = item;
+  // The old bar's own_376251 changes paint even at base, so use a role for progress.
+  const old = role === fill.role ? "accent" : header.colour.replace("#", "own_");
+  const hasOld = start !== "look only" && start !== "neither";
+  const look = start === "both equal" ? old.replace(/^own_/, "#")
+    : start === "both different" || start === "look only" ? "#112233" : undefined;
+  const frame = { version: 1, template: "header-footer", ...(role === header.role
+    ? { header: { enabled: true, [field]: hasOld ? old : undefined } }
+    : { progress: { style: "bar", [field]: hasOld ? old : undefined } }) };
+  const theme = { looks: { headline: { "text.size": 27 }, ...(look && { [role]: { [key]: look } }) } };
+  db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+    .run(JSON.stringify(frame), JSON.stringify(theme), FUNNEL);
+  // frameColour reads explicit hex overrides. With no override, read the
+  // header background or the !important rule matching the rendered bar.
+  const paint = async () => {
+    const { drawn } = await frameColour(FUNNEL, item);
+    if (drawn !== undefined) return drawn;
+    const { html } = await visitorFrame(FUNNEL);
+    if (role === header.role) return /\.lg-header\{background-color:([^;}]+)/.exec(html)?.[1];
+    const bar = /\.lg-progress-fill\{background-color:var\(--lg-dyn-role-([\w-]+)/.exec(html)?.[1]
+      ?? /class="[^"]*\blg-frame-progress--role-([\w-]+)\b/.exec(html)?.[1];
+    const rule = html.split(".lg-frame-progress--role-" + bar + " .lg-progress-fill{background:")[1];
+    return rule?.match(/^(#[\da-f]+)!important/i)?.[1];
+  };
+  const before = await paint();
+  expect(before).toBeTruthy();
+
+  const root = "/api/admin/leadgen";
+  const themePath = root + "/funnels/" + FUNNEL + "/theme";
+  const framePath = root + "/funnels/" + FUNNEL + "/frame";
+  const partPath = root + "/sections/" + SEC.c;
+  const target = refuse === "frame" ? framePath : partPath;
+  const send = routerFetch(db);
+  const requests: string[] = [];
+  const restored = new Set<string>();
+  let initialFrameTag: string | null = null;
+  let refused = false;
+  const race = async (url: string, init: RequestInit) => {
+    const { pathname: path, search } = new URL(url);
+    requests.push(init.method + " " + path + search);
+    if (init.method === "GET") {
+      const reply = await send(url, init);
+      if (path === framePath) initialFrameTag = reply.headers.get("ETag");
+      return reply;
+    }
+    if (!refused && path === target) {
+      expect.soft(funnelTheme().looks?.[role]?.[key]).toBe("#872341");
+      if (refuse === "frame") {
+        // Replay the revision read before the theme PUT advanced the frame tag.
+        const headers = new Headers(init.headers);
+        expect.soft(initialFrameTag).toBeTruthy();
+        expect.soft(headers.get("If-Match")).not.toBe(initialFrameTag);
+        headers.set("If-Match", initialFrameTag!);
+        init = { ...init, headers };
+      } else {
+        const edit = await send(url, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content_json: { components: [{
+            id: "sc1", question_id: "sc1", type: "QuestionHeadline", props: { text: "Edited elsewhere" },
+          }] } }),
+        });
+        expect.soft(edit.status).toBe(200);
+      }
+      const stale = await send(url, init);
+      expect.soft(stale.status).toBe(412);
+      refused = true;
+      return stale;
+    }
+    const reply = await send(url, init);
+    expect.soft(reply.status).toBe(200);
+    if (refused && reply.ok) restored.add(path);
+    return reply;
+  };
+  const result = await saveLooks([
+    { scope: "funnel", targetId: FUNNEL, role, changes: { [key]: "#872341" } },
+    { scope: "part", targetId: SEC.c, role: "headline", changes: { "text.size": 31 },
+      part: { partType: "QuestionHeadline", partIndex: 0 } },
+  ], { scope: "funnel", admin: ADMIN, fetch: race });
+  const undoFrame = refuse === "part" && start !== "neither";
+  expect(restored).toEqual(new Set(undoFrame ? [themePath, framePath] : [themePath]));
+  if (start !== "both different") {
+    expect(requests).toEqual([
+      "GET " + themePath + "?looks=1", "GET " + framePath, "GET " + partPath,
+      "PUT " + themePath,
+      ...(start === "neither" ? [] : ["PUT " + framePath]),
+      ...(refuse === "part" ? ["PATCH " + partPath] : []),
+      "PUT " + themePath, ...(undoFrame ? ["PUT " + framePath] : []),
+    ]);
+  }
+  expect(result.ok).toBe(false);
+  expect(result.written).toEqual([]);
+  expect(result.conflict).toEqual({ url: target, status: 412, restored: restored.size });
+  expect.soft(await paint()).toBe(before);
+  if (look) expect(funnelTheme().looks?.[role]?.[key]).toBe(look);
+});
