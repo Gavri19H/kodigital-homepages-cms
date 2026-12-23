@@ -448,7 +448,10 @@ function partPlace(call: Call, ids: Ids, fixture: Fixture, funnelToo: boolean): 
     save: "#lg-section-save",
     async reset(control) {
       const body = sectionBody(ids, fixture, control), prep = prepOf(control), at = targets.get(control.entry);
-      if (at && control.entry !== "part-exit-offer" && Object.keys(prep).length) {
+      const next: Obj = { type: "TextBlock", question_id: NEIGHBOUR, props: { role: "body", text: "Sample words" } };
+      // The account form is the whole section: its next part comes after the form's last one.
+      if (prep.neighbour && control.entry === "part-create-account") ((body.content_json as Obj).components as Obj[]).push(next);
+      else if (at && control.entry !== "part-exit-offer" && Object.keys(prep).length) {
         const list = (body.content_json as Obj).components as Obj[];
         const part = nodesOf(list).find(n => n.question_id === at)!;
         const siblings = [list, ...nodesOf(list).map(n => n.children as Obj[])].find(l => l?.includes(part))!;
@@ -460,7 +463,6 @@ function partPlace(call: Call, ids: Ids, fixture: Fixture, funnelToo: boolean): 
           setAt(part, "props.vehicle_make_field", "field_oldside_make");
         }
         if (prep.neighbour) {
-          const next: Obj = { type: "TextBlock", question_id: NEIGHBOUR, props: { role: "body", text: "Sample words" } };
           siblings.splice(siblings.indexOf(part) + 1, 0, next);
           if (prep.row) for (const n of [part, next]) setAt(n, "layout.row", ROW);
         }
@@ -767,9 +769,12 @@ async function drive(context: BrowserContext, place: Place, control: Control, ou
         && (x.field === s.field || (kindOf(x).kind === kindOf(s).kind && ["button", "radio"].includes(kindOf(s).kind))));
       const of = kindOf(s), choice = of.kind === "select" ? of.choices.find(c => c.value && c.value !== of.value) : undefined;
       if (!others.length && choice) others.push({ name: choice.text, field: s.field, value: choice.value, pressed: choice.text, already: false });
-      if (!others.length) throw new Error(s.already ? "this value is already set and the row offers no other to leave it" : "this value is switched off and the row offers no other");
+      const tries = others.slice(0, 3);
+      if (s.already && of.kind === "button") tries.push(s); // a button of its own can be an on/off switch: off first, then on again
+      if (!tries.length) throw new Error(s.already ? "this value is already set and the row offers no other to leave it" : "this value is switched off and the row offers no other");
       let best: Awaited<ReturnType<typeof press>> & { pressed: string; saved_first: string } | undefined, why: unknown;
-      for (const other of others.slice(0, 3)) {
+      for (const other of tries) {
+        if (other === s && best) break;
         const first = other.name;
         await again();
         try {
@@ -781,7 +786,7 @@ async function drive(context: BrowserContext, place: Place, control: Control, ou
           const got = { pressed: back.pressed, saved_first: first, ...await press(back) };
           best ??= got;
           if (got.stored.some(w => w.value !== null)) { best = got; break; }
-        } catch (e) { why = e; watch.take(); }
+        } catch (e) { why ??= e; watch.take(); }
       }
       if (!best) throw why;
       return best;
