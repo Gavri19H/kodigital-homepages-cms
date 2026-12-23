@@ -3,13 +3,14 @@
 // Red on e26bc152: the value does not exist; a Headline can't be told to break like the original.
 import { chromium, type Locator, type Page } from "playwright";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { applyProposal, lookSaveBuilder } from "../scripts/looks-copy/apply-proposal";
 import admin from "../src/admin/router";
 import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { lookCss } from "../src/public/leadgen/look/css";
 import { LOOK_ROLES, lookKeyOffered } from "../src/public/leadgen/look/shape";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
-import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
+import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, env } from "./helpers/x06-a2-sqlite";
 
@@ -42,6 +43,32 @@ describe("the look value", () => {
     expect(css({ [KEY]: false })).toContain("{text-wrap-style:auto!important}");
     expect(css({ [KEY]: true, [KEY + "@desktop"]: false })).toMatch(/text-wrap-style:balance!important.*@container.*text-wrap-style:auto!important/s);
     expect(css({ "text.size": 20 })).not.toContain("text-wrap");
+  });
+});
+
+// S0, 23 Dec (answer to line 2687): "a stored Yes on a Text part copies with 'copy look' and undo takes it back".
+describe("Copy look", () => {
+  const content = (db: ReturnType<typeof seed>, id: string) =>
+    (db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(id) as { content_json: string }).content_json;
+  it.each([true, false])("a Yes on a Text part is stored with the copy; when a later card is refused, the undo takes it back (refused: %s)", async refused => {
+    const db = seed();
+    onTestFinished(() => db.close());
+    db.prepare("UPDATE leadgen_sections SET content_json = json_insert(content_json, '$.components[#]', json(?)) WHERE public_id = ?")
+      .run(JSON.stringify({ id: "words", question_id: "words", type: "TextBlock", props: { text: LONG } }), SEC.a);
+    const before = content(db, SEC.a), real = routerFetch(db);
+    const fetch = (async (url: string, init?: RequestInit) => refused && init?.method === "PATCH" && String(url).includes(SEC.b)
+      ? Response.json({ error: "Refused by this test" }, { status: 500 }) : real(url, init)) as typeof globalThis.fetch;
+    const sent: { path: string; undo?: boolean; status: number }[] = [];
+    const result = await applyProposal({ version: 1, funnel: FUNNEL, theme: {}, unmapped: [], parts: [
+      { card: "c1", section: SEC.a, partType: "TextBlock", partIndex: 0, role: "body_text", key: KEY, value: true },
+      { card: "c2", section: SEC.b, partType: "QuestionHeadline", partIndex: 0, role: "headline", key: "text.weight", value: 700 },
+    ], counts: { rules: 0, exceptions: 2, themeKeys: 0, partKeys: 2, unmapped: 0 } },
+    { funnelId: FUNNEL, admin: ADMIN, dryRun: false, build: lookSaveBuilder, fetch, log: line => { if ((line as any).method === "PATCH") sent.push(line as any); } });
+    expect(result.ok).toBe(!refused);
+    const words = JSON.parse(content(db, SEC.a)).components.at(-1);
+    expect(sent.some(l => l.path.includes(SEC.a) && !l.undo && l.status === 200), "the Yes was written first").toBe(true);
+    if (refused) expect(JSON.parse(content(db, SEC.a)), "as before the copy").toEqual(JSON.parse(before));
+    else expect(words.look).toEqual({ body_text: { [KEY]: true } });
   });
 });
 
