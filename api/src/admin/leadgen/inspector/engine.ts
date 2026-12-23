@@ -37,6 +37,9 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { rowRoles } from "../../../public/leadgen/look/project";
+import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
 import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01-ids";
@@ -302,6 +305,7 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       if (section && label === "Content") fields = SECTION_SLOTS.titles + fields.replace('<details class="lg-insp-group"', tag => SECTION_SLOTS.place + tag);
       if (section && label === "Timing") fields += SECTION_SLOTS.timing;
       if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
+      if (entry.kind === "part" && label === "Show when" && !controls.length) fields = '<p class="form-help">This part has no rule to set here.</p>';
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
@@ -360,7 +364,7 @@ export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
       changes: function () { return []; }, collect: function () { return { changed: false }; },
       collectOwners: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); } };
     ['widget', 'select', 'populate', 'openView', 'back', 'onInput', 'clearPaths', 'records', 'openPopupRule', 'seedNewPart',
-      'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf'
+      'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf', 'overtake'
     ].forEach(function (name) { api[name] = none; });
   }());
 }`;
@@ -730,10 +734,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       return !option.hasAttribute('data-insp-record-option') && option.value === value;
     });
   }
+  // W28: the part holds a look value that none of this control's options means (the read-back lists the control in
+  // unmatched_presets). Then no option is marked, and picking the default takes the stored value out of the look.
+  function unmatchedPreset(record, id) {
+    return !!record && Array.isArray(record.unmatched_presets) && record.unmatched_presets.indexOf(id) !== -1;
+  }
+  function dropUnmatchedLook(record, id) {
+    if (!unmatchedPreset(record, id)) return;
+    var roles = data.presetLooks[id] || {};
+    Object.keys(roles).forEach(function (role) {
+      if (!own(record, 'look') || !own(record.look, role)) return;
+      roles[role].forEach(function (key) { delete record.look[role][key]; });
+      if (!Object.keys(record.look[role]).length) delete record.look[role];
+      if (!Object.keys(record.look).length) delete record.look;
+    });
+    record.unmatched_presets = record.unmatched_presets.filter(function (other) { return other !== id; });
+    if (!record.unmatched_presets.length) delete record.unmatched_presets;
+  }
   function scalarSource(id, binding, reading, input) {
     var owner = binding.owner || 'part';
     if (owner === 'offer' || owner === 'site') return null;
     var stored = reading.stored;
+    if (reading.unmatched) return owner;
     // Fixed selects can acquire their "Custom (kept)" option later, when the
     // Studio display script decorates the selected part.
     if (reading.custom || (stored != null && input && input.hasAttribute('data-insp-fixed-options') &&
@@ -774,6 +796,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
+    if (stored === undefined && unmatchedPreset(record, id)) {
+      value = undefined;
+      reading.unmatched = true;
+    }
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
       return !session.state.touched.has('unlock:' + key);
     });
@@ -928,7 +954,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       option.parentNode.removeChild(option);
     } else if (badge && !option.parentNode) field.querySelector('.lg-insp-chips').appendChild(option);
     if (binding.absentOption !== absent) session.bindings[id] = Object.assign({}, binding, { absentOption: absent });
-    if (!field.querySelector('[data-insp-custom-kept]')) {
+    if (!field.querySelector('[data-insp-custom-kept]') && !(picked === undefined && unmatchedPreset(session.owner.record, id))) {
       press(field, picked === undefined || picked === binding.absentOption ? absent : picked);
     }
   }
@@ -1596,6 +1622,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
     removeEmptyAnswerLook(result.record, result.paths);
+    session.state.touched.forEach(function (id) {
+      var binding = bindings[id];
+      if (!binding || binding.kind !== 'scalar' || !unmatchedPreset(result.record, id) || readControl(id) !== binding.absentOption) return;
+      dropUnmatchedLook(result.record, id);
+      result.dropped = (result.dropped || []).concat(id);
+      result.changed = true;
+      writes.set('look', { control: id, path: 'look' });
+    });
     owner.paths = writes;
     session.draft = result;
     return result;
@@ -1622,6 +1656,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     });
     removeEmptyAnswerLook(record, result.paths);
+    (result.dropped || []).forEach(function (id) { dropUnmatchedLook(record, id); });
   }
   function projectEdits(session, record, result) {
     // The canvas may have edited siblings or children since this selection.
@@ -1728,6 +1763,25 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     });
     return changed;
+  }
+  // A field of this owner was changed outside the panels (the page's own input). That is the later edit: the one still
+  // waiting here goes, and the panels show the new value from now on.
+  function overtake(name, path, value) {
+    var owner = providers[name], session = sessions[name];
+    if (!owner || !owner.record) return;
+    [owner, owner.saving].forEach(function (held) {
+      if (held) { held.paths.delete(path); writePath(held.snapshot, path, value); }
+    });
+    writePath(owner.record, path, value);
+    if (!session || session.owner !== owner) return;
+    session.selectionWrites.delete(path);
+    session.draft = null;
+    writePath(session.state.snapshot, path, value);
+    Object.keys(session.bindings).forEach(function (id) {
+      if (session.bindings[id].path !== path) return;
+      session.state.touched.delete(id);
+      showField(id, session, owner.record);
+    });
   }
   function saveRank(name) {
     if (name === 'section') return 0;
@@ -2082,7 +2136,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners,
+    collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
@@ -2192,6 +2246,16 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
+/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). */
+function presetLooks(): Record<string, Record<string, string[]>> {
+  const out: Record<string, Record<string, string[]>> = {};
+  for (const row of MAP_ROWS) {
+    if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
+    for (const role of rowRoles(row)) (out[row.control] ??= {})[role] = rowKeys(row, role);
+  }
+  return out;
+}
+
 // CR-S8-4: resolved for one design, so the JSON (which drops functions) carries each byDesign label as a string.
 function bootstrapJsonFor(design: EffectiveDesign): string {
   const specBindings = bindingsForDesign(mergedBindings(), design);
@@ -2208,7 +2272,8 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
     ...(source.kind === "legacy-dom" && { selector: source.selector }),
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
-  return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets });
+  return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
+    presetLooks: presetLooks() });
 }
 
 export function entryForNode(

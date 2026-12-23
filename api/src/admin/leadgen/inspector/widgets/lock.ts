@@ -527,7 +527,7 @@ registerInspectorWidget({
     if (!sectionId || !qid) {
       status.textContent = sectionId && !record.question_id
         ? 'This section has no question that records an answer, so no answer goes to an offer.'
-        : 'Choose a saved question to open its Action tab.';
+        : 'Choose a saved question to open its settings.';
       return;
     }
 

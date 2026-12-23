@@ -319,6 +319,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   it("lists multi-choice answers for the saved Walk 24 tap order", async () => {
     await open(114);
     await row(4, 1).locator("[data-outline-row]").first().click();
+    // It stands in the closed group "After" (WI-37; S0, REQUESTS line 2099).
+    const after = page.locator('[data-insp-group="part-card/content/after"]');
+    if (await after.getAttribute("open") === null) await after.locator("summary").first().click();
     const group = page.locator('[data-insp-group="part-card/content/settings-for-the-chosen-way"]');
     if (await group.getAttribute("open") === null) await group.locator("summary").first().click();
     const pick = control("part-card/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer")

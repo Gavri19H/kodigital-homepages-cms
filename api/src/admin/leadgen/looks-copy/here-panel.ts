@@ -24,9 +24,9 @@ export function hereTabs(host: any, o: {
   const fields: any[] = [];
   function mark(): void {
     fields.forEach(function (row: any) {
-      var key = row.getAttribute("data-look-editing") || row.getAttribute("data-look-key");
+      var keys = (row.getAttribute("data-look-editing") || row.getAttribute("data-look-key")).split(" ");
       var dot = dotOf(row);
-      if (values[key] === undefined) { if (dot) row.removeChild(dot); return; }
+      if (keys.every(function (key: string) { return values[key] === undefined; })) { if (dot) row.removeChild(dot); return; }
       if (dot) return;
       dot = host.ownerDocument.createElement("span");
       dot.setAttribute("data-here-dot", "");

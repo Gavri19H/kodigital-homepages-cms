@@ -33,7 +33,7 @@ it.each([
   const draft = editorWrite(row.binding.owner === "frame" ? { progress: { show_label: true } } : node,
     control, binding!, values.a.control);
   if (option === false) expect(draft).toEqual({ progress: { show_label: false } });
-  else if (option === "Pills") expect(draft).toMatchObject({ type: "ButtonAnswerGroup", props: { dyn: { choice_look: { look: "pills" } } } });
+  else if (option === "Pills") expect(draft).toMatchObject({ type: "IconCardAnswerGrid", props: { dyn: { choice_look: { look: "pills" } } } });
   else {
     expect(draft).toHaveProperty("props.selected_marker", "mark");
     expect(draft).not.toHaveProperty("props.dyn.answer_style.picked");
