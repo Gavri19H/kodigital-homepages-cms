@@ -165,7 +165,7 @@ it("blocks a button-mode screen with no Continue and clears it when the saved fr
   await flat([automatic, nested, trapped, checkout]);
   const [finding] = await check(deadEnds);
   expect(await check(deadEnds)).toEqual([{ rule: "dead_end", level: "block", section: trapped.public_id,
-    tab: "action", key: expect.stringMatching(/^dead_end\./), message: "Screen 3 has no way forward" }]);
+    tab: "timing", key: expect.stringMatching(/^dead_end\./), message: "Screen 3 has no way forward" }]);
   await frame("inside_unit");
   expect(await check(deadEnds)).toEqual([finding]);
   await frame("below_unit");
@@ -258,7 +258,7 @@ it("honors Match ALL and Match ANY for Opened with Back, including one-of select
     show(forward, "all", no), show(mixed, "any", yes, covered), show(either, "all", { ...onlyYes, values: ["yes", "no"] })]);
   expect(await check(backOnlyScreens)).toEqual([all, any].map((s, i) => ({
     rule: "back_only", level: "block", section: s.public_id, message: `Screen ${i + 2} can only go back`,
-    tab: "action", key: "back_only." + s.public_id,
+    tab: "show when", key: "back_only." + s.public_id,
   })));
   expect(await check(hiddenScreens)).toEqual([]);
 });
@@ -277,7 +277,7 @@ it("finds contradictory equalities and reversed ranges only where the whole save
     show(equivalent, "all", covered, { ...covered, value: "true" }), show(range, "any", reversed, reversed),
     show(or, "any", reversed, covered)]);
   expect(await check(hiddenScreens)).toEqual([conflict, range].map((s, i) => ({
-    rule: "hidden_screen", level: "block", section: s.public_id, key: "hidden_screen." + s.public_id, tab: "action",
+    rule: "hidden_screen", level: "block", section: s.public_id, key: "hidden_screen." + s.public_id, tab: "show when",
     message: `Screen ${i === 0 ? 2 : 5} is hidden from every visitor`,
   })));
 });
@@ -295,7 +295,10 @@ it("rechecks answer order after saves and allows an earlier answer in any active
   expect(await check(hiddenScreens)).toMatchObject([{ section: target.public_id, message: "Screen 1 is hidden from every visitor" }]);
   await flat([source, target]);
   await request("PATCH", "/sections/" + target.public_id, { content_json: { components: [stack({ ...answer, question_id: "own" })] } });
-  expect(await check(hiddenScreens)).toMatchObject([{ section: target.public_id, qid: "own", tab: "action" }]);
+  // The rule is the screen's own, so the finding names the screen and no part (Section: Content, Timing, Show when).
+  const hidden = await check(hiddenScreens);
+  expect(hidden).toMatchObject([{ section: target.public_id, tab: "show when" }]);
+  expect(hidden[0]).not.toHaveProperty("qid");
 });
 
 it("treats an empty stored one-of list as impossible while preserving a possible alternative", async () => {

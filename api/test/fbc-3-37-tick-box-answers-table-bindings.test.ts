@@ -80,7 +80,8 @@ it.each([[consent, 36], [table, 30]] as const)("draws and accounts for every %s 
 
   const document = miniDocument(engine.renderInspectorV2(context, { entries: [entry] }));
   const rows = document.querySelectorAll("[data-insp-control]");
-  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry, ids));
+  // Every control once; inspector-engine-render checks their order.
+  expect(rows.map(row => row.getAttribute("data-insp-control")).sort()).toEqual(withValueStore(entry, ids).sort());
   expectHiddenValueStore(rows, entry);
   expect(rows.filter(row => row.hasAttribute("data-insp-pending")).map(row => row.getAttribute("data-insp-control"))).toEqual(pending);
   for (const control of controls) {

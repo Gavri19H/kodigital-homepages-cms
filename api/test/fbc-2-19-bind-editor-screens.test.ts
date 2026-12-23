@@ -18,6 +18,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { flowArea, type L12Settings } from "../src/public/leadgen/dynamic/l12/area";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
@@ -121,6 +122,12 @@ describe.skipIf(!existsSync(sectionFile) && process.env.REQUIRE_LIVE_COPY !== "1
   });
   afterEach(() => { db?.close(); });
 
+  // These settings belong to the newer engine, and a save may not switch a funnel's engine (CONTRACT §6 rule 4):
+  // the case's quote starts on the newer engine; the other cases keep the older one.
+  async function onNewerEngine(quoteId: number) {
+    for (const { id } of db.prepare("SELECT id FROM leadgen_funnels WHERE quote_id = ?").all(quoteId) as { id: number }[]) await markNewerEngine(db, id);
+  }
+
   function areaRows(quoteId: number) {
     return db.prepare(`SELECT area, json FROM leadgen_dyn_quote_settings
       WHERE quote_id = ? AND area IN ('flow', 'progress') ORDER BY area`).all(quoteId);
@@ -208,6 +215,7 @@ describe.skipIf(!existsSync(sectionFile) && process.env.REQUIRE_LIVE_COPY !== "1
 
   it("edits only Header on the open screen and keeps the other screen and quote settings on save", async () => {
     const sample = samples[0]!;
+    await onNewerEngine(sample.quoteId);
     const path = "/dyn/l12/flow?quote_id=" + sample.quoteId;
     const { screens } = await request<{ screens: { public_id: string }[] }>(path);
     const other = screens.find(screen => screen.public_id !== sample.section.public_id)!;
@@ -230,6 +238,7 @@ describe.skipIf(!existsSync(sectionFile) && process.env.REQUIRE_LIVE_COPY !== "1
 
   it("hides only the open screen's counter in its quote's progress area", async () => {
     const sample = samples[0]!;
+    await onNewerEngine(sample.quoteId);
     const path = "/dyn/l6/progress?quote=" + sample.quoteId;
     const { screens } = await request<{ screens: { section_public_id: string }[] }>(path);
     const other = screens.find(screen => screen.section_public_id !== sample.section.public_id)!.section_public_id;
@@ -248,6 +257,7 @@ describe.skipIf(!existsSync(sectionFile) && process.env.REQUIRE_LIVE_COPY !== "1
 
   it("Show as changes only display_mode and picking A screen clears the override", async () => {
     const sample = samples[0]!;
+    await onNewerEngine(sample.quoteId);
     const path = "/sections/" + sample.section.public_id;
     const original = JSON.stringify(sample.section);
     const ui = open(sample);

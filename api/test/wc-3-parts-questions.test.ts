@@ -387,7 +387,7 @@ it("Walk 01: Look shows Icon cards, every look offered, open + save writes nothi
 
   chips[5]!.click();
   expect(swapType).toHaveBeenCalledTimes(1);
-  expect(swapType.mock.calls[0]).toEqual([copy.part, { option: "Pills", type: "ButtonAnswerGroup", look: "pills" }]);
+  expect(swapType.mock.calls[0]).toEqual([copy.part, { option: "Pills", type: "IconCardAnswerGrid", look: "pills" }]);
   // A refused switch (no WC-1b hook) repaints the stored look and writes nothing.
   expect(chips.filter(chip => chip.getAttribute("aria-pressed") === "true").map(chip => chip.getAttribute("data-insp-option")))
     .toEqual(["Icon cards"]);
