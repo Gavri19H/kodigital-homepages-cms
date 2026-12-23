@@ -514,6 +514,61 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   // The press that also takes the value from the stored part: the case where an old copy in the editor would be refused.
   P01_WRITE.it(P01_WRITE.name("a listed kind, a press and then Save: the save is taken and the look stays on the funnel"), () => thenSave(...BOTH[1]!), TIMEOUT);
 
+  // The same with a stand-in for P01's save, which is not built. The page asks the server's real plan; its last request (save: true)
+  // is answered here: what the plan says is stored, and the reply says only that it went well. The page must load the section again
+  // by itself, also from an address that already names the part, the tab and the funnel. Planted: a page that only jumps there
+  // keeps the old section, and its next Save is refused (412).
+  const STAND_IN = [["part-email", "input", "box.border.colour", BORDER, "brand_primary"], ["part-button", "button", "box.fill.colour", "design_overrides.buttonBackground", "accent"]] as const;
+  const STARTS = STAND_IN.flatMap(one => ([390, 1280] as const).flatMap(width => (["the usual address", "an address with q, tab and #funnel"] as const).map(from => [one[0], width, from, one] as const)));
+  SAVED_FIRST.it.each(STARTS)(SAVED_FIRST.name("with a STAND-IN for P01's save, %s as a listed kind at %i from %s: the press, then Save, is not refused, and the look is on the funnel and off the part"), async (entry, width, from, [, role, key, path, value]) => {
+    const { page } = editor, ROUTE = "**/dyn/r6-m02/funnel-look", id = editor.ids.sections[entry]!, sent: Obj[] = [];
+    // The other funnel holds the same value, so the part gives it up.
+    editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...own(second), looks: { [role]: { [key]: value } } }), second);
+    const node = only(entry, { [path]: value }), other = own(second), theme = await saved();
+    await page.route(ROUTE, async route => {
+      const body = JSON.parse(route.request().postData() ?? "{}") as Obj;
+      sent.push(body);
+      if (body.save !== true) return route.fallback();
+      const plan = JSON.parse((await editor.call("POST", "/dyn/r6-m02/funnel-look", { ...body, save: false })).text) as { changes: Obj[] };
+      for (const change of plan.changes) {
+        if (change.scope === "funnel") {
+          const mine = own(first);
+          editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...mine, looks: { ...mine.looks, [role]: { ...mine.looks?.[role], ...change.changes } } }), first);
+        } else {
+          const part = structuredClone(editor.part(entry)), keys = path.split("."), last = keys.pop()!;
+          delete read(part, keys.join("."))[last];
+          editor.setPart(entry, part);
+        }
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+    });
+    try {
+      let loads = 0;
+      const count = () => { loads++; };
+      await press(entry, first, "use", async () => {
+        if (from !== "the usual address") {
+          await page.goto(`https://studio.test/admin/leadgen/sections/${id}/edit?quote_id=${editor.ids.quote}&funnel=${first}&q=${node.question_id}&tab=style#funnel=${first}`);
+          await expect.poll(() => page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry"), { timeout: 10_000 }).toBe(entry);
+        }
+        page.on("load", count);
+      }, width);
+      await expect.poll(() => loads, { message: "the page loads the section again", timeout: 10_000 }).toBe(1);
+      page.off("load", count);
+      expect(sent.map(b => b.save === true), "the plan first, then the save").toEqual([false, true]);
+      expect(asked, "one question").toHaveLength(1);
+      expect.soft(own(first).looks?.[role]?.[key], "the funnel has the look").toBe(value);
+      await expect.poll(() => page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry"), { message: "the same part is open", timeout: 10_000 }).toBe(entry);
+      const part = JSON.stringify(editor.part(entry));
+      await edit(entry);
+      await editor.save(); // throws when the save is refused
+      expect.soft(JSON.stringify(editor.part(entry)), "the edit is stored").not.toBe(part);
+      expect.soft(read(editor.part(entry), path), "the part does not get its old value back").toBeUndefined();
+      expect.soft(own(first).looks?.[role]?.[key], "the look stays on the funnel").toBe(value);
+      expect.soft(own(second), "the other funnel's record").toEqual(other);
+      expect(await saved(), "the saved theme").toBe(theme);
+    } finally { await page.unroute(ROUTE); }
+  }, TIMEOUT);
+
   // The funnel default of a Button is Filled, Outline or Soft. The reason stands on the page before anything is asked or sent.
   it.each([390, 1280] as const)("a listed Button that is a Text link at %i: the page says why it can't be the look for every Button, and sends nothing", async width => {
     kinds.splice(0, kinds.length, "button");

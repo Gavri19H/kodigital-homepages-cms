@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { put } from "./helpers/dyn-look-p05-draw";
-import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { env, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const kinds = vi.hoisted(() => [] as string[]);
@@ -19,7 +19,7 @@ vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: k
 const PRODUCT_LIST = JSON.parse(readFileSync(new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url), "utf8")) as string[];
 
 const ROUTE = "/api/admin/leadgen/dyn/r6-m02/funnel-look";
-const FA = "props.dyn.field_appearance", BORDER = `${FA}.border_colour`, FILL = "design_overrides.buttonBackground", KEY = "box.border.colour";
+const FA = "props.dyn.field_appearance", BORDER = `${FA}.border_colour`, PRESET = "design_overrides.border_color", FILL = "design_overrides.buttonBackground", KEY = "box.border.colour";
 const UNSAVED = "Save the section first, then use its look.", NOT_YET = "This look can't be used for the whole funnel yet.", WRONG = "Check the funnel look.";
 const TODAY = { today: true }, TIMEOUT = 120_000;
 
@@ -119,6 +119,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
       looksOf(second, { input: { [KEY]: "brand_primary" } });
       expect(await ask(email())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "brand_primary" }), partChange("part-email", "input", "EmailInputQuestion", KEY)] } });
     });
+    it("the quote's other funnel does not show this screen, so it needs nothing: the part gives the value up", async () => {
+      expect(await ask(stored("part-phone", { [PRESET]: "accent" }))).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "accent" }), partChange("part-phone", "input", "PhoneInputQuestion", KEY)] } });
+    });
     it("the value comes from the stored part, not from what the page sends", async () => {
       expect((await ask(email({ look: { [BORDER]: "accent" } }))).json.changes).toEqual([funnelChange("input", { [KEY]: "brand_primary" })]);
     });
@@ -148,8 +151,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
       expect(status).toBe(200);
       expect(json).not.toHaveProperty("clearOld");
     });
-    it("what would be left in it is refused by the store's own check: the reasons are given", async () => {
-      oldStore({ "part-email": { [BORDER]: "accent", "props.old_setting": "x" } });
+    // The store's own rule (S0; dyn-look-p05-clear-old.test.ts): a removal must have an undo. So a value that could not be put back
+    // cannot be taken away, and one that only stays there blocks nothing.
+    it("a value the store would refuse today stays beside it: it blocks nothing", async () => {
+      const before = { "part-email": { [BORDER]: "accent", "props.old_setting": "x" } };
+      oldStore(before);
+      looksOf(second, { input: { [KEY]: "accent" } });
+      const { status, json } = await ask(email());
+      expect(status).toBe(200);
+      expect(json.clearOld).toMatchObject({ before, after: { "part-email": { "props.old_setting": "x" } } });
+    });
+    it("the carried setting holds a value there that could not be put back: refused, with the reasons", async () => {
+      const old = { "part-email": { [BORDER]: "#ff0000" } };
+      expect((await editor.call("PUT", `/dyn/r6-m02/part-looks?quote=${quote.id}`, { entry: "part-email", look: old["part-email"] })).status, "today's press refuses the old value").toBe(400);
+      oldStore(old);
       looksOf(second, { input: { [KEY]: "accent" } });
       const { status, json } = await ask(email());
       expect([status, json.error]).toEqual([400, WRONG]);
@@ -185,7 +200,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
       expect(await ask(email({ funnel: "lgf_none", section: "lgs_none" }))).toEqual({ status: 404, json: { error: "Funnel not found" } });
     });
     it("a section this funnel does not use", async () => {
-      expect(await ask(stored("part-phone", { [BORDER]: "brand_primary" }, { funnel: second }))).toEqual({ status: 400, json: { error: "This funnel does not use this section." } });
+      expect(await ask(stored("part-phone", { [PRESET]: "accent" }, { funnel: second }))).toEqual({ status: 400, json: { error: "This funnel does not use this section." } });
     });
   });
 
@@ -199,9 +214,17 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(await everything() === planned, "nothing is written").toBe(true);
   });
 
-  // Last: this funnel shares a screen, and a funnel of the older engine must not count in the cases above.
+  // A quote of its own: one newer setting anywhere around a funnel already puts it on the newer engine.
   it("a funnel on the older page engine", async () => {
-    const old = await sister("Older engine", ["part-zip"]);
-    expect(await ask(stored("part-zip", { [BORDER]: "brand_primary" }, { funnel: old }))).toEqual({ status: 409, json: { error: "This funnel runs on the older page engine, so its looks can't be changed here." } });
+    const node = { ...structuredClone(editor.part("part-zip")), question_id: "q_p05_older", design_overrides: { border_color: "accent" } } as Obj;
+    delete node.props?.dyn;
+    const { section: shape } = fixture().screens.find(s => s.entry === "part-zip")!;
+    const screen = await send("POST", "/sections", { ...shape, dyn: undefined, section_name: "P05 older engine", content_json: { components: [
+      { type: "QuestionHeadline", question_id: "q_p05_older_top", bind: "section_headline" }, node, { type: "ContinueButton", question_id: "q_p05_older_go", props: { label: "Next" } }] } });
+    const made = (await send("POST", "/quotes", { ...fixture().quote as Obj, quote_name: "P05 older engine" })).funnels[0];
+    await send("PUT", `/variants/${made.variants[0].public_id}`, { pages: [{ name: "one", slots: [{ kind: "fixed", section_id: screen.public_id }] }] });
+    expect((await send("GET", `/funnels/${made.public_id}/engine`)).dyn_engine, "the funnel runs on the older engine").not.toBe(true);
+    expect(await ask({ funnel: made.public_id, section: screen.public_id, entry: "part-zip", question_id: "q_p05_older", look: { [PRESET]: "accent" } }))
+      .toEqual({ status: 409, json: { error: "This funnel runs on the older page engine, so its looks can't be changed here." } });
   });
 });
