@@ -400,23 +400,30 @@ ${shared}
     'funnel-look': {
       mount: function (slot, ctx) {
         var view = slot.p13 = {};
+        function wait(kind) {
+          view.pending = kind;
+          p13Note(slot, kind === 'all' ? 'Every exit offer of this funnel takes this shape and panel colour when you save.'
+            : kind ? 'This exit offer goes back to the theme’s pop-up frame and colour when you save.' : '');
+          onInput(ctx.controlId);
+        }
         [['${USE_CAPTION}', 'all'], ['${RESET_CAPTION}', 'reset']].forEach(function (pair) {
           var button = p13El(slot, 'button', { type: 'button', 'class': 'btn btn-sm btn-outline', 'data-insp-option': pair[0] }, pair[0]);
           button.addEventListener('click', function () {
             if (pair[1] === 'all') {
               // This press takes the place of a Reset that is not saved yet: the look counts as it was before it.
-              if (view.pending) { view.pending = undefined; p13Note(slot, ''); onInput(ctx.controlId); }
+              var waiting = view.pending;
+              if (waiting) wait(undefined);
               // The rule as it stands now: an edit that is not saved yet, else the stored one.
               var edited = p13Api.collectOwners().filter(function (item) { return item.owner === 'quote-area:popups'; })[0];
               var rule = edited ? edited.record.rules[ctx.row] : view.rule;
               if (!rule || (rule.shape === undefined && rule.panel === undefined)) return p13Note(slot, 'Pick a shape or panel colour first.');
               if (typeof window.confirm === 'function' &&
-                !window.confirm('Use this look for every exit offer in this funnel? It replaces their own shape and panel colour.')) return;
+                !window.confirm('Use this look for every exit offer in this funnel? It replaces their own shape and panel colour.')) {
+                if (waiting) wait(waiting);
+                return;
+              }
             }
-            view.pending = pair[1];
-            p13Note(slot, pair[1] === 'all' ? 'Every exit offer of this funnel takes this shape and panel colour when you save.'
-              : 'This exit offer goes back to the theme’s pop-up frame and colour when you save.');
-            onInput(ctx.controlId);
+            wait(pair[1]);
           });
         });
       },
