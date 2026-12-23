@@ -169,6 +169,11 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
     shown.html = html;
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
     await page.waitForTimeout(400);
+    // On a busy machine an entrance can still run: wait for what ends by itself, two seconds at most. A loop never ends.
+    await page.evaluate(() => {
+      const w = globalThis as any, ends = w.document.getAnimations().filter((a: any) => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime));
+      return Promise.race([Promise.allSettled(ends.map((a: any) => a.finished)).then(() => 0), new Promise(go => { w.setTimeout(() => go(0), 2_000); })]);
+    });
     const first = await look();
     await page.waitForTimeout(100);
     return [where, still(first, await look())] as const;

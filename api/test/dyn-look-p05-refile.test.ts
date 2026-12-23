@@ -75,6 +75,9 @@ const NO_LOOK = [
   "part-reviews/style/layout", // a stack, a grid or slides the visitor moves through; leaving the slides clears their settings
   "part-loading-steps/style/more-style/steps-not-started-yet", // which steps show: later ones are dimmed or stay away until their turn
 ];
+/** Their press is meant to change the drawing of the kind, so this test cannot judge them: each has its own case in
+ *  dyn-look-p05-theme-first.test.ts (S0, line 2067), and one that changes the drawing without a case there is reported. */
+const BUTTON = /\/look-for-the-whole-funnel$/;
 /** Which words show: a hidden label is clipped, so screen readers keep it. Its 13 sisters on the other questions do the same. */
 const HIDDEN_WORDS = "part-name/style/question-label-on-the-page";
 const looksByReading = () => new Set(classification().filter(r => r.verdict === "MISFILED-LOOK").map(r => r.control));
@@ -323,7 +326,8 @@ describe("every behaviour and content row, drawn in the four places", () => {
 
   it("no value of a row changes a look property, the guarded rows apart", async () => {
     const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
-    const changed = measured.filter(r => r.changes.length && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
+    const cases = readFileSync(new URL("./dyn-look-p05-theme-first.test.ts", import.meta.url), "utf8"), pressed = (entry: string) => [entry, entry.replace("part-", "")].some(name => cases.includes(`"${name}"`));
+    const changed = measured.filter(r => r.changes.length && !(BUTTON.test(r.control) && pressed(r.control.split("/")[0]!)) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
     console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size })}`);
     expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);

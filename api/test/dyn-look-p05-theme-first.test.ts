@@ -27,6 +27,7 @@ const PRODUCT_LIST = new URL("../src/public/leadgen/look/funnel-look-roles.json"
 const code = (path: string) => { const url = new URL(`../src/${path}`, import.meta.url); return existsSync(url) ? readFileSync(url, "utf8") : ""; };
 const clearOld = () => /\bclearOld\b/.test(code("public/leadgen/look/save.ts"));
 const besideTheme = () => !/\bpromoteToSavedTheme\b/.test(code("admin/leadgen/inspector/studio-records.ts"));
+const UNSAVED = "Save the section first, then use its look.";
 /** What a held case waits for, and how the product shows that it is there. */
 const WAITS = {
   /** P01: the save at funnel level that also takes the old value away (the answer is line 1827). */
@@ -36,6 +37,8 @@ const WAITS = {
   /** P07 alone: the same press while its kind is not in the list yet. */
   "line 1804": () => besideTheme(),
   "line 2101": () => CARD_LISTED(),
+  /** P05 W20 part 2: the press of a listed kind asks for a saved section first. */
+  "line 2045": () => code("admin/leadgen/inspector/studio-records.ts").includes(UNSAVED),
   "lines 1476 and 2101": () => besideTheme() && clearOld() && CARD_LISTED(),
   /** P01: old part_looks are read at funnel level. */
   "line 1473": () => /\b(part_looks|[pP]artLooks)\b/.test(["precedence", "project", "reader"].map(f => code(`public/leadgen/look/${f}.ts`)).join("\n")),
@@ -54,7 +57,7 @@ const waits = (line: keyof typeof WAITS) => {
   return { it: it.skipIf(!on), name: (text: string) => on ? text : `HELD ${line} · ${text}` };
 };
 const PER_SCREEN = ["count-this-screen-in-the-progress-same-as-this-screen-being-", "keep-on-top-while-scrolling-this-screen-overrides-the-funnel"];
-const P01_WRITE = waits("line 1803"), P07_PRESS = waits("line 1476"), P07_TODAY = waits("line 1804"), P01_READ = waits("line 1473"), SCREEN_SCOPE = waits("line 857"), POPUP = waits("line 882"), CARD = waits("line 2101"), CARD_PRESS = waits("lines 1476 and 2101");
+const P01_WRITE = waits("line 1803"), P07_PRESS = waits("line 1476"), P07_TODAY = waits("line 1804"), P01_READ = waits("line 1473"), SCREEN_SCOPE = waits("line 857"), POPUP = waits("line 882"), CARD = waits("line 2101"), SAVED_FIRST = waits("line 2045"), CARD_PRESS = waits("lines 1476 and 2101");
 const LISTED = ["input", "answer_card", "button", "info_card", "popup"], TIMEOUT = 400_000;
 
 const read = (o: unknown, path: string) => path.split(".").reduce<any>((v, k) => v?.[k], o);
@@ -450,10 +453,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   // S0 line 2045, the proposal of line 2035: the press of a LISTED kind moves the stored part's value, so with unsaved edits it
   // writes nothing and says why; after a press the editor holds the section as it is stored now, so the next Save is not refused
   // (412). Planted: today's press, which writes at once. A kind that is not listed keeps today's press.
-  const UNSAVED = "Save the section first, then use its look.";
   const SAVES = [["part-email", { [BORDER]: "brand_primary" }], ["part-button", { "design_overrides.buttonBackground": "accent" }]] as [string, Entry][];
   const shipped = () => kinds.splice(0, kinds.length, ...JSON.parse(readFileSync(PRODUCT_LIST, "utf8")));
-  it.each(SAVES)("%s as a listed kind, a press with unsaved edits: nothing is written and the box says to save first", async (entry, values) => {
+  SAVED_FIRST.it.each(SAVES)(SAVED_FIRST.name("%s as a listed kind, a press with unsaved edits: nothing is written and the box says to save first"), async (entry, values) => {
     only(entry, values);
     const before = await everything();
     await press(entry, first, "use", () => edit(entry));
@@ -470,7 +472,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect.soft([BORDER, WIDTH].map(path => held(entries()["part-email"], path)), "the saved value and the unsaved one").toEqual(["brand_primary", "s"]);
     expect.soft(editor.part("part-email"), "the stored part").toEqual(part);
     await editor.save();
-    expect(read(editor.part("part-email"), WIDTH), "the edit can still be saved").toBe("s");
+    // On the newer engine the save writes the picked width through its row: Small is 300px in the part's look.
+    expect(editor.part("part-email").look?.input?.["size.width"], "the edit can still be saved").toBe("300px");
   }, TIMEOUT);
 
   const thenSave = async (entry: string, values: Entry) => {
