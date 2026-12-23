@@ -37,8 +37,8 @@ const WAITS = {
   /** P07 alone: the same press while its kind is not in the list yet. */
   "line 1804": () => besideTheme(),
   "line 2101": () => CARD_LISTED(),
-  /** P05 W20 part 2: the press of a listed kind asks for a saved section first. */
-  "line 2045": () => code("admin/leadgen/inspector/studio-records.ts").includes(UNSAVED),
+  /** P05 W20 part 2: the press of a listed kind asks for a saved section first. The server decides and sends the sentence. */
+  "line 2045": () => code("public/leadgen/dynamic/r6-m02/press-route.ts").includes(UNSAVED),
   "lines 1476 and 2101": () => besideTheme() && clearOld() && CARD_LISTED(),
   /** P01: old part_looks are read at funnel level. */
   "line 1473": () => /\b(part_looks|[pP]artLooks)\b/.test(["precedence", "project", "reader"].map(f => code(`public/leadgen/look/${f}.ts`)).join("\n")),
