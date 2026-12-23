@@ -39,6 +39,12 @@ function fixture(buttonStyle?: Record<string, string>) {
   const db = createDb();
   onTestFinished(() => db.close());
   const { kv, store } = makeKvStub();
+  // A save's cache purge lists by prefix; the shared stub's list ignores it and would wipe the themes key.
+  Object.assign(kv, {
+    async list(o?: { prefix?: string }) {
+      return { keys: [...store.keys()].filter(k => k.startsWith(o?.prefix ?? "")).map(name => ({ name })), list_complete: true, cursor: "" };
+    },
+  });
   const record = { ...theme, id: target.targetId, button_style: buttonStyle };
   store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [record.id]: record }));
   const bindings = { ...env(db), CACHE: kv };

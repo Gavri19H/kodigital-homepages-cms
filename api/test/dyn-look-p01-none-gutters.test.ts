@@ -88,22 +88,24 @@ it("B2b · None with stored looks and an unset phone margin keeps equal positive
     expect((await page.goto(visitorUrl))?.status()).toBe(200);
     await checkGutters(page, "visitor page", width);
 
-    // Size only the host's phone viewports. The funnel documents draw their own gutters.
+    // P07 M2 opens on the editable canvas. Size only the host's phone viewports.
     expect((await editor.goto(url))?.status()).toBe(200);
     await editor.addStyleTag({ content: `
       .studio-cell-canvas { width: 100% !important }
-      iframe.studio-preview-canvas, #lg-studio-canvas-frame, .studio-play-surface iframe { width: ${width}px !important }
+      #lg-studio-canvas-frame, [data-overlay-page="phone"] iframe, .studio-play-surface iframe { width: ${width}px !important }
     ` });
-    await checkGutters(editor.frameLocator("iframe.studio-preview-canvas"), "Preview", width);
+    await checkGutters(editor.frameLocator("#lg-studio-canvas-frame:visible"), "editor canvas", width);
 
-    await editor.locator("details.builder-context > summary").first().click();
-    await editor.locator(".studio-preview-edit").first().click();
-    await checkGutters(editor.frameLocator("#lg-studio-canvas-frame"), "editor canvas", width);
+    await editor.locator("[data-preview-show]").click();
+    await checkGutters(editor.frameLocator('[data-overlay-page="phone"] iframe:visible'), "Preview", width);
+    await editor.locator("[data-overlay-close]").click();
 
-    await editor.locator("[data-play-screen]").click();
-    await editor.locator("[data-play-status]", { hasText: "Playing" }).waitFor({ state: "attached" });
-    const play = editor.frameLocator(".studio-play-surface iframe");
-    await checkGutters(play.frameLocator('iframe[title="Playing screen"]'), "Play", width);
+    await editor.locator('[data-insp-entry="section-settings"] [data-insp-tab-btn="Timing"]').click();
+    await editor.locator("[data-timing-open]").click();
+    await editor.locator("[data-timing-play]").click();
+    await editor.locator("[data-timing-status]", { hasText: "Playing" }).waitFor({ state: "visible" });
+    const play = editor.frameLocator(".studio-play-surface iframe:visible");
+    await checkGutters(play.frameLocator('iframe[title="Playing screen"]:visible'), "Play", width);
   }
 }, 45_000);
 
