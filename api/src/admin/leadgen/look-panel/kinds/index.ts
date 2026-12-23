@@ -71,7 +71,8 @@ const kinds = new Map<string, LookKind>();
 const hooks: StyleHook[] = [];
 
 // `render(ctx) { … }` turns into source text that is not an expression, so it would break the whole page script.
-function source(name: string, fn: (...args: any[]) => unknown): string {
+// The name is unique on purpose: a second top-level `source` makes the bundler renumber names in the preview's script.
+function kindFnText(name: string, fn: (...args: any[]) => unknown): string {
   if (!/^(function\b|\(|[\w$]+\s*=>)/.test(fn.toString())) {
     throw new Error(`${name} must be written as "name: function (…) { … }" or an arrow function.`);
   }
@@ -90,8 +91,8 @@ export function registerStyleHook(h: StyleHook): void {
 
 /** Browser code for lookTabs' `kinds`. The hooks travel in it under "$hooks", so a host passes one value. */
 export function kindsSource(): string {
-  const rows = [...kinds.values()].map(k => `${JSON.stringify(k.kind)}: { render: ${source(`${k.kind}.render`, k.render)}, summary: ${source(`${k.kind}.summary`, k.summary)} }`);
-  const around = hooks.map(h => `{ beforeGroup: ${source("beforeGroup", h.beforeGroup)}, afterGroup: ${source("afterGroup", h.afterGroup)} }`);
+  const rows = [...kinds.values()].map(k => `${JSON.stringify(k.kind)}: { render: ${kindFnText(`${k.kind}.render`, k.render)}, summary: ${kindFnText(`${k.kind}.summary`, k.summary)} }`);
+  const around = hooks.map(h => `{ beforeGroup: ${kindFnText("beforeGroup", h.beforeGroup)}, afterGroup: ${kindFnText("afterGroup", h.afterGroup)} }`);
   return `{ ${[...rows, `"$hooks": [${around.join(", ")}]`].join(",\n")} }`;
 }
 
