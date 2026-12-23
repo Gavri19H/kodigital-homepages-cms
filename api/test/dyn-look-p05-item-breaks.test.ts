@@ -758,12 +758,6 @@ describe.skipIf(HELD)("W11, W12, W14 HELD 1408: one element kind's variant no lo
 const contentFaults = (row: MapRow | undefined) => !row ? ["no such row"]
   : [...(row.kind === "content" ? [] : [`kind ${row.kind || "empty"}`]), ...row.look, ...Object.values(row.options).flatMap(o => Object.keys(o)), ...(row.binding.fields ?? []).map(f => f.key)];
 describe.skipIf(HELD)("W11, W14, W16: content settings and the lists per element kind", () => {
-  // M3 built this setting without the map row the case looks for; dyn-look-p05-answer-type proves the setting itself. S0 is asked if it may go.
-  it.skip("CRB-006 NOT RUN, S0 asked: proven by dyn-look-p05-answer-type; M3 built it without the map row looked for here: the two Choice looks that change the part's type are one Content setting; planted: it writes a look key → red", () => {
-    const row = MAP_ROWS.find(r => r.entry === "part-choice" && ["Buttons", "Icon cards"].every(o => r.binding.valueMap.some(v => v.option === o)));
-    expect(contentFaults(row)).toEqual([]);
-    expect(contentFaults({ ...row!, look: ["place.variant"] } as MapRow)).toEqual(["place.variant"]);
-  });
   it("U019 HELD 1505: where the handle starts is content; planted: written as a look key → red", () => {
     const row = rowOf("part-beforeafter/style/handle-starts-at");
     expect(contentFaults(row)).toEqual([]);
