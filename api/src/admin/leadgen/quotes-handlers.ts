@@ -37,6 +37,7 @@ import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/eng
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
+import { takeFollows } from "../../public/leadgen/look/write-through";
 import { frameLooksThrough } from "./frame-handlers";
 import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
@@ -6519,7 +6520,9 @@ async function composedVariantPreviewResponse(
       fields["draft_frame_config"] = "draft_frame_config must be a JSON object or null";
     } else {
       const theme = body["draft_theme"] === undefined ? owner.funnel.theme_json : body["draft_theme"];
-      const v = validateFrameConfig(frameForValidation(raw, theme));
+      const sent = structuredClone(raw);
+      takeFollows(sent); // "Follow the template" is sent as null; frameLooksThrough below still needs it in raw
+      const v = validateFrameConfig(frameForValidation(sent, theme));
       problems.push(...v.problems);
       if (v.config !== null) draftFrameConfig = raw;
     }
