@@ -7,6 +7,7 @@ import admin from "../src/admin/router";
 import { loadProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { todayRenderer } from "./helpers/dyn-look-base";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -259,8 +260,28 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await field.locator('[data-insp-option="Centre"]').click();
     expect(await field.locator('[aria-pressed="true"]').textContent()).toContain("Centre");
     await save();
-    expect(stored(86)[1]).toMatchObject({ type: "TextBlock", props: { dyn: { text_look: { align: "center" } } } });
-  }, 12000);
+    // "Each value is stored once" (CONTRACT section 6 rule 2; look/write-through.ts): Save moves the choice to the
+    // part's look and empties the old field.
+    const text = stored(86)[1]!;
+    expect(text).toMatchObject({ type: "TextBlock", look: { body_text: { "text.align": "center" } } });
+    expect(text.props?.dyn ?? {}).toEqual({});
+    // Reopened after the reload, the panel still shows the choice and nothing waits to be saved.
+    await row(1).locator("[data-outline-row]").first().click();
+    await tab("Style");
+    expect(await field.locator('[aria-pressed="true"]').allTextContents()).toEqual(["Centre"]);
+    expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
+    // The visitor page of quote 16's funnel, from the saved rows. Its scripts are left out: only the drawing counts.
+    const one = (sql: string, ...args: number[]) => db.prepare(sql).get(...args) as Record<string, unknown>;
+    const funnel = one("SELECT * FROM leadgen_funnels WHERE quote_id=?", 16);
+    const today = await todayRenderer();
+    const resolved = await today.resolve(bindings.DB, one("SELECT * FROM leadgen_site_quotes WHERE quote_id=? ORDER BY enabled DESC", 16),
+      funnel, one("SELECT * FROM leadgen_funnel_variants WHERE funnel_id=? ORDER BY status='active' DESC, id", Number(funnel.id)));
+    const theme = JSON.parse(store.get("lg-funnel-themes")!)[JSON.parse(String(funnel.theme_json)).theme_id];
+    await page.setContent(today.page(resolved, theme).replace(/<script\b[\s\S]*?<\/script>/g, ""), { waitUntil: "domcontentloaded" });
+    const drawn = page.locator(`[data-question-id="${text.question_id}"]`);
+    expect(await drawn.count()).toBe(1);
+    expect(await drawn.evaluate(node => (globalThis as any).getComputedStyle(node).textAlign)).toBe("center");
+  }, 60000);
 
   it("lists multi-choice answers for the saved Walk 24 tap order", async () => {
     await open(114);
