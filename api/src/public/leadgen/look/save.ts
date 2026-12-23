@@ -331,6 +331,19 @@ function withoutCleared(scope: LookScope, records: Records, clear: readonly Look
   return next;
 }
 
+import shape from "./shape.v2.json";
+
+const pairedKeys = new Map<LookKey, LookKey>();
+for (const [a, b] of shape.exclusive_pairs) {
+  for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
+    pairedKeys.set(a + suffix, b + suffix);
+    pairedKeys.set(b + suffix, a + suffix);
+  }
+}
+
+// A section record can contain several parts with the same role.
+const pairTarget = (path: number[] | undefined, role: RoleId, key: LookKey) => JSON.stringify([path, role, key]);
+
 /** The new looks already stored at the scope saved. */
 function storedLooksAt(scope: LookScope, records: Records): Obj {
   const looks = scope === "part" ? records.node?.look : records.theme?.looks;
@@ -342,6 +355,7 @@ function storedLooksAt(scope: LookScope, records: Records): Obj {
 export function lookSavePlanner(deps: {
   declareElements(partType: string): readonly { role: RoleId }[];
   checkMapped?: (looks: ChangesByRole) => ChangesByRole;
+  pairWrites?: ReadonlySet<string>;
 }) {
   return function plan(input: LookSaveInput): LookSavePlan {
     const { scope, targetId } = input;
@@ -406,6 +420,7 @@ export function lookSavePlanner(deps: {
       throw new Error(`"${String(role)}" is not a page element that has a look.`);
     }
     const stored = storedLooksAt(scope, records);
+    const original = { old: { [scope]: oldSource(records) }, rows };
     const itemPaths = new Map<string, string[]>();
     for (const [dest, changes] of Object.entries(looks)) {
       // Standalone planners keep their detailed validation errors. Batch inputs have already passed this check.
@@ -416,7 +431,15 @@ export function lookSavePlanner(deps: {
         const issue = validateLook({ [dest]: { [key]: changes[key] } }, scope)[0];
         throw new Error(`${issue?.message ?? invalid.reason} (${words(dest)}, saved on the ${scope})`);
       }
+      const saved = stored[dest];
       for (const [key, value] of Object.entries(changes)) {
+        // Replace only a previous choice. Keep direct values and companions written in this save.
+        const other = value !== null && pairedKeys.get(key);
+        if (other && !Object.hasOwn(changes, other)
+          && !deps.pairWrites?.has(pairTarget(records.nodePath, dest, other))
+          && ((isObj(saved) && Object.hasOwn(saved, other)) || Object.hasOwn(effectiveLook(dest, original), other))) {
+          changes[other] = null;
+        }
         const field = indexedField(dest, key);
         if (!field) continue;
         const { path } = field, index = "control" in input ? input.control.row : undefined;
@@ -446,7 +469,6 @@ export function lookSavePlanner(deps: {
     // stored option, a row with several keys): those are carried over as new keys at this scope (S2-lead ruling on
     // 3.6a) unless this save changes them, a new key is already stored here, or they belong to the control being
     // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
-    const original = { old: { [scope]: oldSource(records) }, rows };
     let clear: LookClear[];
     for (;;) {
       const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected);
@@ -667,6 +689,7 @@ interface SaveRecord {
   targetId: string;
   before: Obj;
   current: Obj;
+  pairWrites: Set<string>;
   version: string;
   tagged: boolean;
 }
@@ -771,7 +794,8 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
     const saved = records.get(key);
     if (saved) return saved;
     const { body, version, tagged } = await read(kind, url);
-    const record = { kind, targetId, url, before: body, current: body, tagged, version: o.versions?.[key] ?? version };
+    const record = { kind, targetId, url, before: body, current: body, tagged,
+      version: o.versions?.[key] ?? version, pairWrites: new Set<string>() };
     records.set(key, record);
     return record;
   };
@@ -801,8 +825,9 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
       return { ...result, requests: [] };
     }
     let mapped: ChangesByRole | undefined;
-    const planner = edit.change.control ? lookSavePlanner({
+    const planner = lookSavePlanner({
       declareElements,
+      pairWrites: record.pairWrites,
       checkMapped(looks) {
         mapped = {};
         for (const [role, changes] of Object.entries(looks)) {
@@ -813,16 +838,23 @@ async function saveBatch(edits: Edit[], refused: Refused[], o: BatchOptions): Pr
           }
           if (Object.keys(checked.kept).length) mapped[role] = checked.kept;
         }
-        return mapped;
+        // Keep the accepted destinations separate from clears and carry-overs added by the planner.
+        return clone(mapped);
       },
-    }) : planLookSave;
+    });
     const plan = (item: Edit) => {
       const { role, changes, control } = item.change;
       const current = scope === "part"
         ? { section: record.current, ...(part && locatePart(record.current, part.partType, part.partIndex)) }
         : frame ? { theme: record.current, frame: frame.current } : record.current;
-      const requests = lookSaveRequests(planner({ scope, targetId, current, rows: MAP_ROWS,
-        ...(control ? { control } : { role, changes }) }));
+      const planned = planner({ scope, targetId, current, rows: MAP_ROWS,
+        ...(control ? { control } : { role, changes }) });
+      const requests = lookSaveRequests(planned);
+      for (const [dest, values] of Object.entries(mapped ?? { [role]: changes })) {
+        for (const [key, value] of Object.entries(values)) {
+          if (value !== null && pairedKeys.has(key)) record.pairWrites.add(pairTarget(planned.nodePath, dest, key));
+        }
+      }
       for (const q of requests) {
         const target = frame && q.url === frame.url ? frame : record;
         const request = { ...q, headers: writeHeaders(target.version) };
