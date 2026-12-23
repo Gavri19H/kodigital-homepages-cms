@@ -1006,8 +1006,9 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
     const { behaviourProbe } = await import("./helpers/dyn-look-behaviour-probe");
     return behaviourProbe(lookWriterDeclarations());
   })();
-  // Only this probe's browser: the R-b cases below share the check-7 harness and tear it down after them.
-  afterAll(async () => { await (await opened?.catch(() => null))?.close(); }, ASOLD_TIMEOUT);
+  /** Set once the P05 proof was opened. Closing it also closes the check-7 database this probe draws from, so only after the last case; the R-b cases set up their own. */
+  let closeProof: (() => Promise<void>) | undefined;
+  afterAll(async () => { await (await opened?.catch(() => null))?.close(); await closeProof?.(); }, ASOLD_TIMEOUT);
   const mappedRows = () => MAP_ROWS.filter(r => r.kind === "look" && GUARDED_FILES.includes(r.entry)
     && (r.look.length > 0 || Object.keys(r.options).length > 0));
 
@@ -1027,8 +1028,9 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
     // the P05 fixture funnel, where a row that still changes nothing is red.
     const inert = rows.filter(r => result.inert?.includes(r.control));
     if (inert.length) {
-      const { proveRows, closeProof } = await import("./helpers/dyn-look-p05-asold");
-      try { expect((await proveRows(inert)).red).toEqual([]); } finally { await closeProof(); }
+      const proof = await import("./helpers/dyn-look-p05-asold");
+      closeProof = proof.closeProof;
+      expect((await proof.proveRows(inert)).red).toEqual([]);
     }
   }, ASOLD_TIMEOUT);
 
