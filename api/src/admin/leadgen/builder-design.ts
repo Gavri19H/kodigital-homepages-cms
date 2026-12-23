@@ -291,7 +291,6 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 }
 @media(max-width:900px){
  [data-builder-studio] .builder-grid{grid-template-columns:minmax(0,1fr)}
- [data-builder-studio] .builder-desk{order:-1}
  [data-builder-studio] .studio-cell-library,[data-builder-studio] .studio-cell-inspector{border:0;border-top:1px solid var(--a-line)}
  [data-builder] .builder-menu .builder-pop{position:fixed;top:12vh;left:5vw;right:5vw;width:auto;max-height:76vh}
  [data-builder-studio] .studio-cell-canvas{height:520px}

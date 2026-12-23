@@ -102,7 +102,7 @@ import { STUDIO_SCREEN_ACTIONS_SCRIPT } from "./inspector/studio-screen-actions"
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
-import { module as outline } from "./studio/outline";
+import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
 import { module as preview } from "./studio/preview";
@@ -793,13 +793,15 @@ export const STUDIO_ROLE_LABELS: Record<(typeof FUNNEL_TOKEN_ROLES)[number], str
 // studio metadata (max depth rides along so the island never hardcodes it).
 // Wave 2 additions: the 14 §9.1 roles with labels + the DEFAULT design's
 // resolved role values (swatch chips; exact-match Convert for legacy hex).
-export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = []): string {
+export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = [], labels: Readonly<Record<string, string>> = {}): string {
   const resolved = resolveTokens(getFunnelDesign(null), null, null);
+  const types: Record<string, { label?: string }> = { ...tileMeta, ...studioTypeMeta() };
+  for (const [type, label] of Object.entries(labels)) if (types[type]) types[type] = { ...types[type], label };
   return (
     jsonBlob("lg-component-seeds", componentSeedTemplates()) +
     jsonBlob("lg-studio-meta", {
       max_depth: LEADGEN_MAX_CONTAINER_DEPTH,
-      types: { ...tileMeta, ...studioTypeMeta() },
+      types,
       ...(ruleFields.length ? { dyn_rule_fields: ruleFields } : {}),
       ...(mapsFillFields.length ? { maps_fill_fields: mapsFillFields } : {}),
       roles: resolved.roles,
@@ -4112,11 +4114,12 @@ export function renderSectionStudio(
 ${workspaceHeader(view, summary, inspector)}
 <div class="builder-grid">
   <aside class="studio-cell-library">
-    ${tool(outline)}${looksTool(copyLookModule)}
-    <details data-part-palette><summary data-part-toggle>+ Add part</summary>${tool(addPart)}${tool(libraryBox)}</details>
+    <div class="studio-rail-tabs" role="tablist" aria-label="Rail"><button type="button" role="tab" data-rail-tab="layers" aria-selected="true">Layers</button><button type="button" role="tab" data-rail-tab="add" aria-selected="false">Add</button></div>
+    ${tool(outline)}<div data-rail-copy hidden>${looksTool(copyLookModule)}</div>
+    <details data-part-palette><summary></summary>${tool(addPart)}${tool(libraryBox)}</details>
     <div data-studio-library hidden><button type="button" data-add-component="QuestionGrid" data-add-starter="questions_one_screen"></button></div>
-    <div class="builder-group">Funnel</div>
-    ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}
+    <div data-rail-funnel hidden><div class="builder-group">Funnel</div>
+    ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
   <main class="builder-desk"><div class="studio-cell-canvas">${canvas}</div>${tool(play)}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
@@ -4131,7 +4134,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields)}
+${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels())}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
 <style data-builder-styles>${builderStyles}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
