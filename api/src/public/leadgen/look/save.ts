@@ -544,6 +544,8 @@ function clearDynLeaf(body: Obj, stored: Obj, path: string): void {
   dyn[group!] = without(Object.hasOwn(dyn, group!) ? dyn[group!] : parseObj(stored.dyn)[group!], rest);
 }
 
+export const NEW_THEME_CONTROLS = { field_height: "medium", button_size: "m", corners: "rounded" } as const;
+
 /** The admin requests that store a plan, in order (draw-api §4): theme → PATCH /themes/:id { looks, cleared groups };
  *  funnel → PUT /funnels/:id/theme ({ looks, dyn } or, when a funnel-theme field is cleared, the whole theme_json),
  *  then PUT /funnels/:id/frame when a frame field is cleared; part → PATCH /sections/:id { content_json with the
@@ -560,9 +562,14 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
     for (const { path } of plan.clear) {
       const [top, key, ...rest] = path.split(".");
       if (top === "dyn") { clearDynLeaf(body, record, path); continue; }
-      // The theme PATCH merges each group per key over the stored record: null = not set.
+      // PATCH removes null keys. Required controls reset to their new-theme values.
       const group = (body[top!] ??= {}) as Obj;
-      group[key!] = rest.length ? without(Object.hasOwn(group, key!) ? group[key!] : parseObj(record[top!])[key!], rest) : null;
+      if (rest.length) {
+        group[key!] = without(Object.hasOwn(group, key!) ? group[key!] : parseObj(record[top!])[key!], rest);
+      } else {
+        group[key!] = top === "controls" && Object.hasOwn(NEW_THEME_CONTROLS, key!)
+          ? NEW_THEME_CONTROLS[key as keyof typeof NEW_THEME_CONTROLS] : null;
+      }
     }
     return [{ method: "PATCH", url: `${LG}/themes/${id}`, body }];
   }

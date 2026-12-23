@@ -592,7 +592,11 @@ function mergeThemeBody(current: ThemeRecord, patch: Record<string, unknown>): R
     const patchGroup = patch[group];
     if (patchGroup === undefined) continue;
     if (isRecord(patchGroup)) {
-      merged[group] = { ...(merged[group] as Record<string, unknown> | undefined), ...patchGroup };
+      const fields = { ...(merged[group] as Record<string, unknown> | undefined), ...patchGroup };
+      for (const [key, value] of Object.entries(patchGroup)) {
+        if (value === null) delete fields[key];
+      }
+      merged[group] = fields;
     } else {
       merged[group] = patchGroup; // not a record — let validateThemeBody reject it
     }

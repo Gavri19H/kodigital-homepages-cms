@@ -121,6 +121,7 @@ import {
   type ThemeRecordRoleKey,
 } from "../../public/leadgen/designs/theme";
 import { dynThemeCssVars, type ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
+import { NEW_THEME_CONTROLS } from "../../public/leadgen/look/save";
 
 // ---------------------------------------------------------------------------
 // Colour / geometry constants — literal hex copied from the golden (line
@@ -2802,7 +2803,7 @@ export const THEME_MGR_SCRIPT = `
           card: '#FFFFFF', text: '#1A1F36', success: '#0E7C3A', error: '#B23A2C'
         },
         typography: { headline_font: 'Newsreader', body_font: 'Inter', base_px: 16 },
-        controls: { field_height: 'medium', button_size: 'm', corners: 'rounded' }
+        controls: ${JSON.stringify(NEW_THEME_CONTROLS)}
       };
       btn.disabled = true;
       showError('');
