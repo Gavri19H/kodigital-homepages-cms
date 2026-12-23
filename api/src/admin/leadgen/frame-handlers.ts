@@ -146,18 +146,15 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
   const stored = parsedJsonRecord(funnel.frame_config_json);
   const view = stored && frameForValidation(stored, funnel.theme_json);
 
-  // --- ?switch_to=<templateId> (04 §4.3, C5) — READ-ONLY template-switch
-  // projection: the per-GROUP three-way merge + the confirmation lines the
-  // picker dialog shows. NOTHING persists — the builder previews the merged
-  // result via POST /variants/:id/preview {draft_frame_config} and only Save
-  // writes it. Same route, additive query param (no new registration).
+  // ?switch_to (04 §4.3, C5) previews a per-group merge and confirmations.
+  // Its revision belongs to the stored frame. Only Save persists the switch.
   const switchTo = c.req.query("switch_to");
   if (switchTo !== undefined && switchTo.trim() !== "") {
     const { merged, confirmations } = computeTemplateSwitch(
       view as StoredFrameConfig | null,
       switchTo.trim(),
     );
-    return c.json({ merged, confirmations });
+    return recordJson(c, funnel.frame_config_json, { merged, confirmations });
   }
 
   const savedDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
@@ -170,14 +167,18 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
     const validation = validateFrameConfig(view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   }
-  return c.json(projection);
+  return recordJson(c, funnel.frame_config_json, projection);
 }
+
+import { guardRecord, recordJson, staleRecord } from "./record-etag";
 
 export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  const guarded = await guardRecord(c, funnel.frame_config_json);
+  if (guarded instanceof Response) return guarded;
 
   const raw = body["frame_config_json"];
   if (!isRecord(raw)) {
@@ -206,29 +207,29 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
 
   const savedDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
 
-  // No-op save guard (DEV-57): the Quote Builder's one-Save chain re-PUTs the
-  // frame on every Save, and the content_version bump is a full visitor-cache
-  // invalidation (03 §3.1). A byte-identical config — the EXACT stored TEXT
-  // versus the same serialization this handler persists — skips the UPDATE
-  // and the bump; the response keeps the normal projection shape with
-  // `bumped_variants: 0` so the island flow is unchanged.
+  // DEV-57: Quote Builder re-PUTs the frame on every Save. A byte-identical save
+  // returns the same revision without rewriting the row or invalidating the visitor cache.
   const serialized = JSON.stringify(raw);
   if (funnel.frame_config_json === serialized && themeJson === undefined) {
     const projection = frameProjection(view, savedDefaults);
     projection["frame_config"] = await frameLooksShown(c, funnel, raw, view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
     projection["bumped_variants"] = 0;
-    return c.json(projection);
+    return recordJson(c, serialized, projection);
   }
   // Slice 3.1c: a save that would switch the funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { frame_config_json: serialized, theme_json: themeJson })] });
   if (refused) return c.json(refused, 409);
 
-  await c.env.DB.prepare(
-    "UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = COALESCE(?, theme_json), updated_at = unixepoch() WHERE id = ?",
-  )
-    .bind(serialized, themeJson ?? null, funnel.id)
-    .run();
+  // A mapped frame edit can also write through to the theme. Protect both columns in that case.
+  const guardTheme = guarded && themeJson !== undefined;
+  const update = await c.env.DB.prepare(
+    "UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = COALESCE(?, theme_json), updated_at = unixepoch() WHERE id = ?" +
+    (guarded ? " AND frame_config_json IS ?" : "") +
+    (guardTheme ? " AND theme_json IS ?" : ""),
+  ).bind(serialized, themeJson ?? null, funnel.id,
+    ...(guarded ? [funnel.frame_config_json] : []), ...(guardTheme ? [funnel.theme_json] : [])).run();
+  if (guarded && update.meta.changes === 0) return staleRecord(c);
   // 03 §3.1: the bump is what makes a frame edit reach visitors.
   const bumped = await refreshFunnelFrame(c, funnel);
 
@@ -236,7 +237,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   projection["frame_config"] = await frameLooksShown(c, { ...funnel, theme_json: themeJson ?? funnel.theme_json }, raw, view);
   projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   projection["bumped_variants"] = bumped;
-  return c.json(projection);
+  return recordJson(c, serialized, projection);
 }
 
 // S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
@@ -311,11 +312,9 @@ export async function getFunnelThemeHandler(c: AdminContext): Promise<Response> 
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const saved = parsedJsonRecord(funnel.theme_json);
   const projection = await themeProjection(c.env.DB, funnel, saved, c.env.CACHE);
-  // Slice 3.1f (CR-S6-6): ?looks=1 adds the funnel's own looks, read-only, beside `theme` ({} when none; S6's undo).
-  // Asked for only: the quote editor page embeds this read, so without the query every editor page keeps its bytes;
-  // `theme` stays the editor's view without looks (S2-R7).
+  // CR-S6-6: only ?looks=1 adds the funnel's own looks for undo. Both views share the stored revision.
   if (c.req.query("looks") === "1") projection["looks"] = isRecord(saved?.["looks"]) ? saved["looks"] : {};
-  return c.json(projection);
+  return recordJson(c, funnel.theme_json, projection);
 }
 
 export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> {
@@ -323,11 +322,13 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  const guarded = await guardRecord(c, funnel.theme_json);
+  if (guarded instanceof Response) return guarded;
 
   // C-34: {dyn} alone sets only the funnel's own saved-theme style settings, group by group (null clears a group).
   // Looks (draw-api v1 §2, D9/B3): {looks} (alone or with dyn) merges the funnel's own look values per key.
   if (body["theme_json"] === undefined && (body["dyn"] !== undefined || body["looks"] !== undefined)) {
-    return putFunnelOwnDyn(c, funnel, body["dyn"], body["looks"]);
+    return putFunnelOwnDyn(c, funnel, guarded, body["dyn"], body["looks"]);
   }
 
   const rawBody = body["theme_json"];
@@ -430,29 +431,26 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
     }
   }
 
-  // No-op save guard (DEV-57) — the same byte-identical skip as the frame
-  // PUT: no row rewrite, no content_version bump, normal response shape with
-  // `bumped_variants: 0` (warnings still ride the projection).
+  // DEV-57: as for the frame, a byte-identical save keeps the revision and skips the bump.
   const serialized = JSON.stringify(raw);
   if (funnel.theme_json === serialized) {
     const projection = await themeProjection(c.env.DB, funnel, raw, c.env.CACHE);
     projection["bumped_variants"] = 0;
-    return c.json(projection);
+    return recordJson(c, serialized, projection);
   }
   // Slice 3.1c: a save that would switch the funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { theme_json: serialized })] });
   if (refused) return c.json(refused, 409);
 
-  await c.env.DB.prepare(
-    "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?",
-  )
-    .bind(serialized, funnel.id)
-    .run();
+  const update = await c.env.DB.prepare(
+    "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?" + (guarded ? " AND theme_json IS ?" : ""),
+  ).bind(serialized, funnel.id, ...(guarded ? [funnel.theme_json] : [])).run();
+  if (guarded && update.meta.changes === 0) return staleRecord(c);
   const bumped = await refreshFunnelFrame(c, funnel);
 
   const projection = await themeProjection(c.env.DB, funnel, raw, c.env.CACHE);
   projection["bumped_variants"] = bumped;
-  return c.json(projection);
+  return recordJson(c, serialized, projection);
 }
 
 // C-34: PUT /funnels/:id/theme {dyn} — the funnel's own saved-theme style settings (message look, picture tiles…) for
@@ -462,6 +460,7 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
 async function putFunnelOwnDyn(
   c: AdminContext,
   funnel: LeadgenFunnelRow,
+  guarded: boolean,
   patch: unknown,
   looksPatch?: unknown,
 ): Promise<Response> {
@@ -498,7 +497,7 @@ async function putFunnelOwnDyn(
   if ((funnel.theme_json ?? null) === serialized) {
     const projection = await themeProjection(c.env.DB, funnel, stored, c.env.CACHE);
     projection["bumped_variants"] = 0;
-    return c.json(projection);
+    return recordJson(c, serialized, projection);
   }
   // Slice 3.1c: a save that would switch the funnel's engine is refused (C-37: the funnel's own dyn never does).
   const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, { theme_json: serialized })] });
@@ -506,13 +505,14 @@ async function putFunnelOwnDyn(
   // C-37: a classic-engine page never draws these settings, so its served bytes (content version included) stay as
   // they are; a dyn-engine page refreshes like any theme change.
   const dynEngine = await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id);
-  await c.env.DB.prepare("UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?")
-    .bind(serialized, funnel.id)
-    .run();
+  const update = await c.env.DB.prepare(
+    "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?" + (guarded ? " AND theme_json IS ?" : ""),
+  ).bind(serialized, funnel.id, ...(guarded ? [funnel.theme_json] : [])).run();
+  if (guarded && update.meta.changes === 0) return staleRecord(c);
   const bumped = dynEngine === false ? 0 : await refreshFunnelFrame(c, funnel);
   const projection = await themeProjection(c.env.DB, funnel, serialized === null ? null : next, c.env.CACHE);
   projection["bumped_variants"] = bumped;
-  return c.json(projection);
+  return recordJson(c, serialized, projection);
 }
 
 // ---------------------------------------------------------------------------

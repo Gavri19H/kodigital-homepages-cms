@@ -722,7 +722,7 @@ export async function getThemeHandler(c: AdminContext): Promise<Response> {
   if (id === "") return c.json({ error: "Not Found" }, 404);
   const record = await getThemeRecord(c.env.CACHE, id);
   if (record === null) return c.json({ error: "Not Found" }, 404);
-  return c.json({ item: record });
+  return recordJson(c, record, { item: record });
 }
 
 export async function createThemeHandler(c: AdminContext): Promise<Response> {
@@ -763,6 +763,8 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   return c.json({ item: record, items: Object.values(next), ...(warning && { cache_refresh_warning: warning }) }, 201);
 }
 
+import { guardRecord, recordJson, staleRecord } from "./record-etag";
+
 export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const id = (c.req.param("id") ?? "").trim();
   if (id === "") return c.json({ error: "Not Found" }, 404);
@@ -772,6 +774,8 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  const guarded = await guardRecord(c, current);
+  if (guarded instanceof Response) return guarded;
 
   const { value, errors } = validateThemeBody(body, current);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
@@ -780,18 +784,21 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
     ? { ...current, name: value.name }
     : { id, ...value };
   if (JSON.stringify(current) === JSON.stringify(record)) {
-    return c.json({ item: current, items: Object.values(existing) });
+    return recordJson(c, current, { item: current, items: Object.values(existing) });
   }
   // Slice 3.1c: a save that would switch a funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { themes: [{ id, record }] });
   if (refused) return c.json(refused, 409);
 
-  const next = { ...existing, [id]: record };
+  // KV stores the library as one value. Recheck this theme and keep other edits made during validation.
+  const latest = guarded ? await readThemeRecords(c.env.CACHE) : existing;
+  if (guarded && JSON.stringify(latest[id]) !== JSON.stringify(current)) return staleRecord(c);
+  const next = { ...latest, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);
   const warning = await refreshThemeConsumers(c, id, "leadgen.theme.update");
   const payload: Record<string, unknown> = { item: record, items: Object.values(next) };
   if (warning !== null) payload["cache_refresh_warning"] = warning;
-  return c.json(payload);
+  return recordJson(c, record, payload);
 }
 
 // ---------------------------------------------------------------------------
