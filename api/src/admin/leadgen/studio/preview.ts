@@ -294,6 +294,7 @@ export const module = {
       doc.addEventListener('click', function (event) {
         event.preventDefault();
         if (docVersion !== renderVersion || visiting()) return;
+        if (pickFrameElement(event.target)) return;
         // Charts, stars and the checkout carry their own id (bindDynCanvasTargets, dynamic/studio-slots.ts).
         var part = event.target.closest('[data-question-id],[data-lg-dyn-id]');
         if (part) studio.select(part.getAttribute('data-question-id') || partOf(part.getAttribute('data-lg-dyn-id'), studio.state().content.components));

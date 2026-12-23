@@ -86,6 +86,7 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
 import { fillSectionView, sectionViewCss, timingBar } from "./studio/section-view";
 import { selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
 import { builderContent, builderStyles } from "./builder-design";
@@ -4130,7 +4131,7 @@ ${timingBar}
     <div data-bind-banner hidden role="status"></div>
     <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
     <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
-    ${inspectorHtml}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
+    ${inspectorHtml}${frameElementPanel}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
   </aside>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -4139,7 +4140,7 @@ ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels())}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
-<style data-builder-styles>${builderStyles}${sectionViewCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+<style data-builder-styles>${builderStyles}${sectionViewCss}${frameElementCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
   return `<div class="studio-root">${topBar}
@@ -5341,6 +5342,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
   });
   // Before the first key in a panel, so its field already shows a title changed on the canvas.
   document.addEventListener('focusin', function () { followInputs(); }, true);
+  ${frameElementScript}
   function pendingSectionEdit() {
     // FULL-U4 (sweep B3b): a half-filled edit elsewhere (Show when before its field) refuses with its reason, already
     // shown on that field; a drawing that asks for the section's pending edit draws the saved one, never a page error.
@@ -18495,7 +18497,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // the handle — a SIBLING of the field inside the selection wrap — whose
       // closest('[data-question-id]') used to resolve to the PARENT container and
       // silently DESELECT the field. Swallow any click that lands on a handle.
-      if (ev.target && ev.target.closest && ev.target.closest('[data-field-resize-handle]')) { return; }
+      if (ev.target && ev.target.closest && ev.target.closest('[data-field-resize-handle]')) { return; }${inspector ? `
+      if (typeof pickFrameElement === 'function' && pickFrameElement(ev.target)) { ev.preventDefault(); return; }` : ""}
       var el = ev.target && ev.target.closest ? ev.target.closest('[data-question-id]') : null;
       if (!el || !canvasOwns(el)) { return; }
       ev.preventDefault();
