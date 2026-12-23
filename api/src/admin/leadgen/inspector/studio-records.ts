@@ -641,7 +641,7 @@ export function studioRecordsScript(): string {
         if (JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
-        function send() {
+        function send(again) {
           var headers = { 'Content-Type': 'application/json' };
           if (etag) headers['If-Match'] = etag;
           var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel) : next;
@@ -653,41 +653,50 @@ export function studioRecordsScript(): string {
             etag = reply.etag;
             remember(flow || progress ? submitted : saved, saved, paths);
           }, function (error) {
-            if (etag && error.status === 412) renewTag = true;
+            if (etag && error.status === 412) {
+              renewTag = true;
+              // The section, saved just before in the same Save, can change the quote's screen list (its name, or Show as
+              // a pop-up), which the progress tag covers. The settings stand as this page read them: send once more.
+              if (progress && !again) return renew(error);
+            }
             throw error;
           });
         }
-        if (!flow && !renewTag) return send();
         // l6/progress hashes both settings and screens on GET, and its PUT returns
         // the saved settings without a tag (progress-handlers.ts:82-92, 129).
         // A later Save gets a fresh tag. As in progress-style.ts:277-295,
         // keep the other style and check the edited style against its loaded value.
-        return request(url).then(function (reply) {
-          if (!flow && !reply.etag) throw new Error('Could not confirm the latest settings. Try again.');
-          var fresh = def.read(reply.body);
-          var before = progress ? confirmedProgress : JSON.parse(snapshot);
-          var freshText = JSON.stringify(fresh);
-          if (flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits) {
-            inspector.mergeFlowScreenEdits(fresh, before, submitted);
-            paths = paths.filter(function (path) { return path !== 'screens'; });
-          }
-          paths.forEach(function (path) {
-            var key = path.split('.')[0];
-            var current = JSON.stringify(fresh[key]);
-            if (current !== JSON.stringify(before[key]) && current !== JSON.stringify(next[key])) {
-              throw new Error('Another editor changed these settings. Reload the page to review the saved values.');
+        // refused: the 412 of this same write. It stands when another editor changed the settings themselves.
+        function renew(refused) {
+          return request(url).then(function (reply) {
+            if (!flow && !reply.etag) throw new Error('Could not confirm the latest settings. Try again.');
+            var fresh = def.read(reply.body);
+            var before = progress ? confirmedProgress : JSON.parse(snapshot);
+            var freshText = JSON.stringify(fresh);
+            if (refused && freshText !== JSON.stringify(before)) throw refused;
+            if (flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits) {
+              inspector.mergeFlowScreenEdits(fresh, before, submitted);
+              paths = paths.filter(function (path) { return path !== 'screens'; });
             }
+            paths.forEach(function (path) {
+              var key = path.split('.')[0];
+              var current = JSON.stringify(fresh[key]);
+              if (current !== JSON.stringify(before[key]) && current !== JSON.stringify(next[key])) {
+                throw new Error('Another editor changed these settings. Reload the page to review the saved values.');
+              }
+            });
+            paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
+            next = fresh;
+            etag = reply.etag;
+            if (JSON.stringify(next) === freshText) {
+              renewTag = progress && JSON.stringify(submitted) !== freshText;
+              remember(flow || progress ? submitted : next, next, paths);
+              return;
+            }
+            return send(true);
           });
-          paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
-          next = fresh;
-          etag = reply.etag;
-          if (JSON.stringify(next) === freshText) {
-            renewTag = progress && JSON.stringify(submitted) !== freshText;
-            remember(flow || progress ? submitted : next, next, paths);
-            return;
-          }
-          return send();
-        });
+        }
+        return flow || renewTag ? renew() : send();
       });
     }
     // Reads again on next use (after another owner changed what this record points at).
