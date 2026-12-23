@@ -1,8 +1,8 @@
 // M02: drive the real flag-on Studio island (the wc-4 harness) on the saved Walk 38 paywall (prod-snapshot-3 section
-// 82, quote 16) with the real spec files: the Text part's "Look for the whole funnel" shows the funnel's stored look,
-// "Use this look for every part of this kind" sends only this kind's look to the chosen funnel, "Back to the funnel
-// default" clears only the part's own look on Save, and open + Save without an edit changes nothing. Both editor
-// paths: from the funnel (quote_id) and from the Sections list (no quote_id; ruling C-9).
+// 82, quote 16) with the real spec files: the Text part's "Whole funnel look" (PLAN-P05 W27) has one hint and names no
+// funnel, "Use for whole funnel" sends only this kind's look to the chosen funnel, "Reset to theme" clears only the
+// part's own look on Save, and open + Save without an edit changes nothing. Both editor paths: from the funnel
+// (quote_id) and from the Sections list (no quote_id; ruling C-9). How the box is drawn: dyn-look-p05-box.test.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
@@ -108,7 +108,9 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
   const writes = () => fetch.mock.calls.filter(([, init]) => init?.method === "PATCH");
   const puts = () => fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
   const save = document.getElementById("lg-section-save")!;
-  return { api: ui.api, field, part, writes, puts, save, location, confirm, loaded: () => loadSection({}) };
+  // The button waits for the funnels, so an enabled button = they are read.
+  const ready = () => vi.waitFor(() => expect(part("[data-m02-use]").hasAttribute("disabled")).toBe(false));
+  return { api: ui.api, field, part, ready, writes, puts, save, location, confirm, loaded: () => loadSection({}) };
 }
 
 const base = () => ({
@@ -123,24 +125,25 @@ function nodeIn(json: string, id: string): Record<string, any> {
   return found[0]!;
 }
 
-it.skipIf(!haveSnapshot)("shows the funnel's stored look and whether the part follows it (from the funnel)", async () => {
+it.skipIf(!haveSnapshot)("has its two buttons and one short hint, and names no funnel (from the funnel)", async () => {
   const ui = studio(muted, 16, [{ ...walk, looks: { "part-text": { "design_overrides.featureColor": "success" } } }]);
   ui.loaded();
-  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("Funnel default in Walk challenge"));
+  await ui.ready();
   expect(ui.field().hidden).toBe(false);
-  expect(ui.part("[data-m02-default]").textContent).toMatch(/Text colour: .+\.$/);
-  expect(ui.part("[data-m02-part]").textContent).toBe("This part sets its own look.");
-  expect(ui.part("[data-m02-use]").textContent).toBe("Use this look for every part of this kind");
-  expect(ui.part("[data-m02-reset]").textContent).toBe("Back to the funnel default");
-  expect(ui.part("[data-m02-use]").hasAttribute("disabled")).toBe(false);
+  expect(ui.part("[data-m02-use]").textContent).toBe("Use for whole funnel");
+  expect(ui.part("[data-m02-reset]").textContent).toBe("Reset to theme");
   expect(ui.part("[data-m02-pick-label]").hidden).toBe(true);
+  const hints = ui.field().querySelectorAll("p").filter(p => !p.hidden && p.textContent);
+  expect(hints).toHaveLength(1);
+  expect(hints[0]!.textContent.split(/\s+/).length).toBeLessThanOrEqual(12);
+  expect(hints[0]!.textContent).not.toContain(walk.name);
   expect(ui.field().innerHTML).not.toContain("Not available yet");
 });
 
 it.skipIf(!haveSnapshot)("open + Save without an edit changes nothing and sends no funnel look", async () => {
   const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
   ui.loaded();
-  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("has no funnel default for text yet"));
+  await ui.ready();
   expect(ui.api.collectOwners()).toEqual([]);
   ui.save.click();
   await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
@@ -149,38 +152,36 @@ it.skipIf(!haveSnapshot)("open + Save without an edit changes nothing and sends 
   expect(ui.puts()).toHaveLength(0);
 });
 
-it.skipIf(!haveSnapshot)("Use this look sends only the Text look of this part to this funnel, and the part is unchanged", async () => {
+it.skipIf(!haveSnapshot)("Use for whole funnel sends only the Text look of this part to this funnel, and the part is unchanged", async () => {
   const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
   ui.loaded();
-  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("has no funnel default"));
+  await ui.ready();
   ui.part("[data-m02-use]").click();
-  await vi.waitFor(() => expect(ui.part("[data-m02-note]").textContent).toContain("Saved as the funnel default"));
+  await vi.waitFor(() => expect(ui.part("[data-m02-note]").textContent).toContain("Saved for the whole funnel"));
   expect(ui.confirm).toHaveBeenCalledTimes(1);
   expect(ui.puts()).toHaveLength(1);
   const [url, init] = ui.puts()[0]!;
   expect(url).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16");
   expect(JSON.parse(String(init!.body))).toEqual({ entry: "part-text", look: { "design_overrides.featureColor": "text_muted" } });
-  expect(ui.part("[data-m02-default]").textContent).toBe("Funnel default in Walk challenge (CMS build): Text colour: Muted text.");
   expect(ui.api.collectOwners()).toEqual([]);
 });
 
 it.skipIf(!haveSnapshot)("a part with no look of its own sends nothing", async () => {
   const ui = studio(plain, 16, [{ ...walk, looks: {} }]);
   ui.loaded();
-  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("has no funnel default"));
-  expect(ui.part("[data-m02-part]").textContent).toBe("This part follows the funnel default.");
+  await ui.ready();
+  const hint = ui.part("[data-m02-note]").textContent;
   ui.part("[data-m02-use]").click();
-  expect(ui.part("[data-m02-note]").textContent).toContain("has no look of its own yet");
+  expect(ui.part("[data-m02-note]").textContent, "it says why nothing was sent").not.toBe(hint);
   expect(ui.puts()).toHaveLength(0);
   expect(ui.confirm).not.toHaveBeenCalled();
 });
 
-it.skipIf(!haveSnapshot)("Back to the funnel default clears only this part's own look on Save", async () => {
+it.skipIf(!haveSnapshot)("Reset to theme clears only this part's own look on Save", async () => {
   const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
   ui.loaded();
-  await vi.waitFor(() => expect(ui.part("[data-m02-part]").textContent).toBe("This part sets its own look."));
+  await ui.ready();
   ui.part("[data-m02-reset]").click();
-  expect(ui.part("[data-m02-part]").textContent).toBe("This part follows the funnel default.");
   ui.save.click();
   await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
   expect(ui.writes()).toHaveLength(1);
@@ -205,7 +206,7 @@ it.skipIf(!haveSnapshot)("Back to the funnel default clears only this part's own
 it.skipIf(!haveSnapshot)("from the Sections list with one funnel, that funnel is the target", async () => {
   const ui = studio(muted, null, [{ ...walk, looks: {} }]);
   ui.loaded();
-  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("Walk challenge (CMS build) has no funnel default"));
+  await ui.ready();
   expect(ui.part("[data-m02-pick-label]").hidden).toBe(true);
   ui.part("[data-m02-use]").click();
   await vi.waitFor(() => expect(ui.puts()).toHaveLength(1));
@@ -215,8 +216,7 @@ it.skipIf(!haveSnapshot)("from the Sections list with one funnel, that funnel is
 it.skipIf(!haveSnapshot)("from the Sections list with several funnels, the person picks the funnel before anything is written", async () => {
   const ui = studio(muted, null, [{ ...walk, looks: {} }, { ...fit, looks: { "part-text": { "design_overrides.featureColor": "accent" } } }]);
   ui.loaded();
-  await vi.waitFor(() => expect(ui.part("[data-m02-default]").textContent).toContain("2 funnels use this section"));
-  expect(ui.part("[data-m02-pick-label]").hidden).toBe(false);
+  await vi.waitFor(() => expect(ui.part("[data-m02-pick-label]").hidden).toBe(false));
   expect(ui.part("[data-m02-use]").hasAttribute("disabled")).toBe(true);
   ui.part("[data-m02-use]").click();
   expect(ui.puts()).toHaveLength(0);
@@ -225,7 +225,6 @@ it.skipIf(!haveSnapshot)("from the Sections list with several funnels, the perso
     .toEqual(["Pick a funnel", "Walk challenge (CMS build)", "Walk-fit style (CMS build)"]);
   picker.value = "17";
   picker.fire("change");
-  expect(ui.part("[data-m02-default]").textContent).toMatch(/^Funnel default in Walk-fit style \(CMS build\): Text colour: /);
   ui.part("[data-m02-use]").click();
   await vi.waitFor(() => expect(ui.puts()).toHaveLength(1));
   expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17");

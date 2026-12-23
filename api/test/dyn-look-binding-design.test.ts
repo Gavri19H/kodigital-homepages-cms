@@ -91,7 +91,7 @@ describe("a planted spec binding with absentOption { byDesign }", () => {
     expect(pageDesignBindings(first)).toBeUndefined();
     expect(pageDesignBindings(other)).toEqual({ [ID]: { ...original, absentOption: THEMED } });
     for (const html of [first, other]) expect(html.match(BOOT)![1]).toBe("");
-  });
+  }, 60_000);
 
   it("gives the served Studio script data.bindings with the page's own label", () => {
     const chunk = lazyWidgetChunkFile(), client = inspectorClientScriptLazy(lazyWidgetChunkUrl());

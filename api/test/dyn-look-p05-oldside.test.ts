@@ -3,6 +3,7 @@
 // compared with them, never the other way round. P05_OLDSIDE = the capture file, for the comparison of every spec.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
@@ -45,6 +46,57 @@ describe("W01b: a spec's old_writes against the captured save", () => {
   });
 });
 
+/** What the old editor cannot store, so no capture can exist: a whole row (null) or one option, with the reason, each read in
+ *  the old code. Nothing else may be missing; a line whose capture does turn up must leave this list. */
+const DRAG = "Custom (drag the edge)", CARD_ONLY = "the editor offers it on a Card only (dynamic/l3/container.ts:985)";
+const NOT_OFFERED: readonly (readonly [control: string, option: string | null, why: string])[] = [
+  ["part-group/style/card-colour", null, CARD_ONLY],
+  ["part-group/style/strength", null, CARD_ONLY],
+  ["part-group/style/text-colour-on-the-card", null, CARD_ONLY],
+  ["part-exit-offer/style/look-for-the-whole-funnel", null, "always hidden (inspector/studio-records.ts:910)"],
+  ...["part-checkout", "part-get-app", "part-create-account", "part-plan-cards"].map(part => [`${part}/style/more-placement/height`, DRAG,
+    "the canvas has no drag handle for this part (SIZE_CONSUMING_TYPES, ui-section-studio.ts:9541)"] as const),
+  // Tried in the browser by P05-OLD (REPORT-P05-w1-p07-shell.md), not seen in the code.
+  ...["part-number/style/more-style/height", "part-tick-box/style/more-placement/height"].map(control => [control, DRAG,
+    "the handle measures a field that is not drawn, so dragging it stores nothing"] as const),
+];
+/** A read-only row stores nothing, whatever options it shows: its one proof is that the record is unchanged after a save (PLAN-P05 W01b). */
+const READ_ONLY = "read-only";
+/** The rows and options without a capture that are not on the list, and the lines of the list that are wrong. */
+function captureFaults(wanted: ReadonlyMap<string, readonly string[]>, captured: Record<string, Capture>, problems: readonly { control: string; option?: string }[],
+  list: typeof NOT_OFFERED = NOT_OFFERED): string[] {
+  const faults: string[] = [], listed = (control: string, option: string | null) => list.some(([c, o]) => c === control && (o === null || o === option));
+  for (const [control, options] of wanted) {
+    const got = captured[control] ?? {};
+    if (!Object.keys(got).length) { if (!listed(control, null)) faults.push(control); continue; }
+    if (options[0] === READ_ONLY && !isDeepStrictEqual(got, { [READ_ONLY]: [] })) faults.push(`${control}: a read-only row, but its capture is not one "${READ_ONLY}" entry with nothing stored`);
+    else for (const option of options) if (!Object.hasOwn(got, option) && !listed(control, option)) faults.push(`${control}: ${option}`);
+  }
+  for (const [control, option] of list) {
+    const name = option === null ? control : `${control}: ${option}`, got = captured[control] ?? {};
+    if (!wanted.has(control) || (option !== null && !wanted.get(control)!.includes(option))) faults.push(`${name} is on the list, but no row asks for it`);
+    if (option === null ? Object.keys(got).length : Object.hasOwn(got, option)) faults.push(`${name} is on the list, but it was captured`);
+    else if (!problems.some(p => p.control === control && (option === null || p.option === undefined || p.option === option))) faults.push(`${name} is on the list, but the run did not report it`);
+  }
+  return faults;
+}
+
+describe("W01b: the list of what the old editor does not offer", () => {
+  const wanted = new Map([["a", ["One", "Two"]], ["b", ["One"]], ["c", [READ_ONLY]]]), one = [{ owner: "part", path: "p", value: 1 }], still = { [READ_ONLY]: [] };
+  const list = [["a", "Two", "why"], ["b", null, "why"]] as const, told = [{ control: "a", option: "Two" }, { control: "b" }];
+  it.each<[string, Record<string, Capture>, typeof told, string[]]>([
+    ["only listed things missing, each reported by the run → no fault", { a: { One: one }, c: still }, told, []],
+    ["an option missing that is not listed", { a: { Three: one }, c: still }, told, ["a: One"]],
+    ["a row missing that is not listed", { c: still }, told, ["a"]],
+    ["a listed option that was captured", { a: { One: one, Two: one }, c: still }, told, ["a: Two is on the list, but it was captured"]],
+    ["a listed row that was captured", { a: { One: one }, b: { One: one }, c: still }, told, ["b is on the list, but it was captured"]],
+    ["a listed option the run never tried", { a: { One: one }, c: still }, [told[1]!], ["a: Two is on the list, but the run did not report it"]],
+    ["a read-only row that was not captured", { a: { One: one } }, told, ["c"]],
+    ["a read-only row that stored something", { a: { One: one }, c: { [READ_ONLY]: one } }, told, ['c: a read-only row, but its capture is not one "read-only" entry with nothing stored']],
+    ["a read-only row captured by its options", { a: { One: one }, c: { Left: [] } }, told, ['c: a read-only row, but its capture is not one "read-only" entry with nothing stored']],
+  ])("planted: %s", (_, captured, problems, faults) => { expect(captureFaults(wanted, captured, problems, list)).toEqual(faults); });
+});
+
 describe("W01b: the captures of this run", () => {
   const file = process.env.P05_OLDSIDE;
   const read = () => JSON.parse(readFileSync(file!, "utf8")) as Record<string, Capture>;
@@ -54,19 +106,18 @@ describe("W01b: the captures of this run", () => {
   // The binding comes from the code; a row without one is "unbound" and is captured too.
   const wanted = MAP_ROWS.filter(r => (r.binding as { kind?: string } | undefined)?.kind !== "scalar");
 
+  const asked = new Map(wanted.map(({ control, binding }) => [control, (binding as { kind?: string } | undefined)?.kind === "readonly" ? [READ_ONLY] : (controls.get(control)?.options ?? [])
+    .map(o => typeof o === "string" ? o : String((o as { label?: unknown }).label ?? ""))] as const));
+
+  it("every line of the list names a row and an option of today's catalogue", () => {
+    expect(NOT_OFFERED.filter(([control, option]) => !asked.has(control) || (option !== null && !asked.get(control)!.includes(option)))).toEqual([]);
+  });
+
   it("every widget, action, unbound and read-only row is captured, with every option its control offers", ctx => {
     if (!file) { console.log("P05_OLDSIDE is not set: the captures are not compared"); return ctx.skip(); }
-    const captured = read(), missing: string[] = [];
-    for (const { control } of wanted) {
-      const got = captured[control], c = controls.get(control);
-      if (!got || !Object.keys(got).length) { missing.push(control); continue; }
-      for (const o of c?.options ?? []) {
-        const label = typeof o === "string" ? o : String((o as { label?: unknown }).label ?? "");
-        if (!Object.hasOwn(got, label)) missing.push(`${control}: ${label}`);
-      }
-    }
+    const problems = JSON.parse(readFileSync(file.replace(/\.json$/, "-problems.json"), "utf8")) as { control: string; option?: string }[];
     expect(wanted.length).toBeGreaterThan(700);
-    expect(missing).toEqual([]);
+    expect(captureFaults(asked, read(), problems)).toEqual([]);
   });
 
   it("every spec's old_writes is what the old editor stored", async ctx => {
