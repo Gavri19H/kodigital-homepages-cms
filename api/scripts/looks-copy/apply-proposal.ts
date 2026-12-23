@@ -1,6 +1,6 @@
 // Apply an approved looks-copy proposal (v1) to a LOCAL admin: read every target first (GET lines marked "read": true
-// in the jsonl, so S1's replay skips them), then save each look change through S2's one save plan
-// (lookSaveRequests(planLookSave(...))); a change S2 refuses is skipped with its message. On any refused write, every
+// in the jsonl, so S1's replay skips them), then save all accepted keys in one saveLooks batch.
+// Each refused key is logged with its message. On any refused write, every
 // target this run wrote is put back to its GET snapshot (newest first, fresh GET + If-Match) and the run's changes are
 // listed to retry.
 // D8: never a production write — only 127.0.0.1 / localhost / [::1] admins (the local copy runs with the dev bypass,
@@ -14,19 +14,15 @@ import { mergeLooks } from '../../src/admin/leadgen/themes-handlers';
 import { locatePart, planProposal, restoreRequests } from '../../src/admin/leadgen/looks-copy/save-plan';
 import type { LookChange, RequestBuilder } from '../../src/admin/leadgen/looks-copy/save-plan';
 import type { ProposalV1 } from '../../src/admin/leadgen/looks-copy/types';
-import { lookSaveRequests, planLookSave } from '../../src/public/leadgen/look/index';
-import type { LookChanges, RoleId } from '../../src/public/leadgen/look/index';
-import { MAP_ROWS } from '../../src/public/leadgen/look/map/index';
 
 const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export function isLocalAdmin(admin: string): boolean {
   try { const u = new URL(admin); return (u.protocol === 'http:' || u.protocol === 'https:') && LOCAL.has(u.hostname); } catch { return false; }
 }
 
-/** S2's one save plan (draw-api §4): the requests that store one look change. Throws S2's plain-English refusal. */
-export const lookSaveBuilder: RequestBuilder = (ch, current) => lookSaveRequests(planLookSave({
-  scope: ch.scope, targetId: ch.targetId, current, rows: MAP_ROWS, role: ch.role as RoleId, changes: ch.changes as LookChanges,
-}));
+/** Preview a single change against an already opened record. */
+export const lookSaveBuilder: RequestBuilder = (ch, current) =>
+  saveLooks([ch], { scope: ch.scope, current, dryRun: true }).requests;
 
 export interface ApplyOptions {
   funnelId: string;

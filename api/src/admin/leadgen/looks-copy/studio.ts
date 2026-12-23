@@ -52,7 +52,7 @@ const SCRIPT = `window.__LG_INSPECTOR__.module('copy-look', { mount: function (r
 
 export const copyLookModule: CopyLookStudioModule = { key: "copy-look", region: "left", html: () => "", css: CSS, script: SCRIPT };
 
-// Use the same catalogue entry and declared roles as planLookSave. Several selectors can draw one role.
+// Use the same catalogue entry and declared roles as saveLooks. Several selectors can draw one role.
 const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].map(entry => [
   entry, [...new Set(declareElements(entry).map(e => e.role))].map(role => ({ role, label: roleById(role)!.label })),
 ]));

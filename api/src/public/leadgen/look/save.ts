@@ -20,7 +20,7 @@
 // deletes one of those keys and never deletes props.dyn or a theme/funnel dyn.<group> that becomes empty (they stay {});
 // at part scope an emptied option group below props.dyn is removed (the part validators refuse {}, slice 4.3b).
 // A path whose leaf is such a key is refused.
-// Pure: no I/O; lookSaveRequests returns the requests, the caller sends them.
+// An opened record can be planned without I/O. A batch with a transport reads and versions its own snapshots.
 import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/save-plan";
 import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
 import { sha256Hex } from "../../../leadgen/meta-hash";
@@ -643,6 +643,9 @@ type BatchOptions = SaveLooksOptions & {
   onResponse?(request: ReadRequest | SaveRequest, status: number, undo: boolean): void;
 };
 type KeysOnly = { scope: LookScope; dryRun: true; fetch?: never };
+type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] };
+type StylingChange = Pick<LookChange, "scope" | "targetId"> & { customStyling: string | null };
+type SavePreview = { requests: LookSaveRequest[]; refused: SaveLooksResult["refused"] };
 type Edit = { change: LookChange; index: number };
 
 // A funnel's theme and frame have separate endpoints. Neither is the saved theme named by theme_id.
@@ -671,15 +674,23 @@ function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope) {
   return { kept, refused: checked.refused };
 }
 
-/** A proposal can check its keys synchronously, before it has an admin or any records to plan against.
+/** An editor with an opened record plans one edit synchronously, retaining its section revision and node path.
+ *  A proposal can check its keys before it has an admin or any records to plan against.
  *  With a transport, dry runs and writes both plan against the same GET snapshots. */
+export function saveLooks(changes: readonly [LookChange | StylingChange], o: OpenedRecord): SavePreview;
 export function saveLooks(changes: readonly (LookChange & { control?: never })[], o: KeysOnly): Pick<SaveLooksResult, "refused">;
 export function saveLooks(changes: readonly LookChange[], o: BatchOptions): Promise<SaveLooksResult>;
-export function saveLooks(changes: readonly LookChange[], o: KeysOnly | BatchOptions) {
+export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: KeysOnly | OpenedRecord | BatchOptions) {
+  if ("current" in o && changes.length !== 1) throw new Error("Preview one edit at a time.");
   const refused: SaveLooksResult["refused"] = [];
   const edits: Edit[] = [];
   const unknown = o.fetch && o.versions ? new Set(Object.keys(o.versions)) : undefined;
   for (const [index, input] of changes.entries()) {
+    if ("customStyling" in input) {
+      if (!("current" in o)) throw new Error("Open the theme or funnel to edit custom styling.");
+      const plan = planLookSave({ ...input, current: o.current, rows: o.rows ?? MAP_ROWS });
+      return { requests: lookSaveRequests(plan), refused };
+    }
     const change = { ...input, scope: input.scope ?? o.scope };
     // Match the original targets even when all settings on one target fail validation.
     if (unknown?.size && change.targetId && !/[:\s]/.test(change.targetId)) {
@@ -697,6 +708,33 @@ export function saveLooks(changes: readonly LookChange[], o: KeysOnly | BatchOpt
       if (o.fetch) o.onRefused?.(index, refusal, "check");
     }
     if (Object.keys(checked.kept).length) edits.push({ index, change: { ...change, changes: checked.kept } });
+  }
+  if ("current" in o) {
+    const change = edits[0]?.change;
+    if (!change) return { requests: [], refused };
+    const { scope, targetId, role, changes: values, control } = change;
+    const target = { scope, targetId, current: o.current, rows: o.rows ?? MAP_ROWS };
+    if (control) return { requests: lookSaveRequests(planLookSave({ ...target, control })), refused };
+    const preview = (changes: LookChanges) => lookSaveRequests(planLookSave({ ...target, role, changes }));
+    try {
+      return { requests: preview(values), refused };
+    } catch (error) {
+      // Like a batch, isolate record-dependent failures (e.g. a missing list item). Rebuild one
+      // request set so two part patches never overwrite each other using the same opened revision.
+      const kept: LookChanges = {};
+      const entries = Object.entries(values);
+      for (const [key, value] of entries) {
+        try {
+          preview({ [key]: value });
+          kept[key] = value;
+        } catch (issue) {
+          refused.push(atTarget(change, { role, key, reason: issue instanceof Error ? issue.message : String(issue) }));
+        }
+      }
+      const count = Object.keys(kept).length;
+      if (count === entries.length) throw error;
+      return { requests: count ? preview(kept) : [], refused };
+    }
   }
   if (!o.fetch) return { refused };
   if (unknown && o.versions) {

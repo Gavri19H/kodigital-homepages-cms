@@ -1570,7 +1570,7 @@ async function prepareSectionPatch(c: AdminContext) {
 
 // S2-B3a (spec-fix1 R-a; CONTRACT §6 rule 2 "Each value is stored once."): on a section every funnel using it runs on
 // the newer engine, an existing mapped control the save changed is stored as the part's new key through its row, its
-// old fields cleared (look/write-through.ts → planLookSave). A section no funnel uses, or one any older-engine funnel
+// old fields cleared (look/write-through.ts → saveLooks). A section no funnel uses, or one any older-engine funnel
 // uses, keeps today's path byte for byte (the classic page draws no look). The engine is read only when the save
 // changes a mapped look control or sends back a field the read-back showed (S2-B4: dropped first, never stored).
 // `resets`: the Studio's part save, made from the read-back record (header X-Lg-Look-Read-Back: 1): a shown field it

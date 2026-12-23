@@ -2,7 +2,7 @@
 // Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language". CONTRACT
 // §6 rule 2: "Each value is stored once." ... "for `look` rows, writing through the mapping"; draw-api §3: part >
 // funnel's own > saved theme. The editor still writes the control's old field (binder collect); the save path hands
-// each old field the save changed to the one save plan (planLookSave → lookSaveRequests, look/save.ts): the new key at
+// each old field the save changed to saveLooks (look/save.ts): the new key at
 // the control's scope, the old fields mapped to it cleared (leaf only; dyn containers stay). No second converter: the
 // old value is read through the row by the projector (project.ts oldFieldOf). The callers decide the engine: an
 // older-engine subject never comes here (today's path, byte for byte).
@@ -22,7 +22,7 @@ import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
-import { lookSaveRequests, mergedLooks, PART_ENTRIES, planLookSave, rowKeys, withCompanions, type LookSaveRequest } from "./save";
+import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -411,8 +411,8 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       continue;
     }
     const control = { id: row.control, value, ...selector };
-    const requests = planned(() => planLookSave({ scope: "part", targetId: "write-through", rows,
-      current: { section: { content_json: out }, nodePath, editedRun }, control }));
+    const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
+      { section: { content_json: out }, nodePath, editedRun }, rows);
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
@@ -462,7 +462,7 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       continue;
     }
     const control = { id: row.control, value, ...selector };
-    const requests = planned(() => planLookSave({ scope: "funnel", targetId: funnelId, rows, current, control }));
+    const requests = planned({ scope: "funnel", targetId: funnelId, role: row.role, changes: {}, control }, current, rows);
     if (!requests && selector?.row !== undefined) throw new Error("Choose a valid setting for an existing frame item.");
     const body = requests?.[0]?.body as Obj | undefined;
     if (!body) continue;
@@ -482,9 +482,9 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
 }
 
 /** The requests of a plan, or undefined when the planner refuses it (today's path for that control). */
-function planned(plan: () => Parameters<typeof lookSaveRequests>[0]): LookSaveRequest[] | undefined {
+function planned(change: LookChange, current: unknown, rows: readonly MapRow[]): LookSaveRequest[] | undefined {
   try {
-    return lookSaveRequests(plan());
+    return saveLooks([change], { scope: change.scope, current, rows, dryRun: true }).requests;
   } catch {
     return undefined;
   }

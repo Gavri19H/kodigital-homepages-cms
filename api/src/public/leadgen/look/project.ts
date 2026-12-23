@@ -53,7 +53,7 @@ const LEVELS: readonly LookScope[] = ["part", "funnel", "theme"];
 const NEW: Readonly<Record<LookScope, (s: StoredLooks) => Looks | undefined>> = {
   part: s => s.node, funnel: s => s.funnelTheme, theme: s => s.savedTheme,
 };
-/** Which binding owners each level holds, and in which record of its OldFieldSource (the same reading as planLookSave
+/** Which binding owners each level holds, and in which record of its OldFieldSource (the same reading as saveLooks
  *  and dyn-look-i3-one-owner). Owner "theme" inside the funnel's own theme_json = its dyn.* paths only (C-34).
  *  Other owners (quote-area:*, offer, …) are not look storage. */
 const OWNERS: Readonly<Record<LookScope, Readonly<Record<string, keyof OldFieldSource>>>> = {

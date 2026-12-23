@@ -1,9 +1,9 @@
 // S6 "different here" (CONTRACT F2): "Selecting a part shows the same tabs filled with the theme look in grey; a changed
 // value gets a dot; one click resets to theme". The pure view of one part (its own values, the theme's values in grey,
-// the dotted keys) and its save plan, both through S2's look functions (effectiveLook, lookSources, planLookSave,
-// lookSaveRequests). The mapping is never read here. Pure and Worker-safe: no I/O.
+// the dotted keys) and its save plan. The mapping is never read here. Pure and Worker-safe: no I/O.
+import { saveLooks } from "../../../public/leadgen/look/save";
 import {
-  effectiveLook, lookSaveRequests, lookSources, planLookSave,
+  effectiveLook, lookSources,
   type LookChanges, type LookSaveRequest, type LookValue, type Looks, type OldFieldSource, type RoleId, type StoredLooks,
 } from "../../../public/leadgen/look/index";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -57,7 +57,7 @@ export function hereView(t: HereTarget): HereView {
 /** The requests that save `changes` (null = reset to theme) on the part: S2's one part-scope save plan. */
 export function herePlan(t: HereTarget, changes: LookChanges): LookSaveRequest[] {
   const id = (t.section as { public_id?: unknown } | null)?.public_id;
-  return lookSaveRequests(planLookSave({
-    scope: "part", targetId: String(id), current: { section: t.section, ...located(t) }, rows: MAP_ROWS, role: t.role, changes,
-  }));
+  const current = { section: t.section, ...located(t) };
+  return saveLooks([{ scope: "part", targetId: String(id), part: t.part, role: t.role, changes }],
+    { scope: "part", current, dryRun: true }).requests;
 }

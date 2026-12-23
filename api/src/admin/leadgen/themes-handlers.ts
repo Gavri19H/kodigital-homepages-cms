@@ -476,7 +476,10 @@ export function validateThemeBody(
       }
       const built: ThemeRecordButtonStyle = {};
       const fill = buttonStyleRaw["fill"];
-      if (fill !== undefined) {
+      // Keep an untouched legacy fill. Any submitted fill still goes through the current choices.
+      if (current?.button_style?.fill !== undefined && (!isRecord(body.button_style) || !Object.hasOwn(body.button_style, "fill"))) {
+        built.fill = current.button_style.fill;
+      } else if (fill !== undefined) {
         if (typeof fill !== "string" || !(THEME_BUTTON_STYLES as readonly string[]).includes(fill)) {
           errors["button_style.fill"] = mustBeOneOf("Fill", THEME_BUTTON_STYLES, "Button style", BUTTON_FILL_WORDS);
         } else {
