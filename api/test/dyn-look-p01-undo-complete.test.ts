@@ -253,53 +253,54 @@ it("B1 · cut frame undo body cannot conceal an unrestored record", async () => 
 });
 
 // BASE red. The frame never changed the headline but a subsequent theme
-// write resets it to 27 and refused omits it. A fix must leave it at 33 and
-// name it along with the header, the failed edit and the unsent edit.
-it.each(["old field only", "stored twice"])("B1 · failed theme undo leaves the headline alone and names every edit (%s)", async startWith => {
+// frame undo still changes the header after the theme undo fails.
+// REQUESTS 2393 keeps the header colour and headline size together.
+it.each(["old field only", "stored twice"])("B1 · failed undo keeps both batch values and reports both records (%s)", async startWith => {
   const twice = startWith === "stored twice";
-  const before = start(header, { headline: { [size]: 27 }, ...(twice && { header_row: { [fill]: "#112233" } }) });
+  start(header, { headline: { [size]: 27 }, ...(twice && { header_row: { [fill]: "#112233" } }) });
   const button = { ...headline, role: "button", changes: { "box.pad.top": 13 } };
   const edits = [headline, recolour, part, button];
-  let refused = false;
+  function columns() {
+    const { frame_config_json, theme_json } = funnel();
+    return { frame_config_json, theme_json };
+  }
+  async function visitorValues() {
+    const html = await page();
+    return {
+      header: drawn(html, recolour.role, fill),
+      headline: /h2\.lg-text-heading\{[^}]*font-size:([^!;}]+)/.exec(html)?.[1],
+    };
+  }
+  let batch: ReturnType<typeof columns> | undefined;
+  let visible: Awaited<ReturnType<typeof visitorValues>> | undefined;
   let failedUndo = false;
-  let frameUndone = false;
-  const sizes: unknown[] = [];
-  const extra: unknown[] = [];
+  const later: ReturnType<typeof columns>[] = [];
   const result = await saveLooks(edits, { scope: "funnel", admin: ADMIN, async fetch(url, init) {
     const path = new URL(url).pathname;
-    if (!refused && path === sectionPath && init.method === "PATCH") {
-      refused = true;
+    if (!batch && path === sectionPath && init.method === "PATCH") {
+      batch = columns();
+      visible = await visitorValues();
       return new Response(null, { status: 409 });
     }
-    if (refused && path === themePath && init.method === "PUT") {
-      if (!failedUndo) {
-        failedUndo = true;
-        return new Response(null, { status: 500 });
-      }
-      if (frameUndone) extra.push(JSON.parse(String(init.body)));
+    const write = init.method && !["GET", "HEAD", "OPTIONS"].includes(init.method);
+    if (batch && !failedUndo && write && (path === framePath || path === themePath)) {
+      failedUndo = true;
+      return new Response(null, { status: 500 });
     }
-    const undoFrame = refused && path === framePath && init.method === "PUT";
-    if (undoFrame) sizes.push(records().theme?.looks?.headline?.[size]);
     const reply = await send(url, init);
-    if (undoFrame && reply.ok) {
-      frameUndone = true;
-      sizes.push(records().theme?.looks?.headline?.[size]);
-    }
+    if (batch && write) later.push(columns());
     return reply;
   } });
   expect(failedUndo).toBe(true);
-  expect(sizes, "headline immediately before and after the frame undo").toEqual([33, 33]);
-  expect(result).toMatchObject({ ok: false, conflict: { status: 409, url: sectionPath } });
-  expectNamed(result, edits);
-  for (const body of extra) {
-    expect.soft(body, "extra write must exclude the headline").not.toHaveProperty("looks.headline");
-    expect.soft(body).not.toHaveProperty("theme_json.looks.headline");
+  expect(visible).toEqual({ header: "#872341", headline: "33px" });
+  for (const stored of later) {
+    expect.soft(stored, "later write changed the batch after failed undo").toEqual(batch);
   }
-  const after = records();
-  expect.soft(after.theme?.looks?.headline, "the frame undo left this edit untouched").toEqual(headline.changes);
-  if (twice) expect.soft(after.theme?.looks?.header_row).toEqual(before.theme?.looks?.header_row);
-  expect.soft(drawn(await page(), recolour.role, fill)).toBe(twice ? "#112233" : "#315478");
-  expect(result.written.map(w => w.url)).toContain(themePath);
+  expect.soft(columns(), "both raw columns must retain the batch").toEqual(batch);
+  expect.soft(await visitorValues(), "visitor after failed undo").toEqual(visible);
+  expect.soft(result).toMatchObject({ ok: false, conflict: { status: 409, url: sectionPath, restored: 0 } });
+  expect.soft(new Set(result.written.map(w => w.url))).toEqual(new Set([framePath, themePath]));
+  expectNamed(result, edits);
 });
 
 // N7. BASE red: a successful write followed by a lost response disappears
