@@ -400,19 +400,24 @@ export function offerFieldsScript(): string {
     // "Show" (WI-37): one switch per thing the Checkout can show, in all three of its panels. With Payment off the same part
     // opens the Plan cards panel, so the way back on has to stand there too. The switches drive the group's own inputs.
     var showParts = [['plans', 'Plans'], ['summary', 'Order summary'], ['payment', 'Payment'], ['guarantee', 'Guarantee']];
+    function standAfter(el, added) {
+      if (el.after) el.after(added); else el.parentNode.appendChild(added);
+    }
     function showSwitches(slot, ctx) {
       var rows = slot.checkoutShow;
       if (!rows) {
         var own = slot.closest('[data-insp-control]');
         var field = ctx.covered[${jsonForScriptTag(checkoutContent + "show")}];
-        if (field) field.querySelector('.lg-insp-chips').remove();
-        else {
+        if (field) {
+          var chips = field.querySelector('.lg-insp-chips');
+          chips.parentNode.removeChild(chips);
+        } else {
           field = document.createElement('div');
           field.className = own.className;
           var caption = field.appendChild(document.createElement('span'));
           caption.className = 'form-label';
           caption.textContent = 'Show';
-          own.parentNode.insertBefore(field, own.nextSibling);
+          standAfter(own, field);
         }
         field.setAttribute('data-checkout-show', '');
         rows = slot.checkoutShow = showParts.map(function (part) {
@@ -529,7 +534,8 @@ export function offerFieldsScript(): string {
         // Several add-ons: one switch each. The list box stays as the group's own input, out of sight.
         var list = field.querySelector('[data-addon-switches]');
         if (!list) {
-          list = select.parentNode.insertBefore(document.createElement('div'), select.nextSibling);
+          list = document.createElement('div');
+          standAfter(select, list);
           list.setAttribute('data-addon-switches', '');
         }
         list.textContent = '';
