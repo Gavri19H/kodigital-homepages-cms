@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { PLACES } from "./helpers/dyn-look-check7-pages";
+import { NO_BASE, baseOrNull } from "./helpers/dyn-look-ci";
 import { OPTION_CONTROLS, closePages, differences, measureDocs, part as plain, put, valuesOf, withScripts, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { drawAtBase, drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
@@ -19,6 +20,8 @@ const entryOf = (control: string) => control.split("/")[0]!;
 const NIGHT = [["part-picture-answers/style/picture-shape", "Round, rising above"], ["part-button/style/letters", "CAPITALS, spaced"]] as const;
 const MAPPED = OPTION_CONTROLS.filter(c => rowOf(c).kind === "look" && rowOf(c).look_kind === "preset");
 const TIMEOUT = 900_000;
+/** The old side is drawn by the BASE commit, which GitHub does not have. The gate and the lanes do. */
+const BASE = baseOrNull(), t = (title: string) => BASE ? title : `${title} — ${NO_BASE}`;
 
 describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
   let editor: Editor;
@@ -126,7 +129,7 @@ describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
     return { labels, faults, was, is };
   }
 
-  it.each(MAPPED)("%s: each chip is saved, is picked after a reload and draws the old option", async control => {
+  it.skipIf(!BASE).each(MAPPED)(t("%s: each chip is saved, is picked after a reload and draws the old option"), async control => {
     const { faults } = await check(control);
     expect(faults.slice(0, 20), `${faults.length} differences`).toEqual([]);
   }, TIMEOUT);
@@ -140,7 +143,7 @@ describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
     expect((await check(control, [label])).faults.slice(0, 20)).toEqual([]);
   }, TIMEOUT);
 
-  it("a row that already draws as its old control is quiet; planted: a chip that draws another option is seen", async () => {
+  it.skipIf(!BASE)(t("a row that already draws as its old control is quiet; planted: a chip that draws another option is seen"), async () => {
     const { labels, faults, was, is } = await check("part-headline/style/size");
     expect(faults).toEqual([]);
     for (const [i, label] of labels.entries()) {

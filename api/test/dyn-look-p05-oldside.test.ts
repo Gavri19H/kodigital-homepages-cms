@@ -1,6 +1,7 @@
 // P05 W01b: what a family spec says the old control stored (`old_writes`) must be what the old editor really stored.
 // The captures come from test/helpers/dyn-look-p05-oldside.ts, which drives the old editor at the base sha; a spec is
-// compared with them, never the other way round. P05_OLDSIDE = the capture file, for the comparison of every spec.
+// compared with them, never the other way round. The capture is kept with the tests, with what
+// that run could not store beside it; P05_OLDSIDE = another capture file, its "-problems.json" next to it.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -99,8 +100,8 @@ describe("W01b: the list of what the old editor does not offer", () => {
 });
 
 describe("W01b: the captures of this run", () => {
-  const file = process.env.P05_OLDSIDE;
-  const read = () => JSON.parse(readFileSync(file!, "utf8")) as Record<string, Capture>;
+  const file = process.env.P05_OLDSIDE ?? join(API, "test/fixtures/dyn-look-p05-oldside.json");
+  const read = () => JSON.parse(readFileSync(file, "utf8")) as Record<string, Capture>;
   const controls = new Map<string, CatalogueControl & { options?: readonly unknown[] }>();
   const walk = (list: readonly CatalogueControl[]): void => { for (const c of list) if (c.t === "group") walk(c.items ?? []); else controls.set(c.id, c); };
   for (const entry of CATALOGUE) walk(entry.controls);
@@ -114,15 +115,13 @@ describe("W01b: the captures of this run", () => {
     expect(NOT_OFFERED.filter(([control, option]) => !asked.has(control) || (option !== null && !asked.get(control)!.includes(option)))).toEqual([]);
   });
 
-  it("every widget, action, unbound and read-only row is captured, with every option its control offers", ctx => {
-    if (!file) { console.log("P05_OLDSIDE is not set: the captures are not compared"); return ctx.skip(); }
+  it("every widget, action, unbound and read-only row is captured, with every option its control offers", () => {
     const problems = JSON.parse(readFileSync(file.replace(/\.json$/, "-problems.json"), "utf8")) as { control: string; option?: string }[];
     expect(wanted.length).toBeGreaterThan(700);
     expect(captureFaults(asked, read(), problems)).toEqual([]);
   });
 
-  it("every spec's old_writes is what the old editor stored", async ctx => {
-    if (!file) return ctx.skip();
+  it("every spec's old_writes is what the old editor stored", async () => {
     const faultsIn = await faultsOf(), captured = read(), faults: string[] = [];
     for (const name of readdirSync(FAMILIES).filter(n => n.endsWith(".json"))) {
       const { rules } = JSON.parse(readFileSync(join(FAMILIES, name), "utf8")) as { rules: { match: { control: string }; old_writes?: OldWrites }[] };

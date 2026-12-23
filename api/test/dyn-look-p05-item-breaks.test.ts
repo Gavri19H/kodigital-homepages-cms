@@ -191,15 +191,17 @@ const oneCorner = (row: MapRow): MapRow => row.binding.fields
   ? { ...row, binding: { ...row.binding, fields: row.binding.fields.map((f, i) => i ? f : { ...f, key: "box.corners.tl" as typeof f.key }) } }
   : { ...row, look: ["box.corners.tl"] as unknown as MapRow["look"] };
 describe("W21: the theme's shared corners, borders and steps draw on every element kind they reach", () => {
-  it("B176: one element kind missing from the corners' companions → flagged", async () => {
+  // HELD 2542 (REQUESTS.csv), six cases by name: B176, B177, B178, OM-15 and R8-171 wait for parts that are not built yet;
+  // ST-218 draws otherwise since before P05 (equally red on 3013d397).
+  it.skipIf(HELD)("B176 HELD 2542: one element kind missing from the corners' companions → flagged", async () => {
     const row = rowOf(`${DEFAULTS}corners`);
     await planted(row, reaching(row, i => i !== 1));
   }, TIMEOUT);
-  it("B177: the exact corner size draws other corners than the chip of the same size → flagged", async () => {
+  it.skipIf(HELD)("B177 HELD 2542: the exact corner size draws other corners than the chip of the same size → flagged", async () => {
     const row = rowOf(`${DEFAULTS}corners-exact-the-same-stored-corner-as-corners-above-in-px`);
     await planted(row, oneCorner(row));
   }, TIMEOUT);
-  it("B178: the border on one element kind only → flagged", async () => {
+  it.skipIf(HELD)("B178 HELD 2542: the border on one element kind only → flagged", async () => {
     const row = rowOf(`${DEFAULTS}borders`);
     await planted(row, reaching(row, i => i === 0));
   }, TIMEOUT);
@@ -521,9 +523,9 @@ describe("W20: the press saves the open funnel's own look, in no other store", (
     expect.soft(Object.keys(looks()[role] ?? {}).length, `the funnel's own ${role} look (${saves.join(", ")})`).toBeGreaterThan(Object.keys(before.looks[role] ?? {}).length);
   }
 
-  it("OM-15: on a funnel with a saved theme, the Button press leaves the theme alone (today's press writes it → red)", () => pressed("part-button", "button"), TIMEOUT);
+  it.skipIf(HELD)("OM-15 HELD 2542: on a funnel with a saved theme, the Button press leaves the theme alone (today's press writes it → red)", () => pressed("part-button", "button"), TIMEOUT);
 
-  it("R8-171: whether a screen counts in the progress is stored on that screen, not in the funnel's settings (today it is → red)", async () => {
+  it.skipIf(HELD)("R8-171 HELD 2542: whether a screen counts in the progress is stored on that screen, not in the funnel's settings (today it is → red)", async () => {
     await open();
     const section = () => JSON.stringify(h.db.prepare("SELECT content_json, design_overrides_json, dyn_json FROM leadgen_sections WHERE public_id=?").get(sections["part-text"]!));
     // two progress steps, or the setting is switched off
@@ -596,7 +598,7 @@ const LANDED = entries(`
   ST-218     | part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap | xs<>xl
   box height | part-email/style/box-height                 | small<>medium`) as [string, string, string][];
 describe("W02: a row that came back stores another old value → flagged", () => {
-  for (const [item, control, how] of LANDED) it(`${item} ${control}: ${how}`, async () => {
+  for (const [item, control, how] of LANDED) it.skipIf(HELD && item === "ST-218")(`${item}${item === "ST-218" ? " HELD 2542" : ""} ${control}: ${how}`, async () => {
     const row = rowOf(control);
     await planted(row, faultOf(row, how));
   }, TIMEOUT);

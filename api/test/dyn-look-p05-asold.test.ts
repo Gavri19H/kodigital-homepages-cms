@@ -1,6 +1,8 @@
 // P05 W01, the proof run (PLAN-P05 §5.0): every mapped look row draws exactly what its old field draws, in the four places
 // at 390 and 1280 (test/helpers/dyn-look-p05-asold.ts says how).
-//   M/tools/heavy.sh run env P05_STATE=<M/state/P05> npx vitest run test/dyn-look-p05-asold.test.ts [-t "<entry>"]
+// Not in the full test run (vitest.config.ts; dyn-look-p05-proofs.test.ts guards that list). Both long proofs in full:
+//   P05_PROOFS=1 P05_STATE=<M/state/P05> P05_CLASSIFICATION=<file> npx vitest run test/dyn-look-p05-refile.test.ts test/dyn-look-p05-asold.test.ts
+// This one alone, on our Mac: M/tools/heavy.sh run env P05_PROOFS=1 P05_STATE=<M/state/P05> npx vitest run test/dyn-look-p05-asold.test.ts [-t "<entry>"]
 // P05_STATE holds the captured Studio saves (oldside-*.json), the ratchet's baseline (asold-baseline.json, written from the
 // first full run) and what a run leaves: asold-<run>.json (every row) and asold-reds-<run>.tsv (every row that differs).
 // With check7-red.txt there ("<role> <key>" per line, the cells check 7 found red) it also leaves landed-<run>.json and

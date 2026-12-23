@@ -6,7 +6,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
-import { renderers } from "./helpers/dyn-look-base";
+import { todayRenderer } from "./helpers/dyn-look-base";
 import { call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
@@ -38,7 +38,7 @@ describe.skipIf(!hasSqlite)("Show as, on the visitor page", () => {
 
   /** The visitor page of the funnel as it is stored now. */
   const visitor = async () => {
-    const { today } = await renderers(), row = (sql: string, id: string) => db.prepare(sql).get(id) as Obj;
+    const today = await todayRenderer(), row = (sql: string, id: string) => db.prepare(sql).get(id) as Obj;
     const funnel = row("SELECT * FROM leadgen_funnels WHERE public_id = ?", quote.funnels[0].public_id);
     const version = row("SELECT * FROM leadgen_funnel_variants WHERE public_id = ?", quote.funnels[0].variants[0].public_id);
     return today.page(await today.resolve(env(db).DB, { site_id: "p05", quote_id: funnel.quote_id, enabled: 1, settings_overrides_json: null }, funnel, version), null);

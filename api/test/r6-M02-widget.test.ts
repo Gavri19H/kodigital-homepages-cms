@@ -170,9 +170,8 @@ it.skipIf(!haveSnapshot)("a part with no look of its own sends nothing", async (
   const ui = studio(plain, 16, [{ ...walk, looks: {} }]);
   ui.loaded();
   await ui.ready();
-  const hint = ui.part("[data-m02-note]").textContent;
   ui.part("[data-m02-use]").click();
-  expect(ui.part("[data-m02-note]").textContent, "it says why nothing was sent").not.toBe(hint);
+  expect(ui.part("[data-m02-note]").textContent, "it says why nothing was sent").toBe("Change the style of this part first.");
   expect(ui.puts()).toHaveLength(0);
   expect(ui.confirm).not.toHaveBeenCalled();
 });

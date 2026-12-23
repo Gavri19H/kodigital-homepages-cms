@@ -22,12 +22,14 @@ const read = (editor: Editor, entry: string, tab: string) => editor.page.evaluat
   });
 }, { entry, tab }) as Promise<Row[]>;
 
+/** Two switches that mark the canvas: since P07 M2 (WI-03) the developer page draws them, no part panel (inspector/render.ts:306). */
+const DEVELOPER_PAGE = ["part-answers-table/style/show-saved-values-on-the-preview-editor-only", "part-answers-table/style/show-which-offer-each-answer-reaches-editor-only"];
 const inCatalogue = (entry: string, tab: string) => {
   const ids: string[] = [];
   (function walk(v: any): void {
     if (!v || typeof v !== "object") return;
     // Group headings and notes are words, not controls.
-    if (typeof v.id === "string" && v.tab === tab && v.id.startsWith(`${entry}/`) && v.t !== "group" && v.t !== "note") ids.push(v.id);
+    if (typeof v.id === "string" && v.tab === tab && v.id.startsWith(`${entry}/`) && v.t !== "group" && v.t !== "note" && !DEVELOPER_PAGE.includes(v.id)) ids.push(v.id);
     Object.values(v).forEach(walk);
   })(CATALOGUE.find(e => e.id === entry));
   return ids;

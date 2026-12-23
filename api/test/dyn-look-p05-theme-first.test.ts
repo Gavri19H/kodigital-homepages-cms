@@ -16,7 +16,7 @@ import { checkoutOfferHandler } from "../src/public/leadgen/dynamic/l8/public-ro
 import type { Looks } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { rowRoles } from "../src/public/leadgen/look/project";
-import { renderers } from "./helpers/dyn-look-base";
+import { todayRenderer } from "./helpers/dyn-look-base";
 import { setup } from "./helpers/dyn-look-check7-pages";
 import { captures, closePages, counts, differences, measure, measureVisitor, part, put, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
@@ -171,7 +171,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
    *  headline is measured last: beside another part, the boxes around a part count as its own (its place in the row). */
   async function visit(funnel: string, parts: Obj[]): Promise<Seen> {
     const top = { type: "QuestionHeadline", question_id: "q_p05_top", bind: "section_headline" };
-    const { today } = await renderers(), bindings = { ...env(editor.db), LEADGEN_CONFIG_SIGNING_KEY: crypto.randomUUID() }, one = sql("SELECT * FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!;
+    const today = await todayRenderer(), bindings = { ...env(editor.db), LEADGEN_CONFIG_SIGNING_KEY: crypto.randomUUID() }, one = sql("SELECT * FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!;
     const input = await today.resolve(bindings.DB, { site_id: "p05", quote_id: one.quote_id, enabled: 1, settings_overrides_json: null }, one,
       sql("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY id", one.id)[0]!) as Obj;
     const other = { ...input.sections[0], section: { ...input.sections[0].section, content_json: JSON.stringify({ components: [top, ...parts] }), dyn_json: null, display_mode: null } };

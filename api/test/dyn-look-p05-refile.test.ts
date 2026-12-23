@@ -11,6 +11,8 @@
 // W01b: P05_STATE/oldside-*.json = { "<control>": { "<option or sample>": [{ owner, path, value }] } }, value null = the
 // save removed it. No capture = not measured, and that is a failure, never a pass.
 //
+// Not in the full test run (vitest.config.ts; dyn-look-p05-proofs.test.ts guards that list). Both long proofs in full:
+//   P05_PROOFS=1 P05_STATE=<M/state/P05> P05_CLASSIFICATION=<file> npx vitest run test/dyn-look-p05-refile.test.ts test/dyn-look-p05-asold.test.ts
 // Env: P05_CLASSIFICATION, P05_STATE (see dyn-look-p05-generator.test.ts); P05_FINAL=1 = P05's final gate, where no row
 // may be left; P05_ENTRY=<entry or control,…> draws only those (a local run, never a gate); P05_REFILE_OUT=<file> gets one
 // line per entry as soon as it is drawn, so a stopped run keeps what it measured.
