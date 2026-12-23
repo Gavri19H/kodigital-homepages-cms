@@ -1,8 +1,10 @@
 // WI-03: what the developer page and the Studio do that no other test holds: the refusals, the empty state, and Play's
 // script on a Studio that draws no tools (▶ Preview builds its page there).
 import { runInNewContext } from "node:vm";
+import { chromium } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
+import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { module as play } from "../src/admin/leadgen/studio/play";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
@@ -40,13 +42,43 @@ describe.skipIf(!hasSqlite)("the developer page", () => {
 });
 
 it("runs Play's script on a Studio without the tools and adds nothing to the page", () => {
-  const document = miniDocument('<main><div class="studio-cell-canvas"></div><div data-studio-module="play"></div></main>');
+  const document = miniDocument('<main><div class="studio-cell-canvas"></div><div data-studio-module="play"></div><div id="bar"></div></main>');
   const root = document.querySelector('[data-studio-module="play"]')!, changes = new Map<string, () => void>();
   const studio = { state: () => ({ public_id: null, content: { components: [] } }), draftSection: () => ({}), on: (event: string, fn: () => void) => changes.set(event, fn) };
-  runInNewContext(play.script, { document, AbortController, window: { addEventListener() {}, __LG_INSPECTOR__: { on() {},
-    module: (_: string, impl: { mount(root: MiniNode, api: typeof studio): void }) => impl.mount(root, studio) } } });
+  const stored: string[] = [], inspector = { on() {}, playScreen: (_bar: MiniNode) => {},
+    module: (_: string, impl: { mount(root: MiniNode, api: typeof studio): void }) => impl.mount(root, studio) };
+  runInNewContext(play.script, { document, AbortController, window: { addEventListener() {},
+    fetch: () => new Promise(() => {}), localStorage: { getItem: (key: string) => { stored.push(key); return "ask"; }, setItem() {} }, __LG_INSPECTOR__: inspector } });
   changes.get("change")!();
   changes.get("saved")!();
   expect(root.childNodes).toHaveLength(0);
   expect(document.querySelector("[data-play-screen]")).toBeNull();
+  expect(stored).toEqual([]); // a stored "Ask me" does not count: no switch here could turn it back
+  // The full Timing view's Play: the words show in its bar.
+  const bar = document.querySelector("#bar")!;
+  inspector.playScreen(bar);
+  expect(bar.querySelector("[data-play-status]")!.textContent).toBe("Loading Play…");
 });
+
+// The rows of ⋯ › Preview settings that press Play, sample answers or the events list go where those tools went.
+it.each([["the Studio", "", false], ["the developer page", "data-developer", true]])("Preview settings on %s", async (_, mark, tools) => {
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    await tab.route("**/*", route => route.abort());
+    await tab.setContent(`<!doctype html><html ${mark}><head><style>${play.css}</style></head><body>${
+      renderInspectorV2({ quoteId: null, sectionPublicId: null, live: false }, { entries: ["fn-preview"] })}</body></html>`);
+    const shown = (selector: string) => tab.evaluate((selector: string) => {
+      const doc = (globalThis as any).document;
+      for (const el of doc.querySelectorAll("[hidden]")) el.hidden = false; // every tab open: what is left out is left out by the rule
+      return [...doc.querySelectorAll(selector)].filter((el: any) => el.checkVisibility()).length;
+    }, selector);
+    expect(await shown('[data-insp-control="fn-preview/preview/device"]')).toBe(1);
+    expect(await shown('[data-insp-control="fn-preview/play/jump-to-screen"]')).toBe(1);
+    expect(await shown('[data-insp-tab-btn="Test tools"]')).toBe(tools ? 1 : 0);
+    expect(await shown('[data-insp-control^="fn-preview/play/"]') > 1).toBe(tools);
+    expect(await shown('[data-insp-control^="fn-preview/test-tools/"]') > 0).toBe(tools);
+  } finally {
+    await browser.close();
+  }
+}, 30000);

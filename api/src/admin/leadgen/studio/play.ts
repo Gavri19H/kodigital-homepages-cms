@@ -430,8 +430,10 @@ export const module: StudioModule = {
   key: "play",
   region: "canvas",
   html: () => playTools,
-  // These rows show on the developer page only: a switch for its mapping overlay.
-  css: `html:not([data-developer]) :is([data-insp-control^="scr-answer-offer-map/preview/show-mapping-on-the-page"]){display:none!important}
+  // These rows show on the developer page only: a switch for its mapping overlay, and the rows of "Preview settings" that press the tools above.
+  css: `html:not([data-developer]) :is([data-insp-control^="scr-answer-offer-map/preview/show-mapping-on-the-page"],
+    [data-insp-control^="fn-preview/play/"]:not([data-insp-control$="/jump-to-screen"]),[data-insp-control^="fn-preview/test-tools/"],
+    [data-insp-entry="fn-preview"] [data-insp-tab-btn="Test tools"]){display:none!important}
     [data-insp-root]:has([data-insp-entry]:not([hidden]) [data-developer-link])>[data-insp-developer]{display:none}
     [data-developer-link]{display:inline-block;margin:8px 0;font-size:12px}
     [data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
@@ -453,7 +455,8 @@ export const module: StudioModule = {
     .studio-root .studio-play-surface iframe{position:absolute;left:50%;top:0;max-width:none;border:0;transform-origin:top center}`,
   script: `window.__LG_INSPECTOR__.module('play', { mount: function (root, studio) {
     // The Studio draws no tools, yet ▶ Preview builds its page here: they stand in memory, with the sample answers on.
-    if (!root.querySelector('[data-play-screen]')) { root = document.createElement('div'); root.innerHTML = ${jsonForScriptTag(playTools)}; }
+    var inMemory = !root.querySelector('[data-play-screen]');
+    if (inMemory) { root = document.createElement('div'); root.innerHTML = ${jsonForScriptTag(playTools)}; }
     var buildBody = ${embedFn(previewRequestBody)};
     var continueRule = ${embedFn(parseSectionContinueVisibleWhen)};
     var host = document.querySelector('.studio-cell-canvas');
@@ -468,7 +471,8 @@ export const module: StudioModule = {
 
     var modeKey = 'lg-studio-play-answers';
     var mode = 'sample';
-    try { if (window.localStorage.getItem(modeKey) === 'ask') mode = 'ask'; } catch (_) {}
+    // The choice belongs to the tools: a Studio without them could not switch it back.
+    try { if (!inMemory && window.localStorage.getItem(modeKey) === 'ask') mode = 'ask'; } catch (_) {}
     var modes = root.querySelectorAll('[data-play-mode]');
     function showMode() {
       Array.prototype.forEach.call(modes, function (button) {
@@ -1177,6 +1181,11 @@ export const module: StudioModule = {
       }
     });
     root.querySelector('[data-play-screen]').addEventListener('click', function () { start(false); });
+    // For a Play button elsewhere (the full Timing view): its status words show in that button's bar.
+    window.__LG_INSPECTOR__.playScreen = function (bar) {
+      if (inMemory && bar) bar.appendChild(status);
+      start(false);
+    };
     root.querySelector('[data-play-start]').addEventListener('click', function () { start(true); });
     pause.addEventListener('click', function () {
       if (!frame || pause.disabled) return;
