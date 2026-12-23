@@ -688,12 +688,6 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
   const min = breakpoints?.desktopMin;
   const max = breakpoints?.mobileMax;
-  // dynFrameCss supplies this default only for explicit None with zero phone margin.
-  // Keep it weaker than either side of an authored column, including an explicit zero.
-  const inset = opts.design && "bareSlotPhoneInset" in opts.design && opts.design.bareSlotPhoneInset;
-  if (extras && typeof inset === "string" && (mobile.some(Boolean) || desktop.length || phone.length || sheetExtras)) {
-    phone.push(rule([`${scope}:where([data-frame-template]) :where(.lg-frame-slot--bare)`], [["padding-inline", inset]]));
-  }
   // v2 @phone: built like the desktop block at mobileMax, only for phone declarations (including resets).
   const phoneBlock = phone.length && typeof max === "string" && DESKTOP_MIN.test(max)
     ? `@container lg-page (max-width: ${max}){${phone.join("")}}` : "";

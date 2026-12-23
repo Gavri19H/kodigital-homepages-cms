@@ -6305,8 +6305,8 @@ export function renderComposedVariantPreview(
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
     (hasHeaderParts && composition ? dynamicPageCss(liveConfig, input.themeRecord ?? null, composition.effectiveTokens.roles,
-      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
-      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign) : "") +
+      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
+      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) : "") +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 

@@ -22,6 +22,7 @@ export function dynFrameCss(
   frame: EffectiveFrameConfig | null | undefined,
   breakpoints: { mobileMax: string; desktopMin: string },
   design?: EffectiveFunnelDesign,
+  hasStoredLooks = false,
 ): string {
   if (!frame) return "";
   let css = "";
@@ -32,16 +33,7 @@ export function dynFrameCss(
       '#lg-funnel-root [data-frame-region="background"]{background:none}}';
   }
   const width = frame.section_slot.max_width_px;
-  const explicitCard = hasQuestionCardChoice(frame);
-  // The look sheet shares this render's resolved design. Keep the inset out
-  // of both the serialized tokens and the frame CSS on pages without looks.
-  if (design) {
-    const inset = explicitCard && frame.section_slot.card === "bare" && sideMargin === 0;
-    Object.defineProperty(design, "bareSlotPhoneInset", {
-      value: inset ? design.content.paddingMobile : undefined, configurable: true,
-    });
-  }
-  if (explicitCard) {
+  if (hasQuestionCardChoice(frame)) {
     const bare = frame.section_slot.card === "bare";
     const card = "#lg-funnel-root[data-frame-template] .lg-frame-slot--" + frame.section_slot.card + " .lg-question-card";
     // Keep the unit wrapper (stack spacing and content-margin cancellation).
@@ -49,6 +41,11 @@ export function dynFrameCss(
     if (bare) css += card + "{border:0;padding:0}";
     // The phone already fills the page. Keep the question inset, without painting a second card.
     else css += `@media (max-width: ${breakpoints.mobileMax}){${card}{border:0;border-radius:0;box-shadow:none;background:transparent}}`;
+    // Play keeps the slot but uses its own root. Authored column padding overrides this default.
+    if (bare && sideMargin === 0 && hasStoredLooks && design) {
+      css += `@media (max-width: ${breakpoints.mobileMax}){` +
+        `#lg-funnel-root .lg-frame-slot--bare{padding-inline:${design.content.paddingMobile}}}`;
+    }
     // Fixed controls are measured against the section, outside the card's
     // padding. Keep the content inset for an explicitly sized button theme
     // in a card frame. An explicit button inset (including zero) wins.

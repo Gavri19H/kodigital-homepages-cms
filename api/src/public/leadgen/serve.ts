@@ -1515,7 +1515,7 @@ function renderFunnelShell(
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
         looks, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
