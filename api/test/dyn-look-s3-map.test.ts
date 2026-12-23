@@ -47,7 +47,9 @@ export function parityProblems(rows: Row[], universe: string[]): string[] {
     if (seen.has(r.control)) out.push(`duplicate row ${r.control}`);
     seen.add(r.control);
     if (!universe.includes(r.control)) out.push(`row for a control not in the catalogue: ${r.control}`);
-    if (!["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
+    // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
+    const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
+    if (!owned && !["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look" && !["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
     if (r.kind === "look" && (!r.role || !r.look?.length)) out.push(`look row without role/look keys: ${r.control}`);
     if (r.kind !== "look" && r.kind && !r.why) out.push(`${r.kind} row without why: ${r.control}`);
@@ -99,6 +101,11 @@ describe("dyn-look-s3-map", () => {
     });
     it("planted: an empty kind without an X20 explanation is caught", () => {
       expect(parityProblems([{ control: "a", entry: "x", kind: "" }], ["a"])).toEqual(["row without kind: a"]);
+    });
+    it("planted: a refiled row passes only with an owner in its why, and without a role", () => {
+      const row = { control: "a", entry: "x", kind: "", role: "", why: "Changes the width. Not mapped yet. Owner: P03." };
+      expect(parityProblems([row], ["a"])).toEqual([]);
+      for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "button" }]) expect(parityProblems([{ ...row, ...bad }], ["a"]), JSON.stringify(bad)).toEqual(["row without kind: a"]);
     });
     it("universe = 413 part controls + 20 theme controls (recount at 8f862743)", () => {
       expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(413);

@@ -64,7 +64,8 @@ export function generate(candidates: boolean) {
     count++;
     if (!held && (candidates || proven)) { rows.push(row); continue; }
     const no = failed[u.control];
-    const why = held ?? (no?.hash === rowHash(row) ? `Drawn unlike the old setting: ${no.difference}. Owner: ${no.owner}.` : "A rule exists, but no proof run has passed it yet.");
+    const why = !held && no?.hash === rowHash(row) ? `Drawn unlike the old setting: ${no.difference}. Not mapped yet. Owner: ${no.owner}.`
+      : `${held ?? "A rule exists, but no proof run has passed it yet."} Not mapped yet. Owner: P05.`;
     if (carried && !old) faults.push(`${u.control}: a mapped row keeps its carry rule until the new rule is proven`);
     else if (guarded && !held) faults.push(`${u.control}: a guarded behaviour row is refiled only by the run that lands its mapping row, and nothing proves it`);
     else {

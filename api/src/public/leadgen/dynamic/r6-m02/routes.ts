@@ -1,5 +1,6 @@
 // M02 admin routes for the funnel looks (quote area "part_looks"), under /api/admin/leadgen/dyn/r6-m02/part-looks.
 //   GET ?quote=<id|public id>    the funnel and its looks
+//   GET ?quote=&section=         that funnel when it uses the section, else every funnel that does (W27, S-8327dc3d)
 //   GET ?section=<id|public id>  every funnel that uses the section (its screens, shared pages and pop-ups; ruling C-9)
 //   PUT ?quote=<id|public id>    { entry, look: { "<part path>": value } } sets that kind's funnel look
 // The PUT accepts only the paths of the part's own Style controls (look-units.ts over the live bindings) and checks
@@ -140,17 +141,17 @@ export async function lookIssues(entry: string, look: Record<string, unknown>): 
 export const partLooksGetRoute: DynAdminRoute = {
   lane: "r6-m02", method: "GET", path,
   async handler(c: AdminContext) {
-    const quote = c.req.query("quote");
+    const quote = c.req.query("quote"), section = c.req.query("section");
+    if (section !== undefined) {
+      const funnels = await funnelsUsingSection(c.env.DB, section);
+      if (!funnels) return c.json({ error: "Section not found" }, 404);
+      const own = quote === undefined ? [] : funnels.filter(f => String(f.quote_id) === quote || f.quote_public_id === quote);
+      return c.json({ funnels: own.length ? own : funnels });
+    }
     if (quote !== undefined) {
       const row = await quoteRow(c.env.DB, quote);
       if (!row) return c.json({ error: "Funnel not found" }, 404);
       return c.json({ funnels: [funnelOf(row)] });
-    }
-    const section = c.req.query("section");
-    if (section !== undefined) {
-      const funnels = await funnelsUsingSection(c.env.DB, section);
-      if (!funnels) return c.json({ error: "Section not found" }, 404);
-      return c.json({ funnels });
     }
     return c.json({ error: "Name a funnel or a section." }, 400);
   },

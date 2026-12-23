@@ -264,7 +264,9 @@ export function parityProblems(rows: Row[], controls: string[], roles: string[])
     seen.add(r.control);
     if (!controls.includes(r.control)) out.push(`extra row (not in the catalogue): ${r.control}`);
     const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
-    if (!x20 && !["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
+    // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
+    const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
+    if (!x20 && !owned && !["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look") {
       if (!["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
       if (!r.role || !roles.includes(r.role)) out.push(`look row without a look-shape role: ${r.control} (${r.role})`);
@@ -351,6 +353,11 @@ describe("dyn-look-s4-map", () => {
       expect(parityProblems(good.slice(1), u, ["button"])).toEqual(["no row for a"]);
       expect(parityProblems([...good, good[1]!], u, ["button"])).toEqual(["duplicate row b"]);
       expect(parityProblems([{ ...good[0]!, kind: undefined }, good[1]!], u, ["button"])).toEqual(["row without kind: a"]);
+    });
+    it("planted: a refiled row passes only with an owner in its why, and without a role", () => {
+      const row = { control: "a", kind: "", role: "", why: "Changes the width. Not mapped yet. Owner: P03." };
+      expect(parityProblems([row, good[1]!], u, ["button"])).toEqual([]);
+      for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "button" }]) expect(parityProblems([{ ...row, ...bad }, good[1]!], u, ["button"]), JSON.stringify(bad)).toEqual(["row without kind: a"]);
     });
     it("planted: an extra row, a look row with an unknown role and a content row without why are caught", () => {
       expect(parityProblems([...good, { control: "c", kind: "content", why: "w" }], u, ["button"])).toEqual(["extra row (not in the catalogue): c"]);
