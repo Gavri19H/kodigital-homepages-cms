@@ -181,3 +181,29 @@ describe("B1 · Save where edited, all or nothing", () => {
     expect(result).toMatchObject({ ok: true, refused: [] });
   });
 });
+
+it("B1 · a refused key names its part and target", async () => {
+  const parts = [SEC.a, SEC.a, SEC.b, SEC.b, SEC.c].map((section, i) => ({
+    card: section, section, partType: "ImageBlock", partIndex: i % 2,
+    role: "picture", key: "size.width", value: "83%",
+  }));
+  const messages: string[] = [];
+  const result = await applyProposal({
+    ...proposal(), theme: {}, parts,
+    counts: { rules: 0, exceptions: 5, themeKeys: 0, partKeys: 5, unmapped: 0 },
+  }, {
+    admin: ADMIN, funnelId: FUNNEL, dryRun: false, build: lookSaveBuilder, fetch: routerFetch(db),
+    log(line) {
+      if ("message" in line && typeof line.message === "string") messages.push(line.message);
+    },
+  });
+  expect(result.skipped).toHaveLength(parts.length);
+  // Read the re-check summary itself. The individual JSONL records already identify the parts.
+  const summary = messages.find(message => message.includes("5 not copied:"));
+  expect(summary).toBeDefined();
+  const entries = summary!.split("5 not copied:")[1]!.split(",");
+  expect(entries).toHaveLength(parts.length);
+  const names = entries.map(entry => entry.match(/lgs_\w+|ImageBlock|\b\d+\b|picture\.size\.width/g)?.sort());
+  expect(names).toEqual(expect.arrayContaining(parts.map(({ section, partType, partIndex }) =>
+    [section, partType, String(partIndex), "picture.size.width"].sort())));
+});

@@ -285,3 +285,25 @@ it("versions are per record", async () => {
     expect(funnelRecord("theme_json").looks.progress_label[upcoming]).toBe(progressEdit.changes[upcoming]);
   }
 });
+
+it("B1b · an unknown versions key is refused", async () => {
+  const send = routerFetch(db);
+  const url = ADMIN + themePath;
+  const opened = await send(url, { headers: { "X-Look-Version": "1" } });
+  expect(opened.status).toBe(200);
+  const tag = opened.headers.get("ETag");
+  expect(tag).toBeTruthy();
+
+  const concurrent = { looks: { button: { "box.pad.top": 22 } } };
+  expect((await send(url, write("PUT", concurrent))).status).toBe(200);
+  expect(funnelRecord("theme_json")).toEqual(concurrent);
+
+  // The original INT §10.1 targetId alone cannot identify which record was opened.
+  const versions: Record<string, string> = { [FUNNEL]: tag! };
+  const result = await saveLooks([{
+    scope: "funnel", targetId: FUNNEL, role: "button", changes: { "box.pad.top": 9 },
+  }], { scope: "funnel", admin: ADMIN, fetch: send, versions });
+  expect.soft(result).toMatchObject({ ok: false, written: [] });
+  expect.soft(result.refused).toContainEqual(expect.objectContaining({ reason: expect.stringContaining(FUNNEL) }));
+  expect(funnelRecord("theme_json")).toEqual(concurrent);
+});
