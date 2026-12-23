@@ -1,6 +1,7 @@
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
+import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
 // bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
@@ -63,12 +64,11 @@ export function previewRequestBody(opts: {
 export const module = {
   key: "preview",
   region: "top",
-  html: (_ctx, menu?: { chip: string; actions: string }) => `<div class="studio-preview-controls">
-    <details class="builder-menu builder-context">
-      <summary title="Section actions and preview settings">${menu?.chip ?? "Preview settings"} ⋯</summary>
+  // ⋯ and ▶ Preview in the top bar, and the read-only surface. The Studio page passes ⋯'s other entries.
+  html: (_ctx, menu?: { actions: string }) => `<details class="builder-menu builder-context">
+      <summary title="More actions">⋯</summary>
       <div class="builder-pop">
         ${menu?.actions ?? ""}
-        <button type="button" class="studio-chip-fit studio-preview-edit" title="Edit on canvas">Edit on canvas</button>
         <label class="studio-chip-fit">Funnel <select class="studio-chip-fit" data-preview-in aria-label="Preview in a quote"></select></label>
         <label>Site branding <select data-preview-site data-frame-pick-site disabled></select></label>
         <label>Funnel version <select data-preview-version disabled></select></label>
@@ -78,31 +78,29 @@ export const module = {
         <button type="button" data-preview-open disabled class="studio-chip-fit" title="Open in a new tab">Open in a new tab</button></div>
       </div>
     </details>
-    <span class="builder-spacer"></span>
-    <label class="studio-preview-in studio-chip-fit">Preview in: <select id="lg-preview-theme" data-studio-preview-theme aria-label="Preview theme: choose a theme"><option value="">Funnel theme</option></select></label>
-    <div class="studio-preview-device" role="group" aria-label="Device">
-      <button type="button" data-preview-device="mobile" data-canvas-viewport="mobile" aria-pressed="true" class="studio-chip-fit" title="Phone">Phone</button>
-      <button type="button" data-preview-device="desktop" data-canvas-viewport="desktop" aria-pressed="false" class="studio-chip-fit" title="Desktop">Desktop</button>
-    </div>
+    <i class="studio-bar-break"></i>
+    <button type="button" class="studio-chip-fit" data-preview-show title="Preview">▶ Preview</button>
+  <div class="studio-preview-controls"><span class="studio-chip-fit" data-preview-status role="status"></span>
+    <button type="button" data-preview-retry hidden class="studio-chip-fit" title="Retry">Retry</button></div>
+  <div hidden>
+    <select id="lg-preview-theme" data-studio-preview-theme aria-label="Canvas theme"><option value="">Funnel theme</option></select>
+    <button type="button" data-preview-device="mobile" data-canvas-viewport="mobile" aria-pressed="true" aria-label="Phone"></button>
+    <button type="button" data-preview-device="desktop" data-canvas-viewport="desktop" aria-pressed="false" aria-label="Desktop"></button>
     <label hidden>Jump to screen <select data-preview-screen disabled></select></label>
-    <span class="studio-chip-fit" data-preview-status role="status"></span>
-    <button type="button" data-preview-retry hidden class="studio-chip-fit" title="Retry">Retry</button>
   </div>
-  <div class="studio-preview-surface" hidden>
-    <iframe class="studio-preview-canvas" title="Funnel preview" sandbox="allow-same-origin"></iframe>
+  <div class="studio-preview-surface" data-off>
+    <iframe class="studio-preview-canvas" title="Funnel preview" sandbox="allow-same-origin" tabindex="-1"></iframe>
   </div>`,
-  css: `.studio-preview-controls,.studio-preview-device,.studio-preview-in{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
-    .studio-preview-controls{padding:${STUDIO_CHIP_LAYOUT.safeInset}px}
-    .studio-preview-in select{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-    .studio-preview-controls [data-preview-status]:empty{display:none}
-    .studio-preview-device [aria-pressed="true"]{font-weight:700}
+  css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
+    .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
     .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%)}
     .studio-root .studio-canvas-empty{position:static;text-align:center}
     .studio-preview-surface{position:relative;height:320px;overflow:clip}
+    .studio-root .studio-preview-surface[data-off]{position:absolute;inset:0 0 auto;height:0!important;visibility:hidden}
     .studio-root .studio-preview-surface .studio-preview-canvas{position:absolute;top:0;left:50%;display:block;
       width:390px;max-width:none;height:75vh;min-height:320px;border:0;transform:translateX(-50%);transform-origin:top center}
-    .studio-root .studio-preview-surface .studio-preview-canvas[data-device="desktop"]{width:1280px}`,
+    .studio-root .studio-preview-surface .studio-preview-canvas[data-device="desktop"]{width:1280px}${previewOverlayCss}`,
   script: `window.__LG_INSPECTOR__.module('preview', { mount: function (root, studio) {
     var buildBody = ${embedFn(previewRequestBody)};
     var themeChoices = ${embedFn(previewThemeChoices)};
@@ -123,29 +121,34 @@ export const module = {
     if (window.__LG_INSPECTOR__.bindPreviewCharts) window.__LG_INSPECTOR__.bindPreviewCharts(canvas);
     var editor = document.querySelector('[data-studio-canvas]');
     var editorFrame = document.getElementById('lg-studio-canvas-frame');
-    var edit = root.querySelector('.studio-preview-edit');
     var storageKey = 'lg-studio-preview-pick';
     var pick = {};
     try { pick = JSON.parse(window.localStorage.getItem(storageKey)) || {}; } catch (e) {}
     if (typeof pick !== 'object' || Array.isArray(pick)) pick = {};
-    var viewport = pick.device === 'desktop' ? 'desktop' : 'mobile';
+    // A narrow window always opens on Phone, as the canvas itself does.
+    var viewport = pick.device === 'desktop' && !(window.innerWidth <= 760) ? 'desktop' : 'mobile';
     frameToggle.checked = pick.frame !== false;
     var funnels = Object.create(null);
     var structure = null;
     var savedSiteUnavailable = false;
     var catalogueWarning = '', detailWarning = '', screenWarning = '';
+    var choicesLoaded;
     var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
-    var selectingPreview = false;
     var playControls = document.querySelector('[data-play-controls]');
     if (playControls) {
       playControls.appendChild(screen.parentNode);
       screen.parentNode.hidden = false;
     }
 
-    // The editable canvas owns its document and drag/inline-edit listeners.
-    // Show the visitor markup in the same pane, with its own CSS and viewport.
-    if (editor) editor.parentNode.appendChild(surface);
-    else edit.hidden = true;
+    // The canvas is always editable; ▶ Preview is the read-only view. This surface draws the visitor markup behind it,
+    // with its own CSS and viewport, for "Open in a new tab". It comes to the front only for another screen of the
+    // funnel ("Jump to screen"), which cannot be edited here.
+    if (editor) {
+      editor.parentNode.appendChild(surface);
+      var desk = editor.parentNode.parentNode;
+      if (desk && desk.insertBefore) desk.insertBefore(root.querySelector('.studio-preview-controls'), editor.parentNode);
+    }
+    function visiting() { return !!screen.value && screen.value !== studio.state().public_id; }
 
     // The scriptless canvas never gets L5's entrance completion or the measurements
     // from L3 stick.layout. Match the visitor's section box, before iframe scaling.
@@ -174,10 +177,23 @@ export const module = {
     function setDevice() {
       if (editor) editor.parentNode.setAttribute('data-device', viewport);
       if (editorFrame) editorFrame.setAttribute('data-canvas-frame-viewport', viewport);
+      Array.prototype.forEach.call(switches, function (button) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-canvas-switch') === viewport));
+      });
     }
+    // Phone | Desktop above the canvas press the module's own two buttons, which the scripts read.
+    var switches = document.querySelectorAll('[data-canvas-switch]');
+    Array.prototype.forEach.call(switches, function (button) {
+      button.addEventListener('click', function () {
+        root.querySelector('[data-preview-device="' + button.getAttribute('data-canvas-switch') + '"]').click();
+      });
+    });
     setDevice();
     function fitCanvas() {
-      var frame = surface.hidden ? editorFrame : canvas;
+      if (editor && !editor.hidden) fitFrame(editorFrame);
+      fitFrame(canvas);
+    }
+    function fitFrame(frame) {
       if (!frame || !frame.offsetWidth) return;
       var doc = frame.contentDocument;
       if (!doc || !doc.body) return;
@@ -240,22 +256,15 @@ export const module = {
         }
       }).observe(surface.parentNode);
     }
-    function showPreview(on) {
-      surface.hidden = !on;
+    function showScreen() {
+      var on = visiting();
+      if (on) surface.removeAttribute('data-off');
+      else surface.setAttribute('data-off', '');
       if (editor) editor.hidden = on;
       if (!on && editorFrame && editorFrame.contentDocument) editImages(editorFrame.contentDocument);
-      edit.textContent = on ? 'Edit on canvas' : 'Preview';
-      edit.setAttribute('title', edit.textContent);
       fitCanvas();
     }
-    showPreview(true);
-    edit.addEventListener('click', function () { showPreview(selectingPreview || surface.hidden); });
-    function returnToPreview() {
-      // Play listens to this same control to stop a running or pending screen.
-      selectingPreview = true;
-      edit.click();
-      selectingPreview = false;
-    }
+    showScreen();
     canvas.addEventListener('load', function () {
       var doc = canvas.contentDocument;
       if (!doc) return;
@@ -285,7 +294,7 @@ export const module = {
       });
       doc.addEventListener('click', function (event) {
         event.preventDefault();
-        if (docVersion !== renderVersion || (screen.value && screen.value !== studio.state().public_id)) return;
+        if (docVersion !== renderVersion || visiting()) return;
         var part = event.target.closest('[data-question-id]');
         if (part) studio.select(part.getAttribute('data-question-id'));
       });
@@ -536,6 +545,7 @@ export const module = {
       }
       function show() {
         setChoices(screen, rows, previous, 'Section being edited');
+        showScreen();
         ready = true;
         refresh(0);
       }
@@ -637,7 +647,8 @@ export const module = {
       var id = studio.state().public_id;
       var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; })
         .catch(function () { return []; }) : Promise.resolve([]);
-      Promise.all([loadCatalogue(), usage]).then(function (replies) {
+      choicesLoaded = Promise.all([loadCatalogue(), usage]);
+      choicesLoaded.then(function (replies) {
         if (ticket !== contextVersion) return;
         catalogueWarning = replies[0].incomplete ? 'Could not load all saved funnels.' : '';
         populateFunnels(replies[0], replies[1]);
@@ -646,13 +657,12 @@ export const module = {
         if (ticket === contextVersion) message('Could not load the saved funnels.', true);
       });
     }
-    function changeLook() { returnToPreview(); refresh(0); }
+    function changeLook() { refresh(0); }
     if (themePicker) themePicker.addEventListener('change', changeLook);
     if (designPicker) designPicker.addEventListener('change', changeLook);
     picker.addEventListener('change', function () {
       if (themePicker) themePicker.value = '';
       operatorPicked = true;
-      showPreview(true);
       selectFunnel(true, '');
       remember();
     });
@@ -662,7 +672,6 @@ export const module = {
       if (studio.previewContextChanged) studio.previewContextChanged();
       titleChoice(variant);
       remember();
-      returnToPreview();
       if (structure) loadScreens(screen.value);
       else refresh(0);
     });
@@ -670,16 +679,14 @@ export const module = {
       pick.site = site.value;
       titleChoice(site);
       remember();
-      returnToPreview();
       refresh(0);
     });
     frameToggle.addEventListener('change', function () {
       pick.frame = frameToggle.checked;
       remember();
-      returnToPreview();
       refresh(0);
     });
-    screen.addEventListener('change', function () { titleChoice(screen); returnToPreview(); refresh(0); });
+    screen.addEventListener('change', function () { titleChoice(screen); showScreen(); refresh(0); });
     Array.prototype.forEach.call(devices, function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-preview-device') === viewport));
       button.addEventListener('click', function () {
@@ -687,11 +694,10 @@ export const module = {
         setDevice();
         remember();
         Array.prototype.forEach.call(devices, function (other) { other.setAttribute('aria-pressed', String(other === button)); });
-        showPreview(true);
         refresh(0);
       });
     });
-    root.querySelector('[data-preview-refresh]').addEventListener('click', function () { returnToPreview(); loadChoices(); });
+    root.querySelector('[data-preview-refresh]').addEventListener('click', loadChoices);
     open.addEventListener('click', function () {
       if (open.disabled || drawnVersion !== renderVersion) return;
       var tab = window.open('', '_blank');
@@ -738,5 +744,8 @@ export const module = {
     if (window.__LG_INSPECTOR__.on) window.__LG_INSPECTOR__.on('changes', refreshDraft);
     studio.on('saved', loadChoices);
     loadChoices();
+    // The canvas starts as Phone. Once the page's own listeners stand, bring it to the remembered size.
+    if (viewport === 'desktop') Promise.resolve().then(function () { root.querySelector('[data-preview-device="desktop"]').click(); });
+    ${previewOverlayScript}
   }});`,
 } satisfies StudioModule;

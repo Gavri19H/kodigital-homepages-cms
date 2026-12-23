@@ -4121,7 +4121,8 @@ ${workspaceHeader(view, summary, inspector)}
     <div data-rail-funnel hidden><div class="builder-group">Funnel</div>
     ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
-  <main class="builder-desk"><div class="studio-cell-canvas">${canvas}</div>${tool(play)}</main>
+  <main class="builder-desk"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
+  <div class="studio-cell-canvas">${canvas}</div>${tool(play)}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
     ${sectionFields(view, mapsKeyConfigured)}
@@ -4816,6 +4817,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         }
         var previewTheme = typeof canvasThemeId === 'function' ? canvasThemeId() : '';
         if (previewTheme) { previewBody.theme_id = previewTheme; }
+        var previewDesign = document.getElementById('lg-preview-design');
+        if (previewDesign && previewDesign.value) { previewBody.design_id = previewDesign.value; }
         if (previewBody.continue_timing || previewBody.dyn || /"(button_look|hidden_typing|Checkout)"/.test(previewBody.content_json)) {
           previewBody.studio_canvas = true;
           var funnel = document.querySelector('[data-preview-in]'), version = document.querySelector('[data-preview-version]');
@@ -5623,6 +5626,8 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         JSON.stringify(canvasFrameContext()) !== canvasFrameKey) redrawCanvasDraft();
   };
   inspectorApi.studio.on('change', redrawCanvasDraft);
+  var canvasDesignSel = document.getElementById('lg-preview-design');
+  if (canvasDesignSel) { canvasDesignSel.addEventListener('change', redrawCanvasDraft); }
   var canvasThemeSel = document.getElementById('lg-preview-theme');
   if (canvasThemeSel) {
     canvasThemeSel.addEventListener('change', function () {
@@ -8565,7 +8570,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var chip = document.querySelector('[data-studio-validation-chip]');
     if (chip) {
       chip.setAttribute('data-issue-count', String(issues.length));
-      chip.textContent = issues.length === 0 ? 'No issues' : (issues.length === 1 ? '1 issue' : issues.length + ' issues');
+      chip.textContent = ${inspector ? "issues.length ? 'Checks (' + issues.length + ')' : 'Checks'" : "issues.length === 0 ? 'No issues' : (issues.length === 1 ? '1 issue' : issues.length + ' issues')"};
     }
     var list = document.querySelector('[data-studio-validation-list]');
     if (!list) { return; }
@@ -10500,10 +10505,14 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function renderScopeHeader() {
     var header = document.querySelector('${inspector ? "[data-builder-scope]" : "[data-studio-scope-header]"}');${inspector ? `
     var count = document.querySelector('[data-used-count]');
+    var used = document.querySelector('[data-studio-usage]');
+    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' quote' : ' quotes');
     if (count) count.textContent = usageQuoteCount === null ? '' : '· ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');` : ""}
     if (!header) { return; }
     var node = selectedNode();
-    if (scopeState !== 'section' && !node) { scopeState = 'section'; }
+    if (scopeState !== 'section' && !node) { scopeState = 'section'; }${inspector ? `
+    // A choice picked on the canvas changes the selection without a 'select' event: studio/add-part.ts watches this.
+    header.setAttribute('data-scope', scopeState + (node ? ' ' + node.question_id : ''));` : ""}
     var nameEl = header.querySelector('[data-scope-editing-name]');
     var affectsEl = header.querySelector('[data-scope-affects]');
     var whatEl = header.querySelector('[data-scope-what-it-is]');
@@ -20415,7 +20424,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       mapped += live.required_mapped;${inspector ? " if (live.state === 'invalid' || live.state === 'incomplete') { publishable = false; }" : ""}
     }
     var complete = total > 0 && mapped === total;
-    badge.textContent = ${inspector ? "'Mapping ' + mapped + '/' + total" : "'Mapping ' + mapped + ' / ' + total + ' complete'"};
+    badge.textContent = ${inspector ? "'Offer mapping ' + mapped + '/' + total" : "'Mapping ' + mapped + ' / ' + total + ' complete'"};
     badge.setAttribute('data-mapping-complete', complete ? 'true' : 'false');
     badge.setAttribute('data-mapping-total', String(total));
     badge.setAttribute('data-publishable', ${inspector ? "publishable" : "complete"} ? 'true' : 'false');
@@ -22137,7 +22146,7 @@ ${inspector ? "" : `
         // navigation) PATCHes, never double-POSTs.
         if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? `
         saveBtn.disabled = true;
-        emitStudioEvent('saved', { body: res.body });
+        emitStudioEvent('saved', { body: res.body, sectionId: state.public_id, revision: state.revision });
         return Promise.resolve(ownerSave).then(function (complete) {
           saveBtn.disabled = false;
           res.ownersPending = complete === false;
