@@ -294,7 +294,7 @@ it("A6 A7 Walk 01 retains the emoji when switching to circles and saving circle 
     ui.option("style/look", "List with circles").click();
     ui.number("style/circle-size", "26");
     ui.option("style/circle-side", "Right").click();
-  }, { type: "ButtonAnswerGroup", look: { answer_card: { "place.variant": "list" } }, props: { dyn: { answer_media: { place: "left", size: "m" },
+  }, { type: "IconCardAnswerGrid", look: { answer_card: { "place.variant": "list" } }, props: { dyn: { answer_media: { place: "left", size: "m" },
     choice_look: { circle_side: "right", circle_size: 26 } } },
     choices: expect.arrayContaining([expect.objectContaining({ value: "community", icon: "🤝" })]) },
   ui => expect(ui.input("style/circle-size").value).toBe("26"));

@@ -30,6 +30,8 @@ export const bindings: Record<string, Binding> = {
       "props.source", "props.products", "props.picked_first", "props.most_popular", "props.popular_text",
       "props.items", "props.picked_first_by_variant", "props.timed_list", "props.texts.unit",
       "props.texts.plans_label", "props.dyn.vars.spans",
+      // The "Show" row stands in all three Checkout panels (parts-offers.ts, showSwitches).
+      "props.show.plans", "props.show.summary", "props.show.payment", "props.show.guarantee",
     ],
   },
   [content + "warnings-on-this-part"]: { kind: "readonly", source: "check", describe: "part-warnings" },

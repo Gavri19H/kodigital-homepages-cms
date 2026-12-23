@@ -73,7 +73,7 @@ it.each([
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
   expect(panel.hidden).toBe(false);
   for (const [, control] of fields) {
-    const input = panel.querySelector(`[data-insp-control="${entry}/content/${control}"] [data-insp-input]`);
+    const input = panel.querySelector(`[data-insp-control="${entry}/content/${control}"]`)!.querySelector("[data-insp-input]");
     expect(input?.value).toBe("");
   }
   const collected = client.collect(node);

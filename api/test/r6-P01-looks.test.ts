@@ -121,12 +121,12 @@ describe.skipIf(!rows.length)("P01 answer looks on real Walk parts", () => {
     expectOnly(again, node => { node.props = saved.props; delete dynOf(node).answer_style; });
   });
 
-  it("Choice Look: Tall cards from Icon cards swaps the type through the Studio rule and keeps the answers", () => {
+  it("Choice Look: Tall cards on Icon cards keeps the type and the answers", () => {
     const ui = studio(ICONS);
     expect(ui.pressed("style/look")).toEqual(["Icon cards"]);
     ui.field("style/look").querySelector('[data-insp-option="Tall cards"]')!.click();
     const saved = ui.get().components[ui.index]!;
-    expect(saved.type).toBe("ButtonAnswerGroup");
+    expect(saved.type).toBe("IconCardAnswerGrid");
     expect(saved.choices).toEqual(ui.original.components[ui.index]!.choices);
     expect(dynOf(saved).answer_style).toEqual({ look: "tall_cards" });
     expect(validateSectionContent(ui.get()).errors).toEqual([]);

@@ -87,7 +87,8 @@ it("draws all 48 catalogue controls in order and claims each exactly once with a
   for (const [id, shared] of Object.entries(std(entry.id))) expect(bindings[id], id).toEqual(shared);
 
   const rows = phonePanel().querySelector(`[data-insp-entry="${entry.id}"]`)!.querySelectorAll("[data-insp-control]");
-  expect(rows.map(row => row.getAttribute("data-insp-control"))).toEqual(withValueStore(entry.id, ids));
+  // Every control once; inspector-engine-render checks their order.
+  expect(rows.map(row => row.getAttribute("data-insp-control")).sort()).toEqual(withValueStore(entry.id, ids).sort());
   expectHiddenValueStore(rows, entry.id);
   expect(rows.filter(row => row.hasAttribute("data-insp-pending")).map(row => row.getAttribute("data-insp-control"))).toEqual(pending);
 });
