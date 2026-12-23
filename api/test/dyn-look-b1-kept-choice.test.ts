@@ -4,6 +4,10 @@
 // admin route, drawn by the real visitor page: one HTML with its sheets for every width.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { savedThemeSample } from "../src/admin/leadgen/inspector/conformance";
+import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { FOLLOW_TEMPLATE, renderControl } from "../src/admin/leadgen/inspector/render";
+import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import admin from "../src/admin/router";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { todayRenderer } from "./helpers/dyn-look-base";
@@ -129,5 +133,43 @@ describe("newer engine", () => {
     expect.soft(await page() === plain, "saved again").toBe(true);
     await save(frameOf());
     expect.soft(await page() === fromTheme, "following again").toBe(true);
+  });
+});
+
+describe("Follow the template", () => {
+  it.each(CASES)("$control: takes back every pick, also one stored as a look", async ({ key, empty, template: below, other }) => {
+    template("leadgen_funnels", { [key]: below });
+    store(frameOf(), { engine: "dyn" });
+    const fromTemplate = await page();
+    for (const pick of [other, empty]) {
+      await save(frameOf({ [key]: pick }));
+      expect(await page() === fromTemplate, pick).toBe(false);
+      const shown = await save(frameOf({ [key]: null }));
+      expect(shown.progress).toEqual({ style: "bar" });
+      expect(stored()).toEqual({ progress: { style: "bar" }, looks: undefined });
+      expect(await page() === fromTemplate, `after ${pick}`).toBe(true);
+    }
+  });
+
+  it.each(CASES)("$control: works on the older engine too", async ({ key, empty }) => {
+    store(frameOf({ [key]: empty }), null);
+    await save(frameOf({ [key]: null }));
+    expect(stored().progress).toEqual({ style: "bar" });
+  });
+
+  it.each(CASES)("$control: the row offers it once, and picking it sends null only for a stored value", ({ control, key, empty }) => {
+    const bindings = Object.assign({}, ...SPEC_FILES.map(file => file.bindings));
+    const collected = (record: Obj, pick: string) => {
+      const state = load(record, { live: false });
+      touch(state, control);
+      return collect(state, bindings, () => pick, () => undefined).record as Obj;
+    };
+    expect(collected(frameOf({ [key]: empty }), FOLLOW_TEMPLATE).progress[key]).toBeNull();
+    expect(collected(frameOf(), FOLLOW_TEMPLATE).progress).toEqual({ style: "bar" });
+    const rows = (list: readonly any[]): any[] => list.flatMap(row => [row, ...rows(row.items ?? [])]);
+    const offered = CATALOGUE.flatMap(entry => rows(entry.controls)).filter(row => bindings[row.id]?.kind === "scalar"
+      && renderControl(row, bindings[row.id]).split(`data-insp-option="${FOLLOW_TEMPLATE}"`).length === 2).map(row => row.id);
+    expect(offered).toContain(control);
+    expect(offered).toHaveLength(CASES.length);
   });
 });

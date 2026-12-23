@@ -60,7 +60,8 @@ import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, looklessChoice, shownField, writeFrameEdits, type LookEdit,
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, looklessChoice, shownField, takeFollows, writeFrameEdits,
+  type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
@@ -271,7 +272,8 @@ async function contradictedChoices(c: AdminContext, funnel: LeadgenFunnelRow, ra
 export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
   const stored = parsedJsonRecord(funnel.frame_config_json);
-  const edits = frameLookEdits(stored, raw, theme["looks"]);
+  const follows = takeFollows(raw);
+  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(follows);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
   if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
   const through = edits.length
@@ -315,7 +317,8 @@ function templateLooksThrough(funnel: LeadgenFunnelRow, stored: Record<string, u
   const through = edits.length ? writeFrameEdits(funnel.public_id, theme, merged, edits) : undefined;
   const nextTheme = through?.theme ?? theme;
   return { frame: frameWithoutEchoes(stored, through?.frame ?? merged, nextTheme["looks"]),
-    themeJson: through && JSON.stringify(nextTheme), // A choice without a look value ("Medium") is stored in the frame, but it is a look the person set all the same.
+    themeJson: through && JSON.stringify(nextTheme),
+    // A choice without a look value ("Medium") is stored in the frame, but it is a look the person set all the same.
     replaced: frameLookRows.filter(row => inFrame.includes(row) || (through && edits.some(edit => edit.row === row))).map(row => lookName(row.control)) };
 }
 

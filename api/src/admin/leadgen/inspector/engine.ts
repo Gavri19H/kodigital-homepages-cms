@@ -710,6 +710,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (match) {
         stored = match.stored;
         value = match.option;
+      } else if (stored === null && binding.owner === 'frame') {
+        value = 'Follow the template';
       } else if (stored !== undefined) {
         value = undefined;
         custom = true;
