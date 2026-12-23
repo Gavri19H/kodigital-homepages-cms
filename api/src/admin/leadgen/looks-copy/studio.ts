@@ -108,7 +108,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const picker = add(label, "select");
     picker.setAttribute("data-here-role", "");
     for (const choice of choices) add(picker, "option", choice.label).value = choice.role;
-    picker.value = choices[0]!.role;
+    // Opens on the part's own look, not on a role that is drawn beside it.
+    const beside = ["field_label", "error_text", "pinned_bar", "answer_list", "chart_label", "slot"];
+    picker.value = (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
     const tabs = add(root, "fieldset");
     const save = add(root, "button", "Save");
     save.setAttribute("type", "button");
