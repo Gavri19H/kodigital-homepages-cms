@@ -211,7 +211,8 @@ it("remembers the switch across Studio openings and still works when browser sto
 });
 
 it("keeps the real save body, content_json and visitor HTML byte-identical with the switch on or off", () => {
-  expect(spec.bindings[control]).toBeUndefined();
+  expect(spec.bindings[control]).toEqual({ kind: "widget", widget: "saved-values", covers: [control], owns: [] });
+  expect(spec.pending).not.toContain(control);
   const content = contentOf();
   const visitor = renderSectionComponents(content.components, design);
   const ui = studio(content);
