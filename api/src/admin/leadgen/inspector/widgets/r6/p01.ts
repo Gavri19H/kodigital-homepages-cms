@@ -17,7 +17,7 @@ import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
 // C-12: On phones is the catalogue's chips row (not the older drop-down), on both entries.
 const PICS_CONTROLS = ["part-choice/style/look", "part-picture-answers/style/look",
   "part-choice/style/picked-answer-looks", "part-picture-answers/style/picked-answer-looks",
-  "part-choice/style/on-phones", "part-picture-answers/style/on-phones"];
+  "part-choice/style/on-phones", "part-picture-answers/style/on-phones", "part-choice/content/answer-type"];
 function findControl(controls: readonly CatalogueControl[], id: string): CatalogueControl | undefined {
   for (const control of controls) {
     if (control.id === id) return control;
@@ -67,7 +67,7 @@ const looks = String.raw`
   var PICTURE_LOOKS = ${JSON.stringify(PICTURE_LOOK_VALUES)};
   var PICKED_LOOKS = ${JSON.stringify(PICKED_VALUES)};
   var PHONE_COLS = ${JSON.stringify(PHONE_COLS)};
-  var LOOK_USES = ['choice-look', 'picture-look', 'picked-look', 'phone-cols'];
+  var LOOK_USES = ['choice-look', 'choice-type', 'picture-look', 'picked-look', 'phone-cols'];
   function dynGroup(record, key) {
     var dyn = record && record.props && record.props.dyn;
     return dyn && dyn[key] && typeof dyn[key] === 'object' ? dyn[key] : {};
@@ -139,7 +139,7 @@ const looks = String.raw`
     if (!swapped) {
       setGroup(node, oldGroup, 'subtitles', oldSubtitles);
       setGroup(node, 'answer_style', 'look', hadTall ? 'tall_cards' : undefined);
-      press(slot.buttons, current);
+      press(slot.buttons, slot.shown);
     }
   }
   function mountLook(slot, ctx, use) {
@@ -150,7 +150,7 @@ const looks = String.raw`
       button.addEventListener('click', function (event) {
         event.stopPropagation();
         var name = button.value;
-        if (use === 'choice-look') { swapChoiceLook(slot, ctx, name); return; }
+        if (use === 'choice-look' || (use === 'choice-type' && name !== slot.shown)) { swapChoiceLook(slot, ctx, name); return; }
         // X9 (C-33): the picture Look is a toggle. The pressed look clicked again is cleared: a look picked here goes
         // back to what is stored (original bytes); the stored look itself is removed ('' = no look, the plain tile).
         if (use === 'picture-look') {
@@ -177,7 +177,8 @@ const looks = String.raw`
   function populateLook(record, slot, use) {
     slot.pick = undefined;
     slot.lookPick = undefined;
-    slot.shown = use === 'choice-look' ? choiceLookOf(record) : use === 'picture-look' ? pictureLookOf(record) :
+    slot.shown = use === 'choice-look' ? choiceLookOf(record) :
+      use === 'choice-type' ? (record.type === 'IconCardAnswerGrid' ? 'Icon cards' : 'Buttons') : use === 'picture-look' ? pictureLookOf(record) :
       use === 'phone-cols' ? phoneColsOf(record) : pickedLookOf(record);
     press(slot.buttons, slot.shown);
   }

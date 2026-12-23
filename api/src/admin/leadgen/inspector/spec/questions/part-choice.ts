@@ -69,6 +69,9 @@ const choiceBindings: Record<ControlId, Binding> = {
   [choiceId("style/look")]: {
     kind: "widget", widget: "r6-p01", covers: [choiceId("style/look")], owns: ["props.dyn.answer_style"], config: { use: "choice-look" },
   },
+  // CRB-006 (INT §21): what kind of part the answers are is content, not a look. The Studio's swap rule changes the
+  // type; the setting stores nothing of its own and writes no look key.
+  [choiceId("answer-type")]: { kind: "widget", widget: "r6-p01", covers: [choiceId("answer-type")], owns: [], config: { use: "choice-type" } },
   // R5-A4 (owner 2026-12-10): Circle side on List with circles. Left = no setting; the validator refuses
   // circle_side on any other look, so the row shows only while Look reads "List with circles".
   [choiceId("style/circle-side")]: choiceField("props.dyn.choice_look.circle_side", "dynamic/l2/choice-look.ts:76", {
