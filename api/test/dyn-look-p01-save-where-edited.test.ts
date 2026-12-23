@@ -353,3 +353,50 @@ it("R7-121 · the None inset never leaks", async () => {
     }
   }
 }, 45_000);
+
+it("R7-121 · None at zero phone margin keeps equal gutters in every place", async () => {
+  const db = await frameFixture("bare", true);
+  const { page } = await openVisitor(db);
+  const editor = await page.context().newPage();
+  const url = `https://editor.invalid/admin/leadgen/sections/${SEC.a}/edit?quote_id=${quote}`;
+  const question = `${slot} [data-lg-section-id="${SEC.a}"] .lg-headline`;
+
+  for (const width of [390, 375]) {
+    async function check(place: string, view: Page | ReturnType<Page["frameLocator"]>) {
+      const heading = view.locator(question).first();
+      await heading.waitFor({ state: "visible" });
+      const { viewport, left, right } = await heading.evaluate(node => {
+        const viewport = node.ownerDocument.defaultView!.innerWidth;
+        const rect = node.getBoundingClientRect();
+        return { viewport, left: rect.left, right: viewport - rect.right };
+      });
+      const label = `${place} at ${width}: left ${left}px, right ${right}px`;
+      expect.soft(viewport, label).toBe(width);
+      expect.soft(left, label).toBeGreaterThan(0);
+      expect.soft(right, label).toBeGreaterThan(0);
+      expect.soft(Math.abs(left - right), label).toBeLessThanOrEqual(1);
+    }
+
+    await page.setViewportSize({ width, height: 900 });
+    expect((await page.reload())?.status(), `visitor page at ${width}`).toBe(200);
+    await check("visitor page", page);
+
+    // Studio opens in Preview. Give the edit canvas room to fit the phone and size
+    // only the iframe viewports in the parent, leaving each funnel document untouched.
+    expect((await editor.goto(url))?.status(), `editor at ${width}`).toBe(200);
+    await editor.addStyleTag({ content: `
+      .studio-cell-canvas { width: 100% !important }
+      iframe.studio-preview-canvas, #lg-studio-canvas-frame, .studio-play-surface iframe { width: ${width}px !important }
+    ` });
+    await check("Preview", editor.frameLocator("iframe.studio-preview-canvas"));
+
+    await editor.locator("details.builder-context > summary").first().click();
+    await editor.locator(".studio-preview-edit").first().click();
+    await check("editor canvas", editor.frameLocator("#lg-studio-canvas-frame"));
+
+    await editor.locator("[data-play-screen]").click();
+    await editor.locator("[data-play-status]", { hasText: "Playing" }).waitFor({ state: "attached" });
+    const play = editor.frameLocator(".studio-play-surface iframe");
+    await check("Play", play.frameLocator('iframe[title="Playing screen"]'));
+  }
+}, 45_000);
