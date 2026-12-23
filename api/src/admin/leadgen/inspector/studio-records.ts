@@ -5,6 +5,7 @@ import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
 import { funnelOwnBody } from "../../../public/leadgen/dynamic/r6-m02/funnel-look";
 import { RESET_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
+import FUNNEL_LOOK_ROLES from "../../../public/leadgen/look/funnel-look-roles.json";
 import type { sectionRowToApi } from "../sections-handlers";
 import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
@@ -908,8 +909,11 @@ export function studioRecordsScript(): string {
     var funnelOwnBody = ${embedFn(funnelOwnBody)};
     Array.prototype.forEach.call(root.querySelectorAll('[data-insp-entry]'), function (panel) {
       var id = panel.getAttribute('data-insp-entry');
-      if (own(looks, id)) return;
       var row = panel.querySelector('[data-insp-control="' + id + '/style/look-for-the-whole-funnel"]');
+      // No Card part draws card_defaults, only the main card of each screen does: the press would change something else
+      // than it says. The box is back once the kind is listed and the press writes the Card's own look.
+      if (row && id === 'part-card' && ${JSON.stringify(FUNNEL_LOOK_ROLES)}.indexOf('info_card') === -1) row.hidden = true;
+      if (own(looks, id)) return;
       if (row && !(inspector.installPartLook && inspector.installPartLook(row, id))) row.hidden = true;
     });
     function partLook(ctx) {
