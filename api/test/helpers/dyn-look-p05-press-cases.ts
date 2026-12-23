@@ -13,11 +13,13 @@ export const cardListed = () => (JSON.parse(code("public/leadgen/look/funnel-loo
 export const PRESS_KINDS = ["choice", "picture-answers", "multi-select", "yes-no", "dropdown", "number", "date", "address", "free-text", "tick-box", "question-group", "contact",
   "headline", "highlight", "trust", "loading-steps", "ring-loader", "line-chart", "bars-chart", "cycle", "rating", "timer", "plan-stages", "plan-cards", "checkout",
   "addon-offer", "get-app", "iconlist", "amount", "phone", "reviews", "text"];
-/** Pressed by a case of their own, which can be held. Create account has none yet, so it is not here. */
+/** Pressed by a case of their own, which can be held. */
 export const BESIDE = "the press before its kind is listed, %s: this funnel gets the look beside its saved theme, which stays";
 export const CARD_LISTED_NAME = "Card: %s";
+export const ACCOUNT = "the press on part-create-account: another account form draws the look on the visitor page, and Reset clears the pressed one";
 const OWN_CASE: Record<string, { name: string; runs: () => boolean }> = {
   "part-button": { name: BESIDE.replace("%s", "part-button"), runs: besideTheme },
+  "part-create-account": { name: ACCOUNT, runs: () => true },
   "part-card": { name: CARD_LISTED_NAME, runs: cardListed },
 };
 /** The case that presses the button of `entry`, or undefined when there is none or it is held. */

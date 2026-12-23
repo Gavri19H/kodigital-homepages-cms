@@ -18,7 +18,7 @@ import { rowRoles } from "../src/public/leadgen/look/project";
 import { setup } from "./helpers/dyn-look-check7-pages";
 import { captures, closePages, differences, measure, part, put, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
-import { BESIDE, CARD_LISTED_NAME, PRESS_KINDS, besideTheme, cardListed } from "./helpers/dyn-look-p05-press-cases";
+import { ACCOUNT, BESIDE, CARD_LISTED_NAME, PRESS_KINDS, besideTheme, cardListed } from "./helpers/dyn-look-p05-press-cases";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -514,7 +514,30 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     old({});
     expect(between(before, 0, await draw(first, [plain])), "without the stored look it draws as before").toEqual([]);
   }, TIMEOUT);
-  it.todo("the press on part-create-account: its look is stored on the screen, which the drawing here cannot hold");
+  // Create account is a whole screen: its look stands in the screen's own settings, not on a part. The other form is the same
+  // screen without a look of its own. Planted: as above, the stored look is taken away again.
+  it(ACCOUNT, async () => {
+    shipped();
+    const entry = "part-create-account", id = editor.ids.sections[entry]!, was = sql("SELECT content_json, dyn_json FROM leadgen_sections WHERE public_id = ?", id)[0]!;
+    const form = () => JSON.parse(sql("SELECT dyn_json FROM leadgen_sections WHERE public_id = ?", id)[0]!.dyn_json ?? "{}") as Obj;
+    const parts = JSON.parse(was.content_json).components as Obj[];
+    const looks = [...new Set(Object.values(captures()[`${entry}/style/look-for-the-whole-funnel`] ?? {}).flat().map(w => w.path.replace(`${entry}.`, "")))].filter(path => read(form(), path.replace("dyn.", "")) !== undefined);
+    expect(looks, "the fixture form holds looks to give").not.toEqual([]);
+    const changes = (a: Seen, b: Seen) => parts.flatMap((_, i) => between(a, i, b)), before = await draw(first, parts);
+    try {
+      await press(entry, first);
+      expect.soft(asked, "one question").toHaveLength(1);
+      const after = await draw(first, parts);
+      expect.soft(changes(before, after).filter(l => /\[page \d+\]$/.test(l)), "the other form draws the look").not.toEqual([]);
+      await press(entry, first, "reset");
+      await editor.save();
+      expect.soft(looks.filter(path => read(form(), path.replace("dyn.", "")) !== undefined), "values Reset leaves on the pressed form").toEqual([]);
+      expect.soft(changes(after, await draw(first, parts)), "Reset on one form leaves the other as it was").toEqual([]);
+    } finally { editor.db.prepare("UPDATE leadgen_sections SET dyn_json = ? WHERE public_id = ?").run(was.dyn_json, id); }
+    for (const r of start) editor.db.prepare(`UPDATE ${r.table} SET ${r.column} = ? WHERE id = ?`).run(r.json, r.id);
+    old({});
+    expect(changes(before, await draw(first, parts)), "without the stored look it draws as before").toEqual([]);
+  }, TIMEOUT);
 
   P01_READ.it(P01_READ.name("old data reads as the theme's look, a part's own value as different here"), async () => {
     const panel = async () => {
