@@ -28,7 +28,7 @@
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
-import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/index";
+import { funnelLooksOf, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
@@ -6305,8 +6305,8 @@ export function renderComposedVariantPreview(
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
     (hasHeaderParts && composition ? dynamicPageCss(liveConfig, input.themeRecord ?? null, composition.effectiveTokens.roles,
-      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
-      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) : "") +
+      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
+      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) : "") +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 

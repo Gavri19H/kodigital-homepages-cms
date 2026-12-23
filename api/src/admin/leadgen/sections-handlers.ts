@@ -35,12 +35,12 @@ import {
 // fail-safe fork) — parity by construction, never a fork.
 import { DYN_DIMMED_BUTTON_CSS, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
+import { hasStoredLooks } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition, LeadgenFrameSource } from "../../public/leadgen/serve";
 import {
-  LG_BANNERS_MOUNT_HTML,
-  renderLegacyShell,
+  LG_BANNERS_MOUNT_HTML, renderLegacyShell,
   renderQuoteFrame,
 } from "../../public/leadgen/designs/frame";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
@@ -3223,7 +3223,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...liveConfig, header: projectedHeader } : liveConfig,
       (pickedThemeRecord ?? frame.themeRecord ?? null) as ThemeRecord & ThemeRecordDyn | null,
       canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
-        (themeTokens ?? frame.composition?.effectiveTokens)?.design, !!(levels.saved || levels.funnel)) + stuckLayoutResetCss(frame.design.breakpoints),
+        (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
       frame.funnelDyn, renderDesign, levels, undefined, pageEngine.marker) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress

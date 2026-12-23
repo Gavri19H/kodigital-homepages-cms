@@ -1141,6 +1141,11 @@ export function funnelLooksOf(themeJson: unknown): Looks | undefined {
   return isObj(theme) && isObj(theme.looks) ? theme.looks as Looks : undefined;
 }
 
+export function hasStoredLooks({ saved, funnel }: { saved?: Looks; funnel?: Looks }): boolean {
+  return [saved, funnel].some(level => level && Object.values(level).some(values =>
+    isObj(values) && Object.keys(values).length > 0));
+}
+
 /** The saved theme's looks overlaid by the funnel's own, per role and key: the funnel's value wins (owner ruling D9),
  *  custom_styling included. Inputs are not changed. */
 export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {

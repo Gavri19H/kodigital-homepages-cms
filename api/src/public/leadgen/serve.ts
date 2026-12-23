@@ -59,8 +59,7 @@ import { cacheExecutionCtx } from "../html-pipeline";
 import { escapeHtml } from "../../editor/sanitize";
 import { REDIRECT_PAGE_SCRIPT } from "./redirect/page-script";
 import {
-  resolveActivatedFunnel,
-  resolveActivatedFunnelByVariant,
+  resolveActivatedFunnel, resolveActivatedFunnelByVariant,
   resolveEntryRedirect,
   parseUtmFromLandingUrl,
   resolveEffectiveFrameOnly,
@@ -96,6 +95,7 @@ import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
+import { hasStoredLooks } from "./look/css";
 import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { markupRecord } from "./look/reader";
@@ -1515,7 +1515,7 @@ function renderFunnelShell(
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
         looks, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.

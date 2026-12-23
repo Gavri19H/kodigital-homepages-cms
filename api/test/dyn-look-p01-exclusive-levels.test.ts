@@ -124,7 +124,10 @@ async function editor(scope: LookScope) {
   }
   return async (changes: LookValues): Promise<Looks> => {
     const result = await saveLooks([{ scope, targetId, part, role: card.role, changes }], {
-      scope, admin: ADMIN, fetch: async (url, init) => admin.request(new URL(url).pathname, init, bindings),
+      scope, admin: ADMIN, fetch: async (url, init) => {
+        const { pathname, search } = new URL(url);
+        return admin.request(pathname + search, init, bindings);
+      },
     });
     expect(result).toMatchObject({ ok: true, refused: [] });
     expect(result.written).toHaveLength(1);

@@ -875,13 +875,10 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
   };
   const load = async (kind: RecordKind, targetId: string, url: string) => {
     const key = recordKey(kind, targetId);
-    const existing = records.get(key);
-    if (existing) return existing;
+    if (records.has(key)) return;
     const { body, version, tagged, frameRecord } = await read(kind, url);
-    const record = { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged, frameRecord,
-      version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() };
-    records.set(key, record);
-    return record;
+    records.set(key, { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged, frameRecord,
+      version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() });
   };
   const reject = ({ index, change }: Edit, reason: string, phase: RefusalPhase) => {
     const keys = Object.keys(change.changes);
@@ -897,13 +894,8 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     for (const { change: { scope, targetId } } of edits) {
       const id = encodeURIComponent(targetId);
       if (scope === "funnel") {
-        const funnel = await load(scope, targetId, `${LG}/funnels/${id}/theme`);
-        const frame = await load("frame", targetId, `${LG}/funnels/${id}/frame`);
-        // A transport can omit ?looks=1. The versioned frame snapshot also carries the stored theme.
-        if (!funnel.before.looks && frame.frameRecord && frameThemeTag(frame.beforeVersion) === funnel.beforeVersion) {
-          const looks = parseObj(frame.frameRecord.theme_json).looks;
-          if (isObj(looks)) funnel.before = funnel.current = { ...funnel.before, looks };
-        }
+        await load(scope, targetId, `${LG}/funnels/${id}/theme`);
+        await load("frame", targetId, `${LG}/funnels/${id}/frame`);
       } else {
         await load(scope, targetId, `${LG}/${scope === "theme" ? "themes" : "sections"}/${id}`);
       }
