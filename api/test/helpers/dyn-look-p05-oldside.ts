@@ -661,8 +661,8 @@ async function showTab(page: Page, { row: id, entry }: Control): Promise<void> {
 /** Opens a page; the local copy restarts itself now and then, so a refused connection is tried again for a minute. */
 async function visit(page: Page, url: string): Promise<void> {
   for (let i = 0; ; i++) {
-    try { await page.goto(url, { waitUntil: "load" }); return; } catch (e) {
-      if (i === 30 || !/ERR_(CONNECTION|EMPTY|SOCKET)|interrupted by another navigation/.test(String(e))) throw e;
+    try { await page.goto(url, { waitUntil: "load", timeout: 25000 }); return; } catch (e) {
+      if (i === 30 || !/ERR_(CONNECTION|EMPTY|SOCKET)|interrupted by another navigation|Timeout/.test(String(e))) throw e;
       await page.waitForTimeout(2000);
     }
   }
@@ -692,10 +692,10 @@ async function drive(context: BrowserContext, place: Place, control: Control, ou
     await visit(page, url);
     await place.open(page, control);
     // A row can be drawn before its record has been read (a quote's settings, the funnel list): wait until two readings
-    // in a row are the same and something in it can be used, at most 4 seconds.
+    // in a row are the same and something in it can be used, at most 12 seconds.
     let shown: Field[] | string = "", last = "";
-    for (let i = 0; i < 16; i++) {
-      if (i === 8 && typeof shown === "string") await place.open(page, control); // the page may have opened its own first screen since
+    for (let i = 0; i < 48; i++) {
+      if (i % 16 === 8 && typeof shown === "string") await place.open(page, control); // the page may have opened its own first screen since
       shown = await fieldsOf(page, control.row);
       const text = JSON.stringify(shown);
       if (typeof shown !== "string" && text === last && (control.readonly || shown.some(f => !f.disabled))) break;
@@ -793,8 +793,9 @@ async function drive(context: BrowserContext, place: Place, control: Control, ou
     };
     for (const { name } of samples) {
       if (one !== undefined && name !== one) continue;
-      // A second try for a page that was still loading or a copy that was restarting; what fails twice is reported.
-      const got = await once(name).catch(() => { watch.take(); return once(name); }).catch(e => { watch.take(); fail(e, name); });
+      // Two more tries for a page that was still loading or a copy that was restarting; what fails three times is reported.
+      const again3 = async () => { watch.take(); await page.waitForTimeout(1500); return once(name); };
+      const got = await once(name).catch(again3).catch(again3).catch(e => { watch.take(); fail(e, name); });
       if (!got) continue;
       const { stored, writes, ...how } = got;
       (out.captures[control.id] ??= {})[name] = neutral(stored, { ...known, ...place.names?.() });
@@ -838,9 +839,9 @@ async function main(argv: string[]): Promise<void> {
   const call: Call = async (method, path, body) => {
     const send = () => fetch(`${base}/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body) });
-    // The local copy restarts itself now and then: wait for it, at most a minute.
+    // The local copy restarts itself now and then (no answer, or "Network connection lost"): wait for it, at most a minute.
     let res = await send().catch(() => null);
-    for (let i = 0; i < 30 && !res; i++) { await new Promise(done => setTimeout(done, 2000)); res = await send().catch(() => null); }
+    for (let i = 0; i < 30 && (!res || res.status === 500); i++) { await new Promise(done => setTimeout(done, 2000)); res = await send().catch(() => null); }
     if (!res) throw new Error(`${method} ${path}: the local copy does not answer`);
     const text = await res.text();
     if (!res.ok) throw new Error(`${method} ${path} was refused (${res.status}): ${text.slice(0, 400)}`);
