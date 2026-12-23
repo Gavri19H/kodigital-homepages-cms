@@ -46,12 +46,17 @@ export const inspectorLayoutScript = `(function () {
       // Picture tiles, and choices where several can be on, keep their own form.
       if (list.length < 2 || list.some(function (b) { return b.children.length; }) || group.closest('[data-insp-several]')) {
         group.removeAttribute('data-insp-form');
+        group.inspShape = '';
         return;
       }
       var room = group.clientWidth;
       if (!room) return;
       pen.font = '600 10.5px ' + getComputedStyle(list[0]).fontFamily;
       var need = list.reduce(function (sum, b) { return sum + pen.measureText(b.textContent.trim()).width + 8; }, 2);
+      // Another script may answer every write in its rows (inspector/adapter.ts), so the same buttons are measured once.
+      var same = [room, need].concat(list.map(function (b) { return b.textContent; })).join('|');
+      if (group.inspShape === same) return;
+      group.inspShape = same;
       group.setAttribute('data-insp-form', need <= room ? 'joined' : 'chips');
       if (group.scrollWidth > group.clientWidth) group.setAttribute('data-insp-form', 'chips'); // a word would be cut off
     }
