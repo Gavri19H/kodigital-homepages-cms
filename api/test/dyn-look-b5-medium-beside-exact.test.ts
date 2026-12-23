@@ -1,8 +1,13 @@
 // B5-1 (S0, REQUESTS line 2592 (B)): with an exact answer text size the chip "Medium" still showed as picked. The two are
 // stored under two keys of which only one can be there (shape.v2.json exclusive_pairs), and the read-back looked at the chip's own.
-// One rule for every such pair. Red on the base: cases 1 and 4. The pairs of dyn-look-p05-one-value drive it too (P05_RUN_HELD=1).
+// One rule for every such pair, tried on every part control of every pair (P01's and S0's condition, 23 Dec). Red on the base:
+// the cases of text.size + text.scale, of size.height + size.min_height, 1 and 4. The pairs of dyn-look-p05-one-value drive it too (P05_RUN_HELD=1).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { rowsFor } from "../src/public/leadgen/look/map/index";
+import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
+import { inspectorBootstrapJson } from "../src/admin/leadgen/inspector/engine";
+import { rowDestinations } from "../src/public/leadgen/look/binding-fields";
+import { MAP_ROWS, rowsFor } from "../src/public/leadgen/look/map/index";
+import shape from "../src/public/leadgen/look/shape.v2.json";
 import { partReadBack, writePartEdits } from "../src/public/leadgen/look/write-through";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
@@ -16,6 +21,37 @@ function readBack(part: string, edits: [name: string, value: string | number][])
   for (const [name, value] of edits) saved = writePartEdits(saved as never, [{ row: rows.find(r => r.control === `${part}/${name}`)!, nodePath: [0], value }], rows);
   return (partReadBack(saved as never, rows) as { components: [View] }).components[0];
 }
+
+/** A legal value of each key that stands in a pair. A new pair without one fails here, so it can't slip by. */
+const SAMPLE: Record<string, unknown> = { "text.size": 17, "text.scale": 1.1, "size.height": "80px", "size.min_height": 80 };
+const leaf = (node: unknown, path: string) => { const segs = path.split("."), last = segs.pop()!; return { home: segs.reduce<any>((v, k) => v?.[k], node), last }; };
+
+describe.each(shape.exclusive_pairs as [string, string][])("the pair %s and %s", (a, b) => {
+  /** Every part control with steps that writes one of the two, with the key that would win over it. */
+  const cases = MAP_ROWS.filter(row => row.kind === "look" && row.look_kind === "preset" && row.binding.owner === "part" && row.binding.kind !== "widget")
+    .flatMap(row => rowDestinations(row).filter(d => d.key === a || d.key === b).map(d => ({ row, role: d.role as string, rival: d.key === a ? b : a })))
+    .filter((c, i, all) => all.findIndex(o => o.row === c.row && o.role === c.role && o.rival === c.rival) === i);
+
+  it("has a value here and a control with steps", () => {
+    expect([SAMPLE[a], SAMPLE[b]]).not.toContain(undefined);
+    expect(cases.length).toBeGreaterThan(0);
+  });
+
+  it("the rival stored: no step is the value; nothing stored: the default stays the value; picking the default takes the rival out", () => {
+    const wrong: string[] = [], drops = JSON.parse(inspectorBootstrapJson()).presetLooks as Record<string, Record<string, string[]>>;
+    for (const { row, role, rival } of cases) {
+      if (!Object.hasOwn(ADD_PART_TYPES, row.entry)) { wrong.push(`${row.control}: no plain part to try it on`); continue; }
+      const plain = makePart(row.entry, 1), old = leaf(plain, row.binding.path);
+      if (old.home) delete old.home[old.last]; // the plain part may come with a step already chosen
+      const flagged = (look?: unknown) => ((partReadBack({ components: [{ ...plain, ...(look !== undefined && { look }) }] }, rowsFor(row.entry)) as
+        { components: [View] }).components[0].unmatched_presets ?? []).includes(row.control);
+      if (!flagged({ [role]: { [rival]: SAMPLE[rival] } })) wrong.push(`${row.control}: a step shows beside ${rival}`);
+      if (flagged()) wrong.push(`${row.control}: the default is not the value on a plain part`);
+      if (!drops[row.control]?.[role]?.includes(rival)) wrong.push(`${row.control}: the default leaves ${rival} stored`);
+    }
+    expect(wrong).toEqual([]);
+  });
+});
 
 describe.each(["part-picture-answers", "part-multi-select"])("read-back, %s", part => {
   it("1. an exact size: no chip is the value", () => {
