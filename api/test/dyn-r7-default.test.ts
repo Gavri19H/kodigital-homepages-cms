@@ -81,7 +81,7 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
   for (const path of [edit!, "sections/new"]) {
     const content = (await get(path)).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
     for (const marker of ['data-builder-studio>', 'class="studio-cell-canvas"', 'class="studio-preview-canvas"',
-      'id="lg-section-save"', 'id="lg-section-headline"', 'id="lg-preview-theme"', 'data-studio-mapping-badge ']) {
+      'id="lg-section-save"', 'id="lg-section-headline"', 'data-studio-mapping-badge ']) {
       expect(content.split(marker).length - 1, marker).toBe(1);
     }
     for (const marker of ['id="lg-preview-frame"', 'data-studio-drawer-panel="preview"', 'class="studio-question-strip"',
@@ -90,8 +90,31 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
       expect(content.includes(marker), marker).toBe(false);
     }
     const controls = miniDocument(content.slice(0, content.indexOf("data-insp-legacy")));
-    expect(controls.querySelectorAll("[data-builder-scope] [data-scope-pill]").map(n => n.getAttribute("data-scope-pill")))
-      .toEqual(["frame", "section", "component", "choice"]);
+    // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): ‹ Sections · name · status · Used in N quote ·
+    // Checks · ⋯ · ▶ Preview · Save, and nothing else: no "Preview in", no Phone / Desktop, no scope pills (PLAN-P07 WI-01 + WI-14a).
+    const bar = controls.querySelector("[data-studio-topbar]")!;
+    const order = [
+      bar.all().find(n => n.textContent.trim() === "‹ Sections"), bar.querySelector("#lg-section-name"), bar.querySelector("[data-studio-status]"),
+      ...(path === edit ? [bar.all().find(n => /^used in\b/i.test(n.textContent.trim()))] : []), // a new section is in no quote yet
+      bar.querySelector("[data-studio-validation-chip]"), bar.all().find(n => n.textContent.trim() === "⋯"),
+      bar.all().find(n => n.textContent.trim() === "▶ Preview"), bar.querySelector("#lg-section-save"),
+    ].map(n => n ? bar.all().indexOf(n) : -1);
+    expect(order, "‹ Sections, name, status, Used in, Checks, ⋯, ▶ Preview, Save").toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+    expect(bar.querySelector("[data-studio-validation-chip]")!.textContent.trim()).toMatch(/^Checks\b/);
+    expect(bar.querySelector("#lg-section-save")!.textContent.trim()).toBe("Save");
+    expect(bar.querySelectorAll("label, button").map(n => n.textContent.trim()).filter(text => /^(Preview in|Phone$|Desktop$|Edit on canvas$)/.test(text))).toEqual([]);
+    expect(controls.querySelectorAll("[data-scope-pill]")).toEqual([]);
+    // Design: approved prototype #v-studio, Layers (tools/p10/checklists/D-02-layers.json): plain names in every place that names a part (canvas tag,
+    // breadcrumb, messages), not only in Layers (PLAN-P07 WI-05). The classic page (?inspector=1) stays as it is, byte for byte.
+    const names = async (url: string) => {
+      const { types } = JSON.parse(miniDocument(await get(url)).querySelector("#lg-studio-meta")!.textContent) as { types: Record<string, { label: string }> };
+      return ["CardPanel", "Stack", "GridContainer", "Columns", "QuestionHeadline", "Subheadline", "ContinueButton", "ButtonAnswerGroup", "ImageBlock"]
+        .map(type => types[type]!.label);
+    };
+    expect(await names(path)).toEqual(["Card", "Group", "Grid", "Columns", "Title", "Subtitle", "Button", "Choice", "Picture"]);
+    expect(await names(path + "?inspector=1")).toEqual(["Question card", "Stack", "Answer grid", "Two columns", "Question headline", "Subheadline",
+      "Continue button", "Simple answer buttons", "Image / Logo"]);
     // Design: checklist D-10, proto-1280-studio.png. Play and the timeline leave the space under the canvas.
     for (const tool of ["[data-play-screen]", "[data-screen-timeline]"]) {
       expect(controls.querySelector(".builder-desk " + tool), tool).toBeNull();

@@ -73,6 +73,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     return page.locator(`[data-outline-path="${path}"]:visible`).first();
   };
   const tile = (part: string) => page.locator('[data-part-group] [data-part-id="part-' + part + '"]');
+  // Design: approved prototype #v-studio, Layers (tools/p10/checklists/D-02-layers.json): the rail's tabs are Layers | Add; the Add tab holds
+  // the part picker that stood behind "+ Add part". Undo stands in the top bar's ⋯ (D-01-topbar.json; PLAN-P07 WI-05, WI-01).
+  const rail = (name: "Layers" | "Add") => page.locator(".studio-cell-library").getByText(name, { exact: true }).first().click({ timeout: 3000 });
+  const undo = async () => {
+    await page.locator("[data-studio-topbar]").getByText("⋯", { exact: true }).click({ timeout: 3000 });
+    await page.locator("[data-studio-topbar]").getByRole("button", { name: "Undo", exact: true }).click({ timeout: 3000 });
+  };
   const control = (key: string) => page.locator('[data-insp-control="' + key + '"]');
   const tab = (name: string) => page.locator('[data-insp-tab-btn="' + name + '"]:visible').first().click();
   async function open(n: number) {
@@ -170,7 +177,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const before = await page.locator("[data-outline-qid]").count();
     const add = async () => {
       if (source === "palette") {
-        await page.locator("[data-part-toggle]").click();
+        await rail("Add");
         await tile("card").click();
       } else {
         await page.locator('[aria-label="Part actions"]').click();
@@ -189,9 +196,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
     await add();
     await page.locator("[data-part-card-accept]").click();
+    await rail("Layers");
     expect(await page.locator("[data-outline-qid]").count()).toBe(before + 1);
     const index = source === "palette" ? 8 : 7;
-    expect(await row(index).locator("[data-outline-row]").first().textContent()).toBe("Card");
+    // D-02 draws a row as its name and, in grey, its first words: a new Card is bare, a Card around a part shows that part's words.
+    const name = await row(index).locator("[data-outline-row]").first().textContent();
+    if (source === "palette") expect(name).toBe("Card"); else expect(name).toMatch(/^Card \S/);
     await save();
     expect(stored(103)[index]?.type).toBe("CardPanel");
   }, 15000);
@@ -228,7 +238,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       await page.mouse.up();
     }
     expect(await row(0).locator("[data-outline-row]").first().textContent()).toBe(name);
-    await page.locator('[data-outline-act="undo"]').click();
+    await undo();
     expect(await picture.textContent()).toBe(name);
     if (kind === "keyboard") {
       await picture.press("Alt+ArrowUp");
@@ -240,7 +250,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   it("offers alignment on a new Text", async () => {
     await open(86);
     await row(0).locator("[data-outline-row]").first().click();
-    await page.locator("[data-part-toggle]").click();
+    await rail("Add");
     await tile("text").click();
     await tab("Style");
     const field = control("part-text/style/alignment");
@@ -275,7 +285,15 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
 
   it("exposes an own star colour directly on Walk 38", async () => {
     await open(82);
-    await page.locator('[data-outline-qid="q_mxehg1qn_6904"] [data-outline-row]').first().click();
+    // The Stars stand in Card > Columns, and D-02 draws Columns closed: open the arrows above the row first.
+    const pressStars = async () => {
+      const item = page.locator('[data-outline-qid="q_mxehg1qn_6904"]');
+      const closed = page.locator("li", { has: item }).locator("> * > [data-outline-toggle], > [data-outline-toggle]").filter({ hasText: "▸" });
+      await item.waitFor({ state: "attached" });
+      while (await closed.count()) await closed.first().click();
+      await item.locator("[data-outline-row]").first().click();
+    };
+    await pressStars();
     await tab("Style");
     const field = control("part-rating/style/star-colour");
     expect(await field.locator("[data-insp-own] summary").isVisible()).toBe(true);
@@ -283,14 +301,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await field.locator("[data-insp-hex]").fill("#FFCC00");
     expect(await field.locator("select").inputValue()).toBe("own_ffcc00");
     await save();
-    await page.locator('[data-outline-qid="q_mxehg1qn_6904"] [data-outline-row]').first().click();
+    await pressStars();
     await tab("Style");
     expect(await field.locator("[data-insp-hex]").inputValue()).toBe("#FFCC00");
   }, 12000);
 
   it("offers both exercise icons on a new icon list", async () => {
     await open(103);
-    await page.locator("[data-part-toggle]").click();
+    await rail("Add");
     await tile("iconlist").click();
     const items = control("part-iconlist/content/items");
     for (const [i, name] of ["armchair", "dumbbell"].entries()) {

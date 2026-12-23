@@ -107,7 +107,7 @@ function islandFunction(script: string, name: string) {
 function island() {
   const { html, script } = page(inspector);
   const answer_maps = [{ question_id: "child" }];
-  const blob = JSON.stringify({ public_id: view.public_id, content: view.content, answer_maps });
+  const blob = JSON.stringify({ public_id: view.public_id, revision: "rev-opened", content: view.content, answer_maps });
   const document = miniDocument(html + `<script id="lg-section-data" type="application/json">${blob}</script>`);
   const mounts = Object.fromEntries(modules.map(mod => [mod.key, vi.fn()]));
   const testEngine = { select: vi.fn(), collect: vi.fn(record => ({ record, changed: false })) };
@@ -200,6 +200,6 @@ it("carries HTTP status and field errors through the refused Save and publishes 
   expect(ui.routeSaveFieldErrors).toHaveBeenCalledWith(fields);
   expect(saved).not.toHaveBeenCalled();
   save.click();
-  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ body }));
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ body, sectionId: view.public_id, revision: "rev-opened" }));
   expect(refused).toHaveBeenCalledTimes(1);
 });

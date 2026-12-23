@@ -48,7 +48,8 @@ it("preserves the complete classic token set from a1019481", () => {
 
 it("puts the outline badge in flow and gives chip rows and labels room to fit", () => {
   const document = miniDocument(outline.html(ctx));
-  expectFit(document.querySelector("[data-outline-issue-chip]")!, "Checking…");
+  // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): the only Checks chip is the bar's (PLAN-P07 WI-01, WI-05).
+  expect(document.querySelector("[data-outline-issue-chip]")).toBeNull();
   expect(declarations(outline.css, ".lg-editor-pubid")).toContain("position:static");
   const shared = declarations(outline.css + preview.css, ".studio-chip-fit");
   expect(shared).toContain("min-width:0");
@@ -67,21 +68,41 @@ it("puts the outline badge in flow and gives chip rows and labels room to fit", 
   }
 });
 
-// Design: checklist D-10. "Mapping on canvas" is a developer tool; its new home is asserted in dyn-r7-catalogue-editor.test.ts.
-it("fits every rendered preview action, including Retry", () => {
-  const document = miniDocument(preview.html(ctx));
-  const actions = document.querySelectorAll("button");
-  expect(actions.map(el => el.textContent)).toEqual(["Edit on canvas", "Refresh", "Open in a new tab", "Phone", "Desktop", "Retry"]);
-  expect(document.querySelector(".studio-preview-in select")!.id).toBe("lg-preview-theme");
-  expect(document.querySelectorAll(".builder-menu")).toHaveLength(1);
-  expect(document.querySelector(".builder-menu [data-preview-in]")).toBeTruthy();
-  for (const action of actions) {
-    expectFit(action);
-    expect(action.getAttribute("title")?.trim()).toBeTruthy();
+// Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json) and #v-preview (D-07-preview-overlay.json): ▶ Preview stands in
+// the bar; Refresh, Open in a new tab and the Funnel picker stay in ⋯; Both, Phone, Desktop and Replay stand in the overlay, which is
+// served closed with the page. "Edit on canvas" is gone: the canvas is always editable (PLAN-P07 WI-01 + WI-14a, INT §24.2).
+it("fits every rendered preview action, including Retry", async () => {
+  const db = createDb();
+  try {
+    const document = miniDocument(await page(db, newSection + "?inspector=2"));
+    const bar = document.querySelector("[data-studio-topbar]")!;
+    const named = (text: string, root: MiniNode | MiniDocument = document) => root.querySelectorAll("button").filter(el => el.textContent.trim() === text);
+    // The overlay: what holds Replay together with the Both / Phone / Desktop switch.
+    const [replay] = named("↻ Replay");
+    expect(replay, "↻ Replay in the overlay").toBeTruthy();
+    let overlay = replay!;
+    while (overlay.parentNode && !named("Phone", overlay).length) overlay = overlay.parentNode;
+    expect(overlay.querySelector("[data-studio-topbar]"), "the overlay stands outside the bar").toBeNull();
+    const actions = [["▶ Preview", true], ["Refresh", true], ["Open in a new tab", true], ["Both", false], ["Phone", false], ["Desktop", false],
+      ["↻ Replay", false], ["Retry", false]] as const;
+    for (const [text, inBar] of actions) {
+      const [action, ...more] = named(text, text === "Retry" ? document : inBar ? bar : overlay);
+      expect(action, text + (inBar ? " in the bar" : " in the overlay")).toBeTruthy();
+      expect(more, text + " stands once").toEqual([]);
+      expectFit(action!);
+      expect(action!.getAttribute("title")?.trim(), text).toBeTruthy();
+    }
+    expect(named("Edit on canvas")).toEqual([]);
+    expect(bar.querySelectorAll("button").filter(el => ["Both", "Phone", "Desktop"].includes(el.textContent.trim()))).toEqual([]);
+    expect(document.querySelector(".studio-preview-in")).toBeNull();
+    expect(bar.querySelectorAll(".builder-menu")).toHaveLength(1);
+    const funnel = bar.querySelector(".builder-menu [data-preview-in]")!;
+    expectFit(funnel);
+    expectFit(funnel.closest("label")!);
+    expectFit(document.querySelector("[data-preview-status]")!);
+  } finally {
+    db.close();
   }
-  expectFit(document.querySelector("label")!);
-  expectFit(document.querySelector("[data-preview-in]")!);
-  expectFit(document.querySelector("[data-preview-status]")!);
 });
 
 it("moves the actual new-section badge above Outline and keeps complete part and issue labels", async () => {
@@ -90,9 +111,13 @@ it("moves the actual new-section badge above Outline and keeps complete part and
     const document = miniDocument(await page(db, newSection + "?inspector=2"));
     const header = document.querySelector("[data-studio-topbar]")!;
     expect(header.querySelectorAll(".builder-menu")).toHaveLength(1);
-    for (const selector of [".studio-back", "[data-studio-mapping-badge]", ".studio-preview-edit", "[data-studio-tools]"]) {
+    for (const selector of ["[data-studio-mapping-badge]", "[data-studio-tools]"]) {
       expect(header.querySelector(".builder-menu " + selector), selector).toBeTruthy();
     }
+    // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): ‹ Sections stands in the bar itself, first, not in ⋯.
+    const back = header.querySelector(".studio-back")!;
+    expect(back.closest(".builder-menu")).toBeNull();
+    expect(header.all().indexOf(back)).toBeLessThan(header.all().indexOf(header.querySelector("#lg-section-name")!));
     expect(header.querySelector("[data-play-screen]")).toBeNull();
     // Design: proto-1280-studio.png and proto-375-studio.png draw nothing under the canvas. Play's new home is asserted in fbc-2-13-play-timing.test.ts.
     expect(document.querySelector(".builder-desk .studio-cell-canvas")).toBeTruthy();
@@ -121,8 +146,10 @@ it("moves the actual new-section badge above Outline and keeps complete part and
     const panel = root.querySelector(".studio-outline")!;
     expect(panel.children[0]?.querySelector(".lg-editor-pubid")).toBe(badge);
     expectFit(badge, "New Section");
-    expectFit(root.querySelector("[data-outline-issue-chip]")!, "1 issue");
-    expectFit(document.querySelector("[data-studio-validation-chip]")!, "1 issue");
+    expect(document.querySelector("[data-outline-issue-chip]")).toBeNull();
+    const checks = document.querySelector("[data-studio-validation-chip]")!;
+    expectFit(checks, "1 issue");
+    expect(checks.textContent.trim()).toBe("Checks (1)");
     const row = root.querySelector('[data-outline-qid="note"]')!;
     expect(row.querySelector("[data-outline-handle]")!.textContent).toBe("T");
     const answers = root.querySelector('[data-outline-qid="pictures"]')!;

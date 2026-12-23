@@ -11,7 +11,6 @@ import { miniDocument, MiniNode, type MiniEvent } from "./helpers/mini-dom";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const api = "/api/admin/leadgen";
-const usedIn = '[data-insp-control="fn-outline/section/used-in-same-usage-data-as-today-s-used-in-n-quotes"]';
 type Entity = { id: number; public_id: string };
 type Funnel = Entity & { funnel_name?: string; variants: Entity[] };
 type Quote = Entity & { funnels: Funnel[] };
@@ -90,8 +89,7 @@ async function open(id: string, search: string) {
   expect(reply.status).toBe(200);
   const html = await reply.text();
   const outline = '<div data-studio-module-region="left" data-studio-module="outline">';
-  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<div data-studio-module-region="top"') +
-    region(html, '<button type="button" class="studio-chip-fit" data-studio-validation-chip', '<div class="builder-grid">') +
+  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<div class="builder-grid">') +
     region(html, '<details class="builder-fields"', '<p class="studio-maps-banner"') +
     region(html, outline, "</section>") + "</section></div>" +
     region(html, "<div data-insp-legacy hidden>", '<div class="lg-insp" data-insp-root') +
@@ -136,10 +134,13 @@ async function open(id: string, search: string) {
   };
   const writes = () => fetch.mock.calls.filter(([, init]) => init?.method && init.method !== "GET")
     .map(([path, init]) => ({ path, method: init!.method, body: JSON.parse(String(init!.body)) as Record<string, unknown> }));
-  // The operator opens the Outline's own settings (Section tab) from its header button.
+  // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): "Used in 1 quote" counts quotes, not funnels, and
+  // opens one list of the places that use the section (PLAN-P07 WI-01, INT §24.2). The Outline header that led to it is gone (WI-05).
   const usedInRows = () => {
-    el("[data-outline-settings]").click();
-    return el(usedIn).querySelectorAll("li").map(li => li.textContent).sort();
+    const chip = el("[data-studio-topbar]").querySelectorAll("button, summary").find(node => /^used in\b/i.test(node.textContent.trim()));
+    expect(chip?.textContent.trim().toLowerCase(), "the usage chip in the top bar").toBe("used in 1 quote");
+    chip!.click();
+    return document.querySelectorAll("li").map(li => li.textContent).filter(text => / · (this funnel|live|not live)$/.test(text)).sort();
   };
   return { ready: ready.then(() => new Promise<void>(resolve => setImmediate(resolve))), save, fetch, location, el, field, writes, replies, usedInRows };
 }

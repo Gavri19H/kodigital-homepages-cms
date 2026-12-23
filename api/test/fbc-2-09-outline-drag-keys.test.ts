@@ -174,7 +174,7 @@ function grip(row: MiniNode) {
   const item = row.closest("li")!;
   const handle = item.querySelector("[data-outline-handle]")!;
   expect(handle?.closest("li")).toBe(item);
-  expect(handle.textContent).toMatch(/^[▤▭▦◌Tt§▧→◇]$/u);
+  expect(handle.textContent).toMatch(/^[▣▤▭▦◌Tt§▧→◇]$/u);
   return handle;
 }
 
