@@ -562,6 +562,32 @@ describeDb("preview modes — POST /variants/:id/preview (13 §13.4)", () => {
     expect(badTheme.status).toBe(400);
   });
 
+  it("a new funnel's saved bar thickness is drawn without a draft, and an unsaved position beats the saved one", async () => {
+    const fx = await seedFixture();
+    const progress = { ...FRAME_CONFIG.progress, thickness: "l", position: "top" };
+    const save = await admin.request(`${API}/funnels/${fx.funnelPublicId}/frame`,
+      jsonInit("PUT", { frame_config_json: { ...FRAME_CONFIG, progress } }), fx.env);
+    expect(save.status, await save.clone().text()).toBe(200);
+    const preview = async (body: object) => {
+      const res = await postPreview(fx, { mode: "section", ...body });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const { html, css } = ((await res.json()) as V25Preview).preview;
+      const [bar, logo] = ["progress", "logo"].map(region => html!.indexOf(`data-frame-region="${region}"`)) as [number, number];
+      expect(Math.min(bar, logo), "both regions are drawn").toBeGreaterThan(-1);
+      return { html: html!, css, barFirst: bar < logo };
+    };
+
+    // As the Templates tab after a reload: nothing changed, so it sends no draft.
+    const reopened = await preview({});
+    expect(reopened.barFirst, "saved position").toBe(true);
+    // The look's own rule, or the frame's class: either draws Thick.
+    expect(reopened.css.includes(".lg-progress-track{height:12px!important}") || reopened.html.includes("lg-frame-progress--th-l"),
+      "saved thickness").toBe(true);
+
+    const draft = await preview({ draft_frame_config: { ...FRAME_CONFIG, progress: { ...progress, position: "above_unit" } } });
+    expect(draft.barFirst, "unsaved position").toBe(false);
+  });
+
   it("v2.5 modes on a LEGACY funnel (no frame) compose the pinned legacy shell — never a 500", async () => {
     const fx = await seedFixture(false); // frame_config_json stays NULL
     const res = await postPreview(fx, { mode: "section" });

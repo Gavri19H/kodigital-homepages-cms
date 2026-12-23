@@ -671,11 +671,11 @@ describeDb("P8-2 B4 — choosing a site re-renders the Themes canvas (island →
 // ===========================================================================
 
 describeDb("P8-2 B4 — the Themes canvas matches the Templates canvas for the same funnel and site", () => {
-  it("both canvases' OWN posted bodies compose the same frame regions and the same CSS bytes, both with the site's logo and footer", async () => {
+  it.each(["older", "newer"] as const)("both canvases' OWN posted bodies compose the same frame regions and the same CSS bytes, both with the site's logo and footer (%s funnel)", async kind => {
     const sdb = createDb(DatabaseSync as DatabaseSyncCtor);
     const env = buildEnv(d1FromSqlite(sdb), makeKvStub());
     const { quote, funnel, variant } = await seedQuote(env);
-    await markOlderEngine(sdb, funnel); // B3-1 F3: on a new funnel the Templates canvas lacks three of the page's rules; its own case comes with that repair
+    if (kind === "older") await markOlderEngine(sdb, funnel); // a new funnel is born on the newer engine
     await admin.request(`${API}/funnels/${funnel}/frame`, jsonInit("PUT", { frame_config_json: { template: "centered", version: 1 } }), env);
     const section = await seedSection(env, "B4 Parity Target");
     await admin.request(`${API}/variants/${variant}`, jsonInit("PUT", { sections: [{ section_id: section.id }] }), env);

@@ -1095,10 +1095,10 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     expect(servedFrame(h, funnelPublic).header.logo_align).toBe("right");
   });
 
-  it("a value that differs from EVERY template base: preserved when the template is silent, named when it is not", async () => {
+  it.each(["older", "newer"] as const)("a value that differs from EVERY template base: preserved when the template is silent, named when it is not (%s funnel)", async kind => {
     const h = harness();
     const { funnelPublic } = await newPristineFunnel(h);
-    await markOlderEngine(h.sdb, funnelPublic); // B3-1 F2: on a new funnel the template neither names nor replaces the thickness; its own case comes with that repair
+    if (kind === "older") await markOlderEngine(h.sdb, funnelPublic); // a new funnel is born on the newer engine
     const t1 = await newSavedTemplate(h, "ROASTC F9 Diff One");
     const t2 = await newSavedTemplateB(h, "ROASTC F9 Diff Two");
 
@@ -1131,6 +1131,9 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     const served = servedFrame(h, funnelPublic);
     expect(served.background.image_media_id, "silence never erases the operator's own pick").toBe(OPERATOR_BG_MEDIA_ID);
     expect(served.progress.thickness, "…and the warned-about leaf really is replaced").toBe("l");
+    // A saved look wins over the frame on the page: the old "s" (4px) may not stay there. None, or the template's 12px, is right.
+    const { theme_json } = h.sdb.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(funnelPublic) as { theme_json: string | null };
+    expect(JSON.parse(theme_json ?? "{}").looks?.progress_track?.["size.height"] ?? "12px", "…on the drawn page too").toBe("12px");
     expect(
       ((column(h, funnelPublic)["background"] ?? {}) as Record<string, unknown>)["image_media_id"],
       "the preserved leaf stays IN THE COLUMN, so the next template must warn about it too",
