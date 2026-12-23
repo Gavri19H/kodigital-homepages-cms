@@ -641,10 +641,10 @@ export function studioRecordsScript(): string {
         if (JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
-        function send() {
+        function send(currentTheme) {
           var headers = { 'Content-Type': 'application/json' };
           if (etag) headers['If-Match'] = etag;
-          var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel) : next;
+          var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel, currentTheme) : next;
           var method = typeof def.method === 'function' ? def.method(funnel, paths) : def.method || 'PUT';
           var target = def.target ? def.target(funnel, paths) : url;
           return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
@@ -655,6 +655,17 @@ export function studioRecordsScript(): string {
           }, function (error) {
             if (etag && error.status === 412) renewTag = true;
             throw error;
+          });
+        }
+        // Templates and the Themes tab can replace the reference with a copy
+        // while this panel is open. Read the write target, not the cached preset.
+        if ((owner === 'theme' && funnelValues(funnel, paths)) ||
+            (owner === 'funnel-theme' && document.getElementById('lg-quote-editor'))) {
+          return request(funnelUrl(funnel, 'theme')).then(function (reply) {
+            var body = reply.body;
+            if (!body || (body.theme !== null && !isObject(body.theme))) throw new Error(couldNotLoad);
+            etag = reply.etag;
+            return send(body);
           });
         }
         if (!flow && !renewTag) return send();
@@ -754,6 +765,10 @@ export function studioRecordsScript(): string {
   function pathValue(object, keys) {
     return keys.reduce(function (node, key) { return isObject(node) && own(node, key) ? node[key] : undefined; }, object);
   }
+  function inlineThemeBody(theme, record, paths) {
+    paths.forEach(function (path) { copyPath(theme, record, path.split('.'), 0); });
+    return { theme_json: theme };
+  }
   // The saved theme with the funnel's own values on top, merged as a PATCH of the saved theme merges them (each group
   // key by key, each named dyn group whole: designs/theme.ts withFunnelOwnValues) — what this funnel draws.
   function withOwnValues(item, values) {
@@ -808,13 +823,17 @@ export function studioRecordsScript(): string {
       },
       saved: function (reply, next, row, paths) {
         if (!funnelValues(row, paths)) return this.read(reply);
+        // Keep the panel's submitted values as its comparison baseline after a copy.
+        if (!own(reply.theme, 'theme_id')) return next;
         ownValues = isObject(reply && reply.own) ? reply.own : {};
         return withOwnValues(savedItem, ownValues);
       },
-      body: function (record, before, paths, row) {
+      body: function (record, before, paths, row, current) {
         if (funnelValues(row, paths)) {
+          if (!own(current.theme, 'theme_id')) return inlineThemeBody(current.theme || {}, record, paths);
+          if (current.theme.theme_id !== record.id) throw new Error(assignmentChanged);
           // Only the edited groups: the server keeps the others and removes a group sent as null.
-          var values = JSON.parse(JSON.stringify(ownValues)), theme = { theme_id: record.id };
+          var values = current.own || {}, theme = { theme_id: current.theme.theme_id };
           paths.forEach(function (path) { editOwnValues(values, record, path); });
           paths.forEach(function (path) {
             var key = path.split('.')[0];
@@ -893,7 +912,11 @@ export function studioRecordsScript(): string {
       Object.keys(theme).forEach(function (key) { if (key !== 'dyn') rest[key] = theme[key]; });
       return rest;
     },
-    body: function (record) { return { theme_json: record }; },
+    body: function (record, before, paths, row, current) {
+      if (!current) return { theme_json: record };
+      if (own(current.theme, 'theme_id') && current.theme.theme_id !== before.theme_id) throw new Error(assignmentChanged);
+      return inlineThemeBody(this.read(current), record, paths);
+    },
     assigned: function (row, record) {
       var previous = savedThemeUrl(row);
       row.theme_json = record;

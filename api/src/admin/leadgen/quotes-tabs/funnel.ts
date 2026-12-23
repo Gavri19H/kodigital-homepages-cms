@@ -5252,13 +5252,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       return fetch(url, { method: 'PUT', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body)
       }).then(function (reply) {
-        return reply.json().then(function (saved) {
-          if (reply.status !== 200 || !saved) {
+        return reply.json().catch(function () { return null; }).then(function (saved) {
+          if (!reply.ok) {
             var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
             throw new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
           }
           checkTarget();
-          return { ok: true, body: saved };
+          // A null body means the step was skipped. An empty 2xx still clears its draft.
+          return { ok: true, body: saved || {} };
         });
       });
     }
@@ -5271,7 +5272,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         frameDirty = false;
         frameDirtyPaths.clear();
         root.acceptPageFrame(target, res.body);
-        root.refreshPageFrame(target, res.body.frame_config);
+        root.refreshPageFrame(target, res.body.frame_config || workingFrame);
         return saveOwners(except).then(function () {
           // The host already applied the newer frame. Only pass the notes on.
           return { ok: true, body: { problems: res.body.problems } };
