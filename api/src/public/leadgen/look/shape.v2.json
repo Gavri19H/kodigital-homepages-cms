@@ -99,7 +99,7 @@
     "box.border.width": {
       "px": [
         0,
-        20
+        24
       ]
     },
     "box.border.colour": "colour",
