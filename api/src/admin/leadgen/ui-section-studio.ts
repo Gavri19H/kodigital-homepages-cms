@@ -86,6 +86,7 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
 import { fillSectionView, sectionViewCss, timingBar } from "./studio/section-view";
 import { selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
 import { builderContent, builderStyles } from "./builder-design";
@@ -4130,7 +4131,7 @@ ${timingBar}
     <div data-bind-banner hidden role="status"></div>
     <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
     <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
-    ${inspectorHtml}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
+    ${inspectorHtml}${frameElementPanel}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
   </aside>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
@@ -4139,7 +4140,7 @@ ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels())}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
-<style data-builder-styles>${builderStyles}${sectionViewCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+<style data-builder-styles>${builderStyles}${sectionViewCss}${frameElementCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
   return `<div class="studio-root">${topBar}
@@ -4885,6 +4886,8 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     activity: document.getElementById('lg-section-activity'),
     vertical: document.getElementById('lg-section-vertical')
   };
+  // What followInputs last saw in these and the title inputs.
+  var seenInputs = {};
   var sectionKeys = ['answer_maps', 'selected_offers', 'continue_mode', 'address_validation_enabled',
     'design_overrides', 'dyn', 'display_mode', 'continue_timing'].concat(Object.keys(sectionInputs));
   function withSectionInputs(record) {
@@ -5003,6 +5006,15 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
     }));
+    // Typed before this script ran: a change against the value the server drew, so Save is on and leaving the page asks.
+    ['section_name', 'headline_text', 'subheadline_text'].forEach(function (key) {
+      var el = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+      var drawn = el && typeof el.defaultValue === 'string' ? el.defaultValue.replace(/[\\r\\n]/g, '') : null;
+      if (drawn === null || el.value === drawn) { return; }
+      savedSectionBody[key] = key === 'subheadline_text' && !trimStr(drawn) ? null : drawn;
+      dirty = true;
+      renderDirtyIndicator();
+    });
     inspectorApi.studio.formChanges = changedFormFields;
     // The classic Save fills new choice values into every map. In V2 that
     // preparation belongs to a mapping edit, just like the two mapping fields.
@@ -5239,7 +5251,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     if (target === state) {
       Object.keys(stripTextIds).forEach(function (key) {
         var el = paths.indexOf(key) !== -1 && document.getElementById(stripTextIds[key]);
-        if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; }
+        if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; seenInputs[key] = el.value; }
         if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
       });
     }
@@ -5260,6 +5272,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           appendOption(input, value, value);
           input.value = value;
         }
+        seenInputs[key] = input.value;
       }
       if (value === undefined) { delete target[key]; }
       else { target[key] = value; }
@@ -5321,9 +5334,28 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
   ${studioRecordsScript()}
   ${screenHostScript(true)}
   ${studioPanelScript}
+  // Name, title, subtitle, activity and vertical have the page's own input and one or more panels. The last change counts:
+  // whatever changed the input (typing, the canvas, "+ New activity") overtakes an older edit waiting in a panel.
+  function followInputs(typed) {
+    ['section_name', 'headline_text', 'subheadline_text', 'activity', 'vertical'].forEach(function (key) {
+      var el = document.getElementById('lg-section-' + key.replace(/^section_|_text$/g, ''));
+      if (!el) { return; }
+      var changed = Object.prototype.hasOwnProperty.call(seenInputs, key) && (el === typed || el.value !== seenInputs[key]);
+      seenInputs[key] = el.value;
+      if (changed && inspectorApi.overtake) { inspectorApi.overtake('section', key, el.value); }
+    });
+  }
+  followInputs();
+  ['input', 'change'].forEach(function (type) {
+    document.addEventListener(type, function (event) { followInputs(event.target); }, true);
+  });
+  // Before the first key in a panel, so its field already shows a title changed on the canvas.
+  document.addEventListener('focusin', function () { followInputs(); }, true);
+  ${frameElementScript}
   function pendingSectionEdit() {
     // FULL-U4 (sweep B3b): a half-filled edit elsewhere (Show when before its field) refuses with its reason, already
     // shown on that field; a drawing that asks for the section's pending edit draws the saved one, never a page error.
+    followInputs();
     try {
       return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
     } catch (error) {
@@ -5471,6 +5503,15 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       if (copy) { selectComponent(copy.question_id); }
       return copy;
     },
+    // Several copies are one undo step: the steps between the first and the last copy go.
+    duplicateAll: function (qids) {
+      var before = lastSnapshot, copy = null;
+      qids.forEach(function (qid) { copy = duplicateNode(qid) || copy; });
+      if (!copy) { return; }
+      var first = undoStack.lastIndexOf(before);
+      if (first >= 0) { undoStack.length = first + 1; }
+      selectComponent(copy.question_id);
+    },
     // A full drop in Section settings is a single vertical canvas move, including leaving a shared row.
     reorderPart: function (qid, target) {
       var ref = findRef(qid);
@@ -5493,13 +5534,18 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     openTab: function (name) {
       if (typeof name !== 'string') { return false; }
       var label = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-      if (['Content', 'Style', 'Animation', 'Action', 'Show when', 'Timing'].indexOf(label) === -1) { return false; }
+      // The settings that sat on an Action tab are the group "After" in Content; links and findings still say "action".
+      var after = label === 'Action';
+      if (after) { label = 'Content'; }
+      if (['Content', 'Style', 'Animation', 'Show when', 'Timing'].indexOf(label) === -1) { return false; }
+      // Only the Section has a Timing tab; with no part selected the tab is the Section's, not that of a screen left open.
+      if ((label === 'Timing' || !selectedNode()) && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
       var entry = visibleInspectorEntry();
       var button = entry && entry.querySelector('[data-insp-tab-btn="' + label + '"]');
-      // Only the Section has a Timing tab.
-      if (!button && label === 'Timing' && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
       if (!button) { return false; }
       button.click();
+      var group = after && entry.querySelector('[data-insp-group$="/content/after"]');
+      if (group) { group.open = true; }
       return true;
     },
     swapType: function (node, target) {
@@ -5584,6 +5630,8 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       return null;
     },
     remove: deleteSelectedWithUndo,
+    // The note with Undo after several parts were deleted in one step (outline.ts).
+    deletedParts: function (count) { showUndoToast(count + ' parts'); },
     afterModelChange: afterModelChange,
     issues: computeIssues,
     on: function (event, fn) {
@@ -10939,7 +10987,8 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // 1500px under the pointer, so a double-click edited another card, and the
   // focus in the inspector made the canvas Delete key do nothing).
   function selectChoice(qid, value, index, fromCanvas) {
-    if (typeof clearDisarm !== 'undefined') { clearDisarm(); }
+    if (typeof clearDisarm !== 'undefined') { clearDisarm(); }${inspector ? `
+    var pickedBefore = [selectedQuestionId, selectedChoiceValue, selectedChoiceIndex].join('|');` : ""}
     selectedQuestionId = qid || null;
     var node = selectedNode();
     if (!node || typeMeta(node.type).choice !== true) { selectComponent(qid); return; }
@@ -10956,7 +11005,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // old standalone 'choices' tab) — open Content, not a dead panel key.
     setInspectorTab('content');
     // populateInspector/setInspectorTab may have re-scoped — re-assert CHOICE.
-    scopeState = 'choice';
+    scopeState = 'choice';${inspector ? `
+    // The panel and Layers follow an answer like any other part (selectComponent). The same answer again changes nothing.
+    if ([selectedQuestionId, selectedChoiceValue, selectedChoiceIndex].join('|') !== pickedBefore) {
+      if (inspectorApi.select) { inspectorApi.select(node); }
+      emitStudioEvent('select', { qid: selectedQuestionId });
+    }` : ""}
     if (fromCanvas === true) { markCurrentChoiceRow(); } else { focusChoiceRow(selectedChoiceKey()); }
     renderScopeHeader();
     updateCanvasToolbar();
@@ -14438,8 +14492,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         }
         reqEl.textContent = 'Require this question when ' + reqClauses.join(rw.match === 'any' ? ' OR ' : ' AND ');
       } else if (rw && rw.when) { reqEl.textContent = conditionSentence('Require this question', rw, fieldLabels[rw.when], refFieldInfo(rw.when)); }
-      else if (node && node.required === true) { reqEl.textContent = 'This question is always required (Validation tab).'; }
-      else { reqEl.textContent = 'No requirement condition \\u2014 add one below.'; }
+      else if (node && node.required === true) { reqEl.textContent = '${inspector ? "Always" : "This question is always required (Validation tab)."}'; }
+      else { reqEl.textContent = '${inspector ? "Never" : "No requirement condition \\u2014 add one below."}'; }
     }
   }
 
@@ -18452,7 +18506,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // the handle — a SIBLING of the field inside the selection wrap — whose
       // closest('[data-question-id]') used to resolve to the PARENT container and
       // silently DESELECT the field. Swallow any click that lands on a handle.
-      if (ev.target && ev.target.closest && ev.target.closest('[data-field-resize-handle]')) { return; }
+      if (ev.target && ev.target.closest && ev.target.closest('[data-field-resize-handle]')) { return; }${inspector ? `
+      if (typeof pickFrameElement === 'function' && pickFrameElement(ev.target)) { ev.preventDefault(); return; }` : ""}
       var el = ev.target && ev.target.closest ? ev.target.closest('[data-question-id]') : null;
       if (!el || !canvasOwns(el)) { return; }
       ev.preventDefault();
@@ -18464,8 +18519,11 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       if (cardEl && el.contains(cardEl) && typeMeta(el.getAttribute('data-component-type')).choice === true &&
           !(typeof isVehicleSourceQid === 'function' && isVehicleSourceQid(el.getAttribute('data-question-id')))) {
         if (typeof canvasIsCurrent !== 'undefined' && !canvasIsCurrent() && !canvasCardMatchesPaint(el.getAttribute('data-question-id'), choiceKeyOfEl(cardEl))) { canvasBehindRefusal(); return; }
-        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);${inspector ? `
-        if (el.getAttribute('data-component-type') === 'ImageCardAnswerGrid' && ev.target.closest('.lg-card-img, .lg-card-img-placeholder')) {
+${inspector ? `        // Like a picture part: the first press picks the answer, a press on the picked one opens the pictures window.
+        var pickedChoice = selectedQuestionId === el.getAttribute('data-question-id') ? selectedChoiceKey() : null;
+` : ""}        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);${inspector ? `
+        if (pickedChoice && pickedChoice.value !== null && pickedChoice.value === selectedChoiceValue && pickedChoice.index === selectedChoiceIndex &&
+            el.getAttribute('data-component-type') === 'ImageCardAnswerGrid' && ev.target.closest('.lg-card-img, .lg-card-img-placeholder')) {
           inspectorApi.studio.openMediaPicker({ qid: el.getAttribute('data-question-id'), value: choiceKeyOfEl(cardEl) });
         }` : ""}
         return;
@@ -18476,7 +18534,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // dblclick, and the inline placeholder edit (S1-7) would never start. A
       // same-node click is a no-op — the field stays selected, its chrome stable.
       var clickQid = el.getAttribute('data-question-id');
-      if (clickQid !== selectedQuestionId) { selectComponent(clickQid); }${inspector ? `
+      if (clickQid !== selectedQuestionId) { selectComponent(clickQid);${inspector ? " return;" : ""} }${inspector ? `
+      // The first press picks a picture like every other part; a press on the picked one opens the pictures window.
       if (imageBlockChooseBtn && el.getAttribute('data-component-type') === 'ImageBlock' && el.getAttribute('data-source') === 'media' &&
           (ev.target === el || ev.target.closest('.lg-image-block-img'))) {
         if (!canvasIsCurrent()) { canvasBehindRefusal(); return; }
@@ -22186,7 +22245,12 @@ ${inspector ? "" : `
         // case reasoning it was now redundant — 4 pre-existing Playwright
         // specs explicitly wait on a page load event right after clicking
         // Save and broke immediately. Restored.)
-        if (res.body && res.body.public_id) {
+${inspector ? `        // The page loads again and would lose what is typed until then, so it takes no more text.
+        if (document.body) {
+          document.body.inert = true;
+          window.addEventListener('pagehide', function () { document.body.inert = false; });
+        }
+` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question
           window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(res.body.public_id) + '/edit' + reopenQuery();

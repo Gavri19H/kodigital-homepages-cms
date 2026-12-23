@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { renderControl, renderTabStrip } from "../src/admin/leadgen/inspector/render";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import type { Binding, CatalogueControl, CatalogueEntry } from "../src/admin/leadgen/inspector/types";
+import { VALUE_ANCHOR_SUFFIX } from "../src/admin/leadgen/inspector/value-fields";
 import { parseHtml, type MiniNode } from "./helpers/mini-dom";
 
 function flatten(controls: readonly CatalogueControl[]): CatalogueControl[] {
@@ -124,7 +126,9 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
 function checkTabs(source: CatalogueEntry): void {
   const html = renderTabStrip(source);
   // WI-10a: the Section view shows the design's Content, Timing and Show when. "Colours" stays as a fourth tab until P08 gives it a home.
-  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] } : source;
+  // WI-10b (S0 rows 708 and 709, prototype .segA): every part shows the same four tabs. The catalogue's "Action" tab is not drawn.
+  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] }
+    : source.kind === "part" ? { ...source, tabs: ["Content", "Style", "Animation", "Show when"] } : source;
   if (entry.tabs.length < 2) {
     expect(html).toBe("");
     return;
@@ -137,6 +141,117 @@ function checkTabs(source: CatalogueEntry): void {
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+/** The open rows of Content, top to bottom, by the last word of their id. The order is the prototype's (studio-prototype.html, var I), with the
+ *  rows it draws and the Studio has. The prototype has no panel for Multi-select: it keeps the catalogue's order, with "Saves to" first and what
+ *  happens after an answer right under the answers, as in the prototype's Picture cards. */
+const TEXT_ROWS = ["values-from-answers", "role", "highlight-words", "linked-words", "shorten-long-text"];
+const CONTENT_ORDER: [string, string[]][] = [
+  ["part-text", ["text", ...TEXT_ROWS]],
+  ["part-headline", ["headline", "values-from-answers", "highlight-words"]],
+  ["part-subheadline", ["subheadline", "values-from-answers", "highlight-words"]],
+  ["part-picture-answers", ["save-the-answer-as", "answers", "after-an-answer", "message-per-answer", "wait-before-moving-on"]],
+  ["part-bars-chart", ["bars-1-to-8", "value-shown"]],
+  ["part-slides", ["slides", "continue-goes-through-the-slides-first"]],
+  ["part-card", ["parts-inside", "show-at-most"]],
+  ["part-rating", ["stars", "score", "avatar-shows", "value"]],
+  ["part-sticky", ["parts-inside"]],
+  ["part-button", ["label", "on-tap", "settings-for-the-chosen-action"]],
+  ["part-line-chart", ["starts-at", "ends-at", "runs-across", "to-date", "labels-on-the-points"]],
+  ["part-picture", ["show", "picture"]],
+  ["part-foldout", ["items", "first-item-starts-open", "only-one-open-at-a-time"]],
+  ["part-checkout", ["offer-from", "warnings-on-this-part", "show"]],
+  ["part-plan-cards", ["offer-from", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"]],
+  ["part-addon-offer", ["offer-from"]],
+  ["part-multi-select", ["save-the-answer-as", "answers", "when-picked-set", "after-an-answer", "message-after-an-answer", "least-picks", "most-picks",
+    "if-the-answer-is-wrong-too-few-picked-say", "pre-picked-answers", "help-line-under-the-answers", "answer-order",
+    "keep-only-this-answer-answers-and-other-last-when-shuffled", "units-for-these-answers", "values-from-answers"]],
+  // No panel in the prototype either, so the same rule as Multi-select. A part without a list of answers has what happens after an answer before
+  // its first closed group (S0, REQUESTS lines 2099, 2287, 2523 and 2548). Written with the product's code known: these rows lock the order,
+  // they do not prove that it is the right one.
+  ["part-choice", ["save-the-answer-as", "answers", "when-picked-set", "after-an-answer", "message-after-an-answer", "wait-before-moving-on", "answer-type",
+    "answers-come-from", "help-line-under-the-answers", "answer-order", "keep-only-this-answer-answers-and-other-last-when-shuffled",
+    "add-an-other-answer-that-opens-a-longer-list", "other-label", "other-list-1-50-answers", "pre-picked-answer", "units-for-these-answers",
+    "values-from-answers"]],
+  ["part-yes-no", ["save-the-answer-as", "yes-label", "no-label", "icon-on-each-answer", "icon-for-yes-icon-for-no", "icon-place", "saved-as",
+    "pre-picked-answer", "help-line", "values-from-answers", "when-picked-set", "after-an-answer", "message-after-an-answer", "wait-before-moving-on"]],
+  ["part-dropdown", ["save-the-answer-as", "question-label", "placeholder", "answers", "when-picked-set", "after-an-answer", "message-after-an-answer",
+    "wait-before-moving-on", "fill-answers-from-a-number-range", "search-inside-the-list", "answers-come-from", "pre-picked-answer", "help-line"]],
+  ["part-number", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "help-line-under-the-box", "lowest", "highest", "step",
+    "if-the-answer-is-wrong-say", "after-the-answer", "message-after-the-answer", "units", "live-line-under-the-answer", "icon-in-the-box",
+    "screen-reader-label", "values-from-answers"]],
+  ["part-slider", ["save-the-answer-as", "question-label", "lowest", "highest", "step", "starts-at", "label-at-the-low-end", "label-at-the-high-end",
+    "show-a-currency-sign-before-the-number", "number-format", "help-line", "after-the-answer", "message-after-the-answer"]],
+  ["part-date", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "help-line-under-the-box", "default-date-from-today",
+    "earliest-date", "latest-date", "if-the-date-is-outside-the-limits-say", "add-a-no-specific-date-answer", "its-label", "after-the-answer",
+    "message-after-the-answer", "live-line-under-the-date", "icon-in-the-box", "values-from-answers"]],
+  ["part-email", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "help-line-under-the-box", "icon-in-the-box",
+    "if-the-answer-is-wrong-say", "suggest-a-fix-for-common-typos-gmial-com-gmail-com", "emails-that-are-never-accepted",
+    "if-this-email-already-has-an-app-account", "personal-data-store-it-scrambled-hashed", "values-from-answers", "after-the-answer",
+    "message-after-the-answer"]],
+  ["part-phone", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "help-line-under-the-box", "icon-in-the-box",
+    "if-the-answer-is-wrong-say", "typing-pattern", "custom-pattern", "after-the-answer", "message-after-the-answer", "country",
+    "personal-data-store-it-scrambled-hashed"]],
+  ["part-name", ["save-the-answer-as", "boxes", "after-the-answer", "message-after-the-answer", "first-name", "last-name", "if-a-name-is-missing-say",
+    "letters-only-the-cms-letters-rule", "personal-data-store-it-scrambled-hashed"]],
+  ["part-address", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "icon-in-the-box", "lookup-service", "boxes",
+    "address-boxes-drag-to-reorder", "message-when-a-box-is-wrong", "personal-data-store-it-scrambled-hashed", "after-the-answer", "message-after-the-answer"]],
+  ["part-zip", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "help-line-under-the-box", "icon-in-the-box",
+    "if-the-answer-is-wrong-say", "show-the-town-under-the-box", "after-the-answer", "message-after-the-answer"]],
+  ["part-free-text", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "help-line-under-the-box", "icon-in-the-box",
+    "if-the-answer-is-wrong-say", "box-size", "longest-answer", "allowed", "custom-rule", "after-the-answer", "message-after-the-answer",
+    "hide-what-the-visitor-types-passwords", "personal-data-store-it-scrambled-hashed"]],
+  ["part-amount", ["save-the-answer-as", "kind-of-answer", "question-label", "placeholder", "help-line-under-the-box", "icon-in-the-box",
+    "if-the-answer-is-wrong-say", "currency-sign", "lowest", "highest", "show-thousands-separators-while-typing", "after-the-answer",
+    "message-after-the-answer"]],
+  ["part-car", ["save-the-answer-as", "answers-come-from", "this-question-asks-for", "the-make-comes-from", "the-year-comes-from",
+    "featured-makes-shown-first-required", "show-the-newest-years-as-cards", "other-card-label", "after-an-answer", "message-after-an-answer",
+    "wait-before-moving-on", "try-it"]],
+  ["part-tick-box", ["save-the-answer-as", "text-next-to-the-box", "linked-words", "after-the-answer", "message-after-the-answer"]],
+  ["part-answers-table", ["answers", "answer-details-open-a-row", "row-tools", "locked-values"]],
+  ["part-question-group", ["save-the-answer-as", "questions-in-this-group", "per-question", "show-how-many-when", "after-the-answer",
+    "message-after-the-answer"]],
+  ["part-contact", ["boxes-in-this-group", "group-tools"]],
+  ["part-highlight", ["number", "the-number", "or-a-value", "written-as", "before-the-number", "after-the-number", "label", "small-line", "several-stats",
+    "tiles-under-the-number"]],
+  ["part-beforeafter", ["left-picture-before", "right-picture-after", "left-label", "left-caption", "right-label", "right-caption", "values-from-answers",
+    "left-chips-up-to-3", "right-chips-up-to-3", "rows-under-the-pictures", "descriptions-for-screen-readers"]],
+  ["part-table", ["column-headings", "rows", "values-from-answers"]],
+  ["part-divider", ["kind", "word-in-the-middle-of-the-line"]],
+  ["part-iconlist", ["items", "icon-for-every-item", "show-at-most"]],
+  ["part-trust", ["role", "text", "show", "badges", "title-above-the-logos", "logos"]],
+  ["part-legal", ["text", "links-in-the-text", "pop-up-text-for-partners", "values-from-answers"]],
+  ["part-group", ["parts-inside", "show-the-parts-as", "show-at-most", "settings-for-the-chosen-way"]],
+  ["part-columns", ["left-column", "right-column", "show-the-parts-as", "show-at-most", "settings-for-the-chosen-way"]],
+  ["part-grid", ["parts-inside", "show-the-parts-as", "show-at-most", "settings-for-the-chosen-way"]],
+  ["part-older", ["still-editable-on-four-older-types", "older-types-and-what-each-holds", "btns-4"]],
+  ["part-loading-steps", ["steps-one-per-line-an-emoji-at-the-start-becomes-the-icon", "words-under-the-steps", "accessibility"]],
+  ["part-ring-loader", ["fills", "value-it-fills-to-when-to-a-value", "in-the-middle", "above-the-number", "word-under-the-number", "line-under-the-ring",
+    "changing-messages-under-it-up-to-8", "values-from-answers", "accessibility"]],
+  ["part-cycle", ["words-in-the-loop-3-to-8", "word-in-the-middle", "accessibility"]],
+  ["part-scale", ["title", "show-the-title-on-the-page", "value", "lowest", "highest", "zones-2-to-6", "you-label", "reference-mark",
+    "numbers-under-the-zone-edges", "message-for-the-visitor-s-zone", "values-from-answers", "accessibility"]],
+  ["part-reviews", ["reviews", "each-review-also-has", "saved-reviews", "show-at-most", "order"]],
+  ["part-timer", ["timer-from-funnel-values", "btns-2", "words-before", "show", "words-under-the-digits", "values-from-answers"]],
+  ["part-in-page-progress", ["steps", "step-names-for-this-part", "current-step", "step", "text-under-each-step-steps-down-the-page"]],
+  ["part-answer-toast", ["after-an-answer-to", "message-for-each-answer", "values-from-answers"]],
+  ["part-scratch", ["under-the-cover", "hidden-text", "cover", "text-on-the-cover", "values-from-answers"]],
+  ["part-popup", ["question", "answers", "after-an-answer", "save-the-answer-as", "other-parts-in-the-pop-up", "values-from-answers"]],
+  ["part-plan-stages", ["stages", "a-small-bar-fills-by-stage-25-50", "values-from-answers"]],
+  ["part-story", ["slides", "values-from-answers"]],
+  ["part-exit-offer", ["small-line-on-top", "headline", "when-an-answer-is-empty-show", "show-the-old-and-new-price-of-the-picked-plan", "claim-button",
+    "decline-text", "price-list-claim-applies", "offers-in-the-split-without-this-price-list"]],
+  ["part-create-account", ["fields", "shortest-password", "password-hint", "terms-line", "terms-must-be-ticked", "button-text", "messages-6"]],
+  ["part-get-app", ["iphone-link", "android-link", "other-devices-link", "buttons-shown", "app-store-rating", "google-play-rating", "open-the-app-link-text"]],
+];
+const rowId = (row: MiniNode) => row.getAttribute("data-insp-control") ?? row.getAttribute("data-insp-group")!;
+/** Every row and group of one tab as [the group it stands in, its id], top to bottom. The page's hidden anchor for value buttons is no row. */
+function panelRows(id: string, tab: string): [string, string][] {
+  const panel = parseHtml(renderInspectorV2({ quoteId: null, sectionPublicId: null, live: true }, { entries: [id] }));
+  return panel.querySelectorAll("[data-insp-control], [data-insp-group]")
+    .filter(row => rowId(row).startsWith(id + "/") && !rowId(row).endsWith(VALUE_ANCHOR_SUFFIX) && row.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") === tab)
+    .map(row => { const group = (row.parentNode as MiniNode).closest("[data-insp-group]"); return [group ? rowId(group) : "", rowId(row)]; });
+}
 
 describe("catalogue inspector renderer", () => {
   it("covers all 101 entries and all 14 catalogue kinds", () => {
@@ -160,6 +275,24 @@ describe("catalogue inspector renderer", () => {
         expect(element.closest('[data-insp-type="pics"], [data-insp-type="color"]')).not.toBeNull();
       }
     }
+  });
+
+  it.each(CONTENT_ORDER)("Content of %s has its open rows in the design's order and the rest in one group after them", (id, rows) => {
+    expect(panelRows(id, "Content").filter(([group]) => !group).map(([, row]) => row.slice(row.lastIndexOf("/") + 1))).toEqual([...rows, "after"]);
+  });
+
+  it("every other row of Multi-select keeps the catalogue's order", () => {
+    const id = "part-multi-select", entry = CATALOGUE.find(item => item.id === id)!;
+    const flat = (list: readonly CatalogueControl[]): string[] => list.flatMap(item => item.t === "note" ? [] : [item.id, ...flat(item.items ?? [])]);
+    for (const tab of ["Style", "Animation"]) {
+      const ids = flat(entry.controls.filter(control => control.tab === tab));
+      expect(ids.length, tab).toBeGreaterThan(1);
+      expect(panelRows(id, tab).map(([, row]) => row), tab).toEqual(ids);
+    }
+    expect(panelRows(id, "Show when").map(([, row]) => row)).toEqual([id + "/action/show-when", id + "/action/must-be-answered-only-when"]);
+    expect(panelRows(id, "Content").filter(([group]) => group === id + "/content/after").map(([, row]) => row)).toEqual([
+      ...["name-in-reports", "must-be-answered", "if-it-is-not-answered-say", "where-the-answer-goes", "pop-up-to-open", "only-after-these-answers", "then-go-to"]
+        .map(row => id + "/action/" + row), id + "/content/advanced"]);
   });
 
   it("uses each field's own binding, including inside a catalogue group", () => {
@@ -272,7 +405,8 @@ describe("catalogue inspector renderer", () => {
     expect([option.textContent, option.getAttribute("data-insp-option")]).toEqual([label, label]);
     const to = `/admin/leadgen?name="A&B"`;
     expect(parseHtml(renderControl(source, { kind: "link", to })).querySelector("a")?.getAttribute("href")).toBe(to);
-    const entry = { ...CATALOGUE[0]!, tabs: [label, "Second"] };
+    // WI-10b: a part's tab names are fixed, so a screen's panel carries the catalogue's own names here.
+    const entry = { ...CATALOGUE.find(item => item.kind === "screen" && item.id !== "section-settings")!, tabs: [label, "Second"] };
     expect(renderTabStrip(entry)).toBe(renderTabStrip({ ...entry }));
     checkTabs(entry);
     expect(parseHtml(renderTabStrip(entry)).querySelector("small")).toBeNull();

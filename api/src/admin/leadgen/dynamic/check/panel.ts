@@ -69,9 +69,10 @@ export const checkPanelScript = `
             ev.preventDefault();
             studio.select(row.qid || null);
             if (row.tab || row.qid) {
-              // computeIssues has no tab field. Its visibility, validation and tracking settings live in Action.
-              var action = /is hidden from visitors .+ pick its action|show-if condition references|“require when” points at|duplicate analytics label:|needs an internal field$|^Duplicate internal field:/.test(row.message);
-              studio.openTab(row.tab || (action ? 'action' : 'content'));
+              // computeIssues has no tab field. Rules are in Show when; names in reports and answer keys are in Content › After; a button's action is in Content.
+              var rule = /show-if condition references|“require when” points at/.test(row.message);
+              var after = /duplicate analytics label:|needs an internal field$|^Duplicate internal field:/.test(row.message);
+              studio.openTab(row.tab || (rule ? 'show when' : after ? 'action' : 'content'));
             }
             var target = document.querySelector('[data-insp-root]');
             if (target) {
