@@ -145,6 +145,19 @@ describe("a page on the newer engine during a release", () => {
     expect(h.puts()).not.toContain(BASE + "gone.00000000.js");
   });
 
+  // Cloudflare may drop a request's open work when its visitor leaves. Nobody else may have been waiting for it.
+  it.each(["match", "put"] as const)("the first visitor leaves halfway (cache %s never ends): visitors 2 and 3 get their page, and the files are there", async step => {
+    const origin = `https://left-${step}.example`, files = [ENGINE, pack("l7")], h = harness(html(tags(...files)));
+    h[step].mockImplementationOnce(() => new Promise<never>(() => {}));
+    const first = vi.fn();
+    void h.visit(origin).then(first);
+    await vi.waitFor(() => expect(h[step]).toHaveBeenCalled());
+    const others = Promise.all([h.visit(origin), h.visit(origin)]).then(pages => pages.map(p => p.status));
+    expect(await Promise.race([others, new Promise(done => setTimeout(done, 2_000, "still waiting after 2 s"))])).toEqual([200, 200]);
+    expect(first, "the first visitor's own work never ended").not.toHaveBeenCalled();
+    await expectServed(h, origin, files);
+  });
+
   it("a page whose names can't be read goes out at once, whole and only once", async () => {
     const files = [ENGINE, pack("l7")], shell = html(tags(...files)), h = harness(shell);
     // The shared cache itself is broken: the page still comes from the page cache, and nobody builds it a second time.

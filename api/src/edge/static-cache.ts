@@ -30,7 +30,7 @@ const dynFiles = new Map([[dynBase + LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS],
 const payPack = dynBase + LG_DYN_PACKS["l10"]?.file;
 // Only the payment replies name these (l10/index.ts, l10/server/intent.ts): they go with every page that can pay.
 const payReplyPacks = Object.entries(LG_DYN_PACKS).filter(([name]) => name.startsWith("l10-")).map(([, pack]) => dynBase + pack.file);
-const pageFileFills = new Map<string, Promise<void> | true>();
+const pageFilesDone = new Set<string>(); // finished files only: another visitor's open work may never end
 const legacyFontPaths = new Set([
   ...Array.from(PUBLIC_FONT_FILES.keys(), path => path.replace("/lg/runtime/fonts/", "/assets/fonts/")),
   ...Array.from(LEADGEN_FONT_FILES.keys(), path => path.replace("/lg/runtime/lgfonts/", "/lg/fonts/")),
@@ -75,17 +75,13 @@ export async function seedPageFiles(origin: string, html: string): Promise<void>
     const named = new Set(html.match(/\/lg\/runtime\/dyn\/[\w.-]+\.js/g));
     if (named.has(payPack)) for (const path of payReplyPacks) named.add(path);
     const cache = caches.default;
-    await Promise.all(Array.from(named, path => {
-      const js = dynFiles.get(path), key = origin + path, known = pageFileFills.get(key);
-      if (js === undefined || known === true) return;
-      if (known) return known;
-      const fill = (async () => {
-        const hit = await cache.match(key);
-        if (hit) void hit.body?.cancel().catch(() => {});
-        else await cache.put(key, new Response(js, { headers: scriptHeaders }));
-      })().then(() => { pageFileFills.set(key, true); }, () => { pageFileFills.delete(key); }); // a later page tries again
-      pageFileFills.set(key, fill);
-      return fill;
+    await Promise.allSettled(Array.from(named, async path => { // one that fails: a later page tries again
+      const js = dynFiles.get(path), key = origin + path;
+      if (js === undefined || pageFilesDone.has(key)) return;
+      const hit = await cache.match(key);
+      if (hit) void hit.body?.cancel().catch(() => {});
+      else await cache.put(key, new Response(js, { headers: scriptHeaders }));
+      pageFilesDone.add(key);
     }));
   } catch {
     // The page goes out without them.
