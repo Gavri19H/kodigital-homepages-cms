@@ -12,7 +12,7 @@ const key = "box.corners.all";
 const part = { partType: "ButtonAnswerGroup", partIndex: 2 };
 const targetId = "sec-example";
 const plan = "/api/admin/leadgen/looks/plan";
-async function mount(mode = "dyn", own = false, partType = part.partType) {
+async function select(mode = "dyn", own = false, partType = part.partType) {
   const node = { type: partType, question_id: "chosen", ...(own && { look: { answer_card: { [key]: 8 } } }) };
   const content = { components: [{ type: partType, question_id: "first", hidden: true },
     { type: "Stack", children: [{ ...node, question_id: "second" }, { type: "Columns", children: [node] }] }] };
@@ -46,19 +46,22 @@ async function mount(mode = "dyn", own = false, partType = part.partType) {
   selected = structuredClone(node);
   events.select!();
   await tick();
+  return { root, calls };
+}
+/** The answer part with its answer card chosen, whichever element the panel opens on. */
+async function mount(mode = "dyn", own = false) {
+  const { root, calls } = await select(mode, own);
   const picker = one(root, "data-here-role");
-  if (partType === part.partType) { // the answer tests below work on the answer card, whichever element the panel opens on
-    expect(picker.children.filter(c => c.value === "answer_card")).toHaveLength(1);
-    if (mode !== "classic" && picker.value !== "answer_card") {
-      picker.value = "answer_card";
-      picker.fire("change");
-      await tick();
-    }
+  expect(picker.children.filter(c => c.value === "answer_card")).toHaveLength(1);
+  if (mode !== "classic" && picker.value !== "answer_card") {
+    picker.value = "answer_card";
+    picker.fire("change");
+    await tick();
   }
   const row = () => one(root, "data-look-key", key);
   const field = () => walk(row()).find(c => c.tagName === "INPUT")!;
   const save = async () => { one(root, "data-look-save").fire("click"); await tick(); };
-  return { root, calls, picker, field, row, save, edit() { const input = field(); input.value = "12"; input.fire("change"); } };
+  return { root, calls, field, row, save, edit() { const input = field(); input.value = "12"; input.fire("change"); } };
 }
 
 it("reads a nested selection in stored order and shows the theme in grey without a dot", async () => {
@@ -74,7 +77,8 @@ it.each([ // the paywall's button and the Subtitle; "Pinned bar" is still in the
   ["ContinueButton", "button", "Button", ["Pinned bar", "Button", "Button text", "Part slot"]],
   ["Subheadline", "sub_line", "Sub-line", ["Sub-line", "Highlight", "Part slot"]],
 ])("%s opens on its own look, not on an element drawn beside it", async (partType, role, label, offered) => {
-  const { root, calls, picker } = await mount("dyn", false, partType);
+  const { root, calls } = await select("dyn", false, partType);
+  const picker = one(root, "data-here-role");
   expect(picker.children.map(c => c.textContent)).toEqual(offered);
   expect(picker.children.find(c => c.value === picker.value)!.textContent).toBe(label);
   expect(calls.map(c => c.body)).toMatchObject([{ role, part: { partType, partIndex: 2 } }]); // the first look asked for, and the only one
