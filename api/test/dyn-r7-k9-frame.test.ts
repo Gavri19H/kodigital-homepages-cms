@@ -319,7 +319,7 @@ it("A45/A46 · pending edits in both panels survive either save order", async ()
   ui.edit(width, "430");
   ui.edit(ui.card, "bare");
   const first = await ui.save("#lg-variant-save");
-  expect(first.section_slot).toEqual({ card: "bare" });
+  expect(first.section_slot).toEqual({ card: "bare", max_width_px: 430 });
   expect(first.mobile?.side_margin_px).toBe(8);
   expect(width.value).toBe("430");
   expect(ui.chips.querySelector('[aria-pressed="true"]')?.textContent).toBe("None");
