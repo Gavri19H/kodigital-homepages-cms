@@ -8,8 +8,6 @@
 //   4. Circle side shows only while List with circles is picked, on both types (S0, REQUESTS line 2409).
 // Control, green without the fix: a look given through the Studio's own swap, which can keep the type, passes the same checks.
 // Planted: a press that changes the type, stores nothing or leaves the old look behind is caught; a page without the look too.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { ROOT, closePages, differences, measure, part as plain } from "./helpers/dyn-look-p05-draw";
@@ -63,7 +61,7 @@ it("planted, CRB-006: a look that changes the type, is not stored, or leaves the
   expect(faults(old, old, "Icon cards"), "the look is not cleared").toHaveLength(1);
 });
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: Choice's Look beside its answer type", () => {
+describe.skipIf(!hasSqlite)("CRB-006: Choice's Look beside its answer type", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(async () => { await editor?.stop(); await closePages(); });
