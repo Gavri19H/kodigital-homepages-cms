@@ -5,7 +5,7 @@ import { partReadBack } from "../src/public/leadgen/look/write-through";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
-import { ADMIN, FUNNEL, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
+import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, call, env } from "./helpers/x06-a2-sqlite";
 
@@ -18,7 +18,7 @@ const theme = {
 const phoneInset = "@media (max-width: 480px){#lg-funnel-root .lg-frame-slot--bare{padding-inline:1rem}}";
 
 // B2b · Imported themes can contain empty objects that the normal save would prune.
-async function visitor(source: "funnel" | "saved") {
+async function noneCard() {
   const db = seed();
   onTestFinished(() => db.close());
   await markNewerEngine(db, FUNNEL);
@@ -30,6 +30,11 @@ async function visitor(source: "funnel" | "saved") {
   expect(saved.status).toBe(200);
   expect(saved.json.frame_config).toMatchObject(frame);
   expect(saved.json.frame_config).not.toHaveProperty("mobile.side_margin_px");
+  return db;
+}
+
+async function visitor(source: "funnel" | "saved") {
+  const db = await noneCard();
   addSite(db, "visitor", "Example", "finance");
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
@@ -65,6 +70,36 @@ for (const source of ["funnel", "saved"] as const) {
     const read = await visitor(source);
     expect((await read()).includes(phoneInset)).toBe(false);
     expect((await read({ headline: { "text.weight": 600 } })).includes(phoneInset)).toBe(true);
+  });
+
+  it(`m-4 · custom styling alone on the ${source} theme gives None its phone padding`, async () => {
+    const read = await visitor(source);
+    expect((await read()).includes(phoneInset)).toBe(false);
+    expect((await read({ custom_styling: ".lg-headline{letter-spacing:1px}" })).includes(phoneInset)).toBe(true);
+  });
+}
+
+for (const [guard, place] of [["C4", "board"], ["C5", "Studio"]] as const) {
+  it(`${guard} · ${place} preview adds None's phone padding only for nonempty looks`, async () => {
+    const db = await noneCard();
+    async function inset(looks?: object) {
+      db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ looks }), FUNNEL);
+      await markNewerEngine(db, FUNNEL);
+      const response = place === "board"
+        ? await call(db, "POST", "/api/admin/leadgen/variants/61/preview", { mode: "frame" })
+        : await call(db, "POST", "/api/admin/leadgen/sections/preview", {
+          frame_context: { funnel_public_id: FUNNEL }, section_public_id: SEC.a, viewport: "mobile",
+          match_live: true, studio_preview: true, content_json: { components: [makePart("part-headline", 1)] },
+        });
+      expect(response.status, JSON.stringify(response.json.problems)).toBe(200);
+      const { html, css } = response.json.preview as { html: string; css: string };
+      expect(html.includes("lg-frame-slot--bare")).toBe(true);
+      return css.includes(phoneInset);
+    }
+    expect(await inset()).toBe(false);
+    expect(await inset({ headline: { "text.weight": 600 } })).toBe(true);
+    expect(await inset({}), "empty looks").toBe(false);
+    expect(await inset({ headline: {} }), "empty role").toBe(false);
   });
 }
 

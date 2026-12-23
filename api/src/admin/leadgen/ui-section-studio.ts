@@ -1325,7 +1325,7 @@ function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: Effecti
     marker: page?.marker }) === "dyn"
     ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
       themeLookSheet(LOOK_SCOPE, { saved: looks }, design.breakpoints, { design }) +
-      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design })
+      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design, levels: { saved: looks } })
     : undefined;
 }
 

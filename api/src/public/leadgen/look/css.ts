@@ -31,7 +31,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  readFieldDefaults, scaleCssLength, themeTextSize, type EffectiveFunnelDesign,
+  readFieldDefaults, scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
@@ -39,7 +39,8 @@ import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
-import { exclusivePartners } from "./project";
+import { rowsForKey } from "./map/index";
+import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
@@ -75,7 +76,7 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext;
+type Ctx = LookCssContext & { suffix?: string };
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -664,6 +665,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
+          suffix: mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "",
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
@@ -1202,8 +1204,8 @@ export function funnelLooksOf(themeJson: unknown): Looks | undefined {
 }
 
 export function hasStoredLooks({ saved, funnel }: { saved?: Looks; funnel?: Looks }): boolean {
-  return [saved, funnel].some(level => level && Object.values(level).some(values =>
-    isObj(values) && Object.keys(values).length > 0));
+  return [saved, funnel].some(level => level && Object.entries<unknown>(level).some(([role, values]) =>
+    role === CUSTOM_STYLING ? typeof values === "string" && values.length > 0 : isObj(values) && Object.keys(values).length > 0));
 }
 
 /** The saved theme's looks overlaid by the funnel's own, per role and key: the funnel's value wins (owner ruling D9),
@@ -1219,7 +1221,10 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
       const inherited = out[role];
       if (isObj(inherited)) {
         for (const key of Object.keys(values)) {
-          for (const other of exclusivePartners(key)) delete inherited[other];
+          const partners = exclusivePartners(key);
+          if (!partners.some(other => Object.hasOwn(inherited, other))) continue;
+          if (validateLook({ [role]: { [key]: values[key] } }, "funnel").length) continue;
+          for (const other of partners) delete inherited[other];
         }
       }
       out[role] = { ...(isObj(inherited) ? inherited : {}), ...values };
@@ -1245,24 +1250,45 @@ export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: L
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
-// A component overlays a separate page sheet. Unlike font-size and shadow, the two heights
-// draw distinct properties. Reset the competing property only on elements that accept it.
-const componentRules: typeof roleRules = (out, scope, def, registry, partScope, els, c) => {
-  roleRules(out, scope, def, registry, partScope, els, c);
-  const reset = (key: string, decl: Decl) => {
-    if (c.has(key) || !exclusivePartners(key).some(c.has)) return;
-    const targets = els.filter(el => !el.only || el.only.includes(key)).flatMap(el => forms(scope, el, partScope));
-    if (targets.length) out.push(rule(targets, [decl]));
+// Old defaults already draw through the design. Keep them out of the page sheet and stored JSON.
+export const OLD_HEIGHTS = Symbol("old heights");
+export const PART_LEVELS = Symbol("draft part levels");
+export type LookLevels = { saved?: Looks; funnel?: Looks & { [OLD_HEIGHTS]?: Looks } };
+
+function componentRules(levels: LookLevels, theme?: ThemeRecord | null): typeof roleRules {
+  const page = mergeThemeLooks(levels.saved, levels.funnel);
+  const stored = (role: string, key: string) => {
+    const value = page[role]?.[key];
+    return value !== undefined && !validateLook({ [role]: { [key]: value } }, "theme").length;
   };
-  reset("size.height", ["height", "auto"]);
-  reset("size.min_height", ["min-height", "0"]);
-};
+  // Mapped defaults apply at every width unless a new height choice replaces them.
+  const competes = (role: string, key: string, suffix: string) => {
+    if (stored(role, key + suffix)) return true;
+    if (!theme && !levels.funnel?.[OLD_HEIGHTS]) return false;
+    if (exclusivePartners(key).some(k => stored(role, k + suffix))) return false;
+    if (suffix && [key, ...exclusivePartners(key)].some(k => stored(role, k))) return false;
+    if (levels.funnel?.[OLD_HEIGHTS]?.[role]?.[key] !== undefined) return true;
+    return !!theme && effectiveLook(role, { old: { theme: { theme } }, rows: rowsForKey(role, key) })[key] !== undefined;
+  };
+  return (out, scope, def, registry, partScope, els, c) => {
+    roleRules(out, scope, def, registry, partScope, els, c);
+    const reset = (key: string, decl: Decl) => {
+      if (c.has(key) || !exclusivePartners(key).some(c.has)) return;
+      if (!competes(c.role, key, c.suffix ?? "")) return;
+      const targets = els.filter(el => !el.only || el.only.includes(key)).flatMap(el => forms(scope, el, partScope));
+      if (targets.length) out.push(rule(targets, [decl]));
+    };
+    reset("size.height", ["height", "auto"]);
+    reset("size.min_height", ["min-height", "0"]);
+  };
+}
 
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
-  opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
+  opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels; theme?: ThemeRecord | null } = {}): string {
   const seen = new Set<string>();
+  let writer: typeof roleRules | undefined;
   let css = "";
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
@@ -1272,8 +1298,9 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     if (id !== undefined && !seen.has(id)) {
       seen.add(id);
       const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign() };
-      const writer = typeof node.type === "string" ? componentRules : roleRules;
-      css += drawLooks(scope, node.look as Looks, breakpoints, part, writer, true) +
+      const levels = opts.levels?.saved || opts.levels?.funnel ? opts.levels : (node as { [PART_LEVELS]?: LookLevels })[PART_LEVELS];
+      if (levels || opts.theme) writer ??= componentRules(levels ?? {}, opts.theme);
+      css += drawLooks(scope, node.look as Looks, breakpoints, part, typeof node.type === "string" && writer ? writer : roleRules, true) +
         lookSideCss(scope, node.look as Looks, breakpoints, part);
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);

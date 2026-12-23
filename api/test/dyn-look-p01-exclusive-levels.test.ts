@@ -13,10 +13,13 @@ import { funnelLooksWithOldFields, nodesWithOldLooks } from "../src/public/leadg
 import { effectiveLook, lookSources, type LookSource, type StoredLooks } from "../src/public/leadgen/look/project";
 import { saveLooks } from "../src/public/leadgen/look/save";
 import type { Looks, LookScope, LookValues } from "../src/public/leadgen/look/shape";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { ADMIN, FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
-import { makeKvStub } from "./helpers/leadgen-analytics-harness";
-import { env } from "./helpers/x06-a2-sqlite";
+import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { parseHtml } from "./helpers/mini-dom";
+import { addSite, env } from "./helpers/x06-a2-sqlite";
 
 const { design } = resolveTokens(getFunnelDesign());
 const bp = design.breakpoints;
@@ -98,18 +101,19 @@ function panel(role: string, src: StoredLooks, expected: LookValues, origins: Re
   expect.soft(lookSources(role, src), "local and grey inherited values").toEqual(origins);
 }
 
+const theme = {
+  id: "sample", name: "Sample",
+  roles: { brand_primary: "#357", accent: "#568", page_bg: "#fff", card: "#eee", text: "#222", success: "#070", error: "#900" },
+  typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
+  controls: { field_height: "medium", button_size: "m", corners: "rounded" },
+};
+
 // Two separate saves through the real routes. Reload the database or theme store
 // after each choice so a planned null that never clears storage cannot pass.
 async function editor(scope: LookScope) {
   const db = seed();
   onTestFinished(() => db.close());
   await markNewerEngine(db, FUNNEL);
-  const theme = {
-    id: "sample", name: "Sample",
-    roles: { brand_primary: "#357", accent: "#568", page_bg: "#fff", card: "#eee", text: "#222", success: "#070", error: "#900" },
-    typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
-    controls: { field_height: "medium", button_size: "m", corners: "rounded" },
-  };
   const { store, kv } = makeKvStub();
   store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [theme.id]: theme }));
   const bindings = { ...env(db), CACHE: kv };
@@ -321,6 +325,101 @@ describe("old fields at their own level", () => {
       { "box.shadow.step": { from: "old", level: "funnel", control: row.control } });
     expectDrawing(drawing({ saved, funnel }, popup.selector, ""), "box-shadow:var(--lg-shadow-md)");
   });
+});
+
+// Imported combinations that a fresh save would prune. Read the visitor's
+// actual sheet and the tag the server put on this part after lifting old fields.
+async function visitor(node: object, saved: Looks, funnel?: object) {
+  const db = seed();
+  onTestFinished(() => db.close());
+  addSite(db, "visitor", "Example", "finance");
+  db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
+  db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
+    .run(JSON.stringify({ components: [node] }), SEC.a);
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
+    .run(JSON.stringify({ theme_id: "sample", looks: funnel }), FUNNEL);
+  await markNewerEngine(db, FUNNEL);
+  const { store, kv } = makeKvStub();
+  store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ sample: { ...theme, looks: saved } }));
+  const { ctx, promises } = ctxCapture();
+  const response = await leadgenPublicRouter.request("https://visitor.example/lg", { headers: { Cookie: "ko_sid=test" } },
+    { ...env(db), CACHE: kv, EDGE_INNER: "1" }, ctx);
+  await Promise.all(promises);
+  expect(response.status).toBe(200);
+  const page = parseHtml(await response.text());
+  const css = page.querySelector("#lg-dyn-theme")!.textContent;
+  function partRules(selector: string) {
+    const id = page.querySelector(selector)!.closest("[data-lg-look]")!.getAttribute("data-lg-look");
+    const tagged = selector + `[data-lg-look="${id}"]`;
+    return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selectors]) => selectors!.includes(tagged))
+      .flatMap(([, , body]) => body!.split(";"));
+  }
+  function shared(selector: string) {
+    expect(page.querySelector(selector), selector).toBeTruthy();
+    return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selectors]) => selectors === LOOK_SCOPE + " " + selector)
+      .flatMap(([, , body]) => body!.split(";"));
+  }
+  return { css, partRules, shared };
+}
+
+it("m-5 · headline's own scale beats its old 20px with a theme scale", async () => {
+  const node = { ...makePart("part-headline", 1), props: { dyn: { title_appearance: { size_px: 20 } } },
+    look: { headline: { "text.scale": 1.5 } } };
+  const { partRules, shared } = await visitor(node, { headline: scale.values });
+  expect(shared(headline.selector)).toContain(scale.css("") + "!important");
+  const size = design.headline.fontSizeDesktop.replace(/^[\d.]+/, n => String(Number(n) * 1.5));
+  const rules = partRules(headline.selector);
+  expect(rules).toContain("font-size:" + size + "!important");
+  expect(rules).not.toContain("font-size:20px!important");
+});
+
+it("m-5 · button's own 44px beats its old Large minimum with a theme height", async () => {
+  const node = { ...makePart("part-button", 1), design_overrides: { size: { height: "large" } },
+    look: { button: { "size.height": "44px" } } };
+  const { partRules, shared } = await visitor(node, { button: height.values });
+  expect(shared(button.selector)).toContain("height:90px!important");
+  const rules = partRules(button.selector);
+  expect(rules).toContain("height:44px!important");
+  expect(rules).not.toContainEqual(expect.stringMatching(/^min-height:/));
+});
+
+for (const value of [null, "junk"]) {
+  it(`m-6 · funnel shadow offset ${value} leaves the theme's Large card shadow`, async () => {
+    const node = { ...makePart("part-card", 1), children: [makePart("part-headline", 2)] };
+    const { shared } = await visitor(node, { info_card: large.values }, { info_card: { "box.shadow.y": value } });
+    expect(shared(card.selector)).toContain(large.css("") + "!important");
+  });
+
+  it(`m-6 · funnel scale ${value} leaves the theme's 40px headline`, async () => {
+    const { shared } = await visitor(makePart("part-headline", 1), { headline: { "text.size": 40 } },
+      { headline: { "text.scale": value } });
+    expect(shared(headline.selector)).toContain("font-size:40px!important");
+  });
+}
+
+it("B2 · the exact field height keeps its own zero minimum companion", async () => {
+  const node = { ...makePart("part-free-text", 1), props: { dyn: { field_appearance: { box_height: 56 } } } };
+  const saved = { input: minimum.values };
+  const { partRules, shared } = await visitor(node, saved);
+  expect(shared(".lg-input")).toContain("min-height:120px!important");
+  const rules = partRules(".lg-input");
+  expect(rules).toContain("height:56px!important");
+  expect(rules).toContainEqual(expect.stringMatching(/^min-height:0(?:px)?!important$/));
+  // A reset in the part sheet can mask a lost companion in the panel.
+  const src = { savedTheme: saved, old: { part: { node } }, rows: MAP_ROWS };
+  expect(effectiveLook("input", src)).toMatchObject({ "size.height": "56px", "size.min_height": 0 });
+});
+
+it("B7 · a funnel base scale preserves the theme's phone-only exact headline size", async () => {
+  const saved = { headline: { "text.size": 28, "text.size@phone": 40 } };
+  const { css } = await visitor(makePart("part-headline", 1), saved, { headline: scale.values });
+  const selector = LOOK_SCOPE + " " + headline.selector;
+  expect(css.includes(selector + "{" + scale.css("") + "!important}")).toBe(true);
+  const phone = `@container lg-page (max-width: ${bp.mobileMax}){`;
+  expect(css.includes(phone + selector + "{font-size:40px!important}")).toBe(true);
 });
 
 describe("controls", () => {

@@ -11,7 +11,7 @@ import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, exclusivePartners, lookSources, rowRoles, type StoredLooks } from "./project";
 import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
-import { funnelLooksOf, mergeThemeLooks } from "./css";
+import { funnelLooksOf, mergeThemeLooks, OLD_HEIGHTS, PART_LEVELS, type LookLevels } from "./css";
 import { partLookRows, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
@@ -23,8 +23,11 @@ const stores = (looks: Looks | undefined, role: string, key: string) => isObj(lo
 function liftOldFields(own: Looks | undefined, level: LookScope, others: readonly (Looks | undefined)[],
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
   let out = own;
-  const competes = (role: string, key: string) => others.some(o =>
-    stores(o, role, key) || exclusivePartners(key).some(other => stores(o, role, other)));
+  const competes = (role: string, key: string) => {
+    const keys = [key, ...exclusivePartners(key)];
+    return !keys.some(k => stores(own, role, k) && !validateLook({ [role]: { [k]: own![role]![k] } }, level).length)
+      && others.some(o => keys.some(k => stores(o, role, k)));
+  };
   // Exact size stays in text_look on save. Only lift it for the role renderTextBlock draws
   // when a shared size would override the inline style. Other TextBlock entries have their own bindings.
   const node = src.old?.part?.node;
@@ -35,9 +38,8 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
       : kind === "category_label" ? "chip" : "headline";
     if (isTextSizePx(size) && competes(role, "text.size")
       && lookEntryOf(PART_LOOK_TYPES, node) === "part-text") {
-      const validSize = (v: unknown) => v !== undefined && !validateLook({ [role]: { "text.size": v } }, level).length;
       const current = isObj(own?.[role]) ? own[role] : undefined;
-      if (validSize(size) && !validSize(current?.["text.size"])) {
+      if (!validateLook({ [role]: { "text.size": size } }, level).length) {
         out = { ...own, [role]: { ...current, "text.size": size } };
       }
     }
@@ -56,21 +58,40 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
   return out;
 }
 
+// A framed preview draws the draft separately from the visitor sheet, without repeating its levels.
+function needsHeightLevels(look: Looks, levels: LookLevels): boolean {
+  for (const [role, values] of Object.entries(look)) {
+    if (!isObj(values)) continue;
+    for (const key of Object.keys(values)) {
+      if (!key.startsWith("size.")) continue;
+      for (const other of exclusivePartners(key)) {
+        if (Object.hasOwn(values, other)) continue;
+        if (stores(levels.saved, role, other) || stores(levels.funnel, role, other)
+          || stores(levels.funnel?.[OLD_HEIGHTS], role, other.split("@")[0]!)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Part level: the component nodes (children walked) with their old fields drawn at part precedence where the saved
  *  theme or the funnel's own looks store the same key; the same array when nothing applies. */
-export function nodesWithOldLooks<T>(nodes: readonly T[], levels: { saved?: Looks; funnel?: Looks }): T[] {
+export function nodesWithOldLooks<T>(nodes: readonly T[], levels: LookLevels, draft = true): T[] {
   const list = nodes as T[];
   if (!levels.saved && !levels.funnel) return list;
   let changed = false;
   const next = list.map(node => {
     if (!isObj(node)) return node;
-    const children = Array.isArray(node.children) ? nodesWithOldLooks(node.children, levels) : node.children;
+    const children = Array.isArray(node.children) ? nodesWithOldLooks(node.children, levels, draft) : node.children;
     const own = isObj(node.look) ? node.look as Looks : undefined;
     const look = liftOldFields(own, "part", [levels.saved, levels.funnel],
       { savedTheme: levels.saved, funnelTheme: levels.funnel, node: own, old: { part: { node } } }, partLookRows(node));
-    if (look === own && children === node.children) return node;
+    const heights = draft && look && needsHeightLevels(look, levels);
+    if (!heights && look === own && children === node.children) return node;
     changed = true;
-    return { ...node, ...(look !== own && { look }), ...(children !== node.children && { children }) } as T;
+    const drawn = { ...node, ...(look !== own && { look }), ...(children !== node.children && { children }) };
+    if (heights) Object.defineProperty(drawn, PART_LEVELS, { value: levels });
+    return drawn as T;
   });
   return changed ? next : list;
 }
@@ -81,28 +102,40 @@ export function contentJsonWithOldLooks(contentJson: unknown, levels: { saved?: 
   let content: unknown;
   try { content = JSON.parse(contentJson); } catch { return contentJson; }
   if (!isObj(content) || !Array.isArray(content.components)) return contentJson;
-  const next = nodesWithOldLooks(content.components, levels);
+  const next = nodesWithOldLooks(content.components, levels, false);
   return next === content.components ? contentJson : JSON.stringify({ ...content, components: next });
 }
+
+const funnelLookRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" &&
+  ["frame", "theme", "funnel-theme"].includes(r.binding?.owner));
+const FUNNEL_ROWS = funnelLookRows(MAP_ROWS);
 
 /** Funnel level: the funnel's own looks with its old fields (frame config, theme_json dyn) drawn at funnel precedence
  *  where the saved theme stores the same key; the same object when nothing applies. */
 export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks | undefined, themeJson: unknown,
   frameConfig: unknown, rows: readonly MapRow[] = MAP_ROWS): Looks | undefined {
   const layout = stores(funnel, "brand_strip", "place.variant");
-  if (!saved && !layout) return funnel;
   const parse = (v: unknown) => { try { return typeof v === "string" ? JSON.parse(v) : v; } catch { return undefined; } };
-  const frame = parse(frameConfig);
+  const theme = parse(themeJson);
+  if (!saved && !layout && !theme) return funnel;
+  const frame = layout || saved ? parse(frameConfig) : undefined;
   // Without a strip the markup reader would create a group containing only layout and invalidate the entire frame.
   if (layout && !isObj(frame?.brand_logos)) {
     const strip = { ...funnel?.brand_strip };
     delete strip["place.variant"];
     funnel = { ...funnel, brand_strip: strip };
   }
-  if (!saved) return funnel;
-  const funnelRows = rows.filter(r => r.kind === "look" && r.role !== "" && ["frame", "theme", "funnel-theme"].includes(r.binding?.owner));
-  return liftOldFields(funnel, "funnel", [saved], { savedTheme: saved, funnelTheme: funnel,
-    old: { funnel: { theme: parse(themeJson) ?? undefined, frame: frame ?? undefined } } }, funnelRows);
+  const funnelRows = rows === MAP_ROWS ? FUNNEL_ROWS : funnelLookRows(rows);
+  const old = { funnel: { theme, frame } };
+  const drawn = saved ? liftOldFields(funnel, "funnel", [saved], { savedTheme: saved, funnelTheme: funnel, old }, funnelRows) : funnel;
+  // A part can compete with an inline default even when no saved look caused it to be lifted.
+  const defaults = funnelRows.filter(row => row.binding.owner !== "frame" && row.look.some(k => k === "size.height" || k === "size.min_height"));
+  const heights: Looks = {};
+  for (const role of new Set(defaults.flatMap(rowRoles))) {
+    const values = effectiveLook(role, { old, rows: defaults });
+    if (Object.keys(values).length) heights[role] = values;
+  }
+  return Object.keys(heights).length ? { ...drawn, [OLD_HEIGHTS]: heights } : drawn;
 }
 
 /** A served bundle's sections and pop-ups (rows with content_json) with nodesWithOldLooks applied, in memory; the same

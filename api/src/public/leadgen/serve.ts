@@ -1256,7 +1256,7 @@ export function dynamicPageCss(
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
     themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
-    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design });
+    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design, levels: looks, theme: themeRecord });
 }
 
 function dynamicRuntimeTags(

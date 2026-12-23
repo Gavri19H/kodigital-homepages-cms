@@ -2697,7 +2697,7 @@ function previewDynRoleCss(
     (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
   if (!looks) return css;
   return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, looks, looks.design.breakpoints, { design: looks.design })) +
-    partLookSheet(LOOK_SCOPE, looks.parts, looks.design.breakpoints, { design: looks.design });
+    partLookSheet(LOOK_SCOPE, looks.parts, looks.design.breakpoints, { design: looks.design, levels: looks });
 }
 
 async function previewRuntimeScripts(
