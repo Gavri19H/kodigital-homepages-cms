@@ -99,7 +99,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Section a
     return Object.fromEntries(await Promise.all(rows.map(async name => [name, await picked(name)])));
   };
   const chosen = (...rows: Row[]) => Object.fromEntries(rows.map(name => [name, OPTION[name]]));
-  beforeEach(() => { db.exec("DELETE FROM leadgen_dyn_quote_settings; UPDATE leadgen_sections SET display_mode = NULL"); });
+  beforeEach(() => { for (const sql of ["DELETE FROM leadgen_dyn_quote_settings", "UPDATE leadgen_sections SET display_mode = NULL"]) db.prepare(sql).run(); });
 
   // The records below are those of the Screen settings panel before the move, read on 1b07a316 with the same presses.
   it("Show as, Header and Back button changed in Section › Content and saved once: each keeps its value after a reload, in its own record", async () => {
