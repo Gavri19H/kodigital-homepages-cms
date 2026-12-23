@@ -113,7 +113,8 @@ const looks = String.raw`
   }
   // Type changes and K5a-13 looks go through the Studio's own swap rule (undo step, reselect). Tall cards rides
   // on the node before the swap so the reselected panel already shows it.
-  function swapChoiceLook(slot, ctx, name) {
+  // typeOnly (CRB-006, Content's Answer type): the part type changes and the look stays; every look is valid on both types.
+  function swapChoiceLook(slot, ctx, name, typeOnly) {
     var node = api.studio && api.studio.selected && api.studio.selected();
     var target = CHOICE_LOOKS[name];
     if (!node || !target || (node.type !== 'ButtonAnswerGroup' && node.type !== 'IconCardAnswerGrid')) return;
@@ -133,8 +134,8 @@ const looks = String.raw`
     if (node.type !== target.type) setGroup(node, oldGroup, 'subtitles', undefined);
     var hadTall = dynGroup(node, 'answer_style').look === 'tall_cards';
     if (target.tall) setGroup(node, 'answer_style', 'look', 'tall_cards');
-    else if (hadTall) setGroup(node, 'answer_style', 'look', undefined);
-    var swapTo = target.tall ? { option: 'Buttons', type: 'ButtonAnswerGroup' } : { option: name, type: target.type, look: target.look };
+    else if (hadTall && !typeOnly) setGroup(node, 'answer_style', 'look', undefined);
+    var swapTo = target.tall ? { option: 'Buttons', type: 'ButtonAnswerGroup' } : { option: name, type: target.type, look: typeOnly ? look : target.look };
     var swapped = typeof api.studio.swapType === 'function' && api.studio.swapType(node, swapTo) !== false;
     if (!swapped) {
       setGroup(node, oldGroup, 'subtitles', oldSubtitles);
@@ -150,7 +151,7 @@ const looks = String.raw`
       button.addEventListener('click', function (event) {
         event.stopPropagation();
         var name = button.value;
-        if (use === 'choice-look' || (use === 'choice-type' && name !== slot.shown)) { swapChoiceLook(slot, ctx, name); return; }
+        if (use === 'choice-look' || (use === 'choice-type' && name !== slot.shown)) { swapChoiceLook(slot, ctx, name, use === 'choice-type'); return; }
         // X9 (C-33): the picture Look is a toggle. The pressed look clicked again is cleared: a look picked here goes
         // back to what is stored (original bytes); the stored look itself is removed ('' = no look, the plain tile).
         if (use === 'picture-look') {
