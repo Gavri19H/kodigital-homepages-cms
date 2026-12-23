@@ -17,14 +17,15 @@
 // other owners are behaviour, never cleared. Only fields that hold a value are listed.
 // Engine safety (F2): the engine decision reads the presence of the keys dyn / display_mode / continue_timing and of
 // theme dyn group keys (registry.ts carriesDynamicKey, usesDynamic). Clearing removes only the leaf field: it never
-// deletes one of those keys and never deletes props.dyn or a theme/funnel dyn.<group> that becomes empty (they stay {});
-// at part scope an emptied option group below props.dyn is removed (the part validators refuse {}, slice 4.3b).
+// deletes one of those keys or an emptied dyn.<group> on a saved theme or inline theme. Empty overrides beside
+// theme_id and empty option groups below props.dyn are removed. The route guards against engine switches.
 // A path whose leaf is such a key is refused.
 // An opened record can be planned without I/O. A batch with a transport reads and versions its own snapshots.
 import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/save-plan";
 import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
 import { sha256Hex } from "../../../leadgen/meta-hash";
 import { isFunnelColour } from "../designs/colour";
+import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
@@ -149,12 +150,12 @@ function removeLeaf(record: unknown, path: string): void {
   for (const parent of parentsOf(record, segs)) delete parent[segs.at(-1)!];
 }
 /** Part validators refuse empty groups below props.dyn. A theme reference likewise accepts only groups holding
- *  a value beside theme_id. Prune just the cleared path, keeping props.dyn and funnel dyn groups (engine safety). */
+ *  a value beside theme_id. Prune just the cleared path, keeping props.dyn and inline theme groups. */
 function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
   const segs = path.split(".");
   if (scope === "part") {
     if (segs[0] !== "props" || segs[1] !== "dyn") return;
-  } else if (!isObj(node) || typeof node.theme_id !== "string" || segs[0] === "dyn") return;
+  } else if (!isObj(node) || typeof node.theme_id !== "string") return;
   const keep = scope === "part" ? 2 : 0;
   for (let n = segs.length - 1; n > keep; n--) {
     const key = segs[n - 1]!;
@@ -333,7 +334,7 @@ function withoutCleared(scope: LookScope, records: Records, clear: readonly Look
   for (const c of clear) {
     removeLeaf(next[OWNERS[scope][c.owner]!], c.path);
     if (scope === "part" && c.owner === "part") dropEmptiedGroups(next.node, c.path, scope);
-    if (scope === "funnel" && c.owner === "funnel-theme") dropEmptiedGroups(next.theme, c.path, scope);
+    if (scope === "funnel" && c.owner !== "frame") dropEmptiedGroups(next.theme, c.path, scope);
   }
   return next;
 }
@@ -542,7 +543,7 @@ function clearDynLeaf(body: Obj, stored: Obj, path: string): void {
 export const NEW_THEME_CONTROLS = { field_height: "medium", button_size: "m", corners: "rounded" } as const;
 
 /** The admin requests that store a plan, in order (draw-api §4): theme → PATCH /themes/:id { looks, cleared groups };
- *  funnel → PUT /funnels/:id/theme ({ looks, dyn } or, when a funnel-theme field is cleared, the whole theme_json),
+ *  funnel → PUT /funnels/:id/theme ({ looks, dyn } or the whole theme_json for inline fields or saved-theme overrides),
  *  then PUT /funnels/:id/frame when a frame field is cleared; part → PATCH /sections/:id { content_json with the
  *  node's look merged and its old fields removed, cleared section fields }. Nothing else in any record changes. */
 export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
@@ -575,12 +576,13 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
     const themeClears = plan.clear.filter(c => c.owner !== "frame");
     const frameClears = plan.clear.filter(c => c.owner === "frame");
     let body: Obj;
-    if (themeClears.some(c => c.owner === "funnel-theme")) {
-      // {dyn, looks} can't reach the inline theme's other fields: the whole theme_json goes back, changed only there.
-      const next = clone(theme);
-      for (const { path, owner } of themeClears) {
-        removeLeaf(next, path);
-        if (owner === "funnel-theme") dropEmptiedGroups(next, path, "funnel");
+    // A saved theme's overrides, including dyn, can only be changed through theme_json.
+    const ref = typeof theme.theme_id === "string";
+    if ((ref && themeClears.length) || themeClears.some(c => c.owner === "funnel-theme")) {
+      const next = withoutCleared("funnel", { theme }, themeClears).theme!;
+      // With the same theme_id the PUT keeps omitted groups. Only the request carries null.
+      if (ref) for (const key of THEME_OWN_VALUE_KEYS) {
+        if (Object.hasOwn(theme, key) && !Object.hasOwn(next, key)) next[key] = null;
       }
       next.looks = mergedLooks(theme.looks, plan.looks) ?? {};
       body = { theme_json: next };
@@ -778,12 +780,15 @@ interface SaveRecord {
   frameRecord?: Obj;
 }
 
-/** The funnel GET exposes its own looks separately. PUT replies omit them, so keep the accepted patch there. */
+/** Funnel replies separate own groups from theme_id. Only GET includes looks, so keep the accepted looks on PUT. */
 function recordBody(kind: RecordKind, reply: Obj, fallback?: Obj): Obj {
   if (kind === "part") return reply;
   if (kind === "theme") return isObj(reply.item) ? reply.item : fallback ?? reply;
   if (kind === "frame") return reply.frame_config === undefined ? fallback ?? {} : parseObj(reply.frame_config);
   const theme = reply.theme === undefined ? { ...fallback } : { ...parseObj(reply.theme) };
+  if (typeof theme.theme_id === "string" && isObj(reply.own)) {
+    for (const key of THEME_OWN_VALUE_KEYS) if (Object.hasOwn(reply.own, key)) theme[key] = reply.own[key];
+  }
   const looks = parseObj(reply.looks ?? fallback?.looks ?? theme.looks);
   if (Object.keys(looks).length) theme.looks = looks;
   else delete theme.looks;
@@ -795,7 +800,13 @@ function afterRequest(kind: RecordKind, current: Obj, request: LookSaveRequest):
   const body = parseObj(request.body);
   if (kind === "part") return { ...current, ...body };
   if (kind === "frame") return parseObj(body.frame_config_json);
-  if (isObj(body.theme_json)) return body.theme_json;
+  if (isObj(body.theme_json)) {
+    const theme = { ...body.theme_json };
+    if (typeof theme.theme_id === "string") {
+      for (const key of THEME_OWN_VALUE_KEYS) if (theme[key] === null) delete theme[key];
+    }
+    return theme;
+  }
   const next = { ...current };
   for (const [group, patch] of Object.entries(body)) {
     if (group === "looks") {
@@ -819,6 +830,10 @@ function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   const { kind, targetId, before, current, url } = record;
   if (record.frameRecord) return [{ method: "PUT", url, body: { restore: record.frameRecord } }];
   if (kind === "part") return restoreRequests({ scope: kind, targetId }, before, current);
+  // restoreRequests uses a dyn patch for dyn-only changes, which a saved theme refuses.
+  if (kind === "funnel" && typeof before.theme_id === "string" && JSON.stringify(before.dyn) !== JSON.stringify(current.dyn)) {
+    return [{ method: "PUT", url, body: { theme_json: { ...before, looks: before.looks ?? {} } } }];
+  }
   if (kind !== "theme") {
     const field = kind === "frame" ? "frame" : "theme";
     return restoreRequests({ scope: "funnel", targetId }, { [field]: before }, { [field]: current });
