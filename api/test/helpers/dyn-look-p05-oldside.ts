@@ -368,6 +368,8 @@ const PREP: readonly (readonly [RegExp, Obj])[] = [
   [/part-reviews\/animation\/more-motion\/slide-change-takes/, { "props.dyn.show_as": { mode: "slides", transition: "fade" } }],
   [/part-reviews\/animation\/seconds-per-slide/, { "props.dyn.show_as": { mode: "slides", autoplay_s: 5 } }],
   [/part-answer-toast\/style\/look-for-the-whole-funnel/, { "props.dyn.answer_toast": { corners: "rounded" } }],
+  // The old route refuses the look of every legal note while this one also sticks to an edge ("stick isn't available").
+  [/part-legal\/style\/look-for-the-whole-funnel/, { "props.dyn.stick": null }],
   [/part-card\/style\/text-colour-on-the-card/, { "props.dyn.card_colour.strength": "solid" }],
   [/part-slides\/animation\/time-for-one-full-round/, { "props.dyn.show_as": { mode: "slides", scroll_s: 30 } }],
   [/part-car\/style\/(picked-answer-looks|on-phones)/, { type: "ButtonAnswerGroup", "props.vehicle_asks": "year", "props.dyn.field_appearance": null }],
@@ -831,7 +833,8 @@ async function controlsToDrive(): Promise<Control[]> {
   const all = new Map<string, Item>();
   const walk = (list: readonly Item[]): void => { for (const c of list) if (c.t === "group") walk(c.items ?? []); else all.set(c.id, c); };
   for (const entry of CATALOGUE) walk(entry.controls as unknown as readonly Item[]);
-  return MAP_ROWS.filter(r => r.binding?.kind !== "scalar").map(r => {
+  // One plain field too: the page itself fills its list of sizes, so the binding names no values.
+  return MAP_ROWS.filter(r => r.binding?.kind !== "scalar" || r.control === "theme-fonts/sizes/heading-size-exact").map(r => {
     const c = all.get(r.control);
     if (!c) throw new Error(`${r.control} is not in the catalogue`);
     return { id: c.id, entry: r.entry, t: c.t, unit: c.unit, options: c.options, readonly: r.binding?.kind === "readonly", owner: owners.get(c.id) ?? "part",
