@@ -316,9 +316,10 @@ export const sectionViewScript = String.raw`
     var target = window.location && /^#lg-section-\w+$/.test(window.location.hash || '') && document.getElementById(window.location.hash.slice(1));
     if (target && revealField(target)) return;
     var screens = inspectorApi.screens;
-    if (studio.selected() || !screens || screens.current() !== 'screen-settings') return;
-    // A check's Fix link names the Section's tab (dynamic/check/fix-links.ts).
-    var tab = /[?&]tab=(timing|show%20when)(&|$)/.exec(window.location && window.location.search || '');
+    // A check's Fix link names the Section's tab (dynamic/check/fix-links.ts). Without a part (q) it means the Section, even
+    // though the Studio has picked the first question by itself.
+    var search = window.location && window.location.search || '', tab = /[?&]tab=(timing|show%20when)(&|$)/.exec(search);
+    if ((!tab || /[?&]q=/.test(search)) && (studio.selected() || !screens || screens.current() !== 'screen-settings')) return;
     openSection(!tab ? 'Content' : tab[1] === 'timing' ? 'Timing' : 'Show when');
   });
 }());`;
