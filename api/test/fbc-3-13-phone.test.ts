@@ -25,6 +25,8 @@ const usFormat = { mask: { message: savedMessage, pattern: "(3) 3-4" } };
 // "Typing pattern" — P03's r6-p03 widget (mode phone) — exactly as an operator sees it.
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
+// Slow by nature: several seconds a case, on the release too (P07 M2).
+vi.setConfig({ testTimeout: 60_000 });
 ensureDynamicRegistered();
 
 function sectionWithFormat(format: unknown): LeadgenSectionContent {

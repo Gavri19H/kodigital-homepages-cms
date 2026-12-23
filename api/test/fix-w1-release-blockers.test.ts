@@ -17,6 +17,8 @@ import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+// Slow by nature: several seconds a case, on the release too (P07 M2).
+vi.setConfig({ testTimeout: 60_000 });
 
 type Node = { type: string; question_id: string; props?: Record<string, any>; children?: Node[]; [key: string]: unknown };
 type Row = { id: number | string; public_id: string; section_name: string; content_json: string };
