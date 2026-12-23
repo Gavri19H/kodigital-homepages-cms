@@ -769,6 +769,12 @@ const tableRows = (e: (typeof KIND_TABLE)[number]) => MAP_READ.filter(r => (e.ro
 /** A kind's rows: those whose role is the kind, plus the empty-role rows the table links to it. */
 const rowsOf = (role: string) => [...MAP_READ.filter(r => r.role === role), ...KIND_TABLE.filter(e => e.kind === role).flatMap(tableRows)];
 
+/** S0, REQUESTS file line 1933: an old control is hidden only when its row is a mapped look that draws it. These four rows are not mapped, so they stay. */
+const NOT_MAPPED: Record<string, string[]> = {
+  headline: ["part-text/style/more-placement/pull-up-over-the-part-above"],
+  unit_switch: ["selected-unit-background", "switch-text-size", "switch-text-weight"].map(id => `part-number/style/${id}`),
+};
+
 /** One look value per kind that the funnel scope accepts (the first offered key that takes one of a few plain values). */
 function oneLook(role: string): Record<string, unknown> {
   for (const { key } of lookPanelRole(role).tabs.flatMap(t => t.keys)) {
@@ -910,7 +916,7 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
     it(`${role}: every old control writing its values is a look row, an R-b behaviour row, or hidden while a look for it is stored`, async () => {
       const report = kindReport(role, rowsOf(role), await drawEditor());
       console.log(report.line);
-      expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual([]);
+      expect(report.failing, `${role}: old controls still shown while the funnel stores a look for ${role}`).toEqual(NOT_MAPPED[role] ?? []);
     }, 120_000);
   }
 });
