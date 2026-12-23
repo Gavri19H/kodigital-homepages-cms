@@ -1,3 +1,4 @@
+import { inspectorLayoutScript, inspectorLayoutStyles } from "./layout";
 import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
@@ -267,7 +268,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
           ? ' disabled title="Not available yet" data-insp-option-unavailable' : disabled;
         return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${missing}>${drawing}${text}</button>`;
       }).join("");
-      return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
+      const several = binding?.kind === "scalar" && binding.multi ? " data-insp-several" : "";
+      return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}"${several}>${buttons}</div>`;
     }
     case "btns": {
       const buttons = actionCaptions(control).map(caption => {
@@ -693,8 +695,29 @@ const lastPart = (control: CatalogueControl) => control.id.slice(control.id.last
 const SHOW_RULES = ["show-when", "show-this-group-when", "must-be-answered-only-when", "show-a-tile-only-when", "show-a-review-only-when", "only-when", "hide-when"];
 const ANSWER_ROWS = ["when-picked-set", "after-an-answer", "after-the-answer", "message-after-an-answer", "message-after-the-answer", "wait-before-moving-on"];
 const DRAWN_ROWS = ["show-at-most", "continue-goes-through-the-slides-first", "first-item-starts-open", "only-one-open-at-a-time"];
+// WI-37 (S0, REQUESTS lines 2099 and 2132): what the prototype draws in Content for the parts it has a panel for, in its order.
+// Everything else of such a part stands in the group "After". A part without a panel in the prototype keeps its own rows.
+const TEXT_ROWS = ["headline", "subheadline", "text", "values-from-answers", "role", "highlight-words", "linked-words", "shorten-long-text"];
+const DRAWN_CONTENT: Readonly<Record<string, readonly string[]>> = {
+  "part-text": TEXT_ROWS, "part-headline": TEXT_ROWS, "part-subheadline": TEXT_ROWS,
+  "part-picture-answers": ["save-the-answer-as", "answers", "after-an-answer", "message-per-answer", "wait-before-moving-on"],
+  "part-bars-chart": ["bars-1-to-8", "value-shown"],
+  "part-slides": ["slides", "continue-goes-through-the-slides-first"],
+  "part-card": ["parts-inside", "show-at-most"],
+  "part-rating": ["stars", "score", "avatar-shows", "value"],
+  "part-sticky": ["parts-inside"],
+  "part-button": ["label", "on-tap", "settings-for-the-chosen-action"],
+  "part-line-chart": ["starts-at", "ends-at", "runs-across", "to-date", "labels-on-the-points"],
+  "part-picture": ["show", "picture"],
+  "part-foldout": ["items", "first-item-starts-open", "only-one-open-at-a-time"],
+  "part-checkout": ["offer-from", "warnings-on-this-part", "show"],
+  "part-plan-cards": ["offer-from", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
+  "part-addon-offer": ["offer-from"],
+};
+const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
-const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when" };
+const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
+  "part-plan-cards/action/discount-while-a-timer-runs": "Sale price while a timer runs" };
 function partTabs(entry: CatalogueEntry, of: (tab: string) => readonly CatalogueControl[]) {
   const content = of("Content");
   const rows = of("Action").flatMap(control => lastPart(control) === "limits-and-reveal" ? control.items ?? [] : [control])
@@ -706,11 +729,24 @@ function partTabs(entry: CatalogueEntry, of: (tab: string) => readonly Catalogue
   // The open rows follow the answers; a part without answers has them before its first closed group.
   const answers = content.findIndex(control => lastPart(control) === "answers"), group = content.findIndex(control => control.t === "group");
   const at = answers >= 0 ? answers + 1 : group >= 0 ? group : content.length;
-  const items: CatalogueControl[] = [...first, ...content.slice(0, at), ...open, ...content.slice(at)];
+  let items: CatalogueControl[] = [...first, ...content.slice(0, at), ...open, ...content.slice(at)];
+  const drawn = DRAWN_CONTENT[entry.id];
+  if (drawn) {
+    const all = [...items, ...after, ...of("Style").filter(control => control.id === PRICE_SHOWN)].flatMap(control => {
+      const message = lastPart(control) === "message-after-an-answer" && control.items?.find(item => lastPart(item) === "message-per-answer");
+      return message ? [message, { ...control, items: control.items!.filter(item => item !== message) }] : [control];
+    });
+    items = drawn.flatMap(key => all.filter(control => lastPart(control) === key));
+    after.splice(0, after.length, ...all.filter(control => !items.includes(control)));
+  }
+  // One closed group at the end: "Advanced" stands in it, last.
+  const advanced = [...items, ...after].filter(control => lastPart(control) === "advanced");
+  items = items.filter(control => !advanced.includes(control));
+  after.splice(0, after.length, ...after.filter(control => !advanced.includes(control)), ...advanced);
   if (after.length) items.push({ id: `${entry.id}/content/after`, t: "group", label: "After", tab: "Content", groupPath: [], isNew: false, items: after });
   return [
     { label: "Content", controls: items },
-    { label: "Style", controls: of("Style") },
+    { label: "Style", controls: of("Style").filter(control => control.id !== PRICE_SHOWN) },
     { label: "Animation", controls: [...pause, ...of("Animation")] },
     { label: "Show when", controls: rules },
   ];
@@ -737,7 +773,7 @@ export function shownTabs(entry: CatalogueEntry): readonly { label: string; cont
 
 export function renderTabStrip(entry: CatalogueEntry, assets = entry.id === CATALOGUE.find(item => item.kind === "part")?.id): string {
   const shared = assets
-    ? `<style data-insp-styles>${inspectorStyles}</style><script data-insp-display>${displayScript}</script>` : "";
+    ? `<style data-insp-styles>${inspectorStyles}${inspectorLayoutStyles}</style><script data-insp-display>${displayScript}${inspectorLayoutScript}</script>` : "";
   const tabs = shownTabs(entry);
   if (tabs.length < 2) return shared;
   const buttons = tabs.map((tab, index) => {

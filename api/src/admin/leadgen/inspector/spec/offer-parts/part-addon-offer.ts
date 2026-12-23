@@ -29,7 +29,8 @@ export const bindings: Record<string, Binding> = {
     kind: "widget", widget: "checkout",
     covers: [addonContent + "offer-from", addonContent + "add-on", addonContent + "visitor-picks", addonContent + "compare-at-price", addonMessageTable],
     owns: ["props.source", "props.products", "props.items", "props.picked_first", "props.most_popular", "props.picked_first_by_variant",
-      ...messagePaths(true), "props.dyn.vars.spans"],
+      ...messagePaths(true), "props.dyn.vars.spans",
+      "props.show.plans", "props.show.summary", "props.show.payment", "props.show.guarantee",],
   },
   // dynamic/l9/inspector.ts:25–26 and l9/client/onetap.ts:131–133 use these two overrides.
   [addonContent + "button-text"]: {
