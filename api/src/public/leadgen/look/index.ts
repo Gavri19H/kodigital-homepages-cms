@@ -37,7 +37,8 @@ export type { LookSource, OldFieldSource, StoredLooks } from "./project";
 export { LOOK_SCOPE, funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet } from "./css";
 export type { LookBreakpoints, LookCssOptions } from "./css";
 // Existing draw-api consumers import the pure planner through this barrel. Writes go through saveLooks.
-export * from "./save";
+export { lookSaveRequests, planLookSave } from "./save";
+export type { LookChanges, LookClear, LookSaveInput, LookSavePlan, LookSaveRequest } from "./save";
 // Slice 3.1c (engine guard): types only. Its functions are imported from ./engine-guard directly: it reads the stored
 // funnel (resolver, serve, config-dto), and content-schema.ts imports this index.
 export type { EngineChange, EngineRefusal, FunnelEngines } from "./engine-guard";
