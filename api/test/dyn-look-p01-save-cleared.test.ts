@@ -171,7 +171,9 @@ it("B1d · clearing a required look saves the new-theme default", async () => {
   // A skipped write must not pass by leaving the fixture's original size in place.
   await send("PATCH", themePath, { controls: { button_size: old!.stored } });
   const kind = page.locator('[data-look-kind="button"]');
-  const chips = kind.locator(`[data-look-preset="${preset.control}"]`);
+  // P07 M3 folds these chips into the row of the exact height (one row per value); before it they have a row of their own.
+  const folded = '[data-look-preset="part-defaults/buttons/height"][data-look-key="size.height"]';
+  const chips = kind.locator(`[data-look-preset="${preset.control}"], ${folded}`);
   const picked = () => chips.locator('[data-look-chip][aria-pressed="true"]:visible').allTextContents();
   async function openSize() {
     await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
@@ -184,7 +186,7 @@ it("B1d · clearing a required look saves the new-theme default", async () => {
   expect(await picked()).toEqual([old!.option]);
   await chips.getByRole("button", { name: edit!.option, exact: true }).click();
   expect(await picked()).toEqual([edit!.option]);
-  await kind.locator('[data-look-key="size.min_height"] [data-look-reset]').click();
+  await kind.locator(`:is([data-look-key="size.min_height"], ${folded}) [data-look-reset]`).click();
   expect(await picked()).toEqual([]);
   const saving = page.waitForResponse(r => r.url() === editor + themePath && r.request().method() === "PATCH");
   await kind.locator("[data-look-save]").click();
