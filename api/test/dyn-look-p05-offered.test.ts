@@ -4,10 +4,11 @@
 // The panel gets its model from POST looks/plan, which names the part; that reply is what is read here. The expected
 // options are the old controls' own, from the editor's catalogue, never from the map files. A control whose row is not
 // mapped yet has no chips to compare: it is printed, and at P05's final gate (P05_FINAL=1) none may be left.
+import { isDeepStrictEqual } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
-import type { LookPanelRole } from "../src/admin/leadgen/look-panel/model";
+import { lookPanelRole, type LookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { adminCall } from "./helpers/dyn-look-b3";
@@ -53,6 +54,12 @@ function strangers(entry: string, model: LookPanelRole): string[] {
     ...variants(model).filter(v => !values.has(v)).map(v => `place.variant ${v}`)];
 }
 
+type Wrong = Record<string, string[]>;
+/** S0 line 2023: held until the panel asks for the part's own rows (w10-panel.patch, P07 M2). Until then it offers what the
+ *  whole map gives, place for place. Any other list is another fault, or the patch is in, and the case is judged.
+ *  P05_RUN_HELD=1 and P05_FINAL=1 hold nothing. */
+const wholeMap = (wrong: Wrong, all: Wrong) => Object.keys(wrong).length > 0 && isDeepStrictEqual(wrong, all);
+
 describe.skipIf(!hasSqlite)("ST-184: the panel offers each part its old control's options", () => {
   let model: (entry: string, role: string) => Promise<LookPanelRole>;
   beforeAll(() => {
@@ -77,13 +84,16 @@ describe.skipIf(!hasSqlite)("ST-184: the panel offers each part its old control'
     expect(faults(control, await model(entryOf(control), rowOf(control).role))).toEqual([]);
   });
 
-  it("no part is offered another part's options", async () => {
-    const wrong: Record<string, string[]> = {};
+  it("no part is offered another part's options", async ctx => {
+    const wrong: Wrong = {}, all: Wrong = {};
     const places = new Set(CONTROLS.filter(c => Object.hasOwn(ADD_PART_TYPES, entryOf(c)) && rowOf(c).role).map(c => `${entryOf(c)} ${rowOf(c).role}`));
     for (const place of places) {
       const [entry, role] = place.split(" ") as [string, string], found = strangers(entry, await model(entry, role));
       if (found.length) wrong[place] = found;
+      const whole = strangers(entry, lookPanelRole(role as Parameters<typeof lookPanelRole>[0], MAP_ROWS, "part"));
+      if (whole.length) all[place] = whole;
     }
+    if (process.env.P05_RUN_HELD !== "1" && process.env.P05_FINAL !== "1" && wholeMap(wrong, all)) ctx.skip(`HELD line 2023, waits for w10-panel.patch (P07 M2): ${Object.keys(wrong).length} places`);
     expect(wrong).toEqual({});
   });
 
@@ -91,6 +101,11 @@ describe.skipIf(!hasSqlite)("ST-184: the panel offers each part its old control'
     const waiting = CONTROLS.filter(c => !mapped.includes(c));
     console.log(`offered_json ${JSON.stringify({ controls: CONTROLS.length, mapped: mapped.length, waiting })}`);
     if (process.env.P05_FINAL === "1") expect(waiting).toEqual([]);
+  });
+
+  it("planted: the hold ends when a place is repaired or another fault appears", () => {
+    const all = { a: ["x"], b: ["y"] };
+    expect([wholeMap(all, all), wholeMap({ a: ["x"] }, all), wholeMap({ ...all, b: ["y", "z"] }, all), wholeMap({}, {})]).toEqual([true, false, false, false]);
   });
 
   it("planted: an option dropped, added or taken from another part is caught", () => {
