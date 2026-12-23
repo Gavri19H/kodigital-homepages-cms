@@ -1,0 +1,133 @@
+// Slice B1, F1 of the new-funnel findings (S0: an explicit choice wins): "Medium" and "Centre" have no look value of
+// their own. Picked on a newer-engine funnel whose page template or saved theme says otherwise, the choice is stored and
+// drawn; a pick that equals what lies below stores nothing, so the setting follows the template. Saved through the real
+// admin route, drawn by the real visitor page: one HTML with its sheets for every width.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { savedThemeSample } from "../src/admin/leadgen/inspector/conformance";
+import admin from "../src/admin/router";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
+import { todayRenderer } from "./helpers/dyn-look-base";
+import { ADMIN, FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
+import { env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+type Obj = Record<string, any>;
+const CASES = [
+  { control: "theme-progress/look/thickness", key: "thickness", empty: "m", template: "l", other: "s",
+    look: { progress_track: { "size.height": "12px" } } },
+  { control: "theme-progress/look/alignment", key: "align", empty: "center", template: "left", other: "right",
+    look: { progress_row: { "place.left": 0, "place.right": "auto", "text.align": "left" } } },
+];
+const THEME = "thm_inspector", url = `${ADMIN}/api/admin/leadgen/funnels/${FUNNEL}/frame`;
+let db: SqliteDb, world: ReturnType<typeof env>, record: Obj | null;
+beforeEach(() => { db = seed(); world = env(db); record = null; });
+afterEach(() => { db.close(); });
+
+const frameOf = (progress: Obj = {}): Obj => ({ version: 1, template: "centered", progress: { style: "bar", ...progress } });
+const store = (frame: Obj, theme: Obj | null) => db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+  .run(JSON.stringify(frame), theme && JSON.stringify(theme), FUNNEL);
+const stored = () => {
+  const row = db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
+  return { progress: JSON.parse(row.frame_config_json).progress as Obj, looks: JSON.parse(row.theme_json ?? "null")?.looks as Obj | undefined };
+};
+/** A page template of its own, on the funnel or on the version (an A/B arm). */
+function template(on: "leadgen_funnels" | "leadgen_funnel_variants", progress: Obj) {
+  db.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (901, 'lgft_b1', 'B1 sample', ?)").run(JSON.stringify(frameOf(progress)));
+  db.prepare(`UPDATE ${on} SET frame_template_id = 901 WHERE id = 61`).run();
+}
+/** The funnel's saved theme, with these looks. */
+async function savedTheme(looks?: Obj) {
+  record = { ...structuredClone(savedThemeSample), id: THEME, ...(looks && { looks }) };
+  await world.CACHE.put("lg-funnel-themes", JSON.stringify({ [THEME]: record }));
+}
+async function save(frame: Obj): Promise<Obj> {
+  const reply = await admin.request(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ frame_config_json: frame }) }, world);
+  expect(reply.status, await reply.clone().text()).toBe(200);
+  return (await (await admin.request(url, {}, world)).json() as Obj).frame_config;
+}
+/** The visitor page without the version number a save counts up. */
+async function page() {
+  const row = db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
+  const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE id = 61").get();
+  const visitor = await todayRenderer();
+  const html = visitor.page(await visitor.resolve(world.DB, { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id }, row as never, variant as never), record);
+  expect(html).toContain('data-frame-region="progress"');
+  return html.replace(/ data-content-version="\d+"/, "").replace(/,"content_version":\d+/, "");
+}
+
+it("every choice of the map that has no look value is named: the two here and three on parts", () => {
+  const empty = MAP_ROWS.filter(r => r.kind === "look")
+    .flatMap(r => [r.options, ...(r.binding.fields ?? []).map(f => f.options ?? {})].flatMap(options => Object.entries(options))
+      .filter(([, look]) => !Object.keys(look as object).length).map(([option]) => `${r.control} ${option}`));
+  expect(empty.sort()).toEqual([...CASES.map(c => `${c.control} ${c.empty}`), "part-headline/style/weight theme",
+    "part-iconlist/style/text-size role", "part-loading-steps/style/more-style/label-size medium"].sort());
+});
+
+for (const engine of ["newer", "older"] as const) for (const on of ["leadgen_funnels", "leadgen_funnel_variants"] as const)
+  describe(`${engine} engine, template on ${on === "leadgen_funnels" ? "the funnel" : "the version"}`, () => {
+    it.each(CASES)("$control: the choice is kept, shown and drawn", async ({ key, empty, template: templates, other }) => {
+      const theme = engine === "newer" ? { engine: "dyn" } : null;
+      template(on, { [key]: templates });
+      store(frameOf(), theme);
+      const fromTemplate = await page();
+      store(frameOf({ [key]: empty }), theme);
+      const chosen = await page();
+      expect(chosen, "the template's value and the choice must look different, or this proves nothing").not.toBe(fromTemplate);
+
+      store(frameOf(), theme);
+      const shown = await save(frameOf({ [key]: empty }));
+      expect.soft(stored().progress[key]).toBe(empty);
+      expect.soft(stored().looks).toBeUndefined();
+      expect.soft(shown.progress[key]).toBe(empty);
+      expect.soft(await page() === chosen, "the visitor gets the template's value").toBe(true);
+
+      // Saved again as shown, nothing changes; another choice replaces it; and back again.
+      await save(shown);
+      expect.soft(stored().progress[key]).toBe(empty);
+      const next = await save(frameOf({ [key]: other }));
+      expect.soft(next.progress[key]).toBe(other);
+      expect.soft(stored().progress[key]).toBe(engine === "newer" ? undefined : other);
+      const back = await save({ ...next, progress: { ...next.progress, [key]: empty } });
+      expect.soft(back.progress[key]).toBe(empty);
+      expect.soft(stored().looks).toBeUndefined();
+      expect.soft(await page() === chosen, "after another choice and back").toBe(true);
+
+      // Follow the template: the setting leaves the funnel's frame, and the template's value is back.
+      await save(frameOf());
+      expect.soft(stored().progress[key]).toBeUndefined();
+      expect.soft(await page() === fromTemplate, "the template's value is back").toBe(true);
+    });
+  });
+
+describe("newer engine", () => {
+  it.each(CASES)("$control: a pick that equals what lies below stores nothing", async ({ key, empty, look }) => {
+    template("leadgen_funnels", { [key]: empty });
+    store(frameOf(), { engine: "dyn" });
+    const before = await page();
+    await save(frameOf({ [key]: empty }));
+    expect(stored()).toEqual({ progress: { style: "bar" }, looks: undefined });
+    expect(await page() === before).toBe(true);
+    // The same after another choice: its look goes, and nothing else is stored.
+    store(frameOf(), { engine: "dyn", looks: look });
+    await save(frameOf({ [key]: empty }));
+    expect(stored()).toEqual({ progress: { style: "bar" }, looks: undefined });
+  });
+
+  it.each(CASES)("$control: the choice wins over a look of the saved theme", async ({ key, empty, look }) => {
+    const theme = { theme_id: THEME, engine: "dyn" };
+    await savedTheme();
+    store(frameOf({ [key]: empty }), theme);
+    const plain = await page();
+    await savedTheme(look);
+    store(frameOf(), theme);
+    const fromTheme = await page();
+    expect(fromTheme).not.toBe(plain);
+    const shown = await save(frameOf({ [key]: empty }));
+    expect.soft(stored()).toEqual({ progress: { style: "bar", [key]: empty }, looks: undefined });
+    expect.soft(shown.progress[key]).toBe(empty);
+    expect.soft(await page() === plain, "the visitor gets the theme's value").toBe(true);
+    await save(shown);
+    expect.soft(await page() === plain, "saved again").toBe(true);
+    await save(frameOf());
+    expect.soft(await page() === fromTheme, "following again").toBe(true);
+  });
+});

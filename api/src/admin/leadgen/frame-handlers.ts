@@ -59,7 +59,9 @@ import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/eng
 import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
-import { controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, shownField, writeFrameEdits } from "../../public/leadgen/look/write-through";
+import {
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, looklessChoice, shownField, writeFrameEdits, type LookEdit,
+} from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -241,6 +243,29 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   return recordJson(c, serialized, projection, savedTheme);
 }
 
+/** The picked choices without a look value ("Medium", "Centre") that differ from what lies below the funnel in any of
+ *  its versions: the page template the version draws with, or a look of its saved theme. A pick that equals what lies
+ *  below stores nothing, so the setting goes on following the template. */
+async function contradictedChoices(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>,
+  theme: Record<string, unknown>, edits: readonly LookEdit[]): Promise<LookEdit[]> {
+  const picks = edits.filter(({ row, value }) => looklessChoice(row, value));
+  if (!picks.length) return [];
+  const db = c.env.DB;
+  const quote = await db.prepare("SELECT * FROM leadgen_quotes WHERE id = ?").bind(funnel.quote_id).first<LeadgenQuoteRow>();
+  const versions: Pick<LeadgenFunnelVariantRow, "frame_template_id" | "frame_overrides_json">[] = await readFunnelVariants(db, funnel.id);
+  const below = await Promise.all((versions.length ? versions : [{ frame_template_id: null, frame_overrides_json: null }]).map(async version => {
+    const defaults = await resolveSavedFrameTemplateDefaultsFor(db,
+      { funnel, variant: version as LeadgenFunnelVariantRow, quote: quote ?? { public_id: "" } as LeadgenQuoteRow });
+    const themeId = parsedJsonRecord(version.frame_overrides_json)?.["theme_id"] ?? theme["theme_id"];
+    return { frame: effectiveFrame(raw["template"] as string | undefined, null, null, defaults).frame,
+      looks: typeof themeId === "string" ? (await getThemeRecord(c.env.CACHE, themeId))?.looks : undefined };
+  }));
+  return picks.filter(({ row, value }) => below.some(({ frame, looks }) => {
+    const template = row.binding.path!.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], frame);
+    return (template !== undefined && template !== value) || row.look.some(key => looks?.[row.role]?.[key] !== undefined);
+  }));
+}
+
 // S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
 // and clear the corresponding leaves in raw. Return pending theme_json only when a mapped control changed.
 export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
@@ -249,7 +274,8 @@ export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRo
   const edits = frameLookEdits(stored, raw, theme["looks"]);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
   if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
-  const through = edits.length ? writeFrameEdits(funnel.public_id, theme, kept, edits) : undefined;
+  const through = edits.length
+    ? writeFrameEdits(funnel.public_id, theme, kept, edits, MAP_ROWS, await contradictedChoices(c, funnel, raw, theme, edits)) : undefined;
   const next = through?.frame ?? kept;
   if (next !== raw) {
     for (const key of Object.keys(raw)) delete raw[key];
