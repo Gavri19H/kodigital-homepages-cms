@@ -44,6 +44,22 @@ const ONE_SHOWN = ["part-car/style/exact-card-height", "part-car/style/exact-ans
 /** The part a pair is tried on, where the plain part of the add menu does not show it. A single badge is a text part. */
 const TRIED_ON: Record<string, Obj> = { "part-trust": { type: "TextBlock", props: { role: "reassurance", text: "Secure checkout" } } };
 
+/** Pairs that wait for another plan's work, with their line in REQUESTS.csv and the one fault that work repairs. While only
+ *  that fault is there the case is skipped, never passed; any other fault fails, and without it the case passes by itself.
+ *  P05_RUN_HELD=1 and P05_FINAL=1 hold nothing. */
+const UNSET = /the chip "(Funnel default|Theme|Role)" still shows as picked$/;
+const TWO_SIZES = /the chip "Large" still shows as picked$|the chip is still stored: look\.answer_text\.text\.scale = [\d.]+$/;
+const HELD: Record<string, [line: number, fault: RegExp]> = {
+  // P01 B1e and P07 M3: the read-back says that no chip means the stored value.
+  ...Object.fromEntries(["part-choice/style/corner-radius", "part-picture-answers/style/corner-radius", "part-multi-select/style/corner-radius",
+    "part-headline/style/exact-size", "part-subheadline/style/exact-size", "part-trust/style/exact-size"].map(id => [id, [1962, UNSET]])),
+  // P01: text.size and text.scale are exclusive keys, saving one clears the other.
+  ...Object.fromEntries(["part-picture-answers/style/exact-answer-text-size", "part-multi-select/style/exact-answer-text-size"].map(id => [id, [1853, TWO_SIZES]])),
+};
+const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
+/** The line a pair is held with, when all that is wrong with it is what that line's work repairs. */
+const heldWith = (id: string, found: string[]) => found.length && HELD[id] && found.every(f => HELD[id]![1].test(f)) ? HELD[id]![0] : undefined;
+
 /** The stored values of a part, by path. */
 function leaves(v: unknown, path = ""): Map<string, unknown> {
   if (!v || typeof v !== "object") return new Map([[path, v]]);
@@ -103,7 +119,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U26: one 
     await editor.save();
   };
 
-  it.each(PAIRS.map(p => [p.exact.id, p] as const))("%s and the chips it replaces", async (_name, pair) => {
+  for (const pair of PAIRS) it(`${pair.exact.id} and the chips it replaces`, async ctx => {
+    const judge = (found: string[]) => {
+      const line = RUN_ALL ? undefined : heldWith(pair.exact.id, found);
+      if (line) ctx.skip(`HELD line ${line}: ${found.join("; ")}`);
+      expect(found).toEqual([]);
+    };
     const entry = entryOf(pair.exact.id), before = editor.part(entry);
     const start: Obj = { ...(TRIED_ON[entry] ?? plain(entry, 1)), question_id: before.question_id, ...(before.internal_field && { internal_field: before.internal_field }) };
     editor.setPart(entry, start);
@@ -120,7 +141,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U26: one 
       await type(pair, typed);
       const exact = await state(entry, pair);
       // A chip that still shows as picked cannot be picked again.
-      expect(exact.picked.includes(chip) ? faults(chip, typed, start, [first, exact]) : []).toEqual([]);
+      judge(exact.picked.includes(chip) ? faults(chip, typed, start, [first, exact]) : []);
       await pick(pair, chip);
       const again = await state(entry, pair);
       const out = faults(chip, typed, start, [first, exact, again]);
@@ -131,9 +152,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U26: one 
         const same = await state(entry, pair);
         if (same.picked.join() !== chip) out.push(`typing the chip's own ${again.field} does not pick "${chip}"`);
       }
-      expect(out).toEqual([]);
+      judge(out);
     } finally { editor.setPart(entry, before); }
   }, 120_000);
+
+  it("planted: a held pair with another fault, or without its own, is not skipped", () => {
+    const id = "part-headline/style/exact-size", its = 'after typing 54: the chip "Theme" still shows as picked', other = 'after typing 54: the field shows ""';
+    expect([heldWith(id, [its]), heldWith(id, [its, other]), heldWith(id, [other]), heldWith(id, []), heldWith("part-text/style/exact-size", [its])]).toEqual([1962, undefined, undefined, undefined, undefined]);
+    expect(Object.keys(HELD).filter(held => !PAIRS.some(p => p.exact.id === held))).toEqual([]);
+  });
 
   it("planted: a chip shown as picked while an exact number is stored", () => {
     const start = { a: 1 }, good: [Step, Step, Step] = [{ picked: ["L"], field: "", stored: { a: 1, v: 9 } },

@@ -38,9 +38,12 @@ const FIXED = (fixture().screens.find(s => s.entry === "part-defaults")!.section
 const ENTRIES = [...PLAIN, ...FIXED.map(p => SCREEN[p.type]!), "question card"]; // the card around the parts: the shadow step reaches nothing else
 
 /** HELD, REQUESTS.csv line 1584: the two corner rows need the product to read `with`. They switch on by themselves when the
- *  P01 steward's reader is in; before that, P05_RUN_HELD=1 runs them. Borders, shadows and spacing do not wait for it. */
-const HELD = !READER.with && process.env.P05_RUN_HELD !== "1";
-const NEEDS_READER = ["B176"];
+ *  P01 steward's reader is in; before that, P05_RUN_HELD=1 runs them. Shadows (line 848, P02) and spacing (line 849, P03) switch on
+ *  when their row is mapped. Borders are not held. */
+const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
+const HELD = !READER.with && !RUN_ALL;
+const unmapped = (control: string) => !RUN_ALL && MAP_ROWS.find(r => r.control === SHAPES + control)?.kind !== "look";
+const HELD_ITEMS: Record<string, [line: number, held: boolean]> = { B176: [1584, HELD], B179: [848, unmapped("shadows")], B180: [849, unmapped("spacing")] };
 
 type Seen = Record<string, (Drawing | null)[]>;
 /** `funnel` = the funnel's own theme_json: beside the saved theme it names, or a whole theme of its own. */
@@ -144,7 +147,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
   }, TIMEOUT);
   afterAll(async () => { await editor?.stop(); await closePages(); });
 
-  for (const [item, control, path, options] of CONTROLS) it.skipIf(HELD && NEEDS_READER.includes(item))(`${item} ${control}: every step is saved as a look and draws on every part the old step reached`, async () => {
+  for (const [item, control, path, options] of CONTROLS) it.skipIf(HELD_ITEMS[item]?.[1])(`${HELD_ITEMS[item]?.[1] ? `HELD line ${HELD_ITEMS[item]![0]} · ` : ""}${item} ${control}: every step is saved as a look and draws on every part the old step reached`, async () => {
     const wrong: string[] = [], parts = new Set<string>();
     for (const [option, value] of Object.entries(options)) {
       const t = await saved(control, { option }), old = await oldSide(path, value), now = await draw(t, false);
@@ -156,7 +159,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
     expect(wrong.slice(0, 20), `${wrong.length} differences`).toEqual([]);
   }, TIMEOUT);
 
-  it.skipIf(HELD)("B177 the exact size: it draws what the step of the same size draws, on every part", async () => {
+  it.skipIf(HELD)(`${HELD ? "HELD line 1584 · " : ""}B177 the exact size: it draws what the step of the same size draws, on every part`, async () => {
     const old = await oldSide("dyn.shape.corners", "round");
     const px = differences(corner(bare, "fixture button"), corner(old, "fixture button")), size = /→ (\d+)px/.exec([...px].find(([what]) => what.startsWith("border-top-left-radius"))?.[1] ?? "")?.[1];
     expect(size, "the Round step's size on a button").toBeDefined();

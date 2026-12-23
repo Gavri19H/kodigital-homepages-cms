@@ -109,7 +109,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   /** Old data: written straight to the store, as earlier presses left it. */
   const old = (value: Record<string, Entry>) => editor.db.prepare("INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'part_looks', ?)").run(quote, JSON.stringify(value));
   const own = (funnel: string): Obj => JSON.parse(sql("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!.theme_json ?? "{}");
-  const saved = async () => (await editor.call("GET", `/themes/${editor.ids.theme}`)).text;
+  const saved = async (theme: string = editor.ids.theme) => (await editor.call("GET", `/themes/${theme}`)).text;
   const everything = async () => JSON.stringify([entries(), own(first), own(second), await saved(), sql("SELECT content_json FROM leadgen_sections ORDER BY id")]);
 
   /** A part of a kind with only the values given, on that kind's screen. */
@@ -140,7 +140,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
 
   /** Parts as a funnel draws them now, with everything stored for it. */
   async function draw(funnel: string, parts: Obj[]) {
-    const mine = own(funnel), theme = withFunnelOwnValues(JSON.parse(await saved()).item, mine) as Obj, { record } = await setup() as { record: Obj };
+    const mine = own(funnel), theme = withFunnelOwnValues(JSON.parse(await saved(mine.theme_id)).item, mine) as Obj, { record } = await setup() as { record: Obj };
     const groups = ["button_defaults", "card_defaults"], was = groups.map(g => record[g]);
     groups.forEach(g => { if (theme[g]) record[g] = theme[g]; else delete record[g]; });
     try {
@@ -294,6 +294,29 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect.soft(asked[0], "the question").toMatch(/Parts that set their own look keep it\.$/);
     expect.soft(between(before[1]!, 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
     expect(between(before[0]!, 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
+  }, TIMEOUT);
+
+  // The corner in px wins over the corner's step. A step pressed on a funnel must draw there although its saved theme holds a px
+  // corner, and the theme and the other funnel on it keep theirs. Planted: a press that takes the px corner from the funnel only.
+  P07_TODAY.it(P07_TODAY.name("Card: only the saved theme holds a corner in px; the pressed step draws on this funnel, the theme keeps its px"), async () => {
+    kinds.length = 0;
+    const { roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners } } = JSON.parse(await saved()).item;
+    const made = await editor.call("POST", "/themes", { name: "Card corner", roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners }, card_defaults: { radius_px: 12 } });
+    expect(made.status, made.text.slice(0, 300)).toBeLessThan(300);
+    const id = JSON.parse(made.text).item.id as string;
+    for (const funnel of [first, second]) {
+      const { card_defaults: _own, ...rest } = own(funnel);
+      editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...rest, theme_id: id }), funnel);
+    }
+    const plain = part("part-card", 1), theme = await saved(id), other = own(second), before = [await draw(first, [plain]), await draw(second, [plain])];
+    expect(JSON.parse(theme).item.card_defaults.radius_px, "the saved theme's corner in px").toBe(12);
+    only("part-card", { "props.radius": "xl" });
+    await press("part-card", first);
+    expect.soft(await saved(id), "the saved theme").toBe(theme);
+    expect.soft(own(second), "the other funnel's record").toEqual(other);
+    expect.soft(own(first).theme_id, "this funnel stays on its saved theme").toBe(id);
+    expect.soft(between(before[1]!, 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
+    expect(about(between(before[0]!, 0, await draw(first, [plain])), /^border-top-left-radius/), "this funnel draws the pressed corner").not.toEqual([]);
   }, TIMEOUT);
 
   it("a funnel whose saved theme was deleted: the toast press stores the toast's values and no other old value", async () => {
