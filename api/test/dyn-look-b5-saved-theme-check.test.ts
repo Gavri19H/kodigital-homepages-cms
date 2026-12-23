@@ -28,7 +28,7 @@ const theme = async (name: string, text: string) => (await json<{ item: { id: st
 })).item.id;
 const use = (id: string) => json("PUT", `/funnels/${funnel.public_id}/theme`, { theme_json: { theme_id: id } });
 const publishRows = async () => (await json<{ activation_preflight: QuoteActivationPreflight }>("GET", `/quotes/${quote.public_id}/activation`))
-  .activation_preflight.problems.filter(p => p.path === "theme.palette.page_background" || p.path.includes("timer_unreadable"));
+  .activation_preflight.problems.filter(p => p.message.includes("on page_background)") || p.path.includes("timer_unreadable"));
 const editorRows = async () => (await json<{ findings: Finding[] }>("GET", `/dyn/check/section/${section.public_id}?scope=quotes`))
   .findings.filter(f => f.rule === "text_readable" || f.rule === "timer_unreadable");
 
@@ -72,7 +72,7 @@ it("a readable saved theme gives no warning, and the editor says that the text i
 
 it("a version with a saved theme of its own is checked in that theme, not in the funnel's", async () => {
   await use(await theme("Dark text", DARK));
-  await json("PUT", "/variants/" + variant.public_id, { frame_overrides: { theme_id: await theme("Pale", PALE) } });
+  await json("PUT", "/variants/" + variant.public_id, { frame_overrides_json: { theme_id: await theme("Pale", PALE) } });
   expect(await publishRows()).toHaveLength(2);
 });
 
