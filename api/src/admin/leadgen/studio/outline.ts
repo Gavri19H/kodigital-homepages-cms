@@ -1580,7 +1580,8 @@ export const module: StudioModule = {
       partMenu.open = false;
       if (action === 'select-all') { choose(cardsBeside(refs[0]), qid); return; }
       if (action === 'duplicate') {
-        studio.duplicateAll(refs.map(function (s) { return s.ref.node.question_id; }));
+        if (refs.length === 1) studio.duplicate(qid);
+        else studio.duplicateAll(refs.map(function (s) { return s.ref.node.question_id; }));
         var copy = studio.selected();
         if (copy && !own(ownerIds, copy.question_id) && rowsById[copy.question_id] &&
             rowsById[copy.question_id][0].getAttribute('data-outline-qid') !== copy.question_id) selectShown(copy.question_id);
