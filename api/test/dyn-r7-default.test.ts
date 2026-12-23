@@ -81,7 +81,7 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
   for (const path of [edit!, "sections/new"]) {
     const content = (await get(path)).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
     for (const marker of ['data-builder-studio>', 'class="studio-cell-canvas"', 'class="studio-preview-canvas"',
-      'id="lg-section-save"', 'data-play-screen ', 'id="lg-section-headline"', 'id="lg-preview-theme"', 'data-studio-mapping-badge ']) {
+      'id="lg-section-save"', 'id="lg-section-headline"', 'id="lg-preview-theme"', 'data-studio-mapping-badge ']) {
       expect(content.split(marker).length - 1, marker).toBe(1);
     }
     for (const marker of ['id="lg-preview-frame"', 'data-studio-drawer-panel="preview"', 'class="studio-question-strip"',
@@ -92,6 +92,10 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
     const controls = miniDocument(content.slice(0, content.indexOf("data-insp-legacy")));
     expect(controls.querySelectorAll("[data-builder-scope] [data-scope-pill]").map(n => n.getAttribute("data-scope-pill")))
       .toEqual(["frame", "section", "component", "choice"]);
+    // Design: checklist D-10, proto-1280-studio.png. Play and the timeline leave the space under the canvas.
+    for (const tool of ["[data-play-screen]", "[data-screen-timeline]"]) {
+      expect(controls.querySelector(".builder-desk " + tool), tool).toBeNull();
+    }
     for (const key of ["activity", "vertical"]) {
       expect(controls.querySelector('details[open] select[name="' + key + '"]')).toBeTruthy();
     }
@@ -100,6 +104,9 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
     }
     await checkEditor(path, 'data-insp-entry="screen-settings"', 'data-studio-module="outline"', "inspector-widgets.");
   }
+  // Play's new home, once: the developer page of the same section.
+  const developer = await get("developer?section=" + edit!.split("/")[1]);
+  expect(developer.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "").split("data-play-screen ").length - 1).toBe(1);
 });
 
 it("serves the funnel editor and Templates settings from the Funnels list", async () => {

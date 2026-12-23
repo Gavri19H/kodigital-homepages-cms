@@ -496,9 +496,27 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     try { window.localStorage.setItem(sourceKey, sourcesOn ? '1' : '0'); } catch (_) {}
     Object.keys(sources).forEach(paintSource);
   }
+  // The way to the developer page: in the part's own Advanced, and with no such part in a fold of its own at the end.
+  var developerLink;
+  function mountDeveloperLink() {
+    var editor = document.querySelector('#lg-section-editor[data-section-public-id]');
+    if (!editor) return; // the quote editor, or a section never saved
+    var section = editor.getAttribute('data-section-public-id');
+    developerLink = document.createElement('a');
+    developerLink.setAttribute('data-developer-link', '');
+    developerLink.setAttribute('href', '/admin/leadgen/developer?section=' + encodeURIComponent(section));
+    developerLink.textContent = 'Developer tools ›';
+    var fold = document.createElement('details');
+    fold.setAttribute('data-insp-developer', '');
+    fold.appendChild(document.createElement('summary')).textContent = 'Advanced';
+    fold.appendChild(developerLink);
+    root.appendChild(fold);
+  }
   // Screen hosts without a Usage & locks tab put the preference in the
   // active card. Keep the same switch and storage listener across tab changes.
   function placeSourceSwitch() {
+    var advanced = developerLink && panel && !panel.querySelector('[data-developer-link]') && panel.querySelector('[data-insp-control*="/advanced/"]');
+    if (advanced) advanced.parentNode.appendChild(developerLink.cloneNode(true));
     var section = root.querySelector('[data-insp-sources]');
     if (!section || !panel) return;
     var destination = panel.querySelector('[data-insp-tab="Funnel settings"]:not([hidden])')
@@ -507,6 +525,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function mountSourceSwitch() {
     var row = root.querySelector('[data-insp-control="${sourceSwitchId}"]');
+    // A developer tool (WI-03): only the developer page has the switch.
+    if (!document.documentElement.hasAttribute('data-developer')) {
+      if (row) row.parentNode.removeChild(row);
+      mountDeveloperLink();
+      return;
+    }
     // The section Studio requests part panels only. Put the same catalogue
     // control beside its shared save summary when its own tab is absent.
     if (!row && changeList && labels['${sourceSwitchId}']) {

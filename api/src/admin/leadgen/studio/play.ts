@@ -381,10 +381,8 @@ window.addEventListener('message', function (event) {
 window.parent.postMessage({ type: 'lg-play-ready' }, '*');
 </script></body></html>`;
 
-export const module: StudioModule = {
-  key: "play",
-  region: "canvas",
-  html: () => `<button type="button" data-play-screen title="Play this screen">▶ Play</button>
+// WI-03: developer tools. Only the developer page draws them (developer/page.ts).
+const playTools = `<button type="button" data-play-screen title="Play this screen">▶ Play</button>
   <button type="button" data-play-pause disabled>Pause</button>
   <details class="builder-menu">
   <summary aria-label="Play options and test tools" title="Play options and test tools">Test tools ▴</summary>
@@ -419,6 +417,7 @@ export const module: StudioModule = {
       <div data-dependency-status role="status"></div>
     </details>
   </section>
+  <button type="button" data-studio-overlay-toggle aria-pressed="false" title="Offer mapping overlay">Mapping on canvas</button>
   <details data-screen-timeline><summary>Screen timeline · <span data-timing-speed>Normal</span></summary><div data-timing-rows></div></details>
   <details data-studio-events-panel><summary>Events</summary>
     <button type="button" data-studio-events-clear>Clear</button>
@@ -426,8 +425,17 @@ export const module: StudioModule = {
     <ol class="studio-events-list" data-studio-events-list aria-live="polite"></ol>
   </details>
   </div></details>
-  <span data-play-status role="status"></span>`,
-  css: `[data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+  <span data-play-status role="status"></span>`;
+
+export const module: StudioModule = {
+  key: "play",
+  region: "canvas",
+  html: () => playTools,
+  // These rows show on the developer page only: a switch for its mapping overlay.
+  css: `html:not([data-developer]) :is([data-insp-control^="scr-answer-offer-map/preview/show-mapping-on-the-page"]){display:none!important}
+    [data-insp-root]:has([data-insp-entry]:not([hidden]) [data-developer-link])>[data-insp-developer]{display:none}
+    [data-developer-link]{display:inline-block;margin:8px 0;font-size:12px}
+    [data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
     [data-play-answers]{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
     [data-play-mode][aria-pressed="true"],[data-play-state][aria-pressed="true"]{font-weight:700;background:var(--c-primary,#1b3a5c);color:#fff}
     [data-play-controls][hidden],#lg-test-tools[hidden]{display:none}
@@ -445,6 +453,8 @@ export const module: StudioModule = {
     .studio-play-surface{position:absolute;inset:0;z-index:2;overflow:hidden;background:var(--c-surface,#fff)}
     .studio-root .studio-play-surface iframe{position:absolute;left:50%;top:0;max-width:none;border:0;transform-origin:top center}`,
   script: `window.__LG_INSPECTOR__.module('play', { mount: function (root, studio) {
+    // The Studio draws no tools, yet ▶ Preview builds its page here: they stand in memory, with the sample answers on.
+    if (!root.querySelector('[data-play-screen]')) { root = document.createElement('div'); root.innerHTML = ${jsonForScriptTag(playTools)}; }
     var buildBody = ${embedFn(previewRequestBody)};
     var continueRule = ${embedFn(parseSectionContinueVisibleWhen)};
     var host = document.querySelector('.studio-cell-canvas');

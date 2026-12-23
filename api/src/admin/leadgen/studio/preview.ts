@@ -73,7 +73,6 @@ export const module = {
         <label>Site branding <select data-preview-site data-frame-pick-site disabled></select></label>
         <label>Funnel version <select data-preview-version disabled></select></label>
         <label><input type="checkbox" data-preview-frame title="Show funnel layout" checked> Page frame</label>
-        <button type="button" data-studio-overlay-toggle aria-pressed="false" class="studio-chip-fit" title="Offer mapping overlay">Mapping on canvas</button>
         <div><button type="button" data-preview-refresh class="studio-chip-fit" title="Refresh preview">Refresh</button>
         <button type="button" data-preview-open disabled class="studio-chip-fit" title="Open in a new tab">Open in a new tab</button></div>
       </div>

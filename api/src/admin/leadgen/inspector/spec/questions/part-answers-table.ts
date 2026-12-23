@@ -15,7 +15,7 @@ function control(suffix: string): string {
 const answers = control("content/answers");
 const secondUnit = control("label-in-the-second-unit");
 const message = control("message-after-this-answer");
-const preview = control("show-saved-values-on-the-preview-editor-only");
+const developerOnly = ["show-saved-values-on-the-preview-editor-only", "show-which-offer-each-answer-reaches-editor-only"].map(control);
 const mapping = control("where-each-answer-goes");
 
 // Studio marks the chosen row by position, including when two answers have the same value.
@@ -73,7 +73,6 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     ...editor("destination", ["next-screen-after-this-answer"], ["props.dyn.after_answer"]),
     ...editor("tools", ["row-tools"], ["choices", "props.defaultValue", "props.default", "props.dyn.hidden_answer_media", "props.dyn.only_this", "props.dyn.answer_media",
       "props.dyn.after_answer", "props.dyn.choice_units"]),
-    ...editor("overlay", ["show-which-offer-each-answer-reaches-editor-only"], []),
     ...editor("routing", ["answers-drive-routing"], []),
     // Both Studio editors key their labelled inputs by saved answer value.
     [secondUnit]: {
@@ -83,9 +82,6 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
       kind: "widget", widget: "dyn-group", config: { groupKey: L2_KEYS.afterAnswer },
       covers: [message], owns: ["props.dyn.after_answer"],
     },
-    [preview]: {
-      kind: "widget", widget: "saved-values", covers: [preview], owns: [],
-    },
     ...(hasOfferMap && { [mapping]: {
       kind: "widget", widget: "offer-map", owner: "section", config: { use: "offer-map" }, covers: [mapping], owns: ["answer_maps"],
     } as const }),
@@ -93,5 +89,8 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
 }
 
 function buildPendingReasons(hasOfferMap: boolean): EntrySpecPart["pendingReasons"] {
-  return hasOfferMap ? {} : { [mapping]: "NEEDS: L3-39 integrator registration of offer-map" };
+  return {
+    ...Object.fromEntries(developerOnly.map(id => [id, "Both switches live on the developer page (developer/page.ts)."])),
+    ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map" }),
+  };
 }

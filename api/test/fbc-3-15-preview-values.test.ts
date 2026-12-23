@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { spec } from "../src/admin/leadgen/inspector/spec/parts-questions";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, studioCanvasDocument, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
@@ -55,6 +56,8 @@ function storage() {
   };
 }
 
+// Design: checklist D-10, S0 ruling on rows 1524 and 1537. The switch is a developer tool, so the Studio draws neither it nor its chips.
+// Its place on the developer page is asserted in a real browser in dyn-r7-catalogue-editor.test.ts. Here the switch itself is run beside a Studio canvas.
 function studio(content = contentOf(), localStorage = storage()) {
   const view: StudioSectionView = {
     public_id: row.public_id, section_name: "Answers", status: "active", activity: "Insurance", vertical: "Car",
@@ -102,7 +105,18 @@ function studio(content = contentOf(), localStorage = storage()) {
     }());`, { document, MutationObserver, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
       window: { localStorage, location: { search: "?inspector=2" }, addEventListener() {} },
     });
-  const toggle = document.querySelector(`[data-insp-control="${control}"] input[role="switch"]`)!;
+  expect(document.querySelectorAll('input[role="switch"]').filter(input => /saved values/.test(input.getAttribute("aria-label") ?? ""))).toEqual([]);
+  expect(region.querySelectorAll(chip)).toEqual([]);
+  expect(region.querySelectorAll("option[label]")).toEqual([]);
+  const { source } = inspectorWidgets().find(widget => widget.id === "saved-values")!;
+  if (source.kind !== "script") throw new Error("The switch has no script");
+  const home = document.createElement("div");
+  home.setAttribute("data-insp-widget-slot", "saved-values");
+  home.innerHTML = source.html();
+  frame.parentNode!.appendChild(home);
+  runInNewContext("(function () {" + source.script + "\n}());", { document, MutationObserver,
+    window: { localStorage, __LG_INSPECTOR__: { widget() {} } } });
+  const toggle = home.querySelector('input[role="switch"]')!;
   function show(on: boolean) {
     toggle.checked = on;
     toggle.fire("input");
@@ -123,7 +137,6 @@ it("shows one literal saved value beside each differing answer in every painted 
   answers[2]!.value = "A<&>B";
   const ui = studio(content);
   expect(ui.toggle.checked).toBe(true);
-  expect(ui.toggle.closest('[data-insp-tab="Style"]')).toBeTruthy();
   expect(ui.toggle.getAttribute("aria-label")).toBe("Show saved values on the preview (editor only)");
   const storedChoices = content.components.flatMap(node => node.choices ?? []);
   const painted = ui.region.querySelectorAll("[data-lg-choice]");
@@ -198,13 +211,12 @@ it("remembers the switch across Studio openings and still works when browser sto
 });
 
 it("keeps the real save body, content_json and visitor HTML byte-identical with the switch on or off", () => {
-  expect(spec.bindings[control]).toEqual({ kind: "widget", widget: "saved-values", covers: [control], owns: [] });
-  expect(spec.pending).not.toContain(control);
+  expect(spec.bindings[control]).toBeUndefined();
   const content = contentOf();
   const visitor = renderSectionComponents(content.components, design);
   const ui = studio(content);
   ui.island.openAnswers(content.components.find(node => node.type === "ButtonAnswerGroup")!.question_id);
-  expect(ui.toggle.closest("[data-insp-entry]")!.hidden).toBe(false);
+  expect(ui.document.querySelector('[data-insp-entry="part-answers-table"]')!.hidden).toBe(false);
   const on = ui.island.collectSection();
   expect(on.content_json).toBe(row.content_json);
   expect(ui.region.querySelectorAll(chip).length).toBeGreaterThan(0);
