@@ -146,8 +146,11 @@ it("opens and saves a stored Checkout unchanged, then saves one grouped message 
   const edited = ui.client.collect(node);
   expect(edited).toEqual({ changed: true, record: checkoutPart({ ...node.props, texts: { secure_checkout: "", pay: "Pay membership" } }) });
   expect(validateCheckout(edited.record)).toEqual([]);
-  const show = ui.field("content/show").querySelectorAll("button");
-  show.find(chip => chip.textContent === "Order summary")!.click();
+  // WI-37 (S0 row 2132 a, prototype's Checkout panel): "Show" is one switch per thing, no longer a chip.
+  const summary = ui.field("content/show").querySelectorAll('input[role="switch"]').find(input => input.getAttribute("aria-label") === "Order summary")!;
+  expect(summary.checked).toBe(true);
+  summary.checked = false;
+  summary.fire("change");
   expect(ui.client.collect(node).record).toEqual({ ...edited.record, props: { ...edited.record.props, show: { summary: false } } });
 });
 
@@ -476,7 +479,7 @@ it("Use this look for every part of this kind copies the open rule's shape and p
   const confirm = vi.fn(() => true);
   Object.assign(ui.scope.window ?? {}, { confirm });
   ui.field("style/look-for-the-whole-funnel").querySelectorAll("button")
-    .find(button => button.textContent === "Use this look for every part of this kind")!.click();
+    .find(button => button.textContent === "Use for whole funnel")!.click();
   expect(await ui.client.saveOwners()).toEqual({ saved: [owner], failed: [] });
   expect(JSON.parse(ui.stored())).toEqual({ rules: [{ ...rules[0], shape: "sheet", panel: popupPanels[0] }, rules[1]] });
 });

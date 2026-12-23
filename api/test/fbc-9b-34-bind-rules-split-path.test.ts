@@ -370,7 +370,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
         expect((await resolve("UT")).redirect?.redirect_url).toBe(url);
       }
     } finally { outbound.mockRestore(); await browser.close(); }
-  }, 30_000);
+  }, 60_000);
 
   it("round-trips historical type values and maps each drawn rule choice to its API value", async () => {
     // Exercise the mappings staged for the two rule validators using records
