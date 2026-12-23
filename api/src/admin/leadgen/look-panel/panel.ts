@@ -13,6 +13,7 @@
 import { embedFn } from "../embed-fn";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { lookPanelKinds } from "./model";
+import { kindsSource } from "./kinds/index";
 import { lookTabs } from "./shell";
 
 export type LookPanelMountName = "theme-look-top" | "theme-look-end";
@@ -48,6 +49,7 @@ export function lookPanelScript(): string {
   // Feature check: a page (or a test's small DOM) without these draws no panel and is left exactly as it was.
   if (!inspector || !section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
   var lookTabs = ${embedFn(lookTabs)};
+  var lookKinds = ${kindsSource().replace(/<\/script/gi, "<\\/script")};
   var kinds = ${jsonForScriptTag(lookPanelKinds())};
   var mounts = [${mountCode.join(", ")}];
   var olderEngine = ${jsonForScriptTag(LOOK_PANEL_OLDER_ENGINE_TEXT)};
@@ -108,7 +110,7 @@ export function lookPanelScript(): string {
         pending = {};
         save.disabled = true;
         loaded = true;
-        lookTabs(tabs, { role: k.role, model: reply.model, values: reply.values || {}, onChange: function (key, value) {
+        lookTabs(tabs, { role: k.role, model: reply.model, values: reply.values || {}, kinds: lookKinds, scope: 'theme', onChange: function (key, value) {
           pending[key] = value;
           save.disabled = false;
           status.textContent = '';

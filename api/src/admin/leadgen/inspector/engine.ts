@@ -1931,6 +1931,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function select(node) {
     populate(resolveEntry(data.typeMap, node), node, undefined, true);
+    // The page has one look-groups block (its own Save, looks-copy/studio.ts). It lives on the picked part's Style tab.
+    var style = panel && panel.querySelector('[data-insp-tab="Style"]');
+    var looks = document.querySelector('[data-studio-module="different-here"]');
+    if (style && looks) style.appendChild(looks);
   }
   function seedNewPart(type) {
     var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
