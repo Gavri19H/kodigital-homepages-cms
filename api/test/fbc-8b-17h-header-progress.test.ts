@@ -398,6 +398,27 @@ it("says a setting follows the template only while the funnel stores no value of
   }
 });
 
+it("sends null for a setting put back to the theme, and shows the theme's own colour as the theme", async () => {
+  const id = header + "header-background";
+  const ui = inspector(), frame = { template: "centered", header: { background_role: "success" } } as StoredFrameConfig, write = vi.fn();
+  ui.client.records("frame", { read: () => frame, write });
+  ui.client.populate("theme-header", { id: "saved-theme" }, { owner: "theme" });
+  ui.input(id).value = "Theme: Page";
+  ui.input(id).fire("change");
+  expect(await ui.client.saveOwners()).toEqual({ saved: ["frame"], failed: [] });
+  expect(write.mock.calls[0]![0]).toEqual({ template: "centered", header: { background_role: null } });
+  for (const [role, shown] of [["page_background", "Theme: Page"], ["success", "success"]] as const) {
+    const ui = inspector(), frame = { template: "centered" } satisfies StoredFrameConfig, effective = effectiveFrame(frame).frame;
+    effective.header.background_role = role;
+    const boot = ui.document.createElement("script");
+    boot.setAttribute("id", "lg-quote-data");
+    boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effective } });
+    ui.document.body!.appendChild(boot);
+    ui.open("theme-header", frame);
+    expect(ui.input(id).value).toBe(shown);
+  }
+});
+
 it("maps every progress picture, preserves an older style and removes only the phone override on Same", () => {
   const ui = inspector();
   const unlisted = { progress: { style: "legacy_progress" } } as unknown as StoredFrameConfig;

@@ -1869,6 +1869,11 @@ function pageFrameClientScript(): string {
     keep(actionId, [actionButtons, preview]);
 
     function effective() { var state = slot(imageId).frameState; return state && state.effective || {}; }
+    // The theme's own colour, not stored: "Theme: Page", not "Page".
+    function themeOption(input, path, value) {
+      var state = slot(imageId).frameState, option = input.querySelector('[data-insp-absent]');
+      return option && option.getAttribute('data-insp-colour') === value && read(state && state.record, path) === undefined && option;
+    }
     function paintDefaults(reset) {
       var frame = effective();
       var base = defaults[frame.template] || defaults[${jsonForScriptTag(DEFAULT_FRAME_TEMPLATE_ID)}];
@@ -1889,8 +1894,9 @@ function pageFrameClientScript(): string {
           });
         } else {
           var input = row.querySelector('[data-insp-input]');
+          var themed = themeOption(input, path, value);
           if (input.getAttribute('type') === 'checkbox') input.checked = value === true;
-          else input.value = String(value);
+          else input.value = themed ? themed.value : String(value);
         }
       });
     }
@@ -1928,7 +1934,9 @@ function pageFrameClientScript(): string {
           if (choice) draft[key] = choice.stored;
         } else {
           var input = row.querySelector('[data-insp-input]');
-          draft[key] = input.getAttribute('type') === 'checkbox' ? input.checked : input.value;
+          var absent = input.querySelector('[data-insp-absent]');
+          draft[key] = input.getAttribute('type') === 'checkbox' ? input.checked
+            : absent && input.value === absent.value ? absent.getAttribute('data-insp-colour') : input.value;
         }
       });
       Object.keys(areas).forEach(function (label) {
@@ -2489,7 +2497,10 @@ function headerProgressClientScript(): string {
             });
           } else {
             var input = row.querySelector('[data-insp-input]');
+            var absent = input.querySelector('[data-insp-absent]');
             if (row.getAttribute('data-insp-type') === 'toggle') input.checked = value === true;
+            // The theme's own colour, not stored: "Theme: Page", not "Page".
+            else if (absent && absent.getAttribute('data-insp-colour') === value && read(state.record, binding.path) === undefined) input.value = absent.value;
             else input.value = String(value);
           }
         });

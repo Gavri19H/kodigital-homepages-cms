@@ -58,7 +58,7 @@ import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
-import { frameLookEdits, frameReadBack, frameWithoutEchoes, looklessChoice, takeFollows, writeFrameEdits, type LookEdit } from "../../public/leadgen/look/write-through";
+import { frameLookEdits, frameReadBack, frameWithoutEchoes, looklessChoice, takeCleared, writeFrameEdits, type LookEdit } from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -188,13 +188,6 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     );
   }
 
-  // A cleared scalar control in the quote editor sends null. "Same" removes
-  // this optional phone override, keeping any other mobile settings.
-  if (isRecord(raw.mobile) && raw.mobile.progress_position === null) {
-    delete raw.mobile.progress_position;
-    if (Object.keys(raw.mobile).length === 0) delete raw.mobile;
-  }
-
   const themeJson = await frameLooksThrough(c, funnel, raw);
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
@@ -268,8 +261,9 @@ async function contradictedChoices(c: AdminContext, funnel: LeadgenFunnelRow, ra
 async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
   const stored = parsedJsonRecord(funnel.frame_config_json);
-  const follows = takeFollows(raw);
-  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(follows);
+  // A cleared control sends null ("Theme: Page", "Same", "Follow the template"): taken out here on either engine.
+  const cleared = takeCleared(raw);
+  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(cleared);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
   if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
   const through = edits.length

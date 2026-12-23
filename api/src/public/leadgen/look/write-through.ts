@@ -444,13 +444,25 @@ export function settingName(control: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** The one field of a page-frame setting that is stored as a look. A save that merely lacks it is no reset (the planner
+ *  sends such frames), so the inspector sends null for a setting the person cleared (engine.ts saveOwner). Not the logo
+ *  strip: its layout has a null of its own. */
+export function clearedByNull(row: MapRow): string | undefined {
+  if (row.kind !== "look" || row.binding?.owner !== "frame") return;
+  const homes = bindingHomes(row);
+  return homes.length === 1 && !homes[0]!.includes("$row") && !homes[0]!.startsWith("brand_logos.") ? homes[0] : undefined;
+}
+
 /** Takes those nulls out of the sent frame; each is an edit that also removes the funnel's stored look. */
-export function takeFollows(frame: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
-  return rows.filter(followsTemplate).flatMap(row => {
-    const [group = "", leaf = ""] = bindingHomes(row)[0]!.split("."), parent = frame[group];
-    if (!isObj(parent) || parent[leaf] !== null) return [];
-    delete parent[leaf];
-    if (!Object.keys(parent).length) delete frame[group];
+export function takeCleared(frame: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+  return rows.flatMap(row => {
+    const segs = clearedByNull(row)?.split(".");
+    if (!segs || at(frame, segs) !== null) return [];
+    for (let n = segs.length; n > 0; n--) { // the field, then the groups it leaves empty
+      const parent = at(frame, segs.slice(0, n - 1)) as Obj, value = parent[segs[n - 1]!];
+      if (isObj(value) && Object.keys(value).length) break;
+      delete parent[segs[n - 1]!];
+    }
     return [{ row, value: null }];
   });
 }
