@@ -147,6 +147,10 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const stored = parsedJsonRecord(funnel.frame_config_json);
   const view = stored && frameForValidation(stored, funnel.theme_json);
+  // The editor projection fills fields from looks. Only the stored texts can undo that projection exactly.
+  const snapshot = wantsLookVersion(c) ? {
+    frame_record: { frame_config_json: funnel.frame_config_json, theme_json: funnel.theme_json },
+  } : {};
 
   // ?switch_to (04 §4.3, C5) previews a per-group merge and confirmations.
   // The revision covers the stored frame and theme before the switch.
@@ -156,7 +160,7 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
       view as StoredFrameConfig | null,
       switchTo.trim(),
     );
-    return recordJson(c, funnel.frame_config_json, { merged, confirmations }, funnel.theme_json);
+    return recordJson(c, funnel.frame_config_json, { merged, confirmations, ...snapshot }, funnel.theme_json);
   }
 
   const savedDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
@@ -169,7 +173,7 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
     const validation = validateFrameConfig(view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
   }
-  return recordJson(c, funnel.frame_config_json, projection, funnel.theme_json);
+  return recordJson(c, funnel.frame_config_json, { ...projection, ...snapshot }, funnel.theme_json);
 }
 
 export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> {
@@ -179,6 +183,41 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const guarded = wantsLookVersion(c) && await guardRecord(c, funnel.frame_config_json, funnel.theme_json);
   if (guarded instanceof Response) return guarded;
+
+  // Batch undo validates the original pair, but must never migrate its old fields or reserialize either column.
+  if (Object.hasOwn(body, "restore")) {
+    if (!guarded) return staleRecord(c);
+    const restore = body.restore;
+    if (Object.keys(body).length !== 1 || !isRecord(restore) || Object.keys(restore).length !== 2) {
+      return c.json({ error: "Validation failed" }, 400);
+    }
+    const { frame_config_json: frame, theme_json: theme } = restore;
+    if ((frame !== null && typeof frame !== "string") || (theme !== null && typeof theme !== "string")) {
+      return c.json({ error: "Validation failed" }, 400);
+    }
+    if (theme !== null) {
+      const saved = parsedJsonRecord(theme);
+      const validation = validateThemeForSave(saved);
+      if (!validation.theme) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+      const fields: Record<string, string> = {};
+      mergeLooks(saved?.looks, undefined, "funnel", fields);
+      if (Object.keys(fields).length) return c.json({ error: "Validation failed", fields }, 400);
+    }
+    if (frame !== null) {
+      const stored = parsedJsonRecord(frame);
+      const validation = validateFrameConfig(stored && frameForValidation(stored, theme));
+      if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+    }
+    const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel, restore)] });
+    if (refused) return c.json(refused, 409);
+    const update = await c.env.DB.prepare(
+      "UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ?, updated_at = unixepoch() " +
+      "WHERE id = ? AND frame_config_json IS ? AND theme_json IS ?",
+    ).bind(frame, theme, funnel.id, funnel.frame_config_json, funnel.theme_json).run();
+    if (update.meta.changes === 0) return staleRecord(c);
+    const bumped = await refreshFunnelFrame(c, funnel);
+    return recordJson(c, frame, { bumped_variants: bumped }, theme);
+  }
 
   const raw = body["frame_config_json"];
   if (!isRecord(raw)) {

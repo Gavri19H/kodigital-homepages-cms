@@ -35,9 +35,9 @@ export default defineConfig({
     // assertions against another file's transient fixture. Disable
     // file-level parallelism so the scanner sees a stable filesystem.
     fileParallelism: false,
-    // The GitHub runner is slower than local machines: heavy Studio/editor
-    // integration tests exceed the 5 s default there. CI only; the local
-    // default is unchanged. Per-test explicit timeouts still take precedence.
+    // Keep the existing CI default outside GitHub. On Actions, slow browser
+    // teardown also needs more time. Explicit test and hook limits still win.
     ...(process.env.CI ? { testTimeout: 30_000 } : {}),
+    ...(process.env.GITHUB_ACTIONS === "true" ? { testTimeout: 60_000, hookTimeout: 60_000 } : {}),
   },
 });

@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { browserArgs } from "./browser-args";
 import admin from "../../src/admin/router";
 import { ctxCapture } from "./leadgen-analytics-harness";
 import type { openCatalogue } from "./catalogue-store";
@@ -6,10 +7,11 @@ import type { openCatalogue } from "./catalogue-store";
 export type CatalogueDb = Awaited<ReturnType<typeof openCatalogue>>;
 
 export async function adminBrowser(db: CatalogueDb) {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
-  page.setDefaultTimeout(2000);
+  // The cases check that a result comes, not how fast; a missing one stays red. Macs keep 2 s, so a slow editor shows there.
+  page.setDefaultTimeout(process.env.GITHUB_ACTIONS === "true" ? 20_000 : 2000);
   const origin = "https://editor.invalid";
   const requests: Array<{ method: string; path: string; status: number; body: string | null; reply?: string }> = [];
   const failures: string[] = [];

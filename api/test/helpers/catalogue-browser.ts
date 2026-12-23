@@ -3,6 +3,7 @@ import { drive } from "./catalogue-drive";
 import { scenario, type Scenario } from "./catalogue-scenario";
 import { build } from "esbuild";
 import { chromium } from "playwright";
+import { browserArgs } from "./browser-args";
 import { LG_DYN_PACKS } from "../../src/public/leadgen/dynamic/packs.generated";
 import { type LeadgenPublicConfig } from "../../src/public/leadgen/config-dto";
 import { packsFor } from "../../src/public/leadgen/dynamic/registry";
@@ -15,7 +16,7 @@ import type { Data } from "./catalogue-edits";
 export async function openVisitorBrowser() {
   const registry = (await build({ entryPoints: ["src/public/leadgen/dynamic/client/registry.ts"],
     bundle: true, write: false, format: "iife", platform: "browser", target: "es2019" })).outputFiles[0]!.text;
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.route("**/*", route => route.abort());
