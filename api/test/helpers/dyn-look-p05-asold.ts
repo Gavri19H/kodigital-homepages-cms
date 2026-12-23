@@ -25,6 +25,7 @@ import type { LookValue } from "../../src/public/leadgen/look/shape";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { ownedPaths, sameDrawing, writesOf } from "./dyn-look-behaviour-probe";
 import { DYN_PATH, runtimeScript } from "./dyn-look-check7-charts";
+import { rowHash } from "../../scripts/dyn-look/map-gen/spec";
 import { makePart, parts as prepare } from "./dyn-look-check7-inputs";
 import { PLACES, setup, teardown, type Check7Harness, type Place, type Stage } from "./dyn-look-check7-pages";
 import { drawPlace } from "./dyn-look-check7-pages";
@@ -775,9 +776,18 @@ export async function proveRows(rows: readonly MapRow[]): Promise<Result> {
   }
   return out;
 }
+/** NT-22: the landed.json entries of the rows that may land: proven by this run, and no value of theirs is a cell check 7
+ *  found red ("<role> <key>"). */
+export function landedFrom(rows: readonly MapRow[], result: Result, run: string, redCells: readonly string[]): Record<string, { hash: string; run: string }> {
+  const red = new Set(redCells), proven = new Set(result.rows.filter(r => r.verdict === "proven" && !result.red.some(line => line.startsWith(`${r.control}:`))).map(r => r.control));
+  const cells = (row: MapRow) => [...row.look, ...Object.values(row.options).flatMap(o => Object.keys(o)), ...Object.keys(row.companions ?? {}), ...(row.binding.fields ?? []).map(f => `${f.role}:${f.key}`)]
+    .flatMap(key => key.includes(":") ? [key.replace(":", " ")] : [row.role, ...Object.values(row.role_by_node ?? {})].map(role => `${role} ${key}`));
+  return Object.fromEntries(rows.filter(r => proven.has(r.control) && !cells(r).some(c => red.has(c))).map(r => [r.control, { hash: rowHash(r), run }]));
+}
 /** W01c for the given rows: the same result, a fault of the editor as its change. */
 export async function editorLeg(rows: readonly MapRow[]): Promise<Result> {
   const results = await (await opened()).editorLeg(rows);
+  for (const r of results) if (r.faults.length) console.log(`editor leg, ${r.control}: ${r.faults.join("; ")}`);
   const out = results.map(r => ({ control: r.control, verdict: r.faults.length ? "flagged" as const : "proven" as const,
     changes: r.faults.map(f => ({ property: "editor", before: "its look stored, its old field gone, shown again after a reload", after: f, where: "editor" })) }));
   return { rows: out, red: out.filter(r => r.changes.length).map(r => `${r.control}: ${r.changes.map(c => c.after).join("; ")}`), p05_listed: 0, p05_refiled: 0 };

@@ -3,12 +3,15 @@
 //   M/tools/heavy.sh run env P05_STATE=<M/state/P05> npx vitest run test/dyn-look-p05-asold.test.ts [-t "<entry>"]
 // P05_STATE holds the captured Studio saves (oldside-*.json), the ratchet's baseline (asold-baseline.json, written from the
 // first full run) and what a run leaves: asold-<run>.json (every row) and asold-reds-<run>.tsv (every row that differs).
+// With check7-red.txt there ("<role> <key>" per line, the cells check 7 found red) it also leaves landed-<run>.json and
+// failed-<run>.json, the two lists scripts/dyn-look/map-gen/generate.ts reads.
 // P05_ROWS=<pattern> draws only those controls (a trial; it never passes). P05_RUN names the run. P05_FINAL=1 = P05's final gate: nothing may differ.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
-import { asoldFiles, isMapped, judge, openAsold, WIDTHS, type Baseline, type EditorResult, type RowResult } from "./helpers/dyn-look-p05-asold";
+import { rowHash } from "../scripts/dyn-look/map-gen/spec";
+import { asoldFiles, isMapped, judge, landedFrom, openAsold, WIDTHS, type Baseline, type EditorResult, type RowResult } from "./helpers/dyn-look-p05-asold";
 import { PLACES } from "./helpers/dyn-look-check7-pages";
 
 const STATE = process.env.P05_STATE ?? "", FINAL = process.env.P05_FINAL === "1", TIMEOUT = 5_400_000;
@@ -22,6 +25,11 @@ const rows = MAP_ROWS.filter(r => isMapped(r) && (!ONLY || ONLY.test(r.control))
 const carriedRules: RegExp[] | null = existsSync(CARRY) ? (JSON.parse(readFileSync(CARRY, "utf8")).rules as { match: { control: string } }[]).map(r => new RegExp(`^(?:${r.match.control})$`)) : null;
 const carried = (control: string) => !carriedRules || carriedRules.some(r => r.test(control));
 const baseline: Baseline | null = STATE && existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : null;
+
+/** The map files on disk that hold a mapped look row, read from the folder, so a file the map index forgot counts too. */
+const MAP = join(import.meta.dirname, "../src/public/leadgen/look/map");
+const mapFiles = readdirSync(MAP).filter(f => /^[a-z].*\.json$/.test(f) && (JSON.parse(readFileSync(join(MAP, f), "utf8")) as MapRow[]).some(isMapped)).map(f => f.slice(0, -5)).sort();
+const RED_CELLS = join(STATE, "check7-red.txt");
 
 let opened: ReturnType<typeof openAsold> | undefined;
 const open = () => opened ??= openAsold(); // no Chromium = a failed run
@@ -40,6 +48,14 @@ afterAll(async () => {
       const seen = (r: RowResult) => r.changes.some(c => !c.property.includes(" on ")) ? "picture" : "same picture"; // a longhand alone moves no pixel
       const lines = all.flatMap(r => r.changes.map(c => [r.control, carried(r.control) ? "carried" : "new", by.get(r.control)?.owner ?? "", seen(r), c.where, c.property, c.old, c.look]));
       writeFileSync(join(STATE, `asold-reds-${RUN}.tsv`), [["control", "row", "owner", "seen", "where", "property", "old field", "look"], ...lines].map(l => l.map(x => String(x).replace(/\s+/g, " ")).join("\t")).join("\n") + "\n");
+    }
+    if (STATE && existsSync(RED_CELLS)) {
+      const bad = new Map<string, string>(edited.filter(r => r.faults.length).map(r => [r.control, `editor: ${r.faults[0]}`]));
+      for (const r of all) { const c = r.changes[0]; if (c) bad.set(r.control, `${c.property} ${c.old} is drawn as ${c.look} (${c.where})`); else if (r.unmeasured.length || r.inert) bad.set(r.control, "not measured"); }
+      const driven = new Set(edited.map(r => r.control)), clean = all.filter(r => !bad.has(r.control) && driven.has(r.control)).map(r => ({ control: r.control, verdict: "proven" as const, changes: [] }));
+      const landed = landedFrom(rows, { rows: clean, red: [], p05_listed: 0, p05_refiled: 0 }, RUN, readFileSync(RED_CELLS, "utf8").split("\n").filter(Boolean));
+      const failed = Object.fromEntries(rows.filter(r => bad.has(r.control)).map(r => [r.control, { hash: rowHash(r), run: RUN, difference: bad.get(r.control), owner: r.owner }]));
+      for (const [name, list] of Object.entries({ landed, failed })) writeFileSync(join(STATE, `${name}-${RUN}.json`), JSON.stringify(list, null, 1) + "\n");
     }
     await proof.close();
   }
@@ -64,4 +80,11 @@ describe("the editor stores the look and shows it again (W01c)", () => {
     expect(results.flatMap(r => r.faults.map(f => `${r.control}: ${f}`))).toEqual([]);
     expect(ONLY, "a trial over some rows is not a pass").toBeNull();
   }, TIMEOUT);
+});
+
+it("every map file with a mapped row was drawn and driven", () => {
+  const covered = (list: readonly { control: string }[]) => mapFiles.filter(f => { const own = rows.filter(r => r.entry === f); return own.length > 0 && own.every(r => list.some(x => x.control === r.control)); });
+  console.log(`map files with a mapped row: ${mapFiles.length}, drawn: ${covered(all).length}, driven: ${covered(edited).length}`);
+  expect(covered(all)).toEqual(mapFiles);
+  expect(covered(edited)).toEqual(mapFiles);
 });
