@@ -10,6 +10,7 @@ import { splitRuleAction } from "../src/admin/leadgen/inspector/spec/offer-scree
 import { controlId } from "../src/admin/leadgen/inspector/spec/offer-screens/shared";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { chromium } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { attachOffer, carrierBody, makeResolved, NO_BINDING, seedAuction, seedAuctionOffer } from "./helpers/leadgen-analytics-harness";
 import { loadAuctionBundle, runAuction } from "../src/public/leadgen/auction/engine";
 import { RULES_BUILDER_SCRIPT, RELOCATED_RULES_SCRIPT_WITH_VERSION, renderRelocatedRulesScript } from "../src/admin/leadgen/ui-rules-builder";
@@ -209,7 +210,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     // Keep the page's server-rendered controls and JSON bootstrap. Run just
     // the installed rule editor and its real condition builder.
     const html = (await page(db, path)).replace(/<script(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/gi, "");
-    const browser = await chromium.launch({ args: ["--single-process"] });
+    const browser = await chromium.launch({ args: browserArgs });
     const origin = "https://catalogue.invalid";
     const outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       new Response(carrierBody([{ name: "Sample", bid: 12 }])));
