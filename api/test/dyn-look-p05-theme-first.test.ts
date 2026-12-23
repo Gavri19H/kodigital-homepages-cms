@@ -527,6 +527,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(seen(before, 0, await visit(first, [node])), "the values draw something on the part that holds them").not.toEqual([]);
     await press(entry, first);
     expect.soft(asked, "one question").toHaveLength(1);
+    expect.soft(entries()[entry], "the look is stored for the kind").toBeDefined();
     const after = await visit(first, [plain]);
     expect.soft(seen(before, 0, after), "the second part draws the look").not.toEqual([]);
     editor.setPart(entry, node); // the pressed part with its own values again
@@ -537,6 +538,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     for (const r of start) editor.db.prepare(`UPDATE ${r.table} SET ${r.column} = ? WHERE id = ?`).run(r.json, r.id);
     old({});
     expect(seen(before, 0, await visit(first, [plain])), "without the stored look it draws as before").toEqual([]);
+  }, TIMEOUT);
+  // Asked for by the builder: the server refuses a Car look for the same reason as an Icon list. "buttons" is the case above.
+  it.each(["logo_tiles", "dropdown", "list_circles"])("the press on a Car question with the look %s is stored for the kind", async look => {
+    shipped();
+    const node = structuredClone(editor.part("part-car"));
+    put(node, "props.dyn.choice_look.car_look", look);
+    editor.setPart("part-car", node);
+    await press("part-car", first);
+    expect.soft(asked, "one question").toHaveLength(1);
+    expect(held(entries()["part-car"], "props.dyn.choice_look.car_look")).toBe(look);
   }, TIMEOUT);
   // Create account is a whole screen: its look stands in the screen's own settings, not on a part. The other form is the same
   // screen without a look of its own. Planted: as above, the stored look is taken away again.

@@ -195,6 +195,20 @@ const HOOK = '<script defer src="/p05-hook.js"></script>';
 packs.set("p05-hook.js", 'window.__LG_DYN__ && window.__LG_DYN__.register("p05", { boot(engine) { window.p05Engine = engine; } });');
 /** Set by a planted case only: every visitor page stays on its first screen. */
 export const planted = { stay: false };
+const idOf = (root: string) => root === "body" ? "q_check7_1" : /"([^"]+)"/.exec(root)![1]!;
+/** The visitor page with the hook. The harness's screen of the parts opens for returning visitors only (a rule of its flow);
+ *  that one rule is taken off here, or nobody could reach the screen. */
+const visitorPage = (html: string, roots: string[]) => html.replace(/(<script[^>]*id="lg-config"[^>]*>)([\s\S]*?)(<\/script>)/, (_all, open: string, json: string, close: string) => {
+  const config = JSON.parse(json), id = idOf(roots[0]!);
+  const section = config.sections.find((s: Obj) => JSON.stringify(s).includes(`"${id}"`));
+  for (const s of config.dyn?.quote?.flow?.screens ?? []) if (s.section === section?.section_public_id && s.show_when) {
+    // The server copies the screen's rule onto each of its parts; a part's own rule stays.
+    const rule = JSON.stringify(s.show_when);
+    for (const c of section.components) if (JSON.stringify(c.conditional) === rule) delete c.conditional;
+    delete s.show_when;
+  }
+  return open + JSON.stringify(config).replaceAll("<", "\\u003c") + close;
+}).replace("</body>", `${HOOK}</body>`);
 /** Goes to the screen that holds the parts: the page's scripts draw some parts only when their screen is reached. */
 async function reach(page: Page, roots: string[]) {
   const there = await page.evaluate(([root, parts]) => {
@@ -202,8 +216,8 @@ async function reach(page: Page, roots: string[]) {
     const index = part ? e?.config.sections.findIndex((_: unknown, i: number) => e.sectionEl(i)?.contains(part)) ?? -1 : -1;
     if (index < 0 || !e.sectionEl(index).hidden) return false;
     e.goTo(index);
-    return true;
-  }, [roots[0]!, ROOT("q_check7_1")] as const);
+    return !e.sectionEl(index).hidden;
+  }, [roots[0]!, ROOT(idOf(roots[0]!))] as const);
   if (there) { await page.waitForTimeout(1_100); await settled(page); } // a chart fills within a second
   return there;
 }
@@ -214,7 +228,7 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
   const read = async (where: string, html: string) => {
     const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(measureInPage, { roots, props: PROPS });
     const visitor = where.startsWith("page ");
-    shown.html = visitor ? html.replace("</body>", `${HOOK}</body>`) : html;
+    shown.html = visitor ? visitorPage(html, roots) : html;
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
     await page.waitForTimeout(400);
     await settled(page);

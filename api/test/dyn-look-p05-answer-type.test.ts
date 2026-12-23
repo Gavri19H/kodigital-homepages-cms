@@ -108,7 +108,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: 
     }, 90_000);
 
     it.each([["Buttons", undefined], ["Icon cards", undefined], ["Buttons", "pills"], ["Icon cards", "pills"]] as [string, string | undefined][])(`%s with the look %s at ${width}: shows its type, and the picked option pressed again changes nothing`, async (type, look) => {
-      const back = start(choice(type, look && { choice_look: { look } }));
+      const back = start(choice(type, look ? { choice_look: { look } } : undefined));
       try {
         await show(width);
         expect(await picked()).toEqual([type]);

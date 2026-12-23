@@ -22,7 +22,7 @@ import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { validateFrameConfig } from "../src/public/leadgen/designs/frames";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { ROOT, planted, MOVING, WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
+import { ROOT, planted, MOVING, WORDS, closePages, counts, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { pressCase } from "./helpers/dyn-look-p05-press-cases";
 
@@ -138,6 +138,15 @@ const changes = (base: Drawing, again: Drawing, drawn: Drawing) => {
   return new Map([...differences(base, drawn)].filter(([what]) => !noise.has(what)));
 };
 type Changes = Record<string, Map<string, string>>;
+/** Rows whose value brings or takes elements. differences() compares only kinds of element both drawings have the same number
+ *  of, so on the others nothing was compared: no failure, but each such row is named in the run. */
+const skipped = new Map<string, Set<string>>();
+const skip = (control: string, option: string, where: string, base: Drawing, again: Drawing, drawn: Drawing) => {
+  const noise = counts(base, again), found = counts(base, drawn).filter(c => !noise.includes(c));
+  if (found.length) skipped.set(control, new Set([...skipped.get(control) ?? [], ...found.map(c => `${c} [${option}, ${where}]`)]));
+};
+/** The whole funnel button of a kind is judged by name in the theme-first test, where its press case is. */
+const pressed = (control: string) => BUTTON.test(control) && !!pressCase(control.split("/")[0]!);
 const any = (c: Changes) => Object.values(c).some(m => m.size);
 /** On a busy machine one drawing can be read before its motion has ended. A change of a look is there in both of two
  *  tries, and it is the same one where a try found the value still moving. */
@@ -191,7 +200,11 @@ async function drawParts(entry: string, rows: MapRow[]) {
       const drawn = await measure(nodes.map(n => ROOT(n.question_id)), lookFixture({ parts: nodes, quoteAreas: entry === "part-timer" ? TIMERS : [] }));
       return batch.map((job, n) => Object.fromEntries(Object.entries(drawn).map(([where, [base, again, ...rest]]) => {
         const words = other.has(n) ? rest[other.get(n)!] : undefined;
-        if (base && again && rest[n] && (words || !other.has(n))) return [where, words ? changes(words, words, rest[n]!) : changes(base, again, rest[n]!)];
+        if (base && again && rest[n] && (words || !other.has(n))) {
+          const [a, b] = words ? [words, words] : [base, again];
+          skip(job.row.control, job.option, where, a, b, rest[n]!);
+          return [where, changes(a, b, rest[n]!)];
+        }
         results.get(job.row.control)!.unmeasured ??= `${job.option}: the part is not drawn on ${where}`;
         return [where, new Map<string, string>()];
       })));
@@ -228,6 +241,7 @@ async function drawDocument(rows: MapRow[], done: Done) {
           for (const w of v.writes) undo.push(store(h, { ...w, value: "More words {n}" }));
           first = await draw();
         }
+        for (const where of Object.keys(base)) skip(row.control, v.option, where, first[where]!, second[where]!, drawn[where]!);
         return Object.fromEntries(Object.keys(base).map(where => [where, changes(first[where]!, second[where]!, drawn[where]!)]));
       } finally { while (undo.length) undo.pop()!(); }
     };
@@ -256,6 +270,8 @@ function otherNames(h: Obj): ReturnType<typeof valuesOf> {
 /** What a control needs beside it before its value is a record the product accepts; both drawings have it. */
 const BESIDE: Record<string, Write[]> = {
   "theme-header/header/logo": [{ owner: "frame", path: "header.logo_media_id", value: "hero.webp" }],
+  // Without a stored background the first picture also creates the record, and with it the page's own background colour.
+  "theme-frame/background/background-image": [{ owner: "frame", path: "background", value: { role: "page_background", style: "flat" } }],
   "theme-frame/logos/show-on": [{ owner: "frame", path: "brand_logos", value: { enabled: true, layout: "row", items: [{ media_id: "hero.webp", alt: "Logo" }] } }],
 };
 /** A frame the product refuses is dropped whole, and the page falls back to the default theme: that is no drawing of the value. */
@@ -327,19 +343,16 @@ describe("every behaviour and content row, drawn in the four places", () => {
 
   it("no value of a row changes a look property, the guarded rows apart", async () => {
     const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
-    const pressed = (entry: string) => {
-      const name = pressCase(entry);
-      if (name) console.log(`P05-refile ${entry}: its whole funnel button is judged by dyn-look-p05-theme-first.test.ts > ${name}`);
-      return !!name;
-    };
-    const changed = measured.filter(r => r.changes.length && !(BUTTON.test(r.control) && pressed(r.control.split("/")[0]!)) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
+    for (const r of measured) if (pressed(r.control)) console.log(`P05-refile ${r.control}: judged by dyn-look-p05-theme-first.test.ts > ${pressCase(r.control.split("/")[0]!)}`);
+    for (const [control, found] of skipped) console.log(`P05-refile ${control}: NOT COMPARED on ${new Set([...found].map(f => f.split(":")[0])).size} kinds of element, first ${[...found][0]!.slice(0, 200)}`);
+    const changed = measured.filter(r => r.changes.length && !pressed(r.control) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
-    console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size })}`);
+    console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size, notCompared: skipped.size })}`);
     expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);
   }, TIMEOUT);
 
   it("every row was measured", () => {
-    const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured);
+    const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured && !pressed(r.control));
     expect(missing.map(r => r && `${r.control}: ${r.unmeasured}`)).toEqual([]);
   });
 
@@ -360,7 +373,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
   });
 
   it("planted: a part whose screen is not reached is not measured; on its own screen the page's scripts draw its look", async () => {
-    const behaviour = MAP_ROWS.find(r => r.entry === "part-ring-loader" && FILED.includes(r.kind) && drawings([r]) > 0)!;
+    const behaviour = MAP_ROWS.find(r => r.control === "part-ring-loader/animation/speed")!;
     planted.stay = true;
     const [never] = await drawRows([behaviour]).finally(() => { planted.stay = false; });
     expect(never!.unmeasured, "stays on the first screen").toMatch(/the part is not drawn on page/);
