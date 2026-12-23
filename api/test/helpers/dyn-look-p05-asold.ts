@@ -370,7 +370,7 @@ function readInPage({ roots, detail }: { roots: string[]; detail?: [number, numb
     if (!own) return { shown: false, rect: null, css: [], around: [], motion: [] };
     const { root, inside, around } = elements(own), sum = (e: any) => digest(Object.values(css(e)).join("|"));
     // A number with units hides its own field and draws others in the same box: that box is what the visitor sees.
-    const drawn = (e: any) => e.getClientRects().length > 0, face = own.matches("input") && !drawn(own) && inside.some(drawn) ? root : own;
+    const drawn = (e: any) => e.getClientRects().length > 0, face = own.matches("input") && !drawn(own) && inside.some((e: any) => e.matches("input") && drawn(e)) ? root : own;
     return { shown: drawn(face), rect: strip(face), css: inside.map(sum), around: around.map(sum),
       motion: ((w.__p05 ?? []) as { el: any; text: string }[]).filter(m => root.contains(m.el)).map(m => `${inside.indexOf(m.el)} ${m.text}`).sort() };
   });
@@ -381,8 +381,8 @@ const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2
     const t = a.effect.getTiming(), text = JSON.stringify([a.constructor.name, a.effect.pseudoElement, t.delay, t.duration, t.iterations, t.fill, t.easing, t.direction, a.effect.getKeyframes()]);
     if (!window.__p05.some(m => m.el === a.effect.target && m.text === text)) window.__p05.push({ el: a.effect.target, text }); } };
   document.addEventListener("animationstart", window.__p05look, true); // a short one can be over before the first look
-  // Page time runs faster than frames are drawn: an entrance can begin and end between two of them. Every change that starts one is looked at at once.
-  new MutationObserver(window.__p05look).observe(document, { subtree: true, attributeFilter: ["class", "data-lg-motion", "data-lg-loop", "data-lg-screen-in"] }); }`;
+  // Page time runs faster than frames are drawn: an entrance can begin and end between two of them. The product starts them by many marks, so after every change of the page it is looked at at once.
+  new MutationObserver(window.__p05look).observe(document, { subtree: true, childList: true, attributes: true }); }`;
 
 interface Shot { page: Page; seen: Seen[]; png: Buffer }
 async function camera() {
