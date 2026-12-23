@@ -58,8 +58,13 @@ export function withScripts(base: string, today: string): string {
 }
 export function put(o: Obj, path: string, value: unknown) {
   const keys = path.split("."), leaf = keys.pop()!;
-  const parent = keys.reduce<Obj>((v, k) => (v[k] !== null && typeof v[k] === "object" ? v[k] : (v[k] = {})), o);
-  if (value === null || value === undefined) delete parent[leaf]; else parent[leaf] = structuredClone(value);
+  if (value === null || value === undefined) {
+    // Taking a value away makes nothing: an empty group left behind can be refused as a whole (a frame's brand_logos).
+    const parent = keys.reduce<any>((v, k) => v?.[k], o);
+    if (parent && typeof parent === "object") delete parent[leaf];
+    return;
+  }
+  keys.reduce<Obj>((v, k) => (v[k] !== null && typeof v[k] === "object" ? v[k] : (v[k] = {})), o)[leaf] = structuredClone(value);
 }
 
 export const captures = (): Record<string, Record<string, Write[]>> => {

@@ -12,7 +12,7 @@
 // save removed it. No capture = not measured, and that is a failure, never a pass.
 //
 // Env: P05_CLASSIFICATION, P05_STATE (see dyn-look-p05-generator.test.ts); P05_FINAL=1 = P05's final gate, where no row
-// may be left; P05_ENTRY=<entry,…> draws only those entries (a local run, never a gate); P05_REFILE_OUT=<file> gets one
+// may be left; P05_ENTRY=<entry or control,…> draws only those (a local run, never a gate); P05_REFILE_OUT=<file> gets one
 // line per entry as soon as it is drawn, so a stopped run keeps what it measured.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
@@ -268,7 +268,7 @@ async function drawRows(rows: readonly MapRow[], done: Done = () => {}): Promise
 
 describe("every behaviour and content row, drawn in the four places", () => {
   const only = process.env.P05_ENTRY?.split(",");
-  const filed = MAP_ROWS.filter(r => FILED.includes(r.kind) && (!only || only.includes(r.entry)));
+  const filed = MAP_ROWS.filter(r => FILED.includes(r.kind) && (!only || only.includes(r.entry) || only.includes(r.control)));
 
   it("no value of a row changes a look property, the guarded rows apart", async () => {
     const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
@@ -281,6 +281,14 @@ describe("every behaviour and content row, drawn in the four places", () => {
   it("every row was measured", () => {
     const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured);
     expect(missing.map(r => r && `${r.control}: ${r.unmeasured}`)).toEqual([]);
+  });
+
+  it("planted: taking a value away that is not there leaves the record as it was", () => {
+    const record = { a: { b: 1 } };
+    put(record, "x.y", null); put(record, "a.b.c", null);
+    expect(record).toEqual({ a: { b: 1 } });
+    put(record, "a.b", null); put(record, "x.y", 2);
+    expect(record).toEqual({ a: {}, x: { y: 2 } });
   });
 
   it("planted: a value that moves between two readings is no difference, a value at rest is", () => {
