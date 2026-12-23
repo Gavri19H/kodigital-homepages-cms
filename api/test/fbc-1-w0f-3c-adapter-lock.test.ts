@@ -61,6 +61,10 @@ function studio() {
     "(function () {",
     between(script, "  var dataEl =", "  var componentSeeds ="),
     between(script, "  function cloneJson(", "  function clearChildren("),
+    // The Section view reads the shown titles on every selection (P07 M2): the page's own lookup, not a stand-in.
+    between(script, "  function typeMeta(", "  // R2 P1 §① — the QUESTION GROUP"),
+    between(script, "  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
+    between(script, "  function walkTree(", "  function findRefIn("),
     between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function cleanupEmpty(", "  function showRenameWarning("),
     between(script, "  function collectSection()", "  // §8.2 save-time warning"),
@@ -74,6 +78,7 @@ function studio() {
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
     confirmSaveMigrationLoss: () => true, renderSaveProblems() {}, renderZeroOffersWarning() {},
     renderDirtyIndicator() {}, historyReset() {}, loadOffers() {},
+    studioMeta: { types: {} }, // walkTree asks which types hold parts; the one part here holds none
   }) as {
     state: { content: { components: (typeof choice)[] } };
     groups: Record<string, { collect(draft: typeof choice): void; populate(): void }>;
