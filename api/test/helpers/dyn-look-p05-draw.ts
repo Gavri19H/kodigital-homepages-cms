@@ -210,7 +210,10 @@ const idOf = (root: string) => root === "body" ? "q_check7_1" : /"([^"]+)"/.exec
  *  that one rule is taken off here, or nobody could reach the screen. */
 const visitorPage = (html: string, roots: string[]) => html.replace(/(<script[^>]*id="lg-config"[^>]*>)([\s\S]*?)(<\/script>)/, (_all, open: string, json: string, close: string) => {
   const config = JSON.parse(json), id = idOf(roots[0]!);
-  const section = config.sections.find((s: Obj) => JSON.stringify(s).includes(`"${id}"`));
+  // Read off the page: the config does not name a layout part (Card, Group), and holds one that sticks with the screen's rule.
+  const before = html.slice(0, html.search(new RegExp(`<[a-z][^<>]*\\bdata-(question|lg-dyn)-id="${id}"`))), name = [...before.matchAll(/<section\b[^>]*\bdata-lg-section-id="([^"]+)"/g)].at(-1)?.[1];
+  const section = config.sections.find((s: Obj) => s.section_public_id === name);
+  if (!section) throw new Error(`the screen that holds ${id} is not on the visitor page`);
   for (const s of config.dyn?.quote?.flow?.screens ?? []) if (s.section === section?.section_public_id && s.show_when) {
     // The server copies the screen's rule onto each of its parts; a part's own rule stays.
     const rule = JSON.stringify(s.show_when);
