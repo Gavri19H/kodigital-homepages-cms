@@ -24,6 +24,10 @@ export const PAYWALL_OWNER = "quote-area:p13-paywall-checkout";
 const shared = String.raw`
   var p13Api = window.__LG_INSPECTOR__;
   var p13Sources = '/api/admin/leadgen/dyn/l8/checkout-sources';
+  // An exit offer, or an ordinary pop-up that opens on leaving.
+  function p13OnLeave(rule) {
+    return !!rule && !!(rule.exit || (rule.trigger && ['leave', 'leave_pointer', 'back_press'].indexOf(rule.trigger.kind) !== -1));
+  }
   function p13Clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
   function p13Json(url, init) {
     return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, init || {}))
@@ -402,7 +406,7 @@ ${shared}
         var view = slot.p13 = {};
         function wait(kind) {
           view.pending = kind;
-          p13Note(slot, kind === 'all' ? 'Every exit offer of this funnel takes this shape and panel colour when you save.'
+          p13Note(slot, kind === 'all' ? 'Saving puts this ' + view.what + ' on ' + view.others + '.'
             : kind ? 'This exit offer goes back to the theme’s pop-up frame and colour when you save.' : '');
           onInput(ctx.controlId);
         }
@@ -415,10 +419,15 @@ ${shared}
               if (waiting) wait(undefined);
               // The rule as it stands now: an edit that is not saved yet, else the stored one.
               var edited = p13Api.collectOwners().filter(function (item) { return item.owner === 'quote-area:popups'; })[0];
-              var rule = edited ? edited.record.rules[ctx.row] : view.rule;
+              var rules = edited ? edited.record.rules : view.rules, rule = rules && rules[ctx.row];
               if (!rule || (rule.shape === undefined && rule.panel === undefined)) return p13Note(slot, 'Pick a shape or panel colour first.');
+              // Ordinary pop-ups that open on leaving change too, so the question says how many.
+              var count = rules.filter(function (item, index) { return index !== ctx.row && p13OnLeave(item); }).length;
+              if (!count) return waiting ? wait(waiting) : p13Note(slot, 'No other pop-up opens when someone leaves.');
+              view.what = [rule.shape !== undefined && 'shape', rule.panel !== undefined && 'panel colour'].filter(Boolean).join(' and ');
+              view.others = (count === 1 ? 'the other pop-up that opens' : 'the ' + count + ' other pop-ups that open') + ' when someone leaves';
               if (typeof window.confirm === 'function' &&
-                !window.confirm('Use this look for every exit offer in this funnel? It replaces their own shape and panel colour.')) {
+                !window.confirm('Use this look for ' + view.others + '? It replaces ' + (count === 1 ? 'its' : 'their') + ' own ' + view.what + '.')) {
                 if (waiting) wait(waiting);
                 return;
               }
@@ -432,16 +441,14 @@ ${shared}
         var row = slot.closest('[data-insp-control]');
         if (row) row.hidden = false;
         slot.p13.pending = undefined; p13Note(slot, '');
-        slot.p13.rule = record && record.rules && record.rules[ctx.row];
+        slot.p13.rules = record && record.rules;
       },
       collect: function (scratch, slot, ctx) {
         var pending = slot.p13.pending, rules = scratch.rules, row = rules && rules[ctx.row];
         if (!pending || !row) return;
         var next = p13Clone(rules), look = { shape: row.shape, panel: row.panel };
-        var exitKinds = ['leave', 'leave_pointer', 'back_press'];
         next.forEach(function (rule, index) {
-          var exitOffer = index === ctx.row || (rule && (rule.exit || (rule.trigger && exitKinds.indexOf(rule.trigger.kind) !== -1)));
-          if (!exitOffer || (pending === 'reset' && index !== ctx.row)) return;
+          if (index !== ctx.row && (pending === 'reset' || !p13OnLeave(rule))) return;
           ['shape', 'panel'].forEach(function (key) {
             if (pending === 'reset') delete rule[key];
             else if (look[key] !== undefined) rule[key] = look[key];
