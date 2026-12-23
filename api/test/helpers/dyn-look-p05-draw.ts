@@ -95,18 +95,19 @@ export function valuesOf(row: MapRow, captured = captures()): Values[] | string 
 }
 
 let browser: Browser | undefined;
+const packs = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
+/** The page's own script of this name; a "__HASH__" name is answered with the built one. */
+const scriptOf = (name: string) => packs.get(name) ?? [...packs].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
 /** One page for each place and width, so a drawing is measured in all of them at the same time. */
 const pages = new Map<string, { page: Page; html: string }>();
 
 export async function openPages() {
   if (browser) return;
   browser = await chromium.launch();
-  const js = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
   for (const place of PLACES) for (const width of WIDTHS) {
     const page = await browser.newPage({ viewport: { width, height: 900 } }), shown = { page, html: "" };
     await page.route("**/*", route => {
-      const { pathname } = new URL(route.request().url()), name = pathname.split("/").pop()!;
-      const script = js.get(name) ?? [...js].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
+      const { pathname } = new URL(route.request().url()), script = scriptOf(pathname.split("/").pop()!);
       return pathname === "/" ? route.fulfill({ contentType: "text/html", body: shown.html })
         : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
     });
@@ -140,7 +141,7 @@ function measureInPage({ roots, props }: { roots: string[]; props: string[] }): 
   };
   const all = roots.map(root => w.document.querySelector(root));
   return all.map(own => {
-    if (!own) return null;
+    if (!own || own.closest("[data-lg-section]")?.hidden) return null; // on a screen that is not reached a part is not measured
     // A part's spacing and motion sit on the boxes around it: up to the last one that holds no other part.
     let found = own;
     while (all.length > 1 && found.parentElement && !all.some(o => o && o !== own && found.parentElement.contains(o))) found = found.parentElement;
@@ -161,24 +162,68 @@ export function still(first: (Drawing | null)[], second: (Drawing | null)[]): (D
     return [key, was?.length === list.length ? list.map((css, i) => css.map((v, n) => same(v, was[i]![n]!) ? v : MOVING)) : list];
   })));
 }
-/** The parts at `roots`, measured in every document given, at 390 and 1280. */
+/** On a busy machine an entrance can still run: wait for what ends by itself, two seconds at most. A loop never ends. */
+const settled = (page: Page) => page.evaluate(() => {
+  const w = globalThis as any, ends = w.document.getAnimations().filter((a: any) => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime));
+  return Promise.race([Promise.allSettled(ends.map((a: any) => a.finished)).then(() => 0), new Promise(go => { w.setTimeout(() => go(0), 2_000); })]);
+});
+/** The parts at `roots` on a whole visitor page, with the parts on its first screen: what the page's own scripts draw only
+ *  on a screen that is reached is there too. `prices` answers the price request of a checkout; nothing else is answered. */
+export async function measureVisitor(roots: string[], html: string, prices: (body: string) => Promise<Response>) {
+  await openPages();
+  return Object.fromEntries(await Promise.all(WIDTHS.map(async width => {
+    const page = await browser!.newPage({ viewport: { width, height: 900 } }), look = () => page.evaluate(measureInPage, { roots, props: PROPS });
+    try {
+      await page.route("**/*", async route => {
+        const request = route.request(), { pathname } = new URL(request.url()), script = scriptOf(pathname.split("/").pop()!);
+        if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+        if (pathname === "/lg/dyn/l8/offer") { const res = await prices(request.postData() ?? ""); return route.fulfill({ status: res.status, contentType: "application/json", body: await res.text() }); }
+        return script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
+      });
+      await page.goto("https://p05.invalid/", { waitUntil: "load" });
+      await page.waitForTimeout(1_500); // the sample charts fill within a second
+      await settled(page);
+      const before = await look();
+      await page.waitForTimeout(100);
+      return [`page ${width}`, still(before, await look())] as const;
+    } finally { await page.close(); }
+  }))) as Record<string, (Drawing | null)[]>;
+}
+export const ROOT = (id: string) => `[data-question-id="${id}"], [data-lg-dyn-id="${id}"]`;
+/** The page's own engine, handed to the test as window.p05Engine. */
+const HOOK = '<script defer src="/p05-hook.js"></script>';
+packs.set("p05-hook.js", 'window.__LG_DYN__ && window.__LG_DYN__.register("p05", { boot(engine) { window.p05Engine = engine; } });');
+/** Set by a planted case only: every visitor page stays on its first screen. */
+export const planted = { stay: false };
+/** Goes to the screen that holds the parts: the page's scripts draw some parts only when their screen is reached. */
+async function reach(page: Page, roots: string[]) {
+  const there = await page.evaluate(([root, parts]) => {
+    const w = globalThis as any, e = w.p05Engine, part = w.document.querySelector(root === "body" ? parts : root);
+    const index = part ? e?.config.sections.findIndex((_: unknown, i: number) => e.sectionEl(i)?.contains(part)) ?? -1 : -1;
+    if (index < 0 || !e.sectionEl(index).hidden) return false;
+    e.goTo(index);
+    return true;
+  }, [roots[0]!, ROOT("q_check7_1")] as const);
+  if (there) { await page.waitForTimeout(1_100); await settled(page); } // a chart fills within a second
+  return there;
+}
+/** The parts at `roots`, measured in every document given, at 390 and 1280. A part of the visitor page is measured on its own
+ *  screen, a whole page on its first screen and on the screen of the parts. */
 export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>) {
   await openPages();
   const read = async (where: string, html: string) => {
     const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(measureInPage, { roots, props: PROPS });
-    shown.html = html;
+    const visitor = where.startsWith("page ");
+    shown.html = visitor ? html.replace("</body>", `${HOOK}</body>`) : html;
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
     await page.waitForTimeout(400);
-    // On a busy machine an entrance can still run: wait for what ends by itself, two seconds at most. A loop never ends.
-    await page.evaluate(() => {
-      const w = globalThis as any, ends = w.document.getAnimations().filter((a: any) => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime));
-      return Promise.race([Promise.allSettled(ends.map((a: any) => a.finished)).then(() => 0), new Promise(go => { w.setTimeout(() => go(0), 2_000); })]);
-    });
-    const first = await look();
-    await page.waitForTimeout(100);
-    return [where, still(first, await look())] as const;
+    await settled(page);
+    const twice = async () => { const first = await look(); await page.waitForTimeout(100); return still(first, await look()); };
+    if (!visitor || planted.stay) return [[where, await twice()]] as const;
+    const whole = roots[0] === "body" ? await twice() : null, there = await reach(page, roots);
+    return whole ? [[where, whole], ...(there ? [[`${where}, the screen of the parts`, await twice()] as const] : [])] as const : [[where, await twice()]] as const;
   };
-  return Object.fromEntries(await Promise.all(PLACES.flatMap(place => docs[place] === undefined ? [] : WIDTHS.map(width => read(`${place} ${width}`, docs[place]!)))));
+  return Object.fromEntries((await Promise.all(PLACES.flatMap(place => docs[place] === undefined ? [] : WIDTHS.map(width => read(`${place} ${width}`, docs[place]!))))).flat());
 }
 export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>) => measureDocs(roots, await drawFourPlaces(fixture, 390));
 export async function closePages(): Promise<void> { await browser?.close(); browser = undefined; pages.clear(); await teardown(); }
@@ -199,6 +244,10 @@ export function differences(a: Drawing, b: Drawing): Map<string, string> {
   }));
   return out;
 }
+
+/** Kinds of element one drawing has more or fewer of; differences() leaves these out. */
+export const counts = (a: Drawing, b: Drawing) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(key => a[key]?.length !== b[key]?.length)
+  .map(key => `${key}: ${a[key]?.length ?? 0} → ${b[key]?.length ?? 0} elements`);
 
 export const part = (entry: string, serial: number): Obj => { const node = makePart(entry, serial) as Obj; prepare[entry]?.(node); return node; };
 

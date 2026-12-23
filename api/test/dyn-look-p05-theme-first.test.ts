@@ -9,18 +9,21 @@
 // Cases that wait for another plan's work are HELD, each with its line in REQUESTS.csv. A held case switches on by itself
 // when the code it waits for is there (WAITS below); P05_RUN_HELD=1 and P05_FINAL=1 run them all.
 import { existsSync, readFileSync } from "node:fs";
+import { Hono } from "hono";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { withFunnelOwnValues } from "../src/public/leadgen/designs/theme";
+import { checkoutOfferHandler } from "../src/public/leadgen/dynamic/l8/public-route";
 import type { Looks } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { rowRoles } from "../src/public/leadgen/look/project";
+import { renderers } from "./helpers/dyn-look-base";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { captures, closePages, differences, measure, part, put, type Drawing } from "./helpers/dyn-look-p05-draw";
+import { captures, closePages, counts, differences, measure, measureVisitor, part, put, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { ACCOUNT, BESIDE, CARD_LISTED_NAME, PRESS_KINDS, besideTheme, cardListed } from "./helpers/dyn-look-p05-press-cases";
 import { lookFixture } from "./helpers/dyn-look-places";
-import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { env, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const kinds = vi.hoisted(() => [] as string[]);
 vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: kinds }));
@@ -165,11 +168,29 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     } finally { groups.forEach((g, i) => { if (was[i] === undefined) delete record[g]; else record[g] = was[i]; }); }
   }
   type Seen = Record<string, (Drawing | null)[]>;
+  /** The parts under a headline on the first screen of the funnel's real visitor page, with the sample offer's own prices. The
+   *  headline is measured last: beside another part, the boxes around a part count as its own (its place in the row). */
+  async function visit(funnel: string, parts: Obj[]): Promise<Seen> {
+    const top = { type: "QuestionHeadline", question_id: "q_p05_top", bind: "section_headline" };
+    const { today } = await renderers(), bindings = { ...env(editor.db), LEADGEN_CONFIG_SIGNING_KEY: crypto.randomUUID() }, one = sql("SELECT * FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!;
+    const input = await today.resolve(bindings.DB, { site_id: "p05", quote_id: one.quote_id, enabled: 1, settings_overrides_json: null }, one,
+      sql("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY id", one.id)[0]!) as Obj;
+    const other = { ...input.sections[0], section: { ...input.sections[0].section, content_json: JSON.stringify({ components: [top, ...parts] }), dyn_json: null, display_mode: null } };
+    input.sections = [other];
+    input.pages = [{ ...input.pages[0], slots: [{ ...input.pages[0].slots[0], candidates: [other] }] }];
+    input.popups = [];
+    const offers = new Hono();
+    offers.post("*", checkoutOfferHandler as never);
+    return measureVisitor([...parts, top].map(p => `[data-question-id="${p.question_id}"], [data-lg-dyn-id="${p.question_id}"]`), today.page(input as never, JSON.parse(await saved()).item),
+      async body => offers.request("/", { method: "POST", headers: { "content-type": "application/json" }, body }, bindings as never));
+  }
   /** Properties that differ between part `i` of one drawing and part `j` of another. */
   const between = (a: Seen, i: number, b: Seen, j = i) => Object.keys(a).flatMap(where => {
     if (!a[where]![i] || !b[where]![j]) throw new Error(`part ${i} or ${j} is not drawn in ${where}`);
     return [...differences(a[where]![i]!, b[where]![j]!)].map(([what, how]) => `${what} (${how}) [${where}]`);
   });
+  /** The same on the visitor page, where a look can also bring or take elements (a stepper, the pieces of a bar). */
+  const seen = (a: Seen, i: number, b: Seen) => [...between(a, i, b), ...Object.keys(a).flatMap(where => counts(a[where]![i]!, b[where]![i]!).map(c => `${c} [${where}]`))];
   const about = (list: string[], property: RegExp) => list.filter(l => property.test(l));
 
   /** The three values of the per-value test: one the press carries, one with no look yet (while there is one), one behaviour. */
@@ -490,29 +511,32 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   // REQUESTS.csv line 2057: the refile test cannot judge these buttons, because their press is meant to change the drawing. So
   // each kind is pressed here, with the product's own list of kinds and the values its fixture part holds. Button and
   // Card have their cases above. The refile test reads the same list (helpers/dyn-look-p05-press-cases.ts). Planted: a press whose stored look is taken away again.
+  // Reset leaves these on purpose: the section cannot be saved without them (r6-m02/look-units.ts; full-u1-funnel-look-reset
+  // guards it). Written out here, so a Reset that starts to leave more is seen.
+  const KEPT: Record<string, string[]> = { "line-chart": ["props.line.shape", "props.line.area", "props.line.gradient"], "bars-chart": ["props.bars.direction"] };
   it.each(PRESS_KINDS)("the press on part-%s: another part of the kind draws the look on the visitor page, and Reset clears the pressed part", async kind => {
     shipped();
-    const entry = `part-${kind}`, node = structuredClone(editor.part(entry)), plain = part(entry, 1);
-    if (kind === "timer") put(plain, "props.timer_id", "t1");
+    const entry = `part-${kind}`, node = structuredClone(editor.part(entry)), plain = structuredClone(node); // the same part, without the look
     // What the old editor's button gives to the kind and what its Reset takes from the part, from its own saves.
     const looks = Object.values(captures()[`${entry}/style/look-for-the-whole-funnel`] ?? {}).flat()
       .map(w => w.owner === "quote-area:part_looks" ? w.path.slice(entry.length + 1) : w.path).filter(path => read(node, path) !== undefined);
     expect(looks, "the fixture part holds looks to give").not.toEqual([]);
-    for (const path of looks) put(plain, path, null);
+    for (const path of looks) if (!KEPT[kind]?.includes(path)) put(plain, path, null);
     editor.setPart(entry, node);
-    const onPage = (list: string[]) => list.filter(l => /\[page \d+\]$/.test(l)), before = await draw(first, [plain]);
+    const before = await visit(first, [plain]);
+    expect(seen(before, 0, await visit(first, [node])), "the values draw something on the part that holds them").not.toEqual([]);
     await press(entry, first);
     expect.soft(asked, "one question").toHaveLength(1);
-    const after = await draw(first, [plain]);
-    expect.soft(onPage(between(before, 0, after)), "the second part draws the look").not.toEqual([]);
+    const after = await visit(first, [plain]);
+    expect.soft(seen(before, 0, after), "the second part draws the look").not.toEqual([]);
     editor.setPart(entry, node); // the pressed part with its own values again
     await press(entry, first, "reset");
     await editor.save();
-    expect.soft(looks.filter(path => read(editor.part(entry), path) !== undefined), "values Reset leaves on the pressed part").toEqual([]);
-    expect.soft(between(after, 0, await draw(first, [plain])), "Reset on one part leaves the other as it was").toEqual([]);
+    expect.soft(looks.filter(path => read(editor.part(entry), path) !== undefined).sort(), "values Reset leaves on the pressed part").toEqual([...KEPT[kind] ?? []].sort());
+    expect.soft(seen(after, 0, await visit(first, [plain])), "Reset on one part leaves the other as it was").toEqual([]);
     for (const r of start) editor.db.prepare(`UPDATE ${r.table} SET ${r.column} = ? WHERE id = ?`).run(r.json, r.id);
     old({});
-    expect(between(before, 0, await draw(first, [plain])), "without the stored look it draws as before").toEqual([]);
+    expect(seen(before, 0, await visit(first, [plain])), "without the stored look it draws as before").toEqual([]);
   }, TIMEOUT);
   // Create account is a whole screen: its look stands in the screen's own settings, not on a part. The other form is the same
   // screen without a look of its own. Planted: as above, the stored look is taken away again.
@@ -523,20 +547,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     const parts = JSON.parse(was.content_json).components as Obj[];
     const looks = [...new Set(Object.values(captures()[`${entry}/style/look-for-the-whole-funnel`] ?? {}).flat().map(w => w.path.replace(`${entry}.`, "")))].filter(path => read(form(), path.replace("dyn.", "")) !== undefined);
     expect(looks, "the fixture form holds looks to give").not.toEqual([]);
-    const changes = (a: Seen, b: Seen) => parts.flatMap((_, i) => between(a, i, b)), before = await draw(first, parts);
+    const changes = (a: Seen, b: Seen) => parts.flatMap((_, i) => seen(a, i, b)), before = await visit(first, parts);
     try {
       await press(entry, first);
       expect.soft(asked, "one question").toHaveLength(1);
-      const after = await draw(first, parts);
-      expect.soft(changes(before, after).filter(l => /\[page \d+\]$/.test(l)), "the other form draws the look").not.toEqual([]);
+      const after = await visit(first, parts);
+      expect.soft(changes(before, after), "the other form draws the look").not.toEqual([]);
       await press(entry, first, "reset");
       await editor.save();
       expect.soft(looks.filter(path => read(form(), path.replace("dyn.", "")) !== undefined), "values Reset leaves on the pressed form").toEqual([]);
-      expect.soft(changes(after, await draw(first, parts)), "Reset on one form leaves the other as it was").toEqual([]);
+      expect.soft(changes(after, await visit(first, parts)), "Reset on one form leaves the other as it was").toEqual([]);
     } finally { editor.db.prepare("UPDATE leadgen_sections SET dyn_json = ? WHERE public_id = ?").run(was.dyn_json, id); }
     for (const r of start) editor.db.prepare(`UPDATE ${r.table} SET ${r.column} = ? WHERE id = ?`).run(r.json, r.id);
     old({});
-    expect(changes(before, await draw(first, parts)), "without the stored look it draws as before").toEqual([]);
+    expect(changes(before, await visit(first, parts)), "without the stored look it draws as before").toEqual([]);
   }, TIMEOUT);
 
   P01_READ.it(P01_READ.name("old data reads as the theme's look, a part's own value as different here"), async () => {

@@ -22,7 +22,7 @@ import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { validateFrameConfig } from "../src/public/leadgen/designs/frames";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { MOVING, WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
+import { ROOT, planted, MOVING, WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { pressCase } from "./helpers/dyn-look-p05-press-cases";
 
@@ -163,7 +163,6 @@ const make = (entry: string, serial: number) => {
   return node;
 };
 /** A part drawn by a pack (Timer) carries its id under another name. */
-const ROOT = (id: string) => `[data-question-id="${id}"], [data-lg-dyn-id="${id}"]`;
 /** Rows stored on a part: many copies of the part on one screen, one per value, beside two untouched copies. */
 async function drawParts(entry: string, rows: MapRow[]) {
   const jobs = rows.flatMap(row => {
@@ -359,6 +358,17 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const tries = (first: string, second?: string) => both({ page: new Map([["color", first]]) }, { page: new Map(second ? [["color", second]] : []) }).page!.size;
     expect([tries("red → blue"), tries(`red → ${MOVING}`, "red → blue"), tries("red → blue", "red → blue"), tries("red → blue", "red → green")]).toEqual([0, 0, 1, 1]);
   });
+
+  it("planted: a part whose screen is not reached is not measured; on its own screen the page's scripts draw its look", async () => {
+    const behaviour = MAP_ROWS.find(r => r.entry === "part-ring-loader" && FILED.includes(r.kind) && drawings([r]) > 0)!;
+    planted.stay = true;
+    const [never] = await drawRows([behaviour]).finally(() => { planted.stay = false; });
+    expect(never!.unmeasured, "stays on the first screen").toMatch(/the part is not drawn on page/);
+    const look = MAP_ROWS.find(r => r.control === "part-ring-loader/style/size")!;
+    const [ring] = await drawRows([{ ...look, kind: "behaviour" } as MapRow]);
+    expect(ring!.unmeasured).toBeUndefined();
+    expect(ring!.changes.filter(c => /page (390|1280)/.test(c)), "a ring look filed as behaviour is caught on the visitor page").not.toEqual([]);
+  }, TIMEOUT);
 
   it("planted: a mapped look row filed as behaviour is caught, a row that draws nothing is not", async () => {
     const look = MAP_ROWS.find(r => r.control === "part-choice/style/corners")!;
