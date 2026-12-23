@@ -381,7 +381,8 @@ const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2
 interface Shot { page: Page; seen: Seen[]; png: Buffer }
 async function camera() {
   if (!existsSync(chromium.executablePath())) throw new Error("no Chromium for Playwright on this machine: nothing was drawn, so nothing passes");
-  const browser: Browser = await chromium.launch();
+  // Two drawings of one page must be the same pixels: pictures are decoded before the frame is drawn, and a frame is drawn whole, by one thread.
+  const browser: Browser = await chromium.launch({ args: ["--disable-checker-imaging", "--disable-partial-raster", "--disable-threaded-animation", "--num-raster-threads=1"] });
   let loads = 0;
   const open = async (html: string, width: number, leave: boolean): Promise<Page> => {
     // A context of its own: pages of one context share one clock, and several are open at once.
@@ -411,7 +412,9 @@ async function camera() {
   const read = async (page: Page, roots: string[]): Promise<Shot> => ({ page,
     // The picture first: it brings every finite animation to its end, for both sides alike.
     png: await page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" }),
-    seen: await page.evaluate(`((__name) => (${readInPage.toString()})(${JSON.stringify({ roots })}))((f) => f)`) as Seen[] });
+    // The screenshot starts an endless animation again; its first moment is read, not the moment the machine got to.
+    seen: await page.evaluate(`for (const a of document.getAnimations()) if (a.effect && a.effect.getComputedTiming().endTime === Infinity) { a.pause(); a.currentTime = 0; }
+      ((__name) => (${readInPage.toString()})(${JSON.stringify({ roots })}))((f) => f)`) as Seen[] });
   const detail = (page: Page, roots: string[], at: [number, number]) =>
     page.evaluate(`((__name) => (${readInPage.toString()})(${JSON.stringify({ roots, detail: at })}))((f) => f)`) as Promise<Record<string, string>>;
   type Serve = (method: string, path: string, body: string | null, revision?: string) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
@@ -707,7 +710,7 @@ export async function openAsold() {
           for (const [at, list] of forms) await partRows(entry, list, at, s, moved);
         }
       }
-      for (const s of [bare, full, ...w.frames.map(frame => ({ ...full, frame }))])
+      for (const s of [bare, full, ...w.frames.map(frame => ({ ...full, frame: { ...full.frame, ...frame } }))])
         for (const { row, v } of again(rest)) await recordRow(entry, row, v, s, moved);
       for (const row of new Set(jobs.map(j => j.row))) {
         const r = results.get(row.control)!, own = jobs.filter(j => j.row === row).map(j => j.v.option);
