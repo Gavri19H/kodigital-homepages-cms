@@ -1382,6 +1382,7 @@ function themeLibraryClientScript(): string {
         if (JSON.stringify(f.theme_json || {}) === JSON.stringify(theme)) return;
         if (f.theme_json && !f.theme_json.theme_id &&
           !window.confirm('Replace the inline theme of ' + f.funnel_name + '?')) return;
+        if (inspector.assignFunnelTheme) return inspector.assignFunnelTheme(fid, theme);
         return request('/funnels/' + encodeURIComponent(fid) + '/theme', 'PUT', { theme_json: theme });
       }).then(refresh);
     }

@@ -5206,6 +5206,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
       'quote-area:check_preferences': 'Check before publishing' };
     var failed = [];
+    var themeConflict = '';
     var deferFrame = false;
     function pending() {
       return inspector && inspector.collectOwners ? inspector.collectOwners().filter(function (change) {
@@ -5213,6 +5214,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }) : [];
     }
     function notice(id, text) {
+      if (themeConflict) {
+        text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
+        id = 'lg-quote-error';
+      }
       if (id === 'lg-quote-error') {
         var names = [];
         failed.concat(pending()).forEach(function (change) {
@@ -5232,9 +5237,20 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }
     }
     function saveOwners(skip) {
+      if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
       return inspector.saveOwners({ except: skip }).then(function (report) {
-        failed = report.failed;
-        if (failed.length) throw new Error(failed.map(function (failure) { return failure.message; }).join(' '));
+        failed = failed.concat(report.failed);
+        // An external assignment blocks both theme writers, but the layout
+        // and variant can still save. Other errors keep the usual retry order.
+        var errors = report.failed.filter(function (failure) {
+          if ((failure.owner === 'theme' || failure.owner === 'funnel-theme') &&
+              failure.message === inspector.themeAssignmentChanged) {
+            themeConflict = failure.message;
+            return false;
+          }
+          return true;
+        });
+        if (errors.length) throw new Error(errors.map(function (failure) { return failure.message; }).join(' '));
         checkTarget();
       });
     }
@@ -5265,10 +5281,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     function frame() {
       return put(funnelBase + '/frame', { frame_config_json: workingFrame }).then(function (res) {
-        if (!deferFrame) return res;
+        var target = saveTargetFunnelPublicId();
+        if (!deferFrame) {
+          if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+          return res;
+        }
         // Both panels replace the frame. Retire Templates first, then have the
         // inspector replay just its pending paths over the acknowledged frame.
-        var target = saveTargetFunnelPublicId();
         frameDirty = false;
         frameDirtyPaths.clear();
         root.acceptPageFrame(target, res.body);
@@ -5280,6 +5299,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       });
     }
     function theme() {
+      if (themeConflict) return Promise.resolve({ ok: true, body: null });
       // The opening theme can predate a host save. Apply only outstanding
       // paths (including resets) to the same funnel's latest theme.
       var url = funnelBase + '/theme';
@@ -5318,7 +5338,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           else setPath(merged, path, value);
         });
         if (workingTheme.version) merged.version = workingTheme.version;
-        return put(url, { theme_json: merged });
+        return put(url, { theme_json: merged }).then(function (res) {
+          if (inspector && inspector.acceptFunnelTheme) {
+            inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
+          }
+          return res;
+        });
       });
     }
     return { settings: settings, frame: frame, theme: theme, put: put, notice: notice };
