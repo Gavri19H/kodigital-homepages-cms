@@ -576,7 +576,8 @@ export const module: StudioModule = {
         });
       });
     }
-    // theme: undefined follows the Studio's own theme choice; an id or null (the default look) is the overlay's.
+    // theme: undefined follows the Studio's own theme choice. The overlay names an id, null (the default look) or
+    // '' (the picked quote's own theme, whatever the Studio's hidden list holds).
     function sectionBody(id, model, device, inFrame, chosenTheme) {
       var version = preview && preview.querySelector('[data-preview-version]');
       var site = preview && preview.querySelector('[data-preview-site]');
@@ -604,7 +605,7 @@ export const module: StudioModule = {
       body.runtime = true;
       if (/"(conditional|continue_visible_when|requiredWhen)"/.test(body.content_json)) body.play_screen = true;
       // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
-      if (themeFrom && chosenTheme === undefined) body.theme_from = themeFrom;
+      if (themeFrom && !chosenTheme && chosenTheme !== null) body.theme_from = themeFrom;
       if (/"(Checkout|Visual|Rating|button_look|button_action|stick|conditional|units)"/.test(body.content_json)) {
         body.studio_play = true;
         if (sampleScreen) body.studio_answers = answers || {};
@@ -1050,7 +1051,7 @@ export const module: StudioModule = {
           var toggle = preview && preview.querySelector('[data-preview-frame]');
           var body = { mode: 'frame', play_header: !toggle || toggle.checked };
           if (site && site.value && picker && funnel === picker.value) body.site_id = site.value;
-          if (theme !== undefined) {
+          if (theme || theme === null) {
             body.draft_theme = theme ? { theme_id: theme } : null;
             if (options.overrides) body.draft_frame_overrides = Object.assign({}, options.overrides, { theme: undefined, theme_id: undefined });
           }
