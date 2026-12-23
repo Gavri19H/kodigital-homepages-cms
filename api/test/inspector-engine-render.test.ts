@@ -124,7 +124,9 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
 function checkTabs(source: CatalogueEntry): void {
   const html = renderTabStrip(source);
   // WI-10a: the Section view shows the design's Content, Timing and Show when. "Colours" stays as a fourth tab until P08 gives it a home.
-  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] } : source;
+  // WI-10b (S0 rows 708 and 709, prototype .segA): every part shows the same four tabs. The catalogue's "Action" tab is not drawn.
+  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] }
+    : source.kind === "part" ? { ...source, tabs: ["Content", "Style", "Animation", "Show when"] } : source;
   if (entry.tabs.length < 2) {
     expect(html).toBe("");
     return;
@@ -272,7 +274,8 @@ describe("catalogue inspector renderer", () => {
     expect([option.textContent, option.getAttribute("data-insp-option")]).toEqual([label, label]);
     const to = `/admin/leadgen?name="A&B"`;
     expect(parseHtml(renderControl(source, { kind: "link", to })).querySelector("a")?.getAttribute("href")).toBe(to);
-    const entry = { ...CATALOGUE[0]!, tabs: [label, "Second"] };
+    // WI-10b: a part's tab names are fixed, so a screen's panel carries the catalogue's own names here.
+    const entry = { ...CATALOGUE.find(item => item.kind === "screen" && item.id !== "section-settings")!, tabs: [label, "Second"] };
     expect(renderTabStrip(entry)).toBe(renderTabStrip({ ...entry }));
     checkTabs(entry);
     expect(parseHtml(renderTabStrip(entry)).querySelector("small")).toBeNull();

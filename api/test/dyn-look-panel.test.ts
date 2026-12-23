@@ -692,7 +692,12 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
       enter(only(corners, "INPUT"), "14");
       choose(only(row("text.case"), "SELECT"), "upper");
       expect(written).toEqual([["box.corners.all", 12], ["box.corners.all@desktop", 14], ["text.case", "upper"]]);
-      const wanted = lookPanelRole("answer_card").tabs.flatMap(tab => tab.keys.map(k => k.key));
+      // The exact field of a value that also has chips stands beside them, first in its tab (S0, REQUESTS file lines 1991 and 2043).
+      const besideChips = ["box.corners.all", "box.border.colour", "place.variant", "place.content_align"];
+      const wanted = lookPanelRole("answer_card").tabs.flatMap(tab => {
+        const keys = tab.keys.map(k => k.key);
+        return [...besideChips.filter(key => keys.includes(key)), ...keys.filter(key => !besideChips.includes(key))];
+      });
       const drawn = having(host, "data-look-key").filter(n => walk(n).some(c => c.tagName === "INPUT" || c.tagName === "SELECT"));
       expect(drawn.map(n => n.getAttribute("data-look-key"))).toEqual(wanted);
     } finally { errors.mockRestore(); }
