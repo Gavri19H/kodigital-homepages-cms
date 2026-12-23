@@ -96,6 +96,13 @@ const nudge: Rule = {
   old_writes: { "0,4": { "dyn.popup_part.nudge": { x: 0, y: 4 } } }, desktop: false,
 };
 
+/** An empty `fields` list (the P05 desk): the control's own value draws nothing, every value comes from `with`. */
+const THICKNESS = "part-defaults/buttons/exact-sizes/border-thickness", WIDTH = "box.border.width";
+const onlyWith: Rule = {
+  match: { control: re(THICKNESS) }, role: "answer_card", look_kind: "value", look: [WIDTH], fields: [],
+  with: [{ path: ["dyn.shape.border"], absent: { [`answer_card:${WIDTH}`]: "same", [`input:${WIDTH}`]: "same" } }], desktop: false,
+};
+
 /** A form of the plan, not an old drawing: the answer card's height control also sets the weight of the answer text. */
 const twoRoles = (more: Obj = {}): Rule => ({
   match: { control: re(CARD), binding_path: "design_overrides.size.height" }, role: "answer_card", look_kind: "preset", look: ["size.min_height"],
@@ -229,6 +236,14 @@ describe("validateFamilySpec refuses a spec that cannot be right (§3.2)", () =>
     ["for_options with an option that stands nowhere", inFields("oval")],
   ])("line 1854: refused: %s", async (_name, rule) => {
     await refused(CORNERS, spec(asFile(rule)));
+  });
+
+  it("an empty `fields` list is accepted beside `with`, where every value comes from", async () => {
+    expect(await faults(spec(onlyWith))).toEqual([]);
+  });
+  it("an empty `fields` list without `with` is refused", async () => {
+    const { with: _with, ...bare } = onlyWith;
+    expect(await refused(THICKNESS, spec(bare as Rule))).toContain("binding.fields: expected a non-empty array");
   });
 
   it("two rules on one control are refused, in one file and across files", async () => {
@@ -372,10 +387,10 @@ describe("generate.ts is the one writer of the map files (§2.4)", () => {
   }, TIMEOUT);
 
   it.skipIf(!HELD)("a rule with `with` is listed, never mapped, while the product cannot read it", () => {
-    family(cornersWithFill, slide, fillList, pull());
+    family(cornersWithFill, slide, fillList, pull(), onlyWith);
     for (const flags of [["--candidates"], []]) {
       ok("generate", ...flags);
-      for (const control of [CORNERS, FILL, PULL]) {
+      for (const control of [CORNERS, FILL, PULL, THICKNESS]) {
         expect(rowOf(control), `${control} ${flags.join()}`).toMatchObject({ kind: "", look: [], options: {} });
         expect(rowOf(control).why.trim(), "says why it is not mapped").not.toBe("");
       }
