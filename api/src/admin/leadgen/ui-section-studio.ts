@@ -5006,6 +5006,15 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
     }));
+    // Typed before this script ran: a change against the value the server drew, so Save is on and leaving the page asks.
+    ['section_name', 'headline_text', 'subheadline_text'].forEach(function (key) {
+      var el = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+      var drawn = el && typeof el.defaultValue === 'string' ? el.defaultValue.replace(/[\\r\\n]/g, '') : null;
+      if (drawn === null || el.value === drawn) { return; }
+      savedSectionBody[key] = key === 'subheadline_text' && !trimStr(drawn) ? null : drawn;
+      dirty = true;
+      renderDirtyIndicator();
+    });
     inspectorApi.studio.formChanges = changedFormFields;
     // The classic Save fills new choice values into every map. In V2 that
     // preparation belongs to a mapping edit, just like the two mapping fields.
@@ -22236,7 +22245,12 @@ ${inspector ? "" : `
         // case reasoning it was now redundant — 4 pre-existing Playwright
         // specs explicitly wait on a page load event right after clicking
         // Save and broke immediately. Restored.)
-        if (res.body && res.body.public_id) {
+${inspector ? `        // The page loads again and would lose what is typed until then, so it takes no more text.
+        if (document.body) {
+          document.body.inert = true;
+          window.addEventListener('pagehide', function () { document.body.inert = false; });
+        }
+` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question
           window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(res.body.public_id) + '/edit' + reopenQuery();
