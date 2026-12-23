@@ -1,11 +1,14 @@
 // B1b (REQUESTS 1771) / INT §10.1. A stale save must leave the other
 // editor's design intact, including when the conflict ends a batch.
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import admin from "../src/admin/router";
 import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { saveLooks } from "../src/public/leadgen/look/save";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed, storedState } from "./helpers/dyn-look-s6-apply";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { miniDocument } from "./helpers/mini-dom";
 import { env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const api = "/api/admin/leadgen";
@@ -66,8 +69,15 @@ describe.each([
   },
 ])("B1b · $method $name", ({ method, path, edits, stored }) => {
   const send = (init?: RequestInit) => admin.request(path, init, { ...env(db), CACHE: kv });
+  // S0 ruling 1865 amends 1771. Only opted-in reads and writes participate in version checks.
+  function sendVersioned(init?: RequestInit) {
+    const headers = new Headers(init?.headers);
+    headers.set("X-Look-Version", "1");
+    return send({ ...init, headers });
+  }
+
   async function readTag() {
-    const read = await send();
+    const read = await sendVersioned();
     expect(read.status).toBe(200);
     const tag = read.headers.get("ETag");
     expect.soft(tag, "GET ETag").toEqual(expect.stringMatching(/\S/));
@@ -78,13 +88,13 @@ describe.each([
   it("stores a matching edit and refuses a stale one with 412, preserving the concurrent record", async () => {
     const first = edits[0]!, concurrent = edits[1]!, stale = edits[2]!;
     const initial = await readTag();
-    expect((await send(write(method, first.body, initial))).status).toBe(200);
+    expect((await sendVersioned(write(method, first.body, initial))).status).toBe(200);
     expect(await stored()).toEqual(first.record);
 
     const opened = await readTag();
-    expect((await send(write(method, concurrent.body, opened))).status).toBe(200);
+    expect((await sendVersioned(write(method, concurrent.body, opened))).status).toBe(200);
     expect(await stored()).toEqual(concurrent.record);
-    const refused = await send(write(method, stale.body, opened));
+    const refused = await sendVersioned(write(method, stale.body, opened));
     expect.soft(refused.status, "stale If-Match").toBe(412);
     expect(await stored()).toEqual(concurrent.record);
   });
@@ -92,6 +102,20 @@ describe.each([
   it("still stores an edit without If-Match", async () => {
     const edit = edits[2]!;
     expect((await send(write(method, edit.body))).status).toBe(200);
+    expect(await stored()).toEqual(edit.record);
+  });
+
+  it("without the opt-in, reads and writes are as today", async () => {
+    const first = edits[0]!, edit = edits[1]!;
+    const opened = await readTag();
+    expect((await send(write(method, first.body))).status).toBe(200);
+    expect(await stored()).toEqual(first.record);
+
+    const read = await send();
+    expect(read.status).toBe(200);
+    expect.soft(read.headers.get("ETag")).toBeNull();
+    const reply = await send(write(method, edit.body, opened));
+    expect.soft(reply.status, "stale If-Match without opt-in").toBe(200);
     expect(await stored()).toEqual(edit.record);
   });
 });
@@ -146,4 +170,118 @@ it("B1b · saveLooks restores both sections when another editor saves the funnel
   expect.soft(result).toMatchObject({ ok: false, conflict: { url: themePath, status: 412, restored: 2 } });
   expect.soft(funnelRecord("theme_json")).toEqual(concurrent);
   expect(after.sections).toEqual(before.sections);
+});
+
+it("Studio save on a funnel with a saved theme", async () => {
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
+    .run(JSON.stringify({ theme_id: saved.id }), FUNNEL);
+  const environment = { ...env(db), CACHE: kv };
+  const document = miniDocument(`<div id="lg-quote-editor" data-funnel-public-id="${FUNNEL}">
+    <div data-insp-root data-insp-quote-id="61"></div></div>`);
+  // Run Studio's own provider so it chooses both the read and write targets and their versions.
+  type Provider = {
+    read(): Promise<typeof saved>;
+    write(record: typeof saved, paths: string[]): Promise<void>;
+  };
+  const providers = new Map<string, Provider>();
+  const inspector = { records: (name: string, provider: Provider) => providers.set(name, provider) };
+  const puts: { path: string; status: number }[] = [];
+  async function fetch(path: string, init?: RequestInit) {
+    const reply = await admin.request(path, init, environment);
+    if (init?.method === "PUT") puts.push({ path, status: reply.status });
+    return reply;
+  }
+  runInNewContext(studioRecordsScript(), { window: { __LG_INSPECTOR__: inspector }, document, fetch, URLSearchParams });
+  const provider = providers.get("theme")!;
+  const opened = await provider.read();
+  expect(opened).toMatchObject({ id: saved.id, roles: { brand_primary: saved.roles.brand_primary } });
+  const brand_primary = "#483167";
+  const edit = { ...opened, roles: { ...opened.roles, brand_primary } };
+  try {
+    await provider.write(edit, ["roles.brand_primary"]);
+  } finally {
+    expect(puts).toEqual([{ path: themePath, status: 200 }]);
+  }
+  expect(funnelRecord("theme_json")).toMatchObject({ theme_id: saved.id, roles: { brand_primary } });
+  expect(await getThemeRecord(kv, saved.id)).toEqual(saved);
+});
+
+const framePath = `${api}/funnels/${FUNNEL}/frame`;
+const upcoming = "state.upcoming.text_colour";
+const progressEdit = {
+  scope: "funnel" as const, targetId: FUNNEL, role: "progress_label", changes: { [upcoming]: "#634a81" },
+};
+
+async function openProgressFrame() {
+  const send = routerFetch(db);
+  // The editor sees the colour on the frame even though the frame PUT stores it in the theme.
+  const frame = { version: 1, template: "header-footer", progress: { style: "dyn_sections", label_upcoming: "own_513765" } };
+  const response = await send(ADMIN + framePath, write("PUT", { frame_config_json: frame }));
+  expect(response.status).toBe(200);
+  expect(funnelRecord("theme_json").looks.progress_label[upcoming]).toBe("#513765");
+  return send;
+}
+
+it("frame restore never overwrites another editor's theme value", async () => {
+  const send = await openProgressFrame();
+  const colour = "#786493";
+  const concurrent = { looks: { progress_label: { [upcoming]: colour } } };
+  const writes: { path: string; status: number }[] = [];
+  let otherStatus: number | undefined;
+  let beforeConflict: string | undefined;
+  const race = async (url: string, init: RequestInit) => {
+    if (init.method !== "PUT") return send(url, init);
+    const path = new URL(url).pathname;
+    // Both records have been saved. Interleave just before the next theme write, after any recheck.
+    if (path === themePath && writes.some(w => w.path === framePath) && otherStatus === undefined) {
+      beforeConflict = funnelRecord("theme_json").looks.progress_label[upcoming];
+      otherStatus = (await send(url, write("PUT", concurrent))).status;
+    }
+    const response = await send(url, init);
+    writes.push({ path, status: response.status });
+    return response;
+  };
+  const result = await saveLooks([
+    progressEdit,
+    { scope: "funnel", targetId: FUNNEL, role: "button", changes: { "box.pad.top": 16 } },
+  ], { scope: "funnel", admin: ADMIN, fetch: race });
+
+  expect(writes.slice(0, 3)).toEqual([
+    { path: themePath, status: 200 }, { path: framePath, status: 200 }, { path: themePath, status: 412 },
+  ]);
+  expect(beforeConflict).toBe(progressEdit.changes[upcoming]);
+  expect(otherStatus).toBe(200);
+  expect.soft(result).toMatchObject({ ok: false, conflict: { url: themePath, status: 412, restored: 0 } });
+  expect(funnelRecord("theme_json").looks.progress_label[upcoming]).toBe(colour);
+});
+
+it("versions are per record", async () => {
+  const send = await openProgressFrame();
+  const options = { scope: "funnel" as const, admin: ADMIN, fetch: send };
+  // Open through saveLooks so the reads follow the same version negotiation as a real save.
+  const opened = new Map<string, string>();
+  await saveLooks([progressEdit], { ...options, dryRun: true, async fetch(url, init) {
+    const response = await send(url, init);
+    opened.set(new URL(url).pathname, response.headers.get("ETag")!);
+    return response;
+  } });
+  const theme = opened.get(themePath)!, frame = opened.get(framePath)!;
+  const themeKey = `funnel:${FUNNEL}`, frameKey = `frame:${FUNNEL}`;
+  // Include the original targetId entry from the review. It must never override the frame's own version.
+  const versions = { [FUNNEL]: theme, [themeKey]: theme, [frameKey]: frame };
+  const result = await saveLooks([progressEdit], { ...options, versions });
+  expect(result.conflict).toBeUndefined();
+  expect(result).toMatchObject({ ok: true, refused: [], written: [
+    { url: themePath, status: 200 }, { url: framePath, status: 200 },
+  ] });
+  expect(funnelRecord("theme_json").looks.progress_label[upcoming]).toBe(progressEdit.changes[upcoming]);
+
+  // A client ignoring both supplied versions would also pass the matching case. Give each record
+  // the other's version in turn and let saveLooks read the remaining current version.
+  const next = { ...progressEdit, changes: { [upcoming]: "#836592" } };
+  for (const [key, wrong, url] of [[themeKey, frame, themePath], [frameKey, theme, framePath]] as const) {
+    const refused = await saveLooks([next], { ...options, versions: { [key]: wrong } });
+    expect(refused).toMatchObject({ ok: false, conflict: { url, status: 412 } });
+    expect(funnelRecord("theme_json").looks.progress_label[upcoming]).toBe(progressEdit.changes[upcoming]);
+  }
 });
