@@ -5088,7 +5088,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           return reply.json().then(function (saved) {
             if (reply.ok) { return openCopy(); }
             throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
-              (saved.error || 'Save failed') + '. Save again to keep them in the copy.');
+              (saved.error || 'Save failed').replace(/\\.$/, '') + '. Save again to keep them in the copy.');
           });
         });
       }).catch(function (error) {
