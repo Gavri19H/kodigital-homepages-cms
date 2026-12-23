@@ -1,0 +1,33 @@
+{
+ "plan": "P05",
+ "family": "fields",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "U181"
+   ],
+   "match": {
+    "control": "^part-free-text\\/style\\/box-fill$"
+   },
+   "role": "input",
+   "look_kind": "value",
+   "look": [
+    "box.fill.colour"
+   ]
+  },
+  {
+   "items": [
+    "U182"
+   ],
+   "match": {
+    "control": "^part-free-text\\/style\\/box-corner-radius$"
+   },
+   "role": "input",
+   "look_kind": "value",
+   "look": [
+    "box.corners.all"
+   ]
+  }
+ ]
+}

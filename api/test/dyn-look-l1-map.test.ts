@@ -13,9 +13,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { blankRow, mapUniverse } from "../scripts/dyn-look/map-list";
-import { MAP_ROWS, rowsFor, rowsForKey, rowsForRole, type MapRow } from "../src/public/leadgen/look/map/index";
+import { lookIndexes, MAP_ROWS, rowsFor, rowsForKey, rowsForRole, type MapRow } from "../src/public/leadgen/look/map/index";
 import { companionTargets, rowLookKey } from "../src/public/leadgen/look/project";
-import { G1_ROLES, LOOK_ROLES, parseLookKey, validateLook } from "../src/public/leadgen/look/shape";
+import { G1_ROLES, LOOK_ROLES, parseLookKey, validateLook, type RoleId } from "../src/public/leadgen/look/shape";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const MAP_DIR = join(API, "src/public/leadgen/look/map");
@@ -153,7 +153,17 @@ describe("real mapping files", () => {
 
   it("rowsForRole / rowsForKey return the look rows of a role / of a role's key", () => {
     const look = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "");
-    for (const role of LOOK_ROLES) expect(rowsForRole(role)).toEqual(look.filter(r => r.role === role));
+    // S0, REQUESTS.csv file line 2300: a row belongs to a role that its main role, an entry of binding.fields or a companion names.
+    const named = (r: MapRow, role: string) => r.role === role || !!r.binding.fields?.some(f => f.role === role) || companionTargets(r).some(t => t.role === role);
+    const wrong = (rows: readonly MapRow[], of: (role: MapRow["role"]) => readonly MapRow[]) => LOOK_ROLES.filter(role => JSON.stringify(of(role)) !== JSON.stringify(rows.filter(r => named(r, role))));
+    expect(wrong(look, role => rowsForRole(role as RoleId))).toEqual([]);
+    // planted: a row listed under a role that nothing in it names, and a row with two roles that is missing under its second.
+    const button = look.find(r => r.role === "button" && !named(r, "headline"))!;
+    expect(wrong(look, role => role === "headline" ? [...rowsForRole(role), button] : rowsForRole(role as RoleId))).toEqual(["headline"]);
+    const two = { ...look.find(r => r.control === "part-defaults/buttons/exact-sizes/height")!, binding: { kind: "scalar", owner: "funnel-theme", path: "button_defaults.min_height_px", valueMap: [],
+      fields: (["button", "input"] as const).map(role => ({ path: "button_defaults.min_height_px", role, key: "size.min_height" })) } } as unknown as MapRow, { byRole } = lookIndexes([two]);
+    expect(wrong([two], role => byRole.get(role) ?? [])).toEqual([]);
+    expect(wrong([two], role => role === "input" ? [] : byRole.get(role) ?? [])).toEqual(["input"]);
     for (const r of look) {
       const keys = [...r.look, ...Object.values(r.options).flatMap(o => Object.keys(o))];
       for (const k of keys) expect(rowsForKey(r.role, r.desktop ? `${k}@desktop` : k)).toContain(r);

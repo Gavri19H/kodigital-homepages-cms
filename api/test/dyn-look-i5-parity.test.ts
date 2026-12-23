@@ -5,7 +5,8 @@
 // Phase target (env LOOKS_PHASE, else the `phase:` line of look/rule-tests.txt, else G1):
 //   G1 = every universe control listed + every row of the four G1 mapping files mapped; G2 = every row mapped.
 // Mapped keys use shape.v2.json. Only the historical X57 absence claims use shape.v1.json.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -45,6 +46,12 @@ const UNIVERSE_SIZE = 1714;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
 const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
+/** INT §22: the files whose rows must all be mapped: the guarded ones, and every file that holds no empty kind. Read from
+ *  the rows, so a file joins by itself and joining never turns a row red. */
+const g1Files = (rows: readonly MapRow[]) => {
+  const waiting = new Set(rows.filter(r => !r.kind).map(r => r.entry ?? ""));
+  return new Set([...G1_FILES, ...rows.map(r => r.entry ?? "").filter(e => e && !waiting.has(e))]);
+};
 // X8 / CR-S5-1: theme-frame groups other than Background are S5's rows (S5-14), mapped by G2, not part of the G1 target.
 const G1_SKIP = /^theme-frame\/(?!background\/)/;
 const G1_ROLES: readonly string[] = ["page", "column", "progress_row", "progress_track", "progress_fill", "progress_label", "headline", "answer_card", "answer_text", "answer_picture"];
@@ -109,7 +116,7 @@ export function checkParity(
   const known = new Set(universe.map(u => u.control));
   const seen = new Map<string, number>();
   const mapped = new Set<string>();
-  const unmappedG1 = { absentKey: 0, listed: 0, shortcut: 0 };
+  const unmappedG1 = { absentKey: 0, listed: 0, shortcut: 0 }, mustMap = g1Files(rows);
   for (const r of rows) {
     const id = typeof r.control === "string" ? r.control : JSON.stringify(r.control);
     if (!known.has(id)) problems.push(`row with no universe control: ${id}`);
@@ -131,11 +138,11 @@ export function checkParity(
     if (isMapped(r)) { if (known.has(id)) { mapped.add(id); if (g1Unmapped.has(id)) problems.push(`listed in i5-g1-unmapped but mapped: ${id}`); } }
     // X57 (S0): at G1 an unmapped G1-file row is resolved by (b) a why naming v1 keys the shape lacks, a §6 rule 2
     // shortcut (it writes existing mapped values), or (c)/(x) its exact id in interface/i5-g1-unmapped.txt.
-    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && absentKeys(r.why, X57_V1_KEYS)) unmappedG1.absentKey++;
-    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && /^§6 rule 2 shortcut\b/.test(r.why ?? "")) unmappedG1.shortcut++;
-    else if (phase === "G1" && G1_FILES.includes(r.entry ?? "") && g1Unmapped.has(id)) unmappedG1.listed++;
+    else if (phase === "G1" && mustMap.has(r.entry ?? "") && absentKeys(r.why, X57_V1_KEYS)) unmappedG1.absentKey++;
+    else if (phase === "G1" && mustMap.has(r.entry ?? "") && /^§6 rule 2 shortcut\b/.test(r.why ?? "")) unmappedG1.shortcut++;
+    else if (phase === "G1" && mustMap.has(r.entry ?? "") && g1Unmapped.has(id)) unmappedG1.listed++;
     // X20: an unmapped row reserved for a role that lands after G1 (role set, not a G1 role) is outside the G1 target.
-    else if (phase === "G2" || (G1_FILES.includes(r.entry ?? "") && !G1_SKIP.test(id) && !(typeof r.role === "string" && r.role !== "" && !G1_ROLES.includes(r.role)))) problems.push(`not mapped (${phase}): ${id}`);
+    else if (phase === "G2" || (mustMap.has(r.entry ?? "") && !G1_SKIP.test(id) && !(typeof r.role === "string" && r.role !== "" && !G1_ROLES.includes(r.role)))) problems.push(`not mapped (${phase}): ${id}`);
   }
   for (const u of universe) if (!seen.has(u.control)) problems.push(`missing row: ${u.control}`);
   for (const [id, n] of seen) if (n > 1) problems.push(`duplicate row: ${id} (${n} rows)`);
@@ -594,6 +601,35 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
   return out;
 }
 
+// W09 (PLAN-P05): P01's list of role × key pairs that were withdrawn and come back with their drawing (a TSV whose head
+// names the columns `role` and `key`). A pair on it is a look even while the shape does not offer it. The path comes in
+// LOOKS_REOFFER_LIST. A list that is named but cannot be read is an error, never an empty list. Without the variable
+// (the CMS repo's own CI) the shape alone decides.
+let reofferSaid = false;
+const reofferRead = new Map<string, ReadonlySet<string>>();
+export function reofferPairs(): ReadonlySet<string> {
+  const file = process.env.LOOKS_REOFFER_LIST;
+  if (file === undefined) {
+    if (!reofferSaid) console.log("re-offer list not read");
+    reofferSaid = true;
+    return new Set();
+  }
+  let pairs = reofferRead.get(file);
+  if (pairs) return pairs;
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch (cause) { throw new Error(`LOOKS_REOFFER_LIST: cannot read "${file}"`, { cause }); }
+  const [head = [], ...lines] = text.split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#")).map(l => l.split("\t").map(c => c.trim()));
+  const role = head.indexOf("role"), key = head.indexOf("key");
+  if (role < 0 || key < 0) throw new Error(`LOOKS_REOFFER_LIST: "${file}" has no head line with the columns role and key`);
+  pairs = new Set(lines.map((cells, i) => {
+    if (!LOOK_ROLES.includes(cells[role] ?? "") || !parseLookKey(cells[key] ?? ""))
+      throw new Error(`LOOKS_REOFFER_LIST: "${file}" row ${i + 1} is not a role and a look key: ${cells.join(" ")}`);
+    return `${cells[role]} ${cells[key]}`;
+  }));
+  reofferRead.set(file, pairs);
+  return pairs;
+}
+
 /** The strict checks of one mapping row; [] for a strictly mapped row and for a row with an empty kind. */
 export function strictProblems(row: LookRow): StrictProblem[] {
   const out: StrictProblem[] = [];
@@ -604,7 +640,7 @@ export function strictProblems(row: LookRow): StrictProblem[] {
     if (!row.why?.trim()) add("why", `a ${row.kind} row must say why`);
     // The approved item writers are visual even if a proposed classification strips all destination metadata.
     if (row.binding?.fields || bindingEvidence(row)?.paths.some(path =>
-      LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.path === path && lookKeyOffered(f.role, f.key))))
+      LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.path === path && (lookKeyOffered(f.role, f.key) || reofferPairs().has(`${f.role} ${f.key}`)))))
       add("kind", "a visual field must be classified as look");
     return out;
   }
@@ -895,6 +931,54 @@ describe("planted", () => {
   it("strict: a behaviour row with an empty why → why", () => {
     expect(planted(behaviour, { ...behaviour, why: " " })).toEqual(["why"]);
   });
+
+  describe("W09: a withdrawn pair on P01's re-offer list is still a look", () => {
+    const bars = MAP_ROWS.find(r => r.control === "part-bars-chart/style/colour")!;
+    // The bars' colour, wrongly filed as behaviour. The control's own binding names the per-bar field.
+    const { fields: _, ...binding } = bars.binding!;
+    const filed = { ...bars, kind: "behaviour", look_kind: "", role: "", look: [], why: "sets a value of the bar", binding } as LookRow;
+    const flagged = [{ check: "kind", control: filed.control, detail: "a visual field must be classified as look" }];
+    /** Runs `body` with LOOKS_REOFFER_LIST at a list holding `text` (undefined: no variable; null: a path without a file). */
+    const withList = (text: string | null | undefined, body: (file: string) => void) => {
+      const before = process.env.LOOKS_REOFFER_LIST, dir = mkdtempSync(join(tmpdir(), "p05-w09-")), file = join(dir, "reoffer-list.tsv");
+      try {
+        if (text) writeFileSync(file, text);
+        if (text === undefined) delete process.env.LOOKS_REOFFER_LIST; else process.env.LOOKS_REOFFER_LIST = file;
+        body(file);
+      } finally {
+        if (before === undefined) delete process.env.LOOKS_REOFFER_LIST; else process.env.LOOKS_REOFFER_LIST = before;
+        rmSync(dir, { recursive: true });
+      }
+    };
+    /** Runs `body` while the per-bar field stands for a pair the shape does not offer today. */
+    const withdrawn = (body: () => void) => {
+      const forms = LOOK_SHAPE.field_forms!.indexed_markup as unknown as { path: string; role: string; key: string }[];
+      const at = forms.findIndex(f => f.path === "props.bars.items.$row.colour"), own = forms[at]!;
+      expect(lookKeyOffered("progress_row", "place.variant")).toBe(false);
+      forms[at] = { ...own, role: "progress_row", key: "place.variant" };
+      try { body(); } finally { forms[at] = own; }
+    };
+
+    it("planted: the field's pair is off offer and on the list → flagged; not on the list → the shape alone decides", () => {
+      withdrawn(() => {
+        withList("role\tkey\tdrawn\nbutton\tplace.layout\tno\nprogress_row\tplace.variant\tno\n", () => expect(strictProblems(filed)).toEqual(flagged));
+        withList("drawn\tkey\trole\nno\tplace.variant\tprogress_row\n", () => expect(strictProblems(filed)).toEqual(flagged));
+        withList("role\tkey\nbutton\tplace.layout\n", () => expect(strictProblems(filed)).toEqual([]));
+        withList("role\tkey\n", () => expect(strictProblems(filed)).toEqual([])); // every pair is back: the list is empty
+        withList(undefined, () => expect(strictProblems(filed)).toEqual([]));
+      });
+      withList(undefined, () => expect(strictProblems(filed)).toEqual(flagged)); // offered today, as before
+    });
+
+    it("planted: a named list that is missing or is not such a list → an error that names the path", () => {
+      withdrawn(() => {
+        for (const text of [null, "a\tb\nprogress_row\tplace.variant\n", "role\tkey\nprogress_row\tno such key\n", "role\tkey\nno_such_role\tplace.variant\n"])
+          withList(text, file => expect(() => strictProblems(filed), String(text)).toThrow(file));
+      });
+    });
+
+    it("the list this run was given can be read", () => { reofferPairs(); });
+  });
 });
 
 // ---- S2-B6a/B6b (fix round 1; CONTRACT §6 rule 2, state/S2/spec-fix1.md R-b): a mapped look row draws as its old field ----
@@ -909,29 +993,27 @@ describe("planted", () => {
 // drawing), on the shape's property list (R-b's, test/helpers/dyn-look-behaviour-probe.ts drawsAsOld) over every element
 // the part type draws. Any difference = the row maps the control to something else than it draws. A state row (drawn
 // only in its state) and a motion row (custom properties nothing reads yet, CR-S5-6) are printed as not probed, as is
-// a row whose writes draw nothing on the fixture (inert: printed). Needs Chromium (heavy lock); without it, skipped.
+// a row whose writes draw nothing on the fixture. Needs Chromium (heavy lock); without it, red. Every map file, in the four
+// places, is drawn by test/dyn-look-p05-asold.test.ts; these cases keep the guarded files in every gate.
 const ASOLD_TIMEOUT = 900_000;
 
 describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look rows write through the mapping)", () => {
   type Probe = Awaited<ReturnType<typeof import("./helpers/dyn-look-behaviour-probe").behaviourProbe>>;
-  let opened: Promise<Probe | null> | undefined;
+  let opened: Promise<Probe> | undefined;
   const open = () => opened ??= (async () => {
     const { chromium } = await import("playwright");
-    if (!existsSync(chromium.executablePath())) {
-      console.log("draws-as-old skipped: no Chromium for Playwright on this machine (npx playwright install chromium)");
-      return null;
-    }
+    if (!existsSync(chromium.executablePath())) throw new Error("draws-as-old: no Chromium for Playwright on this machine, so nothing was drawn (npx playwright install chromium)");
     const { behaviourProbe } = await import("./helpers/dyn-look-behaviour-probe");
     return behaviourProbe(lookWriterDeclarations());
   })();
-  // Only this probe's browser: the R-b cases below share the check-7 harness and tear it down after them.
-  afterAll(async () => { await (await opened?.catch(() => null))?.close(); }, ASOLD_TIMEOUT);
+  /** Set once the P05 proof was opened. Closing it also closes the check-7 database this probe draws from, so only after the last case; the R-b cases set up their own. */
+  let closeProof: (() => Promise<void>) | undefined;
+  afterAll(async () => { await (await opened?.catch(() => null))?.close(); await closeProof?.(); }, ASOLD_TIMEOUT);
   const mappedRows = () => MAP_ROWS.filter(r => r.kind === "look" && G1_FILES.includes(r.entry)
     && (r.look.length > 0 || Object.keys(r.options).length > 0));
 
-  it("every mapped look row of the G1 map files: its old field and its look values draw the same", async ctx => {
+  it("every mapped look row of the guarded map files: its old field and its look values draw the same", async () => {
     const probe = await open();
-    if (!probe) return ctx.skip();
     const rows = mappedRows();
     const result = await probe.drawsAsOld(rows);
     const probed = result.rows.filter(r => r.unprobed === undefined);
@@ -942,11 +1024,18 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
     console.log(`asold_json ${JSON.stringify({ look_rows: rows.length, probed: probed.length, not_probed: rows.length - probed.length,
       writes: probed.reduce((n, r) => n + r.writes, 0), flagged: flagged.length, inert: result.inert?.length ?? 0, loads: result.loads })}`);
     expect(flagged).toEqual([]);
+    // No write changes this probe's page (it has no footer), so its equal drawing proves nothing: those rows are drawn on
+    // the P05 fixture funnel, where a row that still changes nothing is red.
+    const inert = rows.filter(r => result.inert?.includes(r.control));
+    if (inert.length) {
+      const proof = await import("./helpers/dyn-look-p05-asold");
+      closeProof = proof.closeProof;
+      expect((await proof.proveRows(inert)).red).toEqual([]);
+    }
   }, ASOLD_TIMEOUT);
 
-  it("planted: a preset row with two options' look values swapped is flagged (the row as it is passes)", async ctx => {
+  it("planted: a preset row with two options' look values swapped is flagged (the row as it is passes)", async () => {
     const probe = await open();
-    if (!probe) return ctx.skip();
     const row = mappedRows().find(r => r.control === "part-choice/style/corners")!;
     expect(rbFlagged(await probe.drawsAsOld([row]))).toEqual([]);
     const a = Object.keys(row.options)[0]!;
@@ -965,7 +1054,8 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
 // with the page drawn without the write, using the Chromium longhands of LOOK_CSS_TABLE and the v2 writers
 // (test/helpers/dyn-look-behaviour-probe.ts). Any change = the row is visual and must be
 // `look` (X20: `look` + unmapped when no role element draws it yet). A row the probe cannot write is printed as not
-// probed, with why. Chromium runs under the browser lock (tools/heavy.sh run); no Chromium → these cases skip.
+// probed, with why. Chromium runs under the browser lock (tools/heavy.sh run); no Chromium → these cases fail. The other
+// files' behaviour rows are drawn by test/dyn-look-p05-refile.test.ts.
 const RB_FILES: readonly string[] = ["part-choice", "part-headline", "theme-frame", "theme-progress", "screen-settings"];
 const RB_TIMEOUT = 900_000;
 // S0 ruling, fix round 1: R-b allows named exceptions. X20: "Truly behavioural rows, such as
@@ -1114,15 +1204,12 @@ export function rbFlagged(result: ProbeResult): string[] {
 
 describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X20)", () => {
   type Probe = Awaited<ReturnType<typeof import("./helpers/dyn-look-behaviour-probe").behaviourProbe>>;
-  let opened: Promise<Probe | null> | undefined;
+  let opened: Promise<Probe> | undefined;
   /** The probe over the check-7 harness, or null without Chromium. Loaded on first use (the other I5 cases need no
    *  browser and no fixture database). */
   const open = () => opened ??= (async () => {
     const { chromium } = await import("playwright");
-    if (!existsSync(chromium.executablePath())) {
-      console.log("R-b skipped: no Chromium for Playwright on this machine (npx playwright install chromium)");
-      return null;
-    }
+    if (!existsSync(chromium.executablePath())) throw new Error("R-b: no Chromium for Playwright on this machine, so nothing was drawn (npx playwright install chromium)");
     const { behaviourProbe } = await import("./helpers/dyn-look-behaviour-probe");
     return behaviourProbe(lookWriterDeclarations());
   })();
@@ -1132,9 +1219,8 @@ describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X2
     await (await import("./helpers/dyn-look-check7-pages")).teardown();
   }, RB_TIMEOUT);
 
-  it("every behaviour row of the G1 map files: its option values written and drawn change no look property", async ctx => {
+  it("every behaviour row of the guarded map files: its option values written and drawn change no look property", async () => {
     const probe = await open();
-    if (!probe) return ctx.skip();
     const rows = MAP_ROWS.filter(r => r.kind === "behaviour" && RB_FILES.includes(r.entry));
     const result = await probe.probe(rows);
     const probed = result.rows.filter(r => r.unprobed === undefined);
@@ -1153,9 +1239,8 @@ describe("R-b: a behaviour row changes no look property (CONTRACT §6 rule 2, X2
     expect(flagged).toEqual([]);
   }, RB_TIMEOUT);
 
-  it("planted: a visual row filed as behaviour is flagged; a drawing pinned to the bottom (no shape property) is not, a padding is", async ctx => {
+  it("planted: a visual row filed as behaviour is flagged; a drawing pinned to the bottom (no shape property) is not, a padding is", async () => {
     const probe = await open();
-    if (!probe) return ctx.skip();
     // A known visual row: the first part-choice look preset row with stored options, presented as behaviour.
     const visual = MAP_ROWS.find(r => r.entry === "part-choice" && r.kind === "look" && r.look_kind === "preset"
       && r.binding.kind === "scalar" && r.binding.valueMap.length > 0)!;
