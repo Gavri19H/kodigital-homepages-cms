@@ -59,9 +59,12 @@ function openPhone(content: LeadgenSectionContent) {
     "(function () {",
     studioCode("  var dataEl =", "  var ROLE_VALUES ="),
     studioCode("  function cloneJson(", "  function clearChildren("),
-    studioCode("  function typeMeta(", "  function typeLabel("),
+    studioCode("  function typeMeta(", "  // --- §6.1.3 undo/redo"), // with typeLabel: the Timing strip names the parts
     studioCode("  var ACCEPT_TYPE_FORMAT =", "  function setAcceptFormat("),
     studioCode("  function findRefIn(", "  function breadcrumbText("),
+    // The Section view reads the shown titles on every selection (P07 M2): the page's own lookup, not a stand-in.
+    studioCode("  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
+    studioCode("  function walkTree(", "  function findRefIn("),
     studioCode("  function ensureObj(", "  function showRenameWarning("),
     studioCode("  var PHONE_MASK_LITERALS =", "  // --- dependencies"),
     studioCode("  var phoneMaskEl =", "  var contentModeEls ="),

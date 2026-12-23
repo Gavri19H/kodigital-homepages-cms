@@ -66,6 +66,9 @@ function openDate(row: typeof birthDate) {
     studioCode("  function cloneJson(", "  function clearChildren("),
     studioCode("  function typeMeta(", "  function typeLabel("),
     studioCode("  function findRefIn(", "  function breadcrumbText("),
+    // The Section view reads the shown titles on every selection (P07 M2): the page's own lookup, not a stand-in.
+    studioCode("  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
+    studioCode("  function walkTree(", "  function findRefIn("),
     studioCode("  function ensureObj(", "  function showRenameWarning("),
     studioCode("  function collectValidationProp(", "  // --- §9 Maps tab:"),
     studioCode("  var vpropEls =", "  // §9 Maps tab controls:"),

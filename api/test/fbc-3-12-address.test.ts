@@ -92,6 +92,8 @@ function openStudio(content: LeadgenSectionContent) {
     studioCode("  function cloneJson(", "  function newQuestionId("),
     studioCode("  function typeMeta(", "  // --- §6.1.3 undo/redo"),
     studioCode("  function walkTree(", "  function breadcrumbText("),
+    // The Section view reads the shown titles on every selection (P07 M2): the page's own lookup, not a stand-in.
+    studioCode("  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
     studioCode("  function internalFieldsOf(", "  function refFieldInfo("),
     studioCode("  function mapsConfigOf(", "  // --- validity-ready node factory"),
     studioCode("  function renderMapsBanner(", "  function renderMapsJobRiskBanner("),

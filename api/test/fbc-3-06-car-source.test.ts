@@ -42,9 +42,9 @@ function copiedView(row: SectionRow): StudioSectionView {
 }
 
 beforeAll(() => {
-  // Limit the mini DOM to the four entries under test. Both sides use the shipped bindings and type map.
+  // Limit the mini DOM to the four entries under test and the Section view, which holds the title field since P07 M2. Both sides use the shipped bindings and type map.
   const render = engine.renderInspectorV2;
-  vi.spyOn(engine, "renderInspectorV2").mockImplementation(ctx => render(ctx, { entries: sourceEntries }));
+  vi.spyOn(engine, "renderInspectorV2").mockImplementation(ctx => render(ctx, { entries: [...sourceEntries, "section-settings"] }));
 });
 afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
