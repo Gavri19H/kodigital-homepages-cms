@@ -1814,15 +1814,15 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   // One atomic batch: quote → funnel (linked by the just-inserted quote's
   // public_id) → single active variant (linked by the funnel's public_id). This
   // core batch touches ONLY pre-rework columns, so it applies on any leadgen
-  // schema (some money-path harnesses still replay only 0036–0044).
+  // schema (some money-path harnesses still replay only 0036–0044; theme_json is 0041: a new funnel is born on the newer engine).
   const [insertedQuote] = await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json, status)
        VALUES (?, ?, ?, ?, ?)`,
     ).bind(quotePublicId, value.quote_name, value.activity, JSON.stringify(value.verticals), storedQuoteStatus(value.status)),
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status)
-       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active')`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, theme_json)
+       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active', '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quotePublicId, funnelName),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
@@ -2484,11 +2484,11 @@ export async function createQuoteFunnelHandler(c: AdminContext): Promise<Respons
   // funnel's template per M5 effectiveFrame: variant.ftid ?? funnel.ftid).
   const defaultTemplateId = await resolveDefaultFrameTemplateId(c.env.DB, quote.public_id);
   // Rework M4 (§4.3-1): funnels are unlimited; a new funnel appends to the board
-  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A').
+  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A'). Born on the newer engine, as in createQuoteHandler.
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id)
-       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?)`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id, theme_json)
+       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?, '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quote.id, funnelName, quote.id, defaultTemplateId),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
