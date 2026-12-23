@@ -11,7 +11,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { runInNewContext } from "node:vm";
 import { parse } from "postcss";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import admin from "../src/admin/router";
 import { lookPanelKinds, lookPanelRole, panelKeyOffered } from "../src/admin/leadgen/look-panel/model";
@@ -69,7 +69,9 @@ class Node {
   getAttribute(name: string) { return this.attrs.get(name) ?? null; }
   hasAttribute(name: string) { return this.attrs.has(name); }
   addEventListener(type: string, fn: (ev: unknown) => void) { (this.listeners[type] ??= []).push(fn); }
-  fire(type: string) { for (const fn of this.listeners[type] ?? []) fn({ type, target: this }); }
+  fire(type: string, more: Record<string, unknown> = {}) { for (const fn of this.listeners[type] ?? []) fn({ type, target: this, ...more }); }
+  focus() { (this.ownerDocument as { activeElement?: Node }).activeElement = this; }
+  click() { this.fire("click"); }
 }
 function walk(node: Node, out: Node[] = []): Node[] {
   out.push(node);
@@ -192,6 +194,20 @@ const planBodies = (p: Panel) => p.calls.filter(c => c.url.endsWith("/looks/plan
 
 const KINDS = ROLES.filter(def => def.elements.length > 0).map(def => def.id);
 
+/** Whether a person sees the node: neither it nor anything around it is hidden. */
+const inSight = (node: Node | null): boolean => !node || (!node.hidden && inSight(node.parentNode));
+/** The look groups whose controls are drawn. */
+const openGroups = (root: Node) => having(root, "data-look-tab")
+  .filter(tab => having(tab, "data-look-key").some(inSight)).map(tab => tab.getAttribute("data-look-tab"));
+/** What a group's label says. */
+const labelOf = (root: Node, group: string) => walk(one(root, "data-look-tab-toggle", group))
+  .filter(n => !n.children.length && inSight(n)).map(n => n.textContent).join(" ").trim();
+/** What the control of one look key holds; "" when nothing is set. */
+const held = (root: Node, key: string) => walk(one(root, "data-look-key", key))
+  .filter(n => n.tagName === "INPUT" || n.tagName === "SELECT").map(n => n.value).join("");
+const GROUPS = { box: "Box", text: "Text", size: "Size", place: "Placement", state: "States", motion: "Motion" };
+const press = (root: Node, group: string) => one(root, "data-look-tab-toggle", group).fire("click");
+
 describe("look panel model", () => {
   it("lists the roles that have elements, in shape order; reserved roles are not listed", () => {
     expect(lookPanelKinds().map(k => k.role)).toEqual(KINDS);
@@ -258,20 +274,28 @@ describe.skipIf(!hasSqlite)("look panel in the editor pages", () => {
     expect(p.writes()).toEqual([]);
   });
 
-  it("an opened kind draws its tabs; a closed tab is one line; only declared states are listed", async () => {
+  // Design: plan v2 section 6 F1 (handover/reference/plan-v2-frozen.html, the "segA" row): the look groups are one row of tabs that
+  // say only Box · Text · Size · Placement · States · Motion; the picked tab's controls show below, exactly one at a time
+  // (PLAN-P07 revision 3.1, WI-39 and WI-10a).
+  it("an opened kind draws its groups as tabs, exactly one open; only declared states are listed", async () => {
     const f = await setup({ newer: true, themeLooks: { answer_card: { "box.corners.all": 8, "box.fill.colour": "accent" } } });
     const p = await bootPanel(f, "themes");
     const card = await openKind(p, "answer_card");
     expect(having(card, "data-look-tab").map(n => n.getAttribute("data-look-tab"))).toEqual(["box", "text", "size", "place", "state", "motion"]);
-    const box = one(card, "data-look-tab", "box");
-    expect(one(box, "data-look-summary").textContent).toBe("Fill colour accent, Corners 8 px");
-    expect(one(one(card, "data-look-tab", "text"), "data-look-summary").textContent).toBe("Nothing set");
+    expect(held(card, "box.fill.colour")).toBe("accent");
+    expect(having(one(card, "data-look-tab", "text"), "data-look-key").map(n => held(card, n.getAttribute("data-look-key")!)).join("")).toBe("");
     const states = having(one(card, "data-look-tab", "state"), "data-look-key").map(n => n.getAttribute("data-look-key")!);
     expect(new Set(states.map(k => k.split(".")[1]))).toEqual(new Set(["picked", "hover"]));
     expect(having(one(card, "data-look-tab", "place"), "data-look-key").some(n => n.getAttribute("data-look-key") === "place.above_after.headline")).toBe(true);
     const picture = await openKind(p, "answer_picture");
     expect(having(picture, "data-look-key").some(n => n.getAttribute("data-look-key")!.startsWith("place.above_after."))).toBe(true); // CR-S4-8
     expect(numberInput(card, "box.corners.all").value).toBe("8");
+    expect(Object.keys(GROUPS).map(g => labelOf(card, g))).toEqual(Object.values(GROUPS));
+    expect(openGroups(card)).toHaveLength(1);
+    for (const group of ["box", "text", "text"]) { // a click on the open one leaves it open
+      press(card, group);
+      expect(openGroups(card)).toEqual([group]);
+    }
   });
 
   it("Themes page: a preset chip sends its option's keys; Save PATCHes the saved theme's looks only", async () => {
@@ -329,7 +353,7 @@ async function quoteEditorProblems(script: string): Promise<string[]> {
   const card = await openKind(p, "answer_card");
   const problems: string[] = [];
   // Values shown at funnel scope: the saved theme's value comes through.
-  if (one(one(card, "data-look-tab", "box"), "data-look-summary").textContent !== "Fill colour accent") problems.push("the saved theme's value is not shown");
+  if (held(card, "box.fill.colour") !== "accent") problems.push("the saved theme's value is not shown");
   const input = numberInput(card, "box.corners.all");
   input.value = "12";
   input.fire("change");
@@ -485,8 +509,193 @@ describe("panel shell API (CR-S6-1)", () => {
     desktop.value = "12";
     desktop.fire("change");
     expect(changes).toEqual([["box.corners.all", 10], ["box.corners.all@desktop", 12]]);
-    expect(one(one(host, "data-look-tab", "box"), "data-look-summary").textContent).toBe("Corners 10 px, Corners on desktop 12 px");
-    expect(one(one(host, "data-look-tab", "text"), "data-look-summary").textContent).toBe("Text size 18 px");
+    expect(held(host, "box.corners.all")).toBe("12"); // the row shows the desktop value …
+    one(row, "data-look-desktop").fire("click");
+    expect(held(host, "box.corners.all")).toBe("10"); // … and the phone value again
+    expect(held(host, "text.size")).toContain("18");
+    // Design (plan v2 section 6 F1): a click on any tab shows its controls and no others, and an edit does not change the tab.
+    for (const group of Object.keys(GROUPS)) {
+      press(host, group);
+      expect(openGroups(host)).toEqual([group]);
+    }
+    press(host, "box");
+    one(one(host, "data-look-key", "box.corners.all"), "data-look-reset").fire("click");
+    expect(openGroups(host)).toEqual(["box"]);
+  });
+});
+
+// The tab row by keyboard, and what each helper hands a control kind (kinds/index.ts KindHelpers). The values are made up.
+describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
+  type Ctx = Record<string, any>;
+  /** Draws answer_card with one kind written here, next to the built-in "field"; returns the host and every value written. */
+  function drawKind(kind: string, render: (ctx: Ctx) => void, values: Record<string, unknown> = {}, grey: Record<string, unknown> = {}) {
+    const doc = fakeDocument();
+    const host = doc.createElement("div");
+    const written: [string, unknown][] = [];
+    const summary = () => "";
+    lookTabs(host, { role: "answer_card", model: lookPanelRole("answer_card"), values, grey,
+      kinds: { field: { render: (ctx: Ctx) => ctx.helpers.field(ctx), summary }, [kind]: { render, summary } },
+      onChange: (key, value) => { written.push([key, value]); } });
+    return { doc, host, written, row: (key: string) => one(host, "data-look-key", key) };
+  }
+  /** The row's one input or list, looked up again each time: an edit redraws the row. */
+  function only(row: Node, tag: "INPUT" | "SELECT"): Node {
+    const found = walk(row).filter(n => n.tagName === tag);
+    if (found.length !== 1) throw new Error(`expected one ${tag} in the row, found ${found.length}`);
+    return found[0]!;
+  }
+  function enter(node: Node, value: string): void { node.value = value; node.fire("change"); }
+  /** The words of a list's picked choice. */
+  const picked = (list: Node) => list.children.find(n => n.value === list.value)?.textContent;
+  /** Picks a list's choice by the words a person reads. */
+  function choose(list: Node, label: string): void {
+    const choice = list.children.filter(n => n.textContent === label);
+    if (choice.length !== 1) throw new Error(`no single choice "${label}" in ${list.children.map(n => n.textContent).join(" | ")}`);
+    enter(list, choice[0]!.value);
+  }
+
+  it("ArrowRight and ArrowLeft open and focus the next and previous tab, and wrap around at the ends", () => {
+    const { doc, host, written } = drawKind("none", () => {});
+    const order = Object.keys(GROUPS);
+    const tab = (group: string) => one(host, "data-look-tab-toggle", group);
+    const go = (from: string, key: string, to: string) => {
+      let kept = false;
+      tab(from).fire("keydown", { key, preventDefault: () => { kept = true; } });
+      expect({ from, key, open: openGroups(host), focus: (doc as { activeElement?: Node }).activeElement?.getAttribute("data-look-tab-toggle"), kept })
+        .toEqual({ from, key, open: [to], focus: to, kept: true });
+      expect(order.filter(g => tab(g).getAttribute("aria-expanded") === "true")).toEqual([to]);
+    };
+    expect(openGroups(host)).toEqual([order[0]]);
+    order.forEach((group, i) => go(group, "ArrowRight", order[(i + 1) % order.length]!)); // the last step goes Motion → Box
+    [...order.keys()].map(i => (order.length - i) % order.length)
+      .forEach(i => go(order[i]!, "ArrowLeft", order[(i + order.length - 1) % order.length]!)); // the first step goes Box → Motion
+    let kept = false; // another key is left to the browser
+    tab("box").fire("keydown", { key: "ArrowDown", preventDefault: () => { kept = true; } });
+    expect([openGroups(host), kept]).toEqual([["box"], false]);
+    expect(written).toEqual([]);
+  });
+
+  it("number box: writes the number with the unit its value is stored in, or the unit the kind asks for; empty = not set", () => {
+    const boxes = (ctx: Ctx) => ctx.field.appendChild(ctx.helpers.numberInput(ctx));
+    const own = drawKind("switch", boxes, { "size.width": "50%", "text.letter_spacing": "0.02em", "size.max_width": 640 }, { "text.line_height": "1.3x" });
+    const box = (key: string) => only(own.row(key), "INPUT");
+    expect([box("size.width").value, box("size.width").getAttribute("max"), box("text.letter_spacing").value]).toEqual(["50", "100", "0.02"]);
+    enter(box("size.width"), "60");
+    enter(box("text.letter_spacing"), "0.05");
+    enter(box("size.max_width"), "320");
+    enter(box("text.line_height"), "1.5"); // nothing set here: the unit of the theme's value
+    enter(box("size.width"), "");
+    expect(own.written).toEqual([["size.width", "60%"], ["text.letter_spacing", "0.05em"], ["size.max_width", 320], ["text.line_height", "1.5x"], ["size.width", null]]);
+
+    const px = drawKind("switch", ctx => ctx.field.appendChild(ctx.helpers.numberInput(ctx, { unit: "px" })), { "size.width": "50%" });
+    const width = () => only(px.row("size.width"), "INPUT");
+    expect([width().value, width().getAttribute("max")]).toEqual(["", "2000"]); // 50% is not 50 px
+    enter(width(), "320");
+    expect(px.written).toEqual([["size.width", "320px"]]);
+    expect(width().value).toBe("320");
+
+    const plain = drawKind("number", boxes, { "box.corners.all": 8 });
+    enter(only(plain.row("box.corners.all"), "INPUT"), "12");
+    expect(plain.written).toEqual([["box.corners.all", 12]]);
+  });
+
+  it("list: writes the picked choice, true or false for a yes/no value, and null for the empty choice", () => {
+    const list = (ctx: Ctx) => ctx.field.appendChild(ctx.helpers.select(ctx));
+    const words = drawKind("select", list, { "text.case": "upper" }, { "text.align": "center" });
+    const at = (key: string) => only(words.row(key), "SELECT");
+    expect(at("text.case").children.map(n => n.textContent)).toEqual(["Not set", "none", "upper", "lower", "title"]);
+    expect(picked(at("text.case"))).toBe("upper");
+    expect(picked(at("text.align"))).toBe("Theme: center");
+    choose(at("text.case"), "title");
+    choose(at("text.case"), "Not set");
+    expect(words.written).toEqual([["text.case", "title"], ["text.case", null]]);
+
+    const yesNo = drawKind("toggle", list, { "text.italic": false });
+    const italic = () => only(yesNo.row("text.italic"), "SELECT");
+    expect(picked(italic())).toBe("No");
+    choose(italic(), "Yes");
+    choose(italic(), "No");
+    expect(yesNo.written).toEqual([["text.italic", true], ["text.italic", false]]);
+  });
+
+  it("swatch: writes a theme colour by its name or a hex in capitals; a half-typed hex writes nothing; empty = not set", () => {
+    const { row, written } = drawKind("colour", ctx => ctx.field.appendChild(ctx.helpers.swatch(ctx)), { "box.fill.colour": "accent" });
+    const roles = () => only(row("box.fill.colour"), "SELECT");
+    const hex = () => only(row("box.fill.colour"), "INPUT");
+    expect([roles().value, hex().value]).toEqual(["accent", ""]);
+    choose(roles(), "text muted");
+    enter(hex(), "#12ab");
+    enter(hex(), "#12abef");
+    expect([roles().value, hex().value]).toEqual(["", "#12ABEF"]);
+    enter(hex(), "");
+    expect(written).toEqual([["box.fill.colour", "text_muted"], ["box.fill.colour", "#12ABEF"], ["box.fill.colour", null]]);
+  });
+
+  it("a theme value that is a colour code shows as \"Theme: own colour\" in the empty list, never as the code", () => {
+    const grey = { "box.fill.colour": "#0F1F3D14" };
+    for (const kind of ["none", "colour"]) { // the built-in control, and a kind that asks for the swatch
+      const { row } = drawKind(kind, ctx => ctx.field.appendChild(ctx.helpers.swatch(ctx)), {}, grey);
+      const list = only(row("box.fill.colour"), "SELECT");
+      expect([kind, picked(list), list.children.map(n => n.textContent).filter(text => text.includes("#"))]).toEqual([kind, "Theme: own colour", []]);
+    }
+  });
+
+  it("chips: one choice writes its value; several choices write a list that grows and shrinks, and null when it is empty", () => {
+    const pressed = (row: Node) => having(row, "data-look-chip").filter(n => n.getAttribute("aria-pressed") === "true").map(n => n.textContent);
+    const chip = (row: Node, label: string) => one(row, "data-look-chip", label).fire("click");
+    const single = drawKind("select", ctx => ctx.field.appendChild(ctx.helpers.chips(ctx, {})), { "text.case": "upper" });
+    expect(pressed(single.row("text.case"))).toEqual(["upper"]);
+    chip(single.row("text.case"), "lower");
+    expect(pressed(single.row("text.case"))).toEqual(["lower"]);
+    expect(single.written).toEqual([["text.case", "lower"]]);
+
+    const several = drawKind("select", ctx => ctx.field.appendChild(ctx.helpers.chips(ctx, { multi: true })));
+    for (const label of ["lower", "upper", "lower", "upper"]) chip(several.row("text.case"), label);
+    expect(several.written).toEqual([["text.case", ["lower"]], ["text.case", ["lower", "upper"]], ["text.case", ["upper"]], ["text.case", null]]);
+    expect(pressed(several.row("text.case"))).toEqual([]);
+  });
+
+  it("desktop switch: a kind places the row's one switch in its own field; it turns the kind to the desktop value and back", () => {
+    const widths: string[] = [];
+    const { row, written } = drawKind("number", ctx => {
+      if (ctx.control.key === "box.corners.all") widths.push(ctx.widthKey);
+      ctx.field.appendChild(ctx.helpers.desktopToggle(ctx));
+      ctx.field.appendChild(ctx.helpers.numberInput(ctx));
+    }, { "box.corners.all": 8, "box.corners.all@desktop": 16 });
+    const corners = row("box.corners.all");
+    const toggle = () => one(corners, "data-look-desktop"); // `one` also says it is there once
+    const shown = () => [only(corners, "INPUT").value, toggle().getAttribute("aria-pressed"), toggle().parentNode === one(corners, "data-look-input")];
+    expect(shown()).toEqual(["8", "false", true]);
+    toggle().fire("click");
+    expect(shown()).toEqual(["16", "true", true]);
+    enter(only(corners, "INPUT"), "20");
+    toggle().fire("click");
+    expect(shown()).toEqual(["8", "false", true]);
+    enter(only(corners, "INPUT"), "9");
+    expect(written).toEqual([["box.corners.all@desktop", 20], ["box.corners.all", 9]]);
+    expect([widths[0], widths.includes("@desktop"), widths.at(-1)]).toEqual(["", true, ""]);
+  });
+
+  it("a kind that breaks: its value gets the built-in control and still writes, and every other row is drawn", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { host, row, written } = drawKind("number", ctx => {
+        ctx.field.appendChild(ctx.helpers.el("b", {}, "half drawn"));
+        throw new Error("planted");
+      }, { "box.corners.all": 8 });
+      const corners = row("box.corners.all");
+      expect(errors).toHaveBeenCalled();
+      expect(walk(corners).some(n => n.textContent === "half drawn")).toBe(false);
+      expect([only(corners, "INPUT").value, having(corners, "data-look-desktop").length]).toEqual(["8", 1]);
+      enter(only(corners, "INPUT"), "12");
+      one(corners, "data-look-desktop").fire("click");
+      enter(only(corners, "INPUT"), "14");
+      choose(only(row("text.case"), "SELECT"), "upper");
+      expect(written).toEqual([["box.corners.all", 12], ["box.corners.all@desktop", 14], ["text.case", "upper"]]);
+      const wanted = lookPanelRole("answer_card").tabs.flatMap(tab => tab.keys.map(k => k.key));
+      const drawn = having(host, "data-look-key").filter(n => walk(n).some(c => c.tagName === "INPUT" || c.tagName === "SELECT"));
+      expect(drawn.map(n => n.getAttribute("data-look-key"))).toEqual(wanted);
+    } finally { errors.mockRestore(); }
   });
 });
 

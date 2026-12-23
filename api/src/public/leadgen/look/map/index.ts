@@ -114,6 +114,22 @@ export interface MapBinding {
   fields?: readonly { path: string; role: RoleId; key: LookKey; options?: Readonly<Record<string, LookValue>> }[];
 }
 
+/** A second old field that changes what the control draws (PLAN-P05 §3.2). Keys may be "<role>:<key>". In a value, "same" is
+ *  this control's own stored value and "$with" the second field's, each converted as a direct value is. */
+export interface MapWith {
+  path: string;
+  /** The second field's stored value → look values. */
+  values?: Readonly<Record<string, LookValues>>;
+  /** Nothing is stored at `path`. */
+  absent?: LookValues;
+  /** A value is stored that `values` does not list. */
+  any?: LookValues;
+  /** Only for these options of the row. */
+  for_options?: readonly string[];
+  /** Each number is added to this control's own number for the same key. */
+  sum?: boolean;
+}
+
 /** One mapping row = look-shape.v2.json `mapping_row`. */
 export interface MapRow {
   control: string;
@@ -130,6 +146,10 @@ export interface MapRow {
   companions?: Readonly<Record<string, LookValue>>;
   /** X64: multiply an old number by this factor for the look unit. Options already use look units. */
   factor?: number;
+  /** The generator writes neither field until the product reads it (scripts/dyn-look/map-gen/spec.ts READER). */
+  with?: readonly MapWith[];
+  /** The element by the kind of node drawn; `role` for every other. */
+  role_by_node?: Readonly<Record<string, RoleId>>;
   /** true: the row's keys carry "@desktop". */
   desktop: boolean;
   /** behaviour/content rows only. */
@@ -174,7 +194,9 @@ export function assertBindingFields(row: MapRow): void {
     const destination = `${role}:${target}`;
     if (!lookKeyOffered(role, target)) return fail(`unavailable destination ${destination}`);
     const group = parseLookKey(target)!.group;
-    if ((group === "state") !== (row.look_kind === "state") || (group === "motion") !== (row.look_kind === "motion")) {
+    // The row's own look keys decide its kind. A key for another element, or beside them, may be of another family.
+    if (role === row.role && row.look.includes(key)
+      && ((group === "state") !== (row.look_kind === "state") || (group === "motion") !== (row.look_kind === "motion"))) {
       return fail(`${destination} does not match ${row.look_kind}`);
     }
     if (destinations.has(destination)) return fail(`duplicate destination ${destination}`);

@@ -8,6 +8,7 @@ export function hereTabs(host: any, o: {
   model: unknown;
   view: { values: Record<string, unknown>; grey: Record<string, unknown>; dots: string[] };
   onChange(key: string, value: unknown): void;
+  kinds?: unknown;
 }, lookTabs: Function): void {
   var values: Record<string, unknown> = {};
   Object.keys(o.view.values || {}).forEach(function (k) { values[k] = o.view.values[k]; });
@@ -36,7 +37,7 @@ export function hereTabs(host: any, o: {
   }
 
   lookTabs(host, {
-    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey,
+    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds,
     onChange: function (key: string, value: unknown) {
       if (value === null || value === undefined) delete values[key];
       else values[key] = value;
