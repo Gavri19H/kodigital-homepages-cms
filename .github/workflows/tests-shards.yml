@@ -23,18 +23,29 @@ concurrency:
 
 jobs:
   shard:
-    name: tests ${{ matrix.shard }}/8
-    runs-on: ubuntu-latest
+    name: tests ${{ matrix.shard }}/16
+    runs-on: ubuntu-24.04
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     defaults:
       run:
         working-directory: api
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify baseline commit
+        run: |
+          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
+            git fetch --quiet origin "$LOOKS_BASE"
+            git cat-file -e "${LOOKS_BASE}^{commit}"
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -47,8 +58,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Tests (shard ${{ matrix.shard }}/8)
-        run: npx vitest run --shard=${{ matrix.shard }}/8 --reporter=verbose --reporter=blob --outputFile.blob=.vitest-reports/blob-${{ matrix.shard }}-8.json
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Tests (shard ${{ matrix.shard }}/16)
+        run: |
+          report=.vitest-reports/blob-${{ matrix.shard }}-16
+          mkdir -p .vitest-reports
+          code=0
+          npx vitest run --shard=${{ matrix.shard }}/16 --reporter=verbose --reporter=blob --outputFile.blob="$report.json" || code=$?
+          echo "Vitest exit code $code (checked in tests merged total)"
+          echo "$code" > "$report.exit"
+          test -s "$report.json"
 
       - name: Upload shard report
         if: ${{ !cancelled() }}
@@ -56,18 +77,27 @@ jobs:
         with:
           name: blob-${{ matrix.shard }}
           path: api/.vitest-reports/*
+          if-no-files-found: error
           include-hidden-files: true
           retention-days: 3
 
   merge:
     name: tests merged total
-    if: ${{ !cancelled() }}
+    # A skipped dependency must not silently skip the deploy gate.
+    if: ${{ always() }}
     needs: [shard]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: api
     steps:
+      - name: Require all shard jobs to finish successfully
+        if: ${{ cancelled() || needs.shard.result != 'success' }}
+        working-directory: .
+        run: |
+          echo "Incomplete shard run (${{ needs.shard.result }})"
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -88,5 +118,5 @@ jobs:
           pattern: blob-*
           merge-multiple: true
 
-      - name: Merged total
-        run: npx vitest run --merge-reports --reporter=default
+      - name: Compare all shard reports and exit codes
+        run: node scripts/ci/known-red.mjs
