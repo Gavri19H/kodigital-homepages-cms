@@ -10,7 +10,7 @@ import fixture from "./fixtures/dyn-look-map-list.json";
 // 4455c8bf, excluding _template.json. Per file: total, empty binding.path, empty binding.owner.
 const BASE = {
   "part-addon-offer": [24, 8, 5], "part-address": [24, 11, 7], "part-amount": [25, 13, 7],
-  "part-answer-toast": [17, 16, 15], "part-answers-table": [2, 2, 0], "part-bars-chart": [29, 11, 5],
+  "part-answer-toast": [17, 16, 15], "part-answers-table": [2, 2, 0], "part-bars-chart": [30, 11, 5], // 29 and part-bars-chart/animation/all-bars-take
   "part-beforeafter": [28, 8, 5], "part-button": [29, 10, 7], "part-car": [38, 15, 7],
   "part-card": [32, 12, 8], "part-checkout": [19, 8, 7], "part-choice": [49, 18, 9],
   "part-columns": [18, 9, 5], "part-contact": [17, 9, 6], "part-create-account": [14, 14, 0],
@@ -72,7 +72,7 @@ const ids = (controls: readonly CensusControl[]) => controls.map(c => c.control)
 const pathless = all.filter(c => !c.declared.path);
 const ownerless = all.filter(c => !c.declared.owner);
 
-it("joins all 1,714 unique catalogue controls to one row each and pins the three counts per file", () => {
+it("joins all 1,715 unique catalogue controls to one row each and pins the three counts per file", () => {
   expect(report.problems).toEqual([]);
   expect(report.controls.size).toBe(1715); // 1714 and part-bars-chart/animation/all-bars-take (S0, REQUESTS.csv row 2799)
   expect(new Set(ids(all)).size).toBe(1715);
