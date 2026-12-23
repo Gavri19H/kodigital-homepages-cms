@@ -514,6 +514,28 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   // The press that also takes the value from the stored part: the case where an old copy in the editor would be refused.
   P01_WRITE.it(P01_WRITE.name("a listed kind, a press and then Save: the save is taken and the look stays on the funnel"), () => thenSave(...BOTH[1]!), TIMEOUT);
 
+  // The funnel default of a Button is Filled, Outline or Soft. The reason stands on the page before anything is asked or sent.
+  it.each([390, 1280] as const)("a listed Button that is a Text link at %i: the page says why it can't be the look for every Button, and sends nothing", async width => {
+    kinds.splice(0, kinds.length, "button");
+    only("part-button", { "props.dyn.button_look.look": "text_link" });
+    const before = await everything();
+    await press("part-button", first, "use", async () => { editor.writes.length = 0; }, width);
+    expect.soft(await editor.page.getByText("A text link can't be the look for every", { exact: false }).filter({ visible: true }).count(), "the reason is on screen").toBeGreaterThan(0);
+    expect.soft(asked, "questions").toEqual([]);
+    expect.soft(editor.writes.map(w => `${w.method} ${w.path}`), "requests").toEqual([]);
+    expect(await everything()).toBe(before);
+  }, TIMEOUT);
+
+  // P01's save is not built (line 1803): the server answers "not yet", and the page must say so and store nothing. The case ends
+  // when that save is in.
+  it.skipIf(clearOld() || !WAITS["line 2045"]()).each(BOTH)("%s as a listed kind at %i, while the save is not built: the box says so and nothing is written", async (entry, width, values) => {
+    only(entry, values);
+    const before = await everything();
+    await press(entry, first, "use", undefined, width);
+    expect.soft(await editor.page.getByText("This look can't be used for the whole funnel yet.", { exact: true }).filter({ visible: true }).count(), "the sentence is on screen").toBeGreaterThan(0);
+    expect(await everything()).toBe(before);
+  }, TIMEOUT);
+
   // REQUESTS.csv line 2057: the refile test cannot judge these buttons, because their press is meant to change the drawing. So
   // each kind is pressed here, with the product's own list of kinds and the values its fixture part holds. Button and
   // Card have their cases above. The refile test reads the same list (helpers/dyn-look-p05-press-cases.ts). Planted: a press whose stored look is taken away again.
