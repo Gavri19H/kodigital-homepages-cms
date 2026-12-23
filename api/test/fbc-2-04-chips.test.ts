@@ -67,10 +67,11 @@ it("puts the outline badge in flow and gives chip rows and labels room to fit", 
   }
 });
 
+// Design: checklist D-10. "Mapping on canvas" is a developer tool; its new home is asserted in dyn-r7-catalogue-editor.test.ts.
 it("fits every rendered preview action, including Retry", () => {
   const document = miniDocument(preview.html(ctx));
   const actions = document.querySelectorAll("button");
-  expect(actions.map(el => el.textContent)).toEqual(["Edit on canvas", "Mapping on canvas", "Refresh", "Open in a new tab", "Phone", "Desktop", "Retry"]);
+  expect(actions.map(el => el.textContent)).toEqual(["Edit on canvas", "Refresh", "Open in a new tab", "Phone", "Desktop", "Retry"]);
   expect(document.querySelector(".studio-preview-in select")!.id).toBe("lg-preview-theme");
   expect(document.querySelectorAll(".builder-menu")).toHaveLength(1);
   expect(document.querySelector(".builder-menu [data-preview-in]")).toBeTruthy();
@@ -93,7 +94,9 @@ it("moves the actual new-section badge above Outline and keeps complete part and
       expect(header.querySelector(".builder-menu " + selector), selector).toBeTruthy();
     }
     expect(header.querySelector("[data-play-screen]")).toBeNull();
-    expect(document.querySelector(".builder-desk [data-play-screen]")).toBeTruthy();
+    // Design: proto-1280-studio.png and proto-375-studio.png draw nothing under the canvas. Play's new home is asserted in fbc-2-13-play-timing.test.ts.
+    expect(document.querySelector(".builder-desk .studio-cell-canvas")).toBeTruthy();
+    expect(document.querySelector(".builder-desk [data-play-screen]")).toBeNull();
     const groups = document.querySelector(".studio-funnel")!.children;
     expect(groups.map(group => group.querySelector("summary")!.textContent.trim())).toEqual([
       "◐Theme · Funnel theme", "→Flow and screens", "$Offers and checkout", "⇄Connections and events",

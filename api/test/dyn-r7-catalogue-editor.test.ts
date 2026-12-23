@@ -352,10 +352,16 @@ it("switches sample visitors and shows their mapped payload and offer test link 
   expect(calls).toHaveLength(count);
 });
 
-it("turns the Studio mapping overlay on and off without changing the draft",async () => {
+// Design: 01-INTEGRATION §5, the mapping overlay is a developer tool: it lives on the developer page, which draws the saved section on its own canvas (§24.2).
+it("turns the mapping overlay on and off on the developer page without writing anything",async () => {
   const section = db.routes.section!;
-  await ui.visit(section + "/edit");
   const toggle = "[data-studio-overlay-toggle]";
+  await ui.visit(section + "/edit");
+  expect(await page.locator(toggle).count()).toBe(0);
+  // The page's own first check (it stores nothing) must be over before the count starts, also on a slow machine.
+  const opened = page.waitForResponse(r => r.url().endsWith("/check-save"));
+  await ui.visit("/developer?section=" + section.split("/").at(-1));
+  await opened;
   const preview = () => page.frames().find(f=>f !== page.mainFrame() && f.url().startsWith("about:"));
   const badge = () => preview()?.locator('[data-mapping-overlay-chip="conformance"]');
   await vi.waitFor(async () => expect(await preview()?.locator('[data-question-id="conformance"]').count()).toBeGreaterThan(0),{timeout:4500});
@@ -364,10 +370,63 @@ it("turns the Studio mapping overlay on and off without changing the draft",asyn
   await click(toggle);
   expect(await el(toggle).getAttribute("aria-pressed")).toBe("true");
   await vi.waitFor(async () => expect(await badge()?.getAttribute("data-overlay-count")).toBe("1"));
+  expect(await badge()?.isVisible()).toBe(true);
   await click(toggle);
   expect(await badge()?.count()).toBe(0);
   await draft();
   expect(await db.request("GET",section)).toEqual(before);
+});
+
+// Design: checklist D-10. "Show setting sources" left the operator's panels (fbc-1-17-setting-source.test.ts); this is its new home.
+it("switches the setting sources on the developer page, keeps the choice after a reload and writes nothing",async () => {
+  const section = db.routes.section!;
+  const label = "Show setting sources";
+  await ui.visit(section + "/edit");
+  expect(await page.getByLabel(label).count()).toBe(0);
+  await ui.visit("/developer?section=" + section.split("/").at(-1));
+  const before = await db.request("GET",section), sources = page.getByLabel(label);
+  await sources.waitFor({ state: "visible" });
+  expect(await sources.isChecked()).toBe(false);
+  await sources.check();
+  await ui.visit("/developer?section=" + section.split("/").at(-1));
+  await sources.waitFor({ state: "visible" });
+  expect(await sources.isChecked()).toBe(true);
+  await sources.uncheck();
+  expect(await page.evaluate(() => (globalThis as any).localStorage.getItem("lg-inspector-show-sources"))).toBe("0");
+  // The page draws its preview through POST calls that only read. Nothing may change data.
+  expect(ui.requests.filter(r => /^(PUT|PATCH|DELETE)$/.test(r.method))).toEqual([]);
+  expect(await db.request("GET",section)).toEqual(before);
+});
+
+// Design: checklist D-10, S0 ruling on rows 1524 and 1537. Both editor-only switches left the answers panel (r6-P02-answers.test.ts, fbc-3-15-preview-values.test.ts).
+it.each([
+  { label: /^Show saved values on the preview/, first: true, chip: "[data-studio-saved-value]", words: ["saved: option_1", "saved: option_2"], key: "lg-inspector-show-saved-values" },
+  { label: /^Show which offer each answer reaches/, first: false, chip: "[data-p02-answer-offers]", words: null, key: "lg-inspector-answer-offer-overlay" },
+])("draws $key on the developer page's canvas, keeps the choice after a reload and writes nothing", async ({ label, first, chip, words, key }) => {
+  const section = db.routes.section!, developer = "/developer?section=" + section.split("/").at(-1);
+  const inFrames = async (selector: string) => (await Promise.all(page.frames().slice(1).map(f => f.locator(selector).allInnerTexts()))).flat().filter(Boolean);
+  await ui.visit(section + "/edit");
+  await vi.waitFor(async () => expect((await inFrames("[data-lg-choice]")).length).toBeGreaterThan(0), { timeout: 4500 });
+  expect(await page.getByLabel(label).count()).toBe(0);
+  expect(await inFrames(chip)).toEqual([]);
+
+  await ui.visit(developer);
+  const before = await db.request("GET", section), toggle = page.getByLabel(label);
+  await toggle.waitFor({ state: "visible" });
+  expect(await toggle.isChecked()).toBe(first);
+  await toggle.setChecked(false);
+  await vi.waitFor(async () => expect(await inFrames(chip)).toEqual([]), { timeout: 4500 });
+  await toggle.setChecked(true);
+  await vi.waitFor(async () => expect(await inFrames(chip)).toEqual(words ?? Array(2).fill(expect.stringContaining(db.offer.offer_name))), { timeout: 4500 });
+  await toggle.setChecked(!first);
+  expect(await page.evaluate((k) => (globalThis as any).localStorage.getItem(k), key)).toBe(first ? "0" : "1");
+  await ui.visit(developer);
+  await toggle.waitFor({ state: "visible" });
+  expect(await toggle.isChecked()).toBe(!first);
+  await toggle.setChecked(first);
+  // The page draws its preview through POST calls that only read. Nothing may change data.
+  expect(ui.requests.filter(r => /^(PUT|PATCH|DELETE)$/.test(r.method))).toEqual([]);
+  expect(await db.request("GET", section)).toEqual(before);
 });
 
 it("keeps typed previews local and saves and regenerates the sample independently of the schema", async () => {

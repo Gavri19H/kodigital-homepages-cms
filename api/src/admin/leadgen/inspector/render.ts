@@ -296,6 +296,8 @@ export function createControlRenderer(bindings: Readonly<Record<ControlId, Bindi
     if (Array.isArray(same)) for (const controlId of same) if (controlId !== id && binding.covers.includes(controlId)) sameField.add(controlId);
   }
   return function render(control: CatalogueControl): string {
+    // WI-03: the two switches that mark the canvas are drawn by the developer page, in no panel.
+    if (/^part-answers-table\/style\/show-.*-editor-only$/.test(control.id)) return "";
     if (control.t !== "group") {
       const binding = bindings[control.id];
       const row = renderControlRow(control, binding, coveredBy.get(control.id), binding?.kind === "link" ? undefined : questionAnswersLinks[control.id]);

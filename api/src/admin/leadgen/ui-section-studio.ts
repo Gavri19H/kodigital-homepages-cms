@@ -4122,7 +4122,7 @@ ${workspaceHeader(view, summary, inspector)}
     ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
   <main class="builder-desk"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
-  <div class="studio-cell-canvas">${canvas}</div>${tool(play)}</main>
+  <div class="studio-cell-canvas">${canvas}</div>${tool(play, false, "")}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
     ${sectionFields(view, mapsKeyConfigured)}
