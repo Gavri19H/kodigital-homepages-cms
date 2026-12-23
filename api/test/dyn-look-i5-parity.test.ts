@@ -5,7 +5,8 @@
 // Phase target (env LOOKS_PHASE, else the `phase:` line of look/rule-tests.txt, else G1):
 //   G1 = every universe control listed + every row of the four G1 mapping files mapped; G2 = every row mapped.
 // Mapped keys use shape.v2.json. Only the historical X57 absence claims use shape.v1.json.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -594,6 +595,35 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
   return out;
 }
 
+// W09 (PLAN-P05): P01's list of role × key pairs that were withdrawn and come back with their drawing (a TSV whose head
+// names the columns `role` and `key`). A pair on it is a look even while the shape does not offer it. The path comes in
+// LOOKS_REOFFER_LIST. A list that is named but cannot be read is an error, never an empty list. Without the variable
+// (the CMS repo's own CI) the shape alone decides.
+let reofferSaid = false;
+const reofferRead = new Map<string, ReadonlySet<string>>();
+export function reofferPairs(): ReadonlySet<string> {
+  const file = process.env.LOOKS_REOFFER_LIST;
+  if (file === undefined) {
+    if (!reofferSaid) console.log("re-offer list not read");
+    reofferSaid = true;
+    return new Set();
+  }
+  let pairs = reofferRead.get(file);
+  if (pairs) return pairs;
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch (cause) { throw new Error(`LOOKS_REOFFER_LIST: cannot read "${file}"`, { cause }); }
+  const [head = [], ...lines] = text.split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#")).map(l => l.split("\t").map(c => c.trim()));
+  const role = head.indexOf("role"), key = head.indexOf("key");
+  if (role < 0 || key < 0) throw new Error(`LOOKS_REOFFER_LIST: "${file}" has no head line with the columns role and key`);
+  pairs = new Set(lines.map((cells, i) => {
+    if (!LOOK_ROLES.includes(cells[role] ?? "") || !parseLookKey(cells[key] ?? ""))
+      throw new Error(`LOOKS_REOFFER_LIST: "${file}" row ${i + 1} is not a role and a look key: ${cells.join(" ")}`);
+    return `${cells[role]} ${cells[key]}`;
+  }));
+  reofferRead.set(file, pairs);
+  return pairs;
+}
+
 /** The strict checks of one mapping row; [] for a strictly mapped row and for a row with an empty kind. */
 export function strictProblems(row: LookRow): StrictProblem[] {
   const out: StrictProblem[] = [];
@@ -604,7 +634,7 @@ export function strictProblems(row: LookRow): StrictProblem[] {
     if (!row.why?.trim()) add("why", `a ${row.kind} row must say why`);
     // The approved item writers are visual even if a proposed classification strips all destination metadata.
     if (row.binding?.fields || bindingEvidence(row)?.paths.some(path =>
-      LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.path === path && lookKeyOffered(f.role, f.key))))
+      LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.path === path && (lookKeyOffered(f.role, f.key) || reofferPairs().has(`${f.role} ${f.key}`)))))
       add("kind", "a visual field must be classified as look");
     return out;
   }
@@ -894,6 +924,54 @@ describe("planted", () => {
 
   it("strict: a behaviour row with an empty why → why", () => {
     expect(planted(behaviour, { ...behaviour, why: " " })).toEqual(["why"]);
+  });
+
+  describe("W09: a withdrawn pair on P01's re-offer list is still a look", () => {
+    const bars = MAP_ROWS.find(r => r.control === "part-bars-chart/style/colour")!;
+    // The bars' colour, wrongly filed as behaviour. The control's own binding names the per-bar field.
+    const { fields: _, ...binding } = bars.binding!;
+    const filed = { ...bars, kind: "behaviour", look_kind: "", role: "", look: [], why: "sets a value of the bar", binding } as LookRow;
+    const flagged = [{ check: "kind", control: filed.control, detail: "a visual field must be classified as look" }];
+    /** Runs `body` with LOOKS_REOFFER_LIST at a list holding `text` (undefined: no variable; null: a path without a file). */
+    const withList = (text: string | null | undefined, body: (file: string) => void) => {
+      const before = process.env.LOOKS_REOFFER_LIST, dir = mkdtempSync(join(tmpdir(), "p05-w09-")), file = join(dir, "reoffer-list.tsv");
+      try {
+        if (text) writeFileSync(file, text);
+        if (text === undefined) delete process.env.LOOKS_REOFFER_LIST; else process.env.LOOKS_REOFFER_LIST = file;
+        body(file);
+      } finally {
+        if (before === undefined) delete process.env.LOOKS_REOFFER_LIST; else process.env.LOOKS_REOFFER_LIST = before;
+        rmSync(dir, { recursive: true });
+      }
+    };
+    /** Runs `body` while the per-bar field stands for a pair the shape does not offer today. */
+    const withdrawn = (body: () => void) => {
+      const forms = LOOK_SHAPE.field_forms!.indexed_markup as unknown as { path: string; role: string; key: string }[];
+      const at = forms.findIndex(f => f.path === "props.bars.items.$row.colour"), own = forms[at]!;
+      expect(lookKeyOffered("progress_row", "place.variant")).toBe(false);
+      forms[at] = { ...own, role: "progress_row", key: "place.variant" };
+      try { body(); } finally { forms[at] = own; }
+    };
+
+    it("planted: the field's pair is off offer and on the list → flagged; not on the list → the shape alone decides", () => {
+      withdrawn(() => {
+        withList("role\tkey\tdrawn\nbutton\tplace.layout\tno\nprogress_row\tplace.variant\tno\n", () => expect(strictProblems(filed)).toEqual(flagged));
+        withList("drawn\tkey\trole\nno\tplace.variant\tprogress_row\n", () => expect(strictProblems(filed)).toEqual(flagged));
+        withList("role\tkey\nbutton\tplace.layout\n", () => expect(strictProblems(filed)).toEqual([]));
+        withList("role\tkey\n", () => expect(strictProblems(filed)).toEqual([])); // every pair is back: the list is empty
+        withList(undefined, () => expect(strictProblems(filed)).toEqual([]));
+      });
+      withList(undefined, () => expect(strictProblems(filed)).toEqual(flagged)); // offered today, as before
+    });
+
+    it("planted: a named list that is missing or is not such a list → an error that names the path", () => {
+      withdrawn(() => {
+        for (const text of [null, "a\tb\nprogress_row\tplace.variant\n", "role\tkey\nprogress_row\tno such key\n", "role\tkey\nno_such_role\tplace.variant\n"])
+          withList(text, file => expect(() => strictProblems(filed), String(text)).toThrow(file));
+      });
+    });
+
+    it("the list this run was given can be read", () => { reofferPairs(); });
   });
 });
 
