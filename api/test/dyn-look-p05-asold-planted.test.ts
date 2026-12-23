@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 
 interface Change { property: string; before: string; after: string; where: string }
@@ -103,6 +103,39 @@ const textRow = (options: Record<string, { path: string; stored: string | number
 const TEXT = "props.dyn.text_look.", CENTRE = { path: TEXT + "align", stored: "center", look: { "text.align": "center" } };
 const savesOf = (row: MapRow): Saves => Object.fromEntries(row.binding.valueMap.map(v => [v.option, partWrites({ [v.path || row.binding.path]: v.stored })]));
 
+
+/** One row as the proof's own drawing half leaves it, before a verdict is made of it. */
+interface Drawing { changes: { where: string; property: string }[]; unmeasured: string[]; once?: string[]; inert: boolean }
+type Draw = (row: MapRow) => Promise<Drawing>;
+type Plant = (html: string, about: { place: string; look: boolean; copies: number; parts: { question_id: string }[] }) => string;
+const passes = (d: Drawing) => !d.changes.length && !d.unmeasured.length && !d.once?.length && !d.inert;
+/** The proof on pages with a fault planted into them: `plant` gets each finished drawing before the proof reads it. */
+async function onPlantedPages(plant: Plant, use: (draw: Draw) => Promise<void>): Promise<void> {
+  const PAGES = "./helpers/dyn-look-check7-pages";
+  await (await proof()).closeProof();
+  vi.resetModules();
+  vi.doMock(PAGES, async original => {
+    const real = await original<typeof import("./helpers/dyn-look-check7-pages")>();
+    return { ...real, drawPlace: async (...args: Parameters<typeof real.drawPlace>) => {
+      const stored = String(args[0].section.content_json);
+      return plant(await real.drawPlace(...args), { place: args[1], look: /"look":\{/.test(stored), copies: new Set(stored.match(/_p\d+"/g)).size, parts: JSON.parse(stored).components });
+    } };
+  });
+  try {
+    const { openAsold } = await proof() as Proof & { openAsold(): Promise<{ prove(rows: MapRow[], saves: Record<string, Saves>): Promise<Drawing[]>; close(): Promise<void> }> };
+    const own = await openAsold();
+    try { await use(async row => (await own.prove([row], { [row.control]: savesOf(row) }))[0]!); } finally { await own.close(); }
+  } finally {
+    vi.doUnmock(PAGES);
+    vi.resetModules();
+  }
+}
+const css = (html: string, rules: string) => html.replace("</head>", () => `<style>${rules}</style></head>`);
+/** A red line down the left edge of the page: it stands beside every part, and no style of a part changes. */
+const LINE = `body::after{content:"";position:absolute;left:0;top:0;width:6px;height:100%;background:#c00}`;
+/** Each change as "<option>: <property>", once. */
+const said = (d: Drawing) => [...new Set(d.changes.map(c => `${c.where.split(",")[0]}: ${c.property}`))].sort();
+
 describe("W01: the proof never gives up on a value in silence (review of 23c77f6a)", () => {
   it("1. a value for which no look is stored → not measured, and named", async () => {
     const row = rowOf("part-car/style/width"), width = "design_overrides.size.width";
@@ -139,9 +172,99 @@ describe("W01: the proof never gives up on a value in silence (review of 23c77f6
     expectFlagged(got, row);
     expect(got.rows[0]!.changes.every(c => c.where.startsWith("Pill"))).toBe(true);
   }, TIMEOUT);
+
+  it("5. alone on its screen, a difference only in the picture while the part stands in another place → flagged", async () => {
+    // On the canvas the look side has the line and a longer part above it.
+    const base = rowOf("part-text/style/more-placement/space-above-and-below-overrides-the-section-gap");
+    const row = { ...base, binding: { ...base.binding, valueMap: base.binding.valueMap.filter(v => v.stored === "xl") } } as unknown as MapRow;
+    let planted = false;
+    await onPlantedPages((html, { place, look, parts }) => !planted || place !== "canvas" || !look ? html
+      : css(html, `[data-question-id="${parts[0]!.question_id}"]{padding-bottom:20px!important}${LINE}`), async draw => {
+      expect(await draw(row), "without the plant").toSatisfy(passes);
+      planted = true;
+      const got = await draw(row);
+      expect(said(got).map(s => s.split(": ")[1]), "only the picture differs").toEqual(["picture"]);
+      expect(got.changes.every(c => c.where.includes("canvas"))).toBe(true);
+    });
+  }, TIMEOUT);
+});
+
+describe("W01: a value whose picture alone differs beside other copies is judged by its drawing alone (9ca10426)", () => {
+  // Two values of one row, so two copies of the part share a screen; both are proven while nothing is planted.
+  const row = textRow({ Centre: CENTRE, "22 px": { path: TEXT + "size_px", stored: 22, look: { "text.size": 22 } } });
+  /** Plants on the look side of the canvas only; `copies` = how many parts share that drawing. */
+  const onLook = (plant: (html: string, copies: number) => string, use: (d: Drawing) => void) =>
+    onPlantedPages((html, a) => a.place === "canvas" && a.look ? plant(html, a.copies) : html, async draw => use(await draw(row)));
+
+  it("nothing planted → passes", () => onLook(html => html, d => expect(d).toSatisfy(passes)), TIMEOUT);
+
+  it("(a) the picture differs beside others and alone → both values stay red", () =>
+    onLook(html => css(html, LINE), d => expect(said(d)).toEqual(["22 px: picture", "Centre: picture"])), TIMEOUT);
+
+  it("(b) the picture differs beside others only → passes, and nothing is noted", () =>
+    onLook((html, copies) => copies > 1 ? css(html, LINE) : html, d => expect(d).toSatisfy(passes)), TIMEOUT);
+
+  it("(c) a style differs too, beside others only → that value stays red, the other one passes", () =>
+    onLook((html, copies) => copies > 1 ? css(html, `${LINE}:is([data-question-id$="_p0"],[data-question-id$="_p0"] *){letter-spacing:3px!important}`) : html, d => {
+      expect(d.changes.some(c => c.property.startsWith("letter-spacing"))).toBe(true);
+      expect([...new Set(d.changes.map(c => c.where.split(",")[0]))]).toEqual(["Centre"]);
+    }), TIMEOUT);
+
+  it("(d) it can't be drawn alone → the picture difference stays on the row, which does not pass", () =>
+    onLook((html, copies) => { if (copies > 1) return css(html, LINE); throw new Error("planted: not drawable alone"); }, d => {
+      expect(d).not.toSatisfy(passes);
+      for (const option of ["Centre", "22 px"]) {
+        expect(d.once?.some(t => t.startsWith(`beside other copies only: ${option}, canvas`) && t.includes("picture")), `${option}: its picture is named`).toBe(true);
+        expect(d.unmeasured.some(t => t.startsWith(option)), `${option}: not measured`).toBe(true);
+      }
+    }), TIMEOUT);
+
+  const at = (property: string) => ({ where: "Left, canvas 390", property, old: "a", look: "b" }), picture = at("picture"), once = ["Left, page 390, color: a / b"];
+  it.each<[string, { changes: ReturnType<typeof at>[]; once?: string[]; missing?: string }, boolean]>([
+    ["only the picture", { changes: [picture] }, true], ["the picture in two places", { changes: [picture, { ...picture, where: "Left, page 1280" }] }, true],
+    ["an empty list of one-offs", { changes: [picture], once: [] }, true], ["no change", { changes: [] }, false],
+    ["a style too", { changes: [picture, at("color on p.lg-text-body")] }, false], ["a style alone", { changes: [at("color on p.lg-text-body")] }, false],
+    ["another number of elements", { changes: [picture, at("element count")] }, false], ["another animation", { changes: [picture, at("animations")] }, false],
+    ["a one-off beside it", { changes: [picture], once }, false], ["not measured somewhere", { changes: [picture], missing: "its drawings do not repeat: picture" }, false],
+  ])("may be drawn again alone: %s → %s", async (_name, seen, want) => {
+    const { pictureOnly } = await proof() as Proof & { pictureOnly?: (v: unknown) => boolean };
+    if (!pictureOnly) throw new Error("the proof has no pictureOnly()");
+    expect(pictureOnly(seen)).toBe(want);
+  });
 });
 
 type Pair = Map<string, [string, string]>;
+describe("W01: an endless animation is read at its first moment, and a look that changes it is still seen (53c6feea)", () => {
+  // Both sides move without end from the same first moment, so position, styles and picture are the same there.
+  const centre = textRow({ Centre: CENTRE }), kinds = [["a motion row", { ...centre, look_kind: "motion" } as MapRow], [`a ${centre.look_kind} row`, centre]] as const;
+  const endless = (far: string, time: string) => `@keyframes p05-endless{from{transform:translateX(0)}to{transform:translateX(${far})}}[data-question-id]{animation:p05-endless ${time} linear infinite!important}`;
+  const prove = (row: MapRow, look: string, use: (d: Drawing) => void) =>
+    onPlantedPages((html, a) => css(html, a.look ? look : endless("40px", "2s")), async draw => use(await draw(row)));
+
+  describe.each(kinds)("%s", (_kind, row) => {
+    it("(e) the same endless animation on both sides → passes", () => prove(row, endless("40px", "2s"), d => expect(d).toSatisfy(passes)), TIMEOUT);
+    it.each([["another distance", endless("80px", "2s")], ["another time", endless("40px", "3s")]])("(e) the look gives it %s → flagged", (_what, look) =>
+      prove(row, look, d => { expect(d.unmeasured).toEqual([]); expect(d.changes.length, "the changed animation is seen").toBeGreaterThan(0); }), TIMEOUT);
+  });
+});
+
+describe("W01: a short start animation is recorded in every drawing, on a row that isn't motion", () => {
+  // As the progress bar draws itself: once, in 400 ms. It ends in the part's own state, so only the recorded animation tells two starts apart.
+  const row = textRow({ Centre: CENTRE });
+  const start = (from: string) => `@keyframes p05-start{from{clip-path:inset(0 calc(100% - ${from}) 0 0)}to{clip-path:inset(0 0 0 0)}}[data-question-id]{animation:p05-start 400ms ease-out 1!important}`;
+  const onStart = (look: string, use: (draw: Draw) => Promise<void>) => onPlantedPages((html, a) => css(html, a.look ? look : start("2%")), use);
+
+  it("(f) the same start on both sides → passes, five drawings in a row", () => onStart(start("2%"), async draw => {
+    for (let n = 1; n <= 5; n++) expect(await draw(row), `drawing ${n}`).toSatisfy(passes);
+  }), TIMEOUT);
+
+  it("(f) the look starts from 40 % instead of 2 % → flagged", () => onStart(start("40%"), async draw => {
+    const got = await draw(row);
+    expect(got.unmeasured).toEqual([]);
+    expect(got.changes.map(c => c.property), "the changed animation is seen").toContain("animations");
+  }), TIMEOUT);
+});
+
 describe("W01: what two or three pairs of drawings say about one value (review of 73f0bb57)", () => {
   const pair = (...names: string[]): Pair => new Map(names.map(n => [n, ["was", "now"]]));
   const names = (found: Iterable<unknown>) => [...found].map(x => typeof x === "string" ? x.split(": ")[0]! : Array.isArray(x) ? x[0] as string : (x as Change).property).sort();
