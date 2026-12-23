@@ -155,7 +155,9 @@ function measureInPage({ roots, props }: { roots: string[]; props: string[] }): 
     const out: Drawing = {};
     for (const el of [found, ...found.querySelectorAll("*")]) {
       if (/^(SCRIPT|STYLE|TEMPLATE|TITLE|META|LINK|HEAD)$/.test(el.tagName)) continue;
-      (out[`${el.tagName} ${[...el.classList].sort().join(".")}`] ??= []).push(read(el));
+      // The Story part's loop wrapper has no class of its own: named here, so another new DIV is not taken for it.
+      const deck = el.hasAttribute("data-lg-story-loop-deck") ? "[loop deck]" : "";
+      (out[`${el.tagName} ${[...el.classList].sort().join(".")}${deck}`] ??= []).push(read(el));
     }
     return out;
   });

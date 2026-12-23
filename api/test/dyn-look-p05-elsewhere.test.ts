@@ -10,6 +10,7 @@
 // part-headline "side by side" is a look that is still filed as behaviour; it is one of the 18 guarded rows of the refile test.
 // The values are the old editor's own saves (P05_STATE/oldside-*.json), never the map's.
 import { afterAll, describe, expect, it, vi } from "vitest";
+import "../src/admin/leadgen/inspector/engine"; // first: its spec files and their list import each other
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { FUNNEL_DEFAULT_TARGETS } from "../src/admin/leadgen/inspector/spec/screens-theme";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
@@ -61,8 +62,9 @@ describe("rows whose control writes another record", () => {
 
   it("the capture has them, and there is no other kind of such row", () => {
     expect([...buttons, ...cards].filter(r => !saves(r.control).some(([, w]) => w.length)).map(r => r.control)).toEqual([]);
-    const elsewhere = (r: MapRow) => { const v = valuesOf(r); return typeof v !== "string" && v.some(o => o.writes.some(w => w.owner !== "part")); };
-    const left = filed.filter(r => Object.hasOwn(ADD_PART_TYPES, r.entry) && elsewhere(r)).map(r => r.control).filter(c => !BUTTON.test(c) && !CARD.test(c));
+    // The refile test draws a row of a part only from the part's own record, and no row from the section's (Create account).
+    const elsewhere = (r: MapRow) => { const v = valuesOf(r); return typeof v !== "string" && v.some(o => o.writes.some(w => w.owner === "section" || w.owner !== "part" && Object.hasOwn(ADD_PART_TYPES, r.entry))); };
+    const left = filed.filter(r => r.entry.startsWith("part-") && elsewhere(r)).map(r => r.control).filter(c => !BUTTON.test(c) && !CARD.test(c));
     expect(left.sort()).toEqual(["part-create-account/style/eye-to-show-the-password", ROW]);
   });
 
@@ -97,16 +99,20 @@ describe("rows the refile test cannot draw", () => {
   });
 
   it("answer toast, its mark: the toast in the canvas is the same apart from the mark", () => {
-    const toast = (icon?: string) => {
+    // The mark is drawn only on a toast with a colour or a text size of its own (hasToastAppearance).
+    const toast = (icon: string, own: Record<string, unknown>) => {
       const node = part("part-choice", 1);
-      put(node, "props.dyn.after_answer", { then: "message_stay", messages: { option_1: { text: "Good" }, option_2: { text: "Fine" } }, ...(icon && { icon }) });
-      put(node, "props.dyn.answer_toast", TOAST);
+      put(node, "props.dyn.after_answer", { then: "message_stay", messages: { option_1: { text: "Good" }, option_2: { text: "Fine" } }, icon });
+      put(node, "props.dyn.answer_toast", { ...TOAST, ...own });
       const el = miniDocument(withPlainMediaUrls(() => renderSectionComponents([node as never], getFunnelDesign()))).querySelector("[data-r6-toast-preview]")!;
       return { style: el.getAttribute("style"), mark: el.querySelector('[aria-hidden="true"]')?.textContent };
     };
-    const [tick, none] = [toast("tick"), toast("none")];
-    expect([tick.mark, none.mark]).toEqual(["✓", undefined]);
-    expect(none.style).toBe(tick.style);
+    for (const own of [{ icon_colour: "brand_primary" }, { text_size_px: 18 }]) {
+      const [tick, none] = [toast("tick", own), toast("none", own)];
+      expect([tick.mark, none.mark]).toEqual(["✓", undefined]);
+      // Without a colour of its own the mark brings one: a variable that only the mark reads (TOAST_TICK_STYLE).
+      expect(none.style).toBe(tick.style!.replace("icon_colour" in own ? "" : /--lg-dyn-toast-icon:var\(--lg-dyn-role-brand_primary,#1b3a5c\);/, ""));
+    }
   });
 
   it("the eye on the password stores on or off and nothing else", () => {

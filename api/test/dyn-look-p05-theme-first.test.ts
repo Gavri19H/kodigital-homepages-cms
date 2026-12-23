@@ -577,7 +577,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     await press("part-button", first, "use", async () => { editor.writes.length = 0; }, width);
     expect.soft(await editor.page.getByText("A text link can't be the look for every", { exact: false }).filter({ visible: true }).count(), "the reason is on screen").toBeGreaterThan(0);
     expect.soft(asked, "questions").toEqual([]);
-    expect.soft(editor.writes.map(w => `${w.method} ${w.path}`), "requests").toEqual([]);
+    // The editor's own drawings and its check of the open section store nothing; the press's plan is a request and counts.
+    expect.soft(editor.writes.map(w => `${w.method} ${w.path}`).filter(w => !/\/(preview|check-save)$/.test(w)), "requests").toEqual([]);
     expect(await everything()).toBe(before);
   }, TIMEOUT);
 

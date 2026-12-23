@@ -89,6 +89,48 @@ const CARD_REASON = "on Card at %i no Use for whole funnel and no heading, only 
 const heldCard = (control: string) => control === CARD && !cardListed() && process.env.P05_FINAL !== "1";
 /** Which words show: a hidden label is clipped, so screen readers keep it. Its 13 sisters on the other questions do the same. */
 const HIDDEN_WORDS = "part-name/style/question-label-on-the-page";
+/** Rows S0 accepts by name for exactly the effect that was measured (REQUESTS.csv, file line of the answer). An effect is
+ *  "<what> (<how>) [<value>, <place>]". Any other effect on the row is red. */
+const more = (group: string, value: string) => (e: string) => {
+  const m = /^number of (.*?) *\((\d+) → (\d+) elements\) \[(.*?), /.exec(e);
+  return m?.[1] === group && Number(m[3]) === Number(m[2]) + 1 && m[4] === value;
+};
+const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
+  // 2249: the picture's own element, and the colour of the layer behind it on a phone (designs/dyn-frame.ts:30).
+  "theme-frame/background/background-image": [more("IMG lg-frame-bg-img", "Choose from the library"),
+    e => /^background-color on DIV lg-frame-background\S*#0 \(rgba\(0, 0, 0, 0\) → rgb\(255, 255, 255\)\) \[Choose from the library, (page|canvas|preview|play) 390[,\]]/.test(e)],
+  "part-number/style/show-live-value-above-the-number-field": [more("SPAN", "sample true"), more("SMALL", "sample true")], // 2265: the added value line
+  // 2292: the loop wrapper. 2331: it takes the slides' box over from the part's own box, so these three values move into it;
+  // `deck` below names a wrapper that does not have them.
+  "part-story/animation/at-the-last-slide": [more("DIV [loop deck]", "Loop"), e => /^min-width on DIV #0 \(0px → auto\) \[Loop, page /.test(e),
+    e => /^(display on DIV #0 \(grid → block\)|grid-template-columns on DIV #0 \(minmax\(0px, 1fr\) → none\)) \[Loop, (canvas|preview) /.test(e)],
+  "part-reviews/style/more-style/stars": [e => /^number of (DIV lg-dyn-rating|SPAN|svg|path) *\(\d+ → 0 elements\) \[Hidden, /.test(e)], // 2292: the rating is left out
+  // 2292: links the label to the field; without a typed label it writes Email (Phone) above it (components/presets.ts, contactInputLabel).
+  "part-email/style/link-the-label-to-the-email-box": [more("LABEL lg-label", "sample true")],
+};
+/** HELD by S0 (line 2307): the editor puts a STYLE element between two answer grids, so 18 px come back there. The hold is
+ *  printed, ends by itself when P06's fix is in (nothing left to hold is a failure), and never passes the final gate. */
+const gap = (grid: string) => (e: string) => new RegExp(`^margin-top on DIV ${grid}#0 \\(0px → 18px\\) \\[off, (canvas|preview|play) 1280[,\\]]`).test(e);
+const HELD_GAP: Record<string, (e: string) => boolean> = {
+  "part-picture-answers/style/show-each-answer-s-small-line-under-its-label": gap("lg-card-grid"),
+  "part-multi-select/style/show-each-answer-s-small-line-under-its-label": gap("lg-card-grid\\.lg-multi"),
+};
+const heldGap = (control: string, e: string) => process.env.P05_FINAL !== "1" && !!HELD_GAP[control]?.(e);
+const expected = (control: string, e: string) => !!ACCEPTED[control]?.some(is => is(e)) || heldGap(control, e);
+/** S0, line 2067: rows this test cannot draw, each with the reason it gives and the test that proves how it is filed. They
+ *  count only while that test is green. Another reason is red. */
+const ELSEWHERE = "dyn-look-p05-elsewhere.test.ts", FROM_PART = "it writes the section record from a part", NO_PLACE = (owner: string) => `the test cannot write the ${owner} record; a drawing of it is needed`;
+const PROVEN: Record<string, [reason: string, by: string]> = {
+  "part-answer-toast/style/icon": [NO_PLACE("part"), ELSEWHERE], "part-answer-toast/animation/stays-for": [NO_PLACE("part"), ELSEWHERE],
+  "part-button/style/position": ["Stuck to the bottom: the part is not drawn on page 390", ELSEWHERE],
+  "part-tick-box/style/card-around-it": [FROM_PART, ELSEWHERE], "part-line-chart/style/card-around-it": [FROM_PART, ELSEWHERE],
+  "part-bars-chart/style/card-around-it": [FROM_PART, ELSEWHERE], "part-scale/style/card-around-it": [FROM_PART, ELSEWHERE],
+  "part-rating/style/card-around-it": [FROM_PART, ELSEWHERE],
+  "part-create-account/style/eye-to-show-the-password": [NO_PLACE("section"), ELSEWHERE],
+  "screen-settings/look/show-as": [NO_PLACE("section"), "dyn-look-p05-show-as.test.ts"],
+  "theme-frame/disclosure/disclosure-text": ['a "area" control whose row holds no option values; no captured save', "leadgen-disclosure-popup.test.ts"],
+  "theme-frame/logos/images/btns-6": ["no binding; no captured save", "fbc-8b-18-bind-frame.test.ts"],
+};
 const looksByReading = () => new Set(classification().filter(r => r.verdict === "MISFILED-LOOK").map(r => r.control));
 
 // ---- filed ---------------------------------------------------------------------------------------------------------------
@@ -141,7 +183,7 @@ type Result = { control: string; changes: string[]; unmeasured?: string };
 const results = new Map<string, Result>();
 /** What `drawn` has otherwise than `base`, apart from what already differs between two drawings of the same thing.
  *  Where the number of elements of a group changes, the P05 desk's rule of 23 December holds:
- *  - behaviour: a changed number is a changed drawing;
+ *  - behaviour: a changed number is a changed drawing, and the elements that stay are compared as well;
  *  - content: a changed number is expected; an element is a change when no element of its group looked like it before;
  *  - content, and the group is empty on one side: there is nothing to compare, so the row is not measured (`empty`);
  *  - any row, and the number already differs between the two drawings of the same thing: not measured either. */
@@ -153,7 +195,15 @@ const compare = (kind: string, base: Drawing, again: Drawing, drawn: Drawing) =>
     if (twin !== was.length) { empty.push(`${key}: ${was.length} and ${twin} elements without the value`); continue; }
     if (was.length === now.length) continue;
     number.push(`${key}: ${how}`);
-    if (kind !== "content") found.set(`number of ${key}`, how);
+    if (kind !== "content") {
+      found.set(`number of ${key}`, how);
+      // The elements that are on both sides still look the same: each of the smaller side is like one of the other side.
+      const [few, many] = was.length < now.length ? [was, now] : [now, was];
+      few.forEach((css, i) => {
+        const [near] = many.map(o => css.flatMap((v, n) => same(v, o[n]!) ? [] : [[NAMES[n]!, few === was ? `${v} → ${o[n]}` : `${o[n]} → ${v}`] as const])).sort((a, b) => a.length - b.length);
+        for (const [name, change] of near!) found.set(`${name} on ${key}, kept #${i}`, change);
+      });
+    }
     else if (!was.length || !now.length) empty.push(`${key}: ${how}`);
     else now.forEach((css, i) => {
       // The element before that is most like it; none of its differences is left when it is the same.
@@ -163,13 +213,21 @@ const compare = (kind: string, base: Drawing, again: Drawing, drawn: Drawing) =>
   }
   return { found, empty, number };
 };
+/** The Story part's loop wrapper beside the part's own box without it: what the box gave up and the wrapper does not have. */
+const TAKEN = ["display", "min-width", "grid-template-columns"];
+const deck = (base: Drawing, drawn: Drawing) => {
+  const own = base["DIV "]?.[0], wrapper = drawn["DIV [loop deck]"]?.[0];
+  return own && wrapper && !base["DIV [loop deck]"] ? TAKEN.map(p => [p, NAMES.indexOf(p)] as const).filter(([, n]) => !same(own[n]!, wrapper[n]!)).map(([p, n]) => [`${p} on the loop wrapper`, `${own[n]} → ${wrapper[n]}`] as const) : [];
+};
 type Changes = Record<string, Map<string, string>>;
 /** Rows whose value changes the number of elements: each is named in the run, whatever comes of it. */
 const numbers = new Map<string, Set<string>>();
 const changes = (row: MapRow, option: string, where: string, base: Drawing, again: Drawing, drawn: Drawing) => {
-  const { found, empty, number } = compare(row.kind, base, again, drawn);
+  const { found, empty: all, number } = compare(row.kind, base, again, drawn);
+  const empty = all.filter(e => !expected(row.control, `number of ${e.replace(/: (.*)$/, " ($1)")} [${option}, ${where}]`));
   if (number.length) numbers.set(row.control, new Set([...numbers.get(row.control) ?? [], ...number.map(n => `${n} [${option}, ${where}]`)]));
   if (empty.length) results.get(row.control)!.unmeasured ??= `${option}: nothing to compare with, ${empty.join("; ")} on ${where}`;
+  for (const [what, how] of deck(base, drawn)) found.set(what, how);
   return found;
 };
 /** The whole funnel button of a kind is judged by name in the theme-first test, where its press case is. */
@@ -358,7 +416,7 @@ function writer(rows: readonly MapRow[], file: string): Done {
     const mine = rows.filter(r => r.entry === entry), seconds = Math.round((Date.now() - since) / 100) / 10;
     since = Date.now();
     line({ entry, seconds, rows: mine.length, part: onPart(mine[0]!), values: drawings(mine), found: mine.map(r => results.get(r.control)!)
-      .filter(r => r.changes.length || r.unmeasured).map(r => ({ ...r, count: r.changes.length, changes: r.changes.slice(0, 12) })),
+      .filter(r => r.changes.length || r.unmeasured).map(r => ({ ...r, count: r.changes.length, changes: ACCEPTED[r.control] ? r.changes : r.changes.slice(0, 12) })),
       once: mine.filter(r => once.has(r.control)).map(r => `${r.control}: ${once.get(r.control)!.length}, first ${once.get(r.control)![0]}`) });
   };
 }
@@ -387,14 +445,22 @@ describe("every behaviour and content row, drawn in the four places", () => {
       expect(readFileSync(new URL("./dyn-look-p05-box.test.ts", import.meta.url), "utf8"), "the reason for the hold is tested").toContain(CARD_REASON);
       console.log(`P05-refile ${CARD}: NOT RUN, held by S0 (lines 2101, 2176) until info_card is listed; counts only while dyn-look-p05-box.test.ts > ${CARD_REASON} is green`);
     }
-    const changed = measured.filter(r => r.changes.length && !pressed(r.control) && !heldCard(r.control) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
-    for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
+    const left = new Map(measured.map(r => [r.control, r.changes.filter(c => !expected(r.control, c))]));
+    for (const r of measured) if (ACCEPTED[r.control]) console.log(`P05-refile ${r.control}: accepted by name (S0) for ${r.changes.length - left.get(r.control)!.length} effects, first ${r.changes.find(c => expected(r.control, c)) ?? "none"}`);
+    const over = measured.filter(r => HELD_GAP[r.control] && process.env.P05_FINAL !== "1" && !r.changes.some(c => heldGap(r.control, c))).map(r => r.control);
+    for (const r of measured) if (HELD_GAP[r.control] && !over.includes(r.control)) console.log(`P05-refile ${r.control}: HELD by S0 (line 2307) until P06 moves the STYLE element, ${r.changes.filter(c => heldGap(r.control, c)).length} effects, first ${r.changes.find(c => heldGap(r.control, c)) ?? "none"}`);
+    expect(over, "nothing is left to hold: take the row out of HELD_GAP").toEqual([]);
+    const changed = measured.filter(r => left.get(r.control)!.length && !pressed(r.control) && !heldCard(r.control) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
+    for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(left.get(r.control)!.map(c => c.split(" (")[0])).size} changes, first ${left.get(r.control)![0]!.slice(0, 200)}`);
     console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size, numbers: numbers.size })}`);
     expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);
   }, TIMEOUT);
 
   it("every row was measured", () => {
-    const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured && !pressed(r.control) && !heldCard(r.control));
+    // The guarded rows are known looks that are filed wrong until their owner maps them.
+    const proven = (r: Result) => PROVEN[r.control]?.[0] === r.unmeasured || LEFT > 0 && GUARDED.includes(r.control);
+    for (const r of filed) if (PROVEN[r.control] && results.get(r.control)?.unmeasured) console.log(`P05-refile ${r.control}: not drawn here, counts only while ${PROVEN[r.control]![1]} is green`);
+    const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured && !pressed(r.control) && !heldCard(r.control) && !proven(r));
     expect(missing.map(r => r && `${r.control}: ${r.unmeasured}`)).toEqual([]);
   });
 
@@ -429,6 +495,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const at = NAMES.indexOf("color"), item = (colour: string) => NAMES.map((_, n) => n === at ? colour : ""), list = (...colours: string[]): Drawing => ({ "LI ": colours.map(item) });
     const of = (kind: string, a: Drawing, b: Drawing, again = a) => { const { found, empty, number } = compare(kind, a, again, b); return [[...found], empty, number.length]; };
     expect(of("behaviour", list("red", "red"), list("red")), "behaviour, one taken away").toEqual([[["number of LI ", "2 → 1 elements"]], [], 1]);
+    expect(of("behaviour", list("red"), list("green", "blue")), "behaviour, one added and the old one changed").toEqual([[["number of LI ", "1 → 2 elements"], ["color on LI , kept #0", "red → green"]], [], 1]);
     expect(of("content", list("red"), list("red", "blue")), "content, one added in another colour").toEqual([[["color on LI , new look #1", "red → blue"]], [], 1]);
     expect(of("content", {}, list("red")), "content, empty before").toEqual([[], ["LI : 0 → 1 elements"], 1]);
     expect(of("content", list("red"), {}), "content, empty after").toEqual([[], ["LI : 1 → 0 elements"], 1]);
@@ -436,6 +503,23 @@ describe("every behaviour and content row, drawn in the four places", () => {
     expect(of("behaviour", list("red"), list("red")), "nothing changed").toEqual([[], [], 0]);
     for (const kind of ["behaviour", "content"]) expect(of(kind, list("red"), list("red", "red", "red"), list("red", "red")), `${kind}, 1 and 2 without the value, 3 with it`)
       .toEqual([[], ["LI : 1 and 2 elements without the value"], 0]);
+  });
+
+  it("planted: a row accepted by name is red for any other effect, and so is a held one", () => {
+    const of = (control: string, ...effects: string[]) => effects.filter(e => !expected(control, e)), loop = "part-story/animation/at-the-last-slide", image = "theme-frame/background/background-image";
+    const [line, multi] = Object.keys(HELD_GAP) as [string, string], colour = "background-color on DIV lg-frame-background.lg-frame-bg-style-flat#0 (rgba(0, 0, 0, 0) → rgb(255, 255, 255)) [Choose from the library, page";
+    const good: [string, string][] = [[loop, "number of DIV [loop deck] (0 → 1 elements) [Loop, page 390]"], [image, "number of IMG lg-frame-bg-img (0 → 1 elements) [Choose from the library, page 1280]"], [image, `${colour} 390, the screen of the parts]`],
+      ["part-reviews/style/more-style/stars", "number of svg  (5 → 0 elements) [Hidden, play 390]"], ["part-number/style/show-live-value-above-the-number-field", "number of SPAN  (1 → 2 elements) [sample true, page 390]"], ["part-email/style/link-the-label-to-the-email-box", "number of LABEL lg-label (0 → 1 elements) [sample true, page 390]"]];
+    expect(good.flatMap(([c, e]) => of(c, e))).toEqual([]);
+    const bad: [string, string][] = [[loop, "number of DIV  (5 → 6 elements) [Loop, page 390]"], [loop, "color on DIV #0 (red → blue) [Loop, page 390]"], [image, `${colour} 1280]`], [image, "opacity on IMG lg-frame-bg-img#0 (1 → 0.5) [Choose from the library, page 390]"],
+      ["part-reviews/style/more-style/stars", "number of P  (5 → 0 elements) [Hidden, page 390]"], ["part-number/style/show-live-value-above-the-number-field", "number of SMALL  (0 → 2 elements) [sample true, page 390]"], ["part-email/style/link-the-label-to-the-email-box", "number of LABEL lg-label (1 → 0 elements) [sample true, page 390]"],
+      [line, "margin-top on DIV lg-card-grid#0 (0px → 18px) [off, page 1280]"], [line, "margin-top on DIV lg-card-grid#0 (0px → 12px) [off, canvas 1280]"], [multi, "margin-top on DIV lg-card-grid.lg-multi#0 (0px → 18px) [off, canvas 390]"], ["part-choice/style/corners", "margin-top on DIV lg-card-grid#0 (0px → 18px) [off, canvas 1280]"]];
+    expect(bad.filter(([c, e]) => !of(c, e).length)).toEqual([]);
+    const css = (...v: string[]) => NAMES.map(n => v[TAKEN.indexOf(n)] ?? ""), story = (wrapper: string[]) => deck({ "DIV ": [css("grid", "0px", "minmax(0px, 1fr)")] }, { "DIV ": [css("block", "auto", "none")], "DIV [loop deck]": [wrapper] }).map(([p, how]) => `${p} (${how}) [Loop, canvas 390]`);
+    expect(story(css("grid", "0px", "minmax(0px, 1fr)")), "the wrapper has what the part's box had").toEqual([]);
+    expect(of(loop, ...story(css("block", "0px", "none"))), "the wrapper without its grid").toHaveLength(2);
+    const held: [string, string][] = [[line, "margin-top on DIV lg-card-grid#0 (0px → 18px) [off, canvas 1280]"], [multi, "margin-top on DIV lg-card-grid.lg-multi#0 (0px → 18px) [off, play 1280]"]];
+    expect(held.flatMap(([c, e]) => of(c, e)), "held before the final gate, red in it").toHaveLength(process.env.P05_FINAL === "1" ? 2 : 0);
   });
 
   it("planted: a part whose screen is not reached is not measured; on its own screen the page's scripts draw its look", async () => {
