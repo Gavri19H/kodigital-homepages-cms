@@ -400,7 +400,7 @@ const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] 
 
 /** One row through the real editor (W01c). `drawn`: how its drawing is known. */
 export interface EditorResult { control: string; faults: string[]; drawn: "" | "same record" | "drawn" }
-const EDITOR = "http://localhost";
+const EDITOR = "http://localhost", HIDDEN = "the control is not on its panel";
 
 export async function openAsold() {
   const cam = await camera(), w = await world();
@@ -606,7 +606,7 @@ export async function openAsold() {
     await control.waitFor({ state: "attached" });
     await unfold();
     for (const tab of await page.locator("[data-insp-tab-btn]:visible").all()) { if (await control.isVisible()) break; await tab.click(); await unfold(); }
-    if (!await control.isVisible()) throw new Error("the control is not on its panel");
+    if (!await control.isVisible()) throw new Error(HIDDEN);
     return page;
   }
   /** Sets the value as a person does; returns what the control must show after a reload. Null: it shows this value already. */
@@ -640,11 +640,17 @@ export async function openAsold() {
     const r: EditorResult = { control: row.control, faults: [], drawn: "" }, full = w.read(row.entry), values = valuesOf(row, captures);
     if (typeof values === "string") return { ...r, faults: [`not driven: ${values}`] };
     // Picking the editor's own default clears the old field and stores nothing, which is right; the next value is driven then.
-    for (const v of values) {
-      const one = await editorValue(row, r, full, v, v === values.at(-1) ? values[0]! : values.at(-1)!);
-      if (one) return one;
-    }
-    return { ...r, faults: ["no look was stored for any of its values"] };
+    const drive = async (s: Stored): Promise<EditorResult> => {
+      for (const v of values) {
+        const one = await editorValue(row, r, s, v, v === values.at(-1) ? values[0]! : values.at(-1)!);
+        if (one) return one;
+      }
+      return { ...r, faults: ["no look was stored for any of its values"] };
+    };
+    // The panel hides a control the chosen progress style does not use: another style is stored then.
+    let out = await drive(full);
+    if (row.binding.owner === "frame") for (const frame of w.frames) { if (!out.faults.some(f => f.includes(HIDDEN))) break; out = await drive({ ...full, frame }); }
+    return out;
   }
   /** Null: this value is the control's default, or stored already. */
   async function editorValue(row: MapRow, r0: EditorResult, full: Stored, v: Value, other: Value): Promise<EditorResult | null> {
