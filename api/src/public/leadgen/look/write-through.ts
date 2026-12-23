@@ -421,6 +421,12 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
   return out;
 }
 
+/** A choice of `row` that has no look value ("Medium", "Centre"): saved as a look alone it reads as nothing chosen. */
+export function looklessChoice(row: MapRow, value: unknown): boolean {
+  const key = optionKey(value);
+  return value != null && Object.hasOwn(row.options, key) && !Object.keys(row.options[key]!).length;
+}
+
 const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame");
 
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
@@ -450,11 +456,13 @@ export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, 
 }
 
 /** The funnel's theme_json and frame config with each frame edit written through its row. A companion may also
- *  clear a field on the funnel's own theme. undefined when no edit could be planned. */
+ *  clear a field on the funnel's own theme. undefined when no edit could be planned. `kept`: the lookless choices that
+ *  something below the funnel contradicts; they stay in their frame field, or the value below would show again. */
 export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits: readonly LookEdit[],
-  rows: readonly MapRow[] = MAP_ROWS): { theme: Obj; frame: Obj } | undefined {
+  rows: readonly MapRow[] = MAP_ROWS, kept: readonly LookEdit[] = []): { theme: Obj; frame: Obj } | undefined {
   let out: { theme: Obj; frame: Obj } | undefined;
-  for (const { row, value, selector, prune } of edits) {
+  for (const edit of edits) {
+    const { row, value, selector, prune } = edit;
     const current = out ?? { theme, frame };
     if (prune) {
       out = { ...current, theme: { ...current.theme, looks: mergedLooks(current.theme.looks, prune) } };
@@ -477,11 +485,7 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       else delete next.looks;
     } else continue;
     out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
-    // A choice without look values ("Medium", "Centre") is still a choice: without its field the page template's own
-    // value would show again. A reset (null) stores nothing.
-    const option = value != null && Object.hasOwn(row.options, optionKey(value)) ? row.options[optionKey(value)] : undefined;
-    const home = selector?.path ?? bindingHomes(row)[0];
-    if (option && home && !Object.keys(option).length) out.frame = setPath(structuredClone(out.frame), home, value);
+    if (kept.includes(edit)) out.frame = setPath(structuredClone(out.frame), bindingHomes(row)[0]!, value);
   }
   return out;
 }
