@@ -1,0 +1,146 @@
+// The press of "Look for the whole funnel" (D-75; PLAN-P05 W20, S0 rows 896, 1397, 1398): it writes only the funnel
+// open in Studio, never a saved theme, which other funnels share.
+// Pure: no I/O. funnelOwnBody is ES5, it is embedded in the editor (widgets/r6/p11.ts).
+import { bindingHomes, effectiveLook, rowRoles } from "../../look/project";
+import type { MapRow } from "../../look/map/index";
+import { declareElements } from "../../look/roles";
+import type { LookValues, Looks, RoleId } from "../../look/shape";
+import { lookEntryOf, PART_LOOK_TYPES } from "./looks";
+
+type Obj = Record<string, any>;
+/** The quote's stored area "part_looks": per part kind, its values by dotted part path. */
+export type PartLooks = Record<string, Record<string, unknown>>;
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** The PUT /funnels/:id/theme body that keeps `values` ({ group: { field: value } }) on the funnel itself. On a saved
+ *  theme they stand beside theme_id as the funnel's own values (designs/theme.ts withFunnelOwnValues), where an object
+ *  field replaces the saved theme's whole, so it starts from what the funnel shows now. `reply` = GET
+ *  /funnels/:id/theme; `saved` = the saved theme's record, null when it was deleted (the funnel then has no theme). */
+export function funnelOwnBody(reply: Obj, saved: Obj | null, values: Obj): { theme_json: Obj } {
+  var theme = reply.theme || {};
+  var ref = typeof theme.theme_id === "string";
+  var stored = ref ? reply.own || {} : theme;
+  var next = ref ? (saved ? { theme_id: theme.theme_id } : {}) as Obj : JSON.parse(JSON.stringify(theme));
+  Object.keys(values).forEach(function (group) {
+    var own = stored[group] || {}, under = (ref && saved && saved[group]) || {};
+    next[group] = Object.assign({}, own);
+    Object.keys(values[group]).forEach(function (field) {
+      var value = values[group][field];
+      next[group][field] = value && typeof value === "object"
+        ? Object.assign({}, own[field] === undefined ? under[field] : own[field], value) : value;
+    });
+  });
+  return { theme_json: next };
+}
+
+export interface FunnelLookPress {
+  /** Per element kind, what the funnel's own looks take; the part gives up the same keys in the same save. */
+  carried: Looks;
+  /** The quote's part_looks after the press; the input itself when nothing moves. */
+  partLooks: PartLooks;
+}
+
+function readPath(record: unknown, path: string): unknown {
+  let at = record;
+  for (const key of path.split(".")) {
+    if (!isObj(at) || !Object.hasOwn(at, key)) return undefined;
+    at = at[key];
+  }
+  return at;
+}
+
+function write(record: Obj, path: string, value: unknown): void {
+  const keys = path.split(".");
+  let at = record;
+  for (const key of keys.slice(0, -1)) at = isObj(at[key]) ? at[key] : (at[key] = {});
+  at[keys.at(-1)!] = structuredClone(value);
+}
+
+/** Every path a row's old value can stand at. */
+function homes(row: MapRow): string[] {
+  const b = row.binding;
+  return [...new Set([...bindingHomes(row), ...Object.values(b?.typePaths ?? {}), ...(b?.fields ?? []).map(f => f.path),
+    ...(b?.valueMap ?? []).map(e => e.path), ...(b?.owns ?? [])])].filter((p): p is string => !!p && !p.includes("$"));
+}
+
+/** What an old value draws through its row alone, as "role key". */
+function drawnBy(row: MapRow, node: Obj): string[] {
+  return rowRoles(row).flatMap(role =>
+    Object.keys(effectiveLook(role, { old: { part: { node } }, rows: [row] })).map(key => `${role} ${key}`));
+}
+
+/** One entry without the values whose every look key is in `replaced`. All its other values stay as stored. */
+function prune(entry: Record<string, unknown>, rows: readonly MapRow[], replaced: ReadonlySet<string>): Record<string, unknown> {
+  const node: Obj = {};
+  for (const [path, value] of Object.entries(entry)) write(node, path, value);
+  const goes = new Set(rows.filter(row => {
+    const drawn = row.kind === "look" ? drawnBy(row, node) : [];
+    return drawn.length > 0 && drawn.every(at => replaced.has(at));
+  }));
+  // A value another setting also reads, whole or a piece of it, stays until that setting is carried too.
+  const kept = rows.filter(row => !goes.has(row)).flatMap(homes);
+  const out = structuredClone(entry);
+  for (const leaf of [...goes].flatMap(homes)) {
+    if (kept.some(path => path === leaf || path.startsWith(leaf + "."))) continue;
+    for (const top of Object.keys(out)) {
+      if (top === leaf) delete out[top];
+      else if (leaf.startsWith(top + ".") && isObj(out[top])) {
+        if (remove(out[top], leaf.slice(top.length + 1).split(".")) && Object.keys(out[top]).length === 0) delete out[top];
+      }
+    }
+  }
+  return out;
+}
+
+/** Deletes the leaf and every group it leaves empty; false when it was not there. */
+function remove(record: Obj, keys: string[]): boolean {
+  const [key, ...rest] = keys as [string, ...string[]];
+  if (!Object.hasOwn(record, key)) return false;
+  if (!rest.length) return delete record[key];
+  if (!isObj(record[key]) || !remove(record[key], rest)) return false;
+  if (Object.keys(record[key]).length === 0) delete record[key];
+  return true;
+}
+
+function merged(under: Obj, over: Obj): Obj {
+  const out: Obj = { ...under };
+  for (const [key, value] of Object.entries(over)) out[key] = isObj(out[key]) && isObj(value) ? merged(out[key], value) : value;
+  return out;
+}
+
+/** The press on one part. `kinds` = look/funnel-look-roles.json; `look` = the part's own values by path, as the editor
+ *  sends them; `others` = the own looks of the quote's other funnels. No listed kind on the part: today's write. */
+export function planFunnelLookPress(input: {
+  node: Obj; look: Record<string, unknown>; kinds: readonly RoleId[]; rows: readonly MapRow[];
+  partLooks: PartLooks; others: readonly (Looks | undefined)[];
+}): FunnelLookPress {
+  const { node, look, rows, partLooks, others } = input;
+  const entry = lookEntryOf(PART_LOOK_TYPES, node);
+  if (!entry) throw new Error("This kind of part has no funnel look.");
+  const own = rows.filter(r => r.entry === entry && r.binding?.owner === "part");
+  // Only what the press takes today: a part's place and its words are never the funnel's look (look-units.ts).
+  const taken = (row: MapRow) => homes(row).some(home => Object.keys(look).some(path => home === path || home.startsWith(path + ".")));
+  const carried: Looks = {};
+  for (const role of new Set(declareElements(entry).map(el => el.role).filter(r => input.kinds.includes(r)))) {
+    const placed = own.filter(r => r.kind === "look" && rowRoles(r).includes(role));
+    const movable = new Set(placed.filter(taken).flatMap(row => drawnBy(row, node)));
+    const values = effectiveLook(role, { ...(isObj(node["look"]) && { node: node["look"] as Looks }), old: { part: { node } }, rows: own });
+    // A value set in the look panel has no old field: it is carried unless it is the part's place.
+    const keep = Object.entries(values).filter(([key]) => movable.has(`${role} ${key}`) || !key.startsWith("place."));
+    if (keep.length) carried[role] = Object.fromEntries(keep) as LookValues;
+  }
+  const keys = Object.entries(carried).flatMap(([role, values]) => Object.keys(values as LookValues).map(key => [role, key] as const));
+  if (!keys.length) return { carried, partLooks: { ...partLooks, [entry]: look } };
+  const here = new Set(keys.map(([role, key]) => `${role} ${key}`));
+  const everywhere = new Set(keys.filter(([role, key]) => others.every(looks =>
+    isObj(looks?.[role]) && Object.hasOwn(looks[role] as Obj, key))).map(([role, key]) => `${role} ${key}`));
+  const next: PartLooks = {};
+  for (const [name, values] of Object.entries(partLooks)) {
+    const left = prune(values, rows.filter(r => r.entry === name && r.binding?.owner === "part"), everywhere);
+    if (Object.keys(left).length) next[name] = left;
+  }
+  // What this press does not carry is stored as today, beside the values of the same group that stay.
+  const rest = prune(look, own, here);
+  if (Object.keys(rest).length) next[entry] = merged(next[entry] ?? {}, rest);
+  return { carried, partLooks: next };
+}

@@ -6,6 +6,8 @@ import {
 import { RATING_STARS } from "../../../../../public/leadgen/dynamic/l6/rating";
 import { MAX_SHOWN } from "../../../../../public/leadgen/dynamic/reviews/model";
 import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS, TOAST_TEXT_PX } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
+import { funnelOwnBody } from "../../../../../public/leadgen/dynamic/r6-m02/funnel-look";
+import { embedFn } from "../../../embed-fn";
 import { registerInspectorWidget } from "../../adapter";
 import { groups as afterAnswerEditors } from "../../../dynamic/l2/after-answer";
 import {
@@ -622,6 +624,7 @@ registerInspectorWidget({
         .catch(function (error) { tSay(view, error.message || 'The look could not be saved.'); });
     });
   }
+  var funnelOwnBody = ${embedFn(funnelOwnBody)};
   function funnelLook(view, reset) {
     var toast = toastRead(view);
     if (reset) {
@@ -638,58 +641,31 @@ registerInspectorWidget({
     if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.'); return; }
     var values = {};
     picked.forEach(function (key) { values[themeToast[key]] = toast[key]; });
-    // The funnel default is the theme's Short messages (dyn.toast). From a funnel: that funnel. From the Sections list
-    // (C-9): every funnel that uses this section (GET /sections/:id/usage).
-    var root = document.querySelector('[data-insp-root]');
-    var quote = root && root.getAttribute('data-insp-quote-id');
-    var studioState = window.__LG_INSPECTOR__.studio && window.__LG_INSPECTOR__.studio.state && window.__LG_INSPECTOR__.studio.state();
-    var section = studioState && studioState.public_id;
-    tSay(view, 'Finding the funnels…');
-    var funnels = quote
-      ? libraryCall('quotes/' + encodeURIComponent(quote) + '/funnels', { credentials: 'same-origin' }).then(function (body) {
-          return (body && body.items || []).map(function (item) { return item.public_id; });
-        })
-      : section ? libraryCall('sections/' + encodeURIComponent(section) + '/usage', { credentials: 'same-origin' }).then(function (body) {
-          var ids = [];
-          (body && body.usage && body.usage.variants || []).forEach(function (row) {
-            if (row.funnel_public_id && ids.indexOf(row.funnel_public_id) === -1) ids.push(row.funnel_public_id);
-          });
-          return ids;
-        }) : Promise.resolve([]);
-    funnels.then(function (ids) {
-      if (!ids.length) { tSay(view, 'No funnel uses this section yet. Add it to a funnel to set its default.'); return null; }
-      return Promise.all(ids.map(function (id) {
-        return libraryCall('funnels/' + encodeURIComponent(id), { credentials: 'same-origin' });
-      })).then(function (rows) {
-        var names = rows.map(function (row) { return row.funnel_name || row.public_id; });
-        if (!window.confirm('Use this toast look for every answer toast in ' + names.join(', ') +
-          '? Toasts that set their own look keep it. A saved theme changes for every funnel that uses it.')) { tSay(view, ''); return null; }
-        tSay(view, 'Saving the funnel default…');
-        var themes = Object.create(null);
-        return rows.reduce(function (chain, row) {
-          return chain.then(function () {
-            var theme = row.theme_json && typeof row.theme_json === 'object' ? row.theme_json : {};
-            var keys = Object.keys(theme);
-            if (keys.length === 1 && typeof theme.theme_id === 'string') {
-              if (themes[theme.theme_id]) return;
-              themes[theme.theme_id] = true;
-              return libraryCall('themes/' + encodeURIComponent(theme.theme_id), { credentials: 'same-origin' }).then(function (body) {
-                var current = body && body.item && body.item.dyn && body.item.dyn.toast || {};
-                var merged = Object.assign({}, current, values);
-                return libraryCall('themes/' + encodeURIComponent(theme.theme_id), { method: 'PATCH', credentials: 'same-origin',
-                  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dyn: { toast: merged } }) });
-              });
-            }
-            var next = cloneRecord(theme);
-            next.dyn = next.dyn && typeof next.dyn === 'object' ? next.dyn : {};
-            next.dyn.toast = Object.assign({}, next.dyn.toast || {}, values);
-            return libraryCall('funnels/' + encodeURIComponent(row.public_id) + '/theme', { method: 'PUT', credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme_json: next }) });
-          });
-        }, Promise.resolve()).then(function () { return names; });
-      });
-    }).then(function (names) {
-      if (names) tSay(view, 'Saved as the funnel default for answer toasts in ' + names.join(', ') + '.');
+    // The funnel default is the theme's Short messages (dyn.toast), kept on the one funnel open in Studio (S0 rows 896
+    // and 1397): beside its saved theme, never in it.
+    var context = window.__LG_INSPECTOR__.funnelContext;
+    tSay(view, 'Finding the funnel…');
+    (context ? context() : Promise.resolve(null)).then(function (funnel) {
+      if (!funnel) { tSay(view, 'No funnel uses this section yet. Add it to a funnel to set its default.'); return null; }
+      var name = funnel.funnel_name || funnel.public_id;
+      if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
+      tSay(view, 'Saving the funnel default…');
+      var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
+      return libraryCall(themeUrl, { credentials: 'same-origin' }).then(function (reply) {
+        var id = reply.theme && reply.theme.theme_id;
+        // Only a deleted saved theme (404) counts as none: any other failure must not drop the funnel's theme.
+        var saved = id ? fetch('/api/admin/leadgen/themes/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (response) {
+          if (response.status === 404) return null;
+          if (!response.ok) throw new Error('The saved theme could not be read. HTTP ' + response.status);
+          return response.json().then(function (body) { return body.item; });
+        }) : Promise.resolve(null);
+        return saved.then(function (record) {
+          return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(funnelOwnBody(reply, record, { dyn: { toast: values } })) });
+        });
+      }).then(function () { return name; });
+    }).then(function (name) {
+      if (name) tSay(view, 'Saved as the funnel default for answer toasts in ' + name + '.');
     }, function (error) { tSay(view, (error && error.message) || 'The funnel default could not be saved.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {
