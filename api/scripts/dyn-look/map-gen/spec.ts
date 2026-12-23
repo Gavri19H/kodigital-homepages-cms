@@ -90,8 +90,10 @@ function bindingOf(rule: FamilyRule, u: UniverseRow): MapBinding {
   const code = codeBinding(u);
   const items = rule.item_path && rule.rows ? list(rule.rows).map(name => rule.item_path!.replace("$row", name)) : list(rule.item_path);
   const written = uniq(Object.values(rule.old_writes ?? {}).flatMap(w => Object.keys(w)));
-  const own = codePaths(code);
-  const proof = own.length ? undefined : bindingEvidence(u);
+  const named = codePaths(code);
+  const proof = named.length && !written.length ? undefined : bindingEvidence(u);
+  // The code can name one field of a picker that writes two (part-choice/style/look).
+  const own = named.length ? uniq([...named, ...proof?.paths ?? []]) : named;
   const stores = own.length ? own : proof?.paths ?? [];
   if (stores.length) for (const [option, w] of Object.entries(rule.old_writes ?? {})) {
     if (!Object.keys(w).some(p => stores.some(o => touches(o, p)))) throw new Error(`old_writes ${option} writes ${Object.keys(w).join(", ") || "nothing"}; the control stores ${stores.join(", ")}`);
