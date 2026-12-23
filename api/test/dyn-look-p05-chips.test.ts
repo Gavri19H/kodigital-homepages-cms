@@ -37,6 +37,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("a chip do
   async function panel(entry: string, role: string) {
     const { page } = editor;
     await editor.open(entry, 1280);
+    await editor.tab("Style"); // the look panel stands on the picked part's Style tab
     const ready = () => page.locator(`${PANEL} [data-here-role]:enabled`).first().waitFor();
     await ready();
     if (await page.locator(`${PANEL} [data-here-role]`).inputValue() !== role) {
