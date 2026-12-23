@@ -8,9 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
-import { ROOT, closePages, counts, measure, part as plain } from "./helpers/dyn-look-p05-draw";
+import { ROOT, closePages, counts, measure, part as plain, scriptOf, visitorPage } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
-import { lookFixture } from "./helpers/dyn-look-places";
+import { drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 import { miniDocument } from "./helpers/mini-dom";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -63,6 +63,30 @@ describe.skipIf(!hasSqlite)("in the editor and on the visitor page", () => {
   };
   const drawn = async (part: Obj) => Object.fromEntries(Object.entries(await measure([ROOT(part.question_id)], lookFixture({ parts: [part] })))
     .filter(([where]) => where.startsWith("page ")).map(([where, [drawing]]) => [where, drawing!]));
+  /** Goes to the part's screen on the visitor page; gives back after how many milliseconds its fill was finished. With `popup`
+   *  the page says after 300 ms that a pop-up opened and after 3,000 ms that it closed (the two moments the pop-up code sends). */
+  const filled = async (part: Obj, width: number, popup = false): Promise<number> => {
+    const root = ROOT(part.question_id), html = visitorPage((await drawFourPlaces(lookFixture({ parts: [part] }), width)).page, [root]);
+    const page = await editor.page.context().browser()!.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.route("**/*", route => {
+        const { pathname } = new URL(route.request().url()), script = scriptOf(pathname.split("/").pop()!);
+        return pathname === "/" ? route.fulfill({ contentType: "text/html", body: html })
+          : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
+      });
+      await page.goto("https://p05.invalid/", { waitUntil: "load" });
+      return await page.evaluate(([where, waits]) => new Promise<number>((done, fail) => {
+        const w = globalThis as any, e = w.p05Engine, own = w.document.querySelector(where);
+        const index = e.config.sections.findIndex((_: unknown, i: number) => e.sectionEl(i)?.contains(own));
+        if (!own || index < 0 || !e.sectionEl(index).hidden) return fail(new Error("the part must stand on a screen that is not shown yet"));
+        const start = w.performance.now(), say = (name: string) => w.dispatchEvent(new w.CustomEvent(name, { detail: { popup: "made-up" } }));
+        w.document.addEventListener("lg:visual-finished", () => done(w.performance.now() - start), { once: true });
+        w.setTimeout(() => fail(new Error("the fill never finished")), 15_000);
+        e.goTo(index);
+        if (waits) { w.setTimeout(() => say("popup_shown"), 300); w.setTimeout(() => say("popup_closed"), 3_000); }
+      }), [root, popup] as const);
+    } finally { await page.close(); }
+  };
   /** Puts a plain part of the entry on its screen; gives back the way to restore the old one. */
   const start = (entry: string) => {
     const old = editor.part(entry), part = { ...plain(entry, 1), question_id: old.question_id, ...(old.internal_field !== undefined && { internal_field: old.internal_field }) };
@@ -112,6 +136,11 @@ describe.skipIf(!hasSqlite)("in the editor and on the visitor page", () => {
         expect(after.props.fill).toEqual({ ...before.props.fill, messages: ["Looking at your answers"], seconds: 2.5, pause_for_popup: true });
         expect({ ...after.props, fill: null }, "nothing else moved").toEqual({ ...before.props, fill: null });
         for (const [where, drawing] of Object.entries(await drawn(after))) expect(counts(plainDrawing[where]!, drawing), `the message on ${where}`).not.toEqual([]);
+        // The seconds: 1 as long as nothing is set, 2.5 now. The pause: the pop-up closes at 3 s, so a fill that waits ends after that.
+        expect(await filled(before, width), "nothing set: one second").toBeLessThan(2_300);
+        expect(await filled(after, width), "2.5 seconds").toBeGreaterThan(2_400);
+        expect(await filled(before, width, true), "nothing set: no pause").toBeLessThan(2_900);
+        expect(await filled({ ...after, props: { ...after.props, fill: { ...after.props.fill, seconds: 1 } } }, width, true), "it waits for the pop-up").toBeGreaterThan(3_000);
         await show(entry, width, "Content");
         expect(await row(MESSAGES).locator("li input").first().inputValue()).toBe("Looking at your answers");
         await editor.tab("Animation");
