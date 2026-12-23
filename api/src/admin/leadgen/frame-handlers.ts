@@ -53,6 +53,8 @@ import { mintPublicId } from "../../leadgen/ids";
 // projection's effective_tokens.
 import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelRunsDynEngine } from "./sections-handlers";
+import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
+
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
@@ -169,8 +171,6 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
   }
   return recordJson(c, funnel.frame_config_json, projection, funnel.theme_json);
 }
-
-import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
 export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");

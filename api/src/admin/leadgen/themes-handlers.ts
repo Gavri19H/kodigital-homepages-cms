@@ -14,6 +14,7 @@
 // (§10 defines no such gate), so plain field errors are the right shape here.
 
 import { readJsonBody, type AdminContext } from "./offers-handlers";
+import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 import {
   THEME_BUTTON_LAYOUTS,
   THEME_BUTTON_SELECTED_STYLES,
@@ -762,8 +763,6 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const warning = await refreshThemeConsumers(c, id, "leadgen.theme.create");
   return c.json({ item: record, items: Object.values(next), ...(warning && { cache_refresh_warning: warning }) }, 201);
 }
-
-import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
 export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const id = (c.req.param("id") ?? "").trim();
