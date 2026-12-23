@@ -516,10 +516,11 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           picker.className = "form-select"; picker.hidden = true;
           picker.setAttribute("aria-label", "Funnel to use this look");
           type Funnel = { quote_id: number; name: string; looks: Record<string, Record<string, unknown>> };
-          // The funnel of the open path (quote_id), else every funnel that uses the section (C-9), as M02 lists them.
+          // The funnel of the open path (quote_id) when it uses the section, else every funnel that does (C-9, S-8327dc3d).
           const funnels = async () => {
-            const query = ctx.quoteId ? "quote=" + encodeURIComponent(ctx.quoteId)
-              : "section=" + encodeURIComponent(api.studio!.state().public_id);
+            const section = api.studio!.state().public_id;
+            const query = [ctx.quoteId && "quote=" + encodeURIComponent(ctx.quoteId), (section || !ctx.quoteId) && "section=" + encodeURIComponent(section)]
+              .filter(Boolean).join("&");
             const list = (await call("dyn/r6-m02/part-looks?" + query)).funnels as Funnel[];
             return list.map(funnel => [funnel.quote_id, funnel.name || "Funnel " + funnel.quote_id] as [number, string]);
           };
