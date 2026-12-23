@@ -7,6 +7,7 @@ import { herePlan, hereView } from "../src/admin/leadgen/looks-copy/here";
 import { differentHereModule } from "../src/admin/leadgen/looks-copy/studio";
 import * as presets from "../src/public/leadgen/components/presets";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { roleSelectors } from "../src/public/leadgen/look/roles";
 import { fakeDocument, one } from "./helpers/dyn-look-s6-dom";
 
 /** The page's class of each element (look/roles/<role>.ts). */
@@ -54,10 +55,23 @@ it.each([
   ["car make as buttons", car("ButtonAnswerGroup", "make"), "answer_card", "Answer card", null],
   ["car year as buttons", car("ButtonAnswerGroup", "year"), "answer_card", "Answer card", null],
   ["car make as cards", car("ImageCardAnswerGrid", "make"), "answer_card", "Answer card", null],
+  // From-To draws a track and two fields; S0 (REQUESTS line 1932): it opens on the fields.
+  ["a slider from-to", slider("from_to"), "input", "Input field", null],
 ] as const)("%s opens on an element it draws", async (_name, part, role, label, notDrawn) => {
   const html = (presets as any)[`render${part.type}`]({ ...part, question_id: "chosen", internal_field: "field" }, getFunnelDesign(),
     { headline_text: "", subheadline_text: null, vehicle });
   expect(html, "the page draws the wanted element").toMatch(DRAWN[role]!);
   if (notDrawn) expect(html, "the page does not draw the other one").not.toMatch(DRAWN[notDrawn]!);
   expect(await opensOn(part)).toEqual({ role, label, asked: [role] });
+});
+
+// REQUESTS line 1871: the dial's ring and handle have no element of their own yet, so no element is right for it and it keeps the
+// opening it has. When P06 gives the dial its elements, the first two lines go red: then it must open on one of those.
+it("the dial draws none of the slider's elements yet, and keeps its opening", async () => {
+  const part = slider("radial");
+  const html = presets.renderNumberRangeQuestion({ ...part, question_id: "chosen", internal_field: "field" } as never, getFunnelDesign());
+  expect(html).toContain('class="lg-range-radial-outer"');
+  for (const role of ["slider", "slider_fill", "slider_handle", "input"]) for (const selector of roleSelectors(role).filter(x => /^\.[\w-]+$/.test(x)))
+    expect(html, `${role} ${selector}`).not.toMatch(new RegExp(`class="(?:[^"]* )?${selector.slice(1)}(?: [^"]*)?"`));
+  expect(await opensOn(part)).toEqual({ role: "input", label: "Input field", asked: ["input"] });
 });
