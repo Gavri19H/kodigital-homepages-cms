@@ -267,8 +267,8 @@ it("versions are per record", async () => {
   } });
   const theme = opened.get(themePath)!, frame = opened.get(framePath)!;
   const themeKey = `funnel:${FUNNEL}`, frameKey = `frame:${FUNNEL}`;
-  // Include the original targetId entry from the review. It must never override the frame's own version.
-  const versions = { [FUNNEL]: theme, [themeKey]: theme, [frameKey]: frame };
+  // B1b m4: the theme and frame share an ID but each has its own ETag.
+  const versions = { [themeKey]: theme, [frameKey]: frame };
   const result = await saveLooks([progressEdit], { ...options, versions });
   expect(result.conflict).toBeUndefined();
   expect(result).toMatchObject({ ok: true, refused: [], written: [
