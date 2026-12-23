@@ -370,7 +370,7 @@ it("dispatches each funnel-default action from its own button without touching t
   expect(looks.querySelectorAll("[data-insp-action]")).toHaveLength(0);
   const rows = [
     ["style/look-for-the-whole-funnel", [
-      ["Use this look for every part of this kind", "look-funnel-default"], ["Back to the funnel default", "look-funnel-reset"],
+      ["Use for whole funnel", "look-funnel-default"], ["Reset to theme", "look-funnel-reset"],
     ]],
   ] as const;
   const calls: string[] = [];

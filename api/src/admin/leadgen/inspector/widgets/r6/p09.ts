@@ -12,6 +12,7 @@
 // Untouched controls never collect, so an untouched Save writes nothing (engine binder: only touched ids collect).
 import { COMPONENT_CATALOG } from "../../../../../public/leadgen/components/registry";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../../public/leadgen/designs/theme";
+import { FUNNEL_LOOK_HINT, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { popupPanels } from "../../../../../public/leadgen/dynamic/l7/popups-model";
 import {
   HEIGHT_PX, NUDGE, POPUP_APPEAR, POPUP_BUTTON_LOOKS, POPUP_BUTTONS, POPUP_CLOSE, POPUP_HEIGHTS, POPUP_LOOK_FIELDS,
@@ -846,26 +847,21 @@ const script = String.raw`
         var lookRow = slot.closest && slot.closest('[data-insp-control]');
         if (lookRow) lookRow.hidden = false;
         var row2 = p09El(slot, 'div', undefined, 'r6p09-row');
-        var useLook = p09Button(row2, 'Use this look for every part of this kind');
-        var back = p09Button(row2, 'Back to the funnel default');
+        var useLook = p09Button(row2, '${USE_CAPTION}');
+        var back = p09Button(row2, '${RESET_CAPTION}');
         var which = p09El(slot, 'select', undefined, 'form-select');
         which.setAttribute('aria-label', 'Funnel to use this look');
         which.hidden = true;
         var note = p09El(slot, 'small', 'Loading the funnel…');
         note.setAttribute('role', 'status');
         var funnels = null;
-        var funnelQuery = quote ? 'quote=' + encodeURIComponent(quote)
-          : 'section=' + encodeURIComponent((p09Section() && p09Section().public_id) || '');
-        function describe(look) {
-          return Object.keys(look).map(function (path) { return path.replace('dyn.popup_part.', '') + ': ' + JSON.stringify(look[path]); }).join(' · ');
-        }
+        // Quote and section together: the route then returns the quote only when it uses the section (S-8327dc3d).
+        var sectionId = (p09Section() && p09Section().public_id) || '';
+        var funnelQuery = [quote && 'quote=' + encodeURIComponent(quote), (sectionId || !quote) && 'section=' + encodeURIComponent(sectionId)]
+          .filter(Boolean).join('&');
         function showDefault() {
           if (!funnels) return;
-          if (!funnels.length) { note.textContent = 'No funnel uses this pop-up yet.'; return; }
-          note.textContent = funnels.map(function (f) {
-            var look = f.looks && f.looks['part-popup'];
-            return (f.name || ('Funnel ' + f.quote_id)) + ': ' + (look ? 'funnel default ' + describe(look) : 'no funnel default for pop-ups yet');
-          }).join(' | ');
+          note.textContent = funnels.length ? ${jsonForScriptTag(FUNNEL_LOOK_HINT)} : 'No funnel uses this pop-up yet.';
         }
         p09Request('/dyn/r6-m02/part-looks?' + funnelQuery).then(function (body) {
           if (slot.p09 !== view) return;
