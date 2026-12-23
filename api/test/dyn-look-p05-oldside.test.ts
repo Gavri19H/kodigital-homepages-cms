@@ -46,8 +46,8 @@ describe("W01b: a spec's old_writes against the captured save", () => {
   });
 });
 
-/** What the old editor cannot store, so no capture can exist: a whole row (null) or one option, with the reason, each read in
- *  the old code. Nothing else may be missing; a line whose capture does turn up must leave this list. */
+/** What the old editor cannot store, or what was not tried because it may not be pressed here, so no capture can exist: a whole row (null) or one option,
+ *  with the reason, each read in the old code. Nothing else may be missing; a line whose capture does turn up must leave this list. */
 const DRAG = "Custom (drag the edge)", CARD_ONLY = "the editor offers it on a Card only (dynamic/l3/container.ts:985)";
 const NOT_OFFERED: readonly (readonly [control: string, option: string | null, why: string])[] = [
   ["part-group/style/card-colour", null, CARD_ONLY],
@@ -59,6 +59,7 @@ const NOT_OFFERED: readonly (readonly [control: string, option: string | null, w
   // Tried in the browser by P05-OLD (REPORT-P05-w1-p07-shell.md), not seen in the code.
   ...["part-number/style/more-style/height", "part-tick-box/style/more-placement/height"].map(control => [control, DRAG,
     "the handle measures a field that is not drawn, so dragging it stores nothing"] as const),
+  ["theme-frame/logos/images/btns-6", null, "not tried, although the old editor offers it: Generate asks an outside service for a picture and nothing may leave this Mac; the row itself stores no look (inspector/spec/screens-theme.ts:2067)"],
 ];
 /** A read-only row stores nothing, whatever options it shows: its one proof is that the record is unchanged after a save (PLAN-P05 W01b). */
 const READ_ONLY = "read-only";
