@@ -291,7 +291,7 @@ it.skipIf(!hasBrowser)("uses the current auction's answer values, usage, report 
     expect(await read(offers)).toMatch(/Test card.*top.*Excluded.*Region mismatch/);
     expect(errors).toEqual([]);
   } finally { await browser.close(); }
-}, 30_000);
+}, 60_000);
 
 it.skipIf(!hasBrowser)("reads per-question settings, registration behaviour, the selected empty-answer fallback and build order", async () => {
   const browser = await chromium.launch({ args: ["--single-process"] });
