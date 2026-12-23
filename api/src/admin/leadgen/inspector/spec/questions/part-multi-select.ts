@@ -64,6 +64,7 @@ const bindings: Record<ControlId, Binding> = {
   [control("least-picks")]: existing("props.min", "ui-section-studio.ts:10706", { absentOption: "", number: { min: 0, step: 1 } }),
   [control("most-picks")]: existing("props.max", "ui-section-studio.ts:10706", { absentOption: "", number: { min: 0, step: 1 } }),
   [control("if-the-answer-is-wrong-too-few-picked-say")]: existing("props.error_text", "components/content-schema.ts:2819", { absentOption: "" }),
+  [control("question-label")]: existing("props.label", "presets.ts labelLine", { absentOption: "" }),
   [control("help-line-under-the-answers")]: existing("props.helper", "ui-section-studio.ts:478", { absentOption: "" }),
   [control("answer-order")]: {
     kind: "scalar", owner: "part", key: "K5a-01", path: "props.dyn.answer_order.order", seed: "drawn",
