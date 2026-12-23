@@ -121,7 +121,9 @@ for (const pair of pairs) describe(`B1c · ${pair.entry} · ${pair.role}`, () =>
       await pick(last);
       const saved = reload(db)[0]![role]!;
       expect(saved).toMatchObject({ [last.key]: last.stored });
-      expect(Object.hasOwn(saved, first.key)).toBe(false);
+      // X64: exact height writes a zero minimum over the chip's minimum.
+      if (label === "a" && first.key === "size.min_height") expect(saved[first.key]).toBe(0);
+      else expect(Object.hasOwn(saved, first.key)).toBe(false);
     });
   }
 
