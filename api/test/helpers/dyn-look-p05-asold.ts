@@ -315,7 +315,7 @@ function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
     content = (asked(() => lookSaveRequests(planLookSave(input)))[0]!.body as Obj).content_json;
   }
   const look = content.components[0];
-  leftOver(ownedPaths(row).map(typed), old, look);
+  leftOver([...new Set([...ownedPaths(row), ...v.writes.map(w => w.path)].map(typed))], old, look); // every field the old editor wrote, named by the row or not
   return { bare, old, look };
 }
 
@@ -476,6 +476,13 @@ export function pairVerdict(first: Differences, second: Differences, third: Diff
 }
 const UNSTEADY = "its drawings do not repeat: ";
 interface Compared { once?: string[]; changes: Change[]; moved: boolean; hides?: boolean; missing?: string; pushed?: boolean }
+/** A value drawn again alone is judged by that drawing. What the drawing beside other copies said and this one doesn't is named, never
+ *  dropped: a row with such a text is held. `alone` is undefined when the value could not be drawn alone. */
+export function besideOthers(seen: Pick<Compared, "changes" | "once" | "missing"> | undefined, alone: Pick<Compared, "changes"> | undefined): string[] {
+  const only = (seen?.changes ?? []).filter(c => !alone?.changes.some(a => a.where === c.where && a.property === c.property));
+  return [...only.map(c => `beside other copies only: ${c.where}, ${c.property}: ${c.old} / ${c.look}`.slice(0, 300)),
+    ...(seen?.once ?? []).map(t => `beside other copies: ${t}`), ...seen?.missing?.startsWith(UNSTEADY) ? [`beside other copies: ${seen.missing}`] : []];
+}
 const hasState = (u: Unit, state: string) => u.row.look_kind === "state" && statesOf(u.row).includes(state);
 const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] === b.rect![1];
 
@@ -553,9 +560,10 @@ export async function openAsold() {
           const third = units.some((_u, n) => unsure(n)) ? await Promise.all([shoot("old", state), shoot("look", state)]).then(([o, l]) => differs(o, l, unsure)) : undefined;
           for (const [n, u] of units.entries()) {
             if (!again(n)) continue;
-            if (!old2.seen[n]!.rect || !look2.seen[n]!.rect) out[n]!.missing ??= `${UNSTEADY}the part is gone in a repeat on ${where}`;
+            const unsteady = (text: string) => { if (!out[n]!.missing?.startsWith(UNSTEADY)) out[n]!.missing = `${UNSTEADY}${text} on ${where}`; }; // before any other reason: a later pass clears those
+            if (!old2.seen[n]!.rect || !look2.seen[n]!.rect) unsteady("the part is gone in a repeat");
             const said = pairVerdict(first[n]!, second[n]!, unsure(n) ? third![n] : undefined, noise[n]!), at = `${u.option}, ${where}${state ? `, ${state}` : ""}`;
-            if (said.unsteady.length) out[n]!.missing ??= `${UNSTEADY}${said.unsteady[0]} on ${where}`;
+            if (said.unsteady.length) unsteady(said.unsteady[0]!);
             if (said.once.length) (out[n]!.once ??= []).push(...said.once.map(t => `${at}, ${t}`));
             for (const [property, [was, now]] of said.changes) {
             // A copy pushed down by a longer one above it stands on another piece of the page's background: drawn again elsewhere.
@@ -615,10 +623,9 @@ export async function openAsold() {
         if (v && !v.pushed && !(v.missing && batch.length > 1)) { take(units[n]!, v, moved); continue; }
         await attempt(x.row, x.v.option, async () => {
           const unit = { ...units[n]!, root: rootOf(`${x.sides.old.question_id}_p0`) };
-          const alone = (await compare(await drawSides(entry, sidesOf([x])), [unit], leaves(entry)))[0]!;
-          // Alone decides. What differed only beside other copies is named, never dropped in silence.
-          const beside = (v?.changes ?? []).filter(c => !alone.changes.some(a => a.where === c.where && a.property === c.property)).map(c => `beside other copies only: ${c.where}, ${c.property}: ${c.old} / ${c.look}`.slice(0, 300));
-          if (beside.length) (alone.once ??= []).push(...beside);
+          let alone: Compared | undefined;
+          try { alone = (await compare(await drawSides(entry, sidesOf([x])), [unit], leaves(entry)))[0]!; }
+          finally { const said = besideOthers(v, alone); if (said.length) (results.get(x.row.control)!.once ??= []).push(...said); }
           take(unit, alone, moved);
         });
       }
@@ -649,7 +656,7 @@ export async function openAsold() {
       const records = scope === "theme" ? { theme: { theme: old.theme } } : { funnel: { theme: old.funnelTheme, frame: old.frame } };
       if (!inputsFor(row, v, { scope, targetId, current: null }, records).length && !isDeepStrictEqual(at(old, row.binding.owner), at(bare, row.binding.owner))) throw new CannotDraw(NO_LOOK);
       const look = await w.saveRecords(entry, old, scope, current => inputsFor(row, v, { scope, targetId, current }, records));
-      leftOver(ownedPaths(row), at(old, row.binding.owner), at(look, row.binding.owner));
+      leftOver([...new Set([...ownedPaths(row), ...v.writes.filter(w => w.owner === row.binding.owner).map(w => w.path)])], at(old, row.binding.owner), at(look, row.binding.owner));
       take(unit, (await compare(await drawSides(entry, { old, look, bare }), [unit], leaves(entry)))[0]!, moved);
     });
   }
