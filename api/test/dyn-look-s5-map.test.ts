@@ -162,7 +162,9 @@ function parityProblems(entry: string, rows: unknown, expected: string[]): strin
     // S0 X20: a visual control the v1 shape cannot draw yet is an UNMAPPED look — kind "", its role named, no keys,
     // why "X20: …" (S2's own rows use this form; I5 counts it; G2 needs it mapped). Anything else must have a kind.
     const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
-    if (!x20 && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
+    // P05 W18 (S0, REQUESTS.csv line 1890): a refiled row is listed with its owner and has no role, which would hide its old control.
+    const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
+    if (!x20 && !owned && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
     if (r.kind === "look") {
       if (!LOOK_KINDS.includes(r.look_kind ?? "")) problems.push(`${at}: look row look_kind "${String(r.look_kind)}" not in ${LOOK_KINDS.join("|")}`);
       if (typeof r.role !== "string" || r.role === "") problems.push(`${at}: look row has no role`);
@@ -418,6 +420,12 @@ describe("dyn-look-s5-map", () => {
       expect(parityProblems(entry, noRole, expectedControls(entry)).length).toBeGreaterThan(0);
       const noWhy = base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "picture", look: [], why: "later" } : r));
       expect(parityProblems(entry, noWhy, expectedControls(entry)).length).toBeGreaterThan(0);
+    });
+    it("planted: a refiled row passes only with an owner in its why, and without a role", () => {
+      const entry = "part-picture", base = syntheticRows(entry);
+      const found = (more: object) => parityProblems(entry, base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "", look: [], why: "Changes the width. Not mapped yet. Owner: P03.", ...more } : r)), expectedControls(entry));
+      expect(found({})).toEqual([]);
+      for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "picture" }]) expect(found(bad), JSON.stringify(bad)).toHaveLength(1);
     });
     it("planted: a look row without look_kind is reported", () => {
       const rows = base();
