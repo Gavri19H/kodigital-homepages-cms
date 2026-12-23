@@ -47,6 +47,7 @@ async function show([group, key]: Field) {
 /** How many pixels wide the text in the box is drawn, its border and the hidden arrows aside. */
 async function ink(key: string): Promise<number> {
   await ui.page.mouse.move(0, 0);
+  await ui.page.evaluate(() => (globalThis as any).document.activeElement?.blur()); // the focus frame of a neighbour is no text of the box
   const shot = (await box(key).screenshot()).toString("base64");
   return ui.page.evaluate(async data => {
     const browser = globalThis as any; // the project's types have no browser names
