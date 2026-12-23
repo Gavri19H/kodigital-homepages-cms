@@ -911,8 +911,11 @@ export function studioRecordsScript(): string {
       var id = panel.getAttribute('data-insp-entry');
       var row = panel.querySelector('[data-insp-control="' + id + '/style/look-for-the-whole-funnel"]');
       // No Card part draws card_defaults, only the main card of each screen does: the press would change something else
-      // than it says. The box is back once the kind is listed and the press writes the Card's own look.
-      if (row && id === 'part-card' && ${JSON.stringify(FUNNEL_LOOK_ROLES)}.indexOf('info_card') === -1) row.hidden = true;
+      // than it says. It is back once the kind is listed and writes the Card's own look. Reset clears only this Card's
+      // own settings, so it stays, without the heading that speaks of the whole funnel.
+      if (row && id === 'part-card' && ${JSON.stringify(FUNNEL_LOOK_ROLES)}.indexOf('info_card') === -1) {
+        Array.prototype.forEach.call(row.querySelectorAll('.form-label,[data-insp-action="look-funnel-default"]'), function (item) { item.hidden = true; });
+      }
       if (own(looks, id)) return;
       if (row && !(inspector.installPartLook && inspector.installPartLook(row, id))) row.hidden = true;
     });
