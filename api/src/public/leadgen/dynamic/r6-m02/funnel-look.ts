@@ -4,8 +4,9 @@
 import { bindingHomes, effectiveLook, rowRoles } from "../../look/project";
 import type { MapRow } from "../../look/map/index";
 import { declareElements } from "../../look/roles";
+import { PART_ENTRIES } from "../../look/save";
 import type { LookValues, Looks, RoleId } from "../../look/shape";
-import { lookEntryOf, PART_LOOK_TYPES } from "./looks";
+import { lookEntryOf, M02_ENTRY_SET } from "./looks";
 
 type Obj = Record<string, any>;
 /** The quote's stored area "part_looks": per part kind, its values by dotted part path. */
@@ -39,6 +40,8 @@ export interface FunnelLookPress {
   carried: Looks;
   /** The quote's part_looks after the press; the input itself when nothing moves. */
   partLooks: PartLooks;
+  /** Button and Card have no place in part_looks: true when a value of the press would be stored nowhere. */
+  lost?: true;
 }
 
 function lookValueAt(record: unknown, path: string): unknown {
@@ -116,7 +119,7 @@ export function planFunnelLookPress(input: {
   partLooks: PartLooks; others: readonly (Looks | undefined)[];
 }): FunnelLookPress {
   const { node, look, rows, partLooks, others } = input;
-  const entry = lookEntryOf(PART_LOOK_TYPES, node);
+  const entry = lookEntryOf(PART_ENTRIES, node);
   if (!entry) throw new Error("This kind of part has no funnel look.");
   const own = rows.filter(r => r.entry === entry && r.binding?.owner === "part");
   // Only what the press takes today: a part's place and its words are never the funnel's look (look-units.ts).
@@ -131,7 +134,8 @@ export function planFunnelLookPress(input: {
     if (keep.length) carried[role] = Object.fromEntries(keep) as LookValues;
   }
   const keys = Object.entries(carried).flatMap(([role, values]) => Object.keys(values as LookValues).map(key => [role, key] as const));
-  if (!keys.length) return { carried, partLooks: { ...partLooks, [entry]: look } };
+  const stored = M02_ENTRY_SET.has(entry);
+  if (!keys.length) return { carried, partLooks: stored ? { ...partLooks, [entry]: look } : partLooks };
   const here = new Set(keys.map(([role, key]) => `${role} ${key}`));
   const everywhere = new Set(keys.filter(([role, key]) => others.every(looks =>
     isLookObject(looks?.[role]) && Object.hasOwn(looks[role] as Obj, key))).map(([role, key]) => `${role} ${key}`));
@@ -142,6 +146,7 @@ export function planFunnelLookPress(input: {
   }
   // What this press does not carry is stored as today, beside the values of the same group that stay.
   const rest = withoutReplaced(look, own, here);
-  if (Object.keys(rest).length) next[entry] = mergeLookGroups(next[entry] ?? {}, rest);
-  return { carried, partLooks: next };
+  const left = Object.keys(rest).length > 0;
+  if (left && stored) next[entry] = mergeLookGroups(next[entry] ?? {}, rest);
+  return { carried, partLooks: next, ...(left && !stored && { lost: true as const }) };
 }

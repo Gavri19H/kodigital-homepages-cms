@@ -1,8 +1,9 @@
 // What a press of "Use for whole funnel" saves for the kinds in look/funnel-look-roles.json (PLAN-P05 W20).
-//   POST /api/admin/leadgen/dyn/r6-m02/funnel-look-plan { funnel, section, entry, question_id, look, unsaved }
+//   POST /api/admin/leadgen/dyn/r6-m02/funnel-look { funnel, section, entry, question_id, look, unsaved, save }
 //     -> { today: true }          no listed kind on this part, or nothing of it to carry: the box sends today's save
-//     -> { changes, clearOld? }   what the box gives to saveLooks (look/save.ts)
-// Writes nothing. The part is read as it is stored, so with unsaved edits a listed kind is refused (REQUESTS, S0:
+//     -> { changes, clearOld? }   what the press will save; the box asks first, then sends the same with save: true
+// Writes nothing yet: saveLooks takes clearOld with P01's S1-29, and save: true runs it here. The part is
+// read as it is stored, so with unsaved edits a listed kind is refused (REQUESTS, S0:
 // "Save the section first, then use its look."); a part that is only in the editor is an unsaved edit too.
 import { declareElements } from "../../look/roles";
 import type { DynAdminRoute } from "../registry";
@@ -38,8 +39,8 @@ function pressedPart(components: unknown, questionId: string): { node: PressObje
   return walk(components);
 }
 
-export const funnelLookPlanRoute: DynAdminRoute = {
-  lane: "r6-m02", method: "POST", path: "r6-m02/funnel-look-plan",
+export const funnelLookRoute: DynAdminRoute = {
+  lane: "r6-m02", method: "POST", path: "r6-m02/funnel-look",
   async handler(c: AdminContext) {
     const body = await readJsonBody(c);
     const { funnel: funnelRef, section: sectionRef, entry, question_id: questionId, look, unsaved } = body ?? {};
@@ -74,10 +75,12 @@ export const funnelLookPlanRoute: DynAdminRoute = {
       sharing: others.map(f => ownFunnelLooks(f.theme_json)),
     });
     if (!save) return c.json({ today: true });
+    const notYet = (status: 409 | 501) => c.json({ error: "This look can't be used for the whole funnel yet." }, status);
+    if (save === "lost") return notYet(409);
     if (!(await sectionOnNewerEngine(c, section))) return c.json({ error: "This funnel runs on the older page engine, so its looks can't be changed here." }, 409);
     // The old store is the last write of the press: what it would refuse is refused here, before the first one.
     const issues = save.clearOld ? await partLooksChangeIssues(save.clearOld.before, save.clearOld.after) : [];
     if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
-    return c.json(save);
+    return body?.["save"] === true ? notYet(501) : c.json(save);
   },
 };

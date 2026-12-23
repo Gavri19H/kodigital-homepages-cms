@@ -555,16 +555,20 @@ export function studioRecordsScript(): string {
     var save = document.getElementById('lg-section-save');
     funnelContext().then(function (row) {
       if (!row || !found) return today();
-      return request('/dyn/r6-m02/funnel-look-plan', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-          funnel: row.public_id, section: decodeURIComponent(found[1]), entry: press.entry, question_id: press.id || '-', look: press.look,
-          // The section's Save is on exactly while something is not saved.
-          unsaved: !!save && !save.disabled })
-      }).then(function (reply) {
+      function send(store) {
+        return request('/dyn/r6-m02/funnel-look', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+            funnel: row.public_id, section: decodeURIComponent(found[1]), entry: press.entry, question_id: press.id || '-', look: press.look,
+            // The section's Save is on exactly while something is not saved.
+            unsaved: !!save && !save.disabled, save: store })
+        });
+      }
+      return send(false).then(function (reply) {
         if (reply.body.today) return today();
         if (!window.confirm('Use this look for every ' + press.name + ' in ' + (row.funnel_name || row.public_id) + '? Parts that set their own look keep it.')) return;
         press.say('Saving…');
-        return inspector.saveFunnelLook(reply.body).then(function () {
+        return send(true).then(function (stored) {
+          if (stored.body.today) return today();
           // The part gave its look up: open the stored section again, on this part and tab, as a section Save does.
           var here = new URL(window.location.href);
           here.searchParams.set('q', press.id);
@@ -1065,13 +1069,6 @@ export function studioRecordsScript(): string {
             unstorable = true;
           }
         });
-        var shown = {};
-        look.targets.forEach(function (target) {
-          var keys = target.path.split('.');
-          if (values[keys[0]][keys[1]] !== undefined) shown[target.from] = values[keys[0]][keys[1]];
-        });
-        if (today !== true && inspector.pressFunnelLook({ entry: ctx.controlId.split('/')[0], id: node.question_id, look: shown,
-          name: look.name, say: function (text) { lookNote(ctx, text); } }, function () { pressDefault(ctx, true); })) return;
       } catch (error) { lookFailure(error); return; }
       // FULL-U1 (sweep B2 ii): only a look the funnel default can store is offered for every part (never a refused write).
       if (unstorable) {
@@ -1080,6 +1077,13 @@ export function studioRecordsScript(): string {
         lookNote(ctx, why);
         return;
       }
+      var shown = {};
+      look.targets.forEach(function (target) {
+        var keys = target.path.split('.');
+        if (values[keys[0]][keys[1]] !== undefined) shown[target.from] = values[keys[0]][keys[1]];
+      });
+      if (today !== true && inspector.pressFunnelLook({ entry: ctx.controlId.split('/')[0], id: node.question_id, look: shown,
+        name: look.name, say: function (text) { lookNote(ctx, text); } }, function () { pressDefault(ctx, true); })) return;
       if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? ' +
         (values.card_defaults && values.card_defaults.radius !== undefined ? 'This also replaces an exact card corner set for this funnel. ' : '') +
         'Parts that set their own look keep it.')) return;

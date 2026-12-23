@@ -14,7 +14,7 @@ export interface FunnelLookSave {
   clearOld?: { quoteId: number; before: PartLooks; after: PartLooks };
 }
 
-/** null: no listed kind on this part, so today's press runs. */
+/** null: no listed kind on this part, so today's press runs. "lost": a value of the press has no place yet. */
 export function funnelLookSave(input: {
   funnel: string; section: string; part: { partType: string; partIndex: number }; node: Record<string, unknown>;
   look: Record<string, unknown>; kinds: readonly RoleId[]; rows: readonly MapRow[]; quoteId: number; before: PartLooks;
@@ -22,8 +22,9 @@ export function funnelLookSave(input: {
   others: readonly (Looks | undefined)[];
   /** The own looks of the other funnels that place this section, whatever their quote. */
   sharing: readonly (Looks | undefined)[];
-}): FunnelLookSave | null {
-  const { carried, partLooks } = planFunnelLookPress({ ...input, partLooks: input.before });
+}): FunnelLookSave | null | "lost" {
+  const { carried, partLooks, lost } = planFunnelLookPress({ ...input, partLooks: input.before });
+  if (lost) return "lost";
   const roles = Object.entries(carried) as [RoleId, Record<string, LookValue>][];
   if (!roles.length) return null;
   const changes: FunnelLookChange[] = [];
