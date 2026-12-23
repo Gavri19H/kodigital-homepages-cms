@@ -95,7 +95,7 @@ const looks = String.raw`
     var look = dynGroup(record, 'choice_look').look;
     return Object.keys(CHOICE_LOOKS).find(function (name) {
       var item = CHOICE_LOOKS[name];
-      return !item.tall && item.type === record.type && item.look === look;
+      return !item.tall && item.look === look && (look !== undefined || item.type === record.type);
     });
   }
   function pictureLookOf(record) {
@@ -113,7 +113,8 @@ const looks = String.raw`
   }
   // Type changes and K5a-13 looks go through the Studio's own swap rule (undo step, reselect). Tall cards rides
   // on the node before the swap so the reselected panel already shows it.
-  // typeOnly (CRB-006, Content's Answer type): the part type changes and the look stays; every look is valid on both types.
+  // CRB-006: a look keeps the part's type; only Buttons and Icon cards name one. typeOnly (Content's Answer type): the
+  // part type changes and the look stays. Every look is valid on both types.
   function swapChoiceLook(slot, ctx, name, typeOnly) {
     var node = api.studio && api.studio.selected && api.studio.selected();
     var target = CHOICE_LOOKS[name];
@@ -121,7 +122,9 @@ const looks = String.raw`
     var current = choiceLookOf(node);
     if (current === name) return;
     var look = dynGroup(node, 'choice_look').look;
-    if (node.type === 'ButtonAnswerGroup' && look === undefined && (target.tall || name === 'Buttons')) {
+    var type = target.tall || target.look ? node.type : target.type;
+    // Tall cards on or off, and nothing else: no swap.
+    if (node.type === type && look === undefined && !target.look) {
       slot.lookPick = target.tall ? 'tall_cards' : 'none';
       press(slot.buttons, name);
       api.onInput(ctx.controlId);
@@ -131,11 +134,11 @@ const looks = String.raw`
     // type change the old explicit value is the destination's implicit one.
     var oldGroup = node.type === 'ButtonAnswerGroup' ? 'choice_look' : 'answer_style';
     var oldSubtitles = dynGroup(node, oldGroup).subtitles;
-    if (node.type !== target.type) setGroup(node, oldGroup, 'subtitles', undefined);
+    if (node.type !== type) setGroup(node, oldGroup, 'subtitles', undefined);
     var hadTall = dynGroup(node, 'answer_style').look === 'tall_cards';
     if (target.tall) setGroup(node, 'answer_style', 'look', 'tall_cards');
     else if (hadTall && !typeOnly) setGroup(node, 'answer_style', 'look', undefined);
-    var swapTo = target.tall ? { option: 'Buttons', type: 'ButtonAnswerGroup' } : { option: name, type: target.type, look: typeOnly ? look : target.look };
+    var swapTo = { option: name, type: type, look: typeOnly ? look : target.look };
     var swapped = typeof api.studio.swapType === 'function' && api.studio.swapType(node, swapTo) !== false;
     if (!swapped) {
       setGroup(node, oldGroup, 'subtitles', oldSubtitles);
