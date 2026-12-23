@@ -2803,7 +2803,7 @@ export const THEME_MGR_SCRIPT = `
           card: '#FFFFFF', text: '#1A1F36', success: '#0E7C3A', error: '#B23A2C'
         },
         typography: { headline_font: 'Newsreader', body_font: 'Inter', base_px: 16 },
-        controls: ${JSON.stringify(NEW_THEME_CONTROLS)}
+        controls: { field_height: '${NEW_THEME_CONTROLS.field_height}', button_size: '${NEW_THEME_CONTROLS.button_size}', corners: '${NEW_THEME_CONTROLS.corners}' }
       };
       btn.disabled = true;
       showError('');
