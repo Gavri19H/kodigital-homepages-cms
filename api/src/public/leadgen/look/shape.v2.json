@@ -37,6 +37,10 @@
     "css": "@container lg-page (min-width: <design.breakpoints.desktopMin>)",
     "never": "@media (the editor canvas is narrower than the page)"
   },
+  "exclusive_pairs": [
+    ["text.size", "text.scale"],
+    ["size.height", "size.min_height"]
+  ],
   "values": {
     "box.fill.type": {
       "enum": [
