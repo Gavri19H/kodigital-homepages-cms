@@ -171,10 +171,12 @@ export function compile(rule: FamilyRule, u: UniverseRow, base: BaseRow): Compil
     ...(rule.factor !== undefined && { factor: rule.factor }), ...(Object.keys(constants).length && { companions: constants }),
     ...(withs.length && { with: withs }), ...(Object.keys(nodes).length && { role_by_node: nodes }),
   };
-  const held = rule.look_kind === "funnel_action" ? "The press for the whole funnel does not save looks yet (P05 W20)."
-    : withs.length && !READER.with ? "Its value depends on a second setting, and the product cannot read that yet (REQUESTS line 1584)."
-      : Object.keys(nodes).length && !READER.role_by_node ? "Its element follows the kind of text, and the product cannot read that yet (PLAN-P01 A3)."
-        : sumOutside(rule, role, stated, scopeOf(rule, binding.owner));
+  const held = [
+    rule.look_kind === "funnel_action" && "The press for the whole funnel does not save looks yet (P05 W20).",
+    withs.length && !READER.with && "Its value depends on a second setting, and the product cannot read that yet (REQUESTS line 1584).",
+    Object.keys(nodes).length && !READER.role_by_node && "Its element follows the kind of text, and the product cannot read that yet (PLAN-P01 A3).",
+    sumOutside(rule, role, stated, scopeOf(rule, binding.owner)),
+  ].filter(Boolean).join(" ");
   const own = codePaths(binding);
   const beside = uniq(Object.values(rule.old_writes ?? {}).flatMap(w => Object.keys(w))).filter(p => !own.some(o => touches(o, p)));
   return { row, dropped, beside, ...(held && { held }) };
