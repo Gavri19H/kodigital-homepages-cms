@@ -30,7 +30,7 @@ const dynFiles = new Map([[dynBase + LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS],
 const payPack = dynBase + LG_DYN_PACKS["l10"]?.file;
 // Only the payment replies name these (l10/index.ts, l10/server/intent.ts): they go with every page that can pay.
 const payReplyPacks = Object.entries(LG_DYN_PACKS).filter(([name]) => name.startsWith("l10-")).map(([, pack]) => dynBase + pack.file);
-const pageFilesDone = new Set<string>(); // finished files only: another visitor's open work may never end
+const pageMarkersDone = new Set<string>(); // finished pages only: another visitor's open work may never end
 const legacyFontPaths = new Set([
   ...Array.from(PUBLIC_FONT_FILES.keys(), path => path.replace("/lg/runtime/fonts/", "/assets/fonts/")),
   ...Array.from(LEADGEN_FONT_FILES.keys(), path => path.replace("/lg/runtime/lgfonts/", "/lg/fonts/")),
@@ -74,15 +74,26 @@ export async function seedPageFiles(origin: string, html: string): Promise<void>
     if (typeof caches === "undefined" || !html.includes(dynBase)) return;
     const named = new Set(html.match(/\/lg\/runtime\/dyn\/[\w.-]+\.js/g));
     if (named.has(payPack)) for (const path of payReplyPacks) named.add(path);
+    const paths = [...named].filter(path => dynFiles.has(path)).sort();
+    // One marker says that all of them are there, so the next server process asks once, not once per file. No route serves
+    // its address. It ends after an hour, before the files do: one the cache has thrown out is then written again.
+    const marker = origin + "/__edge/page-files/" + sha256Hex(paths.join("\n"));
+    if (pageMarkersDone.has(marker)) return;
     const cache = caches.default;
-    await Promise.allSettled(Array.from(named, async path => { // one that fails: a later page tries again
-      const js = dynFiles.get(path), key = origin + path;
-      if (js === undefined || pageFilesDone.has(key)) return;
+    const there = async (key: string) => {
       const hit = await cache.match(key);
       if (hit) void hit.body?.cancel().catch(() => {});
-      else await cache.put(key, new Response(js, { headers: scriptHeaders }));
-      pageFilesDone.add(key);
-    }));
+      return hit !== undefined;
+    };
+    if (!await there(marker)) {
+      const files = await Promise.allSettled(paths.map(async path => {
+        const key = origin + path;
+        if (!await there(key)) await cache.put(key, new Response(dynFiles.get(path), { headers: scriptHeaders }));
+      }));
+      if (files.some(file => file.status === "rejected")) return; // a later page tries again
+      await cache.put(marker, new Response("ok", { headers: { "Cache-Control": "max-age=3600" } }));
+    }
+    pageMarkersDone.add(marker);
   } catch {
     // The page goes out without them.
   }

@@ -17,7 +17,7 @@ import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 import { part } from "./helpers/dyn-look-p05-draw";
 
-const BASE = "/lg/runtime/dyn/", VARIANT = "lgn_00000000000000000000000001";
+const BASE = "/lg/runtime/dyn/", MARKERS = "/__edge/page-files/", VARIANT = "lgn_00000000000000000000000001";
 /** The list for every page today: runtime, public style and script, fonts. */
 const EVERY_PAGE = 3 + PUBLIC_FONT_FILES.size + LEADGEN_FONT_FILES.size;
 /** The payment replies name these (l10/index.ts, l10/server/intent.ts); no page does. */
@@ -144,6 +144,76 @@ describe("a page on the newer engine during a release", () => {
     expect((await h.visit(origin)).status).toBe(200);
     await expectServed(h, origin, [ENGINE]);
     expect(h.puts()).not.toContain(BASE + "gone.00000000.js");
+  });
+
+  // Server processes start and end often. The next one asks the cache one question, not one per file.
+  describe("a second server process on the same cache", () => {
+    const files = [LG_DYN_ENGINE_FILE, ...Object.values(LG_DYN_PACKS).map(p => p.file)].slice(0, 43).map(file => BASE + file), page = html(tags(...files));
+    const marked = (h: ReturnType<typeof harness>) => [...h.entries.keys()].filter(key => key.includes(MARKERS));
+    /** A server process that has served nothing yet, on the cache `h` stands for: what its first page asks and writes. */
+    async function nextProcess(h: ReturnType<typeof harness>, origin: string) {
+      vi.resetModules();
+      const { seedPageFiles } = await import("../src/edge/static-cache"), asked = h.match.mock.calls.length, written = h.put.mock.calls.length;
+      await seedPageFiles(origin, page);
+      return { asked: h.match.mock.calls.length - asked, written: h.put.mock.calls.slice(written).map(([key]) => new URL(new Request(key).url).pathname) };
+    }
+
+    it("does exactly 1 lookup for a page with 43 files, and writes nothing; the order of the names doesn't matter", async () => {
+      const origin = "https://process.example", h = harness(page);
+      await h.visit(origin);
+      await expectServed(h, origin, files);
+      expect(await nextProcess(h, origin)).toEqual({ asked: 1, written: [] });
+      const { seedPageFiles } = await import("../src/edge/static-cache"), asked = h.match.mock.calls.length;
+      await seedPageFiles(origin, html(tags(...files.toReversed())));
+      expect(h.match.mock.calls.length, "the same process asks nothing more").toBe(asked);
+    });
+
+    it("one failed write leaves no marker: the next process fills what is missing", async () => {
+      const origin = "https://failed.example", h = harness(page), write = h.put.getMockImplementation()!;
+      h.put.mockImplementation(async (key, file) => { if (new Request(key).url.endsWith(files[7]!)) throw new Error("cache unavailable"); return write(key, file); });
+      await h.visit(origin);
+      expect(marked(h)).toEqual([]);
+      h.put.mockImplementation(write);
+      const { written } = await nextProcess(h, origin);
+      expect(written.filter(path => path.startsWith(BASE))).toEqual([files[7]]);
+      expect(marked(h)).toHaveLength(1);
+      await expectServed(h, origin, files);
+    });
+
+    it("the marker lives one hour; an expired one fills again", async () => {
+      const origin = "https://hour.example", h = harness(page);
+      await h.visit(origin);
+      const [marker] = marked(h);
+      expect(h.entries.get(marker!)!.headers.get("Cache-Control")).toBe("max-age=3600");
+      h.entries.delete(marker!); // what the cache does after the hour
+      h.entries.delete(origin + files[3]);
+      expect((await nextProcess(h, origin)).written.filter(path => path.startsWith(BASE))).toEqual([files[3]]);
+      expect(marked(h)).toEqual([marker]);
+      await expectServed(h, origin, files);
+    });
+
+    it("KNOWN REMAINDER: a file the cache threw out while the marker stands is missing for an old server until the marker ends", async () => {
+      const origin = "https://thrown.example", h = harness(page);
+      await h.visit(origin);
+      h.entries.delete(origin + files[3]);
+      expect(await nextProcess(h, origin)).toEqual({ asked: 1, written: [] });
+      expect((await h.oldServer(origin + files[3])).status).toBe(404);
+      expect((await h.visit(origin)).status, "the new server's page still goes out").toBe(200);
+      const own = await gatewayFetch(new Request(origin + files[3]), env, undefined, honoFetch);
+      expect(own.status, "and the new server still serves the file itself").toBe(200);
+    });
+
+    it("the marker's address is no page and no file, for the new server and the old one", async () => {
+      const origin = "https://address.example", h = harness(page);
+      await h.visit(origin);
+      const [marker] = marked(h), body = await h.entries.get(marker!)!.clone().text();
+      expect((await h.oldServer(marker!)).status).toBe(404);
+      expect(h.unknown, "asked of the server, never read from the cache").toHaveBeenCalledTimes(1);
+      const app = vi.fn(async () => new Response("from the server", { status: 404 }));
+      const got = await gatewayFetch(new Request(marker!), env, undefined, app);
+      expect([got.status, app.mock.calls.length]).toEqual([404, 1]);
+      expect(await got.text()).not.toBe(body);
+    });
   });
 
   // Cloudflare may drop a request's open work when its visitor leaves. Nobody else may have been waiting for it.
