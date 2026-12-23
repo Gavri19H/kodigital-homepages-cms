@@ -461,3 +461,166 @@ it.each([
     expect(after).toEqual(before);
   }
 });
+
+// B1w · A frame saved before the engine move can still carry an older
+// colour beside the funnel's own look. Preserve both the drawing and the look.
+type Refusal = 412 | 409 | 500 | "disconnect";
+type UndoScenario = "both stored" | "repair refused" | "another session" | "frame only";
+
+async function refusedColour(item: typeof header | typeof fill, refusal: Refusal, scenario: UndoScenario) {
+  const { role, key, field } = item;
+  const other = role === header.role ? fill : header;
+  const original = "#112233", changed = "#872341", concurrent = "#527193";
+  const frameOnly = scenario === "frame only";
+  const frame = {
+    version: 1, template: "header-footer",
+    header: { enabled: true, background_role: header.colour.replace("#", "own_") },
+    ...(!frameOnly && { progress: { style: "bar", color_role: fill.colour.replace("#", "own_") } }),
+  };
+  const theme = { looks: { [role]: { [key]: original }, headline: { "text.size": 27 } } };
+  db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+    .run(JSON.stringify(frame), frameOnly ? null : JSON.stringify(theme), FUNNEL);
+  const read = async () => {
+    const { html } = await visitorFrame(FUNNEL);
+    return [390, 1280].map(width => visitorInk(html, field, width));
+  };
+  const before = await read();
+  // The bar's old !important fill can win before the batch (frame.ts).
+  // Compare its actual drawing independently of the stored look.
+  if (role === fill.role) {
+    for (const ink of before) expect([original, item.colour]).toContain(ink);
+  } else {
+    const initial = frameOnly ? item.colour : original;
+    expect(before).toEqual([initial, initial]);
+  }
+  expect((await frameColour(FUNNEL, item)).stored).toEqual(frameOnly ? [item.colour] : [item.colour, original]);
+  if (!frameOnly) expect(await frameColour(FUNNEL, other)).toEqual({ drawn: other.colour, stored: [other.colour] });
+
+  const send = routerFetch(db);
+  const root = "/api/admin/leadgen";
+  const themePath = root + "/funnels/" + FUNNEL + "/theme";
+  const framePath = root + "/funnels/" + FUNNEL + "/frame";
+  const section = root + "/sections/" + SEC.c;
+  const tag = async (path: string) => {
+    const reply = await send(ADMIN + path + (path === themePath ? "?looks=1" : ""), {
+      headers: { "X-Look-Version": "1" },
+    });
+    expect.soft(reply.status).toBe(200);
+    const etag = reply.headers.get("ETag");
+    expect.soft(etag).toBeTruthy();
+    return etag!;
+  };
+  const versions = {
+    [`funnel:${FUNNEL}`]: await tag(themePath),
+    [`frame:${FUNNEL}`]: await tag(framePath),
+    [`part:${SEC.c}`]: await tag(section),
+  };
+  const colourEdit = (value: string) => ({ scope: "funnel" as const, targetId: FUNNEL, role, changes: { [key]: value } });
+  const requests: string[] = [];
+  const undo = new Set<string>();
+  let during: typeof before | undefined;
+  let frameRestored = false;
+  let repairRefused = false;
+  let lastOwnTag: string | undefined;
+  const race = async (url: string, init: RequestInit) => {
+    const { pathname: path, search } = new URL(url);
+    requests.push(init.method + " " + path + search);
+    if (init.method === "GET") return send(url, init);
+    const headers = new Headers(init.headers);
+    expect.soft(headers.get("X-Look-Version")).toBe("1");
+    // After the other session saves, only our last acknowledged tag is safe.
+    expect.soft(headers.get("If-Match")).toBe(lastOwnTag ?? await tag(path));
+    if (path === section) {
+      during = await read();
+      if (refusal === "disconnect") throw new TypeError("Connection lost");
+      if (refusal !== 412) return new Response(null, { status: refusal });
+      const edit = await send(url, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content_json: { components: [{
+          id: "sc1", question_id: "sc1", type: "QuestionHeadline", props: { text: "Edited elsewhere" },
+        }] } }),
+      });
+      expect.soft(edit.status).toBe(200);
+      const stale = await send(url, init);
+      expect.soft(stale.status).toBe(412);
+      return stale;
+    }
+    if (!during) return send(url, init);
+    expect.soft(init.method).toBe("PUT");
+    if (frameRestored && path === themePath && scenario === "repair refused") {
+      repairRefused = true;
+      return new Response(null, { status: 412 });
+    }
+    const response = await send(url, init);
+    if (lastOwnTag) expect.soft(response.status).toBe(412);
+    if (response.ok) undo.add(path);
+    if (path === framePath && response.ok) {
+      frameRestored = true;
+      if (scenario === "another session") {
+        lastOwnTag = await tag(themePath);
+        const peer = await saveLooks([colourEdit(concurrent)], { scope: "funnel", admin: ADMIN, fetch: send });
+        expect.soft(peer.ok).toBe(true);
+        expect.soft(await tag(themePath)).not.toBe(lastOwnTag);
+      }
+    }
+    return response;
+  };
+  const result = await saveLooks([
+    colourEdit(changed),
+    { scope: "part", targetId: SEC.c, role: "headline", changes: { "text.size": 31 },
+      part: { partType: "QuestionHeadline", partIndex: 0 } },
+  ], { scope: "funnel", admin: ADMIN, fetch: race, versions });
+  expect(during).toEqual([changed, changed]);
+  expect(result.ok).toBe(false);
+  expect(frameRestored).toBe(true);
+  if (!frameOnly) {
+    expect(funnelTheme().looks?.headline).toEqual({ "text.size": 27 });
+    expect(await frameColour(FUNNEL, other)).toEqual({ drawn: other.colour, stored: [other.colour] });
+  }
+  if (scenario === "another session") {
+    expect(await read()).toEqual([concurrent, concurrent]);
+    expect(funnelTheme().looks[role][key]).toBe(concurrent);
+    return;
+  }
+  if (scenario === "repair refused") {
+    expect.soft(result.written.map(w => w.url)).toEqual([themePath]);
+    expect.soft(result.conflict).toEqual({ url: section, status: 412, restored: 1 });
+    expect.soft(repairRefused).toBe(true);
+    const refused = result.refused.map(r => [r.targetId, r.role, r.key]);
+    expect(refused).toHaveLength(2);
+    expect(refused).toEqual(expect.arrayContaining([[FUNNEL, role, key], [SEC.c, "headline", "text.size"]]));
+    return;
+  }
+  if (frameOnly) {
+    expect(requests).toEqual([
+      "GET " + themePath + "?looks=1", "GET " + framePath, "GET " + section,
+      "PUT " + themePath, "PUT " + framePath, "PATCH " + section,
+      "PUT " + themePath, "PUT " + framePath,
+    ]);
+  }
+  expect(result.written).toEqual([]);
+  expect(undo).toEqual(new Set([themePath, framePath]));
+  if (refusal === 409 || refusal === 412) {
+    expect(result.conflict).toEqual({ url: section, status: refusal, restored: 2 });
+  }
+  expect.soft(await read()).toEqual(before);
+  if (!frameOnly) expect(funnelTheme().looks?.[role]?.[key]).toBe(original);
+}
+
+it.each([header, fill].flatMap(item =>
+  ([412, 409, 500, "disconnect"] as const).map(refusal => ({ ...item, refusal })),
+))("B1 · both stored $field survives $refusal", async item => {
+  await refusedColour(item, item.refusal, "both stored");
+});
+
+it.each([header, fill])("B1 · both stored $field reports a refused repair", async item => {
+  await refusedColour(item, 412, "repair refused");
+});
+
+it.each([header, fill])("B1 · both stored $field keeps another session's colour after frame undo", async item => {
+  await refusedColour(item, 412, "another session");
+});
+
+it("B1 · frame only background_role survives 412 with the original requests", async () => {
+  await refusedColour(header, 412, "frame only");
+});
