@@ -77,7 +77,8 @@ export const WORDS = "other words";
 export function valuesOf(row: MapRow, captured = captures()): Values[] | string {
   if (row.binding.kind === "readonly") return [];
   const own = captured[row.control];
-  if (own) return Object.entries(own).map(([option, writes]) => ({ option, writes }));
+  // The capture hides the stored picture's name; the harness draws hero.webp, and a frame with "<media key>" is refused.
+  if (own) return Object.entries(own).map(([option, writes]) => ({ option, writes: JSON.parse(JSON.stringify(writes).replaceAll("<media key>", "hero.webp")) as Write[] }));
   const writes = writesOf(row);
   if (typeof writes === "string") {
     // A field the maker types into: other words must not change a look either.

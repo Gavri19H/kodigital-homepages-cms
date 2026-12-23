@@ -58,6 +58,19 @@ const NO_LOOK = [
   "part-date/style/look", "part-date/style/clear-button-in-the-box", "part-address/style/layout-of-the-boxes",
   // what counts as progress
   "theme-progress/style/fills-by",
+  // S0 row 1399, the P05 desk's list of 23 December, each with the classification's reason. Not here: Reviews layout and
+  // "steps not started yet", which are half a look (REQUESTS.csv line 2056), and the whole-funnel buttons (line 2057).
+  "part-tick-box/style/look", // which control answers: box, switch or two buttons
+  "part-loading-steps/animation/different-time-per-step", // how long each step fills
+  "part-scale/style/zone-labels", // which words show
+  "part-reviews/style/more-style/long-text", // a long review is cut, with a More button
+  "part-reviews/animation/slides", // how the visitor moves between slides
+  "part-reviews/animation/more-motion/wait-before-the-first-slide", // how the visitor moves between slides
+  "part-reviews/animation/more-motion/move-between-cards-with", // how the visitor moves between slides
+  "part-reviews/animation/more-motion/pause-while-touched", // how the visitor moves between slides
+  "part-timer/style/position", // where it sticks on the screen
+  "part-plan-stages/animation/auto-play", // when the next stage shows
+  "part-story/animation/wait-before-the-first-slide", // when the next slide shows
 ];
 /** Which words show: a hidden label is clipped, so screen readers keep it. Its 13 sisters on the other questions do the same. */
 const HIDDEN_WORDS = "part-name/style/question-label-on-the-page";
@@ -159,10 +172,19 @@ async function drawParts(entry: string, rows: MapRow[]) {
       for (const w of job.writes) put(node, w.path === job.row.binding.path ? types[node.type] ?? w.path : w.path, w.value);
       return node;
     })];
+    // Typed words are compared with other typed words: the first words in an empty field also bring their box.
+    const other = new Map<number, number>();
+    batch.forEach((job, n) => {
+      if (job.option !== WORDS) return;
+      const node = make(entry, nodes.length + 1);
+      for (const w of job.writes) put(node, w.path === job.row.binding.path ? job.row.binding.typePaths?.[node.type] ?? w.path : w.path, "More words {n}");
+      other.set(n, nodes.push(node) - 3); // its place among the drawings after the two untouched copies
+    });
     const look = async (): Promise<Changes[]> => {
       const drawn = await measure(nodes.map(n => ROOT(n.question_id)), lookFixture({ parts: nodes, quoteAreas: entry === "part-timer" ? TIMERS : [] }));
       return batch.map((job, n) => Object.fromEntries(Object.entries(drawn).map(([where, [base, again, ...rest]]) => {
-        if (base && again && rest[n]) return [where, changes(base, again, rest[n]!)];
+        const words = other.has(n) ? rest[other.get(n)!] : undefined;
+        if (base && again && rest[n] && (words || !other.has(n))) return [where, words ? changes(words, words, rest[n]!) : changes(base, again, rest[n]!)];
         results.get(job.row.control)!.unmeasured ??= `${job.option}: the part is not drawn on ${where}`;
         return [where, new Map<string, string>()];
       })));

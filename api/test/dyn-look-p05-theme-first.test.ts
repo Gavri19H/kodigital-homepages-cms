@@ -16,7 +16,7 @@ import type { Looks } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { rowRoles } from "../src/public/leadgen/look/project";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { closePages, differences, measure, part, put, type Drawing } from "./helpers/dyn-look-p05-draw";
+import { captures, closePages, differences, measure, part, put, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -144,8 +144,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     const groups = ["button_defaults", "card_defaults"], was = groups.map(g => record[g]);
     groups.forEach(g => { if (theme[g]) record[g] = theme[g]; else delete record[g]; });
     try {
-      return await measure(parts.map(p => `[data-question-id="${p.question_id}"]`), lookFixture({ parts, theme: { dyn: theme.dyn ?? {}, looks: theme.looks as Looks | undefined },
-        funnelLooks: mine.looks, quoteAreas: [{ area: "part_looks", settings: entries() }] }));
+      // A Timer carries its id under another name, and is drawn only when the funnel has its timer.
+      const timers = parts.some(p => p.props?.timer_id) ? [{ area: "variables", settings: { v: 1, calcs: [], samples: {}, timers: [{ id: "t1", label: "Countdown", start: "lgs_p05", seconds: 125 }] } }] : [];
+      return await measure(parts.map(p => `[data-question-id="${p.question_id}"], [data-lg-dyn-id="${p.question_id}"]`), lookFixture({ parts, theme: { dyn: theme.dyn ?? {}, looks: theme.looks as Looks | undefined },
+        funnelLooks: mine.looks, quoteAreas: [{ area: "part_looks", settings: entries() }, ...timers] }));
     } finally { groups.forEach((g, i) => { if (was[i] === undefined) delete record[g]; else record[g] = was[i]; }); }
   }
   type Seen = Record<string, (Drawing | null)[]>;
@@ -424,6 +426,38 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect.soft(held(entries()["part-reviews"], "props.layout"), "the layout stored for the kind").toBe("carousel");
     expect(about(between(before, 0, await draw(first, [plain])), /^flex-basis/), "another part takes the layout").not.toEqual([]);
   }, TIMEOUT);
+
+  // REQUESTS.csv line 2057: the refile test cannot judge these buttons, because their press is meant to change the drawing. So
+  // each kind is pressed here, with the product's own list of kinds and the values its fixture part holds. The other kinds with
+  // the button (Amount, Button, Card, Phone, Reviews, Text) have their cases above. Planted: a press whose stored look is taken away again.
+  const KINDS = ["choice", "picture-answers", "multi-select", "yes-no", "dropdown", "number", "date", "address", "free-text", "tick-box", "question-group", "contact",
+    "headline", "highlight", "trust", "loading-steps", "ring-loader", "line-chart", "bars-chart", "cycle", "rating", "timer", "plan-stages", "plan-cards", "checkout",
+    "addon-offer", "get-app", "iconlist"];
+  it.each(KINDS)("the press on part-%s: another part of the kind draws the look on the visitor page, and Reset clears the pressed part", async kind => {
+    kinds.splice(0, kinds.length, ...JSON.parse(readFileSync(PRODUCT_LIST, "utf8")));
+    const entry = `part-${kind}`, node = structuredClone(editor.part(entry)), plain = part(entry, 1);
+    if (kind === "timer") put(plain, "props.timer_id", "t1");
+    // What the old editor's button gives to the kind and what its Reset takes from the part, from its own saves.
+    const looks = Object.values(captures()[`${entry}/style/look-for-the-whole-funnel`] ?? {}).flat()
+      .map(w => w.owner === "quote-area:part_looks" ? w.path.slice(entry.length + 1) : w.path).filter(path => read(node, path) !== undefined);
+    expect(looks, "the fixture part holds looks to give").not.toEqual([]);
+    for (const path of looks) put(plain, path, null);
+    editor.setPart(entry, node);
+    const onPage = (list: string[]) => list.filter(l => /\[page \d+\]$/.test(l)), before = await draw(first, [plain]);
+    await press(entry, first);
+    expect.soft(asked, "one question").toHaveLength(1);
+    const after = await draw(first, [plain]);
+    expect.soft(onPage(between(before, 0, after)), "the second part draws the look").not.toEqual([]);
+    editor.setPart(entry, node); // the pressed part with its own values again
+    await press(entry, first, "reset");
+    await editor.save();
+    expect.soft(looks.filter(path => read(editor.part(entry), path) !== undefined), "values Reset leaves on the pressed part").toEqual([]);
+    expect.soft(between(after, 0, await draw(first, [plain])), "Reset on one part leaves the other as it was").toEqual([]);
+    for (const r of start) editor.db.prepare(`UPDATE ${r.table} SET ${r.column} = ? WHERE id = ?`).run(r.json, r.id);
+    old({});
+    expect(between(before, 0, await draw(first, [plain])), "without the stored look it draws as before").toEqual([]);
+  }, TIMEOUT);
+  it.todo("the press on part-create-account: its look is stored on the screen, which the drawing here cannot hold");
 
   P01_READ.it(P01_READ.name("old data reads as the theme's look, a part's own value as different here"), async () => {
     const panel = async () => {
