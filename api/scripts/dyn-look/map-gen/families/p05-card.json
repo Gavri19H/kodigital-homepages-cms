@@ -1,0 +1,60 @@
+{
+ "plan": "P05",
+ "family": "card",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "W01d Card None"
+   ],
+   "match": {
+    "control": "^part-card\\/style\\/background$"
+   },
+   "role": "info_card",
+   "look_kind": "preset",
+   "look": [
+    "box.fill.colour",
+    "box.border.width",
+    "box.border.style",
+    "box.border.colour"
+   ],
+   "options": {
+    "card": {
+     "box.fill.colour": "card_background"
+    },
+    "wash": {
+     "box.fill.colour": "surface_wash"
+    },
+    "outline": {
+     "box.fill.colour": "#00000000",
+     "box.border.width": 1,
+     "box.border.style": "solid",
+     "box.border.colour": "border"
+    },
+    "transparent": {
+     "box.fill.colour": "#00000000"
+    },
+    "ghost": {
+     "box.fill.colour": "button_secondary_bg"
+    }
+   },
+   "desktop": false,
+   "with": [
+    {
+     "path": [
+      "props.dyn.card_detail.border_px",
+      "props.dyn.card_detail.border_colour",
+      "props.dyn.card_detail.edge"
+     ],
+     "absent": {
+      "box.border.width": 0,
+      "box.border.style": "none"
+     },
+     "for_options": [
+      "transparent"
+     ]
+    }
+   ]
+  }
+ ]
+}

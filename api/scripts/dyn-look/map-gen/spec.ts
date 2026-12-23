@@ -90,8 +90,10 @@ function bindingOf(rule: FamilyRule, u: UniverseRow): MapBinding {
   const code = codeBinding(u);
   const items = rule.item_path && rule.rows ? list(rule.rows).map(name => rule.item_path!.replace("$row", name)) : list(rule.item_path);
   const written = uniq(Object.values(rule.old_writes ?? {}).flatMap(w => Object.keys(w)));
-  const own = codePaths(code);
-  const proof = own.length ? undefined : bindingEvidence(u);
+  const named = codePaths(code);
+  const proof = named.length && !written.length ? undefined : bindingEvidence(u);
+  // The code can name one field of a picker that writes two (part-choice/style/look).
+  const own = named.length ? uniq([...named, ...proof?.paths ?? []]) : named;
   const stores = own.length ? own : proof?.paths ?? [];
   if (stores.length) for (const [option, w] of Object.entries(rule.old_writes ?? {})) {
     if (!Object.keys(w).some(p => stores.some(o => touches(o, p)))) throw new Error(`old_writes ${option} writes ${Object.keys(w).join(", ") || "nothing"}; the control stores ${stores.join(", ")}`);
@@ -318,7 +320,9 @@ function ruleFaults(rule: FamilyRule, u: UniverseRow, carried: boolean): string[
     const absent = (w.for_options ?? []).filter(o => !known.includes(o));
     if (absent.length) out.push(`with.for_options names no option of the rule: ${absent.join(", ")}`);
   }
-  if (!out.length && !carried) try { assertBindingFields(compile(rule, u, { kind: "", owner: "" }).row); } catch (e) { out.push((e as Error).message); }
+  // An empty `fields` beside a `with`: every value comes from the `with`. P01 takes this form into assertBindingFields with the reader.
+  const allFromWith = rule.fields?.length === 0 && list(rule.with).length > 0;
+  if (!out.length && !carried && !allFromWith) try { assertBindingFields(compile(rule, u, { kind: "", owner: "" }).row); } catch (e) { out.push((e as Error).message); }
   return out;
 }
 
