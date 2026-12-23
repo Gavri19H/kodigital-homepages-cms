@@ -58,7 +58,7 @@ import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
-import { frameLookEdits, frameReadBack, frameWithoutEchoes, looklessChoice, writeFrameEdits, type LookEdit } from "../../public/leadgen/look/write-through";
+import { frameLookEdits, frameReadBack, frameWithoutEchoes, looklessChoice, takeFollows, writeFrameEdits, type LookEdit } from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -268,7 +268,8 @@ async function contradictedChoices(c: AdminContext, funnel: LeadgenFunnelRow, ra
 async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
   const stored = parsedJsonRecord(funnel.frame_config_json);
-  const edits = frameLookEdits(stored, raw, theme["looks"]);
+  const follows = takeFollows(raw);
+  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(follows);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
   if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
   const through = edits.length

@@ -427,6 +427,21 @@ export function looklessChoice(row: MapRow, value: unknown): boolean {
   return value != null && Object.hasOwn(row.options, key) && !Object.keys(row.options[key]!).length;
 }
 
+/** The frame settings with such a choice: a pick there is not the same as no pick, so they also offer "Follow the
+ *  template" (inspector/render.ts). The editor sends null for it. */
+export const followsTemplate = (row: MapRow): boolean => row.kind === "look" && row.binding?.owner === "frame" &&
+  Object.values(row.options).some(look => !Object.keys(look).length);
+
+/** Takes those nulls out of the sent frame; each is an edit that also removes the funnel's stored look. */
+export function takeFollows(frame: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+  return rows.filter(followsTemplate).flatMap(row => {
+    const path = bindingHomes(row)[0]!.split("."), leaf = path.pop()!, parent = at(frame, path);
+    if (!isObj(parent) || parent[leaf] !== null) return [];
+    delete parent[leaf];
+    return [{ row, value: null }];
+  });
+}
+
 const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame");
 
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old

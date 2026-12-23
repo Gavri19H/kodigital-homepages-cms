@@ -2481,7 +2481,8 @@ function headerProgressClientScript(): string {
           if (binding.valueMap) {
             var choice = binding.valueMap.find(function (item) { return item.stored === value; });
             if (choice) Array.prototype.forEach.call(row.querySelectorAll('[data-insp-option]'), function (button) {
-              button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === choice.option));
+              // Both are pressed: the template's value, and that the setting follows it.
+              button.setAttribute('aria-pressed', String([choice.option, 'Follow the template'].indexOf(button.getAttribute('data-insp-option')) !== -1));
             });
           } else {
             var input = row.querySelector('[data-insp-input]');
