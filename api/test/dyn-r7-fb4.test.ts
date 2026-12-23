@@ -283,6 +283,39 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(await drawn.evaluate(node => (globalThis as any).getComputedStyle(node).textAlign)).toBe("center");
   }, 60000);
 
+  // The Outline settings panel (⋯, Funnel screens, Screen settings, Part): its own Undo and Redo, now that the rail's two buttons are gone.
+  it("takes a change back and brings it again from the History row", async () => {
+    await open(86);
+    const parts = () => page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.state().content.components.map((node: any) => node.question_id) as string[]);
+    const press = async (word: "Undo" | "Redo") => {
+      const history = control("fn-outline/part/history");
+      if (!await history.isVisible()) {
+        await rail("Layers");
+        const settings = page.locator("[data-outline-settings]");
+        if (!await settings.isVisible()) {
+          await page.locator("[data-studio-topbar]").getByText("⋯", { exact: true }).click({ timeout: 3000 });
+          await page.locator("[data-studio-topbar]").getByRole("button", { name: "Funnel screens", exact: true }).click({ timeout: 3000 });
+        }
+        await settings.click();
+        await tab("Part");
+      }
+      await history.getByRole("button", { name: word }).click();
+      return { said: (await history.locator("[data-fl-note]").allTextContents()).join(" "), parts: await parts() };
+    };
+    const before = await parts();
+    expect(await press("Undo")).toEqual({ said: "Nothing to undo.", parts: before });
+    expect(await press("Redo")).toEqual({ said: "Nothing to redo.", parts: before });
+    await rail("Add");
+    await tile("text").click();
+    const after = await parts();
+    expect(after).toHaveLength(before.length + 1);
+    expect(await press("Undo")).toEqual({ said: "", parts: before });
+    expect(await press("Redo")).toEqual({ said: "", parts: after });
+    expect(await press("Redo")).toEqual({ said: "Nothing to redo.", parts: after });
+    expect(await press("Undo")).toEqual({ said: "", parts: before });
+    expect(await press("Undo")).toEqual({ said: "Nothing to undo.", parts: before });
+  }, 60000);
+
   it("lists multi-choice answers for the saved Walk 24 tap order", async () => {
     await open(114);
     await row(4, 1).locator("[data-outline-row]").first().click();
