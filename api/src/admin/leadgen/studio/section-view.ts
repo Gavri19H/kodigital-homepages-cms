@@ -213,6 +213,30 @@ export const sectionViewScript = String.raw`
     if (motion.start === 'after_prev') return wait + 'after the previous part';
     return wait ? wait + 'after the screen' : 'with the screen';
   }
+  function isHidden(node) { return !!(node && node.props && node.props.dyn && node.props.dyn.hidden === true); }
+  function hiddenNote(el) { return el.closest('[data-insp-tab]').querySelector('[data-part-hidden-note]'); }
+  all('[data-part-hidden] input', function (box) {
+    // It writes the part at once, as one Undo step. The panel must not take the switch for a setting of its own.
+    box.addEventListener('input', function (event) { event.stopPropagation(); });
+    box.addEventListener('change', function (event) {
+      event.stopPropagation();
+      var node = selectedNode(), hide = box.checked;
+      if (!node || isHidden(node) === hide) return;
+      if (hide && inspectorApi.onlyWayOn(node)) {
+        box.checked = false;
+        hiddenNote(box).hidden = false;
+        return;
+      }
+      if (inspectorApi.collect(node).changed) inspectorApi.select(node); // edits still in the panel go into the part first (swapType)
+      if (hide) ensureObj(ensureObj(node, 'props'), 'dyn').hidden = true;
+      else {
+        delete node.props.dyn.hidden;
+        cleanupEmpty(node.props, 'dyn');
+        cleanupEmpty(node, 'props');
+      }
+      afterModelChange();
+    });
+  });
   function refresh() {
     var node = selectedNode();
     drawTimeline(node);
@@ -220,6 +244,12 @@ export const sectionViewScript = String.raw`
       if (link.closest('[data-insp-entry]').hidden) return;
       link.hidden = !node;
       link.textContent = 'Starts ' + startWords(node) + ' › Timing';
+    });
+    all('[data-part-hidden]', function (row) {
+      if (row.closest('[data-insp-entry]').hidden) return;
+      row.hidden = !node;
+      row.querySelector('input').checked = isHidden(node);
+      hiddenNote(row).hidden = true;
     });
     // The section's own list says when a shown title is taken off the screen, and puts it back.
     all('[data-bound-toggle]', function (box) {

@@ -139,7 +139,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-live-text]::after{content:" ·"}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]:hover{text-decoration:underline;box-shadow:none}
 [data-builder] section[aria-labelledby=lg-insp-changes-title]:has([data-insp-no-changes]:not([hidden])),
-[data-builder-studio] section[aria-labelledby=lg-insp-changes-title]{display:none}
+[data-builder-studio] :is(section[aria-labelledby=lg-insp-changes-title],[data-insp-control="fn-outline/part/hidden-on-this-screen-its-text-is-kept"]){display:none}
 [data-builder-studio] [data-checkout-show] .lg-insp-toggle{flex-direction:row-reverse;justify-content:space-between;padding:6px 0;border-bottom:1px solid #EEF1F6}
 [data-builder] :is([data-insp-widget-slot],.table-wrapper,.lg-qpanel){overflow-x:auto;min-width:0}
 [data-builder] .builder-menu{position:relative;flex:none;margin:0;padding:0;border:0}
