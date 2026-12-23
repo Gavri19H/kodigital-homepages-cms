@@ -1,0 +1,179 @@
+// What the P05 tests share: a map row's own values as stored writes, and a part measured element by element in the four
+// places at 390 and 1280.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium, type Browser, type Page } from "playwright";
+import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import { LG_DYN_PACKS } from "../../src/public/leadgen/dynamic/packs.generated";
+import type { MapRow } from "../../src/public/leadgen/look/map/index";
+import { writesOf } from "./dyn-look-behaviour-probe";
+import { makePart, parts as prepare } from "./dyn-look-check7-inputs";
+import { PLACES, teardown, type Place } from "./dyn-look-check7-pages";
+import { drawFourPlaces, lookFixture } from "./dyn-look-places";
+
+type Obj = Record<string, any>;
+/** The option controls of PLAN-P05 W11 to W16 that sit on a part (the funnel's defaults have no part to ask for). */
+export const OPTION_CONTROLS = `
+  part-choice/style/look part-multi-select/style/look part-picture-answers/style/look part-picture-answers/style/label-style
+  part-yes-no/style/look part-yes-no/style/yes-button/look part-yes-no/style/no-button/look part-car/style/look
+  part-address/style/look part-amount/style/look part-contact/style/look part-create-account/style/field-look
+  part-create-account/style/labels part-email/style/look part-free-text/style/look part-name/style/look part-number/style/look
+  part-number/style/live-line-look part-phone/style/look part-zip/style/look part-dropdown/style/look part-slider/style/look
+  part-slider/style/value-shown part-button/style/look part-popup/style/button-look part-exit-offer/style/decline-as
+  part-addon-offer/style/skip-as part-foldout/style/look part-slides/style/move-between-slides-with part-story/style/look
+  part-story/style/shows-progress-with part-iconlist/style/look part-trust/style/badges-look part-question-group/style/look
+  part-table/style/look part-divider/style/line part-popup/style/close-button part-answer-toast/style/look
+  part-highlight/style/look part-loading-steps/style/look part-ring-loader/style/look part-scale/style/marker
+  part-rating/style/look part-reviews/style/more-style/star-style part-timer/style/digits-look part-plan-stages/style/tabs-look
+  part-in-page-progress/style/look part-beforeafter/style/look part-scratch/style/cover-pattern part-get-app/style/badge-look
+  part-addon-offer/style/price-lines-look part-plan-cards/style/price-look part-plan-cards/style/badge-look
+  part-plan-cards/style/ribbon-look part-legal/style/links part-cycle/style/lines part-subheadline/style/look
+  part-trust/style/logos part-checkout/style/summary-look part-checkout/style/card-fields part-cycle/animation/lines
+  part-scale/animation/marker part-beforeafter/animation/handle-hint part-in-page-progress/animation/current-step
+  part-slider/animation/while-dragging part-trust/animation/logos part-exit-offer/animation/new-price
+`.trim().split(/\s+/);
+export type Write = { owner: string; path: string; value: unknown };
+export type Values = { option: string; writes: Write[] };
+
+/** What a look can change: the browser properties the look writers set on 79239cb64, and what a chart's shapes are drawn
+ *  with. The look's own motion values are not here: no old control writes them. */
+export const PROPS = `
+  --lg-dyn-visuals-fill --lg-dyn-visuals-labels --lg-dyn-visuals-line --lg-dyn-visuals-segment-corners
+  --lg-dyn-visuals-segment-gap -webkit-font-smoothing align-content align-items align-self background-color
+  background-image border-bottom-color border-bottom-left-radius border-bottom-right-radius border-bottom-style
+  border-bottom-width border-left-color border-left-style border-left-width border-right-color border-right-style
+  border-right-width border-top-color border-top-left-radius border-top-right-radius border-top-style
+  border-top-width box-shadow box-sizing color column-gap display flex-basis flex-direction flex-shrink flex-wrap
+  font-family font-size font-style font-weight grid-template-columns height justify-content justify-self
+  letter-spacing line-height margin-bottom margin-left margin-right margin-top max-height max-width min-height
+  min-width opacity order padding-bottom padding-left padding-right padding-top position row-gap text-align
+  text-decoration-line text-transform transform transition-duration transition-timing-function translate width
+  z-index fill stroke stroke-width
+`.trim().split(/\s+/);
+export const WIDTHS = [390, 1280] as const;
+/** drawAtBase masks the visitor scripts of its reply. This puts today's back, so both drawings run the same ones. */
+export function withScripts(base: string, today: string): string {
+  const OPEN = /(<script data-lg-[^>]*>)([\s\S]*?)<\/script>/g, code = new Map([...today.matchAll(OPEN)].map(m => [m[1]!, m[2]!]));
+  return base.replace(OPEN, (all, open: string, body: string) => body === "__CODE__" ? `${open}${code.get(open) ?? ""}</script>` : all);
+}
+export function put(o: Obj, path: string, value: unknown) {
+  const keys = path.split("."), leaf = keys.pop()!;
+  const parent = keys.reduce<Obj>((v, k) => (v[k] !== null && typeof v[k] === "object" ? v[k] : (v[k] = {})), o);
+  if (value === null || value === undefined) delete parent[leaf]; else parent[leaf] = structuredClone(value);
+}
+
+export const captures = (): Record<string, Record<string, Write[]>> => {
+  const dir = process.env.P05_STATE;
+  if (!dir || !existsSync(dir)) return {};
+  return Object.assign({}, ...readdirSync(dir).filter(f => /^oldside-.*\.json$/.test(f)).sort().map(f => JSON.parse(readFileSync(join(dir, f), "utf8"))));
+};
+export const WORDS = "other words";
+/** The values to draw for a row, or why there are none. */
+export function valuesOf(row: MapRow, captured = captures()): Values[] | string {
+  if (row.binding.kind === "readonly") return [];
+  const own = captured[row.control];
+  if (own) return Object.entries(own).map(([option, writes]) => ({ option, writes }));
+  const writes = writesOf(row);
+  if (typeof writes === "string") {
+    // A field the maker types into: other words must not change a look either.
+    if (/^a "text(area)?" control/.test(writes)) return [{ option: WORDS, writes: [{ owner: row.binding.owner, path: row.binding.path, value: "Sample words {n}" }] }]; // {n}: the redirect line is refused without it
+    return `${writes}; no captured save`;
+  }
+  return writes.map(w => ({ option: w.option, writes: [...w.remove.map(path => ({ owner: w.owner, path, value: null })),
+    ...(w.path === null ? [] : [{ owner: w.owner, path: w.path, value: w.value }])] }));
+}
+
+let browser: Browser | undefined;
+let html = "";
+const pages = new Map<number, Page>();
+
+export async function openPages() {
+  if (browser) return;
+  browser = await chromium.launch();
+  const js = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
+  for (const width of WIDTHS) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    await page.route("**/*", route => {
+      const { pathname } = new URL(route.request().url()), name = pathname.split("/").pop()!;
+      const script = js.get(name) ?? [...js].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
+      return pathname === "/" ? route.fulfill({ contentType: "text/html", body: html })
+        : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
+    });
+    pages.set(width, page);
+  }
+}
+
+/** Per root: every element of the part, by tag and class, with its look properties as computed (`auto` stays `auto`, so a
+ *  longer text is no change) and those of its ::before and ::after. */
+export type Drawing = Record<string, string[][]>;
+function measureInPage({ roots, props }: { roots: string[]; props: string[] }): (Drawing | null)[] {
+  const w = globalThis as any, used = /^(width|height|top|left|right|bottom|(min|max)-(width|height)|transform-origin|perspective-origin)$/;
+  const box = /^(inline-size|block-size|inset-.*)$/;
+  const read = (el: any) => {
+    const map = el.computedStyleMap(), css = w.getComputedStyle(el), own = props.map(p => { let v; try { v = map.get(p); } catch {} return v ? String(v) : css.getPropertyValue(p); });
+    // What draws nothing is no difference: the width and colour of a side without a border, and how a box without
+    // padding, border or size of its own counts them.
+    const none = (side: string) => css.getPropertyValue(`border-${side}-style`) === "none", sides = ["top", "right", "bottom", "left"];
+    const sized = ["width", "height", "min-width", "min-height", "max-width", "max-height"].some(p => !/^(auto|none|0px|100%)$/.test(own[props.indexOf(p)]!));
+    const bare = !sized || sides.every(side => none(side) && parseFloat(css.getPropertyValue(`padding-${side}`)) === 0);
+    props.forEach((p, i) => {
+      const side = /^border-(top|right|bottom|left)-(width|color)$/.exec(p)?.[1];
+      if (p === "box-shadow" && /^rgba\(\d+, \d+, \d+, 0\) [^,]*$/.test(own[i])) own[i] = "none";
+      if (side ? none(side) : p === "box-sizing" && bare) own[i] = "";
+    });
+    for (const pseudo of ["::before", "::after"]) {
+      const s = w.getComputedStyle(el, pseudo), drawn = s.content !== "none" && s.content !== "normal";
+      own.push(...props.map(p => !drawn || used.test(p) || box.test(p) ? "" : s.getPropertyValue(p)));
+    }
+    return own;
+  };
+  const all = roots.map(root => w.document.querySelector(root));
+  return all.map(own => {
+    if (!own) return null;
+    // A part's spacing and motion sit on the boxes around it: up to the last one that holds no other part.
+    let found = own;
+    while (all.length > 1 && found.parentElement && !all.some(o => o && o !== own && found.parentElement.contains(o))) found = found.parentElement;
+    const out: Drawing = {};
+    for (const el of [found, ...found.querySelectorAll("*")]) {
+      if (/^(SCRIPT|STYLE|TEMPLATE|TITLE|META|LINK|HEAD)$/.test(el.tagName)) continue;
+      (out[`${el.tagName} ${[...el.classList].sort().join(".")}`] ??= []).push(read(el));
+    }
+    return out;
+  });
+}
+/** The parts at `roots`, measured in every document given, at 390 and 1280. */
+export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>) {
+  await openPages();
+  const out: Record<string, (Drawing | null)[]> = {};
+  for (const place of PLACES) for (const width of WIDTHS) {
+    if (docs[place] === undefined) continue;
+    const page = pages.get(width)!;
+    html = docs[place]!;
+    await page.goto("https://p05.invalid/", { waitUntil: "load" });
+    await page.waitForTimeout(400);
+    out[`${place} ${width}`] = await page.evaluate(measureInPage, { roots, props: PROPS });
+  }
+  return out;
+}
+export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>) => measureDocs(roots, await drawFourPlaces(fixture, 390));
+export async function closePages(): Promise<void> { await browser?.close(); browser = undefined; pages.clear(); await teardown(); }
+/** The same value, apart from the browser's rounding: a number may differ by a hundredth. */
+const NUMBER = /-?\d*\.?\d+(?:e-?\d+)?/g;
+export function same(a: string, b: string) {
+  if (a === b) return true;
+  const x = a.match(NUMBER) ?? [], y = b.match(NUMBER) ?? [];
+  // "0px" and "0%" name the same nothing, so the units are compared only on numbers that are not zero.
+  const words = (v: string) => v.replace(/(-?\d*\.?\d+(?:e-?\d+)?)(px|%)?/g, (_m, n: string, unit = "") => Math.abs(Number(n)) < 0.01 ? "0" : `n${unit}`);
+  return x.length === y.length && words(a) === words(b) && x.every((n, i) => Math.abs(Number(n) - Number(y[i])) < 0.01);
+}
+/** Look properties that differ between two drawings, on the elements both have the same number of. */
+export function differences(a: Drawing, b: Drawing): Map<string, string> {
+  const out = new Map<string, string>(), names = [...PROPS, ...PROPS.map(p => `::before ${p}`), ...PROPS.map(p => `::after ${p}`)];
+  for (const [key, list] of Object.entries(a)) if (b[key]?.length === list.length) list.forEach((css, i) => css.forEach((v, n) => {
+    if (!same(v, b[key]![i]![n]!)) out.set(`${names[n]} on ${key}#${i}`, `${v} → ${b[key]![i]![n]}`);
+  }));
+  return out;
+}
+
+export const part = (entry: string, serial: number): Obj => { const node = makePart(entry, serial) as Obj; prepare[entry]?.(node); return node; };
+

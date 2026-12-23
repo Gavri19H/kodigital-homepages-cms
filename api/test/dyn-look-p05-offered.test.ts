@@ -13,29 +13,9 @@ import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { adminCall } from "./helpers/dyn-look-b3";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { SEC, seed } from "./helpers/dyn-look-s6-apply";
+import { OPTION_CONTROLS as CONTROLS } from "./helpers/dyn-look-p05-draw";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { env, hasSqlite } from "./helpers/x06-a2-sqlite";
-
-/** The option controls of PLAN-P05 W11 to W16 that sit on a part (the funnel's defaults have no part to ask for). */
-const CONTROLS = `
-  part-choice/style/look part-multi-select/style/look part-picture-answers/style/look part-picture-answers/style/label-style
-  part-yes-no/style/look part-yes-no/style/yes-button/look part-yes-no/style/no-button/look part-car/style/look
-  part-address/style/look part-amount/style/look part-contact/style/look part-create-account/style/field-look
-  part-create-account/style/labels part-email/style/look part-free-text/style/look part-name/style/look part-number/style/look
-  part-number/style/live-line-look part-phone/style/look part-zip/style/look part-dropdown/style/look part-slider/style/look
-  part-slider/style/value-shown part-button/style/look part-popup/style/button-look part-exit-offer/style/decline-as
-  part-addon-offer/style/skip-as part-foldout/style/look part-slides/style/move-between-slides-with part-story/style/look
-  part-story/style/shows-progress-with part-iconlist/style/look part-trust/style/badges-look part-question-group/style/look
-  part-table/style/look part-divider/style/line part-popup/style/close-button part-answer-toast/style/look
-  part-highlight/style/look part-loading-steps/style/look part-ring-loader/style/look part-scale/style/marker
-  part-rating/style/look part-reviews/style/more-style/star-style part-timer/style/digits-look part-plan-stages/style/tabs-look
-  part-in-page-progress/style/look part-beforeafter/style/look part-scratch/style/cover-pattern part-get-app/style/badge-look
-  part-addon-offer/style/price-lines-look part-plan-cards/style/price-look part-plan-cards/style/badge-look
-  part-plan-cards/style/ribbon-look part-legal/style/links part-cycle/style/lines part-subheadline/style/look
-  part-trust/style/logos part-checkout/style/summary-look part-checkout/style/card-fields part-cycle/animation/lines
-  part-scale/animation/marker part-beforeafter/animation/handle-hint part-in-page-progress/animation/current-step
-  part-slider/animation/while-dragging part-trust/animation/logos part-exit-offer/animation/new-price
-`.trim().split(/\s+/);
 
 type Control = { id: string; tab: string; options?: { label: string }[] };
 const catalogue = new Map<string, Control>();
