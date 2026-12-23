@@ -59,8 +59,7 @@ import { cacheExecutionCtx } from "../html-pipeline";
 import { escapeHtml } from "../../editor/sanitize";
 import { REDIRECT_PAGE_SCRIPT } from "./redirect/page-script";
 import {
-  resolveActivatedFunnel,
-  resolveActivatedFunnelByVariant,
+  resolveActivatedFunnel, resolveActivatedFunnelByVariant,
   resolveEntryRedirect,
   parseUtmFromLandingUrl,
   resolveEffectiveFrameOnly,
@@ -96,6 +95,7 @@ import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
+import { hasStoredLooks, type LookLevels } from "./look/css";
 import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { markupRecord } from "./look/reader";
@@ -1041,7 +1041,7 @@ function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): L
 }
 
 type PageMarkup = { nodes: LeadgenComponentNode[]; answers?: ReturnType<typeof projectSectionComponents> };
-type PageLooks = { saved?: Looks; funnel?: Looks; parts?: readonly unknown[] };
+type PageLooks = LookLevels & { parts?: readonly unknown[] };
 
 // partLookSheet walks every child. At the renderer's depth limit only leaves still draw.
 // Trim corrupt trees for CSS alone, keeping the pack and hydration inputs untouched.
@@ -1274,7 +1274,7 @@ export function dynamicPageCss(
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
     themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
     partLookSheet(LOOK_SCOPE, looks?.parts ? drawnParts(looks.parts) : visible.sections.flatMap(section => section.components),
-      breakpoints, { design });
+      breakpoints, { design, levels: looks });
 }
 
 function dynamicRuntimeTags(
@@ -1399,8 +1399,9 @@ function renderFunnelShell(
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const looks = { saved: themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(resolved.funnel.theme_json),
-    themeRecord?.looks, resolved.funnel.theme_json, resolved.funnel.frame_config_json) };
+  const funnelTheme = parseJsonRecordColumn(resolved.funnel.theme_json);
+  const looks = { saved: themeRecord?.looks, theme: themeRecord, funnelTheme,
+    funnel: funnelLooksWithOldFields(funnelLooksOf(funnelTheme), themeRecord?.looks, funnelTheme, resolved.funnel.frame_config_json) };
   // Render input = look-inverted old field. Engine decisions = stored config + marker.
   // Keep the stored config for the registry and style sheets. Only #lg-config gets the render projection.
   let config!: LeadgenPublicConfig;
@@ -1535,7 +1536,7 @@ function renderFunnelShell(
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
         { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
