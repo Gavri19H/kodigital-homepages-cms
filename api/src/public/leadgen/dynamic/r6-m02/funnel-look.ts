@@ -19,7 +19,8 @@ const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !
 export function funnelOwnBody(reply: Obj, saved: Obj | null, values: Obj): { theme_json: Obj } {
   var theme = reply.theme || {};
   var ref = typeof theme.theme_id === "string";
-  var stored = ref ? reply.own || {} : theme;
+  // Values beside a deleted theme draw nothing today, so they go with it (frame-handlers.ts putFunnelOwnDyn).
+  var stored = ref ? (saved && reply.own) || {} : theme;
   var next = ref ? (saved ? { theme_id: theme.theme_id } : {}) as Obj : JSON.parse(JSON.stringify(theme));
   Object.keys(values).forEach(function (group) {
     var own = stored[group] || {}, under = (ref && saved && saved[group]) || {};

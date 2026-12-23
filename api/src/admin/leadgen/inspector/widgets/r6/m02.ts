@@ -125,6 +125,8 @@ registerInspectorWidget({
   }
   function m02Show(slot, said) {
     var view = slot.m02;
+    // The answer to a press stays when the funnels arrive after it.
+    if (said !== undefined) view.said = said;
     var row = slot.closest('[data-insp-control]');
     if (row) {
       // studio-records.ts hides this row for kinds outside FUNNEL_DEFAULT_TARGETS; M02 draws them.
@@ -135,7 +137,7 @@ registerInspectorWidget({
     view.pickLabel.hidden = !view.funnels || view.funnels.length < 2;
     m02Enable(view.use, !!m02Target(view), view.funnels ? m02Hint(view) : 'Loading the funnel…');
     m02Enable(view.reset, view.paths.length > 0, 'This part has no look settings yet.');
-    m02Note(view, said || m02Hint(view));
+    m02Note(view, view.said || m02Hint(view));
     view.note.title = view.error || '';
   }
   // FULL-INT: the funnel list is read once the row is on screen (IntersectionObserver), or at once where the page has
@@ -259,7 +261,7 @@ registerInspectorWidget({
           var target = event.target;
           if (!target || !target.closest || !target.closest('.lg-insp-m02')) return;
           event.stopPropagation();
-          if (type === 'change' && target === view.picker) m02Show(slot);
+          if (type === 'change' && target === view.picker) m02Show(slot, '');
           if (type === 'click' && target.closest('[data-m02-use]')) m02Use(slot);
           if (type === 'click' && target.closest('[data-m02-reset]')) m02Reset(slot);
         });
@@ -268,7 +270,7 @@ registerInspectorWidget({
     populate: function (record, slot) {
       var view = slot.m02;
       view.record = record;
-      m02Show(slot);
+      m02Show(slot, '');
       m02LoadWhenShown(slot);
     },
     collect: function () {}
