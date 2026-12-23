@@ -218,8 +218,8 @@ describe("B7-5 · Part defaults / Buttons / Background (2213.1)", () => {
   }
 
   const looks = { button: { "box.fill.colour": "accent" } };
-  it("omits the group when the background was its last value", () => {
-    expect(save({})).toStrictEqual({ theme_json: { theme_id: "thm_x", looks } });
+  it("sends button_defaults: null when the background was its last value", () => {
+    expect(save({})).toStrictEqual({ theme_json: { theme_id: "thm_x", button_defaults: null, looks } });
   });
 
   it("keeps the group's remaining padding", () => {
