@@ -6,7 +6,8 @@
 // only moves a cursor that was left behind:
 //  - opened, and the cursor is not inside: to the first field, else to Cancel or Close.
 //  - closed, and the cursor is nowhere: to the opener. Drawn anew: to the same button. Hidden in a closed group or menu: to
-//    its heading. Gone (Delete): to the first thing still there in the same list, else to where the cursor was before.
+//    its heading, or to where the cursor was before, the button of the menu. Gone (Delete): to the first thing still there
+//    in the same list.
 //
 // No comments in the emitted script (see clip-reveal.ts). ES5, ASCII.
 
@@ -68,7 +69,7 @@ export const LG_WINDOW_FOCUS_SCRIPT = `
       var same = list.filter(function (el) { return sign(el) === from.sign; })[0];
       if (same) { return same; }
       if (p.tagName === 'DETAILS' && !p.open && usable(p.querySelector('summary'))) { return p.querySelector('summary'); }
-      if (list[0]) { return list[0]; }
+      if (list[0] && !from.el.isConnected) { return list[0]; }
     }
     return null;
   }

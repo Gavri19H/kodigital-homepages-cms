@@ -616,7 +616,7 @@ if (!document.getElementById('toast-animations')) {
       var same = list.filter(function (el) { return sign(el) === from.sign; })[0];
       if (same) { return same; }
       if (p.tagName === 'DETAILS' && !p.open && usable(p.querySelector('summary'))) { return p.querySelector('summary'); }
-      if (list[0]) { return list[0]; }
+      if (list[0] && !from.el.isConnected) { return list[0]; }
     }
     return null;
   }
