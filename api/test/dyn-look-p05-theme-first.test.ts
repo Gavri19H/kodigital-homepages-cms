@@ -597,7 +597,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   // Card have their cases above. The refile test reads the same list (helpers/dyn-look-p05-press-cases.ts). Planted: a press whose stored look is taken away again.
   // Reset leaves these on purpose: the section cannot be saved without them (r6-m02/look-units.ts; full-u1-funnel-look-reset
   // guards it). Written out here, so a Reset that starts to leave more is seen.
-  const KEPT: Record<string, string[]> = { "line-chart": ["props.line.shape", "props.line.area", "props.line.gradient"], "bars-chart": ["props.bars.direction"] };
+  const KEPT: Record<string, string[]> = { "line-chart": ["props.line.shape", "props.line.area", "props.line.gradient"], "bars-chart": ["props.bars.direction"],
+    legal: ["props.dyn.stick"] }; // where the note stands is no look (S0, REQUESTS line 2425)
   it.each(PRESS_KINDS)("the press on part-%s: another part of the kind draws the look on the visitor page, and Reset clears the pressed part", async kind => {
     shipped();
     const entry = `part-${kind}`, node = structuredClone(editor.part(entry)), plain = structuredClone(node); // the same part, without the look

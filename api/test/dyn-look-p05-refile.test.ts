@@ -21,8 +21,9 @@ import { lookHeldControls, lookPanelKinds } from "../src/admin/leadgen/look-pane
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { validateFrameConfig } from "../src/public/leadgen/designs/frames";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
+import { progressArea } from "../src/public/leadgen/dynamic/l6/progress-area";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { ROOT, planted, MOVING, WORDS, NAMES, closePages, differences, measure, part, put, same, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
+import { ROOT, captures, planted, MOVING, WORDS, NAMES, closePages, differences, measure, part, put, same, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { cardListed, pressCase } from "./helpers/dyn-look-p05-press-cases";
 
@@ -39,8 +40,6 @@ const GUARDED = [
   "part-headline/animation/count-up-when-shown", "part-headline/animation/keeps-drawing-attention",
   "theme-progress/style/style", "theme-progress/look/track-same-colour-as-chart-colours-track",
 ];
-/** Contract §6 rule 2 and S0 ruling X20: the stick itself, and the background it draws while stuck, is behaviour. */
-const STICKS = "theme-progress/look/stays-on-top-while-scrolling";
 const LEFT = process.env.P05_FINAL === "1" ? 0 : GUARDED.length;
 const FILED = ["behaviour", "content"];
 
@@ -95,6 +94,7 @@ const more = (group: string, value: string) => (e: string) => {
   const m = /^number of (.*?) *\((\d+) → (\d+) elements\) \[(.*?), /.exec(e);
   return m?.[1] === group && Number(m[3]) === Number(m[2]) + 1 && m[4] === value;
 };
+const goesAway = (element: string, ...values: string[]) => (e: string) => values.some(v => e.startsWith(`display on ${element} (block → none) [${v}, `));
 const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
   // 2249: the picture's own element, and the colour of the layer behind it on a phone (designs/dyn-frame.ts:30).
   "theme-frame/background/background-image": [more("IMG lg-frame-bg-img", "Choose from the library"),
@@ -104,6 +104,16 @@ const ACCEPTED: Record<string, ((e: string) => boolean)[]> = {
   // `deck` below names a wrapper that does not have them.
   "part-story/animation/at-the-last-slide": [more("DIV [loop deck]", "Loop"), e => /^min-width on DIV #0 \(0px → auto\) \[Loop, (page|play) (390|1280)[,\]]/.test(e),
     e => /^(display on DIV #0 \(grid → block\)|grid-template-columns on DIV #0 \(minmax\(0px, 1fr\) → none\)) \[Loop, (canvas|preview) (390|1280)[,\]]/.test(e)],
+  // By the rule of 2265: these two only take one named element away until its condition or its screen, and the map rows say so.
+  "theme-frame/buttons/show-this-button-when": [goesAway("DIV lg-frame-cta.lg-frame-cta--header_right.lg-frame-region#0", "Add condition")],
+  "theme-frame/logos/images/show-on": [goesAway("DIV lg-frame-image.lg-frame-image--m.lg-frame-region#0", "First screen only", "A range of screens", "Chosen screens")],
+  // Contract §6 rule 2, X20 and 2473: the stick itself is behaviour, and nothing else on the two rows.
+  "theme-header/header/header-stays-on-top-while-scrolling": [e => /^position on HEADER lg-header#0 \(sticky → static\) \[sample false, /.test(e)],
+  "theme-progress/look/stays-on-top-while-scrolling": [e => /^position on DIV lg-frame-progress\S*#0 \(sticky → static\) \[sample false, /.test(e)],
+  // By the rule of 2265, the map row says so: another image adds the logo with its own box; the editor's mark for a missing logo
+  // goes when there is an image or No logo is picked.
+  "theme-header/header/logo": [e => /^number of (HEADER lg-header|DIV lg-header-inner|IMG lg-logo-img) *\(0 → 1 elements\) \[Another image from the Media library, /.test(e),
+    e => /^number of (SPAN lg-frame-logo-fallback|rect) *\(1 → 0 elements\) \[(Another image from the Media library|No logo), (canvas|preview|play) /.test(e)],
   "part-reviews/style/more-style/stars": [e => /^number of (DIV lg-dyn-rating|SPAN|svg|path) *\(\d+ → 0 elements\) \[Hidden, /.test(e)], // 2292: the rating is left out
   // 2292: links the label to the field; without a typed label it writes Email (Phone) above it (components/presets.ts, contactInputLabel).
   "part-email/style/link-the-label-to-the-email-box": [more("LABEL lg-label", "sample true")],
@@ -187,7 +197,14 @@ const results = new Map<string, Result>();
  *  - content: a changed number is expected; an element is a change when no element of its group looked like it before;
  *  - content, and the group is empty on one side: there is nothing to compare, so the row is not measured (`empty`);
  *  - any row, and the number already differs between the two drawings of the same thing: not measured either. */
-const compare = (kind: string, base: Drawing, again: Drawing, drawn: Drawing) => {
+/** A band that sticks and one that does not are the same element with another class, so what differs on it is compared. */
+const oneName = (d: Drawing): Drawing => {
+  const out: Drawing = {};
+  for (const [key, all] of Object.entries(d)) (out[key.replace(/\.[\w-]+--(sticky|static)(?![\w-])/g, "")] ??= []).push(...all);
+  return out;
+};
+const compare = (kind: string, ...three: [base: Drawing, again: Drawing, drawn: Drawing]) => {
+  const [base, again, drawn] = three.map(oneName) as typeof three;
   const noise = differences(base, again), empty: string[] = [], number: string[] = [];
   const found = new Map([...differences(base, drawn)].filter(([what]) => !noise.has(what)));
   for (const key of new Set([...Object.keys(base), ...Object.keys(again), ...Object.keys(drawn)])) {
@@ -329,13 +346,13 @@ async function drawDocument(rows: MapRow[], done: Done) {
           accepted(h);
           [first, second] = beside ??= [await draw(), await draw()];
         }
-        for (const w of v.writes) undo.push(store(h, w));
+        for (const w of v.writes) undo.push(store(h, MORE_BLOCKS.includes(row.control) ? added(w, BESIDE[row.control]![0]!) : w));
         if (v.writes.some(w => w.owner === "frame")) accepted(h);
         const drawn = await draw();
         // Typed words are compared with other typed words: the first words in an empty record also create that record.
         if (v.option === WORDS) {
           for (const w of v.writes) undo.push(store(h, { ...w, value: "More words {n}" }));
-          first = await draw();
+          first = second = await draw();
         }
         return Object.fromEntries(Object.keys(base).map(where => [where, changes(row, v.option, where, first[where]!, second[where]!, drawn[where]!)]));
       } finally { while (undo.length) undo.pop()!(); }
@@ -343,7 +360,8 @@ async function drawDocument(rows: MapRow[], done: Done) {
     for (const v of values) {
       try {
         const found = await look(v, [base, again]);
-        const [left] = await tried([found], async () => [await look(v, [await draw(), again])]);
+        // Every later try has new drawings without the value: one old drawing, taken while a loader rested, is no second look.
+        const [left] = await tried([found], async () => { beside = undefined; return [await look(v, BESIDE[row.control] ? [base, again] : [await draw(), again])]; });
         if (any(found)) note(row.control, v.option, found, left!);
       } catch (e) {
         if (!(e instanceof NotStored)) throw e;
@@ -355,20 +373,48 @@ async function drawDocument(rows: MapRow[], done: Done) {
 }
 class NotStored extends Error {}
 /** The captured save of "+ Add step" replaces the whole list by one step without screens, so no step is the current one any
- *  more. What the row holds is the names: the same steps are drawn with other names. */
+ *  more. What the row holds is the names: the funnel gets two named steps, and the same steps are drawn with other names. */
 const STEP_NAMES = "theme-progress/style/step-names-named-steps";
+const steps = (h: Obj, name: string): Write[] => {
+  const [first, ...rest] = (h.sections as Obj[]).map(s => String(s.public_id));
+  const sections = { segments: [[first], rest].map((screens, i) => ({ label: `${name} ${i + 1}`, screens })), hide_on: [], hide_unmapped: false };
+  const issues = progressArea.validate({ sections });
+  if (!rest.length || issues.length) throw new Error(`the named steps are refused: ${JSON.stringify(issues)}`);
+  return Object.entries(sections).map(([key, value]) => ({ owner: "quote-area:progress", path: `sections.${key}`, value }));
+};
 function otherNames(h: Obj): ReturnType<typeof valuesOf> {
-  const row = h.db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=? AND area='progress'").get(h.funnel.quote_id);
-  const steps = JSON.parse(row?.json || "{}").sections?.segments as Obj[] | undefined;
-  if (!steps?.length) return "the drawn funnel has no named steps";
-  return [{ option: "other names", writes: [{ owner: "quote-area:progress", path: "sections.segments", value: steps.map((s, i) => ({ ...s, label: `Other name ${i + 1}` })) }] }];
+  BESIDE[STEP_NAMES] = steps(h, "Step");
+  return [{ option: "other names", writes: steps(h, "Other name") }];
 }
+/** These two values choose which element a block is. Added to a block that has every kind, each is compared with its own kind;
+ *  put in its place, the other kinds would be gone with nothing to compare. */
+const MORE_BLOCKS = ["theme-frame/buttons/free-text/block-type", "theme-frame/buttons/free-text/heading-level"];
+const added = (w: Write, beside: Write): Write => {
+  const [mine] = w.value as Obj[], [all] = beside.value as Obj[];
+  return { ...w, value: [{ ...mine, blocks: [...all!.blocks, ...mine!.blocks] }] };
+};
+function freeText(...blocks: Obj[]): Write[] { return [{ owner: "frame", path: "free_text", value: [{ id: "sample", slot: "below_section", align: "center", blocks }] }]; }
+function picture(own: Obj): Write[] { return captures()["theme-frame/logos/images/show-on"]!["Every screen"]!.map(w => ({ ...w, value: [{ ...(w.value as Obj[])[0], ...own }] })); }
 /** What a control needs beside it before its value is a record the product accepts; both drawings have it. */
+const LOGO: Write[] = [{ owner: "frame", path: "header.logo_media_id", value: "hero.webp" }, { owner: "frame", path: "header.logo_source", value: "manual" }];
 const BESIDE: Record<string, Write[]> = {
-  "theme-header/header/logo": [{ owner: "frame", path: "header.logo_media_id", value: "hero.webp" }],
+  // The drawn site has no logo of its own, and the harness reads the site before the first drawing: so Site logo is the page as it
+  // is, and the picture is stored without being chosen.
+  "theme-header/header/logo": [LOGO[0]!],
+  "theme-header/header/header-stays-on-top-while-scrolling": LOGO, // without a logo or a name the band is empty
+  "theme-header/extras/own-tagline": [{ owner: "frame", path: "header.tagline", value: "Other words" }],
   // Without a stored background the first picture also creates the record, and with it the page's own background colour.
   "theme-frame/background/background-image": [{ owner: "frame", path: "background", value: { role: "page_background", style: "flat" } }],
   "theme-frame/logos/show-on": [{ owner: "frame", path: "brand_logos", value: { enabled: true, layout: "row", items: [{ media_id: "hero.webp", alt: "Logo" }] } }],
+  // The captured saves of these rows create the button, block, notice or picture they set. So both drawings have it: the button without
+  // a condition, a block that holds every kind and level, to which a value adds its own, and the notice and picture with other words.
+  "theme-frame/buttons/show-this-button-when": [{ owner: "frame", path: "cta_slots", value: [{ id: "sample", slot: "header_right", label: "Sample button", href: "/sample" }] }],
+  "theme-frame/buttons/free-text/block-type": freeText({ type: "paragraph", html: "Sample words" }, { type: "heading", html: "Sample words", level: 2 }, { type: "list", items: ["Sample item"], style: "unordered" }),
+  "theme-frame/buttons/free-text/heading-level": freeText(...[1, 2, 3, 4].map(level => ({ type: "heading", html: "Sample heading", level }))),
+  "theme-frame/buttons/free-text/text-bold-italic-link": freeText({ type: "paragraph", html: "Other words" }),
+  "theme-frame/disclosure/entry-text-selected-row": [{ owner: "frame", path: "disclosure.entries", value: [{ location: "bottom", text: "Other words", mode: "full" }] }],
+  "theme-frame/logos/images/hover-caption": picture({ tooltip: "Other words" }),
+  "theme-frame/logos/images/show-on": picture({}),
 };
 /** A frame the product refuses is dropped whole, and the page falls back to the default theme: that is no drawing of the value. */
 function accepted(h: Obj) {
@@ -450,7 +496,7 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const over = measured.filter(r => HELD_GAP[r.control] && process.env.P05_FINAL !== "1" && !r.changes.some(c => heldGap(r.control, c))).map(r => r.control);
     for (const r of measured) if (HELD_GAP[r.control] && !over.includes(r.control)) console.log(`P05-refile ${r.control}: HELD by S0 (line 2307) until P06 moves the STYLE element, ${r.changes.filter(c => heldGap(r.control, c)).length} effects, first ${r.changes.find(c => heldGap(r.control, c)) ?? "none"}`);
     expect(over, "nothing is left to hold: take the row out of HELD_GAP").toEqual([]);
-    const changed = measured.filter(r => left.get(r.control)!.length && !pressed(r.control) && !heldCard(r.control) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
+    const changed = measured.filter(r => left.get(r.control)!.length && !pressed(r.control) && !heldCard(r.control) && ![HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(left.get(r.control)!.map(c => c.split(" (")[0])).size} changes, first ${left.get(r.control)![0]!.slice(0, 200)}`);
     console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size, numbers: numbers.size })}`);
     expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);
