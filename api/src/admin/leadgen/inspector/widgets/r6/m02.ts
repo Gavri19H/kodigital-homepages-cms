@@ -16,10 +16,10 @@ import { registerInspectorWidget } from "../../adapter";
 
 export const WIDGET_ID = "r6-m02";
 // At most 4 words each (PLAN-P05 W27; P07's text lint). The hint is one line of at most 12.
-export const HEADING = "Whole funnel look";
+export const FUNNEL_LOOK_HEADING = "Whole funnel look";
 export const USE_CAPTION = "Use for whole funnel";
 export const RESET_CAPTION = "Reset to theme";
-const HINT = "Parts with their own look keep it.";
+const FUNNEL_LOOK_HINT = "Parts with their own look keep it.";
 
 // FULL-U1 (sweep B1): per kind, what the reset never removes (lookResetKeeps) and the content lists whose items lose
 // only their look fields (LOOK_RESET_KEEPS).
@@ -32,7 +32,7 @@ const RESET_KEEPS = Object.fromEntries([...M02_ENTRY_SET].map(entry => [entry, {
 const html = () => `<div class="lg-insp-m02">`
   + `<div class="lg-insp-buttons"><button type="button" data-m02-use>${USE_CAPTION}</button>`
   + `<button type="button" data-m02-reset>${RESET_CAPTION}</button></div>`
-  + `<p class="form-help" data-m02-note role="status">${HINT}</p>`
+  + `<p class="form-help" data-m02-note role="status">${FUNNEL_LOOK_HINT}</p>`
   + `<label class="form-help" data-m02-pick-label hidden>Which funnel? `
   + `<select class="form-select" data-m02-funnel aria-label="Which funnel"><option value="">Pick a funnel</option></select></label></div>`;
 
@@ -121,7 +121,7 @@ registerInspectorWidget({
     if (view.error) return 'Could not load the funnel. Reload the page.';
     if (view.funnels && !view.funnels.length) return 'Add this section to a funnel first.';
     if (view.funnels && !m02Target(view)) return 'Pick the funnel first.';
-    return ${jsonForScriptTag(HINT)};
+    return ${jsonForScriptTag(FUNNEL_LOOK_HINT)};
   }
   function m02Show(slot, said) {
     var view = slot.m02;
@@ -132,7 +132,7 @@ registerInspectorWidget({
       // studio-records.ts hides this row for kinds outside FUNNEL_DEFAULT_TARGETS; M02 draws them.
       row.hidden = false;
       var heading = row.querySelector('.form-label');
-      if (heading) heading.textContent = ${jsonForScriptTag(HEADING)};
+      if (heading) heading.textContent = ${jsonForScriptTag(FUNNEL_LOOK_HEADING)};
     }
     view.pickLabel.hidden = !view.funnels || view.funnels.length < 2;
     m02Enable(view.use, !!m02Target(view), view.funnels ? m02Hint(view) : 'Loading the funnel…');

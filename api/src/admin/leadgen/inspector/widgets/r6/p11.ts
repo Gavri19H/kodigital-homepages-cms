@@ -8,7 +8,7 @@ import { MAX_SHOWN } from "../../../../../public/leadgen/dynamic/reviews/model";
 import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS, TOAST_TEXT_PX } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
 import { funnelOwnBody } from "../../../../../public/leadgen/dynamic/r6-m02/funnel-look";
 import { embedFn } from "../../../embed-fn";
-import { HEADING, RESET_CAPTION, USE_CAPTION } from "./m02";
+import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "./m02";
 import { registerInspectorWidget } from "../../adapter";
 import { groups as afterAnswerEditors } from "../../../dynamic/l2/after-answer";
 import {
@@ -628,7 +628,7 @@ registerInspectorWidget({
   var funnelOwnBody = ${embedFn(funnelOwnBody)};
   // The same words as every other part's box (r6/m02.ts).
   function funnelLabels(row) {
-    var words = ${JSON.stringify([HEADING, USE_CAPTION, RESET_CAPTION])};
+    var words = ${JSON.stringify([FUNNEL_LOOK_HEADING, USE_CAPTION, RESET_CAPTION])};
     [row.querySelector('.form-label')].concat(Array.prototype.slice.call(row.querySelectorAll('[data-insp-action]'))).forEach(function (item, at) {
       if (item && words[at]) item.textContent = words[at];
     });
