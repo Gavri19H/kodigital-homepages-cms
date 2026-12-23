@@ -539,7 +539,8 @@ describe("several picks, one save: only the last one is kept", () => {
     const desk = (numbers: Values) => Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key + DESK, value]));
     const lg = { [STEP]: "lg" };
     const BELOW: Values[] = [{}, lg, FIVE, NONE, { ...lg, [STEP + DESK]: "xl" }, { ...lg, ...desk(FIVE) }];
-    const OWN: Values[] = [{}, { [STEP]: "xl" }, { ...FIVE, ["box.shadow.spread" + DESK]: 4 }, NONE];
+    const BOTH = { ...FIVE, ...desk({ ...LARGE, "box.shadow.blur": 30 }) };
+    const OWN: Values[] = [{}, { [STEP]: "xl" }, { ...FIVE, ["box.shadow.spread" + DESK]: 4 }, NONE, BOTH];
     const OPS = ["type blur", "type spread", "reset blur", "reset y", "visit", "chip None", "chip Soft", "type blur@desktop", "reset blur@desktop", "reset y@desktop"];
     const model = lookPanelRole("popup"), box = { ...model, tabs: model.tabs.filter(tab => tab.group === "box") };
     /** What the page draws at a width: a step, or the numbers with the base width's under them. */
@@ -581,6 +582,7 @@ describe("several picks, one save: only the last one is kept", () => {
         }
       }
       runs++;
+      if (own === BOTH && !ops.some(op => op.endsWith(DESK)) && KEYS.some(key => stored[key + DESK] !== own[key + DESK])) say("lost the desktop shadow");
       for (const width of ["", DESK]) {
         if (broken(drawnAt(low, stored, width))) say(`broken${width}`);
         if (STEP + width in stored && KEYS.some(key => key + width in stored)) say(`both forms${width}`);
@@ -596,6 +598,8 @@ describe("several picks, one save: only the last one is kept", () => {
         if (!Object.keys(own).length) expect(tryRun(panel, low, own, [`type blur${end}`, "visit", `reset blur${end}`]), `${panel} later ${JSON.stringify([low, end])}`).toEqual({});
       }
     }
+    // Desktop numbers that leaned on a phone shadow go with it.
+    expect(tryRun("theme", {}, OWN[2]!, ["reset blur"])).toEqual({});
     expect(runs).toBeGreaterThan(10_000);
     expect(problems.slice(0, 12), `${problems.length} of ${runs}`).toEqual([]);
   }, 120_000);

@@ -138,9 +138,9 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       else if (draws && !none && left.length === names.length - 1 && left.some(function (name) { return !same(own[name + end], draws![name]); })) own[key] = draws[base];
       else takeBack();
       if (whole[end ? 1 : 0] && broken(step, end)) takeBack();
-      // Nothing left at the base width: desktop numbers that leaned on it go too.
+      // Nothing left at the base width: desktop numbers that leaned on it go too. A whole desktop shadow stays.
       var base0 = form(step, "");
-      if (!end && base0.step === undefined && !base0.numbers) clearNumbers(DESKTOP);
+      if (!end && base0.step === undefined && !base0.numbers && names.some(function (name) { return own[name + DESKTOP] === undefined; })) clearNumbers(DESKTOP);
     } else if (base === step) {
       clearNumbers(end);
       own[key] = value;
