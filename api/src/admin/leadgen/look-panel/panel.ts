@@ -12,7 +12,7 @@
 // panel. registerLookPanelMount adds a script that runs once per page with (box, { scope, targetId, engine }).
 import { embedFn } from "../embed-fn";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { lookPanelKinds } from "./model";
+import { lookPanelKinds, type LookPanelRole } from "./model";
 import { kindsSource } from "./kinds/index";
 import { lookTabs } from "./shell";
 
@@ -39,6 +39,27 @@ export function registerLookPanelMount(mount: LookPanelMount): void {
 export const LOOK_PANEL_OLDER_ENGINE_TEXT =
   "Looks are drawn only by the newer page engine. This funnel still runs on the older engine, so there is nothing to change here.";
 
+/** Both panels use the labels from the model the person edited, even on a 400 without a model. */
+export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: string; reason: string }[]; requests?: unknown[] },
+  changes: Record<string, unknown>) {
+  if (!reply.refused || !reply.refused.length) return null;
+  var names: Record<string, string> = {};
+  model.tabs.forEach(function (tab) {
+    tab.keys.forEach(function (k) {
+      names[k.key] = k.label;
+      names[k.key + "@desktop"] = k.label + " on desktop";
+    });
+  });
+  var pending: Record<string, unknown> = {};
+  var reasons = reply.refused.map(function (issue) {
+    pending[issue.key] = changes[issue.key];
+    var name = names[issue.key];
+    return name && issue.reason.toLowerCase().indexOf(name.toLowerCase()) < 0 ? name + ": " + issue.reason : issue.reason;
+  }).join(" ");
+  if (!reply.requests || !reply.requests.length) throw new Error(reasons);
+  return { pending: pending, message: "Not saved: " + reasons + " Your other changes are saved." };
+}
+
 /** The panel's browser script (the host appends it to themeScreenClientScript). */
 export function lookPanelScript(): string {
   const mountCode = mounts.map(m =>
@@ -49,6 +70,7 @@ export function lookPanelScript(): string {
   // Feature check: a page (or a test's small DOM) without these draws no panel and is left exactly as it was.
   if (!inspector || !section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
   var lookTabs = ${embedFn(lookTabs)};
+  var refusals = ${embedFn(lookRefusals)};
   var lookKinds = ${kindsSource().replace(/<\/script/gi, "<\\/script")};
   var kinds = ${jsonForScriptTag(lookPanelKinds())};
   var mounts = [${mountCode.join(", ")}];
@@ -69,17 +91,19 @@ export function lookPanelScript(): string {
   message.hidden = true;
   if (section.firstChild) section.insertBefore(root, section.firstChild); else section.appendChild(root);
   function say(text) { message.textContent = text; message.hidden = !text; }
-  function read(reply) {
+  function read(reply, saving) {
     return reply.text().then(function (text) {
       var body = null;
       try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+      if (saving && reply.status === 400 && body && body.refused && body.refused.length) return { refused: body.refused };
       if (!reply.ok) throw new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
       return body;
     });
   }
   function call(method, url, body) {
     return fetch(url, { method: method, credentials: 'same-origin',
-      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(read);
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (reply) { return read(reply, body.changes); });
   }
   var ctx = null;
   function plan(body) { return call('POST', api + '/looks/plan', Object.assign({ scope: ctx.scope, targetId: ctx.targetId }, body)); }
@@ -99,7 +123,7 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, loaded = false, open = false;
+    var pending = {}, model, open = false;
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
@@ -109,8 +133,8 @@ export function lookPanelScript(): string {
       return plan({ role: k.role }).then(function (reply) {
         pending = {};
         save.disabled = true;
-        loaded = true;
-        lookTabs(tabs, { role: k.role, model: reply.model, values: reply.values || {}, kinds: lookKinds, scope: 'theme', onChange: function (key, value) {
+        model = reply.model;
+        lookTabs(tabs, { role: k.role, model: model, values: reply.values || {}, kinds: lookKinds, scope: 'theme', onChange: function (key, value) {
           pending[key] = value;
           save.disabled = false;
           status.textContent = '';
@@ -121,16 +145,22 @@ export function lookPanelScript(): string {
       open = !open;
       body.hidden = !open;
       head.setAttribute('aria-expanded', String(open));
-      if (open && !loaded) load().catch(function (error) { status.textContent = error.message; });
+      if (open && !model) load().catch(function (error) { status.textContent = error.message; });
     });
     save.addEventListener('click', function () {
       var changes = pending;
       if (!Object.keys(changes).length) return;
       save.disabled = true;
       status.textContent = 'Saving…';
-      plan({ role: k.role, changes: changes }).then(function (reply) { return sendAll(reply.requests || []); })
-        .then(load).then(function () { status.textContent = 'Saved.'; })
-        .catch(function (error) { save.disabled = false; status.textContent = error.message; });
+      plan({ role: k.role, changes: changes }).then(function (reply) {
+        var refused = refusals(model, reply, changes);
+        return sendAll(reply.requests || []).then(function () {
+          if (!refused) return load().then(function () { status.textContent = 'Saved.'; });
+          pending = refused.pending;
+          save.disabled = false;
+          status.textContent = refused.message;
+        });
+      }).catch(function (error) { save.disabled = false; status.textContent = error.message; });
     });
     return item;
   }
