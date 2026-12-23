@@ -120,7 +120,7 @@ describe("V2-4: Scratch card › Saved as › Unlock… lists the rules that rea
       selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {}, studioMeta: { types: {} },
     });
     const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
-    panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
+    panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
     const field = panel.querySelector(`[data-insp-control="${savedAs}"]`)!;
     expect(field.querySelector("input")!.value).toBe(name);
     expect(field.querySelector("input")!.disabled).toBe(true);

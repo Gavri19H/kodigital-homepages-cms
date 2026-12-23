@@ -111,8 +111,8 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
   };
   const panel = document.querySelector(`[data-insp-entry="${choice}"]`)!;
   expect(panel.hidden).toBe(false);
-  panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
-  const field = panel.querySelector(`[data-insp-tab="Action"] [data-insp-control="${reportName}"]`)!;
+  panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
+  const field = panel.querySelector(`[data-insp-tab="Content"] [data-insp-control="${reportName}"]`)!;
   const input = field.querySelector("[data-insp-input]")!;
   expect(input.getAttribute("aria-label")).toBe("Name in reports");
   function clickSave() {

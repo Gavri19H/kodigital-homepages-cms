@@ -127,7 +127,7 @@ describe("the shipped inspector in the Studio island", () => {
     expect(panels.map(el => el.getAttribute("data-insp-entry"))).toEqual(parts.map(e => e.id));
     for (const [index, panel] of panels.entries()) {
       expect(panel.hidden).toBe(true);
-      expect(panel.querySelectorAll("section[data-insp-tab]").map(el => el.getAttribute("data-insp-tab"))).toEqual(parts[index]!.tabs);
+      expect(panel.querySelectorAll("section[data-insp-tab]").map(el => el.getAttribute("data-insp-tab"))).toEqual(["Content", "Style", "Animation", "Show when"]);
     }
     expect(ui.document.getElementById("lg-inspector-bootstrap")!.textContent).toBe(inspectorBootstrapJson());
     const boot = JSON.parse(inspectorBootstrapJson());

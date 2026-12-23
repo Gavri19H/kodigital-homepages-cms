@@ -430,8 +430,9 @@ export const module: StudioModule = {
   key: "play",
   region: "canvas",
   html: () => playTools,
-  // These rows show on the developer page only: a switch for its mapping overlay, and the rows of "Preview settings" that press the tools above.
+  // These rows show on the developer page only: a switch for its mapping overlay, "Part id" and "Raw part data", and the rows of "Preview settings" that press the tools above.
   css: `html:not([data-developer]) :is([data-insp-control^="scr-answer-offer-map/preview/show-mapping-on-the-page"],
+    [data-insp-control$="/advanced/part-id"],[data-insp-control$="/advanced/raw-part-data"],
     [data-insp-control^="fn-preview/play/"]:not([data-insp-control$="/jump-to-screen"]),[data-insp-control^="fn-preview/test-tools/"],
     [data-insp-entry="fn-preview"] [data-insp-tab-btn="Test tools"]){display:none!important}
     [data-insp-root]:has([data-insp-entry]:not([hidden]) [data-developer-link])>[data-insp-developer],

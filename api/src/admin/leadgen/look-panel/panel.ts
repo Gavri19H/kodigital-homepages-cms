@@ -96,9 +96,27 @@ export function lookPanelScript(): string {
       var body = null;
       try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
       if (saving && reply.status === 400 && body && body.refused && body.refused.length) return { refused: body.refused };
-      if (!reply.ok) throw new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
+      if (!reply.ok) {
+        var refusal = new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
+        refusal.fields = body && body.fields;
+        throw refusal;
+      }
       return body;
     });
+  }
+  // A refused save says which setting and why: the server's reason, with the panel's own name of the setting (or of the
+  // page element, when its settings are not open here) in front where the reason leaves it out.
+  function whyRefused(error) {
+    var fields = error.fields && typeof error.fields === 'object' ? error.fields : {};
+    return Object.keys(fields).map(function (path) {
+      var reason = String(fields[path]);
+      var at = /^looks\\.([\\w-]+)(?:\\.([\\w.-]+)(@desktop)?)?$/.exec(path);
+      if (!at) return reason;
+      var row = at[2] && list.querySelector('[data-look-kind="' + at[1] + '"] [data-look-key="' + at[2] + '"] span');
+      var element = kinds.filter(function (k) { return k.role === at[1]; })[0];
+      var name = row ? row.textContent.trim() + (at[3] ? ' on desktop' : '') : element ? element.label : '';
+      return !name || reason.toLowerCase().indexOf(name.toLowerCase()) >= 0 ? reason : name + ': ' + reason;
+    }).join(' ') || error.message;
   }
   function call(method, url, body) {
     return fetch(url, { method: method, credentials: 'same-origin',
@@ -160,7 +178,7 @@ export function lookPanelScript(): string {
           save.disabled = false;
           status.textContent = refused.message;
         });
-      }).catch(function (error) { save.disabled = false; status.textContent = error.message; });
+      }).catch(function (error) { save.disabled = false; status.textContent = whyRefused(error); });
     });
     return item;
   }

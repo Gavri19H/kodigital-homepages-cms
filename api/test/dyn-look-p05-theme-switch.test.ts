@@ -10,6 +10,8 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 const TICK = "part-picture-answers/style/tick-on-the-picked-tile";
 const TAKES = "part-popup/animation/takes";
 const COULD_NOT_LOAD = "These settings could not be loaded. Reload the page to try again.";
+// The version check's sentence (record-etag.ts). It becomes "in another tab or by someone else" (REQUESTS line 2723 (3)).
+const STALE = /in another tab or by someone else|Someone else made changes, so nothing was saved\. Reload and retry/;
 const TIMEOUT = 400_000;
 
 describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its settings are open", () => {
@@ -140,7 +142,7 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     await open();
     at = { method: "PUT", path: /\/funnels\/[^/]+\/theme$/, run: () => assign({ theme_id: B }) };
     await tick().click();
-    expect(await save()).toContain("Someone else made changes, so nothing was saved. Reload and retry");
+    expect(await save()).toMatch(STALE);
     expect(at, "the page did send its save").toBeUndefined();
     expect(stored()).toEqual({ theme_id: B });
     await themesUnchanged();
@@ -170,7 +172,7 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     at = { method: "PUT", path: /\/funnels\/[^/]+\/theme$/, run: () => assign({ theme_id: B }) };
     await useForFunnel(entry).click();
     await expect.poll(() => at, { message: "the page sent its save", timeout: 8_000 }).toBeUndefined();
-    await expect.poll(() => editor.page.locator("body").innerText(), { timeout: 5_000 }).toContain("Someone else made changes, so nothing was saved. Reload and retry");
+    await expect.poll(() => editor.page.locator("body").innerText(), { timeout: 5_000 }).toMatch(STALE);
     expect(stored()).toEqual({ theme_id: B });
     await themesUnchanged();
   });
@@ -194,7 +196,8 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     assign({ theme_id: B });
     await useForFunnel("part-button").click();
     await expect.poll(() => editor.page.locator("body").innerText(), { timeout: 5_000 }).toContain("Saved as the funnel default");
-    expect(stored().theme_id).toBe(B);
+    // The button's own look, at the places a saved theme keeps it.
+    expect(stored()).toEqual({ theme_id: B, button_style: { fill: "outline" }, button_defaults: { background_role: "surface_wash" } });
     await themesUnchanged();
   });
 
