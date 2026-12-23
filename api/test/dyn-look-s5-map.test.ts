@@ -162,7 +162,7 @@ function parityProblems(entry: string, rows: unknown, expected: string[]): strin
     // S0 X20: a visual control the v1 shape cannot draw yet is an UNMAPPED look — kind "", its role named, no keys,
     // why "X20: …" (S2's own rows use this form; I5 counts it; G2 needs it mapped). Anything else must have a kind.
     const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
-    // P05 W18 (S0, REQUESTS.csv line 1890): a refiled row is listed with its owner and has no role, which would hide its old control.
+    // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
     if (!x20 && !owned && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
     if (r.kind === "look") {

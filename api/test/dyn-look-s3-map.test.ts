@@ -47,7 +47,7 @@ export function parityProblems(rows: Row[], universe: string[]): string[] {
     if (seen.has(r.control)) out.push(`duplicate row ${r.control}`);
     seen.add(r.control);
     if (!universe.includes(r.control)) out.push(`row for a control not in the catalogue: ${r.control}`);
-    // P05 W18 (S0, REQUESTS.csv line 1890): a refiled row is listed with its owner and has no role, which would hide its old control.
+    // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
     if (!owned && !["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look" && !["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
