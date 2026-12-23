@@ -17,6 +17,8 @@ const content = `
 <ul id="list"><li><a href="#a">Row A</a> <button id="open-gone" onclick="show('by-hidden')">Delete A</button></li><li><a id="row-b" href="#b">Row B</a></li></ul>
 <button id="open-block" onclick="show('lg-bk-form')">+ Add bucket</button>
 <button id="open-late" onclick="show('late');group.open=true">Delete…</button>
+<div id="panel"><input id="search" aria-label="Search sections"><button id="dots" onclick="show('dots-menu');el('first').focus()">⋯</button>
+<div><div id="dots-menu" hidden><button id="first">Move up</button><button id="ab-slot" onclick="hide('dots-menu');show('by-hidden')">A/B this slot</button></div></div></div>
 <button id="open-outer" onclick="show('outer')">Outer</button>
 <div id="by-class" class="modal hidden" style="display:none" role="dialog" aria-modal="true" aria-hidden="true"><input><button onclick="hide('by-class')">Cancel</button></div>
 <div id="by-hidden" role="dialog" aria-modal="true" hidden><button>Delete</button><input type="checkbox"><textarea></textarea><button onclick="hide('by-hidden')">Cancel</button></div>
@@ -81,6 +83,16 @@ describe.skipIf(!hasBrowser)("the cursor in every editor window", () => {
     expect(await isOpen("by-class")).toBe(true);
     await cancel("by-class");
     expect(await at()).toBe("Offer");
+  });
+
+  it("a menu that is a plain hidden block elsewhere in the panel, as on the board: the cursor goes to the menu's button", async () => {
+    await load();
+    await openFrom("#dots");
+    expect(await at()).toBe("first");
+    await openFrom("#ab-slot");
+    expect([await isOpen("by-hidden"), await isOpen("dots-menu")]).toEqual([true, false]);
+    await cancel("by-hidden");
+    expect(await at()).toBe("dots");
   });
 
   it("a button that is gone: the cursor goes to the first thing left in its list", async () => {
