@@ -202,7 +202,17 @@ export const module: StudioModule = {
     var pendingSave = null;
     var idleText, timer, revision = 0;
     // The top bar's Checks chip is the only one (PLAN-P07 WI-01, WI-05).
-    var issueCount = 0, issueText = '';
+    // It counts the rows of the Checks list (dynamic/check/panel.ts), and both take them from here: what blocks saving and
+    // the Studio's own hints (rows), then the publish findings, which the list reads and hands over (found).
+    var checks = { rows: [], found: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
+      all: function () {
+        function twin(row) { return function (other) { return row.message === other.message && (!row.qid || !other.qid || row.qid === other.qid); }; }
+        // Said by both sides = one row. What blocks saving stays; a hint gives way to the finding, which knows its level and quote.
+        var stops = checks.rows.filter(function (row) { return row.level === 'block'; });
+        var hints = checks.rows.filter(function (row) { return row.level !== 'block' && !checks.found.some(twin(row)); });
+        return stops.concat(hints, checks.found.filter(function (row) { return !stops.some(twin(row)); }));
+      }, show: syncTopChip };
+    (window.__studio = window.__studio || {}).checks = checks;
 
     function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
     function entryName(node) {
@@ -1796,7 +1806,7 @@ export const module: StudioModule = {
     function refusalIssues(body, content) {
       var fields = body.fields || {};
       var keys = Object.keys(fields);
-      if (!keys.length) return [{ field: '', qid: null, message: body.error || 'Save failed' }];
+      if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
       return keys.map(function (field) {
         var part = partForField(content, field);
         var node = part && part.node;
@@ -1807,15 +1817,17 @@ export const module: StudioModule = {
           var choice = choices && choices[Number(match[2])];
           choiceName = (choice && choice.label) || 'Choice ' + (Number(match[2]) + 1);
         }
-        return { field: field, path: part && part.path, qid: (node && node.question_id) || null, message: fields[field], choice: choiceName };
+        return { level: 'block', field: field, path: part && part.path, qid: (node && node.question_id) || null, message: fields[field], choice: choiceName };
       });
     }
     function syncTopChip() {
       if (!topChip) return;
-      // ✓ only after a check that found nothing to fix.
-      topChip.textContent = issueCount ? 'Checks (' + issueCount + ')' : issueText === 'No issues' ? 'Checks ✓' : 'Checks';
-      topChip.setAttribute('title', issueText);
-      topChip.setAttribute('data-issue-count', String(issueCount));
+      var count = checks.all().filter(function (row) { return row.level !== 'ok'; }).length;
+      var text = count ? count + (count === 1 ? ' issue' : ' issues') : idleText === 'No issues' && checks.wait || idleText;
+      // ✓ only after both checks have answered and found nothing to fix.
+      topChip.textContent = count ? 'Checks (' + count + ')' : text === 'No issues' ? 'Checks ✓' : 'Checks';
+      topChip.setAttribute('title', text);
+      topChip.setAttribute('data-issue-count', String(count));
     }
     function renderIssues() {
       var issues = saveOnly.concat(checked.filter(function (issue) {
@@ -1842,9 +1854,9 @@ export const module: StudioModule = {
       });
       general.textContent = messages.join(' · ');
       general.hidden = !messages.length;
-      issueCount = issues.length;
-      issueText = issueCount ? issueCount + (issueCount === 1 ? ' issue' : ' issues') : idleText;
-      syncTopChip();
+      checks.rows = issues;
+      if (checks.draw) checks.draw();
+      else syncTopChip();
     }
 
     function check(publicId, version) {
