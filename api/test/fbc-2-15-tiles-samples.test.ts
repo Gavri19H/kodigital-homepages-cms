@@ -156,7 +156,7 @@ describe.skipIf(!hasSqlite)("the Studio modules with the real admin routes", () 
     const original = structuredClone(ui.studio.state().content);
     await makeLive(await createSection("entry"), section);
     ui.get('#lg-add-recent-panel [data-part-id="part-card"]').click();
-    const notice = "This screen is live in 1 funnel. A card brings in shared fixes. Add it?";
+    const notice = "This screen is live in 1 funnel. Once you save, visitors see the card there. Add it?";
     await vi.waitFor(() => expect(ui.confirm).toHaveBeenCalledWith(notice));
     expect(ui.studio.state().content).toEqual(original);
 
