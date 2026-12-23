@@ -143,13 +143,15 @@ const results = new Map<string, Result>();
  *  Where the number of elements of a group changes, the P05 desk's rule of 23 December holds:
  *  - behaviour: a changed number is a changed drawing;
  *  - content: a changed number is expected; an element is a change when no element of its group looked like it before;
- *  - content, and the group is empty on one side: there is nothing to compare, so the row is not measured (`empty`). */
+ *  - content, and the group is empty on one side: there is nothing to compare, so the row is not measured (`empty`);
+ *  - any row, and the number already differs between the two drawings of the same thing: not measured either. */
 const compare = (kind: string, base: Drawing, again: Drawing, drawn: Drawing) => {
   const noise = differences(base, again), empty: string[] = [], number: string[] = [];
   const found = new Map([...differences(base, drawn)].filter(([what]) => !noise.has(what)));
-  for (const key of new Set([...Object.keys(base), ...Object.keys(drawn)])) {
-    const was = base[key] ?? [], now = drawn[key] ?? [], how = `${was.length} → ${now.length} elements`;
-    if (was.length === now.length || (again[key]?.length ?? 0) !== was.length) continue;
+  for (const key of new Set([...Object.keys(base), ...Object.keys(again), ...Object.keys(drawn)])) {
+    const was = base[key] ?? [], now = drawn[key] ?? [], how = `${was.length} → ${now.length} elements`, twin = again[key]?.length ?? 0;
+    if (twin !== was.length) { empty.push(`${key}: ${was.length} and ${twin} elements without the value`); continue; }
+    if (was.length === now.length) continue;
     number.push(`${key}: ${how}`);
     if (kind !== "content") found.set(`number of ${key}`, how);
     else if (!was.length || !now.length) empty.push(`${key}: ${how}`);
@@ -399,15 +401,17 @@ describe("every behaviour and content row, drawn in the four places", () => {
     expect([tries("red → blue"), tries(`red → ${MOVING}`, "red → blue"), tries("red → blue", "red → blue"), tries("red → blue", "red → green")]).toEqual([0, 0, 1, 1]);
   });
 
-  it("planted: a behaviour row that takes an element away, a content row that adds an item in another colour, a group that was empty", () => {
+  it("planted: a behaviour row that takes an element away, a content row that adds an item in another colour, a group that was empty, a group whose number is not steady", () => {
     const at = NAMES.indexOf("color"), item = (colour: string) => NAMES.map((_, n) => n === at ? colour : ""), list = (...colours: string[]): Drawing => ({ "LI ": colours.map(item) });
-    const of = (kind: string, a: Drawing, b: Drawing) => { const { found, empty, number } = compare(kind, a, a, b); return [[...found], empty, number.length]; };
+    const of = (kind: string, a: Drawing, b: Drawing, again = a) => { const { found, empty, number } = compare(kind, a, again, b); return [[...found], empty, number.length]; };
     expect(of("behaviour", list("red", "red"), list("red")), "behaviour, one taken away").toEqual([[["number of LI ", "2 → 1 elements"]], [], 1]);
     expect(of("content", list("red"), list("red", "blue")), "content, one added in another colour").toEqual([[["color on LI , new look #1", "red → blue"]], [], 1]);
     expect(of("content", {}, list("red")), "content, empty before").toEqual([[], ["LI : 0 → 1 elements"], 1]);
     expect(of("content", list("red"), {}), "content, empty after").toEqual([[], ["LI : 1 → 0 elements"], 1]);
     expect(of("content", list("red"), list("red", "red")), "content, one added that looks the same").toEqual([[], [], 1]);
     expect(of("behaviour", list("red"), list("red")), "nothing changed").toEqual([[], [], 0]);
+    for (const kind of ["behaviour", "content"]) expect(of(kind, list("red"), list("red", "red", "red"), list("red", "red")), `${kind}, 1 and 2 without the value, 3 with it`)
+      .toEqual([[], ["LI : 1 and 2 elements without the value"], 0]);
   });
 
   it("planted: a part whose screen is not reached is not measured; on its own screen the page's scripts draw its look", async () => {

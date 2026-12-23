@@ -1,0 +1,207 @@
+// P05 W20 part 2 · POST /api/admin/leadgen/dyn/r6-m02/funnel-look: what "Use for whole funnel" would store, asked of the server
+// (S0's answer to the question about unsaved edits, REQUESTS.csv line 2045 to line 2035; PLAN-P05 §5.1 W20; S0 rows 896 and 1397).
+// Written from those and from the builder's contract in words, before reading the builder's code.
+//
+// The open funnel gets the part's look as its own, the part gives the same values up, the saved theme and every other funnel stay.
+// The product's list of kinds is empty until a kind's last row lands, so this test lists the kinds itself, in memory only.
+// The route only plans here: P01's save is not built. After EVERY request below the whole database and the saved theme are compared
+// with what they were before. The press in the real editor is in dyn-look-p05-theme-first.test.ts.
+import { existsSync, readFileSync } from "node:fs";
+import { chromium } from "playwright";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import admin from "../src/admin/router";
+import { put } from "./helpers/dyn-look-p05-draw";
+import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { env, hasSqlite } from "./helpers/x06-a2-sqlite";
+
+const kinds = vi.hoisted(() => [] as string[]);
+vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: kinds }));
+const PRODUCT_LIST = JSON.parse(readFileSync(new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url), "utf8")) as string[];
+
+const ROUTE = "/api/admin/leadgen/dyn/r6-m02/funnel-look";
+const FA = "props.dyn.field_appearance", BORDER = `${FA}.border_colour`, FILL = "design_overrides.buttonBackground", KEY = "box.border.colour";
+const UNSAVED = "Save the section first, then use its look.", NOT_YET = "This look can't be used for the whole funnel yet.", WRONG = "Check the funnel look.";
+const TODAY = { today: true }, TIMEOUT = 120_000;
+
+describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the server's plan for a press of the whole funnel look", () => {
+  let editor: Editor, first: string, second: string, quote: { id: number; public_id: string }, start: { id: number; table: string; column: string; json: string }[];
+  const sql = (text: string, ...args: (string | number)[]) => editor.db.prepare(text).all(...args) as Obj[];
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await editor.call(method, path, body);
+    if (res.status > 299) throw new Error(`${method} ${path}: ${res.status} ${res.text.slice(0, 300)}`);
+    return JSON.parse(res.text) as Obj;
+  };
+  /** Another funnel of the same quote with these screens. */
+  const sister = async (name: string, screens: string[]) => {
+    const made = await send("POST", `/quotes/${editor.ids.quote}/funnels`, { funnel_name: name });
+    await send("PUT", `/variants/${made.variants[0].public_id}`, { pages: screens.map(e => ({ name: e, slots: [{ kind: "fixed", section_id: editor.ids.sections[e] }] })) });
+    return made.public_id as string;
+  };
+
+  beforeAll(async () => {
+    editor = await startEditor();
+    first = editor.ids.funnel;
+    quote = sql("SELECT q.id, q.public_id FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id WHERE f.public_id = ?", first)[0] as typeof quote;
+    second = await sister("Second funnel", ["part-email", "part-button"]);
+    const { token } = await send("GET", `/dyn/looks-move/${second}/compare`);
+    await send("POST", `/dyn/looks-move/${second}`, { token });
+    await send("PUT", `/funnels/${second}/theme`, { theme_json: { theme_id: editor.ids.theme } });
+    start = [...sql("SELECT id, content_json AS json FROM leadgen_sections").map(r => ({ ...r, table: "leadgen_sections", column: "content_json" })),
+      ...sql("SELECT id, theme_json AS json FROM leadgen_funnels").map(r => ({ ...r, table: "leadgen_funnels", column: "theme_json" }))] as typeof start;
+  }, TIMEOUT);
+  afterAll(() => editor?.stop());
+  beforeEach(() => {
+    kinds.splice(0, kinds.length, "input", "button");
+    for (const r of start) editor.db.prepare(`UPDATE ${r.table} SET ${r.column} = ? WHERE id = ?`).run(r.json, r.id);
+    editor.db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'part_looks'").run(quote.id);
+  });
+
+  /** Every row of every table, and the saved theme, which lives outside the database. */
+  const everything = async () => JSON.stringify([(await editor.call("GET", `/themes/${editor.ids.theme}`)).text,
+    ...sql("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(t => [t.name, sql(`SELECT * FROM "${t.name}"`)])]);
+  /** Sends the text as it is, and fails when anything at all is stored. */
+  async function sendRaw(text: string) {
+    const before = await everything();
+    const res = await admin.request(ROUTE, { method: "POST", headers: { "content-type": "application/json" }, body: text }, env(editor.db));
+    const reply = await res.text();
+    expect(await everything() === before, "nothing is written").toBe(true);
+    let json: Obj;
+    try { json = JSON.parse(reply); } catch { json = { text: reply.slice(0, 200) }; }
+    return { status: res.status, json };
+  }
+  const ask = (body: Obj) => sendRaw(JSON.stringify(body));
+
+  /** The stored part of a kind with only these values, and the question about it. */
+  function stored(entry: string, values: Obj, more: Obj = {}): Obj {
+    const node = structuredClone(editor.part(entry));
+    delete node.design_overrides;
+    if (node.props) delete node.props.dyn;
+    for (const [path, value] of Object.entries(values)) put(node, path, value);
+    editor.setPart(entry, node);
+    return { funnel: first, section: editor.ids.sections[entry], entry, question_id: node.question_id, look: values, ...more };
+  }
+  const looksOf = (funnel: string, looks: Obj) => {
+    const own = JSON.parse(sql("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!.theme_json ?? "{}");
+    editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...own, looks }), funnel);
+  };
+  const oldStore = (looks: Obj) => editor.db.prepare("INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'part_looks', ?)").run(quote.id, JSON.stringify(looks));
+  const funnelChange = (role: string, changes: Obj) => ({ scope: "funnel", targetId: first, role, changes });
+  const partChange = (entry: string, role: string, partType: string, ...keys: string[]) =>
+    ({ scope: "part", targetId: editor.ids.sections[entry], role, part: { partType, partIndex: 0 }, changes: Object.fromEntries(keys.map(k => [k, null])) });
+  const email = (more: Obj = {}) => stored("part-email", { [BORDER]: "brand_primary" }, more);
+
+  describe("a kind that is not listed keeps today's press", () => {
+    it("nothing is listed: today's press, whatever else is asked", async () => {
+      kinds.length = 0;
+      const body = email();
+      for (const [what, more] of Object.entries({ "as it is": {}, "with unsaved edits": { unsaved: true }, "an unknown funnel": { funnel: "lgf_none" }, "an unknown section": { section: "lgs_none" } })) {
+        expect.soft(await ask({ ...body, ...more }), what).toEqual({ status: 200, json: TODAY });
+      }
+    });
+    it("only another kind is listed", async () => {
+      kinds.splice(0, kinds.length, "button");
+      expect(await ask(email())).toEqual({ status: 200, json: TODAY });
+    });
+    it("an entry name that does not exist", async () => {
+      expect(await ask(email({ entry: "part-nothing" }))).toEqual({ status: 200, json: TODAY });
+    });
+  });
+
+  describe("a listed kind", () => {
+    it("a sister funnel shows the same screen and has no look of its own: the funnel gets the look, the part keeps it for the sister", async () => {
+      expect(await ask(email())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "brand_primary" })] } });
+    });
+    it("the sister funnel has another value of its own: the part keeps its value", async () => {
+      looksOf(second, { input: { [KEY]: "accent" } });
+      expect(await ask(email())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "brand_primary" })] } });
+    });
+    it("the sister funnel already holds the same value: the funnel gets the look and the part gives it up", async () => {
+      looksOf(second, { input: { [KEY]: "brand_primary" } });
+      expect(await ask(email())).toEqual({ status: 200, json: { changes: [funnelChange("input", { [KEY]: "brand_primary" }), partChange("part-email", "input", "EmailInputQuestion", KEY)] } });
+    });
+    it("the value comes from the stored part, not from what the page sends", async () => {
+      expect((await ask(email({ look: { [BORDER]: "accent" } }))).json.changes).toEqual([funnelChange("input", { [KEY]: "brand_primary" })]);
+    });
+    it("Button, colour only: one change for the funnel and one for the part", async () => {
+      looksOf(second, { button: { "box.fill.colour": "accent" } });
+      expect(await ask(stored("part-button", { [FILL]: "accent" }))).toEqual({ status: 200, json: { changes: [
+        funnelChange("button", { "box.fill.colour": "accent" }), partChange("part-button", "button", "ContinueButton", "box.fill.colour")] } });
+    });
+    it("Button, Outline beside a colour: one of the two has no place yet, so neither is taken", async () => {
+      expect(await ask(stored("part-button", { [FILL]: "accent", "props.dyn.button_look.look": "outline" }))).toEqual({ status: 409, json: { error: NOT_YET } });
+    });
+  });
+
+  describe("the quote's old store", () => {
+    const OLD = { "part-email": { [BORDER]: "accent", [`${FA}.icon_colour`]: "accent" }, "part-rating": { "props.colour": "accent" } };
+    it("the other funnel has its own value: the carried value leaves the old store, every other one stays", async () => {
+      oldStore(OLD);
+      looksOf(second, { input: { [KEY]: "accent" } });
+      const { status, json } = await ask(email());
+      expect(status).toBe(200);
+      expect([quote.id, quote.public_id], "whose store").toContain(json.clearOld?.quoteId);
+      expect(json.clearOld).toEqual({ quoteId: json.clearOld.quoteId, before: OLD, after: { ...OLD, "part-email": { [`${FA}.icon_colour`]: "accent" } } });
+    });
+    it("the other funnel still draws from it: the old store is left alone", async () => {
+      oldStore(OLD);
+      const { status, json } = await ask(email());
+      expect(status).toBe(200);
+      expect(json).not.toHaveProperty("clearOld");
+    });
+    it("what would be left in it is refused by the store's own check: the reasons are given", async () => {
+      oldStore({ "part-email": { [BORDER]: "accent", "props.old_setting": "x" } });
+      looksOf(second, { input: { [KEY]: "accent" } });
+      const { status, json } = await ask(email());
+      expect([status, json.error]).toEqual([400, WRONG]);
+      expect(json.issues?.length, "the reasons").toBeGreaterThan(0);
+      expect((json.issues as Obj[]).filter(i => typeof i.message !== "string" || !i.message)).toEqual([]);
+    });
+  });
+
+  describe("refused by name, and nothing is written", () => {
+    it("wrong input", async () => {
+      const body = email(), bad: [string, string][] = [["not JSON", "{"], ["a list", "[]"], ["nothing", "null"]];
+      for (const field of ["funnel", "section", "entry", "question_id", "look"]) {
+        const { [field]: _gone, ...rest } = body;
+        bad.push([`without ${field}`, JSON.stringify(rest)], [`${field} is a number`, JSON.stringify({ ...body, [field]: 7 })], [`${field} is null`, JSON.stringify({ ...body, [field]: null })]);
+      }
+      bad.push(["an empty question_id", JSON.stringify({ ...body, question_id: "" })], ["look is a list", JSON.stringify({ ...body, look: [] })], ["look is text", JSON.stringify({ ...body, look: "accent" })]);
+      for (const [what, text] of bad) expect.soft(await sendRaw(text), what).toEqual({ status: 400, json: { error: WRONG } });
+    });
+    it("wrong input comes before everything else, also for a kind that is not listed", async () => {
+      kinds.length = 0;
+      expect(await ask(email({ question_id: "", unsaved: true }))).toEqual({ status: 400, json: { error: WRONG } });
+    });
+    it("unsaved edits, also when the funnel is unknown", async () => {
+      expect.soft(await ask(email({ unsaved: true }))).toEqual({ status: 409, json: { error: UNSAVED } });
+      expect(await ask(email({ unsaved: true, funnel: "lgf_none" }))).toEqual({ status: 409, json: { error: UNSAVED } });
+    });
+    it("a part that is not stored in the section", async () => {
+      expect(await ask(email({ question_id: "q_only_in_the_editor" }))).toEqual({ status: 409, json: { error: UNSAVED } });
+    });
+    it("an unknown funnel, an unknown section, and both", async () => {
+      expect.soft(await ask(email({ funnel: "lgf_none" }))).toEqual({ status: 404, json: { error: "Funnel not found" } });
+      expect.soft(await ask(email({ section: "lgs_none" }))).toEqual({ status: 404, json: { error: "Section not found" } });
+      expect(await ask(email({ funnel: "lgf_none", section: "lgs_none" }))).toEqual({ status: 404, json: { error: "Funnel not found" } });
+    });
+    it("a section this funnel does not use", async () => {
+      expect(await ask(stored("part-phone", { [BORDER]: "brand_primary" }, { funnel: second }))).toEqual({ status: 400, json: { error: "This funnel does not use this section." } });
+    });
+  });
+
+  // Until P01's saveLooks with clearOld is in, the save itself answers 501. This case turns red when a kind is listed before that.
+  it(`the save: ${PRODUCT_LIST.length ? "the product lists a kind, so it must not answer \"not yet\"" : "no kind is listed in the product, and it answers \"not yet\""}`, async () => {
+    const before = await everything(), body = email({ save: true }), planned = await everything();
+    expect(planned).not.toBe(before); // the fixture part was set
+    const res = await admin.request(ROUTE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, env(editor.db));
+    if (PRODUCT_LIST.length) return expect(res.status).not.toBe(501);
+    expect([res.status, await res.json()]).toEqual([501, { error: NOT_YET }]);
+    expect(await everything() === planned, "nothing is written").toBe(true);
+  });
+
+  // Last: this funnel shares a screen, and a funnel of the older engine must not count in the cases above.
+  it("a funnel on the older page engine", async () => {
+    const old = await sister("Older engine", ["part-zip"]);
+    expect(await ask(stored("part-zip", { [BORDER]: "brand_primary" }, { funnel: old }))).toEqual({ status: 409, json: { error: "This funnel runs on the older page engine, so its looks can't be changed here." } });
+  });
+});

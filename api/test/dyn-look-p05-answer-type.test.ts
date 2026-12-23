@@ -7,8 +7,9 @@
 //   4. the picked option pressed again changes nothing: no step to undo, nothing to save;
 //   5. the old look of the part stays, in both directions. Only "Show each answer's small line" goes with the switch to
 //      icon cards, which always show it, and does not come back.
-//   6. saved as icon cards, the visitor page draws icon cards; a switch that is refused (S0, line 2190: here answers without
-//      icons, which icon cards need) leaves the picked option on the old type and the part as it was.
+//   6. saved as icon cards, the visitor page draws icon cards; answers without an icon get a star, and one Undo takes it away;
+//   7. a switch that is refused (S0, line 2190) leaves the picked option on the old type and the part as it was. Nothing in the
+//      product refuses between these two types, so the refusal is planted: the Studio's swapType answers no.
 // Fails while the setting is missing. Planted: the setting writes a look key.
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
@@ -120,18 +121,36 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("CRB-006: 
       } finally { back(); }
     }, 90_000);
 
-    it(`answers without icons at ${width}: the switch to Icon cards is refused, the picked option stays Buttons and the part stays as it was`, async () => {
+    it(`answers without icons to Icon cards at ${width}: each gets a star, one of its own stays, and one Undo brings the old part back`, async () => {
       const part = choice("Buttons");
-      for (const c of part.choices) delete c.icon;
+      for (const c of part.choices.slice(1)) delete c.icon;
       const back = start(part);
       try {
         await show(width);
         const before = await selected();
         await press("Icon cards");
+        await expect.poll(picked).toEqual(["Icon cards"]);
+        const after = JSON.parse(await selected()) as Obj;
+        expect(after.type).toBe(TYPES["Icon cards"]);
+        expect(after.choices.map((c: Obj) => c.icon)).toEqual(["shield", "★", "★"]);
+        await undo().evaluate(el => (el as unknown as { click(): void }).click());
+        await expect.poll(selected, { message: "one Undo brings the old part back" }).toBe(before);
+      } finally { back(); }
+    }, 60_000);
+
+    it(`planted refusal at ${width}: the Studio says no to the switch; the picked option stays Buttons and the part stays as it was`, async () => {
+      const back = start(choice("Buttons"));
+      try {
+        await show(width);
+        const before = await selected(), stored = JSON.stringify(editor.part(ENTRY));
+        await editor.page.evaluate(() => { const { studio } = (globalThis as any).__LG_INSPECTOR__; studio.swapType = () => { studio.p05Asked = true; return false; }; });
+        await press("Icon cards");
         await editor.page.waitForTimeout(500);
+        expect(await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.p05Asked), "the setting asked the Studio").toBe(true);
         expect(await picked(), "picked").toEqual(["Buttons"]);
         expect(await selected(), "the part").toBe(before);
         expect(await unsaved(), "something to save").toBe("false");
+        expect(JSON.stringify(editor.part(ENTRY)), "the stored part").toBe(stored);
       } finally { back(); }
     }, 60_000);
 
