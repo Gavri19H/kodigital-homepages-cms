@@ -165,7 +165,9 @@ export async function partLooksChangeIssues(was: Looks, next: Looks): Promise<Dy
   return issues;
 }
 
-async function storePartLooks(c: AdminContext, row: { quote_id: number; quote_public_id: string; name: string; json: string | null }, next: Looks): Promise<Response> {
+const CHANGED_MEANWHILE = "The funnel look changed in the meantime. Reload the page.";
+
+async function storePartLooks(c: AdminContext, row: { quote_id: number; quote_public_id: string; name: string; json: string | null }, next: Looks, onlyOverRead = false): Promise<Response> {
   const json = JSON.stringify(next);
   // The stored bytes again: no write, no cache purge.
   if (row.json === json) return c.json({ funnels: [funnelOf(row)] });
@@ -173,10 +175,15 @@ async function storePartLooks(c: AdminContext, row: { quote_id: number; quote_pu
   const { engineSwitchRefusal } = await import("../../look/engine-guard");
   const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: row.quote_id, area: PART_LOOKS_AREA, json }] });
   if (refused) return c.json(refused, 409);
-  await c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
-    VALUES (?, ?, ?, datetime('now'))
-    ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`)
-    .bind(row.quote_id, PART_LOOKS_AREA, json).run();
+  // onlyOverRead: a save that landed after the read stays, so the write itself asks for the text that was read.
+  const written = onlyOverRead && row.json !== null
+    ? await c.env.DB.prepare(`UPDATE leadgen_dyn_quote_settings SET json = ?, updated_at = datetime('now')
+        WHERE quote_id = ? AND area = ? AND json = ?`).bind(json, row.quote_id, PART_LOOKS_AREA, row.json).run()
+    : await c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
+        VALUES (?, ?, ?, datetime('now'))
+        ON CONFLICT(quote_id, area) DO ${onlyOverRead ? "NOTHING" : "UPDATE SET json = excluded.json, updated_at = excluded.updated_at"}`)
+      .bind(row.quote_id, PART_LOOKS_AREA, json).run();
+  if (onlyOverRead && !written.meta.changes) return c.json({ error: CHANGED_MEANWHILE }, 412);
   c.set("r6m02SavedQuoteId", row.quote_id);
   return c.json({ funnels: [{ ...funnelOf(row), looks: next }] });
 }
@@ -213,11 +220,11 @@ export const partLooksPutRoute: DynAdminRoute = {
       if (!isPartLookRecord(before) || !isPartLooksArea(after)) return c.json({ error: "Check the funnel look." }, 400);
       // What is stored, not what the GET shows: it shows a store it can't read as empty.
       if (JSON.stringify(parseJsonColumn(row.json) ?? {}) !== JSON.stringify(before)) {
-        return c.json({ error: "The funnel look changed in the meantime. Reload the page." }, 412);
+        return c.json({ error: CHANGED_MEANWHILE }, 412);
       }
       const issues = await partLooksChangeIssues(before as Looks, after);
       if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
-      return storePartLooks(c, row, after);
+      return storePartLooks(c, row, after, true);
     }
     const entry = body?.entry;
     const look = body?.look;
