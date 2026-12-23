@@ -985,7 +985,15 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     }
     if (status >= 200 && status < 300) continue;
     let restored = 0;
-    for (const done of [...written].reverse()) {
+    const undoOrder = [...written].reverse();
+    // Restore the theme first because the frame PUT can move old colours into its looks.
+    for (const [i, frame] of undoOrder.entries()) {
+      const theme = undoOrder[i + 1];
+      if (frame.kind === "frame" && theme?.kind === "funnel" && frame.targetId === theme.targetId) {
+        [undoOrder[i], undoOrder[i + 1]] = [theme, frame];
+      }
+    }
+    for (const done of undoOrder) {
       try {
         let ok = true;
         const undo = restoreRecord(done);
