@@ -344,6 +344,124 @@ describe.skipIf(!hasSqlite)("look panel in the editor pages", () => {
   });
 });
 
+// REQUESTS 2319 and row S0-0004: one choice in two forms (exclusive_pairs). A person clicks several times, then saves once.
+describe("several picks, one save: only the last one is kept", () => {
+  const SHADOW = "theme-popups/pop-up-frame/shadow";
+  const NONE = { "box.shadow.x": 0, "box.shadow.y": 0, "box.shadow.blur": 0, "box.shadow.spread": 0 };
+  const chip = (kind: Node, control: string, name: string) => one(one(kind, "data-look-preset", control), "data-look-chip", name);
+  const type = (kind: Node, key: string, value: string) => {
+    const input = numberInput(kind, key);
+    input.value = value;
+    input.fire("change");
+  };
+  const looks = async (f: Fixture, role: string) => ((await savedTheme(f))["looks"] as Record<string, unknown> | undefined)?.[role];
+
+  it.each([[["Strong", "None"], NONE], [["None", "Strong"], { "box.shadow.step": "xl" }], [["Strong", "None", "Soft"], { "box.shadow.step": "md" }]])(
+    "pop-up shadow %j, Save", async (names, stored) => {
+      const f = await setup({ newer: true });
+      const p = await bootPanel(f, "themes"), popup = await openKind(p, "popup");
+      for (const name of names) chip(popup, SHADOW, name).fire("click");
+      const pressed = having(one(popup, "data-look-preset", SHADOW), "data-look-chip").filter(c => c.getAttribute("aria-pressed") === "true");
+      expect(pressed.map(c => c.getAttribute("data-look-chip"))).toEqual([names.at(-1)]);
+      await save(p, popup);
+      expect(one(popup, "data-look-status").textContent).toBe("Saved.");
+      expect(await looks(f, "popup")).toEqual(stored);
+    });
+
+  it("a stored Strong, then None in a later visit", async () => {
+    const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "xl" } } });
+    const p = await bootPanel(f, "themes"), popup = await openKind(p, "popup");
+    chip(popup, SHADOW, "None").fire("click");
+    await save(p, popup);
+    expect(await looks(f, "popup")).toEqual(NONE);
+  });
+
+  it("the size step and the exact size, typed one after the other, both ways", async () => {
+    for (const [first, last, stored] of [
+      [["text.scale", "1.1"], ["text.size", "27"], { "text.size": 27 }], [["text.size", "27"], ["text.scale", "1.1"], { "text.scale": 1.1 }],
+    ] as const) {
+      const f = await setup({ newer: true });
+      const p = await bootPanel(f, "themes"), text = await openKind(p, "answer_text");
+      type(text, first[0], first[1]);
+      type(text, last[0], last[1]);
+      await save(p, text);
+      expect(await looks(f, "answer_text")).toEqual(stored);
+    }
+  });
+
+  it("the desktop value has its own pick", async () => {
+    const f = await setup({ newer: true, themeLooks: { answer_text: { "text.scale": 1.1 } } });
+    const p = await bootPanel(f, "themes"), text = await openKind(p, "answer_text");
+    one(one(text, "data-look-key", "text.size"), "data-look-desktop").fire("click");
+    type(text, "text.size", "27");
+    await save(p, text);
+    expect(await looks(f, "answer_text")).toEqual({ "text.scale": 1.1, "text.size@desktop": 27 });
+  });
+
+  // Large = 0 8px 24px rgba(27,58,92,.08) in the plain theme (designs/default-funnel/tokens.ts).
+  it("Large, then only the blur: the shadow keeps its other numbers, and no step stays", async () => {
+    const f = await setup({ newer: true, themeLooks: { info_card: { "box.shadow.step": "lg" } } });
+    const p = await bootPanel(f, "themes"), card = await openKind(p, "info_card");
+    type(card, "box.shadow.blur", "40");
+    await save(p, card);
+    expect(await looks(f, "info_card")).toEqual({ "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 40, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" });
+  });
+  it("the numbers come from this theme's own shadow level", async () => {
+    const f = await setup({ newer: true });
+    const record = await savedTheme(f);
+    await json(await admin.request(`${API}/themes/${f.themeId}`, req("PATCH", { scales: { ...(record["scales"] as object), shadow: "high" }, looks: { info_card: { "box.shadow.step": "lg" } } }), f.env), "high shadows");
+    const p = await bootPanel(f, "themes"), card = await openKind(p, "info_card");
+    type(card, "box.shadow.spread", "2");
+    await save(p, card);
+    expect(await looks(f, "info_card")).toEqual({ "box.shadow.x": 0, "box.shadow.y": 16, "box.shadow.blur": 48, "box.shadow.spread": 2, "box.shadow.colour": "#1B3A5C1A" });
+  });
+
+  // The level below draws Large; this level changes numbers. Every edit goes through the panel's own row or Reset.
+  it.each(["", "@desktop"])("Reset of one number over a step below brings the step back%s", end => {
+    const LARGE = { "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" };
+    const at = (numbers: Record<string, unknown>) => Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key + end, value]));
+    const host = new Node("DIV", fakeDocument()), stored: Record<string, unknown> = {};
+    lookTabs(host, { role: "info_card", model: { ...lookPanelRole("info_card"), drawn: { "box.shadow.step": { lg: LARGE } } }, values: {},
+      grey: { "box.shadow.step": "lg" }, onChange: (key, value) => { if (value === null) delete stored[key]; else stored[key] = value; } });
+    const row = (key: string) => one(host, "data-look-key", key);
+    const reset = (key: string) => one(row(key), "data-look-reset").fire("click");
+    if (end) for (const key of ["box.shadow.blur", "box.shadow.spread"]) one(row(key), "data-look-desktop").fire("click");
+    type(host, "box.shadow.blur", "40");
+    expect(stored).toEqual(at({ ...LARGE, "box.shadow.blur": 40 }));
+    reset("box.shadow.blur");
+    expect(stored).toEqual({});
+    type(host, "box.shadow.blur", "40");
+    type(host, "box.shadow.spread", "3");
+    reset("box.shadow.blur");
+    expect(stored).toEqual(at({ ...LARGE, "box.shadow.spread": 3 }));
+    reset("box.shadow.spread");
+    expect(stored).toEqual({});
+  });
+  it("None over a step below, then Reset of each number: nothing stays", async () => {
+    const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "lg" } } });
+    const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+    chip(popup, SHADOW, "None").fire("click");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks).toEqual({ popup: NONE });
+    for (const key of Object.keys(NONE)) one(one(popup, "data-look-key", key), "data-look-reset").fire("click");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks?.popup ?? {}).toEqual({});
+  });
+
+  it("the server refuses a save that brings both, in plain words, and stores nothing", async () => {
+    const f = await setup({ newer: true });
+    const before = await savedTheme(f);
+    for (const changes of [{ "box.shadow.step": "lg", "box.shadow.blur": 40 }, { "text.size": 27, "text.scale": 1.1 }]) {
+      const res = await plan(f, { scope: "theme", targetId: f.themeId, role: "text.size" in changes ? "answer_text" : "popup", changes });
+      const reply = await res.json() as { error?: string; requests?: unknown[] };
+      expect(res.status).toBe(400);
+      expect(reply.error).toMatch(/^Choose either .+ or .+, not both\./);
+      expect(reply.requests).toBeUndefined();
+    }
+    expect(await savedTheme(f)).toEqual(before);
+  });
+});
+
 /** The quote-editor check (also run on the planted panel): Save PUTs the funnel's own looks only — the saved theme is
  *  untouched and the funnel's other stored looks are kept. Returns what is wrong, in words ([] = all held). */
 async function quoteEditorProblems(script: string): Promise<string[]> {

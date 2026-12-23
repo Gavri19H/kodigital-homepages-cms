@@ -62,21 +62,53 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (typeof value === "string") return HEX.test(value) ? value.toUpperCase() : words(value).replace(/(\d)px$/, "$1 px");
     return Array.isArray(value) ? "custom curve" : "custom";
   }
-  // Two values for one property (chips and an exact value): the one set last replaces the other. A minimum height goes
-  // to 0, not to "not set", or the default minimum would hold a smaller exact height.
+  // Two values for one property (a step or chips, and exact values): the one set last replaces the other. model.rivals
+  // names them; a chips row can add its own pair. A minimum height goes to 0, not to "not set", or the default minimum
+  // would hold a smaller exact height.
   var pairs: any[] = o.model.tabs.flatMap(function (tab) { return tab.presets.flatMap(function (p) { return p.pair ? [p.pair] : []; }); });
-  function set(key: string, value: unknown): void {
-    if (value === null || value === undefined) delete values[key];
-    else values[key] = value;
+  var rivals: Record<string, readonly string[]> = o.model.rivals || {};
+  /** The numbers a step (own or in grey) draws here, when a step is what counts for this number. `below`: past
+   *  this level's own values at this width. */
+  function stepNumbers(base: string, end: string, below?: boolean): Record<string, unknown> {
+    var out: Record<string, unknown> = {};
+    (rivals[base] || []).forEach(function (step) {
+      var steps = (o.model.drawn || {})[step] || {}, found = false;
+      // The nearest value counts: this width, then the base width, then the same of the levels below.
+      [[values, end], [values, ""], [grey, end], [grey, ""]].forEach(function (place: any, i) {
+        if (found || (below && (i === 0 || (i === 1 && !end)))) return;
+        var numbers = steps[place[0][step + place[1]]];
+        found = numbers !== undefined || (rivals[step] || []).some(function (key) { return place[0][key + place[1]] !== undefined; });
+        if (numbers) Object.keys(numbers).forEach(function (key) { out[key] = numbers![key]; });
+      });
+    });
+    return out;
+  }
+  function set(key: string, value: unknown, chip?: boolean): void {
     var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
-    if (value !== null && value !== undefined) pairs.forEach(function (pair) {
-      var at = [pair[0] + end, pair[1] + end].indexOf(key);
-      if (at < 0) return;
-      var other = pair[1 - at] + end;
+    var base = end ? key.slice(0, -end.length) : key, given = value !== null && value !== undefined;
+    // One number edited over a step: the others are filled from it, so that the shadow keeps its size.
+    var rest = given && !chip ? stepNumbers(base, end) : {};
+    delete rest[base];
+    if (given) values[key] = value;
+    else delete values[key];
+    // Reset of one number, back over a step: it takes the step's number again. With nothing else changed, all go.
+    if (!given && !chip) {
+      var back = stepNumbers(base, end, true), names = Object.keys(back).filter(function (name) { return name !== base && values[name + end] !== undefined; });
+      if (names.some(function (name) { return !same(values[name + end], back[name]); })) value = values[key] = back[base];
+      else names.forEach(function (name) { delete values[name + end]; o.onChange(name + end, null); });
+    }
+    var others = (rivals[base] || []).slice();
+    pairs.forEach(function (pair) {
+      var at = pair.indexOf(base);
+      if (at >= 0 && others.indexOf(pair[1 - at]) < 0) others.push(pair[1 - at]);
+    });
+    if (given) others.forEach(function (name) {
+      var other = name + end;
       if (values[other] === undefined) return;
       if (other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
       o.onChange(other, values[other] ?? null);
     });
+    Object.keys(rest).forEach(function (name) { values[name + end] = rest[name]; o.onChange(name + end, rest[name]); });
     o.onChange(key, value === undefined ? null : value);
     refreshers.forEach(function (fn) { fn(); });
   }
@@ -360,7 +392,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
         return picks[i]!.every(function (key) { return same(values[key + line.end], preset.options[i]!.values[key]); });
       }, function (i) {
-        picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null); });
+        picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null, true); });
       });
       line.row = row;
       line.refresh = chips.refresh;
