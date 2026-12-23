@@ -273,6 +273,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     const { page } = editor, id = editor.ids.sections["part-text"]!;
     const areas = () => sql("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = ? ORDER BY area", quote);
     const screens = () => Object.fromEntries(sql("SELECT public_id, content_json, design_overrides_json, dyn_json FROM leadgen_sections").map(r => [r.public_id, JSON.stringify(r)]));
+    // The count can be picked only in a funnel that has a progress step.
+    const steps = JSON.parse(sql("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'progress'", quote)[0]?.json ?? "{}");
+    const keep = (json: Obj) => editor.db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = ? AND area = 'progress'").run(JSON.stringify(json), quote);
+    keep({ ...steps, sections: { hide_on: [], hide_unmapped: false, ...steps.sections, segments: [{ label: "Start", screens: [id, editor.ids.sections["part-email"]] }] } });
     await editor.open("part-text", 1280);
     await page.locator('[data-insp-screen="screen-settings"]').first().evaluate(el => (el as unknown as { click(): void }).click());
     const control = page.locator(`[data-insp-control="screen-settings/look/${name}"]`).first();
@@ -288,14 +292,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     await page.waitForTimeout(1_000);
     // Saved wherever the product keeps it: the base writes the quote's settings, not the screen.
     if (await page.locator("#lg-section-save").isEnabled()) {
-      const all = page.locator("[data-insp-save-all]"), writes = editor.writes.length;
+      const all = page.locator("[data-insp-save-all]"), sent = () => editor.writes.filter(w => !w.path.endsWith("/preview")).length, writes = sent();
       await page.locator("#lg-section-save").click();
-      for (let i = 0; i < 100 && editor.writes.length === writes; i++) { if (await all.isVisible()) await all.click(); await page.waitForTimeout(50); }
-      expect(editor.writes.length, "the save was sent").toBeGreaterThan(writes);
+      for (let i = 0; i < 100 && sent() === writes; i++) { if (await all.isVisible()) await all.click(); await page.waitForTimeout(50); }
+      expect(sent(), "the save was sent").toBeGreaterThan(writes);
       await page.waitForTimeout(1_000);
+      expect((await page.locator("[role=status]:visible, [role=alert]:visible").allInnerTexts()).filter(s => /could not/i.test(s)), "a refused save").toEqual([]);
     }
-    const now = screens();
-    expect.soft(areas(), "the funnel's settings").toEqual(before[0]);
+    const now = screens(), after = areas();
+    keep(steps);
+    expect.soft(after, "the funnel's settings").toEqual(before[0]);
     expect(Object.keys(now).filter(k => now[k] !== before[1][k]), "the screens that changed").toEqual([id]);
   }, TIMEOUT);
   it.todo("a per-screen value draws on its screen only: waits for P06 A-4's reader of the screen's own frame settings");
