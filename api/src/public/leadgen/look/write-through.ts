@@ -21,7 +21,7 @@ import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
+import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
@@ -95,10 +95,11 @@ function* walk(nodes: unknown, path: readonly number[] = []): Generator<[Obj, nu
 }
 const componentsOf = (content: unknown) => isObj(content) ? content.components : undefined;
 
-/** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf). */
+/** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf), each on the element
+ *  this node draws. */
 export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
   const entry = lookEntryOf(PART_ENTRIES, node);
-  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part") : [];
+  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => rowFor(r, node)) : [];
 }
 
 /** S2-B4: what a missing source of `row` shows in `record` for all that source's destinations at the
@@ -411,8 +412,9 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       continue;
     }
     const control = { id: row.control, value, ...selector };
+    const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
-      { section: { content_json: out }, nodePath, editedRun }, rows);
+      { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).

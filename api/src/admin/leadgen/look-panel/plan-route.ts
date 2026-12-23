@@ -21,6 +21,7 @@ import {
 } from "../../../public/leadgen/look/index";
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
+import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
@@ -113,6 +114,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   let own: StoredLooks | undefined, grey: StoredLooks | undefined;
   /** Part scope: the chips and drawings of this part alone. */
   let partRows: readonly MapRow[] = MAP_ROWS;
+  /** Every row, each on the element this part draws. */
+  let rows: readonly MapRow[] = MAP_ROWS;
   let id = targetId.trim();
   const reply: Obj = {};
   if (scope === "theme") {
@@ -157,7 +160,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     grey = funnel?.src ?? { rows: MAP_ROWS };
     const partOld = { node: at.node, section };
     const entry = lookEntryOf(PART_ENTRIES, at.node);
-    if (entry) partRows = rowsFor(entry);
+    rows = MAP_ROWS.map(r => rowFor(r, at.node));
+    if (entry) partRows = rowsFor(entry).map(r => rowFor(r, at.node));
     const nodeLooks = isObj(at.node.look) ? at.node.look as Looks : undefined;
     own = { node: nodeLooks, old: { part: partOld }, rows: MAP_ROWS };
     src = { ...grey, node: nodeLooks, old: { ...grey.old, part: partOld } };
@@ -179,7 +183,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       const { requests, refused } = saveLooks([{
         scope, targetId: id, role: role as string, changes: changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
-      }], { scope, current, dryRun: true });
+      }], { scope, current, rows, dryRun: true });
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);

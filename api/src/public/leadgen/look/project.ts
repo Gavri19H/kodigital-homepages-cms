@@ -194,6 +194,17 @@ function storedValue(row: MapRow, record: unknown, read: (path: string) => unkno
   return undefined;
 }
 
+/** The row as `node` draws it: the element follows the kind of text (role_by_node). A Text part without a kind is a heading
+ *  (components/presets.ts renderTextBlock). Without a node, or with a node of no known type, the row stays as stored. */
+export function rowFor(row: MapRow, node: unknown): MapRow {
+  if (!row.role_by_node || !isObj(node) || typeof node.type !== "string") return row;
+  const kind = isObj(node.props) && typeof node.props.role === "string" ? node.props.role : "heading";
+  const role = Object.hasOwn(row.role_by_node, kind) ? row.role_by_node[kind]! : row.role;
+  if (role === row.role) return row;
+  const fields = row.binding.fields?.map(f => f.role === row.role ? { ...f, role } : f);
+  return { ...row, role, ...(fields && { binding: { ...row.binding, fields } }) };
+}
+
 /** Each role a row can supply, once, even when several constants share a destination. */
 export function rowRoles(row: MapRow): RoleId[] {
   return row.binding?.fields || row.companions ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
@@ -293,7 +304,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     if (validateLook({ [role]: { [key]: value } }, level).length) return;
     out.set(key, { value: value as LookValue, source: prior?.source ?? source });
   };
-  const rows = src.rows.filter(r => r.kind === "look" && rowRoles(r).includes(role));
+  const rows = src.rows.map(r => rowFor(r, src.old?.part?.node)).filter(r => r.kind === "look" && rowRoles(r).includes(role));
   for (const level of LEVELS) {
     const looks = NEW[level](src);
     const own = looks && Object.hasOwn(looks, role) ? looks[role] : undefined;
