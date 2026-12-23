@@ -79,7 +79,7 @@ async function canvas(row: Draft, answers = {}, editHtml = "") {
   } } });
   await vi.waitFor(() => expect(frame.getAttribute("srcdoc"), document.querySelector("[data-preview-status]")!.textContent).toBeTruthy());
   const html = frame.getAttribute("srcdoc")!;
-  return { doc: miniDocument(html), html, frame, editDoc, showEdit: () => document.querySelector(".studio-preview-edit")!.click() };
+  return { doc: miniDocument(html), html, frame, editDoc, document };
 }
 
 async function playScreen(row: Draft, answers = {}) {
@@ -507,7 +507,7 @@ it.each([false, true])("Y1 A26 A38 Walk 42 canvas draws add-on cards with visito
   expect(/--lg-dyn-ink-checkout-badge:\s*var\(--lg-dyn-ink-on-success\)/.test(css)).toBe(true);
 });
 
-it("Y1 Walk 42 hidden edit frame defers duplicate product requests until Edit on canvas", async () => {
+it("Y1 Walk 42 edit canvas shows the product pictures on opening, and a hidden frame asks for none", async () => {
   const row = screen(102);
   const result = await request("/api/admin/leadgen/sections/preview", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
@@ -517,11 +517,15 @@ it("Y1 Walk 42 hidden edit frame defers duplicate product requests until Edit on
     }),
   });
   const { preview } = await result.json() as { preview: { html: string; css: string } };
-  const { editDoc, doc, showEdit } = await canvas(row, {}, preview.html);
+  const { editDoc, doc, document } = await canvas(row, {}, preview.html);
   const images = (root: typeof doc) => root.querySelectorAll("[data-l9-priced] img[src]").map(n => n.getAttribute("src"));
   expect(images(doc)).toHaveLength(3);
-  expect(images(editDoc)).toEqual([]);
-  showEdit();
+  // Design: the canvas is always editable; there is no "Edit on canvas" switch, ▶ Preview is the read-only view (INT §24.2; PLAN-P07 WI-01,
+  // approved prototype #v-studio, tools/p10/checklists/D-01-topbar.json).
+  expect(document.querySelector(".studio-preview-edit")).toBeNull();
+  expect(document.querySelector("[data-studio-canvas]")!.hidden).toBe(false);
   expect(images(editDoc)).toEqual(images(doc));
+  const hidden = document.querySelectorAll("iframe").filter(frame => frame.closest("[hidden]"));
+  expect(hidden.flatMap(frame => images(miniDocument(frame.getAttribute("srcdoc") ?? "")))).toEqual([]); // no duplicate product requests
   expect(/--lg-dyn-checkout-badge:\s*var\(--lg-dyn-role-success\)/.test(preview.css)).toBe(true);
 });

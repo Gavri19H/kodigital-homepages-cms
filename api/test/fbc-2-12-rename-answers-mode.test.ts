@@ -65,6 +65,13 @@ async function openOutline(id: string) {
     fetch, URLSearchParams, setTimeout() {}, clearTimeout() {},
   }) as { state(): { content: Content }; selected(): Part | null; undo(): void; redo(): void };
   const row = (qid: string) => document.querySelector(`[data-outline-qid="${qid}"] [data-outline-row="part"]`)!;
+  // Design: approved prototype #v-studio, Layers (tools/p10/checklists/D-02-layers.json): a row says the part's plain name, then its first
+  // words. A name typed by the operator stands where the first words stand (PLAN-P07 WI-05).
+  const words = (button: MiniNode, plain: string) => {
+    const text = button.textContent.replace(/\s+/g, " ").trim();
+    expect(text.startsWith(plain), text + " starts with " + plain).toBe(true);
+    return text.slice(plain.length).trim();
+  };
   const crumb = (qid: string) => document.querySelector(`[data-crumb="${qid}"]`)!.textContent;
   function edit(button: MiniNode, how: "Enter" | "dblclick" = "Enter") {
     const event = how === "Enter" ? button.fire("keydown", { key: how }) : button.fire(how);
@@ -85,7 +92,7 @@ async function openOutline(id: string) {
     button.click();
     await vi.waitFor(() => expect(button.disabled).toBe(false));
   }
-  return { document, studio, row, crumb, edit, save, fetch };
+  return { document, studio, row, words, crumb, edit, save, fetch };
 }
 
 // GitHub runner is ~3× slower; heavy real-Studio harness
@@ -123,9 +130,9 @@ it("renames a nested question and its group, saves through PATCH and reopens fro
   ui.edit(ui.row("age"), "dblclick")("  Age <internal>  ");
   expect([ui.crumb("group"), ui.crumb("age")]).toEqual(["Contact questions", "Age <internal>"]);
   ui.studio.undo();
-  expect(ui.row("age").textContent).toBe("Your age");
+  expect(ui.words(ui.row("age"), "Choice")).toBe("Your age");
   ui.studio.redo();
-  expect(ui.row("age").textContent).toBe("Age <internal>");
+  expect(ui.words(ui.row("age"), "Choice")).toBe("Age <internal>");
   await ui.save();
   expect(ui.fetch.mock.calls.some(([url, init]) => url === base + path && init?.method === "PATCH")).toBe(true);
   const reloaded = await request<Section>("GET", path);
@@ -139,7 +146,8 @@ it("renames a nested question and its group, saves through PATCH and reopens fro
   expect(JSON.stringify(await preview())).toBe(JSON.stringify(before));
   const reopened = await openOutline(saved.public_id);
   reopened.row("age").click();
-  expect(reopened.row("age").textContent).toBe(reopened.crumb("age"));
+  expect(reopened.words(reopened.row("age"), "Choice")).toBe(reopened.crumb("age"));
+  expect(reopened.words(reopened.row("group"), "Group")).toBe("Contact questions");
   expect(reopened.crumb("group")).toBe("Contact questions");
   reopened.edit(reopened.row("age"))("  ");
   reopened.edit(reopened.row("group"))("");
@@ -166,7 +174,7 @@ it("renames kept and identity-less parts and clears only the name from existing 
   ui.edit(ui.row("trust"))("Reviewed");
   ui.edit(ui.row("layout"))("Presentation");
   ui.edit(storyRow(), "dblclick")("Slides");
-  expect(storyRow().textContent).toBe("Slides");
+  expect(storyRow().textContent).toMatch(/(^|\s)Slides$/); // an older part: its plain name is not drawn in the design
   expect(ui.document.querySelector("[data-outline-path-crumb]")!.textContent).toBe("Slides");
   expect(ui.crumb("layout")).toBe("Presentation");
   expect(ui.studio.state().content.components[1]?.children?.[0]).not.toHaveProperty("question_id");

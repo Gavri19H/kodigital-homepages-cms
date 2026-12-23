@@ -55,11 +55,11 @@ describe("Outline value names (FULL-W2 chips) read on demand", () => {
     const view = mountOutline(content);
     await settle();
     expect(view.reads).toEqual(["/api/admin/leadgen/dyn/variables?section_id=" + sectionId]);
-    expect(view.chips()).toEqual(["Age"]);
+    expect(view.chips()).toEqual(["{Age}"]); // D-02 draws a value in braces: "{Goal weight} by {Target date}"
     for (let i = 0; i < 3; i++) view.change();
     await settle();
     expect(view.reads).toHaveLength(1);
-    expect(view.chips()).toEqual(["Age"]);
+    expect(view.chips()).toEqual(["{Age}"]); // D-02 draws a value in braces: "{Goal weight} by {Target date}"
 
     const props = content.components[0]!.props as { text: string; dyn: { vars: { spans: Record<string, { var: string }> } } };
     props.text = "Hi {{v:s1}} and {{v:s2}}";
@@ -68,7 +68,7 @@ describe("Outline value names (FULL-W2 chips) read on demand", () => {
     view.change();
     await settle();
     expect(view.reads).toHaveLength(2);
-    expect(view.chips()).toEqual(["Age", "Goal"]);
+    expect(view.chips()).toEqual(["{Age}", "{Goal}"]);
 
     // A value whose name the server does not know is asked for once, never on every redraw.
     props.text = "Hi {{v:s1}} {{v:s2}} {{v:s3}}";
@@ -79,7 +79,7 @@ describe("Outline value names (FULL-W2 chips) read on demand", () => {
     view.change();
     await settle();
     expect(view.reads).toHaveLength(3);
-    expect(view.chips()).toEqual(["Age", "Goal", "Value"]);
+    expect(view.chips()).toEqual(["{Age}", "{Goal}", "{Value}"]);
   });
 });
 
