@@ -119,6 +119,8 @@ function numbers(unit: string | undefined, min: string, max: string): string[] {
   return [low, high, Number.isInteger(low) && Number.isInteger(high) ? Math.round(middle) : Number(middle.toFixed(2))].map(String);
 }
 
+/** The catalogue's words for an option that the old editor names in other words. */
+const SAME: Readonly<Record<string, string>> = { "All together": "All at once", "One after another": "One by one", "Same as above": "Theme default" };
 /** The sampling rule (PLAN-P05 W01b) for what the row shows; `lost` = catalogue options with nothing to press. */
 export function samplesOf(control: Control, fields: Field[]): { samples: Sample[]; lost: string[] } {
   const samples: Sample[] = [], used = new Set<number>(), lost: string[] = [];
@@ -133,7 +135,7 @@ export function samplesOf(control: Control, fields: Field[]): { samples: Sample[
     : f.kind === "select" ? f.choices.map(c => ({ f, text: c.text, value: c.value as string | undefined })) : []);
   const group = picks.filter(p => p.f.kind === picks[0]?.f.kind && (p.f.kind !== "select" || p.f.i === picks[0]!.f.i));
   options.forEach((label, at) => {
-    const pick = picks.find(p => p.text === label) ?? picks.find(p => words(p.text) === words(label) && !used.has(p.f.i))
+    const pick = picks.find(p => p.text === label) ?? picks.find(p => p.text === SAME[label]) ?? picks.find(p => words(p.text) === words(label) && !used.has(p.f.i))
       ?? picks.find(p => words(p.text) && (words(p.text).startsWith(words(label)) || words(label).startsWith(words(p.text))))
       ?? (group.length === options.length ? group[at] : undefined);
     if (pick) add(label, pick.f, pick.value, pick.text); else lost.push(label);
@@ -344,8 +346,8 @@ const steps = (more: Obj = {}) => ({ sections: { segments: [{ label: "Sample ste
 const PREP: readonly (readonly [RegExp, Obj])[] = [
   [/part-button\/animation\/pulse-period/, { "props.dyn.motion.loop": "pulse" }],
   [/part-card\/style\/text-colour-on-the-card/, { "props.dyn.card_colour.strength": "solid" }],
-  [/part-slides\/animation\/time-for-one-full-round/, { "props.dyn.show_as.scroll_s": 30 }],
-  [/part-car\/style\/picked-answer-looks/, { type: "ButtonAnswerGroup" }],
+  [/part-slides\/animation\/time-for-one-full-round/, { "props.dyn.show_as": { mode: "slides", scroll_s: 30 } }],
+  [/part-car\/style\/(picked-answer-looks|on-phones)/, { type: "ButtonAnswerGroup", "props.vehicle_asks": "year", "props.dyn.field_appearance": null }],
   [/^part-exit-offer\//, { "props.dyn.button_action": { do: "price_list", list: "sample" } }], // on the section's Continue button
   [/motion\/picked-answer-motion/, { button_style: {} }],
   [/extras\/own-tagline/, { "header.tagline_source": "own", "header.tagline": "Sample tagline" }],
@@ -440,6 +442,12 @@ function partPlace(call: Call, ids: Ids, fixture: Fixture, funnelToo: boolean): 
         const part = nodesOf(list).find(n => n.question_id === at)!;
         const siblings = [list, ...nodesOf(list).map(n => n.children as Obj[])].find(l => l?.includes(part))!;
         for (const [path, value] of Object.entries(prep.set ?? {})) setAt(part, path, value);
+        // No car list is live on a local copy, and featured makes come from it: ask for the year, after a question for the make.
+        if (part.type === "ButtonAnswerGroup" && control.entry === "part-car") {
+          siblings.splice(siblings.indexOf(part), 0, { type: "DropdownQuestion", question_id: "q_oldside_make", internal_field: "field_oldside_make",
+            answer_type: "enum", required: false, choices: part.choices, props: { choice_source: "vehicle", vehicle_asks: "make" } });
+          setAt(part, "props.vehicle_make_field", "field_oldside_make");
+        }
         if (prep.neighbour) {
           const next: Obj = { type: "TextBlock", question_id: NEIGHBOUR, props: { role: "body", text: "Sample words" } };
           siblings.splice(siblings.indexOf(part) + 1, 0, next);
@@ -465,8 +473,7 @@ function partPlace(call: Call, ids: Ids, fixture: Fixture, funnelToo: boolean): 
       const view = page.locator(`[data-outline-view="${entry}"]`).first();
       if (await view.count()) {
         qid = await view.getAttribute("data-outline-for") ?? undefined;
-        await view.evaluate((el: any) => el.click());
-        await page.waitForTimeout(250);
+        await opened(page, entry, () => view.evaluate((el: any) => el.click()));
       } else {
         const stored = await call("GET", `/sections/${section}`);
         const all = nodesOf((stored.content_json as Obj).components).map(n => String(n.question_id));
@@ -496,22 +503,28 @@ function partPlace(call: Call, ids: Ids, fixture: Fixture, funnelToo: boolean): 
 
 /** Pop-up and screen settings: the Studio on a funnel of its own, whose pop-up, progress and flow settings are the fixture's. */
 function funnelPlace(call: Call, ids: Ids, fixture: Fixture): Place {
-  let quote = "", section = "", entryOf = "";
+  let quote = "", section = "", entryOf = "", paywall = "";
   return {
     save: "#lg-section-save",
-    names: () => ({ [section]: `@section:${entryOf}` }),
+    names: () => ({ [section]: `@section:${entryOf}`, ...paywall && { [paywall]: "@section:part-checkout" } }),
     async reset(control) {
       const { entry, owner } = control, body = sectionBody(ids, fixture, control);
       const copy = String((await call("POST", "/sections", body)).public_id);
       const own = { ...ids, sections: { ...ids.sections, [entry]: copy } };
       const screens = ["part-headline", "part-text", "part-button", "part-timer", ...entry === "screen-settings" ? [entry] : []];
+      // The exit offer's price rows edit the Checkout of the screen the pop-up opens on: a copy of its own.
+      paywall = "";
+      if (owner === "quote-area:p13-paywall-checkout") {
+        paywall = String((await call("POST", "/sections", fill(ids, structuredClone(fixture.screens.find(s => s.entry === "part-checkout")!.section)))).public_id);
+        own.sections["part-text"] = paywall; // the exit offer's rule opens it on this screen
+      }
       ({ quote } = await newFunnel(call, ids, fixture, "newer", screens.map(s => own.sections[s]!)));
       for (const [area, path] of Object.entries(SETTINGS)) {
         const settings = fill(own, structuredClone(fixture.settings[area]!));
         if (area === "popups") settings.rules = (settings.rules as Obj[]).filter(r => r.popup === copy);
         if (area === "popups" && !(settings.rules as Obj[]).length) continue;
         if (area === "flow" && entry !== "screen-settings") continue;
-        if (owner === `quote-area:${area}`) for (const [path, value] of Object.entries(prepOf(control).set ?? {})) {
+        if (owner === `quote-area:${area}` && entry !== "part-exit-offer") for (const [path, value] of Object.entries(prepOf(control).set ?? {})) {
           setAt(area === "flow" ? (settings.screens as Obj[])[0]! : settings, path, fill(own, structuredClone(value)));
         }
         for (const step of nodesOfSteps(settings)) if (!(step.screens as string[]).length) step.screens = [copy];
@@ -534,7 +547,8 @@ function funnelPlace(call: Call, ids: Ids, fixture: Fixture): Place {
         return [`quote-area:${area}`, area === "popups" ? { rules: byId(got.rules) } : isObj(got.settings) ? { ...got.settings, screens: byId(got.settings.screens, "section") } : {}];
       }));
       const others = await Promise.all(["part-text", "part-headline"].map(async s => [s, (await call("GET", `/sections/${ids.sections[s]}`)).content_json]));
-      return { ...sectionRecords(await call("GET", `/sections/${section}`), undefined), ...Object.fromEntries(areas), "other-sections": Object.fromEntries(others) };
+      return { ...sectionRecords(await call("GET", `/sections/${section}`), undefined), ...Object.fromEntries(areas), "other-sections": Object.fromEntries(others),
+        ...paywall && { "checkout-screen": sectionRecords(await call("GET", `/sections/${paywall}`), undefined).section } };
     },
   };
 }
@@ -613,7 +627,7 @@ async function opened(page: Page, entry: string, press: () => Promise<unknown>):
 }
 
 function placeOf(call: Call, ids: Ids, fixture: Fixture, c: Control): Place {
-  if (/^(part-popup|part-exit-offer|screen-settings)\//.test(c.id) && !/look-for-the-whole-funnel$/.test(c.id)) return funnelPlace(call, ids, fixture);
+  if (/^(part-popup|screen-settings)\/(?!style\/look-for-the-whole-funnel$)|^part-exit-offer\//.test(c.id)) return funnelPlace(call, ids, fixture);
   if (/^theme-(header|progress|frame)\//.test(c.id)) return framePlace(call, ids, fixture);
   if (/^(theme-|part-defaults\/)/.test(c.id)) return themePlace(call, ids, fixture);
   return partPlace(call, ids, fixture, /look-for-the-whole-funnel$/.test(c.id));
