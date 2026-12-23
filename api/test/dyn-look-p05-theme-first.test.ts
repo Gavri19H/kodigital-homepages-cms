@@ -359,6 +359,29 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(between(before, 0, await draw(first, [only("part-email", {})])), "a part without its own look draws the pressed one").toEqual([]);
   }, TIMEOUT);
 
+  // Where a note stands is not a look (its row is behaviour). Red before the press plans what it sends: it sends the position
+  // too, the route answers 400 "The option 'stick' isn't available", and the look is not saved either.
+  it("a Legal note that sticks to the bottom: its look reaches the other notes, its position is neither sent nor stored for the kind", async () => {
+    const COLOUR = "design_overrides.featureColor", STICK = "props.dyn.stick", plain = part("part-legal", 1);
+    for (const path of [STICK, "design_overrides"]) put(plain, path, undefined);
+    only("part-legal", { [COLOUR]: "brand_primary", [STICK]: { to: "bottom" } });
+    const before = await draw(first, [plain]), sent = editor.writes.length, refused: string[] = [];
+    const answers = (res: { status(): number; url(): string }) => { if (res.status() >= 400) refused.push(`${res.status()} ${new URL(res.url()).pathname}`); };
+    editor.page.on("response", answers);
+    await press("part-legal", first);
+    editor.page.off("response", answers);
+    const kind = editor.writes.slice(sent).filter(w => /part-looks|theme/.test(w.path));
+    expect.soft(asked, "the press got as far as its question").toHaveLength(1);
+    expect.soft(refused, "refused").toEqual([]);
+    expect.soft(kind.length, "saves for the kind").toBeGreaterThan(0);
+    expect.soft(kind.filter(w => /stick/.test(w.body)).map(w => w.body), "the position is sent for the kind").toEqual([]);
+    expect.soft(JSON.stringify([entries(), own(first), own(second)]), "the position is stored for the kind").not.toMatch(/stick/);
+    expect.soft(read(editor.part("part-legal"), `${STICK}.to`), "the pressed note still sticks").toBe("bottom");
+    const after = between(before, 0, await draw(first, [plain]));
+    expect.soft(about(after, /^position/), "another note's place").toEqual([]);
+    expect(about(after, /^color/), "another note takes the look").not.toEqual([]);
+  }, TIMEOUT);
+
   P01_READ.it(P01_READ.name("old data reads as the theme's look, a part's own value as different here"), async () => {
     const panel = async () => {
       await editor.open("part-email", 1280);
