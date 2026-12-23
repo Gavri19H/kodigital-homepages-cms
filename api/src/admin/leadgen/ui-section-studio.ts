@@ -22095,8 +22095,8 @@ ${inspector ? "" : `
         if (node && node.question_id) { selectComponent(node.question_id); focused = true; }
       }
       key = k.replace(/^.*\\./, '');
-      markSaveFieldControl(key);
-      if (!focused && window.__studio && window.__studio.revealField) { focused = window.__studio.revealField(document.getElementById(SAVE_FIELD_CONTROL_IDS[key])); }
+      markSaveFieldControl(key);${inspector ? `
+      if (!focused && window.__studio && window.__studio.revealField) { focused = window.__studio.revealField(document.getElementById(SAVE_FIELD_CONTROL_IDS[key])); }` : ""}
       fieldProblems.push({ path: k, message: String(fields[k]) });
     }
     // typeof-guarded (not a bare reference) — matches afterModelChange's own
