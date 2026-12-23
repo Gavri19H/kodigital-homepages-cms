@@ -52,7 +52,7 @@ function harness(shell: string, etag = '"shell"') {
     }) },
   } satisfies ExecutionContext;
   /** The new server: its page, and what it puts into the shared cache on the way. */
-  const visit = (origin: string, path = "/lg/home") => gatewayFetch(new Request(origin + path), env, ctx, honoFetch);
+  const visit = (origin: string, path = "/lg/home", app = honoFetch) => gatewayFetch(new Request(origin + path), env, ctx, app);
   /** The server before the release: it reads the shared cache like today's, and knows none of the new files. */
   const unknown = vi.fn(() => new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } }));
   const oldServer = (url: string) => gatewayFetch(new Request(url), env, ctx, unknown);
@@ -143,6 +143,20 @@ describe("a page on the newer engine during a release", () => {
     expect((await h.visit(origin)).status).toBe(200);
     await expectServed(h, origin, [ENGINE]);
     expect(h.puts()).not.toContain(BASE + "gone.00000000.js");
+  });
+
+  it("a page whose names can't be read goes out at once, whole and only once", async () => {
+    const files = [ENGINE, pack("l7")], shell = html(tags(...files)), h = harness(shell);
+    // The shared cache itself is broken: the page still comes from the page cache, and nobody builds it a second time.
+    vi.stubGlobal("caches", { get default(): never { throw new Error("no cache today"); } });
+    const app = vi.fn(honoFetch), page = await h.visit("https://broken.example", "/lg/home", app);
+    expect([page.status, (await page.text()).replace(/<script>window[^<]*<\/script>/, "<!--LG_ASSIGN-->")]).toEqual([200, shell]);
+    expect(app).not.toHaveBeenCalled();
+    // The live renderer's page can't be read a second time: it goes out as it came.
+    const live = Object.assign(new Response(shell, { headers: { "Content-Type": "text/html; charset=utf-8" } }), { clone(): never { throw new Error("read already"); } });
+    const ctx = { props: {}, exports: {}, passThroughOnException() {}, waitUntil() {}, get tracing(): never { throw new Error("unexpected tracing access"); } } satisfies ExecutionContext;
+    const sent = await gatewayFetch(new Request("https://broken.example/lg/home"), env, ctx, () => live);
+    expect([sent.status, await sent.text()]).toEqual([200, shell]);
   });
 
   it.each([390, 1280])("in the browser at %i: the page the old server's files come from is alive", async width => {
