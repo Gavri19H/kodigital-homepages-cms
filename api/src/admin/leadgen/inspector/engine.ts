@@ -14,6 +14,7 @@ import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
+import { RESET_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
 import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
 import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
@@ -1546,7 +1547,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     }, function (control, path, before, after) {
       if (control === swatchPath) control = 'Theme colours';
-      if (session.clears && session.clears[control]) control = 'Back to the funnel default';
+      if (session.clears && session.clears[control]) control = '${RESET_CAPTION}';
       var bound = session.rowPaths[path];
       var initial = pathForRecord(owner.snapshot, path, bound);
       if (initial === undefined) initial = path;

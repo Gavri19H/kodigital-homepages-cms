@@ -510,7 +510,8 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           // studio-records.ts hides this row on entries without a theme funnel-default target; this form has its own.
           const row = slot.closest<HTMLElement>("[data-insp-control]");
           if (row) row.hidden = false;
-          const promote = action("Use this look for every part of this kind"), reset = action("Back to the funnel default");
+          // The words of r6-m02/words.ts: this function is embedded alone, so it can't import them.
+          const promote = action("Use for whole funnel"), reset = action("Reset to theme");
           const picker = slot.appendChild(document.createElement("select"));
           picker.className = "form-select"; picker.hidden = true;
           picker.setAttribute("aria-label", "Funnel to use this look");

@@ -14,6 +14,7 @@
 // "p13-payment-fails", "p13-exit-id" and "p13-exit-gaps".
 // r6-p13-2: the paywall Checkout's summary_look.show_old_new / new_price (K9a-26 / K9a-24) for the Exit offer, read
 // from and saved to the screens in the rule's "On screens" through the owner "quote-area:p13-paywall-checkout".
+import { RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { registerInspectorWidget } from "../../adapter";
 import { IDS } from "./p13-ids";
 
@@ -399,7 +400,7 @@ ${shared}
     'funnel-look': {
       mount: function (slot, ctx) {
         var view = slot.p13 = {};
-        [['Use this look for every part of this kind', 'all'], ['Back to the funnel default', 'reset']].forEach(function (pair) {
+        [['${USE_CAPTION}', 'all'], ['${RESET_CAPTION}', 'reset']].forEach(function (pair) {
           var button = p13El(slot, 'button', { type: 'button', 'class': 'btn btn-sm btn-outline', 'data-insp-option': pair[0] }, pair[0]);
           button.addEventListener('click', function () {
             view.pending = pair[1];

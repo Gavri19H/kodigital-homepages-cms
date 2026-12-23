@@ -4,6 +4,7 @@ import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
 import { funnelOwnBody } from "../../../public/leadgen/dynamic/r6-m02/funnel-look";
+import { RESET_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
 import type { sectionRowToApi } from "../sections-handlers";
 import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
@@ -979,7 +980,7 @@ export function studioRecordsScript(): string {
     inspector.action('look-funnel-reset', resetLook);
     inspector.action('look-funnel-default', function (ctx) {
       // Both captions belong to one catalogue control. C5 dispatch includes the clicked caption.
-      if (ctx.caption === 'Back to the funnel default') return resetLook(ctx);
+      if (ctx.caption === '${RESET_CAPTION}') return resetLook(ctx);
       var look = partLook(ctx);
       if (!look) return;
       Array.prototype.forEach.call(root.querySelectorAll('[data-look-funnel-note]'), function (note) { note.parentNode.removeChild(note); });
