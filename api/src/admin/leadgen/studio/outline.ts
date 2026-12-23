@@ -6,64 +6,87 @@ import { TYPE_MAPS } from "../inspector/spec";
 import { outlineSettingsScript } from "../inspector/spec/screens-editor";
 import type { StudioModule } from "../inspector/types";
 import { ANSWER_TOAST_TYPES } from "./add-part";
+import { messagesCss, messagesScript } from "./messages";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
-// Project the inspector's type map into the labels needed by the rail. Like
-// entryForNode, try equality before presence, then the longest matching path,
-// then Type:kind and the plain type. A null name denotes a read-only entry.
-function outlineNames() {
+// The approved prototype's plain part names, by catalogue name. A name the catalogue already gives is used as it is.
+const PLAIN_NAMES: Record<string, string> = {
+  "Headline": "Title", "Subheadline": "Subtitle", "Picture answers": "Picture cards", "Slides (carousel)": "Slides",
+  "Fold-out (FAQ)": "Fold-out list", "Sticky area": "Sticky bar", "Group (stack)": "Group", "Rating": "Stars",
+  "Legal line": "Fine print", "Bars chart": "Bar chart", "Plan cards": "Checkout", "Divider / spacer": "Spacer",
+  "Icon list / benefits list": "Icon list", "Trust badges and logo strip": "Trust badges", "Highlight / big stat": "Highlight",
+  "Tick box (consent)": "Tick box",
+};
+
+// Project the inspector's type map into the labels needed by the rail, with the
+// rules of resolveEntry (inspector/engine.ts): equality before presence, then the
+// longest matching paths, then Type:kind and the plain type. "a=x&!b" needs every
+// term. A null name denotes a read-only entry.
+type NameRule = { terms: { path: string; equals?: string; absent?: true }[]; name: string | null };
+function catalogueNames() {
   const entries = new Map(CATALOGUE.map(entry => [entry.id, entry]));
   const typeMap: Record<string, string> = Object.assign(Object.create(null), ...TYPE_MAPS);
   const names: Record<string, string | null> = Object.create(null);
-  type Predicate = { path: string; equals?: string; name: string | null };
-  const predicates: Record<string, Predicate[]> = Object.create(null);
+  const predicates: Record<string, NameRule[]> = Object.create(null);
   for (const [key, id] of Object.entries(typeMap)) {
     const entry = entries.get(id);
     const name = entry && !entry.readOnly ? entry.name : null;
     const [type, condition] = key.split("?");
     if (condition && type) {
-      const at = condition.indexOf("=");
-      const rule = at < 0 ? { path: condition, name } : { path: condition.slice(0, at), equals: condition.slice(at + 1), name };
-      (predicates[type] ??= []).push(rule);
+      const terms = condition.split("&").map(term => {
+        if (term.startsWith("!")) return { path: term.slice(1), absent: true as const };
+        const at = term.indexOf("=");
+        return at < 0 ? { path: term } : { path: term.slice(0, at), equals: term.slice(at + 1) };
+      });
+      (predicates[type] ??= []).push({ terms, name });
     } else {
       names[key] = name;
     }
   }
-  for (const rules of Object.values(predicates)) {
-    rules.sort((a, b) => Number(b.equals !== undefined) - Number(a.equals !== undefined) || b.path.length - a.path.length);
-  }
+  const equal = (rule: NameRule) => Number(rule.terms.every(term => term.equals !== undefined));
+  const length = (rule: NameRule) => rule.terms.reduce((sum, term) => sum + term.path.length, 0);
+  for (const rules of Object.values(predicates)) rules.sort((a, b) => equal(b) - equal(a) || length(b) - length(a));
+  return { entries, names, predicates };
+}
+function outlineNames() {
+  const { entries, names, predicates } = catalogueNames();
   // Z2: the Answer toast row shows only under a question that has a message after an answer (the same rule as the
   // view itself, spec/motion/part-answer-toast.ts toastViewOf); "+ Answer toast" adds the message first.
   // FIX-Z3 (review M6): the parts whose panel links "Full answers table ›" (spec/parts-questions.ts questionAnswersLinks)
   // show the Answers table (catalogue: inside those parts, never a part of its own) as a row under them.
   const answersTableParts = ["part-choice", "part-picture-answers", "part-multi-select", "part-dropdown"]
     .map(id => entries.get(id)!.name);
-  return jsonForScriptTag({ names, predicates, older: entries.get("part-older")!.name, toastTypes: ANSWER_TOAST_TYPES, answersTableParts });
+  return jsonForScriptTag({ names, predicates, plain: PLAIN_NAMES, older: entries.get("part-older")!.name, toastTypes: ANSWER_TOAST_TYPES, answersTableParts });
+}
+
+/** The editor page's plain name of each stored type (canvas tags, messages). The classic page keeps its own names. */
+export function plainTypeLabels(): Record<string, string> {
+  return Object.fromEntries(Object.entries(catalogueNames().names).flatMap(([type, name]) =>
+    name && !type.includes(":") ? [[type, PLAIN_NAMES[name] ?? name]] : []));
 }
 
 export const module: StudioModule = {
   key: "outline",
   region: "left",
-  html: ctx => `<section class="studio-outline" aria-label="Outline"${ctx.quoteId ? ` data-outline-quote="${Number(ctx.quoteId)}"` : ""}>
-    <div data-outline-identity></div>
-    <header><h3><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Outline</button></h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip hidden role="status" title="Checking…">Checking…</span></header>
+  html: ctx => `<section class="studio-outline" aria-label="Layers"${ctx.quoteId ? ` data-outline-quote="${Number(ctx.quoteId)}"` : ""}>
+    <div data-outline-identity hidden></div>
     <p data-outline-general hidden></p>
-    <div class="studio-outline-tools" role="group" aria-label="Part">
-      <button type="button" data-outline-act="undo" aria-label="Undo" title="Undo">↶</button>
-      <button type="button" data-outline-act="redo" aria-label="Redo" title="Redo">↷</button>
+    <div class="studio-outline-tools" role="group" aria-label="Part" hidden>
       <details class="builder-menu"><summary aria-label="Part actions" title="Part actions">⋯</summary><div class="builder-pop">
       <button type="button" data-outline-act="duplicate">Duplicate</button>
-      <details data-outline-group><summary>Group</summary><fieldset><legend>Group as</legend>
-        <button type="button" data-outline-wrap="Stack" title="Group → Stack">Stack</button>
-        <button type="button" data-outline-wrap="CardPanel" title="Group → Card panel">Card</button>
-        <button type="button" data-outline-wrap="GridContainer" title="Group → Grid">Grid</button>
-        <button type="button" data-outline-wrap="Columns" title="Group → Columns">Columns</button>
-      </fieldset></details>
+      <button type="button" data-outline-wrap="Stack">Group</button>
       <button type="button" data-outline-act="ungroup">Ungroup</button>
-      <select data-outline-move-into aria-label="Move into a group" title="Move into… Choose a container"><option value="">Move into a group</option></select>
-      <button type="button" data-outline-act="move-out">Move out of the group</button>
-      <button type="button" data-outline-act="delete">Delete</button></div></details>
+      <button type="button" data-outline-act="delete">Delete</button>
+      <button type="button" data-outline-act="select-all" hidden>Select all cards</button>
+      <details data-outline-group><summary>Group as</summary>
+        <button type="button" data-outline-wrap="CardPanel">Card</button>
+        <button type="button" data-outline-wrap="GridContainer">Grid</button>
+        <button type="button" data-outline-wrap="Columns">Columns</button>
+      </details>
+      <select data-outline-move-into aria-label="Move into a group"><option value="">Move into a group</option></select>
+      <button type="button" data-outline-act="move-out">Move out of the group</button></div></details>
     </div>
+    <header data-outline-funnel hidden><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Screen settings</button></header>
     <div class="studio-outline-tools" data-outline-screen-tools role="group" aria-label="Screen" hidden>
       <label>Screen name <input class="form-input" type="text" data-outline-screen-name></label>
       <button type="button" data-outline-screen-act="duplicate">Duplicate screen</button>
@@ -73,48 +96,68 @@ export const module: StudioModule = {
     </div>
     <p data-outline-load-error role="status" hidden>Could not load the funnel outline.</p>
     <p data-outline-order-error role="alert" hidden></p>
-    <ul data-outline-parts aria-label="Screens and sections"></ul>
+    <ul data-outline-parts aria-label="Layers"></ul>
+    <p class="studio-outline-hint">Drag to reorder</p>
     <script type="application/json" data-outline-names>${outlineNames()}</script>
   </section>`,
-  css: `#lg-section-editor .lg-editor-pubid{position:static;inset:auto;z-index:auto;display:block;width:fit-content;margin-bottom:${STUDIO_CHIP_LAYOUT.rowGap}px}
+  css: messagesCss + `#lg-section-editor .lg-editor-pubid{position:static;inset:auto;z-index:auto;display:block;width:fit-content;margin-bottom:${STUDIO_CHIP_LAYOUT.rowGap}px}
     .studio-chip-fit{box-sizing:border-box;min-width:0;max-width:100%;min-height:${STUDIO_CHIP_LAYOUT.minHeight}px;white-space:normal;overflow-wrap:anywhere}
     .studio-outline{padding-block-end:${STUDIO_CHIP_LAYOUT.safeInset}px}
     .studio-outline header{display:flex;align-items:center;justify-content:space-between;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;flex-wrap:wrap}
     .studio-topbar>div:has(>[data-studio-validation-chip]){min-width:0;max-width:100%;flex-wrap:wrap}
-    .studio-outline h3{margin:0}.studio-outline [data-outline-issue-chip]{cursor:default}
-    .studio-outline ul{list-style:none;margin:4px 0;padding:0}.studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid var(--c-border)}
-    .studio-outline button{display:block;max-width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;padding:4px 0;cursor:pointer;overflow-wrap:anywhere}
-    .studio-outline .studio-outline-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .studio-outline [data-outline-row][hidden]{display:none}
-    .studio-outline [data-outline-name-editor]{display:block;margin-inline-start:20px;font-size:12px}
-    .studio-outline [data-outline-name-editor] input{display:block;width:100%;min-width:0;box-sizing:border-box}
-    .studio-outline [data-outline-row="screen"],.studio-outline [data-outline-current-section]{font-weight:600}
-    .studio-outline [data-outline-screen]>small{display:block;color:${STUDIO_COLOR.mutedLabel}}
+    [data-builder-studio] aside.studio-cell-library{padding:8px 8px 12px}
+    [data-builder-studio] .studio-cell-library .studio-rail-tabs{display:flex;gap:4px;margin-bottom:8px}
+    [data-builder-studio] .studio-cell-library .studio-rail-tabs button{flex:1;min-height:0;padding:4px 0;border:0;border-radius:6px;background:none;color:var(--a-faint);font:700 11px/17px var(--a-font);text-align:center;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-rail-tabs button[aria-selected=true]{background:var(--a-tint);color:var(--a-navy)}
+    [data-builder-studio] .studio-cell-library [data-part-palette]>summary{display:none}
+    [data-builder-studio] .studio-cell-library .studio-outline ul{list-style:none;margin:0;padding:0;min-width:0}[data-builder-studio] .studio-cell-library .studio-outline ul[hidden]{display:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:none;overflow:visible}
+    .studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid transparent}
+    [data-builder-studio] .studio-cell-library .studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid transparent}
+    [data-builder-studio] .studio-cell-library .studio-outline button{max-width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-row][hidden]{display:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-name-editor]{flex:1 0 100%;font-size:12px}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-name-editor] input{display:block;width:100%;min-width:0;box-sizing:border-box}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen]>small{display:block;color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline li{position:relative}
-    .studio-outline [data-outline-row]{display:block;margin-inline-start:20px;max-width:calc(100% - 20px)}
-    .studio-outline [data-outline-handle]{position:absolute;inset-inline-start:0;top:0;width:18px;line-height:24px;text-align:center;color:${STUDIO_COLOR.mutedLabel};user-select:none}
-    .studio-outline [data-outline-handle][draggable="true"]{cursor:grab}
-    .studio-outline [data-outline-path] [data-outline-handle][draggable="true"]{touch-action:none}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line{display:flex;flex-wrap:wrap;align-items:stretch;gap:0 5px;min-height:23px;margin-inline-start:calc(-13px*var(--row-depth,0));padding:0 5px 0 calc(5px + 13px*var(--row-depth,0));border-radius:6px;font:400 11.5px/23px var(--a-font)}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-toggle]{flex:none;width:10px;font-size:9px;text-align:center;color:var(--a-faint);cursor:pointer;user-select:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-handle]{position:static;flex:none;width:15px;font:400 11px/23px var(--a-font);text-align:center;color:var(--a-muted);user-select:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-handle][draggable="true"]{cursor:grab}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-path] [data-outline-handle][draggable="true"]{touch-action:none}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]{flex:1 1 0;min-width:0;min-height:23px;max-width:100%;margin:0;padding:0;border-radius:0;font:inherit;text-decoration:none;box-shadow:none}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-name>b,[data-builder-studio] .studio-cell-library .studio-outline [data-outline-row="screen"]{font-weight:600}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-count]{color:var(--a-faint)}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-count]{flex:none;white-space:nowrap}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-badge]{flex:none;order:2;font-size:9px;color:#5B3FD6}
+    [data-builder-studio] .studio-cell-library .studio-outline-hint{margin:8px 4px 0;font-size:10.5px;color:var(--a-faint)}
     .studio-outline [data-outline-drop]::after{content:"";position:absolute;z-index:1;pointer-events:none;inset-inline:0;height:2px;bottom:0;background:#5B3FD6}
     .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
     .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:13px}
-    .studio-outline [data-outline-qid],.studio-outline [data-outline-view]{padding-inline:6px;border-radius:6px}
-    .studio-outline [data-outline-value]{display:inline;padding:0 .4em;border:1px solid var(--c-border);border-radius:1em;background:var(--c-surface);color:var(--c-primary);font-size:.92em}
-    .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
-    .studio-outline [data-outline-kept] .studio-outline-name::after{content:" · Kept";font-size:11px}
-    .studio-outline [data-outline-selected]{background:${STUDIO_COLOR.navy};color:${STUDIO_COLOR.white}}
-    .studio-outline [data-outline-selected][data-outline-kept]{background:${STUDIO_COLOR.muted};color:${STUDIO_COLOR.white}}
-    .studio-outline-tools,.studio-outline-tools fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-    .studio-outline-tools{margin-block:6px;padding-bottom:6px;border-bottom:1px solid ${STUDIO_COLOR.linePanel}}
-    .studio-outline-tools[hidden]{display:none}.studio-outline [data-outline-screen-tools] label{width:100%}
-    .studio-outline-tools button,.studio-outline-tools summary,.studio-outline-tools select{max-width:100%;border:1px solid ${STUDIO_COLOR.lineControl};border-radius:6px;background:${STUDIO_COLOR.white};padding:3px 6px;font:inherit;font-size:12px;cursor:pointer}
-    .studio-outline-tools fieldset{margin:4px 0;padding:4px;border:0}.studio-outline-tools button:disabled,.studio-outline-tools select:disabled{color:${STUDIO_COLOR.mutedLabel};cursor:default}
-    .studio-outline button:hover{text-decoration:underline}.studio-outline [data-outline-issue]{display:block}
-    .studio-outline [data-outline-issue],.studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}`,
-  script: String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:hover{background:var(--a-tint)}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])){background:var(--a-navy);color:#fff}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>:is([data-outline-handle],[data-outline-count],[data-outline-row]>[data-outline-words]),[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])) [data-outline-words]{color:#cfe0f2}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>[data-outline-badge]{color:#e3dbff}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{margin-inline-start:2px}
+    @media(max-width:900px){[data-builder-studio] aside.studio-cell-library{max-height:300px}}
+    [data-builder-studio] .studio-cell-library .studio-outline-tools[hidden]{display:none}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:none}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools summary{list-style:none;padding:0 4px;line-height:23px;color:inherit;background:none;border:0;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop{position:fixed;inset:auto;width:180px;max-height:80vh;overflow:auto;font-size:12px;line-height:1.4;color:var(--a-navy)}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select){max-width:100%;padding:4px 6px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select):disabled{color:${STUDIO_COLOR.mutedLabel};cursor:default}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop>button{display:block;width:100%}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop>button[hidden],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-group][hidden]{display:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group]{padding:4px 6px;color:${STUDIO_COLOR.mutedLabel}}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools]{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools][hidden]{display:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button{border:1px solid ${STUDIO_COLOR.lineControl}}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] label{width:100%}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{flex:1 0 100%;line-height:1.4;padding:2px 0}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}`,
+  script: messagesScript + String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
     var inspector = window.__LG_INSPECTOR__;
     var accountForm = ${P14_ES5.registrationParts};
-    var chip = root.querySelector('[data-outline-issue-chip]');
     var topChip = document.querySelector('[data-studio-validation-chip]');
     if (topChip) topChip.classList.add('studio-chip-fit');
     var sectionChip = document.querySelector('.lg-editor-pubid');
@@ -131,6 +174,7 @@ export const module: StudioModule = {
     var types = studioMeta.types || {};
     var catalogue = JSON.parse(root.querySelector('[data-outline-names]').textContent);
     var tools = root.querySelector('.studio-outline-tools');
+    var partMenu = tools.querySelector('details');
     var groupMenu = tools.querySelector('[data-outline-group]');
     var moveInto = tools.querySelector('[data-outline-move-into]');
     var sectionName = document.getElementById('lg-section-name');
@@ -139,7 +183,13 @@ export const module: StudioModule = {
     quoteId = quoteId || (editor && editor.getAttribute('data-lg-quote-id')) || parts.closest('.studio-outline').getAttribute('data-outline-quote');
     var structure = null;
     var drag = null, hint = null;
-    var screenContext = null, selectedPageId = null, screenWrite = null, sectionSelected = false;
+    var screenContext = null, selectedPageId = null, screenWrite = null, sectionSelected = true, looseRow = false;
+    // Layers shows the open section only. The funnel's screens stay reachable from the bar's ⋯ until Quote › Screens
+    // holds their actions (PLAN-P07 WI-19, merge M4); a page without the bar has no ⋯ and shows them at once.
+    var topbar = document.querySelector('[data-studio-topbar]');
+    var showScreens = !topbar;
+    // Parts chosen together (Shift-click), the row that holds the ⋯, open rows, and each folded wrapper by its child.
+    var chosen = [], menuRow = null, openRows = Object.create(null), ownerIds = Object.create(null);
     var screenTools = root.querySelector('[data-outline-screen-tools]');
     var screenName = screenTools.querySelector('[data-outline-screen-name]');
     ${outlineSettingsScript}
@@ -151,16 +201,21 @@ export const module: StudioModule = {
     var saveOnly = [];
     var pendingSave = null;
     var idleText, timer, revision = 0;
+    // The top bar's Checks chip is the only one (PLAN-P07 WI-01, WI-05).
+    var issueCount = 0, issueText = '';
 
     function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
     function entryName(node) {
       var rules = own(catalogue.predicates, node.type) ? catalogue.predicates[node.type] : [];
       for (var i = 0; i < rules.length; i++) {
-        var rule = rules[i];
-        var value = rule.path.split('.').reduce(function (parent, key) {
-          return parent && typeof parent === 'object' && own(parent, key) ? parent[key] : undefined;
-        }, node);
-        if (value !== undefined && (own(rule, 'equals') ? String(value) === rule.equals : value !== null && value !== false)) return rule.name;
+        var matches = rules[i].terms.every(function (term) {
+          var value = term.path.split('.').reduce(function (parent, key) {
+            return parent && typeof parent === 'object' && own(parent, key) ? parent[key] : undefined;
+          }, node);
+          if (term.absent || value === undefined) return !!term.absent && value === undefined;
+          return own(term, 'equals') ? String(value) === term.equals : value !== null && value !== false;
+        });
+        if (matches) return rules[i].name;
       }
       var kind = node.props && node.props.kind;
       var variant = node.type + ':' + kind;
@@ -171,13 +226,76 @@ export const module: StudioModule = {
       var name = node.props && node.props.dyn && node.props.dyn.name;
       return typeof name === 'string' ? name.trim() : '';
     }
-    function partName(node, entry) {
+    function dynOf(node) { return (node.props && node.props.dyn) || {}; }
+    // The plain name of a row, as the approved prototype says it.
+    function plainName(node, entry) {
+      var props = node.props || {}, dyn = dynOf(node);
+      if (!entry) return (inspector.olderPartNames || {})[node.type] || (types[node.type] || {}).label || catalogue.older;
+      if (node.type === 'TextBlock' && entry === 'Text') {
+        return props.role === 'helper' ? 'Small text' : props.role === 'category_label' ? 'Label' : 'Text';
+      }
+      if (props.kind === 'bars' && props.fill && props.fill.mode === 'time') return 'Progress bar';
+      if (node.type === 'Spacer' && props.variant === 'line') return 'Divider';
+      var name = own(catalogue.plain, entry) ? catalogue.plain[entry] : entry;
+      if (name === 'Group' || name === 'Card' || name === 'Columns' || name === 'Grid') {
+        if (dyn.over_picture) return 'Text over picture';
+        if (dyn.limit && dyn.limit.ranked) return 'Ranked list';
+      }
+      return name;
+    }
+    // The panel's title says the same name as the row.
+    window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
+    function boundText(bind) {
+      var input = document.getElementById(bind === 'section_subheadline' ? 'lg-section-subheadline' : 'lg-section-headline');
+      return input ? input.value : studio.state()[bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text'];
+    }
+    function ownText(node) {
       var props = node.props || {};
-      var name = outlineName(node);
-      if (name) return name;
-      if (typeof props.label === 'string' && props.label.trim()) return props.label;
-      if (typeof props.text === 'string' && props.text.trim()) return props.text;
-      return entry || (types[node.type] || {}).label || catalogue.older;
+      var text = node.bind ? boundText(node.bind) : typeof props.label === 'string' && props.label.trim() ? props.label : props.text;
+      return typeof text === 'string' && text.trim() ? [{ text: text, node: node }] : [];
+    }
+    // A container's words: its first short text ("Ada B." and not the whole review), else its first text.
+    function innerText(node, questions) {
+      var found = [];
+      (function walk(list) {
+        (Array.isArray(list) ? list : []).forEach(function (child) {
+          if (!child) return;
+          if (questions || child.props && child.props.text) found = found.concat(ownText(child));
+          walk(child.children);
+        });
+      }(node.children));
+      return found.filter(function (part) { return part.text.length <= 40; }).slice(0, 1).concat(found).slice(0, 1);
+    }
+    // The grey words after the name: the operator's own name, a short fact, or the first words. Each piece keeps
+    // its node: a value's name is found through it.
+    function rowWords(node, name) {
+      var props = node.props || {}, dyn = dynOf(node), kids = Array.isArray(node.children) ? node.children.length : 0;
+      function fact(text) { return [{ text: String(text), node: node }]; }
+      if (outlineName(node)) return fact(outlineName(node));
+      if (name === 'Stars') return props.stars ? fact(props.stars) : [];
+      if (name === 'Slides' && dyn.show_as && dyn.show_as.autoplay_s) return fact(kids + ' · every ' + dyn.show_as.autoplay_s + ' s');
+      if (name === 'Sticky bar') return fact((dyn.stick && dyn.stick.to) || '');
+      if (name === 'Checkout') return fact(props.show && props.show.plans === false ? 'payment' : 'plans');
+      if (props.fill && props.fill.mode === 'time' && props.fill.seconds) return fact((name === 'Progress bar' ? '' : 'draw ') + props.fill.seconds + ' s');
+      if (name === 'Columns') {
+        return (node.children || []).reduce(function (all, child) {
+          var words = child ? ownText(child) : [];
+          return all.concat(words.length || !child ? words : innerText(child, true));
+        }, []).slice(0, 3);
+      }
+      var words = ownText(node);
+      if (!words.length && kids) words = innerText(node, name !== 'Slides');
+      if (name === 'Grid' && words.length) words = [{ text: words[0].text + ' · ' + kids, node: words[0].node }];
+      return words;
+    }
+    function wordsText(words) { return words.map(function (part) { return part.text; }).join(' / '); }
+    // F5: a group with one part inside whose only job is Show when or an animation has no row of its own.
+    function foldsInto(node) {
+      if (node.type !== 'Stack' || !Array.isArray(node.children) || node.children.length !== 1 || !node.children[0] || !node.children[0].question_id ||
+          !node.question_id || node.design_overrides || (node.conditional && node.children[0].conditional)) return false;
+      var props = node.props || {}, dyn = dynOf(node);
+      return Object.keys(props).every(function (key) { return key === 'dyn'; }) &&
+        Object.keys(dyn).every(function (key) { return key === 'motion'; }) && !!(node.conditional || dyn.motion);
     }
     // FULL-W2 (ruling C-30): a part's words show each value from answers as a chip with the value's name, never as
     // code ({{v:s1}}). The names are the funnel's (the "+ Value" picker's list), then the section's own funnels
@@ -190,28 +308,33 @@ export const module: StudioModule = {
       var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
       return ref && valueNames && own(valueNames, ref) ? valueNames[ref] : 'Value';
     }
-    function paintValueWords(label, text, node) {
-      var dyn = node.props && node.props.dyn;
-      var spans = dyn && dyn.vars && dyn.vars.spans && typeof dyn.vars.spans === 'object' ? dyn.vars.spans : {};
-      var end = 0;
-      label.textContent = '';
-      text.replace(valueToken, function (token, id, start) {
-        if (start > end) label.appendChild(document.createTextNode(text.slice(end, start)));
-        var chip = document.createElement('span');
-        chip.setAttribute('data-outline-value', id);
-        chip.textContent = valueName(own(spans, id) ? spans[id] : null);
-        label.appendChild(chip);
-        end = start + token.length;
-        return token;
+    function paintWords(label, words) {
+      var box = label.querySelector('[data-outline-words]');
+      box.textContent = '';
+      words.forEach(function (part, index) {
+        var spans = spansOf(part.node), text = part.text, end = 0;
+        if (index) box.appendChild(document.createTextNode(' / '));
+        text.replace(valueToken, function (token, id, start) {
+          if (start > end) box.appendChild(document.createTextNode(text.slice(end, start)));
+          var chip = document.createElement('span');
+          chip.setAttribute('data-outline-value', id);
+          chip.textContent = '{' + valueName(own(spans, id) ? spans[id] : null) + '}';
+          box.appendChild(chip);
+          end = start + token.length;
+          return token;
+        });
+        if (end < text.length) box.appendChild(document.createTextNode(text.slice(end)));
       });
-      if (end < text.length) label.appendChild(document.createTextNode(text.slice(end)));
-      label.setAttribute('title', label.textContent);
+      label.setAttribute('title', box.textContent || label.textContent);
+    }
+    function spansOf(node) {
+      var vars = dynOf(node).vars;
+      return vars && vars.spans && typeof vars.spans === 'object' ? vars.spans : {};
     }
     function valueRefs() {
       var refs = [];
-      valueRows.forEach(function (row) {
-        var dyn = row.node.props && row.node.props.dyn;
-        var spans = dyn && dyn.vars && dyn.vars.spans && typeof dyn.vars.spans === 'object' ? dyn.vars.spans : {};
+      valueRows.reduce(function (all, row) { return all.concat(row.words); }, []).forEach(function (row) {
+        var spans = spansOf(row.node);
         row.text.replace(valueToken, function (token, id) {
           var span = own(spans, id) ? spans[id] : null;
           var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
@@ -255,7 +378,7 @@ export const module: StudioModule = {
           });
         });
         valueNames = names;
-        valueRows.forEach(function (row) { paintValueWords(row.label, row.text, row.node); });
+        valueRows.forEach(function (row) { paintWords(row.label, row.words); });
         // A value added while this read was in flight is read next.
         loadValueNames(sectionId);
       });
@@ -268,39 +391,59 @@ export const module: StudioModule = {
       el.setAttribute('title', text);
       return el;
     }
-    // Use the type mark itself as the drag handle. Keep counts outside the
-    // editable name so renaming or refreshing a value never copies the count.
-    function typeMark(kind, node, label) {
+    // The part's icon is also its drag handle; a mouse can drag the whole row.
+    var icons = { Title: 'T', Subtitle: 'T', 'Progress bar': '▭', Slides: '⧉', Card: '▢', Stars: '★', Text: '¶', 'Small text': '·', 'Fine print': '§',
+      Label: 'ᴀ', 'Sticky bar': '⇡', Columns: '▥', Button: '→', 'Line chart': '⟋', 'Bar chart': '▥', Checkout: '$', 'Fold-out list': '≡', Grid: '▦', Group: '▭', Picture: '▧' };
+    function typeMark(kind, node, label, name) {
       if (kind === 'screen') return '▤';
-      if (kind === 'section') return '▭';
+      if (kind === 'section') return '▣';
       if (kind === 'view') return label.getAttribute('data-outline-view') === 'part-answers-table' ? '▦' : '◌';
-      var type = node.type;
-      var role = node.props && node.props.role;
-      if (role === 'heading' || type === 'QuestionHeadline' || node.bind === 'section_headline') return 'T';
-      if (type === 'Subheadline' || node.bind === 'section_subheadline') return 't';
-      if (role === 'legal' || type === 'LegalNote' || type === 'FooterBar') return '§';
-      if (Array.isArray(node.choices) || /Answer|Choice|Dropdown/.test(type)) return '▦';
-      if (/Image|Logo|Picture/.test(type)) return '▧';
-      if (/Button/.test(type)) return '→';
-      if (/Text|Label|Kicker|Note/.test(type)) return 't';
-      return node.children ? '▭' : '◇';
+      if (node.props && node.props.role === 'heading') return 'T';
+      if (own(icons, name)) return icons[name];
+      return Array.isArray(node.choices) || /Answer|Choice|Dropdown/.test(node.type) ? '▦' : node.children ? '▭' : '◇';
     }
-    function addHandle(parent, label, kind, movable, node) {
-      label.setAttribute('data-outline-row', kind);
-      if (label.tagName === 'SPAN') label.setAttribute('tabindex', '0');
-      var grip = document.createElement('span');
-      grip.setAttribute('data-outline-handle', '');
+    // One line of Layers: arrow, icon, the row itself, then the answer count and the badge.
+    function drawLine(item, label, kind, movable, node, name) {
+      var line = document.createElement('div');
+      line.className = 'studio-outline-line';
+      function mark(attribute, text) {
+        var el = document.createElement('span');
+        el.setAttribute(attribute, '');
+        el.textContent = text;
+        line.appendChild(el);
+        return el;
+      }
+      mark('data-outline-toggle', '').setAttribute('aria-hidden', 'true');
+      var grip = mark('data-outline-handle', typeMark(kind, node, label, name));
       grip.setAttribute('aria-hidden', 'true');
       grip.setAttribute('draggable', movable ? 'true' : 'false');
-      if (movable) grip.setAttribute('title', 'Drag to move ' + label.textContent + (kind === 'part' ? ' or press Alt + ↑ / ↓' : ''));
-      grip.textContent = typeMark(kind, node, label);
-      parent.appendChild(grip);
-      if (node && Array.isArray(node.choices)) {
-        var count = document.createElement('span');
-        count.setAttribute('data-outline-count', '');
-        count.textContent = '· ' + node.choices.length;
-        parent.appendChild(count);
-      }
+      if (movable) grip.setAttribute('title', 'Drag to move' + (kind === 'part' ? ' or press Alt + ↑ / ↓' : ''));
+      label.setAttribute('data-outline-row', kind);
+      if (label.tagName === 'SPAN') label.setAttribute('tabindex', '0');
+      line.appendChild(label);
+      if (node && Array.isArray(node.choices)) mark('data-outline-count', '· ' + node.choices.length);
+      item.appendChild(line);
+      return { line: line, mark: mark };
+    }
+    function childList(item) {
+      return Array.prototype.filter.call(item.children, function (child) { return child.tagName === 'UL'; })[0];
+    }
+    function rowId(item) {
+      var line = item.children[0];
+      return line.getAttribute('data-outline-qid') || item.getAttribute('data-outline-path') || 'section';
+    }
+    function openRow(item, open) {
+      var list = childList(item);
+      if (!list) return;
+      openRows[rowId(item)] = open;
+      list.hidden = !open;
+      item.querySelector('[data-outline-toggle]').textContent = open ? '▾' : '▸';
+      item.querySelector('[data-outline-row]').setAttribute('aria-expanded', String(open));
+    }
+    // What stands open at first: groups, cards and slides, with the first slide only. The rest opens with its arrow.
+    function startsOpen(node, name, index, inSlides) {
+      if (node.conditional || name === 'Sticky bar' || name === 'Fold-out list' || name === 'Columns' || name === 'Grid') return false;
+      return !inSlides || !index;
     }
     function offerPopup(content) {
       var found = false;
@@ -327,52 +470,65 @@ export const module: StudioModule = {
       button.classList.add('studio-outline-name');
       button.setAttribute('data-outline-view', entryId);
       if (questionId) button.setAttribute('data-outline-for', questionId);
-      item.appendChild(button);
-      addHandle(item, button, 'view', false);
+      button.innerHTML = '<b></b>';
+      button.querySelector('b').textContent = text;
+      drawLine(item, button, 'view', false);
       return item;
     }
-    function drawParts(nodes, list, base) {
+    function drawParts(nodes, list, base, inSlides) {
       if (!Array.isArray(nodes)) return;
-      nodes.forEach(function (node, index) {
-        if (!node) return;
+      nodes.forEach(function (outer, index) {
+        if (!outer) return;
         var path = base + '[' + index + ']';
         var item = document.createElement('li');
         item.setAttribute('data-outline-path', path);
-        var row = document.createElement('div');
-        var entry = entryName(node);
-        var words = partName(node, entry);
-        var label = rowLabel(words, true);
+        var folded = foldsInto(outer), node = folded ? outer.children[0] : outer, inner = folded ? path + '.children[0]' : path;
+        if (folded) item.setAttribute('data-outline-inner', inner);
+        var entry = entryName(node), name = plainName(node, entry), words = rowWords(node, name);
+        var label = rowLabel(name, true);
         label.classList.add('studio-outline-name');
-        valueToken.lastIndex = 0;
-        if (valueToken.test(words)) {
-          valueToken.lastIndex = 0;
-          paintValueWords(label, words, node);
-          valueRows.push({ label: label, text: words, node: node });
+        label.textContent = '';
+        var title = document.createElement('b');
+        title.textContent = name;
+        label.appendChild(title);
+        if (wordsText(words)) {
+          label.appendChild(document.createTextNode(' '));
+          var box = document.createElement('span');
+          box.setAttribute('data-outline-words', '');
+          label.appendChild(box);
+          paintWords(label, words);
+          if (words.some(function (part) { return part.text.search(valueToken) !== -1; })) valueRows.push({ label: label, words: words });
         }
         label.setAttribute('aria-keyshortcuts', entry && node.question_id ? 'Enter Alt+ArrowUp Alt+ArrowDown' : 'Enter');
+        var drawn = drawLine(item, label, 'part', entry && node.question_id, node, name), row = drawn.line;
+        var badge = outer.conditional || node.conditional ? 'when' : dynOf(node).count_up ? 'count up' : '';
+        if (badge) drawn.mark('data-outline-badge', badge);
         if (!entry) {
           row.setAttribute('data-outline-kept', '');
           label.setAttribute('aria-label', label.textContent + ' (kept, read-only settings)');
         }
-        row.appendChild(label);
-        addHandle(row, label, 'part', entry && node.question_id, node);
-        (rowsByPath[path] || (rowsByPath[path] = [])).push(row);
+        [path].concat(folded ? inner : []).forEach(function (at) { (rowsByPath[at] || (rowsByPath[at] = [])).push(row); });
         if (node.question_id) {
           row.setAttribute('data-outline-qid', node.question_id);
           (rowsById[node.question_id] || (rowsById[node.question_id] = [])).push(row);
           namesById[node.question_id] = outlineName(node);
         }
-        item.appendChild(row);
+        if (folded) {
+          (rowsById[outer.question_id] || (rowsById[outer.question_id] = [])).push(row);
+          ownerIds[node.question_id] = outer.question_id;
+        }
+        list.appendChild(item);
         var hasToast = catalogue.toastTypes.indexOf(node.type) !== -1 && hasAnswerMessage(node);
         var hasAnswers = !!entry && !!node.question_id && catalogue.answersTableParts.indexOf(entry) !== -1;
         if (hasToast || hasAnswers || (Array.isArray(node.children) && node.children.length)) {
           var children = document.createElement('ul');
           if (hasAnswers) children.appendChild(viewRow('Answers table', 'part-answers-table', node.question_id));
           if (hasToast) children.appendChild(viewRow('Answer toast', 'part-answer-toast', node.question_id));
-          drawParts(node.children, children, path + '.children');
+          drawParts(node.children, children, inner + '.children', name === 'Slides');
           item.appendChild(children);
+          var id = rowId(item);
+          openRow(item, own(openRows, id) ? openRows[id] : startsOpen(node, name, index, inSlides));
         }
-        list.appendChild(item);
       });
     }
     function refreshParts(state, movedScreen) {
@@ -381,6 +537,7 @@ export const module: StudioModule = {
       rowsById = Object.create(null);
       rowsByPath = Object.create(null);
       namesById = Object.create(null);
+      ownerIds = Object.create(null);
       valueRows = [];
       parts.textContent = '';
       var foundCurrent = false;
@@ -391,11 +548,13 @@ export const module: StudioModule = {
         list.appendChild(item);
         if (current) {
           foundCurrent = true;
-          var heading = rowLabel(currentName || name || 'Current section', true);
+          var heading = rowLabel(currentName || name || 'New section', true);
+          heading.classList.add('studio-outline-name');
+          heading.innerHTML = '<b>Section</b> <span data-outline-words></span>';
+          heading.querySelector('[data-outline-words]').textContent = currentName || name || 'New section';
           heading.setAttribute('data-outline-current-section', '');
           heading.setAttribute('aria-current', 'page');
-          item.appendChild(heading);
-          addHandle(item, heading, 'section', false);
+          drawLine(item, heading, 'section', false);
           var children = document.createElement('ul');
           item.appendChild(children);
           if (state.display_mode === 'popup') children.appendChild(viewRow('Pop-up', 'part-popup'));
@@ -406,13 +565,13 @@ export const module: StudioModule = {
           // confirmation, email, name, terms, Continue) shows its Create account part as a row of its own.
           if (accountForm(state.content.components)) children.appendChild(viewRow('Create account', 'part-create-account'));
           drawParts(state.content.components, children, 'components');
+          if (children.children.length) openRow(item, openRows.section !== false);
         } else {
           var link = document.createElement('a');
           link.textContent = name || 'Section';
           link.setAttribute('title', link.textContent);
           link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(id) + '/edit?quote_id=' + encodeURIComponent(quoteId));
-          item.appendChild(link);
-          addHandle(item, link, 'section', false);
+          drawLine(item, link, 'section', false);
         }
       }
       // quoteStructureHandler (quotes-handlers.ts:6733-6743) supplies the
@@ -423,8 +582,7 @@ export const module: StudioModule = {
         item.setAttribute('data-outline-screen', page.page_id);
         var name = page.name || (funnel ? 'Screen ' + (index + 1) : 'Shared first page');
         var heading = rowLabel(name, true);
-        item.appendChild(heading);
-        addHandle(item, heading, 'screen', funnel && funnel.active_variant_public_id);
+        drawLine(item, heading, 'screen', funnel && funnel.active_variant_public_id);
         if (funnel) item.setAttribute('data-outline-funnel', funnel.public_id);
         var context = funnel ? (structure.funnels.length > 1 && funnel.funnel_name) : (page.name && 'Shared first page');
         if (context && context !== name) {
@@ -443,7 +601,7 @@ export const module: StudioModule = {
           });
         });
       }
-      if (structure) {
+      if (structure && showScreens) {
         if (structure.shared_page) screen(structure.shared_page, null, 0);
         structure.funnels.forEach(function (funnel) {
           funnel.active_variant_pages.forEach(function (page, index) { screen(page, funnel, index); });
@@ -451,13 +609,23 @@ export const module: StudioModule = {
       }
       // A library section can be open in a quote before it has a placement.
       if (!foundCurrent) section(parts, state.public_id, state.public_id ? 'Current section' : 'New section', true);
+      // A row is as wide as the rail at any depth; its words are not.
+      Array.prototype.forEach.call(parts.querySelectorAll('li'), function (item) {
+        for (var depth = 0, up = item.parentNode; up !== parts; up = up.parentNode) if (up.tagName === 'UL') depth++;
+        item.setAttribute('style', '--row-depth:' + depth);
+      });
       loadValueNames(state && state.public_id);
       syncSelection();
       restoreFocus(focus);
     }
     parts.addEventListener('click', function (event) {
-      if (event.target.closest('[data-outline-screen-tools], [data-outline-name-editor]')) return;
+      if (dragged || event.target.closest('.studio-outline-tools, [data-outline-name-editor]')) return;
       var label = outlineRow(event.target);
+      if (event.target.closest('[data-outline-toggle]') && childList(label.closest('li'))) {
+        openRow(label.closest('li'), childList(label.closest('li')).hidden);
+        return;
+      }
+      if (label && label.getAttribute('data-outline-row') === 'part' && (event.shiftKey || event.metaKey || event.ctrlKey) && pickMore(label)) return;
       selectScreenContext(label);
       var view = event.target.closest('[data-outline-view]');
       if (view) {
@@ -481,7 +649,7 @@ export const module: StudioModule = {
         return;
       }
       if (label && label.getAttribute('data-outline-row') === 'part') selectPartRow(label);
-      else if (event.target.closest('[data-outline-current-section]')) openSectionSettings();
+      else if (label && label.closest('[data-outline-current-section]')) openSectionSettings();
       else if (label && label.getAttribute('data-outline-row') === 'screen') studio.select(null);
     });
     // Section-level settings (order and timing, colours, show when) live on the section (owner 12-08).
@@ -494,7 +662,7 @@ export const module: StudioModule = {
 
     function renamePart(label) {
       if (label.hidden) return;
-      var path = label.closest('[data-outline-path]').getAttribute('data-outline-path');
+      var item = label.closest('[data-outline-path]'), path = item.getAttribute('data-outline-inner') || item.getAttribute('data-outline-path');
       var ref = partForField(studio.state().content, 'content.' + path);
       if (!ref || ref.path !== path) return;
       var node = ref.node;
@@ -514,7 +682,8 @@ export const module: StudioModule = {
       input.className = 'form-input';
       input.setAttribute('placeholder', 'Type a name');
       input.setAttribute('maxlength', '${OUTLINE_NAME_MAX_LENGTH}');
-      var original = label.textContent;
+      // Only the words are the operator's. The plain name is never stored.
+      var original = wordsOf(label);
       var previousName = outlineName(node);
       input.value = original;
       editor.appendChild(input);
@@ -564,9 +733,9 @@ export const module: StudioModule = {
     var maxDepth = studioMeta.max_depth || 4;
     // References belong to one action/paint. historyUndo/Redo replaces the
     // content object, so always start with the current Studio model.
-    function arrangement(qid, targetPath) {
+    function arrangement(qid, targetPath, innerPath) {
       if (!qid) return null;
-      var picked, target, groups = [];
+      var picked, target, inner, groups = [];
       function visit(list, parent, base) {
         var height = 0;
         list.forEach(function (node, index) {
@@ -576,6 +745,7 @@ export const module: StudioModule = {
           var ref = { node: node, type: type, list: list, index: index, parent: parent, depth: parent ? parent.depth + 1 : 1, height: 0, path: path };
           if (!picked && node.question_id === qid) picked = ref;
           if (path === targetPath) target = ref;
+          if (path === innerPath) inner = ref;
           if (type.container || type.question_group) {
             groups.push(ref);
             ref.height = 1 + visit(node.children || [], ref, path + '.children');
@@ -598,22 +768,36 @@ export const module: StudioModule = {
         return true;
       }
       var targets = targetPath ? [] : groups.filter(function (group) { return group !== picked.parent && canLandIn(group); });
-      return { ref: picked, target: target, canLandIn: canLandIn, targets: targets, wrap: picked.depth <= maxDepth && fitsAt(picked.depth + 1),
+      return { ref: picked, target: target, inner: inner || target, canLandIn: canLandIn, targets: targets, wrap: picked.depth <= maxDepth && fitsAt(picked.depth + 1),
         ungroup: picked.type.container && picked.node.children && picked.node.children.length,
         moveOut: picked.parent && accepts(picked.parent.parent) };
     }
     function actionButton(action) { return tools.querySelector('[data-outline-act="' + action + '"]'); }
+    // Undo and Redo stand in the bar's ⋯ and follow the page's own history. While a funnel screen is selected they
+    // also run its screen moves, so they are lent to it when only a screen move can be undone.
+    var lent = {};
+    function historyButton(action) {
+      return document.querySelector('[data-studio-topbar] [data-studio-act="' + action + '"]') || document.querySelector('[data-studio-act="' + action + '"]');
+    }
     function syncHistory() {
       ['undo', 'redo'].forEach(function (action) {
-        var original = document.querySelector('[data-studio-act="' + action + '"]');
-        actionButton(action).disabled = !canOrderHistory(screenContext, action) && (!studio[action] || !!(original && original.disabled));
+        var button = historyButton(action), can = canOrderHistory(screenContext, action);
+        if (!button) return;
+        if (can && button.disabled) { button.disabled = false; lent[action] = true; }
+        else if (!can && lent[action]) { button.disabled = true; lent[action] = false; }
       });
     }
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest && event.target.closest('[data-studio-topbar] [data-studio-act="undo"], [data-studio-topbar] [data-studio-act="redo"]');
+      if (!button || !runOrderHistory(screenContext, button.getAttribute('data-studio-act'))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
     // A Save may clear history after other pending owner saves finish.
     if (typeof MutationObserver !== 'undefined') {
       var historyObserver = new MutationObserver(syncHistory);
       ['undo', 'redo'].forEach(function (action) {
-        var original = document.querySelector('[data-studio-act="' + action + '"]');
+        var original = historyButton(action);
         if (original) historyObserver.observe(original, { attributes: true, attributeFilter: ['disabled'] });
       });
     }
@@ -636,22 +820,52 @@ export const module: StudioModule = {
       syncBreadcrumb();
       var selected = studio.selected && studio.selected();
       var qid = detail ? detail.qid : (selected && selected.question_id);
-      if (detail && qid) selectScreenContext(null);
+      if (detail) {
+        chosen = [];
+        menuRow = null;
+        if (qid) selectScreenContext(null);
+        else if (!selectedPageId && !looseRow) sectionSelected = true;
+      }
+      // The page may open with a part selected: then that part is the selection, not the section.
+      if (qid) sectionSelected = false;
+      var many = manyRefs();
       Object.keys(rowsById).forEach(function (id) {
         rowsById[id].forEach(function (row) {
-          if (id === qid) row.setAttribute('data-outline-selected', '');
-          else row.removeAttribute('data-outline-selected');
-          row.querySelector('.studio-outline-name').setAttribute('aria-pressed', String(id === qid));
+          row.removeAttribute('data-outline-selected');
+          row.querySelector('.studio-outline-name').setAttribute('aria-pressed', 'false');
         });
       });
-      var selection = arrangement(selected && selected.question_id);
-      actionButton('duplicate').disabled = !selection || selected.bind !== undefined;
-      actionButton('delete').disabled = !selection;
-      actionButton('ungroup').disabled = !selection || !selection.ungroup;
-      actionButton('move-out').disabled = !selection || !selection.moveOut;
-      groupMenu.hidden = !selection || !selection.wrap;
-      if (groupMenu.hidden) groupMenu.open = false;
-      var targets = selection ? selection.targets : [];
+      (many ? chosen : qid ? [qid] : []).forEach(function (id) {
+        (rowsById[id] || []).forEach(function (row) {
+          row.setAttribute('data-outline-selected', '');
+          row.querySelector('.studio-outline-name').setAttribute('aria-pressed', 'true');
+          if (detail) for (var up = row.parentNode.parentNode.closest('li'); up; up = up.parentNode.closest('li')) openRow(up, true);
+        });
+      });
+      var holder = rowsById[(many && menuRow) || qid];
+      if (!holder) root.querySelector('.studio-outline').appendChild(tools);
+      else if (tools.parentNode !== holder[0]) holder[0].appendChild(tools);
+      tools.hidden = !holder;
+      if (partMenu.open) partMenu.open = false;
+      var refs = many || pickedRefs(), one = refs.length === 1 && refs[0], older = 'An older part is kept as it is.';
+      function offer(button, reason) {
+        button.disabled = !!reason;
+        if (reason) button.setAttribute('title', reason);
+        else button.removeAttribute('title');
+      }
+      var sameList = refs.every(function (s) { return s.ref.list === refs[0].ref.list; });
+      var nested = refs.length && !refs.every(function (s) { return s.wrap; });
+      offer(actionButton('duplicate'), !refs.length ? older : refs.some(function (s) { return s.ref.node.bind !== undefined; }) ? 'A section has one title and one subtitle.' : '');
+      offer(actionButton('delete'), refs.length ? '' : older);
+      offer(tools.querySelector('[data-outline-wrap="Stack"]'), !refs.length ? older : !sameList ? 'Choose parts that stand in the same group.' :
+        nested ? 'Groups can stand ' + maxDepth + ' deep, not more.' : '');
+      var shown = one && selected ? arrangement(selected.question_id) : null;
+      offer(actionButton('ungroup'), !refs.length ? older : !one ? 'Choose one group.' : !shown || !shown.ref.type.container ? 'This is one part, not a group.' :
+        shown.ungroup ? '' : 'This group is empty.');
+      offer(actionButton('move-out'), !refs.length ? older : !one ? 'Choose one part.' : one.moveOut ? '' : 'This part is not in a group.');
+      groupMenu.hidden = !refs.length || !sameList || nested;
+      actionButton('select-all').hidden = cardsBeside(one).length < 2;
+      var targets = one ? one.targets : [];
       moveInto.disabled = !targets.length;
       moveInto.textContent = '';
       var prompt = document.createElement('option');
@@ -660,21 +874,63 @@ export const module: StudioModule = {
       moveInto.appendChild(prompt);
       var counts = Object.create(null);
       targets.forEach(function (group) {
-        var name = partName(group.node, entryName(group.node));
+        var name = plainName(group.node, entryName(group.node));
+        var words = wordsText(rowWords(group.node, name)).replace(valueToken, 'Value').slice(0, 60);
+        name = words ? name + ' — ' + words : name;
         counts[name] = (counts[name] || 0) + 1;
         var option = document.createElement('option');
         option.value = group.node.question_id;
-        option.textContent = name + ' ' + counts[name];
-        if (group.node.type === 'CardPanel') {
-          var first = group.node.children && group.node.children[0];
-          var hint = first ? partName(first, entryName(first)).replace(valueToken, 'Value') : 'Empty';
-          option.textContent += ' — ' + hint.slice(0, 60);
-        }
+        option.textContent = counts[name] > 1 ? name + ' ' + counts[name] : name;
         moveInto.appendChild(option);
       });
       moveInto.value = '';
       syncScreenControls();
       syncHistory();
+    }
+    function ownerId(qid) { return own(ownerIds, qid) ? ownerIds[qid] : qid; }
+    // What an action works on: the selected part with its folded wrapper, or every chosen part in page order.
+    function pickedRefs() {
+      var selected = studio.selected && studio.selected();
+      var one = arrangement(selected && ownerId(selected.question_id));
+      return one ? [one] : [];
+    }
+    function manyRefs() {
+      if (chosen.length < 2) return null;
+      var refs = chosen.map(function (qid) { return arrangement(ownerId(qid)); }).filter(Boolean);
+      // A part inside another chosen part goes with it.
+      return refs.filter(function (s) {
+        for (var up = s.ref.parent; up; up = up.parent) if (refs.some(function (other) { return other.ref.node === up.node; })) return false;
+        return true;
+      });
+    }
+    function rowOrder(ids) {
+      return Array.prototype.map.call(parts.querySelectorAll('[data-outline-qid]'), function (row) { return row.getAttribute('data-outline-qid'); })
+        .filter(function (id, at, all) { return ids.indexOf(id) !== -1 && all.indexOf(id) === at; });
+    }
+    function choose(ids, row) {
+      chosen = rowOrder(ids);
+      menuRow = row;
+      syncSelection();
+    }
+    // Shift-click adds a row to the selection or takes it out.
+    function pickMore(label) {
+      var id = label.parentNode.getAttribute('data-outline-qid'), selected = studio.selected();
+      if (!id || !entryName(arrangementNode(id))) return false;
+      var ids = chosen.length ? chosen.slice() : selected && rowsById[selected.question_id] ? [rowsById[selected.question_id][0].getAttribute('data-outline-qid')] : [];
+      if (ids.indexOf(id) === -1) ids.push(id);
+      else ids.splice(ids.indexOf(id), 1);
+      if (ids.length < 2) { studio.select(ids[0] || id); return true; }
+      choose(ids, ids.indexOf(id) === -1 ? ids[0] : id);
+      return true;
+    }
+    function arrangementNode(id) {
+      var path = rowsById[id][0].parentNode.getAttribute('data-outline-inner') || rowsById[id][0].parentNode.getAttribute('data-outline-path');
+      return partForField(studio.state().content, 'content.' + path).node;
+    }
+    function cardsBeside(selection) {
+      if (!selection || plainName(selection.ref.node, entryName(selection.ref.node)) !== 'Card') return [];
+      return selection.ref.list.filter(function (node) { return node && node.question_id && plainName(node, entryName(node)) === 'Card'; })
+        .map(function (node) { return node.question_id; });
     }
     // Grouping and moving across sibling lists drop layout.row and dissolve
     // a one-member remainder, as in clearNodeRow / leaveRow (ui-section-studio.ts:7399,7432).
@@ -694,9 +950,18 @@ export const module: StudioModule = {
     }
     function changed(qid) {
       studio.afterModelChange();
-      studio.select(qid);
+      selectShown(qid);
+    }
+    // A folded wrapper has no row: its part is what the operator sees selected.
+    function selectShown(qid) {
+      var row = rowsById[qid] && rowsById[qid][0];
+      studio.select(row ? row.getAttribute('data-outline-qid') : qid);
     }
 
+    function wordsOf(label) {
+      var words = label.querySelector('[data-outline-words]');
+      return words ? words.textContent : '';
+    }
     function outlineRow(target) {
       var item = target && target.closest && target.closest('li');
       return item && item.closest('[data-outline-parts]') === parts ? item.querySelector('[data-outline-row]') : null;
@@ -711,6 +976,7 @@ export const module: StudioModule = {
     }
     function selectScreenContext(row) {
       sectionSelected = !!(row && row.hasAttribute('data-outline-current-section'));
+      looseRow = !!row && row.getAttribute('data-outline-row') === 'part' && !row.parentNode.getAttribute('data-outline-qid');
       var screen = row && row.getAttribute('data-outline-row') === 'screen' && row.closest('[data-outline-screen]');
       selectedPageId = screen ? screen.getAttribute('data-outline-screen') : null;
       screenContext = screen ? funnelFor(row) : null;
@@ -803,8 +1069,7 @@ export const module: StudioModule = {
         sep.textContent = ' › ';
         breadcrumb.appendChild(sep);
         var crumb = document.createElement(row === label ? 'span' : 'button');
-        crumb.textContent = row.textContent;
-        crumb.title = row.textContent;
+        crumb.textContent = crumb.title = wordsOf(row) || row.textContent;
         if (row === label) {
           crumb.className = 'studio-crumb-current';
           crumb.setAttribute('data-outline-path-crumb', '');
@@ -1103,7 +1368,7 @@ export const module: StudioModule = {
       drag = null;
     }
     function partDrag(label) {
-      return { kind: 'part', id: label.parentNode.getAttribute('data-outline-qid'), path: label.closest('li').getAttribute('data-outline-path') };
+      return { kind: 'part', id: ownerId(label.parentNode.getAttribute('data-outline-qid')), path: label.closest('li').getAttribute('data-outline-path') };
     }
     function landing(item, mode, y) {
       if (!item) return null;
@@ -1121,14 +1386,14 @@ export const module: StudioModule = {
         var to = over + (mode === 'after' ? 1 : 0);
         return { item: item, mode: mode, from: from, to: from < to ? to - 1 : to };
       }
-      var selection = arrangement(drag.id, item.getAttribute('data-outline-path'));
+      var selection = arrangement(drag.id, item.getAttribute('data-outline-path'), item.getAttribute('data-outline-inner'));
       if (!selection || selection.ref.path !== drag.path || !selection.target || selection.target === selection.ref) return null;
-      var overRef = selection.target, source = selection.ref;
-      var group = overRef.type.container || overRef.type.question_group;
+      var overRef = selection.target, source = selection.ref, inside = selection.inner;
+      var group = inside.type.container || inside.type.question_group;
       mode = mode || (group && band > 0.25 && band < 0.75 ? 'inside' : band < 0.5 ? 'before' : 'after');
-      var parent = mode === 'inside' ? overRef : overRef.parent;
+      var parent = mode === 'inside' ? inside : overRef.parent;
       if ((mode === 'inside' && !group) || !selection.canLandIn(parent)) return null;
-      var list = mode === 'inside' ? overRef.node.children || [] : overRef.list;
+      var list = mode === 'inside' ? inside.node.children || [] : overRef.list;
       var index = mode === 'inside' ? list.length : overRef.index + (mode === 'after' ? 1 : 0);
       var to = source.list === list && source.index < index ? index - 1 : index;
       if (source.list !== list || source.index !== to) {
@@ -1209,27 +1474,53 @@ export const module: StudioModule = {
       }
     }
 
-    // Keep part reordering inside the outline, without waiting for an OS drag
+    // Keep part reordering inside Layers, without waiting for an OS drag
     // session. Native drops still support screen handles and older browsers.
     function pointerItem(event) {
       var target = document.elementFromPoint(event.clientX, event.clientY);
       return target && parts.contains(target) ? target.closest('[data-outline-path]') : null;
     }
+    // The icon starts a drag at once. A mouse can take the row anywhere; a finger there scrolls the list.
+    var press = null, dragged = false;
     parts.addEventListener('pointerdown', function (event) {
+      press = null;
       if (drag || !event.isPrimary || event.button !== 0 || !parts.setPointerCapture) return;
-      var handle = event.target.closest('[data-outline-handle][draggable="true"]');
-      var label = handle && outlineRow(handle);
-      if (!label || label.getAttribute('data-outline-row') !== 'part') return;
-      event.preventDefault();
-      parts.setPointerCapture(event.pointerId);
-      drag = partDrag(label);
-      drag.pointer = event.pointerId;
+      if (event.target.closest('.studio-outline-tools, [data-outline-toggle], [data-outline-name-editor], [data-outline-issue]')) return;
+      var label = outlineRow(event.target), grip = event.target.closest('[data-outline-handle]');
+      if (!label || label.getAttribute('data-outline-row') !== 'part' || (!grip && event.pointerType === 'touch') ||
+          !label.parentNode.querySelector('[data-outline-handle][draggable="true"]')) return;
+      if (grip) event.preventDefault();
+      press = { label: label, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+      if (grip) startPress();
     });
+    function startPress() {
+      parts.setPointerCapture(press.pointer);
+      drag = partDrag(press.label);
+      drag.pointer = press.pointer;
+      press = null;
+    }
     parts.addEventListener('pointermove', function (event) {
-      if (drag && drag.pointer === event.pointerId) preview(pointerItem(event), event.clientY);
+      if (press && press.pointer === event.pointerId && Math.abs(event.clientX - press.x) + Math.abs(event.clientY - press.y) > 4) startPress();
+      if (!drag || drag.pointer !== event.pointerId) return;
+      preview(pointerItem(event), event.clientY);
+      at = event;
+      if (!scroller) scroller = setInterval(scrollAtEdge, 30);
     });
+    // The rail is a scrolled box: a part held at its upper or lower edge brings the hidden rows.
+    var at = null, scroller = 0;
+    function scrollAtEdge() {
+      if (!drag) { clearInterval(scroller); scroller = 0; return; }
+      var rail = parts.closest('.studio-cell-library'), box = rail.getBoundingClientRect(), was = rail.scrollTop;
+      rail.scrollTop += at.clientY > Math.min(box.bottom, innerHeight) - 20 ? 8 : at.clientY < box.top + 20 ? -8 : 0;
+      if (rail.scrollTop !== was) preview(pointerItem(at), at.clientY);
+    }
     parts.addEventListener('pointerup', function (event) {
-      if (drag && drag.pointer === event.pointerId) dropAt(pointerItem(event), event.clientY);
+      press = null;
+      if (!drag || drag.pointer !== event.pointerId) return;
+      // The click that ends a drag selects nothing.
+      dragged = true;
+      setTimeout(function () { dragged = false; }, 0);
+      dropAt(pointerItem(event), event.clientY);
     });
     function cancelPointer(event) {
       if (drag && drag.pointer === event.pointerId) clearDrag();
@@ -1247,43 +1538,75 @@ export const module: StudioModule = {
       var button = event.target.closest('[data-outline-act], [data-outline-wrap]');
       if (!button || button.disabled) return;
       var action = button.getAttribute('data-outline-act');
-      if (action === 'undo' || action === 'redo') {
-        if (!runOrderHistory(screenContext, action)) studio[action]();
+      var refs = manyRefs() || pickedRefs();
+      if (!refs.length) return;
+      var ref = refs[0].ref, qid = ref.node.question_id;
+      var type = button.getAttribute('data-outline-wrap');
+      partMenu.open = false;
+      if (action === 'select-all') { choose(cardsBeside(refs[0]), qid); return; }
+      if (action === 'duplicate') {
+        // ponytail: one undo step per copy; one step for all needs a batch in the Studio's own duplicate.
+        refs.forEach(function (s) {
+          studio.duplicate(s.ref.node.question_id);
+        });
+        var copy = studio.selected();
+        if (copy && !own(ownerIds, copy.question_id) && rowsById[copy.question_id] &&
+            rowsById[copy.question_id][0].getAttribute('data-outline-qid') !== copy.question_id) selectShown(copy.question_id);
         return;
       }
-      var selected = studio.selected();
-      var selection = arrangement(selected && selected.question_id);
-      if (!selection) return;
-      var ref = selection.ref, qid = ref.node.question_id;
-      var type = button.getAttribute('data-outline-wrap');
-      if (action === 'duplicate') { studio.duplicate(qid); return; }
-      if (action === 'delete') { studio.remove(qid); return; }
-      if (type && selection.wrap && types[type] && types[type].container) {
+      if (action === 'delete' && refs.length === 1) { studio.remove(qid); return; }
+      if (action === 'delete') {
+        refs.forEach(function (s) { leaveSiblingRow(s.ref); });
+        refs.forEach(function (s) { s.ref.list.splice(s.ref.list.indexOf(s.ref.node), 1); });
+        chosen = [];
+        changed(null);
+        return;
+      }
+      if (type && types[type] && types[type].container && refs.every(function (s) { return s.wrap && s.ref.list === ref.list; })) {
         // Same bare wrapper and newQuestionId as wrapSelection (:7328).
         var newId = 'q_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1e6).toString(36);
-        leaveSiblingRow(ref);
-        ref.list[ref.index] = { type: type, question_id: newId, children: [ref.node] };
-        groupMenu.open = false;
+        refs.forEach(function (s) { leaveSiblingRow(s.ref); });
+        var nodes = refs.map(function (s) { return s.ref.node; });
+        nodes.forEach(function (node) { ref.list.splice(ref.list.indexOf(node), 1); });
+        ref.list.splice(ref.index, 0, { type: type, question_id: newId, children: nodes });
+        chosen = [];
         changed(newId);
-      } else if (action === 'ungroup' && selection.ungroup) {
-        // ungroupSelection (:5444) lifts all children in order, then selects the first.
+        return;
+      }
+      if (refs.length > 1) return;
+      if (action === 'ungroup') {
+        // ungroupSelection (:5444) lifts all children in order, then selects the first. The group is the one the row shows.
+        var shown = arrangement(studio.selected().question_id);
+        if (!shown || !shown.ungroup) return;
+        ref = shown.ref;
         var children = ref.node.children;
         leaveSiblingRow(ref);
         children.forEach(clearRow);
         ref.list.splice.apply(ref.list, [ref.index, 1].concat(children));
         changed(children[0].question_id);
-      } else if (action === 'move-out' && selection.moveOut) {
+      } else if (action === 'move-out' && refs[0].moveOut) {
         leaveSiblingRow(ref);
         ref.list.splice(ref.index, 1);
         ref.parent.list.splice(ref.parent.index + 1, 0, ref.node);
         changed(qid);
       }
     });
+    // The menu opens beside its row, above it when there is no room below, and never inside the rail's scroll box.
+    partMenu.addEventListener('toggle', function () {
+      if (!partMenu.open) return;
+      var at = partMenu.getBoundingClientRect(), pop = partMenu.querySelector('.builder-pop');
+      pop.style.right = pop.style.bottom = 'auto';
+      pop.style.width = '180px';
+      pop.style.left = Math.max(8, Math.min(at.right - 180, window.innerWidth - 188)) + 'px';
+      pop.style.top = Math.max(8, at.bottom + 4 + pop.offsetHeight > window.innerHeight - 8 ? at.top - 4 - pop.offsetHeight : at.bottom + 4) + 'px';
+    });
+    document.addEventListener('scroll', function (event) {
+      if (partMenu.open && !partMenu.contains(event.target)) partMenu.open = false;
+    }, true);
     moveInto.addEventListener('change', function () {
       var id = moveInto.value;
       moveInto.value = '';
-      var selected = studio.selected();
-      var selection = arrangement(selected && selected.question_id);
+      var selection = pickedRefs()[0];
       if (!id || !selection) return;
       var ref = selection.ref;
       var group = selection.targets.find(function (target) { return target.node.question_id === id; });
@@ -1356,6 +1679,13 @@ export const module: StudioModule = {
           return;
         }
       }
+      if (row && row === target && (key === 'ArrowRight' || key === 'ArrowLeft') && !event.altKey && !event.ctrlKey && !event.metaKey &&
+          !event.shiftKey && childList(row.closest('li'))) {
+        event.preventDefault();
+        event.stopPropagation();
+        openRow(row.closest('li'), key === 'ArrowRight');
+        return;
+      }
       if (historyKey) {
         var historyFunnel = row && row.getAttribute('data-outline-row') === 'screen' ? funnelFor(row) :
           target.closest('[data-outline-act]') && screenContext;
@@ -1401,7 +1731,9 @@ export const module: StudioModule = {
       var occurrence = label && label.getAttribute('data-outline-row') === 'part'
         ? (rowsById[selected.question_id] || []).indexOf(label.parentNode) : -1;
       event.preventDefault();
-      if (remove) studio.remove(selected.question_id);
+      if (chosen.length > 1) actionButton(remove ? 'delete' : 'duplicate').click();
+      else if (remove) studio.remove(ownerId(selected.question_id));
+      else if (own(ownerIds, selected.question_id)) actionButton('duplicate').click();
       else duplicateButton.click();
       var next = occurrence >= 0 && studio.selected();
       var newRow = next && rowsById[next.question_id] && rowsById[next.question_id][occurrence];
@@ -1480,9 +1812,10 @@ export const module: StudioModule = {
     }
     function syncTopChip() {
       if (!topChip) return;
-      topChip.textContent = 'Check' + (Number(chip.getAttribute('data-issue-count')) ? ' · ' + chip.getAttribute('data-issue-count') : '');
-      topChip.setAttribute('title', chip.textContent);
-      topChip.setAttribute('data-issue-count', chip.getAttribute('data-issue-count'));
+      // ✓ only after a check that found nothing to fix.
+      topChip.textContent = issueCount ? 'Checks (' + issueCount + ')' : issueText === 'No issues' ? 'Checks ✓' : 'Checks';
+      topChip.setAttribute('title', issueText);
+      topChip.setAttribute('data-issue-count', String(issueCount));
     }
     function renderIssues() {
       var issues = saveOnly.concat(checked.filter(function (issue) {
@@ -1509,9 +1842,8 @@ export const module: StudioModule = {
       });
       general.textContent = messages.join(' · ');
       general.hidden = !messages.length;
-      chip.setAttribute('data-issue-count', String(issues.length));
-      chip.textContent = issues.length ? issues.length + (issues.length === 1 ? ' issue' : ' issues') : idleText;
-      chip.setAttribute('title', chip.textContent);
+      issueCount = issues.length;
+      issueText = issueCount ? issueCount + (issueCount === 1 ? ' issue' : ' issues') : idleText;
       syncTopChip();
     }
 
@@ -1680,6 +2012,47 @@ export const module: StudioModule = {
         renderIssues();
       });
     }
-    if (quoteId) loadStructure();
+    if (quoteId && showScreens) loadStructure();
+    // ⋯ › Funnel screens: the funnel's screens over the rows, and the funnel links under them, until merge M4.
+    var funnelHead = root.querySelector('[data-outline-funnel]');
+    function showFunnel(on) {
+      showScreens = on;
+      funnelHead.hidden = !on;
+      var links = document.querySelector('[data-rail-funnel]');
+      if (links) links.hidden = !on;
+      if (!on) selectScreenContext(null);
+      if (on && quoteId) loadStructure();
+      else refreshParts(studio.state());
+    }
+    funnelHead.hidden = !showScreens;
+    var palette = document.querySelector('[data-part-palette]');
+    // The bar's own script adds the ⋯ in this same page script; wait until it has run.
+    Promise.resolve().then(function () {
+      var more = window.__studio && window.__studio.more;
+      if (!more) return;
+      more.add({ id: 'funnel-screens', label: 'Funnel screens', open: function () {
+        if (palette) palette.open = false;
+        showFunnel(!showScreens);
+      } });
+      var copy = document.querySelector('[data-rail-copy]');
+      if (copy) more.add({ id: 'copy-look', label: 'Copy look', open: function () { copy.hidden = !copy.hidden; } });
+    });
+    // Layers | Add. The picker's own open state is the tab: adding a part closes it and shows the new row.
+    var tabs = document.querySelectorAll('[data-rail-tab]');
+    function showTab() {
+      Array.prototype.forEach.call(tabs, function (tab) {
+        tab.setAttribute('aria-selected', String((tab.getAttribute('data-rail-tab') === 'add') === palette.open));
+      });
+      root.hidden = palette.open;
+    }
+    if (palette) {
+      Array.prototype.forEach.call(tabs, function (tab) {
+        tab.addEventListener('click', function () {
+          palette.open = tab.getAttribute('data-rail-tab') === 'add';
+          showTab();
+        });
+      });
+      palette.addEventListener('toggle', showTab);
+    }
   }});`,
 };
