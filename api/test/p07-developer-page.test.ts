@@ -4,8 +4,10 @@ import { runInNewContext } from "node:vm";
 import { chromium } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
+import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { module as play } from "../src/admin/leadgen/studio/play";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
@@ -82,3 +84,16 @@ it.each([["the Studio", "", false], ["the developer page", "data-developer", tru
     await browser.close();
   }
 }, 30000);
+
+// A value in the preview frame shows its sample, as Play does, unless the developer page's switch says "Ask me".
+it.each([[null, true], ["true", true], ["false", false]])("sample values while the switch is %s: %s", (pressed, samples) => {
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  __resetDynamicRegistryForTests();
+  ensureDynamicRegistered();
+  const script = dynInspectorGroups().find(group => group.key === "vars_section")!.v2Script!;
+  const source = script.match(/function playSamplesOn\(\) \{[\s\S]*?\n  \}/)![0];
+  const document = { querySelector: () => pressed === null ? null : { getAttribute: () => pressed } };
+  expect(runInNewContext(`${source}; playSamplesOn()`, { document })).toBe(samples);
+  __resetDynamicRegistryForTests();
+  vi.unstubAllGlobals();
+});
