@@ -24,6 +24,7 @@ import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
 import { MOVING, WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
+import { pressCase } from "./helpers/dyn-look-p05-press-cases";
 
 type Obj = Record<string, any>;
 /** S0 row 1399: look rows in files whose rows must be mapped. Each keeps its kind until the merge that maps it. */
@@ -75,8 +76,9 @@ const NO_LOOK = [
   "part-reviews/style/layout", // a stack, a grid or slides the visitor moves through; leaving the slides clears their settings
   "part-loading-steps/style/more-style/steps-not-started-yet", // which steps show: later ones are dimmed or stay away until their turn
 ];
-/** Their press is meant to change the drawing of the kind, so this test cannot judge them: each has its own case in
- *  dyn-look-p05-theme-first.test.ts (S0, line 2067), and one that changes the drawing without a case there is reported. */
+/** Their press is meant to change the drawing of the kind, so this test cannot judge them (S0, line 2067). One that changes the
+ *  drawing is accepted only by the name of the case that presses it in dyn-look-p05-theme-first.test.ts: without a case, or
+ *  with a held one, it is reported. */
 const BUTTON = /\/look-for-the-whole-funnel$/;
 /** Which words show: a hidden label is clipped, so screen readers keep it. Its 13 sisters on the other questions do the same. */
 const HIDDEN_WORDS = "part-name/style/question-label-on-the-page";
@@ -326,7 +328,11 @@ describe("every behaviour and content row, drawn in the four places", () => {
 
   it("no value of a row changes a look property, the guarded rows apart", async () => {
     const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
-    const cases = readFileSync(new URL("./dyn-look-p05-theme-first.test.ts", import.meta.url), "utf8"), pressed = (entry: string) => [entry, entry.replace("part-", "")].some(name => cases.includes(`"${name}"`));
+    const pressed = (entry: string) => {
+      const name = pressCase(entry);
+      if (name) console.log(`P05-refile ${entry}: its whole funnel button is judged by dyn-look-p05-theme-first.test.ts > ${name}`);
+      return !!name;
+    };
     const changed = measured.filter(r => r.changes.length && !(BUTTON.test(r.control) && pressed(r.control.split("/")[0]!)) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
     console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size })}`);

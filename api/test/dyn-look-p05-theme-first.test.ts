@@ -18,6 +18,7 @@ import { rowRoles } from "../src/public/leadgen/look/project";
 import { setup } from "./helpers/dyn-look-check7-pages";
 import { captures, closePages, differences, measure, part, put, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { BESIDE, CARD_LISTED_NAME, PRESS_KINDS, besideTheme, cardListed } from "./helpers/dyn-look-p05-press-cases";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -26,7 +27,6 @@ vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: k
 const PRODUCT_LIST = new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url);
 const code = (path: string) => { const url = new URL(`../src/${path}`, import.meta.url); return existsSync(url) ? readFileSync(url, "utf8") : ""; };
 const clearOld = () => /\bclearOld\b/.test(code("public/leadgen/look/save.ts"));
-const besideTheme = () => !/\bpromoteToSavedTheme\b/.test(code("admin/leadgen/inspector/studio-records.ts"));
 const UNSAVED = "Save the section first, then use its look.";
 /** What a held case waits for, and how the product shows that it is there. */
 const WAITS = {
@@ -36,10 +36,10 @@ const WAITS = {
   "line 1476": () => besideTheme() && clearOld(),
   /** P07 alone: the same press while its kind is not in the list yet. */
   "line 1804": () => besideTheme(),
-  "line 2101": () => CARD_LISTED(),
+  "line 2101": () => cardListed(),
   /** P05 W20 part 2: the press of a listed kind asks for a saved section first. The server decides and sends the sentence. */
   "line 2045": () => code("public/leadgen/dynamic/r6-m02/press-route.ts").includes(UNSAVED),
-  "lines 1476 and 2101": () => besideTheme() && clearOld() && CARD_LISTED(),
+  "lines 1476 and 2101": () => besideTheme() && clearOld() && cardListed(),
   /** P01: old part_looks are read at funnel level. */
   "line 1473": () => /\b(part_looks|[pP]artLooks)\b/.test(["precedence", "project", "reader"].map(f => code(`public/leadgen/look/${f}.ts`)).join("\n")),
   /** P01's section scope (line 1204), then P06 A-4: the two settings no longer belong to the whole quote. */
@@ -47,9 +47,6 @@ const WAITS = {
   /** P06 C-3 (U346, the pop-up) and C-4 (U015, the toast): the product carries the popup kind. */
   "line 882": () => (JSON.parse(code("public/leadgen/look/funnel-look-roles.json") || "[]") as string[]).includes("popup"),
 };
-/** S0, line 2101: today's press on a Card changes the main card of the screens and no Card part, and the box is hidden there.
- *  What a Card press does to other Card parts waits until info_card is listed, together with line 1800 (P01 C1). */
-const CARD_LISTED = () => (JSON.parse(code("public/leadgen/look/funnel-look-roles.json") || "[]") as string[]).includes("info_card");
 const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
 /** `it`, or a skipped `it` with the line it waits for in its name. */
 const waits = (line: keyof typeof WAITS) => {
@@ -304,7 +301,6 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
 
   // Values beside a deleted theme draw nothing, so a press must not bring them back to life.
   // The same for Button and Card: today's press, only without the saved-theme write.
-  const BESIDE = "the press before its kind is listed, %s: this funnel gets the look beside its saved theme, which stays";
   const beside = async (entry: string, _role: string, values: Entry) => {
     kinds.length = 0;
     const plain = part(entry, 1), was = own(first), other = own(second), theme = await saved(), before = [await draw(first, [plain]), await draw(second, [plain])];
@@ -329,7 +325,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     ["this funnel holds a corner in px, the step draws", true, { "props.radius": "xl" }],
     ["only the saved theme holds a corner in px, the step draws", false, { "props.radius": "xl" }],
     ["a press without a corner leaves this funnel's corner in px", true, { "props.dyn.card_colour.colour": "accent" }],
-  ] as [string, boolean, Entry][])(CARD.name("Card: %s"), async (_name, mine, values) => {
+  ] as [string, boolean, Entry][])(CARD.name(CARD_LISTED_NAME), async (_name, mine, values) => {
     kinds.splice(0, kinds.length, "info_card"); // unlisted, a Card has no box to press
     const { roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners } } = JSON.parse(await saved()).item;
     const made = await editor.call("POST", "/themes", { name: "Card corner", roles, typography: { headline_font, body_font, base_px }, controls: { field_height, button_size, corners }, card_defaults: { radius_px: 12 } });
@@ -492,12 +488,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   P01_WRITE.it(P01_WRITE.name("a listed kind, a press and then Save: the save is taken and the look stays on the funnel"), () => thenSave(...SAVES[0]!), TIMEOUT);
 
   // REQUESTS.csv line 2057: the refile test cannot judge these buttons, because their press is meant to change the drawing. So
-  // each kind is pressed here, with the product's own list of kinds and the values its fixture part holds. The other kinds with
-  // the button (Amount, Button, Card, Phone, Reviews, Text) have their cases above. Planted: a press whose stored look is taken away again.
-  const KINDS = ["choice", "picture-answers", "multi-select", "yes-no", "dropdown", "number", "date", "address", "free-text", "tick-box", "question-group", "contact",
-    "headline", "highlight", "trust", "loading-steps", "ring-loader", "line-chart", "bars-chart", "cycle", "rating", "timer", "plan-stages", "plan-cards", "checkout",
-    "addon-offer", "get-app", "iconlist"];
-  it.each(KINDS)("the press on part-%s: another part of the kind draws the look on the visitor page, and Reset clears the pressed part", async kind => {
+  // each kind is pressed here, with the product's own list of kinds and the values its fixture part holds. Button and
+  // Card have their cases above. The refile test reads the same list (helpers/dyn-look-p05-press-cases.ts). Planted: a press whose stored look is taken away again.
+  it.each(PRESS_KINDS)("the press on part-%s: another part of the kind draws the look on the visitor page, and Reset clears the pressed part", async kind => {
     shipped();
     const entry = `part-${kind}`, node = structuredClone(editor.part(entry)), plain = part(entry, 1);
     if (kind === "timer") put(plain, "props.timer_id", "t1");
