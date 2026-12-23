@@ -14,6 +14,7 @@ import { parse } from "postcss";
 import { describe, expect, it, vi } from "vitest";
 
 import admin from "../src/admin/router";
+import { mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { lookPanelKinds, lookPanelRole, panelKeyOffered } from "../src/admin/leadgen/look-panel/model";
 import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookPanelScript, registerLookPanelMount } from "../src/admin/leadgen/look-panel/panel";
 import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
@@ -483,6 +484,17 @@ describe("several picks, one save: only the last one is kept", () => {
     await save(p, popup);
     expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.step": "xl" });
   });
+  it("None after a typed number, then Reset of any number: the funnel's own step is back, also when the theme has the same", async () => {
+    for (const key of Object.keys(NONE)) {
+      const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "xl" } }, funnelLooks: { popup: { "box.shadow.step": "xl" } } });
+      const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+      type(popup, "box.shadow.blur", "40");
+      chip(popup, SHADOW, "None").fire("click");
+      one(one(popup, "data-look-key", key), "data-look-reset").fire("click");
+      await save(p, popup);
+      expect(storedFunnelTheme(f).looks.popup, key).toEqual({ "box.shadow.step": "xl" });
+    }
+  });
   it("Themes page, saved numbers with no step below: Reset of one takes all five, never a hard edge", async () => {
     const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "lg" } } });
     let p = await bootPanel(f, "themes"), popup = await openKind(p, "popup");
@@ -514,72 +526,79 @@ describe("several picks, one save: only the last one is kept", () => {
     expect(storedFunnelTheme(f).looks?.info_card ?? {}).toEqual({});
   });
 
-  // Every short run of clicks on one shadow, on each panel, over each thing that can lie below, with and without a save in
-  // between. Whatever is left must draw a whole shadow: an offset or a blur without a colour is the hard edge nobody chose.
-  it("no run of picks, numbers, Resets and visits leaves a broken shadow", () => {
-    const KEYS = ["x", "y", "blur", "spread", "colour"].map(name => `box.shadow.${name}`), STEP = "box.shadow.step";
-    const LARGE = { "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" };
-    const drawn = { [STEP]: { md: { ...LARGE, "box.shadow.y": 4 }, lg: LARGE, xl: { ...LARGE, "box.shadow.y": 16, "box.shadow.blur": 48 } } };
+  // Every short run of clicks on one shadow: each panel, phone and desktop mixed, each thing that can lie below or be stored
+  // already (also by an older version), with and without a visit in between. The page's own merge and widths decide what is
+  // drawn. Whatever is left must be a whole shadow, never a hard edge or one in the text colour that nobody chose.
+  it("no run of picks, numbers, Resets and visits, phone and desktop mixed, leaves a broken shadow", () => {
+    const SIZES = ["x", "y", "blur", "spread"].map(name => `box.shadow.${name}`), COLOUR = "box.shadow.colour", KEYS = [...SIZES, COLOUR];
+    const STEP = "box.shadow.step", DESK = "@desktop";
+    const LARGE = { "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, [COLOUR]: "#1B3A5C14" };
+    const drawn = { [STEP]: { md: { ...LARGE, "box.shadow.y": 4, "box.shadow.blur": 8 }, lg: LARGE, xl: { ...LARGE, "box.shadow.y": 16, "box.shadow.blur": 48 } } };
     type Values = Record<string, any>;
-    const at = (numbers: Values, end: string) => Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key + end, value]));
-    const FIVE = { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" };
-    const BELOW: Values[] = [{}, { [STEP]: "lg" }, FIVE, { [STEP]: "lg", [`${STEP}@desktop`]: "xl" }, { [STEP]: "lg", ...at(FIVE, "@desktop") }];
-    const OWN: Values[] = [{}, { [STEP]: "xl" }];
-    // One level over another: at each width the upper level's form of the choice hides the other form below.
-    const over = (low: Values, high: Values) => ({ ...Object.fromEntries(Object.entries(low).filter(([key]) => {
-      const end = key.endsWith("@desktop") ? "@desktop" : "";
-      return key.startsWith(STEP) ? !KEYS.some(k => k + end in high) : !(STEP + end in high);
-    })), ...high });
+    const FIVE = { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, [COLOUR]: "#112233" };
+    const desk = (numbers: Values) => Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key + DESK, value]));
+    const lg = { [STEP]: "lg" };
+    const BELOW: Values[] = [{}, lg, FIVE, NONE, { ...lg, [STEP + DESK]: "xl" }, { ...lg, ...desk(FIVE) }];
+    const OWN: Values[] = [{}, { [STEP]: "xl" }, { ...FIVE, ["box.shadow.spread" + DESK]: 4 }, NONE];
+    const OPS = ["type blur", "type spread", "reset blur", "reset y", "visit", "chip None", "chip Soft", "type blur@desktop", "reset blur@desktop", "reset y@desktop"];
     const model = lookPanelRole("popup"), box = { ...model, tabs: model.tabs.filter(tab => tab.group === "box") };
+    /** What the page draws at a width: a step, or the numbers with the base width's under them. */
+    const drawnAt = (low: Values, own: Values, width: string): Values | string | undefined => {
+      const page: Values = mergeThemeLooks({ popup: low }, { popup: own })["popup"] as Values ?? {};
+      const at = (end: string) => page[STEP + end] ?? (KEYS.some(k => page[k + end] !== undefined) ? Object.fromEntries(KEYS.map(k => [k, page[k + end]])) : undefined);
+      const base = at(""), here = width ? at(width) : base;
+      if (here === undefined || typeof here === "string" || !width) return here ?? base;
+      return Object.fromEntries(KEYS.map(k => [k, here[k] ?? (typeof base === "object" ? base[k] : undefined)]));
+    };
+    const broken = (shadow: Values | string | undefined) => typeof shadow === "object"
+      && (SIZES.some(k => shadow[k]) && shadow[COLOUR] === undefined || Boolean(shadow["box.shadow.x"] || shadow["box.shadow.y"]) && !shadow["box.shadow.blur"]);
     const problems: string[] = [];
     let runs = 0;
-    const tryRun = (panel: "theme" | "funnel" | "part", low: Values, own: Values, end: string, ops: readonly string[]) => {
+    const tryRun = (panel: "theme" | "funnel" | "part", low: Values, own: Values, ops: readonly string[]) => {
       const stored: Values = { ...own };
       let host!: Node;
       const visit = () => {
         host = new Node("DIV", fakeDocument());
         lookTabs(host, {
-          role: "popup", model: { ...box, drawn, ...(panel === "part" ? {} : { inherited: low }) },
-          values: panel === "funnel" ? over(low, stored) : { ...stored }, ...(panel === "part" && { grey: low }),
+          role: "popup", model: { ...box, drawn, ...(panel === "funnel" && { levels: { own: { ...stored }, below: low } }) },
+          values: panel === "funnel" ? { ...mergeThemeLooks({ popup: low }, { popup: stored })["popup"] as Values } : { ...stored },
+          ...(panel === "part" && { grey: low }),
           onChange: (key, value) => { if (value === null) delete stored[key]; else stored[key] = value; },
         });
-        if (end) for (const key of ["box.shadow.y", "box.shadow.blur", "box.shadow.spread"]) one(one(host, "data-look-key", key), "data-look-desktop").fire("click");
       };
+      const say = (what: string) => problems.push(`${panel} below ${JSON.stringify(low)} own ${JSON.stringify(own)}: ${ops.join(", ")} -> ${what} ${JSON.stringify(stored)}`);
       visit();
       for (const op of ops) {
-        const [what, key] = op.split(" ");
+        const [what, full] = op.split(" "), [key, desktop] = (full ?? "").split("@");
         if (what === "visit") visit();
         else if (what === "chip") chip(host, SHADOW, key!).fire("click");
-        else if (what === "reset") {
-          const button = one(one(host, "data-look-key", `box.shadow.${key}`), "data-look-reset");
-          if (!button.hidden) button.fire("click");
-        } else type(host, `box.shadow.${key}`, "40");
+        else {
+          const row = one(host, "data-look-key", `box.shadow.${key}`), twin = one(row, "data-look-desktop"), reset = one(row, "data-look-reset");
+          if (desktop) twin.fire("click");
+          if (what === "type") type(host, `box.shadow.${key}`, "40"); else if (!reset.hidden) reset.fire("click");
+          if (desktop) twin.fire("click");
+          if (what === "type" && (drawnAt(low, stored, desktop ? DESK : "") as Values)[`box.shadow.${key}`] !== 40) say(`lost ${op}`);
+        }
       }
       runs++;
-      const page = over(low, stored);
-      // None, then a number typed: the person starts an own shadow and has not picked its colour yet. As before this piece.
-      if (ops.includes("chip None") && ops.filter(op => op !== "visit").at(-1)!.startsWith("type")) return stored;
-      for (const width of ["", "@desktop"]) {
-        const shadow = (key: string) => page[key + width];
-        const broken = shadow("box.shadow.colour") === undefined && KEYS.slice(0, 4).some(key => shadow(key))
-          && !(width && KEYS.some(key => page[key] !== undefined));
-        const both = STEP + width in stored && KEYS.some(key => key + width in stored);
-        if (broken || both) problems.push(`${panel} below ${JSON.stringify(low)} own ${JSON.stringify(own)} ${end} ${ops.join(", ")} -> ${JSON.stringify(stored)}`);
+      for (const width of ["", DESK]) {
+        if (broken(drawnAt(low, stored, width))) say(`broken${width}`);
+        if (STEP + width in stored && KEYS.some(key => key + width in stored)) say(`both forms${width}`);
       }
       return stored;
     };
-    for (const panel of ["theme", "funnel", "part"] as const) for (const low of panel === "theme" ? [{}] : BELOW) for (const own of OWN) for (const end of ["", "@desktop"]) {
-      const hasStep = STEP in { ...low, ...own } || STEP + end in low;
-      if (!hasStep) continue; // a lone number over nothing is the person's own start of a new shadow
-      const OPS = ["type blur", "type spread", "reset blur", "reset y", "reset spread", "visit", ...(end ? [] : ["chip None", "chip Soft"])];
-      for (const a of OPS) for (const b of OPS) for (const c of OPS) tryRun(panel, low, own, end, [a, b, c]);
-      // What was there before comes back when the only edit is taken back.
-      expect(tryRun(panel, low, own, end, ["type blur", "reset blur"]), `${panel} ${JSON.stringify([low, own, end])}`).toEqual(own);
-      if (!Object.keys(own).length) expect(tryRun(panel, low, own, end, ["type blur", "visit", "reset blur"]), `${panel} later ${JSON.stringify([low, end])}`).toEqual({});
+    for (const panel of ["theme", "funnel", "part"] as const) for (const low of panel === "theme" ? [{}] : BELOW) for (const own of OWN) {
+      if (!Object.keys({ ...low, ...own }).length) continue; // a number typed where there is no shadow at all: an own start
+      for (const a of OPS) for (const b of OPS) for (const c of a === "visit" ? ["visit"] : OPS) tryRun(panel, low, own, [a, b, c]);
+      // The only edit taken back in the same visit: what was there is there again.
+      if (own !== NONE && !(own as Values)["box.shadow.x"]) for (const end of ["", DESK]) {
+        expect(tryRun(panel, low, own, [`type blur${end}`, `reset blur${end}`]), `${panel} ${JSON.stringify([low, own, end])}`).toEqual(own);
+        if (!Object.keys(own).length) expect(tryRun(panel, low, own, [`type blur${end}`, "visit", `reset blur${end}`]), `${panel} later ${JSON.stringify([low, end])}`).toEqual({});
+      }
     }
-    expect(runs).toBeGreaterThan(3000);
+    expect(runs).toBeGreaterThan(10_000);
     expect(problems.slice(0, 12), `${problems.length} of ${runs}`).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 
   it("a kind with an old stored pair still saves another setting", async () => {
     const old = { "text.size": 27, "text.scale": 1.1 };

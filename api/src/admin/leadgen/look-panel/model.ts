@@ -38,8 +38,8 @@ export interface LookPanelRole {
   rivals: Record<string, readonly string[]>;
   /** What a step draws in the edited theme: step key → step → its numbers (shadowNumbers). Sent by the plan route. */
   drawn?: Record<string, Record<string, LookValues>>;
-  /** Funnel and theme scope, whose values already hold every level: what the levels below draw. Reset goes back to it. */
-  inherited?: LookValues;
+  /** Funnel scope, whose values hold every level: what the funnel itself stores, and what the levels below draw. */
+  levels?: { own: LookValues; below: LookValues };
 }
 
 /** The numbers each shadow step draws in a theme, from its design's own shadows ("0 8px 24px rgba(27,58,92,.08)"). A
