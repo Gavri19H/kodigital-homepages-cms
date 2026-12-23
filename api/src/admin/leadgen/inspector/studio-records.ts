@@ -573,7 +573,9 @@ export function studioRecordsScript(): string {
           var here = new URL(window.location.href);
           here.searchParams.set('q', press.id);
           here.searchParams.set('tab', 'style');
-          window.location.href = here.href;
+          // Not href: with a # in the address and nothing else new, that would not load the page again.
+          window.history.replaceState(null, '', here.href);
+          window.location.reload();
         });
       });
     }).catch(function (error) { press.say(error.message || String(error)); });
