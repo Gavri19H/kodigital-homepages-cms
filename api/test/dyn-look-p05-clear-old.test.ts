@@ -109,6 +109,43 @@ describe.skipIf(!hasSqlite || !existsSync(QUOTES))("W20: part_looks from { befor
     expect(stored()).toBe(JSON.stringify(rest));
   });
 
+  // Some values need each other: the circle's side belongs to one look of Choice. So an entry is checked as it will stand, not
+  // only the values that move. Red on a537b21c: the first and the second case.
+  describe("values of one entry that need each other", () => {
+    const LOOK = "props.dyn.choice_look.look", SIDE = "props.dyn.choice_look.circle_side", CIRCLES = { [LOOK]: "list_circles" }, BOTH = { ...CIRCLES, [SIDE]: "right" };
+
+    it("a value that needs a stored one may be added, and the undo takes it away", async () => {
+      expect((await put({ entry: "part-choice", look: BOTH })).status, "today's press takes the two together").toBe(200);
+      store({ "part-choice": CIRCLES });
+      expect((await put({ before: { "part-choice": CIRCLES }, after: { "part-choice": BOTH } })).status, "the press").toBe(200);
+      expect(stored()).toBe(JSON.stringify({ "part-choice": BOTH }));
+      expect((await put({ before: { "part-choice": BOTH }, after: { "part-choice": CIRCLES } })).status, "the undo").toBe(200);
+      expect(stored()).toBe(JSON.stringify({ "part-choice": CIRCLES }));
+    });
+
+    it("a value may not change under one that needs it: 400, nothing written", async () => {
+      const after = { ...BOTH, [LOOK]: "pills" };
+      expect((await put({ entry: "part-choice", look: after })).status, "today's press refuses the two together").toBe(400);
+      store({ "part-choice": BOTH });
+      await refused({ before: { "part-choice": BOTH }, after: { "part-choice": after } }, 400, "another look, the side stays");
+    });
+
+    it("taking away the value another one needs is free, and so is its undo", async () => {
+      store({ "part-choice": BOTH });
+      const after = { "part-choice": { [SIDE]: "right" } };
+      expect((await put({ before: { "part-choice": BOTH }, after })).status, "the press").toBe(200);
+      expect(stored()).toBe(JSON.stringify(after));
+      expect((await put({ before: after, after: { "part-choice": BOTH } })).status, "the undo").toBe(200);
+      expect(stored()).toBe(JSON.stringify({ "part-choice": BOTH }));
+    });
+
+    it("an old refused value that stays does not let a wrong new value in beside it", async () => {
+      const before = { "part-rating": { ...RATING, ...REFUSED } };
+      store(before);
+      await refused({ before, after: { "part-rating": { ...before["part-rating"], "props.show": "fireworks" } } }, 400, "a wrong value beside it");
+    });
+  });
+
   // Read, compare and write are not one step: another save can land in between. It goes in just before the first statement that writes the store.
   const other = { "part-rating": { "props.show": "stars" } };
   it.each([
