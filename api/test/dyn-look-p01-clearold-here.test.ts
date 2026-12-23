@@ -261,8 +261,15 @@ it("13 · a missing part_looks row returns 412 and reports the funnel target thr
   expect(puts).toHaveLength(1);
   expect(result).toMatchObject({ ok: false, conflict: { url: oldUrl, status: 412 } });
   expect(oldLooks()).toBeUndefined();
-  expect.soft(result.refused).toMatchObject([{
-    key: "part_looks", scope: "funnel", targetId: FUNNEL, reason: expect.stringMatching(/\S/),
-  }]);
-  expect(onRefused).toHaveBeenCalledExactlyOnceWith(expect.any(Number), result.refused[0], "write");
+  const target = { scope: "funnel", targetId: FUNNEL, reason: expect.stringMatching(/\S/) };
+  expect.soft(result.refused).toHaveLength(3);
+  expect.soft(result.refused).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ...target, key: "part_looks" }),
+    expect.objectContaining({ ...target, key: "text.size", role: "headline" }),
+    expect.objectContaining({ ...target, key: "text.weight", role: "headline" }),
+  ]));
+  expect(onRefused).toHaveBeenCalledTimes(3);
+  for (const entry of result.refused) {
+    expect(onRefused).toHaveBeenCalledWith(expect.any(Number), entry, "write");
+  }
 });
