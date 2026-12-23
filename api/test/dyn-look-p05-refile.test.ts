@@ -20,7 +20,7 @@ import { lookHeldControls, lookPanelKinds } from "../src/admin/leadgen/look-pane
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
-import { WORDS, closePages, differences, measure, part, put, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
+import { WORDS, closePages, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
 
 type Obj = Record<string, any>;
@@ -91,7 +91,10 @@ describe("HO-109: rows that change a look are not filed as behaviour or content"
   });
 
   it("the refile hides no control from the editor; a refiled row given a role would", () => {
-    const looks = looksByReading(), mine = (rows: readonly MapRow[]) => hidden(rows).filter(c => looks.has(c));
+    // Compared with the same rows as they stood before the refile: a few are hidden by their entry, whatever their kind
+    // (model.ts KIND_LINKS), so the refile neither adds nor removes them.
+    const looks = looksByReading(), before = new Set(hidden(MAP_ROWS.map(r => looks.has(r.control) ? { ...r, kind: "behaviour", role: "" } as MapRow : r)));
+    const mine = (rows: readonly MapRow[]) => hidden(rows).filter(c => looks.has(c) && !before.has(c));
     expect(mine(MAP_ROWS)).toEqual([]);
     const row = MAP_ROWS.find(r => r.control === "part-dropdown/style/more-style/pull-up-over-the-part-above")!;
     expect(mine(MAP_ROWS.map(r => r === row ? { ...r, kind: "", role: "input" } as MapRow : r))).toEqual([row.control]);
@@ -219,6 +222,12 @@ describe("every behaviour and content row, drawn in the four places", () => {
   it("every row was measured", () => {
     const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured);
     expect(missing.map(r => r && `${r.control}: ${r.unmeasured}`)).toEqual([]);
+  });
+
+  it("planted: a value that moves between two readings is no difference, a value at rest is", () => {
+    const at = (width: string, colour: string): Drawing[] => [{ "SPAN ": [[width, colour]] }];
+    const [a] = still(at("22.2%", "red"), at("22.1%", "red")), [b] = still(at("21.7%", "red"), at("21.6%", "red")), [c] = still(at("22.1%", "blue"), at("22.0%", "blue")), [d] = still(at("30%", "red"), at("30%", "red"));
+    expect([b, c, d].map(x => differences(a!, x!).size)).toEqual([0, 1, 1]);
   });
 
   it("planted: a mapped look row filed as behaviour is caught, a row that draws nothing is not", async () => {

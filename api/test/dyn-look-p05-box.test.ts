@@ -14,6 +14,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 const HEADING = "Whole funnel look", USE = "Use for whole funnel", RESET = "Reset to theme";
 const NAMES = { first: "All parts", second: "Quiet harbour", third: "Walk challenge" };
 const ENTRIES = JSON.stringify(CATALOGUE).match(/"id":"[^"/]+\/style\/[^"]*look-for-the-whole-funnel"/g)!.map(m => m.slice(6).split("/")[0]!);
+const P07S = ["part-button", "part-card", "part-create-account", "part-popup", "part-exit-offer"];
 const words = (text: string) => text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 
 /** The box as drawn: its texts from top to bottom, and what covers or leaves what. */
@@ -121,17 +122,25 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
 
   it("every Style tab with a whole-funnel look is tried", () => expect(new Set(ENTRIES).size).toBe(59));
 
-  it.each([375, 1280])("reads and draws as designed on every Style tab at %i", async width => {
+  const wrongBoxes = async (entries: string[], width: number) => {
     const wrong: Record<string, string[]> = {};
-    for (const entry of new Set(ENTRIES)) {
+    for (const entry of entries) {
       try {
         await show(entry, width);
         const out = await row(entry).isVisible() ? faults(await read(entry), Object.values(NAMES)) : ["the box is not shown"];
         if (out.length) wrong[entry] = out;
       } catch (e) { wrong[entry] = [String(e).split("\n")[0]!]; }
     }
-    expect(wrong).toEqual({});
+    return wrong;
+  };
+  it.each([375, 1280])("reads and draws as designed on every Style tab at %i", async width => {
+    expect(await wrongBoxes([...new Set(ENTRIES)].filter(e => !P07S.includes(e)), width)).toEqual({});
   }, 400_000);
+  // HELD, REQUESTS.csv line 1828: the boxes of these parts stand in P07's files, not in P05's. Run with P05_RUN_HELD=1;
+  // P05's final gate (P05_FINAL=1) runs them too.
+  it.skipIf(process.env.P05_RUN_HELD !== "1" && process.env.P05_FINAL !== "1").each([375, 1280])("HELD line 1828 · P07's boxes read and draw as designed at %i", async width => {
+    expect(await wrongBoxes(P07S, width)).toEqual({});
+  }, 60_000);
 
   /** Everything stored for a funnel's look, by quote; "saved theme" = the themes several funnels may share. */
   const stored = async (): Promise<Record<string, string>> => {

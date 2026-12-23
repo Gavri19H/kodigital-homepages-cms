@@ -84,22 +84,22 @@ export function valuesOf(row: MapRow, captured = captures()): Values[] | string 
 }
 
 let browser: Browser | undefined;
-let html = "";
-const pages = new Map<number, Page>();
+/** One page for each place and width, so a drawing is measured in all of them at the same time. */
+const pages = new Map<string, { page: Page; html: string }>();
 
 export async function openPages() {
   if (browser) return;
   browser = await chromium.launch();
   const js = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
-  for (const width of WIDTHS) {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
+  for (const place of PLACES) for (const width of WIDTHS) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } }), shown = { page, html: "" };
     await page.route("**/*", route => {
       const { pathname } = new URL(route.request().url()), name = pathname.split("/").pop()!;
       const script = js.get(name) ?? [...js].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
-      return pathname === "/" ? route.fulfill({ contentType: "text/html", body: html })
+      return pathname === "/" ? route.fulfill({ contentType: "text/html", body: shown.html })
         : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
     });
-    pages.set(width, page);
+    pages.set(`${place} ${width}`, shown);
   }
 }
 
@@ -141,19 +141,28 @@ function measureInPage({ roots, props }: { roots: string[]; props: string[] }): 
     return out;
   });
 }
+/** Two readings of one page a moment apart: a value that is still moving (a bar that fills) is no look at rest, and is
+ *  given as MOVING. Moving in both drawings is no difference; moving in one of them is. */
+export const MOVING = "still moving";
+export function still(first: (Drawing | null)[], second: (Drawing | null)[]): (Drawing | null)[] {
+  return second.map((now, r) => now && Object.fromEntries(Object.entries(now).map(([key, list]) => {
+    const was = first[r]?.[key];
+    return [key, was?.length === list.length ? list.map((css, i) => css.map((v, n) => same(v, was[i]![n]!) ? v : MOVING)) : list];
+  })));
+}
 /** The parts at `roots`, measured in every document given, at 390 and 1280. */
 export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>) {
   await openPages();
-  const out: Record<string, (Drawing | null)[]> = {};
-  for (const place of PLACES) for (const width of WIDTHS) {
-    if (docs[place] === undefined) continue;
-    const page = pages.get(width)!;
-    html = docs[place]!;
+  const read = async (where: string, html: string) => {
+    const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(measureInPage, { roots, props: PROPS });
+    shown.html = html;
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
     await page.waitForTimeout(400);
-    out[`${place} ${width}`] = await page.evaluate(measureInPage, { roots, props: PROPS });
-  }
-  return out;
+    const first = await look();
+    await page.waitForTimeout(100);
+    return [where, still(first, await look())] as const;
+  };
+  return Object.fromEntries(await Promise.all(PLACES.flatMap(place => docs[place] === undefined ? [] : WIDTHS.map(width => read(`${place} ${width}`, docs[place]!)))));
 }
 export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>) => measureDocs(roots, await drawFourPlaces(fixture, 390));
 export async function closePages(): Promise<void> { await browser?.close(); browser = undefined; pages.clear(); await teardown(); }
