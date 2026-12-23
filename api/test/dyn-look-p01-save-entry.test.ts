@@ -1,5 +1,6 @@
 // D-97 / RG-01. The theme supplies the design language. Reject one setting
 // in preview, then save every accepted setting where edited, all or nothing.
+import { parse } from "postcss";
 import { progressColours, stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -221,7 +222,7 @@ const labels = [
 ] as const;
 type FrameColour = typeof header | typeof fill | typeof labels[number];
 
-async function frameColour(targetId: string, { field, role, key }: FrameColour) {
+async function visitorFrame(targetId: string) {
   const row = db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(targetId) as {
     id: number; quote_id: number; frame_config_json: string; theme_json: string | null;
   };
@@ -229,6 +230,11 @@ async function frameColour(targetId: string, { field, role, key }: FrameColour) 
   const visitor = await todayRenderer();
   const input = await visitor.resolve(env(db).DB, { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id }, row, variant);
   const html = visitor.page(input, null);
+  return { html, row };
+}
+
+async function frameColour(targetId: string, { field, role, key }: FrameColour) {
+  const { html, row } = await visitorFrame(targetId);
   const frame = JSON.parse(row.frame_config_json);
   const old = frame[field === "background_role" ? "header" : "progress"]?.[field];
   const look = JSON.parse(row.theme_json ?? "{}").looks?.[role]?.[key];
@@ -312,4 +318,146 @@ it.each([
     expect(result.conflict).toMatchObject({ status: 412, restored: targets.length * 2 });
   }
   expect(await read()).toEqual(before);
+});
+
+// S0 11:48Z. The visitor renderer returns a document, without a browser.
+// Evaluate the frame's width rules (including the lg-page desktop container)
+// over the inline colour the steps script assigns to each label state.
+function visitorInk(html: string, field: FrameColour["field"], width: number) {
+  const active = field === "label_active";
+  const label = active || field === "label_upcoming";
+  const target = label ? "[data-lg-progress-label]" :
+    field === "background_role" ? ".lg-frame-header" : ".lg-progress-fill";
+  let ink: string | undefined;
+  if (label) {
+    const classes = /class="([^"]*\blg-frame-progress--dyn_sections\b[^"]*)"/.exec(html)?.[1];
+    expect(classes).toBeDefined();
+    ink = stepLabelColours(active, "currentColor", progressColours(classes!)).color;
+  } else {
+    expect(html).toMatch(field === "background_role" ? /class="[^"]*\blg-frame-header(?: |")/ : /class="[^"]*\blg-progress-fill(?: |")/);
+  }
+  let important = false;
+  for (const style of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)) {
+    if (!style[1]!.includes(target)) continue;
+    parse(style[1]!).walkRules(rule => {
+      if (!rule.selectors.some(selector => selector.endsWith(target) ||
+        (active && selector.endsWith(target + "[data-lg-step-on]")) ||
+        (!active && label && selector.endsWith(target + ":not([data-lg-step-on])")))) return;
+      for (let parent = rule.parent; parent?.type === "atrule"; parent = parent.parent) {
+        if (!["media", "container"].includes(parent.name)) continue;
+        for (const [, limit, px] of parent.params.matchAll(/(min|max)-width:\s*([\d.]+)px/g)) {
+          if (limit === "min" ? width < Number(px) : width > Number(px)) return;
+        }
+      }
+      rule.walkDecls(label ? "color" : "background-color", declaration => {
+        if ((label || important) && !declaration.important) return;
+        important = !!declaration.important;
+        ink = declaration.value;
+      });
+    });
+  }
+  return ink;
+}
+
+it.each([
+  ...[header, fill, ...labels].map(item => ({ ...item, failFrame: false })),
+  { ...header, failFrame: true },
+])("B1 · versioned $field at 390 and 1280 (frame undo fails $failFrame)", async item => {
+  const { field, role, key, colour, failFrame } = item;
+  const value = colour.replace("#", "own_");
+  const frame = { version: 1, template: "header-footer", ...(item.role === "header_row"
+    ? { header: { enabled: true, background_role: value } }
+    : { progress: { style: field === "color_role" ? "bar" : "dyn_sections", [field]: value } }) };
+  // Give the theme its own edit, independent of the frame colour's storage location.
+  const theme = { looks: { headline: { "text.size": 27 } } };
+  db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+    .run(JSON.stringify(frame), JSON.stringify(theme), FUNNEL);
+  const read = async () => {
+    const { html, row } = await visitorFrame(FUNNEL);
+    const raw = JSON.parse(row.frame_config_json);
+    const looks = JSON.parse(row.theme_json ?? "{}").looks;
+    const old = raw[field === "background_role" ? "header" : "progress"]?.[field];
+    return {
+      size: looks?.headline?.["text.size"],
+      sources: [old?.replace(/^own_/, "#"), looks?.[role]?.[key]].filter(v => v !== undefined),
+      at390: visitorInk(html, field, 390), at1280: visitorInk(html, field, 1280),
+    };
+  };
+  const before = await read();
+  expect(before).toEqual({ size: 27, sources: [colour], at390: colour, at1280: colour });
+
+  const send = routerFetch(db);
+  const root = "/api/admin/leadgen";
+  const themePath = root + "/funnels/" + FUNNEL + "/theme";
+  const framePath = root + "/funnels/" + FUNNEL + "/frame";
+  const section = root + "/sections/" + SEC.c;
+  const tag = async (path: string) => {
+    const reply = await send(ADMIN + path + (path === themePath ? "?looks=1" : ""), {
+      headers: { "X-Look-Version": "1" },
+    });
+    expect(reply.status).toBe(200);
+    const etag = reply.headers.get("ETag");
+    expect(etag).toBeTruthy();
+    return etag!;
+  };
+  const versions = {
+    [`funnel:${FUNNEL}`]: await tag(themePath),
+    [`frame:${FUNNEL}`]: await tag(framePath),
+    [`part:${SEC.c}`]: await tag(section),
+  };
+  let during: typeof before | undefined;
+  const undo: { path: string; status: number; movedPeer: boolean }[] = [];
+  const race = async (url: string, init: RequestInit) => {
+    if (init.method === "GET") return send(url, init);
+    const path = new URL(url).pathname;
+    const headers = new Headers(init.headers);
+    expect.soft(headers.get("X-Look-Version")).toBe("1");
+    expect.soft(headers.get("If-Match")).toBe(await tag(path));
+    if (path === section) {
+      during = await read();
+      const other = await send(url, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content_json: { components: [{
+          id: "sc1", question_id: "sc1", type: "QuestionHeadline", props: { text: "Edited elsewhere" },
+        }] } }),
+      });
+      expect.soft(other.status).toBe(200);
+      return send(url, init);
+    }
+    if (!during) return send(url, init);
+    expect.soft(init.method).toBe("PUT");
+    const peer = path === framePath ? themePath : framePath;
+    const previous = await tag(peer);
+    const response = failFrame && path === framePath ? new Response(null, { status: 500 }) : await send(url, init);
+    undo.push({ path, status: response.status, movedPeer: await tag(peer) !== previous });
+    return response;
+  };
+  const result = await saveLooks([
+    { scope: "funnel", targetId: FUNNEL, role: "headline", changes: { "text.size": 33 } },
+    { scope: "funnel", targetId: FUNNEL, role, changes: { [key]: "#872341" } },
+    { scope: "part", targetId: SEC.c, role: "headline", changes: { "text.size": 31 },
+      part: { partType: "QuestionHeadline", partIndex: 0 } },
+  ], { scope: "funnel", admin: ADMIN, fetch: race, versions });
+  expect(during).toEqual({ size: 33, sources: ["#872341"], at390: "#872341", at1280: "#872341" });
+  expect(undo.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+    { path: framePath, status: failFrame ? 500 : 200, movedPeer: !failFrame },
+    { path: themePath, status: 200, movedPeer: true },
+  ]);
+  const after = await read();
+  const restored = Number(after.size === before.size) +
+    Number(after.sources.length === 1 && after.sources[0] === colour);
+  expect.soft(result.conflict).toEqual({ url: section, status: 412, restored });
+  expect(result.ok).toBe(false);
+  expect(result.written).toEqual(failFrame ? [{ url: framePath, status: 200 }] : []);
+  expect(after.size).toBe(27);
+  if (failFrame) {
+    expect(after.sources).toEqual([]);
+    const refused = result.refused.map(r => [r.targetId, r.role, r.key]);
+    expect.soft(refused).not.toContainEqual([FUNNEL, role, key]);
+    expect(refused).toEqual(expect.arrayContaining([
+      [FUNNEL, "headline", "text.size"], [SEC.c, "headline", "text.size"],
+    ]));
+  } else {
+    expect(after).toEqual(before);
+  }
 });
