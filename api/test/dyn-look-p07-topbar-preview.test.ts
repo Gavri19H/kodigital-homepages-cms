@@ -1,7 +1,8 @@
 // P07 WI-01 and WI-14a: the behaviours of the Studio's top bar and its Preview overlay that the design checks
 // (tools/p07/checks/WI-01.cjs, WI-14a.cjs) do not hold. The real editor in Chromium over a fresh in-memory database;
 // every request of the page is answered here, so nothing leaves this machine.
-//   Top bar   the unsaved mark moves nothing; Save is pressed where it stood; a section no quote uses; ⋯ takes an entry.
+//   Top bar   the unsaved mark moves nothing; Save is pressed where it stood; a section no quote uses; ⋯ takes an entry;
+//             the Checks chip agrees with the Checks list.
 //   Overlay   the keyboard stays inside and goes back; a page that cannot be drawn says so; the theme's name; the drawn
 //             page has the device's height and sends nothing.
 // The saved event (section and revision beside the body): inspector-engine-studio-hook.test.ts.
@@ -16,7 +17,11 @@ const ORIGIN = "https://studio.test";
 type Obj = Record<string, any>;
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studio's top bar and Preview", () => {
-  let db: SqliteDb, browser: Browser, page: Page, used = "", unused = "", failPages = false;
+  let db: SqliteDb, browser: Browser, page: Page, used = "", unused = "", blocked = "", failPages = false;
+  // The two checks of a section: planted answers, and how many were asked for and given.
+  type Side = "save" | "publish";
+  type Answer = { status: number; body: unknown; after?: number } | "fails";
+  let planted: Partial<Record<Side, Answer>> = {}, asked = 0, answered = 0;
   let writes: { method: string; path: string; body: string }[] = [];
   let ask: (path: string, init: RequestInit) => Promise<Response>;
 
@@ -38,31 +43,44 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 300)}`);
       return JSON.parse(text) as Obj;
     };
-    const section = async (section_name: string) => String((await send("POST", "/sections", { section_name, activity: "Sample", vertical: "Sample",
+    const section = async (section_name: string, more: Obj[] = []) => String((await send("POST", "/sections", { section_name, activity: "Sample", vertical: "Sample",
       headline_text: "Sample headline", subheadline_text: null, status: "active", continue_mode: "button", content_json: { components: [
-        { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" }, { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }] } })).public_id);
+        { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" }, { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }, ...more] } })).public_id);
     [used, unused] = [await section("Used screen"), await section("Lonely screen")];
     const quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "Sample", verticals: ["Sample"], status: "active" });
     await send("PUT", `/variants/${quote.funnels[0].variants[0].public_id}`, { pages: [{ name: "One", slots: [{ kind: "fixed", section_id: used }] }] });
+    blocked = await section("Blocked screen", [{ type: "TextBlock", question_id: "q_copy", props: { text: "Dear {{nobody}}" } }]);
     browser = await chromium.launch();
   }, 120_000);
-  afterEach(async () => { failPages = false; await page?.close(); });
+  afterEach(async () => { failPages = false; planted = {}; await page?.close(); });
   afterAll(async () => { await browser?.close(); db?.close(); });
 
   const bar = () => page.locator("[data-studio-topbar]");
   const named = (name: RegExp) => bar().getByRole("button", { name }).locator("visible=true").first();
-  const open = async (id: string, width: number) => {
+  const open = async (id: string, width: number, first?: () => void) => {
     page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(8_000);
+    if (first) await page.addInitScript(first);
     writes = [];
+    asked = answered = 0;
     page.on("dialog", d => { d.accept().catch(() => {}); });
     await page.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
       if (req.method() !== "GET") writes.push({ method: req.method(), path: url.pathname, body: req.postData() ?? "" });
       if (failPages && req.method() !== "GET" && /\/preview$/.test(url.pathname)) return route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"no"}' });
+      const side: Side | undefined = /\/check-save$/.test(url.pathname) ? "save" : /\/dyn\/check\/section\//.test(url.pathname) ? "publish" : undefined;
+      const answer = side && planted[side];
+      if (side) asked++;
+      if (answer) {
+        if (answer !== "fails") await new Promise(done => setTimeout(done, answer.after ?? 0));
+        await (answer === "fails" ? route.abort() : route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) })).catch(() => {});
+        answered++;
+        return;
+      }
       const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
       await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
+      if (side) answered++;
     });
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit`);
     await bar().getByText(/^used in \d+ quotes?$/i).waitFor();
@@ -89,6 +107,107 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
   };
   /** Everything small that is drawn in the bar, to see the unsaved mark come. */
   const drawn = () => bar().evaluate(el => [...(el as any).querySelectorAll("*")].filter((e: any) => { const b = e.getBoundingClientRect(); return e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && b.width > 0 && b.height > 0; }).length);
+
+  // Two scripts write the chip: one asks what stops a save, the other what stops publishing. The person sees one number and one list.
+  describe("the Checks chip and the Checks list say the same", () => {
+    const LATE = 1_500;
+    const FINE: Answer = { status: 200, body: { ok: true } }, NOTHING: Answer = { status: 200, body: { findings: [] } };
+    const found = (message: string, level = "block"): Answer => ({ status: 200, body: { findings: [{ rule: "raw_code", level, message, section: used, qid: "q_next", tab: "content", key: `raw_code.${message}` }] } });
+    const refused = (message: string): Answer => ({ status: 400, body: { error: "Validation failed", fields: { "content.components[1].props.label": message } } });
+    const later = (answer: Answer): Answer => answer === "fails" ? answer : { ...answer, after: LATE };
+    const chip = async () => (await bar().locator("[data-studio-validation-chip]").innerText()).trim();
+    const count = async (level: string) => Number(/\d+/.exec((await page.locator(`[data-check-count="${level}"]`).textContent())!)![0]);
+    /** Both checks have answered, and nobody asks again (the Studio asks 0.4 seconds after an edit). */
+    const quiet = async () => {
+      for (let still = 0, last = -1, i = 0; still < 8; i++) {
+        if (i > 120) throw new Error(`the checks do not come to rest: ${asked} asked, ${answered} answered`);
+        still = asked === answered && asked === last ? still + 1 : 0;
+        last = asked;
+        await page.waitForTimeout(100);
+      }
+    };
+    const edit = async () => { await atTheEnd(); await page.keyboard.type("m"); };
+    const now = async () => ({ chip: await chip(), blocked: await count("block"), warnings: await count("warning") });
+    const rows = (text: string) => page.locator("[data-check-rows] > *").filter({ hasText: text }).count();
+    /** Every text the chip has shown since the page opened. */
+    const shown = () => page.evaluate(() => (globalThis as any).p07chip as string[]);
+    const start = async (answers: typeof planted) => {
+      planted = answers;
+      await open(used, 1280, () => { // runs in the page
+        const seen: string[] = (globalThis as any).p07chip = [];
+        setInterval(() => {
+          const text = (globalThis as any).document.querySelector("[data-studio-validation-chip]")?.textContent.trim();
+          if (text && seen.at(-1) !== text) seen.push(text);
+        }, 10);
+      });
+      await edit();
+      await quiet();
+    };
+
+    it.each([["the save check", {}], ["the publish check", { publish: later(found("Nobody knows this word")) }]])("something stops publishing and %s answers last: Checks (1), never ✓", async (_last, late) => {
+      await start({ save: FINE, publish: found("Nobody knows this word"), ...late });
+      expect(await now()).toEqual({ chip: "Checks (1)", blocked: 1, warnings: 0 });
+      expect(await rows("Nobody knows this word")).toBe(1);
+      expect(await shown()).not.toContain("Checks ✓");
+    }, 60_000);
+
+    it.each([["the publish check", { publish: later(NOTHING) }], ["the save check", { save: later(refused("This label is too long")) }]])("something stops the save and %s answers last: the list shows it and counts it", async (_last, late) => {
+      await start({ save: refused("This label is too long"), publish: NOTHING, ...late });
+      expect(await now()).toEqual({ chip: "Checks (1)", blocked: 1, warnings: 0 });
+      expect(await rows("This label is too long")).toBe(1);
+      planted = { save: FINE, publish: NOTHING };
+      await edit();
+      await quiet();
+      expect(await now(), "after the fix").toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0 });
+      expect(await rows("This label is too long")).toBe(0);
+    }, 60_000);
+
+    it("✓ comes only when both have answered", async () => {
+      await start({ save: FINE, publish: later(NOTHING) });
+      expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0 });
+      planted = { save: later(FINE), publish: NOTHING };
+      await edit();
+      await page.waitForTimeout(700); // asked again, not answered yet
+      expect(await chip()).toBe("Checks");
+    }, 60_000);
+
+    it.each(["publish", "save"] as const)("no ✓ when the %s check can't be reached", async side => {
+      await start({ save: FINE, publish: NOTHING, [side]: "fails" });
+      expect(await now()).toEqual({ chip: "Checks", blocked: 0, warnings: 0 });
+      expect(await shown()).not.toContain("Checks ✓");
+    }, 60_000);
+
+    it.each([["the same message counts once", "This label is too long", 1], ["two messages count twice", "Nobody knows this word", 2]])("from both checks: %s", async (_name, message, n) => {
+      await start({ save: refused("This label is too long"), publish: found(message) });
+      expect(await now()).toEqual({ chip: `Checks (${n})`, blocked: n, warnings: 0 });
+      expect(await rows("This label is too long")).toBe(1);
+      expect(await rows(message)).toBe(1);
+    }, 60_000);
+
+    it("a passed line stands in the list and counts nowhere", async () => {
+      await start({ save: FINE, publish: found("Every screen has a way forward", "ok") });
+      expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0 });
+      expect(await rows("Every screen has a way forward")).toBe(1);
+    }, 60_000);
+
+    it("the server's own answers: a word nobody knows, on opening, after an edit and after the fix", async () => {
+      await open(blocked, 1280);
+      await quiet();
+      const items = await count("block") + await count("warning");
+      expect(await count("block"), "the list holds the unknown word").toBe(1);
+      expect(await chip(), "on opening").toBe(`Checks (${items})`);
+      await edit();
+      await quiet();
+      expect(await chip(), "after an edit").toBe(`Checks (${items})`);
+      // The word is mended in the store, and the person asks for the check again.
+      db.prepare("UPDATE leadgen_sections SET content_json = replace(content_json, ' {{nobody}}', '') WHERE public_id = ?").run(blocked);
+      await bar().locator("[data-studio-validation-chip]").click();
+      await page.getByRole("button", { name: "Check again" }).click();
+      await quiet();
+      expect(await count("block"), "after the fix").toBe(0);
+      expect(await chip(), "after the fix").toBe(items > 1 ? `Checks (${items - 1})` : "Checks ✓");
+    }, 60_000);
+  });
 
   describe.each([1280, 375])("top bar at %i", width => {
     it("one typed letter moves nothing but by the name's own growth", async () => {

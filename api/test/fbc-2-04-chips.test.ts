@@ -86,18 +86,18 @@ it("fits every rendered preview action, including Retry", async () => {
     const actions = [["▶ Preview", true], ["Refresh", true], ["Open in a new tab", true], ["Both", false], ["Phone", false], ["Desktop", false],
       ["↻ Replay", false], ["Retry", false]] as const;
     for (const [text, inBar] of actions) {
-      const [action, ...more] = named(text, text === "Retry" ? document : inBar ? bar : overlay);
+      const [found, ...more] = named(text, text === "Retry" ? document : inBar ? bar : overlay), action = found!;
       expect(action, text + (inBar ? " in the bar" : " in the overlay")).toBeTruthy();
       expect(more, text + " stands once").toEqual([]);
-      expectFit(action!);
-      expect(action!.getAttribute("title")?.trim(), text).toBeTruthy();
+      expectFit(action);
+      expect(action.getAttribute("title")?.trim(), text).toBeTruthy();
     }
     expect(named("Edit on canvas")).toEqual([]);
     expect(bar.querySelectorAll("button").filter(el => ["Both", "Phone", "Desktop"].includes(el.textContent.trim()))).toEqual([]);
     expect(document.querySelector(".studio-preview-in")).toBeNull();
     expect(bar.querySelectorAll(".builder-menu")).toHaveLength(1);
     const funnel = bar.querySelector(".builder-menu [data-preview-in]")!;
-    expectFit(funnel);
+    expectFit(document.querySelector("[data-preview-in]")!);
     expectFit(funnel.closest("label")!);
     expectFit(document.querySelector("[data-preview-status]")!);
   } finally {
@@ -148,7 +148,7 @@ it("moves the actual new-section badge above Outline and keeps complete part and
     expectFit(badge, "New Section");
     expect(document.querySelector("[data-outline-issue-chip]")).toBeNull();
     const checks = document.querySelector("[data-studio-validation-chip]")!;
-    expectFit(checks, "1 issue");
+    expectFit(document.querySelector("[data-studio-validation-chip]")!, "1 issue");
     expect(checks.textContent.trim()).toBe("Checks (1)");
     const row = root.querySelector('[data-outline-qid="note"]')!;
     expect(row.querySelector("[data-outline-handle]")!.textContent).toBe("T");
