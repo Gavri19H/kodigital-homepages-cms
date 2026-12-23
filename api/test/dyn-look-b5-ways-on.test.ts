@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -112,6 +113,97 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("#lg-section-save").click();
     await expect.poll(stored, { timeout: 8_000 }).toContain("31");
   }, 90_000);
+
+  /** An older funnel beside the new one, in the same quote; each has the screen "Your day" on its own page. */
+  const twoFunnels = async () => {
+    const old = await send("POST", `/quotes/${quote.public_id}/funnels`, { funnel_name: "Old funnel" });
+    await send("PUT", `/variants/${old.variants[0].id}`, { sections: [{ section_id: (await send("GET", `/sections/${screen}`)).id }] });
+    await markNewerEngine(db, funnel());
+    await markOlderEngine(db, old.public_id);
+    return old.public_id as string;
+  };
+  const NAMED = '"Harbour quote · Old funnel" still runs the older engine';
+  /** What a person sees of the refusal: the sentence once, one button beside it that lies free on the screen, no id, no green "Saved.". */
+  const refusal = async (word: string) => {
+    const way = page.locator("[data-engine-way]:visible");
+    await way.first().waitFor();
+    expect.soft(await way.allInnerTexts(), "one button").toEqual([word]);
+    const text = await page.evaluate(() => (globalThis as any).document.body.innerText as string);
+    expect.soft(text.split("This save would switch the funnel's engine").length - 1, "the sentence once").toBe(1);
+    expect.soft(text, "the older funnel by its name").toContain(NAMED);
+    expect.soft(await way.first().locator("xpath=..").innerText(), "no raw id").not.toMatch(/lg[a-z]_|[0-9a-f]{12}/);
+    expect.soft(await page.locator("#lg-quote-ok:visible").count(), "no green Saved").toBe(0);
+    await way.first().scrollIntoViewIfNeeded();
+    const box = (await way.first().boundingBox())!;
+    expect.soft(box.x >= 0 && box.x + box.width <= width && box.height < 60, `the button is on the screen: ${JSON.stringify(box)}`).toBe(true);
+    return way.first();
+  };
+  const quotePage = async (tab: string) => {
+    page = await context.newPage();
+    await page.goto(`${ORIGIN}/admin/leadgen/quotes/${quote.public_id}/edit#tab=${tab}`);
+    await page.waitForTimeout(1_500);
+    // An earlier save left its green line.
+    await page.evaluate(() => { const ok = (globalThis as any).document.getElementById("lg-quote-ok"); ok.textContent = "Saved."; ok.hidden = false; });
+  };
+  const movesOld = async (way: ReturnType<Page["locator"]>, old: string) => {
+    const [there] = await Promise.all([context.waitForEvent("page"), way.click()]);
+    await there.locator("[data-lg-looks-move-open]").waitFor({ state: "visible" });
+    expect.soft(there.url(), "the older funnel's own button").toContain("funnel=" + old);
+    await there.close();
+  };
+
+  it("old and new funnel in one quote, a section both use: Edit a copy makes the new funnel's copy with what was typed", async () => {
+    await twoFunnels();
+    await open();
+    const before = stored();
+    await exactSize();
+    await page.locator("#lg-section-save").click();
+    const way = await refusal("Edit a copy");
+    expect(stored(), "nothing was saved").toBe(before);
+    await Promise.all([page.waitForURL(url => !url.pathname.includes(screen)), way.click()]);
+    const copy = new URL(page.url()).pathname.split("/").at(-2)!;
+    const content = (db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(copy) as { content_json: string }).content_json;
+    expect(content, "what was typed is in the copy").toContain("31");
+    expect(stored(), "the older funnel keeps the original").toBe(before);
+    expect(db.prepare(`SELECT s.public_id FROM leadgen_funnel_variant_sections fvs JOIN leadgen_sections s ON s.id = fvs.section_id
+      JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?`).all(funnel()).map(row => (row as Obj).public_id)).toContain(copy);
+  }, 60_000);
+
+  it("old and new funnel in one quote, the quote's timer: the reason with one button, the typed timer stays in its fields", async () => {
+    const old = await twoFunnels();
+    await quotePage("dyn-variables");
+    await page.locator("[data-l1-new-timer]").click();
+    const form = page.locator("[data-l1-timer-editor]");
+    await form.getByLabel("Timer name").fill("Harbour offer");
+    await form.getByLabel("Starts when").selectOption({ index: 1 });
+    await form.getByLabel("Seconds").fill("45");
+    await page.locator("[data-l1-save]").click();
+    const way = await refusal("Move to the new engine");
+    expect.soft(await page.locator("[data-l1-status]").innerText()).not.toContain("Someone else");
+    expect.soft([await form.isVisible(), await form.getByLabel("Timer name").inputValue(), await form.getByLabel("Seconds").inputValue()]).toEqual([true, "Harbour offer", "45"]);
+    await movesOld(way, old);
+    expect.soft(await form.getByLabel("Timer name").inputValue(), "still there after looking at the other tab").toBe("Harbour offer");
+  }, 60_000);
+
+  it("old and new funnel in one quote, a newer part on the shared first page: the board names the older funnel, with one button", async () => {
+    const old = await twoFunnels();
+    await send("POST", "/sections", { section_name: "Newer part", activity: "quote_funnel", vertical: "finance", headline_text: "Newer part", status: "active", continue_mode: "button",
+      content_json: { components: [{ type: "QuestionHeadline", question_id: "title", props: { text: "Newer part", dyn: { title_appearance: { size_px: 31 } } } },
+        { type: "ContinueButton", question_id: "next", props: { label: "Next" } }] } });
+    const pages = () => JSON.stringify(db.prepare("SELECT * FROM leadgen_funnel_page_slots").all());
+    const before = pages();
+    await quotePage("builder");
+    const add = page.locator("[data-add-shared-section]");
+    await add.scrollIntoViewIfNeeded();
+    const size = (await add.boundingBox())!;
+    await add.click();
+    await page.locator("[data-template-menu] .lg-menu-item").filter({ hasText: "Newer part" }).first().click();
+    const way = await refusal("Move to the new engine");
+    expect(pages(), "nothing was saved").toBe(before);
+    const after = (await add.boundingBox())!;
+    expect.soft(Math.abs(after.height - size.height), "+ section keeps its shape").toBeLessThan(4);
+    await movesOld(way, old);
+  }, 60_000);
 
   it("Add a part inside a Card opens the list of parts, and the part picked there lands in the card", async () => {
     await move();
