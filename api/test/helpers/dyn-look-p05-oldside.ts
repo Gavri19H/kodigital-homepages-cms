@@ -238,7 +238,7 @@ async function put(page: Page, control: Control, s: Sample): Promise<void> {
   // "Custom (drag the edge)" of a height only shows the handle on the canvas: the drag stores the value.
   if (/^Custom \(drag/.test(s.pressed) && /height$/.test(control.id)) {
     const save = page.locator("#lg-section-save");
-    for (let i = 0; i < 3 && !await save.isEnabled(); i++) await dragBottomEdge(page); // the canvas may still be drawing
+    for (let i = 0; i < 3 && !await save.isEnabled(); i++) await dragBottomEdge(page, i < 2 ? 40 : -16); // the canvas may still be drawing; a part at its largest only shrinks
     if (!await save.isEnabled()) throw new Error("the drag of the bottom edge changed nothing");
   }
 }
@@ -291,15 +291,21 @@ async function fillNewEntry(page: Page, control: Control): Promise<void> {
   }
 }
 
-/** Drags the selected part's bottom edge 40 px down on the canvas, with the real pointer. */
-async function dragBottomEdge(page: Page): Promise<void> {
+/** Drags the selected part's bottom edge on the canvas (40 px down), with the real pointer. */
+async function dragBottomEdge(page: Page, by = 40): Promise<void> {
   // The Studio shows its preview; "Edit on canvas" brings the canvas with the handles.
   if (!await page.locator("#lg-studio-canvas-frame").isVisible()) await page.locator(".studio-preview-edit").evaluate((el: any) => el.click());
   await page.waitForTimeout(300);
-  for (let i = 0; i < 20; i++) {
+  let hidden = false;
+  for (let i = 0; i < 60; i++) {
     for (const frame of page.frames()) {
       const handle = frame.locator("[data-m04-height-handle]");
       if (!await handle.count()) continue;
+      if (await handle.getAttribute("aria-valuenow") === "0") { // measured before the canvas was shown: a resize measures it again
+        await frame.evaluate("dispatchEvent(new Event('resize'))");
+        hidden = true;
+        continue;
+      }
       const y0 = (await handle.boundingBox())?.y;
       if (y0 === undefined) continue;
       // The canvas is longer than the phone drawn around it: scroll the phone until the handle is in its middle.
@@ -316,14 +322,14 @@ async function dragBottomEdge(page: Page): Promise<void> {
       const x = box.x + box.width / 2, y = box.y + box.height / 2;
       await page.mouse.move(x, y);
       await page.mouse.down();
-      await page.mouse.move(x, y + 20, { steps: 4 });
-      await page.mouse.move(x, y + 40, { steps: 4 });
+      await page.mouse.move(x, y + by / 2, { steps: 4 });
+      await page.mouse.move(x, y + by, { steps: 4 });
       await page.mouse.up();
       return page.waitForTimeout(200);
     }
     await page.waitForTimeout(100);
   }
-  throw new Error("the canvas shows no handle on the part's bottom edge");
+  throw new Error(hidden ? "the canvas puts the height handle in its corner: it measures a field that is not drawn" : "the canvas shows no handle on the part's bottom edge");
 }
 
 const SETTINGS: Readonly<Record<string, string>> = {
@@ -345,6 +351,10 @@ const steps = (more: Obj = {}) => ({ sections: { segments: [{ label: "Sample ste
 /** Filled from the sample runs: the controls that the fixture's own values hide, and what shows them. */
 const PREP: readonly (readonly [RegExp, Obj])[] = [
   [/part-button\/animation\/pulse-period/, { "props.dyn.motion.loop": "pulse" }],
+  [/part-reviews\/animation\/more-motion\/(time-for-one-full-round|slides-move)/, { "props.dyn.show_as": { mode: "slides", scroll_s: 30 } }],
+  [/part-reviews\/animation\/more-motion\/slide-change-takes/, { "props.dyn.show_as": { mode: "slides", transition: "fade" } }],
+  [/part-reviews\/animation\/seconds-per-slide/, { "props.dyn.show_as": { mode: "slides", autoplay_s: 5 } }],
+  [/part-answer-toast\/style\/look-for-the-whole-funnel/, { "props.dyn.answer_toast": { corners: "rounded" } }],
   [/part-card\/style\/text-colour-on-the-card/, { "props.dyn.card_colour.strength": "solid" }],
   [/part-slides\/animation\/time-for-one-full-round/, { "props.dyn.show_as": { mode: "slides", scroll_s: 30 } }],
   [/part-car\/style\/(picked-answer-looks|on-phones)/, { type: "ButtonAnswerGroup", "props.vehicle_asks": "year", "props.dyn.field_appearance": null }],
@@ -426,6 +436,7 @@ function sectionBody(ids: Ids, fixture: Fixture, control: Control): Obj {
   if (control.entry === "part-exit-offer") {
     const button = nodesOf((body.content_json as Obj).components).find(n => n.type === "ContinueButton")!;
     for (const [path, value] of Object.entries(prepOf(control).set!)) setAt(button, path, value);
+    if (/decline/.test(control.id)) ((body.content_json as Obj).components as Obj[]).push({ type: "ContinueButton", question_id: "q_oldside_decline", props: { label: "No thanks" } });
   }
   return body;
 }
@@ -649,7 +660,7 @@ async function showTab(page: Page, { row: id, entry }: Control): Promise<void> {
 async function visit(page: Page, url: string): Promise<void> {
   for (let i = 0; ; i++) {
     try { await page.goto(url, { waitUntil: "load" }); return; } catch (e) {
-      if (i === 30 || !/ERR_(CONNECTION|EMPTY|SOCKET)/.test(String(e))) throw e;
+      if (i === 30 || !/ERR_(CONNECTION|EMPTY|SOCKET)|interrupted by another navigation/.test(String(e))) throw e;
       await page.waitForTimeout(2000);
     }
   }
@@ -664,7 +675,8 @@ interface Out {
 /** Ids that differ per run, as names: a section "@section:<entry>" (as in the fixture), a new row, a new picture. */
 function neutral(stored: OldWrite[], names: Record<string, string>): OldWrite[] {
   return JSON.parse(JSON.stringify(stored).replace(/lgs_[0-9A-Z]{26}/g, id => names[id] ?? "@section:other")
-    .replace(/"row_[a-z0-9]{6,}_[a-z0-9]+"/g, '"<new row id>"').replace(/\d{4}\/\d\d\/\d\d\/[0-9a-f-]{36}\.\w+/g, "<media key>")) as OldWrite[];
+    .replace(/"row_[a-z0-9]{6,}_[a-z0-9]+"/g, '"<new row id>"').replace(/\d{4}\/\d\d\/\d\d\/[0-9a-f-]{36}\.\w+/g, "<media key>")
+    .replace(/q_[a-z0-9]{8}_[a-z0-9]{4}\b/g, "<new part id>")) as OldWrite[];
 }
 
 async function drive(context: BrowserContext, place: Place, control: Control, out: Out, known: Record<string, string>, one: string | undefined, list: boolean): Promise<void> {
@@ -746,15 +758,16 @@ async function drive(context: BrowserContext, place: Place, control: Control, ou
     const once = async (name: string) => {
       await again();
       const s = find(name);
-      if (!s.already) return { pressed: s.pressed, ...await press(s) };
+      const kindOf = (x: Sample) => fields.find(f => f.i === x.field)!;
+      if (!s.already && !kindOf(s).disabled) return { pressed: s.pressed, ...await press(s) };
       // Second rule in the header: another value first, then back to this one. A step back that only removes what the
       // other value added says little, so up to three other values are tried until this one writes a value of its own.
-      const kindOf = (x: Sample) => fields.find(f => f.i === x.field)!;
+      // A value that is switched off can need another one first too ("Take it out of the card" needs the card).
       const others = samplesOf(control, fields).samples.filter(x => !x.already && !kindOf(x).disabled
         && (x.field === s.field || (kindOf(x).kind === kindOf(s).kind && ["button", "radio"].includes(kindOf(s).kind))));
       const of = kindOf(s), choice = of.kind === "select" ? of.choices.find(c => c.value && c.value !== of.value) : undefined;
       if (!others.length && choice) others.push({ name: choice.text, field: s.field, value: choice.value, pressed: choice.text, already: false });
-      if (!others.length) throw new Error("this value is already set and the row offers no other to leave it");
+      if (!others.length) throw new Error(s.already ? "this value is already set and the row offers no other to leave it" : "this value is switched off and the row offers no other");
       let best: Awaited<ReturnType<typeof press>> & { pressed: string; saved_first: string } | undefined, why: unknown;
       for (const other of others.slice(0, 3)) {
         const first = other.name;
