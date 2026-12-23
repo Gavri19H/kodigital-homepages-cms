@@ -421,10 +421,10 @@ export const module: StudioModule = {
       studio.on('select', refreshPlacement);
       studio.on('change', refreshPlacement);
     }
-    // Canvas choice selection updates its scope pill without emitting 'select'.
-    var choiceScope = document.querySelector('[data-scope-pill="choice"]');
+    // Picking a choice on the canvas only updates data-scope, without emitting 'select'.
+    var choiceScope = document.querySelector('[data-builder-scope]');
     if (choiceScope && typeof MutationObserver !== 'undefined') {
-      new MutationObserver(refreshPlacement).observe(choiceScope, { attributeFilter: ['aria-pressed'] });
+      new MutationObserver(refreshPlacement).observe(choiceScope, { attributeFilter: ['data-scope'] });
     }
     refreshPlacement();
     var answerToastFor = ${embedFn(answerToastFor)};

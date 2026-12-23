@@ -55,6 +55,19 @@ function mountOutline(content: LeadgenSectionContent, publicId: string | null, r
     issues: () => local, select: vi.fn(),
     on: (event: string, fn: (detail?: unknown) => void) => listeners.set(event, fn),
   };
+  // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): one Checks chip, in the bar: "Checks ✓" = nothing
+  // to fix, "Checks (n)" = n things to fix. The second chip, in the outline, is gone (PLAN-P07 WI-01, WI-05). The full sentence stays
+  // in the chip's tooltip, as today.
+  const topChip = document.querySelector("[data-studio-validation-chip]")!;
+  const checks = () => {
+    expect(root.querySelector("[data-outline-issue-chip]"), "no second Checks chip in Layers").toBeNull();
+    const sentence = topChip.getAttribute("title"), shown = topChip.textContent.trim();
+    const count = /^(\d+) issues?$/.exec(sentence ?? "")?.[1];
+    if (count) expect(shown).toBe("Checks (" + count + ")");
+    else if (sentence === "No issues") expect(shown).toBe("Checks ✓");
+    else expect(shown, "not checked is never shown as fine").not.toContain("✓");
+    return sentence;
+  };
   const fetch = vi.fn(request);
   const module = (key: string, impl: { mount(root: MiniNode, studioApi: typeof studio): void }) => {
     expect(key).toBe("outline");
@@ -63,8 +76,7 @@ function mountOutline(content: LeadgenSectionContent, publicId: string | null, r
   runInNewContext(outline.script, { document, window: { __LG_INSPECTOR__: { module, studio } }, fetch, setTimeout, clearTimeout });
   return {
     root, fetch, saveButton, select: studio.select,
-    chip: root.querySelector("[data-outline-issue-chip]")!,
-    topChip: document.querySelector("[data-studio-validation-chip]")!,
+    checks, topChip,
     general: root.querySelector("[data-outline-general]")!,
     marks: (qid: string) => root.querySelectorAll(`[data-outline-qid="${qid}"] [data-outline-issue]`),
     emit: (name: string, detail?: unknown) => listeners.get(name)!(detail),
@@ -106,9 +118,9 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     const before = writes.get();
     const local: Issue[] = [];
     const view = mountOutline(content, id, check, local);
-    expect(view.chip.textContent).toBe("Checking…");
+    expect(view.checks()).toBe("Checking…");
     await vi.advanceTimersByTimeAsync(400);
-    expect(view.chip.textContent).toBe("No issues");
+    expect(view.checks()).toBe("No issues");
 
     choices.push({ ...wagon });
     view.emit("change");
@@ -118,8 +130,7 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     view.topChip.textContent = "No issues";
     await vi.advanceTimersByTimeAsync(399);
     expect(view.fetch).toHaveBeenCalledTimes(1);
-    expect(view.chip.textContent).toBe("Checking…");
-    expect(view.topChip.getAttribute("title")).toBe(view.chip.textContent);
+    expect(view.checks()).toBe("Checking…");
 
     const snapshot = structuredClone(content);
     const body = { content_json: JSON.stringify(snapshot) };
@@ -132,8 +143,8 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     expect(url).toBe(path + "/check-save");
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual(body);
-    expect(view.chip.textContent).toBe("1 issue");
-    expect(view.topChip.textContent).toBe("Check · 1");
+    expect(view.checks()).toBe("1 issue");
+    expect(view.topChip.textContent.trim()).toBe("Checks (1)");
     expect(view.general.hidden).toBe(true);
     const [mark] = view.marks("vehicle");
     expect(view.root.querySelectorAll("[data-outline-issue]")).toEqual([mark]);
@@ -149,11 +160,11 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     await vi.advanceTimersByTimeAsync(400);
     expect(view.marks("vehicle")).toHaveLength(0);
     expect(view.marks("note")[0]!.textContent).toBe(local[0]!.message);
-    expect(view.chip.textContent).toBe("1 issue");
+    expect(view.checks()).toBe("1 issue");
     local.pop();
     view.emit("change");
     await vi.advanceTimersByTimeAsync(400);
-    expect(view.chip.textContent).toBe("No issues");
+    expect(view.checks()).toBe("No issues");
     expect(view.root.querySelectorAll("[data-outline-issue]")).toHaveLength(0);
     expect(writes.get()).toEqual(before);
   });
@@ -162,17 +173,17 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     const { content, choices } = vehicleSection();
     const local: Issue[] = [];
     const view = mountOutline(content, null, check, local);
-    expect(view.chip.textContent).toBe("Save to check");
+    expect(view.checks()).toBe("Save to check");
     choices.push(wagon, { label: "Van", value: "van", analytics_id: "van", imageMediaId: "van.jpg" });
     local.push({ qid: "intro", message: "Review the introduction" });
     view.emit("change");
-    expect(view.chip.textContent).toBe("1 issue");
+    expect(view.checks()).toBe("1 issue");
     const save = await call(db, "POST", sections, { ...sectionFields, section_name: "", headline_text: "", content_json: content });
     expect(save.status).toBe(400);
     const fields = save.json.fields as Record<string, string>;
     expect(Object.keys(fields)).toHaveLength(4);
     view.emit("save-refused", { status: save.status, ...save.json });
-    expect(view.chip.textContent).toBe("5 issues");
+    expect(view.checks()).toBe("5 issues");
     expect(view.general.hidden).toBe(false);
     expect(view.general.textContent).toContain(fields.section_name);
     expect(view.general.textContent).toContain(fields.headline_text);
@@ -209,20 +220,20 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     const fields = save.json.fields as Record<string, string>;
     expect(view.marks("vehicle")[0]!.textContent).toContain(fields[altField]);
     expect(view.general.textContent).toBe(fields.section_name);
-    expect(view.chip.textContent).toBe("2 issues");
+    expect(view.checks()).toBe("2 issues");
     choices[1]!.image_alt = "A station wagon";
     view.emit("change");
     await vi.advanceTimersByTimeAsync(400);
     expect(view.marks("vehicle")).toHaveLength(0);
     expect(view.general.textContent).toBe(fields.section_name);
-    expect(view.chip.textContent).toBe("1 issue");
+    expect(view.checks()).toBe("1 issue");
 
     const saved = await call(db, "PATCH", sections + "/" + id, { ...sectionFields, content_json: content });
     expect(saved.status).toBe(200);
     view.emit("saved", { body: saved.json });
     await vi.advanceTimersByTimeAsync(400);
     expect(view.general.hidden).toBe(true);
-    expect(view.chip.textContent).toBe("No issues");
+    expect(view.checks()).toBe("No issues");
   });
 
   it("ignores a delayed refusal for an earlier part order, including during the next debounce", async () => {
@@ -237,10 +248,10 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     view.emit("change");
     held.release();
     await vi.advanceTimersByTimeAsync(399);
-    expect(view.chip.textContent).toBe("Checking…");
+    expect(view.checks()).toBe("Checking…");
     expect(view.root.querySelectorAll("[data-outline-issue]")).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
-    expect(view.chip.textContent).toBe("No issues");
+    expect(view.checks()).toBe("No issues");
   });
 
   it("keeps a refused Save on the submitted part when that part moved while Save was in flight", async () => {
@@ -262,7 +273,7 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     await vi.advanceTimersByTimeAsync(400);
     expect(view.fetch).toHaveBeenCalledTimes(1);
     expect(view.marks("vehicle")[0]!.textContent).toContain(message);
-    expect(view.chip.textContent).toBe("1 issue");
+    expect(view.checks()).toBe("1 issue");
   });
 
   it("marks the exact part row when the submitted field is a missing or duplicate question ID", async () => {
@@ -284,7 +295,7 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     }
     expect(view.root.querySelector("span[data-outline-issue]")?.textContent).toBe(fields["content.components[1].question_id"]);
     expect(view.general.hidden).toBe(true);
-    expect(view.chip.textContent).toBe("3 issues");
+    expect(view.checks()).toBe("3 issues");
   });
 
   it("shows a fieldless server error on the section and never calls an unavailable check clean", async () => {
@@ -292,12 +303,12 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     const view = mountOutline(content, "missing", check);
     await vi.advanceTimersByTimeAsync(400);
     expect(view.general.textContent).toBe("Not Found");
-    expect(view.chip.textContent).toBe("1 issue");
+    expect(view.checks()).toBe("1 issue");
     expect(view.root.querySelectorAll("[data-outline-issue]")).toHaveLength(0);
     view.fetch.mockRejectedValueOnce(new Error("offline"));
     view.emit("change");
     await vi.advanceTimersByTimeAsync(400);
-    expect(view.chip.textContent).toBe("Could not check this section");
+    expect(view.checks()).toBe("Could not check this section");
   });
 
   it.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(

@@ -41,7 +41,12 @@ function idOf(entry: string, label: string) {
 
 // X7 / ruling C-30 ("+ Value" beside every visitor text box): a part whose panel has no value store draws one hidden
 // "Values from answers" store row (data-insp-values-anchor) after its Content rows; every catalogue row stays in order.
-function withValueStore(entry: string, ids: readonly string[]): string[] {
+// WI-03 (S0, REQUESTS rows 1524 and 1537): the two switches that mark the canvas are developer tools. The catalogue keeps
+// them, the developer page draws them (tools/p07/checks/WI-03.cjs), and no panel does.
+const DEVELOPER_ONLY = ["saved-values-on-the-preview", "which-offer-each-answer-reaches"].map(name => `${table}/style/show-${name}-editor-only`);
+function withValueStore(entry: string, all: readonly string[]): string[] {
+  expect(all.filter(id => DEVELOPER_ONLY.includes(id))).toHaveLength(entry === table ? 2 : 0);
+  const ids = all.filter(id => !DEVELOPER_ONLY.includes(id));
   const split = ids.findIndex(id => !id.startsWith(entry + "/content/"));
   return [...ids.slice(0, split), entry + VALUE_ANCHOR_SUFFIX, ...ids.slice(split)];
 }

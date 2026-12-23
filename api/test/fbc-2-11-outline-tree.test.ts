@@ -6,7 +6,7 @@ import { entryForNode } from "../src/admin/leadgen/inspector/engine";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
 import { LEADGEN_MAX_ROW_MEMBERS, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Part = LeadgenComponentNode;
@@ -103,7 +103,10 @@ function mount(s = current, source: { query?: string; attribute?: string; contex
   const editor = get("#lg-section-editor");
   if (source.attribute) editor.setAttribute("data-lg-quote-id", source.attribute);
   for (const selector of ['[data-studio-module="outline"]', "#lg-component-seeds", "#lg-studio-meta",
-    '[data-studio-act="undo"]', '[data-studio-act="redo"]']) editor.appendChild(rendered.querySelector(selector)!);
+    "[data-studio-topbar]", '[data-studio-act="undo"]', '[data-studio-act="redo"]']) {
+    const node = rendered.querySelector(selector);
+    if (node) editor.appendChild(node);
+  }
   const reads: string[] = [];
   const fetch = async (url: string, init?: RequestInit) => {
     if (url.endsWith("/structure")) {
@@ -114,17 +117,27 @@ function mount(s = current, source: { query?: string; attribute?: string; contex
   };
   const script = SECTION_STUDIO_SCRIPT;
   const studio: Studio = runInNewContext(script + "\nwindow.__LG_INSPECTOR__.studio", {
-    document, window: { document, location: { search: source.query || "" }, addEventListener() {} },
+    // The bar brings its Preview controls along; their own requests stay unanswered here.
+    document, window: { document, location: { search: source.query || "" }, addEventListener() {}, fetch: () => new Promise(() => {}) },
     fetch, URLSearchParams, crypto, TextEncoder, setTimeout() {}, clearTimeout() {}, ...idClock(),
   });
   const row = (qid: string) => get('[data-outline-qid="' + qid + '"]');
   const pick = (qid: string) => row(qid).querySelector(".studio-outline-name")!.click();
   const action = (name: string) => get('[data-outline-act="' + name + '"]');
+  // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json) and #v-studio, Layers: Undo and Redo stand in the
+  // top bar's ⋯, not over the rows (PLAN-P07 WI-01, WI-05). The shortcuts are unchanged.
+  const history = (name: "Undo" | "Redo") => {
+    const said = (button: MiniNode) => [button.textContent.trim(), button.getAttribute("aria-label")];
+    expect(get('[data-studio-module="outline"]').querySelectorAll("button").filter(button => said(button).includes(name)), name + " in Layers").toEqual([]);
+    const button = get("[data-studio-topbar]").querySelectorAll("button").find(item => said(item).includes(name));
+    expect(button, name + " in the top bar's ⋯").toBeTruthy();
+    button!.click();
+  };
   const wrap = (type: string) => get('[data-outline-wrap="' + type + '"]').click();
   const move = get("[data-outline-move-into]");
   const into = (qid: string) => { move.value = qid; move.fire("change"); };
   const content = () => studio.state().content;
-  return { document, get, row, pick, action, wrap, move, into, studio, content, reads, script };
+  return { document, get, row, pick, action, history, wrap, move, into, studio, content, reads, script };
 }
 type Outline = ReturnType<typeof mount>;
 
@@ -175,77 +188,74 @@ function parts(content: Content) {
 function checkHistory(ui: Outline, before: Content, after: Content) {
   expect(ui.content()).toEqual(after);
   const previous = ui.content();
-  ui.action("undo").click();
+  ui.history("Undo");
   expect(ui.content()).toEqual(before);
   expect(ui.content()).not.toBe(previous);
-  ui.action("redo").click();
+  ui.history("Redo");
   expect(ui.content()).toEqual(after);
 }
 
 describe("fn-outline, L2-11", () => {
-  it("lists the shared screen and every ordered page, slot and section from both funnels", async () => {
-    const path = "/quotes/" + quote.public_id + "/structure";
-    const tree = await request<Structure>("GET", path);
-    const ui = mount(current, { query: "?inspector=2&quote_id=" + quote.public_id });
+  // Design: approved prototype #v-studio, Layers (tools/p10/checklists/D-02-layers.json): Layers shows the open section and its parts, never the
+  // rest of the funnel. The funnel's screens and its other sections stand in Quote › Screens (PLAN-P07 WI-05; WI-19 and WI-36).
+  const settled = () => new Promise(resolve => setTimeout(resolve, 200)); // a late reply may not bring the other screens back
+  const only = (ui: Outline, s: Section) => {
+    const layers = ui.get('[data-studio-module="outline"]');
+    expect(ui.document.querySelectorAll("[data-outline-screen]")).toEqual([]);
+    expect(layers.querySelectorAll("a[href]")).toEqual([]);
+    const rows = ui.document.querySelectorAll("[data-outline-section]");
+    expect(rows.map(r => r.getAttribute("data-outline-section"))).toEqual([s.public_id]);
+    const heading = ui.get("[data-outline-current-section]");
+    expect(heading.textContent).toContain("Section");
+    expect(heading.textContent).toContain(s.section_name);
+    expect(ui.document.querySelectorAll("[aria-current]").map(row => row.textContent)).toEqual([heading.textContent]);
+    return { layers, row: rows[0]!, heading };
+  };
+
+  it("shows the open section once with its tree, and no other screen or section, for a section placed in two funnels", async () => {
+    const tree = await request<Structure>("GET", "/quotes/" + quote.public_id + "/structure");
     const pages = [tree.shared_page, ...tree.funnels.flatMap(f => f.active_variant_pages)];
     expect(tree.funnels).toHaveLength(2);
     expect(pages.map(p => p.name)).toEqual(["Start here", "Contact", "Application", "Confirm details", null]);
-    await vi.waitFor(() => expect(ui.document.querySelectorAll("[data-outline-screen]")).toHaveLength(pages.length));
-    expect(ui.reads).toEqual([base + path]);
-    for (const [i, screen] of ui.document.querySelectorAll("[data-outline-screen]").entries()) {
-      const page = pages[i]!;
-      expect(screen.getAttribute("data-outline-screen")).toBe(page.page_id);
-      expect(screen.children[0]!.textContent).toBe(page.name || "Screen 2");
-      const rows = screen.querySelectorAll("[data-outline-section]");
-      const candidates = page.slots.flatMap(slot => slot.candidates);
-      expect(rows.map(r => r.getAttribute("data-outline-section"))).toEqual(candidates.map(c => c.section_id));
-      for (const [j, row] of rows.entries()) {
-        const c = candidates[j]!;
-        expect(row.children[0]!.textContent).toBe(c.section_name);
-        if (c.section_id === current.public_id) {
-          const { group, email } = parts(current.content_json);
-          const groupItem = row.querySelector('[data-outline-qid="' + group.question_id + '"]')!.closest("li")!;
-          expect(groupItem.querySelector('[data-outline-qid="' + email.question_id + '"]')).toBeTruthy();
-        } else {
-          expect(row.querySelector("[data-outline-qid]")).toBeNull();
-          const href = new URL(row.querySelector("a")!.getAttribute("href")!, "https://studio.test");
-          expect(href.pathname).toBe("/admin/leadgen/sections/" + c.section_id + "/edit");
-          expect(href.searchParams.get("quote_id")).toBe(quote.public_id);
-          expect(href.searchParams.get("inspector")).toBeNull();
-        }
-      }
-    }
+    expect(pages.filter(p => p.slots.some(slot => slot.candidates.some(c => c.section_id === current.public_id)))).toHaveLength(2);
+    const ui = mount(current, { query: "?inspector=2&quote_id=" + quote.public_id });
+    await settled();
+    const { layers, row, heading } = only(ui, current);
+    const others = pages.flatMap(p => p.slots.flatMap(slot => slot.candidates)).filter(c => c.section_id !== current.public_id).map(c => c.section_name);
+    expect(new Set(others)).toEqual(new Set(["Welcome", "Short <form>", "Long form"]));
+    for (const name of ["Start here", "Application", "Confirm details", ...others]) expect(layers.textContent, name).not.toContain(name);
+    expect(layers.textContent).not.toMatch(/Screen \d/);
     const { email, group } = parts(ui.content());
+    const groupItem = row.querySelector('[data-outline-qid="' + group.question_id + '"]')!.closest("li")!;
+    expect(groupItem.querySelector('[data-outline-qid="' + email.question_id + '"]')).toBeTruthy();
     ui.pick(email.question_id);
     expect(ui.studio.selected()).toBe(email);
     ui.studio.select(group.question_id);
-    expect(ui.document.querySelectorAll("[data-outline-selected]").map(r => r.getAttribute("data-outline-qid")))
-      .toEqual([group.question_id, group.question_id]);
-    const headings = ui.document.querySelectorAll("[data-outline-current-section]");
-    expect(headings).toHaveLength(2);
-    headings[0]!.click();
+    expect(ui.document.querySelectorAll("[data-outline-selected]").map(r => r.getAttribute("data-outline-qid"))).toEqual([group.question_id]);
+    heading.click();
     expect(ui.studio.selected()).toBeNull();
-    // The current section is highlighted in both funnels after its part selection clears.
+    // The Section row is highlighted after its part selection clears.
     expect(ui.document.querySelectorAll("[data-outline-qid][data-outline-selected]")).toHaveLength(0);
-    expect(ui.document.querySelectorAll("[data-outline-selected]")).toEqual(headings);
-    expect(headings.map(row => row.getAttribute("aria-pressed"))).toEqual(["true", "true"]);
+    expect(ui.document.querySelectorAll("[data-outline-selected]")).toEqual([heading]);
+    expect(heading.getAttribute("aria-pressed")).toBe("true");
     expect(ui.content()).toEqual(current.content_json);
   });
 
-  it("opens the shared section from the editor's quote attribute and falls back to one section without a quote", async () => {
+  it("shows the same single section with the editor's quote attribute and without a quote", async () => {
     const shared = mount(welcome, { attribute: String(quote.id) });
-    await vi.waitFor(() => expect(shared.get("[data-outline-screen] [aria-current]")?.textContent).toBe(welcome.section_name));
-    expect(shared.reads).toEqual([base + "/quotes/" + quote.id + "/structure"]);
-    const only = mount();
-    expect(only.reads).toEqual([]);
-    expect(only.get("[data-outline-screen]")).toBeNull();
-    expect(only.document.querySelectorAll("[data-outline-section]").map(r => r.getAttribute("data-outline-section"))).toEqual([current.public_id]);
-    expect(only.get("[aria-current]").textContent).toBe(current.section_name);
+    await settled();
+    only(shared, welcome);
+    const alone = mount();
+    await settled();
+    expect(alone.reads).toEqual([]);
+    only(alone, current);
   });
 
-  it("keeps the section editable when the structure request fails", async () => {
+  it("needs no funnel: the section stands complete and says nothing when the structure request would fail", async () => {
     const ui = mount(current, { context: 999999 });
-    await vi.waitFor(() => expect(ui.get("[data-outline-load-error]").hidden).toBe(false));
+    await settled();
+    only(ui, current);
+    expect(ui.get("[data-outline-load-error]")?.hidden ?? true, "no funnel message in Layers").toBe(true);
     ui.pick(parts(ui.content()).group.question_id);
     expect(ui.studio.selected()?.type).toBe("Stack");
     expect(ui.content()).toEqual(current.content_json);

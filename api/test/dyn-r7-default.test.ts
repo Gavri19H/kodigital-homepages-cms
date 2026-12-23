@@ -72,7 +72,7 @@ async function checkEditor(path: string, ...markers: string[]) {
   }
 }
 
-it("opens the full Studio from the Sections list Edit and Create links", async () => {
+it("opens the full Studio from the Sections list Edit and Create links", { timeout: 60_000 }, async () => {
   const list = await listPage("sections");
   expect(list.includes("inspector=")).toBe(false);
   const edit = list.match(/href="\/admin\/leadgen\/(sections\/lgs_\w+\/edit)"[^>]*>Edit<\/a>/)?.[1];
@@ -81,7 +81,7 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
   for (const path of [edit!, "sections/new"]) {
     const content = (await get(path)).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
     for (const marker of ['data-builder-studio>', 'class="studio-cell-canvas"', 'class="studio-preview-canvas"',
-      'id="lg-section-save"', 'data-play-screen ', 'id="lg-section-headline"', 'id="lg-preview-theme"', 'data-studio-mapping-badge ']) {
+      'id="lg-section-save"', 'id="lg-section-headline"', 'data-studio-mapping-badge ']) {
       expect(content.split(marker).length - 1, marker).toBe(1);
     }
     for (const marker of ['id="lg-preview-frame"', 'data-studio-drawer-panel="preview"', 'class="studio-question-strip"',
@@ -90,16 +90,53 @@ it("opens the full Studio from the Sections list Edit and Create links", async (
       expect(content.includes(marker), marker).toBe(false);
     }
     const controls = miniDocument(content.slice(0, content.indexOf("data-insp-legacy")));
-    expect(controls.querySelectorAll("[data-builder-scope] [data-scope-pill]").map(n => n.getAttribute("data-scope-pill")))
-      .toEqual(["frame", "section", "component", "choice"]);
-    for (const key of ["activity", "vertical"]) {
-      expect(controls.querySelector('details[open] select[name="' + key + '"]')).toBeTruthy();
+    // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): ‹ Sections · name · status · Used in N quote ·
+    // Checks · ⋯ · ▶ Preview · Save, and nothing else: no "Preview in", no Phone / Desktop, no scope pills (PLAN-P07 WI-01 + WI-14a).
+    const bar = controls.querySelector("[data-studio-topbar]")!;
+    const order = [
+      bar.all().find(n => n.textContent.trim() === "‹ Sections"), bar.querySelector("#lg-section-name"), bar.querySelector("[data-studio-status]"),
+      ...(path === edit ? [bar.all().find(n => /^used in\b/i.test(n.textContent.trim()))] : []), // a new section is in no quote yet
+      bar.querySelector("[data-studio-validation-chip]"), bar.all().find(n => n.textContent.trim() === "⋯"),
+      bar.all().find(n => n.textContent.trim() === "▶ Preview"), bar.querySelector("#lg-section-save"),
+    ].map(n => n ? bar.all().indexOf(n) : -1);
+    expect(order, "‹ Sections, name, status, Used in, Checks, ⋯, ▶ Preview, Save").toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+    expect(bar.querySelector("[data-studio-validation-chip]")!.textContent.trim()).toMatch(/^Checks\b/);
+    expect(bar.querySelector("#lg-section-save")!.textContent.trim()).toBe("Save");
+    expect(bar.querySelectorAll("label, button").map(n => n.textContent.trim()).filter(text => /^(Preview in|Phone$|Desktop$|Edit on canvas$)/.test(text))).toEqual([]);
+    expect(controls.querySelectorAll("[data-scope-pill]")).toEqual([]);
+    // Design: approved prototype #v-studio, Layers (tools/p10/checklists/D-02-layers.json): plain names in every place that names a part (canvas tag,
+    // breadcrumb, messages), not only in Layers (PLAN-P07 WI-05). The classic page (?inspector=1) stays as it is, byte for byte.
+    const names = async (url: string) => {
+      // Only that one script: the small DOM takes over 5 s to read this page whole.
+      const html = await get(url), at = html.indexOf('id="lg-studio-meta"'), meta = html.slice(html.lastIndexOf("<", at), html.indexOf("</script>", at) + 9);
+      const { types } = JSON.parse(miniDocument(meta).querySelector("#lg-studio-meta")!.textContent) as { types: Record<string, { label: string }> };
+      return ["CardPanel", "Stack", "GridContainer", "Columns", "QuestionHeadline", "Subheadline", "ContinueButton", "ButtonAnswerGroup", "ImageBlock"]
+        .map(type => types[type]!.label);
+    };
+    expect(await names(path)).toEqual(["Card", "Group", "Grid", "Columns", "Title", "Subtitle", "Button", "Choice", "Picture"]);
+    expect(await names(path + "?inspector=1")).toEqual(["Question card", "Stack", "Answer grid", "Two columns", "Question headline", "Subheadline",
+      "Continue button", "Simple answer buttons", "Image / Logo"]);
+    // Design: checklist D-10, proto-1280-studio.png. Play and the timeline leave the space under the canvas.
+    for (const tool of ["[data-play-screen]", "[data-screen-timeline]"]) {
+      expect(controls.querySelector(".builder-desk " + tool), tool).toBeNull();
     }
+    // Studio, made simple (checklist D-06): the pickers stand in Section › Content, once, in no form of their own.
+    const page = miniDocument(content); // the Section panel stands below the part above
+    for (const key of ["activity", "vertical"]) {
+      expect(page.querySelectorAll('select[name="' + key + '"]').length, key).toBe(1);
+      expect(page.querySelector('[data-insp-entry="section-settings"] [data-insp-tab="Content"] select[name="' + key + '"]'), key).toBeTruthy();
+      expect(page.querySelector('details select[name="' + key + '"]'), key).toBeFalsy();
+    }
+    expect(content.includes("Section details"), "Section details").toBe(false);
     for (const marker of ["data-answer-status", "data-preview-design", "data-screen-timeline", "data-vehicle-headline-tip"]) {
       expect(content.split(marker).length - 1, marker).toBe(1);
     }
     await checkEditor(path, 'data-insp-entry="screen-settings"', 'data-studio-module="outline"', "inspector-widgets.");
   }
+  // Play's new home, once: the developer page of the same section.
+  const developer = await get("developer?section=" + edit!.split("/")[1]);
+  expect(developer.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "").split("data-play-screen ").length - 1).toBe(1);
 });
 
 it("serves the funnel editor and Templates settings from the Funnels list", async () => {

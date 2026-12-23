@@ -294,7 +294,11 @@ describe.skipIf(rows.length === 0).each(cases)("classic Studio save on %s (%s)",
   });
 });
 
-it("drives the saved offer set and payload preview from both visible Section details pickers", async () => {
+// Design: approved prototype #v-studio, inspector of the picked "Section" (tools/p10/checklists/D-06-section-timing.json): the tabs are
+// Content · Timing · Show when, and Content holds the section's own fields. The always open "Section details" form above the inspector
+// is gone (PLAN-P07 WI-10a). "Colours" may stay beside them until P08's merge gives it a home; its place is not judged here.
+// Picking "Section" itself is driven in a real browser (tools/p07/checks/WI-10.cjs): this page draws no outline.
+it("drives the saved offer set and payload preview from the Activity and Vertical pickers in Section › Content", async () => {
   (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
   const row = rows.find(item => item.section_name === picks[0])!;
   const offer = db.prepare(`SELECT id, public_id, activity, vertical FROM leadgen_offers
@@ -315,10 +319,17 @@ it("drives the saved offer set and payload preview from both visible Section det
   await vi.waitFor(() => expect(studio.location.href).toContain("/admin/leadgen/auction"));
   const picker = (key: string) => {
     expect(document.querySelectorAll("#lg-section-" + key)).toHaveLength(1);
-    const details = document.querySelector("details.builder-fields[open]")!;
-    expect(details.querySelector("[data-studio-new-" + key + "]")).toBeTruthy();
-    return details.querySelector("select[data-studio-" + key + "]")!;
+    const select = document.querySelector("select[data-studio-" + key + "]")!;
+    const content = select.closest("[data-insp-tab]");
+    expect(content?.getAttribute("data-insp-tab"), key + " stands in a tab of the inspector").toBe("Content");
+    expect(content!.querySelector("[data-studio-new-" + key + "]")).toBeTruthy();
+    expect(content!.hidden, "Content is the tab that opens").toBe(false);
+    const tabs = select.closest("[data-insp-entry]")!.querySelectorAll("[data-insp-tab-btn]");
+    expect(tabs.map(tab => tab.textContent).filter(label => label !== "Colours")).toEqual(["Content", "Timing", "Show when"]);
+    expect(tabs.filter(tab => tab.getAttribute("aria-selected") === "true").map(tab => tab.textContent)).toEqual(["Content"]);
+    return select;
   };
+  expect(document.querySelectorAll("summary").map(summary => summary.textContent)).not.toContain("Section details");
   const activity = picker("activity"), vertical = picker("vertical");
   const options = (select: typeof activity) => select.querySelectorAll("option").map(option => option.value);
   await vi.waitFor(() => expect(options(activity)).toContain(offer.activity));

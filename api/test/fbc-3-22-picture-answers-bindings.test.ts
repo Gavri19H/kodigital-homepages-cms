@@ -60,7 +60,7 @@ interface Inspector {
 // Run the served Studio island through its event wiring. First paint would start the preview.
 function openStudio(copy = copiedGrid()) {
   const { row, content, node } = copy;
-  const view: StudioSectionView = { ...row, content, address_validation_enabled: !!row.address_validation_enabled };
+  const view: StudioSectionView = { ...row, status: "active", content, address_validation_enabled: !!row.address_validation_enabled };
   const render = engine.renderInspectorV2;
   const panel = vi.spyOn(engine, "renderInspectorV2").mockImplementation(ctx => render(ctx, { entries: [entry.id] }));
   let html: string;

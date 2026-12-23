@@ -445,9 +445,11 @@ describe("real: the editor page opened from the funnel", () => {
         expect(await canvas.locator(roleSelectors(role).map(sel => `#lg-studio-canvas-render ${sel === LOOK_SCOPE ? "#lg-funnel-root" : sel}`).join(","))
           .count(), role).toBeGreaterThan(0);
       }
-      // Edit on canvas: a click selects a part inside the frame; Delete removes it and the re-render keeps the frame.
-      await page.locator("details.builder-context > summary").first().click();
-      await page.locator(".studio-preview-edit").first().click();
+      // Design: the canvas is always editable; there is no "Edit on canvas" switch, ▶ Preview is the read-only view (INT §24.2; PLAN-P07 WI-01,
+      // approved prototype #v-studio, tools/p10/checklists/D-01-topbar.json).
+      // A click selects a part inside the frame at once; Delete removes it and the re-render keeps the frame.
+      expect(await page.locator(".studio-preview-edit").count(), "no Edit on canvas switch").toBe(0);
+      expect(await page.locator("#lg-studio-canvas-frame").isVisible(), "the canvas is on show when the editor opens").toBe(true);
       // The section's first top-level text block (its id is read from the snapshot, not written here).
       const qid = (JSON.parse(String(h.section.content_json)) as { components: { type?: string; question_id?: string }[] })
         .components.find(c => c.type === "TextBlock" && c.question_id)!.question_id!;

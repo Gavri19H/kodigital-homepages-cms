@@ -40,6 +40,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminPages, dynOfferKinds } from "./dynamic/slots";
 import leadgenApi, { dispatchDynAdmin, type Paging } from "./router";
 import * as data from "../data";
+import { leadgenDeveloperPage } from "./developer/page";
 import {
   adminLayout,
   adminStandalonePage,
@@ -364,6 +365,7 @@ leadgenUi.get("/admin/leadgen/offers/:id/edit", leadgenOfferEditorPage);
 leadgenUi.get("/admin/leadgen/sections", leadgenSectionsListPage);
 leadgenUi.get("/admin/leadgen/sections/new", leadgenSectionsNewPage);
 leadgenUi.get("/admin/leadgen/sections/:id/edit", leadgenSectionEditorPage);
+leadgenUi.get("/admin/leadgen/developer", leadgenDeveloperPage);
 
 // Themes manager — LIVE (Phase D, contract v3.1 §10). Standalone page, not a
 // tab: reached from the Section Builder, never from the top-level nav.

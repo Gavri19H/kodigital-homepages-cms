@@ -1,0 +1,89 @@
+import { embedFn } from "../embed-fn";
+
+// The browser's own; the Worker's types do not have it.
+declare const document: any;
+
+// The Studio's two message elements (PLAN-P07 §3.2, WI-43). They are browser functions: scripts of the page call
+// window.__studio.messages.reasonLine(…) and window.__studio.messages.confirmStep(…).
+
+/** One line for the top of a panel: why something is not possible, and the button that solves it. The caller places it. */
+export function reasonLine(message: { text: string; action?: { label: string; run: () => void } }): any {
+  const line = document.createElement("div");
+  line.className = "studio-reason";
+  line.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = message.text;
+  line.appendChild(text);
+  if (message.action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "studio-message-button";
+    button.textContent = message.action.label;
+    button.addEventListener("click", message.action.run);
+    line.appendChild(button);
+  }
+  return line;
+}
+
+/** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false. */
+export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string }): Promise<boolean> {
+  return new Promise(resolve => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "studio-confirm";
+    dialog.setAttribute("aria-label", step.title);
+    const title = document.createElement("b");
+    title.textContent = step.title;
+    dialog.appendChild(title);
+    const body = document.createElement("p");
+    body.textContent = step.body;
+    dialog.appendChild(body);
+    for (const yes of [false, true]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "studio-message-button" + (yes ? " is-main" : "");
+      button.textContent = yes ? step.confirm : step.cancel;
+      button.addEventListener("click", () => { dialog.close(yes ? "yes" : ""); });
+      dialog.appendChild(button);
+    }
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "yes"); });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  });
+}
+
+export const messagesCss = `
+    .studio-reason,.studio-confirm{font-family:"Inter",ui-sans-serif,system-ui,sans-serif}
+    .studio-reason{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;border-radius:8px;background:#EAF0F6;color:#1A1F36;font-size:12px;line-height:1.45}
+    .studio-reason>span{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
+    .studio-confirm{box-sizing:border-box;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
+    .studio-confirm::backdrop{background:rgba(26,31,54,.35)}
+    .studio-confirm>p{margin:6px 0 14px}.studio-confirm>button{margin-inline-end:8px}
+    :is(.studio-reason,.studio-confirm)>.studio-message-button.studio-message-button{display:inline-block;min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+    :is(.studio-reason,.studio-confirm)>.studio-message-button.is-main.is-main{border-color:#1B3A5C;background:#1B3A5C;color:#fff}
+`;
+
+export const messagesScript = `window.__studio = window.__studio || {};
+window.__studio.messages = { reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)} };
+`;
+
+/** Both elements at work on a made-up record, for the developer page. Nothing is sent. Needs messagesCss and messagesScript. */
+export const messagesDemo = `<section data-messages-demo>
+  <h2>Operator messages</h2>
+  <div data-demo-reason></div>
+  <p><input type="text" aria-label="Demo text" value="First text" disabled> <button type="button" data-demo-save disabled>Save demo</button></p>
+  <p data-demo-stored>Stored: First text</p>
+</section>
+<script>(function () {
+  var root = document.querySelector('[data-messages-demo]'), say = window.__studio.messages;
+  var field = root.querySelector('input'), save = root.querySelector('[data-demo-save]');
+  var reason = say.reasonLine({ text: 'This demo is locked.', action: { label: 'Unlock', run: function () {
+    reason.remove();
+    field.disabled = save.disabled = false;
+  } } });
+  root.querySelector('[data-demo-reason]').appendChild(reason);
+  save.addEventListener('click', function () {
+    say.confirmStep({ title: 'Save this text?', body: 'The new text takes the place of the stored one.', confirm: 'Save text', cancel: 'Cancel' }).then(function (yes) {
+      if (yes) root.querySelector('[data-demo-stored]').textContent = 'Stored: ' + field.value;
+    });
+  });
+}());</script>`;

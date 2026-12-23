@@ -20,7 +20,7 @@ const style = details + "this-answer-s-own-style/";
 const assigned = ["picture-or-icon", "btns-6", "clears-the-other-answers-multi-select", "value-sent-to-each-offer",
   "date-rule", "how-many", "next-screen-after-this-answer"].map(key => details + key).concat(
   ["size", "colour", "text-colour", "text", "text-alignment", "picked-look", "btns-7"].map(key => style + key),
-  table + "/content/row-tools", table + "/style/show-which-offer-each-answer-reaches-editor-only", table + "/action/answers-drive-routing",
+  table + "/content/row-tools", table + "/action/answers-drive-routing",
 );
 const source = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
 const rows: { id: number; public_id: string; content_json: string }[] = existsSync(source) ? JSON.parse(readFileSync(source, "utf8")) : fallback;
@@ -178,11 +178,12 @@ it.each([null, 2])("uses the section's actual funnels to show screens and read-o
   const route = ui.field(table + "/action/answers-drive-routing");
   await vi.waitFor(() => expect(route.querySelector("a")?.getAttribute("href")).toBe("/admin/leadgen/auction/lga_test/edit?tab=rules"));
   expect(ui.saved()).toEqual(ui.original);
-  const overlay = ui.field(table + "/style/show-which-offer-each-answer-reaches-editor-only").querySelector("input")!;
-  expect(overlay.checked).toBe(false);
-  overlay.checked = true; overlay.fire("change");
-  expect(ui.doc.querySelector("[data-studio-overlay-toggle]")!.getAttribute("aria-pressed")).toBe("true");
-  expect(ui.storage.setItem).toHaveBeenCalledWith("lg-inspector-answer-offer-overlay", "1");
+  // Design: checklist D-10, S0 ruling on rows 1524 and 1537. Both editor-only switches are developer tools: no panel draws them.
+  // Their new home, the developer page, is asserted in dyn-r7-catalogue-editor.test.ts (label, off or on at first, what they draw, kept after a reload, no write).
+  expect(ui.doc.querySelectorAll("[data-insp-control]").filter(row => /Show (which offer each answer reaches|saved values on the preview)/
+    .test(row.textContent + row.querySelectorAll("input").map(input => input.getAttribute("aria-label")).join())).map(row => row.getAttribute("data-insp-control"))).toEqual([]);
+  expect(ui.doc.querySelector("[data-studio-overlay-toggle]")).toBeNull();
+  expect(ui.storage.setItem).not.toHaveBeenCalled();
   expect(ui.api.inspect.changes()).toEqual([]);
   expect(ui.saved()).toEqual(ui.original);
   pick.value = ui.destination; pick.fire("change");
