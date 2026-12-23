@@ -778,10 +778,12 @@ export function studioRecordsScript(): string {
   function registerSavedTheme() {
     var savedItem = null;
     ownValues = {};
-    // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing:
-    // the funnel's group stays without the value. The quote editor's rows store every choice as a value.
-    var emptyIsChoice = ['dyn.toast.style', 'dyn.toast.corner', 'dyn.toast.place', 'dyn.card_look.picture',
-      'dyn.card_look.label', 'dyn.card_look.selected_band', 'dyn.popups.page_behind'];
+    // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing,
+    // so the funnel keeps it as its value, as the quote editor's rows do. null: the row can't show a stored value for it,
+    // so the funnel's group stays without one.
+    var standardChoice = { 'dyn.toast.style': 'soft', 'dyn.toast.corner': 'rounded', 'dyn.toast.place': 'inline',
+      'dyn.card_look.picture': 'square', 'dyn.card_look.label': 'plain', 'dyn.card_look.selected_band': null,
+      'dyn.popups.page_behind': null };
     // One own value per place a PATCH merges (a group's key, a named dyn group, or a top-level setting): the
     // edited path's place takes what the editor now shows there. A cleared path drops the funnel's value, so the
     // saved theme's shows again.
@@ -792,8 +794,13 @@ export function studioRecordsScript(): string {
       if (value === undefined || value === null) {
         if (place.length < keys.length && pathValue(values, place) !== undefined) {
           shown = JSON.parse(JSON.stringify(shown || {}));
-          if (document.getElementById('lg-quote-editor') || emptyIsChoice.indexOf(path) === -1) {
+          if (document.getElementById('lg-quote-editor') || !own(standardChoice, path)) {
             copyPath(shown, pathValue(saved, place) || {}, keys.slice(place.length), 0);
+          } else if (standardChoice[path]) shown[keys[2]] = standardChoice[path];
+          // The server refuses a group without a value beside theme_id.
+          if (!Object.keys(shown).length) {
+            if (pathValue(saved, keys) !== undefined) throw new Error('This funnel can\'t keep this choice beside its theme. Pick another one.');
+            shown = undefined;
           }
         } else shown = undefined;
         if (JSON.stringify(shown) === JSON.stringify(pathValue(saved, place))) shown = undefined;
