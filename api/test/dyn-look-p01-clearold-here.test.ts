@@ -1,7 +1,8 @@
 // S1-29 · Look for the whole funnel. P05 chooses the paths to carry. saveLooks
 // must commit that exact change to part_looks together with the funnel edit.
 import { isDeepStrictEqual } from "node:util";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { herePlan } from "../src/admin/leadgen/looks-copy/here";
 import { saveLooks, type LookChange } from "../src/public/leadgen/look/save";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed, storedState } from "./helpers/dyn-look-s6-apply";
 import type { SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -37,32 +38,40 @@ function store(looks: PartLooks) {
     VALUES (?, 'part_looks', ?, 'fixture')`).run(quoteId, JSON.stringify(looks));
 }
 
-function oldLooks(): PartLooks {
+function oldLooks(): PartLooks | undefined {
   const row = db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'part_looks'")
-    .get(quoteId) as { json: string };
-  return JSON.parse(row.json);
+    .get(quoteId) as { json: string } | undefined;
+  return row && JSON.parse(row.json);
 }
 
 // Stand-in only for P05's whole-store PUT (dyn-look-p05-clear-old.test.ts, W20).
 // Compare the complete snapshot, including entries unrelated to this press.
-function p05PutStandIn(body: { before: PartLooks; after: PartLooks }) {
-  if (!isDeepStrictEqual(oldLooks(), body.before)) return Response.json({}, { status: 412 });
+type LostReply = "500" | "network";
+function p05PutStandIn(body: { before: PartLooks; after: PartLooks }, lostReply?: LostReply) {
+  const stored = oldLooks();
+  if (!stored || !isDeepStrictEqual(stored, body.before)) return Response.json({}, { status: 412 });
   store(body.after);
+  if (lostReply === "500") return Response.json({}, { status: 500 });
+  if (lostReply === "network") throw new TypeError("Connection lost after storing part_looks");
   return Response.json({ funnels: [{ looks: body.after }] });
 }
 
 const state = () => storedState(db, { versions: false });
 
-async function batch(changes: LookChange[], prior: PartLooks = before, after: PartLooks = {}, dryRun = false) {
+async function batch(changes: LookChange[], prior: PartLooks = before, after: PartLooks = {}, dryRun = false,
+  lostReply?: LostReply) {
   const send = routerFetch(db);
+  const onRefused = vi.fn();
   let lastRequest: { method: string; url: string } | undefined;
+  const sent: { method: string; url: string }[] = [];
   const writes: { method: string; url: string; status: number }[] = [];
   const puts: { body: unknown; atPut: ReturnType<typeof state> }[] = [];
   const result = await saveLooks(changes, {
-    scope: "funnel", admin: ADMIN, dryRun, clearOld: structuredClone({ quoteId, before: prior, after }),
+    scope: "funnel", admin: ADMIN, dryRun, onRefused, clearOld: structuredClone({ quoteId, before: prior, after }),
     async fetch(url, init) {
       const method = init.method ?? "GET";
       lastRequest = { method, url: url.slice(ADMIN.length) };
+      sent.push(lastRequest);
       if (method === "GET") return send(url, init);
       const write = { ...lastRequest, status: 0 };
       writes.push(write);
@@ -70,7 +79,7 @@ async function batch(changes: LookChange[], prior: PartLooks = before, after: Pa
       if (method === "PUT" && url === ADMIN + oldUrl) {
         const body = JSON.parse(String(init.body));
         puts.push({ body, atPut: state() });
-        response = p05PutStandIn(body);
+        response = p05PutStandIn(body, puts.length === 1 ? lostReply : undefined);
       } else {
         response = await send(url, init);
       }
@@ -78,7 +87,7 @@ async function batch(changes: LookChange[], prior: PartLooks = before, after: Pa
       return response;
     },
   });
-  return { result, lastRequest, writes, puts };
+  return { result, lastRequest, sent, writes, puts, onRefused };
 }
 
 it("removes both carried paths in the batch that stores the funnel headline", async () => {
@@ -147,4 +156,113 @@ it("lists the part_looks PUT last in dryRun without sending any writes", async (
   expect(writes).toEqual([]);
   expect(state()).toEqual(initial);
   expect(oldLooks()).toEqual(before);
+});
+
+it("6 · names every refused key and sends no request when all keys fail validation", async () => {
+  store(before);
+  const initial = state();
+  const { result, sent } = await batch([{ ...funnel, changes: {
+    "text.size": "invalid", "text.weight": "invalid",
+  } }]);
+  expect(result.refused).toHaveLength(2);
+  expect(result.refused).toEqual(expect.arrayContaining(["text.size", "text.weight"].map(key =>
+    expect.objectContaining({ key, role: "headline", reason: expect.stringMatching(/\S/) }))));
+  expect.soft(sent).toEqual([]);
+  expect.soft(result).toMatchObject({ ok: false, written: [] });
+  expect.soft(state()).toEqual(initial);
+  expect(oldLooks()).toEqual(before);
+});
+
+it("7 · refusing weight also cancels the allowed size and keeps both part values", async () => {
+  store(before);
+  const initial = state();
+  const { result, writes } = await batch([{ ...funnel, changes: {
+    "text.size": 28, "text.weight": "not-a-weight",
+  } }]);
+  expect(result.refused).toMatchObject([{ key: "text.weight", reason: expect.stringMatching(/\S/) }]);
+  expect.soft(writes).toEqual([]);
+  expect.soft(result).toMatchObject({ ok: false, written: [] });
+  expect.soft(state()).toEqual(initial);
+  expect(oldLooks()).toEqual(before);
+});
+
+it("8 · a key named by herePlan cancels even the section and funnel writes planned before it", async () => {
+  store(before);
+  const initial = state();
+  // A valid size fails only when the planner sees that this headline cannot draw body text.
+  const section = await (await routerFetch(db)(ADMIN + sectionUrl)).json();
+  const edit = { ...resetPart, role: "body_text", changes: { "text.size": 16 } };
+  expect(() => herePlan({ section, part: edit.part!, role: edit.role }, edit.changes))
+    .toThrow(/text\.size: .*does not draw the body text/);
+  const { result, writes } = await batch([resetPart, funnel, edit]);
+  expect(result.refused).toMatchObject([{
+    key: "text.size", role: edit.role, targetId: SEC.b, reason: expect.stringMatching(/does not draw the body text/),
+  }]);
+  expect.soft(writes).toEqual([]);
+  expect.soft(result).toMatchObject({ ok: false, written: [] });
+  expect.soft(state()).toEqual(initial);
+  expect(oldLooks()).toEqual(before);
+});
+
+it("9 · with no funnel edits, sends only the lone removal and nothing once it is gone", async () => {
+  // The funnel already has size 21. Keep the unrelated weight on the part.
+  const prior = { "part-headline": { ...carried, "props.dyn.title_appearance.size_px": 21 } };
+  const after = { "part-headline": { "props.dyn.text_look.weight": "bold" } };
+  store(prior);
+  const initial = state();
+  const { result, sent, puts } = await batch([], prior, after);
+  expect(sent).toEqual([{ method: "PUT", url: oldUrl }]);
+  expect(puts.map(p => p.body)).toEqual([{ before: prior, after }]);
+  expect(result).toMatchObject({ ok: true, refused: [], written: [{ url: oldUrl, status: 200 }] });
+  expect(oldLooks()).toEqual(after);
+  expect(state()).toEqual(initial);
+
+  // R3 also applies when the removal was the only work in the press.
+  const repeat = await batch([], oldLooks()!, after);
+  expect(repeat.sent).toEqual([]);
+  expect(oldLooks()).toEqual(after);
+});
+
+it.each([["10", "500"], ["11", "network"]] as const)(
+  "%s · after storing then losing the reply (%s), swaps the PUT snapshots and restores both earlier writes",
+  async (_, lostReply) => {
+    const after = { "part-rating": { "props.show": "stars" } };
+    const prior = { ...before, ...after };
+    store(prior);
+    const initial = state();
+    const { result, puts, writes } = await batch([resetPart, funnel], prior, after, false, lostReply);
+    expect(writes.slice(0, 3)).toEqual([
+      { method: "PATCH", url: sectionUrl, status: 200 },
+      { method: "PUT", url: themeUrl, status: 200 },
+      { method: "PUT", url: oldUrl, status: lostReply === "500" ? 500 : 0 },
+    ]);
+    expect(puts[0]!.atPut.sections).not.toEqual(initial.sections);
+    expect(puts[0]!.atPut.funnels).not.toEqual(initial.funnels);
+    expect(result).toMatchObject({ ok: false, written: [] });
+    expect(state()).toEqual(initial);
+    expect.soft(puts.map(p => p.body)).toEqual([{ before: prior, after }, { before: after, after: prior }]);
+    expect(oldLooks()).toEqual(prior);
+  },
+);
+
+it("12 · equal snapshots in different key orders skip the PUT and let the funnel save proceed", async () => {
+  const newer = { ...before, "part-rating": { "props.show": "stars" } };
+  store(newer);
+  const reordered = { "part-headline": { "props.dyn.text_look.weight": "bold", "props.dyn.title_appearance.size_px": 28 } };
+  const { result, writes } = await batch([funnel], before, reordered);
+  expect.soft(writes).toEqual([{ method: "PUT", url: themeUrl, status: 200 }]);
+  expect.soft(result).toMatchObject({ ok: true, refused: [], written: [{ url: themeUrl, status: 200 }] });
+  expect(oldLooks()).toEqual(newer);
+  expect(JSON.parse(String(state().funnels[0]!.theme_json)).looks.headline).toEqual(funnel.changes);
+});
+
+it("13 · a missing part_looks row returns 412 and reports the funnel target through onRefused", async () => {
+  const { result, puts, onRefused } = await batch([funnel]);
+  expect(puts).toHaveLength(1);
+  expect(result).toMatchObject({ ok: false, conflict: { url: oldUrl, status: 412 } });
+  expect(oldLooks()).toBeUndefined();
+  expect.soft(result.refused).toMatchObject([{
+    key: "part_looks", scope: "funnel", targetId: FUNNEL, reason: expect.stringMatching(/\S/),
+  }]);
+  expect(onRefused).toHaveBeenCalledExactlyOnceWith(expect.any(Number), result.refused[0], "write");
 });
