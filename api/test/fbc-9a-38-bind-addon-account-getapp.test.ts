@@ -172,7 +172,7 @@ it.each([["button-text", "button"], ["skip-text", "skip"]] as const)(
   },
 );
 
-it("places Wait at most in Action and saves the register cell without changing the password question", async () => {
+it("places Wait at most in Content and saves the register cell without changing the password question", async () => {
   const connectorId = "00000000-0000-4000-8000-000000000038";
   const original: ConnectorsArea = { v: 1, connectors: [{ id: connectorId, name: "App account", kind: "app_account",
     app_account: { base_url: "https://account.invalid" } }], plan: [{ moment: "email_given", cells: [
@@ -204,7 +204,7 @@ it("places Wait at most in Action and saves the register cell without changing t
   const seconds = document.querySelector('[data-account-path="plan[0].cells[1].wait_s"]')!;
   expect(input.closest("[data-insp-control]")!.getAttribute("data-insp-control")).toBe(messages);
   expect(seconds.closest("[data-insp-control]")!.getAttribute("data-insp-control")).toBe(wait);
-  expect(seconds.closest("[data-insp-tab]")!.getAttribute("data-insp-tab")).toBe("Action");
+  expect(seconds.closest("[data-insp-tab]")!.getAttribute("data-insp-tab")).toBe("Content");
   expect(seconds.value).toBe("");
   expect(seconds.getAttribute("placeholder")).toBe("15");
   request.mockClear();
@@ -212,7 +212,7 @@ it("places Wait at most in Action and saves the register cell without changing t
   expect(request).not.toHaveBeenCalled();
   input.value = "Try another email.";
   input.fire("input");
-  document.querySelector('[data-insp-tab-btn="Action"]')!.click();
+  document.querySelector('[data-insp-tab-btn="Content"]')!.click();
   expect(seconds.closest("[data-insp-tab]")!.hidden).toBe(false);
   seconds.value = "120";
   seconds.fire("input");
