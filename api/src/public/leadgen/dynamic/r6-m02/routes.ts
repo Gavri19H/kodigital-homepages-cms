@@ -66,7 +66,10 @@ async function funnelsUsingSection(db: D1Database, ref: string): Promise<Funnel[
 // scale lacks the nodes or zones required even to validate a style edit.
 export function sampleNode(entry: string, look: Record<string, unknown> = {}): Record<string, unknown> | null {
   const typeHint = entry === "part-trust" && ("props.dyn.trust_look.badges_look" in look || "props.layout" in look)
-    ? "TrustBar" : undefined;
+    ? "TrustBar"
+    // Of the Car questions only a dropdown has a text colour.
+    : entry === "part-car" && ("props.dyn.field_appearance.text_colour" in look ||
+      Object.hasOwn(look["props.dyn.field_appearance"] ?? {}, "text_colour")) ? "DropdownQuestion" : undefined;
   if (entry === "part-contact") return { type: "Stack", question_id: "contact", children: [
     { type: "NameFieldsGroup", question_id: "name", props: {} },
     { type: "EmailInputQuestion", question_id: "email", internal_field: "email", props: {} },
@@ -74,7 +77,7 @@ export function sampleNode(entry: string, look: Record<string, unknown> = {}): R
   ] };
   if (entry === "part-tick-box") return { type: "TwoButtonYesNo", question_id: "tick", internal_field: "agree",
     props: { dyn: { tick_box: { must_tick: false } } } };
-  const key = Object.keys(PART_LOOK_TYPES).find(item => PART_LOOK_TYPES[item] === entry && (!typeHint || item === typeHint));
+  const key = Object.keys(PART_LOOK_TYPES).find(item => PART_LOOK_TYPES[item] === entry && (!typeHint || item.split("?")[0] === typeHint));
   if (!key) return null;
   const [head, predicates] = key.split("?") as [string, string | undefined];
   const [type, kind] = head.split(":") as [string, string | undefined];
