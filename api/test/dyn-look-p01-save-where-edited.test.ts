@@ -302,3 +302,54 @@ it("R7-121 · a funnel with no stored look is unchanged", async () => {
   ]);
   await checkBarePage(page, 390);
 }, 45_000);
+
+it("R7-121 · the None inset never leaks", async () => {
+  // Live identity from /lg on 121ebe204. Card keeps its own phone padding. With None,
+  // the content padding and negative card margins cancel, leaving just the slot margin.
+  const baselines = [
+    { card: "card", margin: 0, inset: 20, widths: { 390: "390px", 375: "375px" },
+      frameSha: "56280063a4d7bd5ecde67d3cef5b73c5a9cbb060d8f610a21bd0c6044c97b4f2" },
+    { card: "bare", margin: 12, inset: 12, widths: { 390: "366px", 375: "351px" },
+      frameSha: "01fbfeb0158d1161873c41ed093d400438b8282c27759c1133f96c7d9516d36d" },
+  ] as const;
+  for (const { card, margin, inset, widths, frameSha } of baselines) {
+    const db = await frameFixture(card, true);
+    if (margin > 0) {
+      const frame = (await call(db, "GET", framePath)).json.frame_config;
+      if (!frame || typeof frame !== "object") throw new Error("Missing saved frame");
+      const saved = await call(db, "PUT", framePath, { frame_config_json: {
+        ...frame, mobile: { side_margin_px: margin },
+      } });
+      expect(saved.status, JSON.stringify(saved.json)).toBe(200);
+      expect((await call(db, "GET", framePath)).json.frame_config).toMatchObject({
+        section_slot: { card }, mobile: { side_margin_px: margin },
+      });
+      expect((await call(db, "GET", themePath + "?looks=1")).json.looks).toEqual({ headline: { "text.weight": 500 } });
+    }
+    const { page } = await openVisitor(db);
+    for (const width of [390, 375] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      expect((await page.reload())?.status()).toBe(200);
+      const column = page.locator(slot);
+      const heading = column.locator(`[data-lg-section-id="${SEC.a}"] .lg-headline`).first();
+      await heading.waitFor({ state: "visible" });
+      const label = `${card} with ${margin}px phone margin at ${width}`;
+      const insets = await heading.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: node.ownerDocument.defaultView!.innerWidth - rect.right };
+      });
+      expect.soft(insets, label).toEqual({ left: inset, right: inset });
+      const css = await column.evaluate(node => {
+        const style = node.ownerDocument.defaultView!.getComputedStyle(node);
+        return { width: style.width, marginLeft: style.marginLeft, marginRight: style.marginRight,
+          paddingLeft: style.paddingLeft, paddingRight: style.paddingRight };
+      });
+      expect.soft(css, label).toEqual({
+        width: widths[width], marginLeft: `${margin}px`, marginRight: `${margin}px`,
+        paddingLeft: "0px", paddingRight: "0px",
+      });
+      const frame = await page.locator("#lg-funnel-root > style").textContent();
+      expect.soft(createHash("sha256").update(frame ?? "").digest("hex"), label).toBe(frameSha);
+    }
+  }
+}, 45_000);
