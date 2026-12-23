@@ -18513,7 +18513,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // dblclick, and the inline placeholder edit (S1-7) would never start. A
       // same-node click is a no-op — the field stays selected, its chrome stable.
       var clickQid = el.getAttribute('data-question-id');
-      if (clickQid !== selectedQuestionId) { selectComponent(clickQid); }${inspector ? `
+      if (clickQid !== selectedQuestionId) { selectComponent(clickQid);${inspector ? " return;" : ""} }${inspector ? `
+      // The first press picks a picture like every other part; a press on the picked one opens the pictures window.
       if (imageBlockChooseBtn && el.getAttribute('data-component-type') === 'ImageBlock' && el.getAttribute('data-source') === 'media' &&
           (ev.target === el || ev.target.closest('.lg-image-block-img'))) {
         if (!canvasIsCurrent()) { canvasBehindRefusal(); return; }
