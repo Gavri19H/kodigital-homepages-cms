@@ -8,7 +8,7 @@
 // older-engine subject never comes here (today's path, byte for byte).
 // S2-B4 (read-back): on a newer-engine subject the record the editor opens shows each mapped control's value from the
 // new key at its scope, through its row (shownField: the stored value whose forward reading, oldFieldOf, gives exactly
-// the stored new keys; none → the control shows its default), wherever the record lacks that source.
+// the stored new keys; an unmatched part preset leaves every chip unpicked), wherever the record lacks that source.
 // The view is never stored: a save drops each shown field it sends back as shown (an echo, with the containers the
 // stored record lacks) before anything is written.
 // "Changed" = the saved old field means other look values than the opened record showed (its own old field, else the
@@ -19,7 +19,7 @@
 // control. Pure: no I/O.
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { isFunnelColour } from "../designs/colour";
-import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, siblingsAt } from "./binding-fields";
+import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
 import { lookSaveRequests, mergedLooks, PART_ENTRIES, planLookSave, rowKeys, withCompanions, type LookSaveRequest } from "./save";
@@ -195,12 +195,22 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   return undefined;
 }
 
-/** `record` as the editor is shown it: every shown field of `rows` set (a copy; the same object when none). */
+/** The editor view distinguishes a custom part value from a missing preset (the default). */
 function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
-  const shown = controls(rows, record).flatMap(({ row, source }) => shownField(row, record, looks, source) ?? []);
-  if (!shown.length) return record;
+  const unmatched = new Set<string>();
+  const shown = controls(rows, record).flatMap(({ row, source }) => {
+    const field = shownField(row, record, looks, source);
+    if (field) return field;
+    // Widgets resolve their own defaults. A partial preset has no complete value to compare.
+    if (row.binding.owner === "part" && row.binding.kind !== "widget" && row.look_kind === "preset"
+      && rowDestinations(row).every(({ role, key }) => roleLooks(looks, role)?.[key] != null)
+      && !oldFieldOf(row, record)) unmatched.add(row.control);
+    return [];
+  });
+  if (!shown.length && !unmatched.size) return record;
   const out = structuredClone(record);
   for (const f of shown) setPath(out, f.path, structuredClone(f.stored));
+  if (unmatched.size) out.unmatched_presets = [...unmatched];
   return out;
 }
 
@@ -351,10 +361,13 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    if (!was) continue;
-    let kept = isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows), was.look) : node;
+    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows), was.look) : node;
+    if (Object.hasOwn(kept, "unmatched_presets")) {
+      kept = { ...kept };
+      delete kept.unmatched_presets;
+    }
     const run = old.get(node.question_id);
-    if (run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
+    if (was && run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
       const layout = { ...kept.layout };
       for (const k of ["row", "mobile"]) {
         if (isObj(was.layout) && Object.hasOwn(was.layout, k)) layout[k] = was.layout[k];
