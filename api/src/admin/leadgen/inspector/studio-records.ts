@@ -812,6 +812,10 @@ export function studioRecordsScript(): string {
   function registerSavedTheme() {
     var savedItem = null;
     ownValues = {};
+    // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing:
+    // the funnel's group stays without the value. The quote editor's rows store every choice as a value.
+    var emptyIsChoice = ['dyn.toast.style', 'dyn.toast.corner', 'dyn.toast.place', 'dyn.card_look.picture',
+      'dyn.card_look.label', 'dyn.card_look.selected_band', 'dyn.popups.page_behind'];
     // One own value per place a PATCH merges (a group's key, a named dyn group, or a top-level setting): the
     // edited path's place takes what the editor now shows there. A cleared path drops the funnel's value, so the
     // saved theme's shows again.
@@ -822,7 +826,9 @@ export function studioRecordsScript(): string {
       if (value === undefined || value === null) {
         if (place.length < keys.length && pathValue(values, place) !== undefined) {
           shown = JSON.parse(JSON.stringify(shown || {}));
-          copyPath(shown, pathValue(saved, place) || {}, keys.slice(place.length), 0);
+          if (document.getElementById('lg-quote-editor') || emptyIsChoice.indexOf(path) === -1) {
+            copyPath(shown, pathValue(saved, place) || {}, keys.slice(place.length), 0);
+          }
         } else shown = undefined;
         if (JSON.stringify(shown) === JSON.stringify(pathValue(saved, place))) shown = undefined;
       }
