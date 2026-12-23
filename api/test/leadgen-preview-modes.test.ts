@@ -30,6 +30,7 @@ import type {
   LeadgenQuoteRow,
   LeadgenSectionRow,
 } from "../src/admin/leadgen/db-types";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -515,8 +516,9 @@ describeDb("preview modes — POST /variants/:id/preview (13 §13.4)", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("draft_frame_config / draft_theme render for THIS response only — nothing persists (C5)", async () => {
+  it.each(["older", "newer"] as const)("draft_frame_config / draft_theme render for THIS response only — nothing persists (C5) (%s funnel)", async kind => {
     const fx = await seedFixture();
+    if (kind === "older") await markOlderEngine(fx.sdb, fx.funnelPublicId); // nothing stored; a new funnel stores its engine
     const storedBefore = fx.sdb
       .prepare("SELECT frame_config_json AS f, theme_json AS t FROM leadgen_funnels WHERE public_id = ?")
       .get(fx.funnelPublicId) as { f: string | null; t: string | null };
@@ -548,7 +550,7 @@ describeDb("preview modes — POST /variants/:id/preview (13 §13.4)", () => {
       .get(fx.funnelPublicId) as { f: string | null; t: string | null };
     expect(storedAfter).toEqual(storedBefore);
     expect(storedAfter.f).toBe(JSON.stringify(FRAME_CONFIG));
-    expect(storedAfter.t).toBeNull();
+    expect(storedAfter.t).toBe(kind === "older" ? null : '{"engine":"dyn"}');
 
     // A schema-invalid draft → 400 + §3.6 problems (no silent legacy render).
     const bad = await postPreview(fx, { mode: "frame", draft_frame_config: { bogus: {} } });

@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import admin from "../../src/admin/router";
+import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type AdminCall, type Fixture, type FixtureIds } from "./dyn-look-p05-fixture-load";
 import { makeKvStub } from "./leadgen-analytics-harness";
 import { createDb, env, type SqliteDb } from "./x06-a2-sqlite";
@@ -49,7 +50,7 @@ export async function startEditor(): Promise<Editor> {
     const res = await request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, text: await res.text() };
   };
-  const ids = await loadFixture(call, fixture());
+  const ids = await loadFixture(call, fixture(), id => markOlderEngine(db, id));
   const browser: Browser = await chromium.launch();
   const page = await browser.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
   page.setDefaultTimeout(10_000);

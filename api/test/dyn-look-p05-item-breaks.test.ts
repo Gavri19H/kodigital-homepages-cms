@@ -27,6 +27,7 @@ import { LOOK_ROLES, LOOK_SHAPE } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { setup, teardown, type Check7Harness } from "./helpers/dyn-look-check7-pages";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./helpers/dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 
@@ -473,7 +474,7 @@ describe("W20: the press saves the open funnel's own look, in no other store", (
       const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
       await settle(promises);
       return { status: res.status, text: await res.text() };
-    }, fixture);
+    }, fixture, id => markOlderEngine(h.db, id));
     sections = ids.sections; funnel = ids.funnel;
     quote = Number((h.db.prepare("SELECT quote_id FROM leadgen_funnels WHERE public_id=?").get(funnel) as Obj).quote_id);
     editor = await adminBrowser({ environment: h.env } as unknown as CatalogueDb);

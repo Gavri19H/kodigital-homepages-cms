@@ -45,6 +45,7 @@ import { normalizeMetaName, normalizeMetaPhone, normalizeMetaZip } from "../src/
 import type { ResolvedActivatedFunnel } from "../src/public/leadgen/resolver";
 import { LgBeaconClient } from "../src/public/leadgen/runtime/events";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
+import { LG_DYN_ENGINE_FILE } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import {
   clickoutMetaCardPixel,
@@ -54,6 +55,7 @@ import {
   type ClickoutMetaClick,
   type ClickoutMetaOffer,
 } from "../src/leadgen/clickout-meta";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -501,14 +503,15 @@ const inits = (fbq: FbqCall[]) => fbq.filter((c) => c.args[0] === "init").map((c
 // ===========================================================================
 
 describeDb("1. funnel shell — the Facebook pixel loads only when configured", () => {
-  it("no funnel pixel and no offer click event ⇒ nothing Meta in the shell", async () => {
+  it.each(["older", "newer"] as const)("no funnel pixel and no offer click event ⇒ nothing Meta in the shell (%s funnel)", async kind => {
     const h = newHarness();
-    await activatedFunnel(h, "home");
+    const { funnelPub } = await activatedFunnel(h, "home");
+    if (kind === "older") await markOlderEngine(h.sdb, funnelPub); // a new funnel is born on the newer engine, with its own runtime file
     const html = await shell(h, "home");
     expect(html).not.toContain("fbevents.js");
     expect(html).not.toContain("__lgOnEvent");
     // F11 bumped the shell version (11 -> 12); read the constant so the next bump needs no edit here.
-    expect(html).toContain(`src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"`);
+    expect(html).toContain(kind === "older" ? `src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"` : `src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"`);
   });
 
   it("the funnel's Facebook pixel ID saved through the real admin PATCH reaches the shell: loader, init, PageView, the contact-field map", async () => {

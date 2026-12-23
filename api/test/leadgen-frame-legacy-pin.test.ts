@@ -49,6 +49,7 @@ import { dirname, join } from "node:path";
 import app from "../src/index";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (the leadgen-runtime-api.test.ts pattern) -----------
 
@@ -365,6 +366,7 @@ async function captureAll(): Promise<Captured> {
     public_id: string;
     funnels: Array<{ public_id: string; variants: Array<{ public_id: string }> }>;
   };
+  await markOlderEngine(sdb, quote.funnels[0]!.public_id); // the page pinned here is the older engine's; a new funnel is born on the newer one
   const variantId = quote.funnels[0]!.variants[0]!.public_id;
 
   const sectionRefs: Array<{ section_id: number }> = [];
