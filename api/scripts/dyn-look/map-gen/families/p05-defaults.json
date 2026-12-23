@@ -279,6 +279,31 @@
     }
    ],
    "scope": "theme"
+  },
+  {
+   "items": [
+    "W01d corner-radius"
+   ],
+   "match": {
+    "control": "^part-defaults\\/buttons\\/exact-sizes\\/corner-radius$"
+   },
+   "role": "button",
+   "look_kind": "value",
+   "look": [
+    "box.corners.all"
+   ],
+   "with": [
+    {
+     "path": [
+      "dyn.shape.corners",
+      "dyn.shape.radius_px"
+     ],
+     "absent": {
+      "answer_card:box.corners.all": "same",
+      "input:box.corners.all": "same"
+     }
+    }
+   ]
   }
  ]
 }
