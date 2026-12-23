@@ -777,7 +777,7 @@ interface SaveRecord {
   pairWrites: Set<string>;
   version: string;
   tagged: boolean;
-  undoTheme?: { looks: Obj; status: number };
+  frameRecord?: Obj;
 }
 
 /** The funnel GET exposes its own looks separately. PUT replies omit them, so keep the accepted patch there. */
@@ -819,6 +819,7 @@ function afterRequest(kind: RecordKind, current: Obj, request: LookSaveRequest):
 
 function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   const { kind, targetId, before, current, url } = record;
+  if (record.frameRecord) return [{ method: "PUT", url, body: { restore: record.frameRecord } }];
   if (kind === "part") return restoreRequests({ scope: kind, targetId }, before, current);
   if (kind !== "theme") {
     const field = kind === "frame" ? "frame" : "theme";
@@ -877,13 +878,14 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     if (!isObj(reply)) throw new Error("Unable to read the current settings.");
     const body = recordBody(kind, reply);
     const tag = response.headers.get("ETag");
-    return { body, version: tag || await snapshotVersion(body), tagged: !!tag };
+    const frameRecord = kind === "frame" && tag && isObj(reply.frame_record) ? reply.frame_record : undefined;
+    return { body, version: tag || await snapshotVersion(body), tagged: !!tag, frameRecord };
   };
   const load = async (kind: RecordKind, targetId: string, url: string) => {
     const key = recordKey(kind, targetId);
     if (records.has(key)) return;
-    const { body, version, tagged } = await read(kind, url);
-    const record = { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged,
+    const { body, version, tagged, frameRecord } = await read(kind, url);
+    const record = { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged, frameRecord,
       version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() };
     records.set(key, record);
   };
@@ -981,21 +983,16 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
   for (const record of records.values()) record.current = record.before;
   const written = new Set<SaveRecord>();
   const restored = new Set<SaveRecord>();
-  const outstanding = (record: SaveRecord, status: number) => {
-    restored.delete(record);
-    if (!result.written.some(w => w.url === record.url)) result.written.push({ url: record.url, status });
+  const lostWrite = (record: SaveRecord, unchanged: boolean) => {
+    written.delete(record);
+    if (unchanged) result.written = result.written.filter(w => w.url !== record.url);
+    else if (!result.written.some(w => w.url === record.url)) result.written.push({ url: record.url, status: 0 });
   };
-  // A frame revision covers both stored columns. Its editor view cannot prove either was restored.
-  const verifyFrameUndo = (frame: SaveRecord, tag: string | undefined, status: number) => {
-    const theme = records.get(`funnel:${frame.targetId}`)!;
-    const themeTag = tag && frameThemeTag(tag);
-    if (themeTag !== theme.beforeVersion) outstanding(theme, status);
-    const original = frameThemeTag(frame.beforeVersion);
-    return !!(original && themeTag && advanceFrameTag(frame.beforeVersion, original, themeTag) === tag);
-  };
+  const frameTheme = (frame: SaveRecord) => records.get(`funnel:${frame.targetId}`)!;
   const send = async (record: SaveRecord, q: LookSaveRequest, undo: boolean): Promise<number> => {
     const { kind, url, version } = record;
     if (!record.tagged) {
+      if (undo && record.frameRecord) return 412;
       try {
         if ((await read(kind, url, undo)).version !== version) return 412;
       } catch (error) { throw readFailure(error); }
@@ -1008,15 +1005,14 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     } catch {
       // A lost response may follow a commit. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
-      if (undo) {
-        const confirmed = kind === "frame" ? verifyFrameUndo(record, stored?.version, 0)
-          : stored?.version === record.beforeVersion;
-        return confirmed ? 200 : 0;
-      }
+      if (undo) return stored?.version === record.beforeVersion ? 200 : 0;
       if (stored?.version !== version) {
-        written.delete(record);
-        if (stored?.version === record.beforeVersion) result.written = result.written.filter(w => w.url !== url);
-        else outstanding(record, 0);
+        // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
+        if (record.frameRecord) {
+          const now = stored?.frameRecord;
+          lostWrite(frameTheme(record), !!now && now.theme_json === record.frameRecord.theme_json);
+          lostWrite(record, !!now && now.frame_config_json === record.frameRecord.frame_config_json);
+        } else lostWrite(record, stored?.version === record.beforeVersion);
       }
       return 0;
     }
@@ -1028,16 +1024,12 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     }
     if (response.ok && tag && kind === "frame") {
       const themeTag = frameThemeTag(tag);
-      if (themeTag) records.get(`funnel:${record.targetId}`)!.version = themeTag;
+      if (themeTag) frameTheme(record).version = themeTag;
     }
-    if (response.ok && undo && kind === "frame") {
-      const reply: unknown = await response.json().catch(() => null);
-      if (!isObj(reply)) {
-        const stored = tag ?? await read(kind, url, true).then(r => r.version).catch(() => undefined);
-        if (!verifyFrameUndo(record, stored, response.status)) return 0;
-      } else if (isObj(reply.theme)) {
-        record.undoTheme = { looks: parseObj(reply.theme.looks), status: response.status };
-      }
+    if (response.ok && undo && record.frameRecord) {
+      // The revision proves both texts came back, even if the response body was cut.
+      const stored = tag ?? await read(kind, url, true).then(r => r.version).catch(() => undefined);
+      if (stored !== record.beforeVersion) return 0;
     }
     if (response.ok && !undo) {
       written.delete(record);
@@ -1052,10 +1044,8 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
             if (Object.hasOwn(reply, key)) record.current[key] = reply[key];
           }
         }
-      } else if (isObj(reply)) {
-        // The frame reply fills cleared fields from looks. Undo needs the frame we sent.
-        if (kind !== "frame") record.current = recordBody(kind, reply, record.current);
-        else if (isObj(reply.theme)) records.get(`funnel:${record.targetId}`)!.current = reply.theme;
+      } else if (kind !== "frame" && isObj(reply)) {
+        record.current = recordBody(kind, reply, record.current);
       }
       record.tagged = !!tag;
       record.version = tag || await snapshotVersion(kind === "frame" && isObj(reply)
@@ -1072,8 +1062,12 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       status = 0;
     }
     if (status >= 200 && status < 300) continue;
+    // A versioned frame owns both columns, even when its restore fails.
+    for (const done of written) {
+      if (done.frameRecord) written.delete(frameTheme(done));
+    }
     const undoOrder = [...written].reverse();
-    // Restore the theme first because the frame PUT can move old colours into its looks.
+    // An unversioned frame still uses the ordinary PUT, so restore its theme first.
     for (const [i, frame] of undoOrder.entries()) {
       const theme = undoOrder[i + 1];
       if (frame.kind === "frame" && theme?.kind === "funnel" && frame.targetId === theme.targetId) {
@@ -1089,24 +1083,10 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
           if (code < 200 || code >= 300) ok = false;
         }
         if (ok) {
-          if (undo.length) restored.add(done);
-          done.current = done.before;
-          result.written = result.written.filter(w => w.url !== done.url);
-          // Keep newly moved frame values. Only put back looks the funnel already had.
-          if (!done.undoTheme) continue;
-          const theme = records.get(`funnel:${done.targetId}`)!;
-          const looks: Obj = {};
-          for (const [role, values] of Object.entries(parseObj(theme.before.looks))) {
-            const prior = parseObj(parseObj(theme.current.looks)[role]);
-            const now = parseObj(done.undoTheme.looks[role]);
-            const changed = Object.entries(parseObj(values)).filter(([key, value]) =>
-              value != null && JSON.stringify(prior[key]) !== JSON.stringify(now[key])
-              && JSON.stringify(value) !== JSON.stringify(now[key]));
-            if (changed.length) looks[role] = Object.fromEntries(changed);
+          for (const target of done.frameRecord ? [done, frameTheme(done)] : [done]) {
+            if (undo.length) restored.add(target);
+            result.written = result.written.filter(w => w.url !== target.url);
           }
-          if (!Object.keys(looks).length) continue;
-          const code = await send(theme, { method: "PUT", url: theme.url, body: { looks } }, true).catch(() => 0);
-          if (code < 200 || code >= 300) outstanding(theme, done.undoTheme.status);
         }
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
     }
