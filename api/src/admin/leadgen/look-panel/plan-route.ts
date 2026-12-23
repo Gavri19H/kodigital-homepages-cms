@@ -19,7 +19,9 @@ import {
   CUSTOM_STYLING, CUSTOM_STYLING_MAX, LOOK_ROLES, effectiveLook, lookKeyOffered, lookSaveRequests, lookSources, parseLookKey, planLookSave,
   type LookChanges, type LookScope, type Looks, type StoredLooks,
 } from "../../../public/leadgen/look/index";
-import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
+import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
+import { PART_ENTRIES } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
@@ -114,6 +116,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   let src: StoredLooks;
   /** Part scope: the part's own level alone (values) and every level but the part's (grey). */
   let own: StoredLooks | undefined, grey: StoredLooks | undefined;
+  /** Part scope: the chips and drawings of this part alone. */
+  let partRows: readonly MapRow[] = MAP_ROWS;
   let id = targetId.trim();
   const reply: Obj = {};
   if (scope === "theme") {
@@ -157,6 +161,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     engine = funnel?.engine ?? null;
     grey = funnel?.src ?? { rows: MAP_ROWS };
     const partOld = { node: at.node, section };
+    const entry = lookEntryOf(PART_ENTRIES, at.node);
+    if (entry) partRows = rowsFor(entry);
     const nodeLooks = isObj(at.node.look) ? at.node.look as Looks : undefined;
     own = { node: nodeLooks, old: { part: partOld }, rows: MAP_ROWS };
     src = { ...grey, node: nodeLooks, old: { ...grey.old, part: partOld } };
@@ -168,7 +174,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   Object.assign(reply, { scope, targetId: id, engine });
   if (typeof role === "string") {
     Object.assign(reply, {
-      role, model: lookPanelRole(role, MAP_ROWS, scope), values: effectiveLook(role, own ?? src),
+      role, model: lookPanelRole(role, partRows, scope), values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
     });
   }
