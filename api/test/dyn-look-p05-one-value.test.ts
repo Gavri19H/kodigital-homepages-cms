@@ -11,6 +11,7 @@ import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { part as plain } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -49,16 +50,31 @@ const TRIED_ON: Record<string, Obj> = { "part-trust": { type: "TextBlock", props
  *  P05_RUN_HELD=1 and P05_FINAL=1 hold nothing. */
 const UNSET = /the chip "(Funnel default|Theme|Role)" still shows as picked$/;
 const TWO_SIZES = /the chip "Large" still shows as picked$|the chip is still stored: look\.answer_text\.text\.scale = [\d.]+$/;
-const HELD: Record<string, [line: number, fault: RegExp]> = {
+/** The large chip stays, in the panel and in the part, at the paths its row writes today. */
+const STAYS = (path: string) => new RegExp(`^after typing \\d+: the chip ("(Large|Extra large)" still shows as picked|is still stored: (${path} = [^,]+(, )?)+)$`);
+/** `row`: the plan text with the map row the pair waits for. Such a pair is held only while one of its two rows is not mapped. */
+const HELD: Record<string, [line: number, fault: RegExp, row?: string]> = {
   // P01 B1e and P07 M3: the read-back says that no chip means the stored value.
   ...Object.fromEntries(["part-choice/style/corner-radius", "part-picture-answers/style/corner-radius", "part-multi-select/style/corner-radius",
     "part-headline/style/exact-size", "part-subheadline/style/exact-size", "part-trust/style/exact-size"].map(id => [id, [1962, UNSET]])),
   // P01: text.size and text.scale are exclusive keys, saving one clears the other.
   ...Object.fromEntries(["part-picture-answers/style/exact-answer-text-size", "part-multi-select/style/exact-answer-text-size"].map(id => [id, [1853, TWO_SIZES]])),
+  // The family's own map row, S0 line 2023.
+  ...Object.fromEntries([["part-choice", String.raw`design_overrides\.size\.height`], ["part-picture-answers", String.raw`look\.answer_card\.size\.min_height`], ["part-multi-select", String.raw`look\.answer_card\.size\.min_height`]]
+    .flatMap(([entry, path]) => ["exact-card-height", "minimum-answer-height"].map(name => [`${entry}/style/${name}`, [2023, STAYS(path!), "PLAN-P03.md:1316"]]))),
+  "part-email/style/exact-box-height": [2023, STAYS(String.raw`look\.input\.(size\.min_height|box\.pad\.(top|bottom))`), "PLAN-P03.md:1310"],
+  "part-choice/style/exact-answer-text-size": [2023, STAYS(String.raw`props\.choice_text\.size`), "PLAN-P02.md:1475"],
+  "part-highlight/style/exact-number-size": [2023, STAYS(String.raw`props\.dyn\.highlight_style\.number_size`), "PLAN-P02.md:1466 and 1491"],
+  "part-text/style/exact-size": [2023, STAYS(String.raw`props\.dyn\.text_look\.size`), "P01 A3 (W30), P01-text-drawn-role.json"],
 };
+const isMapped = (control: string) => MAP_ROWS.find(r => r.control === control)?.kind === "look";
 const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
 /** The line a pair is held with, when all that is wrong with it is what that line's work repairs. */
-const heldWith = (id: string, found: string[]) => found.length && HELD[id] && found.every(f => HELD[id]![1].test(f)) ? HELD[id]![0] : undefined;
+const heldWith = (id: string, found: string[], mapped = isMapped) => {
+  const held = HELD[id], pair = PAIRS.find(p => p.exact.id === id);
+  if (!found.length || !held || !found.every(f => held[1].test(f))) return undefined;
+  return held[2] && pair && mapped(pair.exact.id) && mapped(pair.chips.id) ? undefined : held[0];
+};
 
 /** The stored values of a part, by path. */
 function leaves(v: unknown, path = ""): Map<string, unknown> {
@@ -122,7 +138,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U26: one 
   for (const pair of PAIRS) it(`${pair.exact.id} and the chips it replaces`, async ctx => {
     const judge = (found: string[]) => {
       const line = RUN_ALL ? undefined : heldWith(pair.exact.id, found);
-      if (line) ctx.skip(`HELD line ${line}: ${found.join("; ")}`);
+      if (line) ctx.skip(`HELD line ${line}${HELD[pair.exact.id]![2] ? `, waits for the map row of ${HELD[pair.exact.id]![2]}` : ""}: ${found.join("; ")}`);
       expect(found).toEqual([]);
     };
     const entry = entryOf(pair.exact.id), before = editor.part(entry);
@@ -159,6 +175,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U26: one 
   it("planted: a held pair with another fault, or without its own, is not skipped", () => {
     const id = "part-headline/style/exact-size", its = 'after typing 54: the chip "Theme" still shows as picked', other = 'after typing 54: the field shows ""';
     expect([heldWith(id, [its]), heldWith(id, [its, other]), heldWith(id, [other]), heldWith(id, []), heldWith("part-text/style/exact-size", [its])]).toEqual([1962, undefined, undefined, undefined, undefined]);
+    // A pair that waits for a map row: held while a row is missing, and not once both are there.
+    const email = "part-email/style/exact-box-height", stays = ['after typing 129: the chip "Large" still shows as picked',
+      "after typing 129: the chip is still stored: look.input.size.min_height = 60, look.input.box.pad.top = 19, look.input.box.pad.bottom = 19"];
+    expect([heldWith(email, stays, () => false), heldWith(email, stays, c => c !== email), heldWith(email, stays, () => true), heldWith(email, [...stays, other], () => false),
+      heldWith(email, ["after typing 129: the chip is still stored: look.input.size.min_height = 60, look.input.text.size = 3"], () => false)]).toEqual([2023, 2023, undefined, undefined, undefined]);
+    expect(Object.keys(HELD)).toHaveLength(18);
     expect(Object.keys(HELD).filter(held => !PAIRS.some(p => p.exact.id === held))).toEqual([]);
   });
 
