@@ -546,6 +546,35 @@ export function studioRecordsScript(): string {
   }
   // X3: other widgets (checkout connections, timers, offer screens) find the same funnel on the Sections path.
   inspector.funnelContext = funnelContext;
+  // PLAN-P05 W20: the press of "Use for whole funnel" for the kinds in look/funnel-look-roles.json. It gives the look to
+  // the open funnel and takes it from the part in one save. Returns false while no kind is listed: the caller's own
+  // press runs. press: entry, id (question_id), look (the part's values by path), name, say(text); today: that press.
+  inspector.pressFunnelLook = function (press, today) {
+    if (!${JSON.stringify(FUNNEL_LOOK_ROLES)}.length) return false;
+    var found = window.location.pathname.match(/\/sections\/([^/]+)\/edit/);
+    var save = document.getElementById('lg-section-save');
+    funnelContext().then(function (row) {
+      if (!row || !found) return today();
+      return request('/dyn/r6-m02/funnel-look-plan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          funnel: row.public_id, section: decodeURIComponent(found[1]), entry: press.entry, question_id: press.id || '-', look: press.look,
+          // The section's Save is on exactly while something is not saved.
+          unsaved: !!save && !save.disabled })
+      }).then(function (reply) {
+        if (reply.body.today) return today();
+        if (!window.confirm('Use this look for every ' + press.name + ' in ' + (row.funnel_name || row.public_id) + '? Parts that set their own look keep it.')) return;
+        press.say('Saving…');
+        return inspector.saveFunnelLook(reply.body).then(function () {
+          // The part gave its look up: open the stored section again, on this part and tab, as a section Save does.
+          var here = new URL(window.location.href);
+          here.searchParams.set('q', press.id);
+          here.searchParams.set('tab', 'style');
+          window.location.href = here.href;
+        });
+      });
+    }).catch(function (error) { press.say(error.message || String(error)); });
+    return true;
+  };
   function own(object, key) {
     return object != null && Object.prototype.hasOwnProperty.call(object, key);
   }
@@ -934,6 +963,21 @@ export function studioRecordsScript(): string {
       if (typeof showMoveNote === 'function') showMoveNote(message);
       else window.alert(message);
     }
+    // Shown under the buttons, where the person pressed: the Studio's own note is out of sight on the Style tab.
+    function lookNote(ctx, text) {
+      Array.prototype.forEach.call(root.querySelectorAll('[data-insp-control="' + ctx.controlId + '"]'), function (field) {
+        if (field.closest('[hidden]') || (field.getClientRects && !field.getClientRects().length)) return;
+        var note = field.querySelector('[data-look-funnel-note]');
+        if (!note) {
+          note = document.createElement('p');
+          note.className = 'form-help';
+          note.setAttribute('role', 'status');
+          note.setAttribute('data-look-funnel-note', '');
+          field.appendChild(note);
+        }
+        note.textContent = text;
+      });
+    }
     function lookFailure(error) {
       var body = error.body || {};
       var reasons = (Array.isArray(body.problems) ? body.problems : []).filter(function (problem) {
@@ -997,7 +1041,7 @@ export function studioRecordsScript(): string {
       });
     }
     inspector.action('look-funnel-reset', resetLook);
-    inspector.action('look-funnel-default', function (ctx) {
+    inspector.action('look-funnel-default', function pressDefault(ctx, today) {
       // Both captions belong to one catalogue control. C5 dispatch includes the clicked caption.
       if (ctx.caption === '${RESET_CAPTION}') return resetLook(ctx);
       var look = partLook(ctx);
@@ -1021,24 +1065,19 @@ export function studioRecordsScript(): string {
             unstorable = true;
           }
         });
+        var shown = {};
+        look.targets.forEach(function (target) {
+          var keys = target.path.split('.');
+          if (values[keys[0]][keys[1]] !== undefined) shown[target.from] = values[keys[0]][keys[1]];
+        });
+        if (today !== true && inspector.pressFunnelLook({ entry: ctx.controlId.split('/')[0], id: node.question_id, look: shown,
+          name: look.name, say: function (text) { lookNote(ctx, text); } }, function () { pressDefault(ctx, true); })) return;
       } catch (error) { lookFailure(error); return; }
       // FULL-U1 (sweep B2 ii): only a look the funnel default can store is offered for every part (never a refused write).
       if (unstorable) {
         var why = 'A text link can\'t be the look for every ' + look.name + ': the funnel default is Filled, Outline or Soft. Pick one of those looks, then use it for every ' + look.name + '.';
         lookMessage(why);
-        // Shown under the buttons too, where the person pressed.
-        Array.prototype.forEach.call(root.querySelectorAll('[data-insp-control="' + ctx.controlId + '"]'), function (field) {
-          if (field.closest('[hidden]') || (field.getClientRects && !field.getClientRects().length)) return;
-          var note = field.querySelector('[data-look-funnel-note]');
-          if (!note) {
-            note = document.createElement('p');
-            note.className = 'form-help';
-            note.setAttribute('role', 'status');
-            note.setAttribute('data-look-funnel-note', '');
-            field.appendChild(note);
-          }
-          note.textContent = why;
-        });
+        lookNote(ctx, why);
         return;
       }
       if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? ' +

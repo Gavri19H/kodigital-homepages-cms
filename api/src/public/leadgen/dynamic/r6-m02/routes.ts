@@ -24,7 +24,7 @@ const path = "r6-m02/part-looks";
 type Looks = Record<string, Record<string, unknown>>;
 interface Funnel { quote_id: number; quote_public_id: string; name: string; looks: Looks }
 
-async function quoteRow(db: D1Database, ref: string) {
+export async function quoteRow(db: D1Database, ref: string) {
   const selector = idSelector("quote", ref);
   if (!selector) return null;
   return db.prepare(`SELECT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name AS name,
@@ -41,7 +41,7 @@ function funnelOf(row: { quote_id: number; quote_public_id: string; name: string
 
 // Funnels (quotes) that use a section: a version's page, the quote's shared page, or a quote-level setting that names
 // the section's public id (pop-up rules and screens).
-async function funnelsUsingSection(db: D1Database, ref: string): Promise<Funnel[] | null> {
+export async function funnelsUsingSection(db: D1Database, ref: string): Promise<Funnel[] | null> {
   const trimmed = ref.trim();
   if (!trimmed) return null;
   const numeric = /^\d+$/.test(trimmed);
