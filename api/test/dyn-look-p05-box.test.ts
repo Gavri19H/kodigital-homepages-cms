@@ -152,26 +152,26 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
       all("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?) ORDER BY area", quote)
       + all("SELECT theme_json FROM leadgen_funnels WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?) ORDER BY id", quote)])) };
   };
-  /** Presses the button and names what changed. */
+  /** Presses the button and names what changed. A box that asked for the funnel after a press may write as soon as it is picked. */
   const press = async (entry: string, pick?: string): Promise<string[]> => {
+    const before = await stored(), changed = async (tries: number) => {
+      for (let i = 0; ; i++) {
+        const now = await stored(), names = Object.keys(now).filter(k => now[k] !== before[k]);
+        if (names.length || i >= tries) return names;
+        await editor.page.waitForTimeout(50);
+      }
+    };
     if (pick) {
       const select = row(entry).locator("select:visible").first();
       const label = (await select.locator("option").allInnerTexts()).find(t => t.includes(pick));
       if (!label) throw new Error(`${pick} is not offered`);
       await select.selectOption({ label });
     }
-    const before = await stored();
     // The box's first button; its words are another check's.
-    await row(entry).locator("button:visible").first().click();
-    let changed: string[] = [];
-    for (let i = 0; i < 40 && !changed.length; i++) {
-      await editor.page.waitForTimeout(50);
-      const now = await stored();
-      changed = Object.keys(now).filter(k => now[k] !== before[k]);
-    }
+    if (!pick || !(await changed(10)).length) await row(entry).locator("button:visible").first().click();
+    await changed(40);
     await editor.page.waitForTimeout(300);
-    const now = await stored();
-    return Object.keys(now).filter(k => now[k] !== before[k]);
+    return changed(0);
   };
 
   it("the answer to Reset to theme stays when the funnel list arrives after it", async () => {
