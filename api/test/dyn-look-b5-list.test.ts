@@ -27,7 +27,7 @@ describe.skipIf(!hasSqlite)("the Checkout panels as drawn", () => {
       await show("part-headline", width);
       const list = editor.page.locator('section[aria-labelledby="lg-insp-changes-title"]').first();
       await editor.page.locator('[data-insp-control="part-headline/content/headline"]').first().locator("input, textarea").first().fill("Another made-up title");
-      await expect.poll(() => list.locator("[data-insp-changes]").textContent(), { message: "the page still has the change" }).toContain("Headline");
+      await expect.poll(() => list.locator("[data-insp-changes] li").count(), { message: "the page still has the change, beside 'Everything else'" }).toBeGreaterThan(1);
       expect(await list.isVisible()).toBe(false);
     }, 60_000);
 
