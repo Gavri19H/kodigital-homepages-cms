@@ -6,18 +6,21 @@
 //
 // A part row is drawn many copies to a screen, one per value, old copies on one page and look copies in the same places on
 // the other. A difference is reported when a second drawing shows it too and two drawings of the old side do not.
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import sharp from "sharp";
 import admin from "../../src/admin/router";
-import { entryForNode } from "../../src/admin/leadgen/inspector/engine";
+import { entryForNode, inspectorBootstrapJson } from "../../src/admin/leadgen/inspector/engine";
 import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
 import { studioDrawing } from "../../src/admin/leadgen/studio/dynamic-preview";
 import { studioOffersScript } from "../../src/admin/leadgen/studio/play";
 import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
 import { ACTION_OPEN_POPUP } from "../../src/public/leadgen/dynamic/shared/actions";
+import { VEHICLE_LIVE_KEY, vehicleMakesKey } from "../../src/leadgen/vehicles/format";
+import { validateSectionContent } from "../../src/public/leadgen/components/content-schema";
 import { effectiveLook, rowRoles } from "../../src/public/leadgen/look/project";
 import { roleById } from "../../src/public/leadgen/look/index";
 import { lookSaveRequests, planLookSave, rowKeys, type LookSaveInput } from "../../src/public/leadgen/look/save";
@@ -44,6 +47,10 @@ export interface RowResult {
   changes: Change[];
   /** Options whose drawing is not one of the changes above because it could not be made or compared. */
   unmeasured: string[];
+  /** Options that change nothing wherever they were drawn (a stored default, as a rule): equal, and named, never silent. */
+  unmoved?: string[];
+  /** Differences seen in one of three drawings only: not the look's, named so that nobody has to guess. */
+  once?: string[];
   /** No option changes the drawing at all, so an equal drawing proves nothing. */
   inert: boolean;
 }
@@ -73,12 +80,19 @@ export function readCaptures(dir = process.env.P05_STATE): Captures {
 }
 
 interface Value { option: string; writes: Write[]; value?: unknown }
+let offered: Record<string, { forTypes?: string[]; number?: { min?: number; max?: number } }> | undefined;
+/** What the editor itself says of a control: the part types that have it, and its number limits. */
+const binding = (control: string) => (offered ??= JSON.parse(inspectorBootstrapJson()).bindings as NonNullable<typeof offered>)[control] ?? {};
 /** The values to draw for a row: a captured Studio save, else its binding's own. A text = why there are none. */
 export function valuesOf(row: MapRow, captures: Captures): Value[] | string {
   const own = captures[row.control];
   if (own) return Object.entries(own).map(([option, writes]) => ({ option, writes }));
-  const writes = writesOf(row);
+  let writes = writesOf(row);
   if (typeof writes === "string") return `${writes}; no captured save`;
+  // A free number is drawn at the editor's own lowest and highest value: beyond them it stores nothing.
+  const limit = binding(row.control).number;
+  if (limit && !row.binding.valueMap.length && writes.every(w => typeof w.value === "number"))
+    writes = writes.map((w, i) => { const value = (i ? limit.max : limit.min) ?? w.value; return { ...w, value, option: `sample ${JSON.stringify(value)}` }; });
   return writes.map(w => ({ option: w.option, value: w.value, writes: [...w.remove.map(path => ({ owner: w.owner, path, value: null })),
     ...(w.path === null ? [] : [{ owner: w.owner, path: w.path, value: w.value }])] }));
 }
@@ -125,6 +139,18 @@ function plainPart(entry: string, own: Obj): Obj {
   return part;
 }
 
+/** Settings the editor offers only on another form of the part are drawn on that form: answer cards for the car, a line of text for trust. */
+const FORMS: Record<string, { type: string; props: Obj; full?: Obj }> = {
+  "part-car": { type: "ButtonAnswerGroup", props: { choice_source: "vehicle", vehicle_asks: "make", vehicle_featured_makes: [1, 2] },
+    full: { dyn: { limit: { reveal: "one_by_one" } } } }, // the gap between answers needs it, as the editor says
+  "part-trust": { type: "TextBlock", props: { role: "reassurance", text: "Details checked" } } };
+function formFor(row: MapRow, part: Obj, full = false): Obj {
+  const types = binding(row.control).forTypes, form = FORMS[row.entry];
+  if (!types || types.includes(part.type)) return part;
+  if (!form || !types.includes(form.type)) throw new CannotDraw(`the editor does not offer it on ${part.type}`);
+  return { ...part, type: form.type, props: structuredClone({ ...form.props, ...full && form.full }) };
+}
+
 type Found = { list: Obj[]; index: number; path: number[] };
 /** The part of `entry` in a section's parts, the first one in reading order. */
 function find(list: Obj[], entry: string, path: number[] = []): Found | null {
@@ -148,6 +174,10 @@ function asked<T>(save: () => T): T { try { return save(); } catch (e) { throw n
 /** The fixture funnel saved through the product's own routes into check 7's in-test database. */
 async function world() {
   const h = await setup();
+  // The car questions read their makes from here; without a list they draw a text box only.
+  const snapshot = "2026-01-01", files: Record<string, unknown> = { [VEHICLE_LIVE_KEY]: { snapshot },
+    [vehicleMakesKey(snapshot)]: { snapshot, makes: [{ make_id: 1, name: "Make A", slug: "make-a" }, { make_id: 2, name: "Make B", slug: "make-b" }] } };
+  Object.assign(h.env, { MEDIA: { get: async (k: string) => files[k] ? { text: async () => JSON.stringify(files[k]), httpEtag: '"1"' } : null } });
   const fixture = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-p05-allparts.json"), "utf8")) as Fixture;
   const call = async (method: string, path: string, body?: unknown) => {
     const { ctx, promises } = ctxCapture();
@@ -257,6 +287,13 @@ const inputsFor = (row: MapRow, v: Value, base: { scope: "part" | "funnel" | "th
 const MAP_ROWS_WITH = (row: MapRow) => MAP_ROWS.map(r => r.control === row.control ? row : r);
 
 interface Sides<T> { old: T; look: T; bare: T }
+const NO_LOOK = "no look is stored for this value, so its old field would be compared with itself";
+/** A look beside its old field draws the old field: equal, and proof of nothing. */
+function leftOver(paths: string[], old: Obj, look: Obj): void {
+  const at = (o: Obj, path: string) => path.split(".").reduce<any>((v, k) => v?.[k], o);
+  const left = paths.filter(p => !p.includes("$row") && at(old, p) !== undefined && at(old, p) !== null && isDeepStrictEqual(at(old, p), at(look, p)));
+  if (left.length) throw new Refused(`the old field is still stored: ${left.join(", ")}`);
+}
 function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
   const elsewhere = v.writes.find(w => w.owner !== "part");
   if (elsewhere) throw new CannotDraw(`it writes the ${elsewhere.owner} record from a part`);
@@ -265,15 +302,21 @@ function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
   for (const path of new Set([...ownedPaths(row), ...v.writes.map(w => typed(w.path))])) if (!path.includes("$row")) put(bare, path, null);
   const old = structuredClone(bare);
   for (const w of v.writes) put(old, typed(w.path), w.value);
+  const refusals = (part: Obj) => validateSectionContent({ components: [structuredClone(part)] } as never, "button").errors.map(e => JSON.stringify(e)), known = refusals(bare);
+  const refused = refusals(old).find(e => !known.includes(e));
+  if (refused) throw new CannotDraw(`the editor would not store this value: ${refused}`);
   if (!isMapped(row)) return { bare, old, look: bare };
   let content: Obj = { components: [old] };
   const current = () => ({ section: { content_json: content }, nodePath: [0], entry: row.entry });
   const count = inputsFor(row, v, { scope: "part", targetId: "example", current: current() }, { part: { node: old } }).length;
+  if (!count && !isDeepStrictEqual(old, bare)) throw new CannotDraw(NO_LOOK);
   for (let i = 0; i < count; i++) {
     const input = inputsFor(row, v, { scope: "part", targetId: "example", current: current() }, { part: { node: old } })[i]!;
     content = (asked(() => lookSaveRequests(planLookSave(input)))[0]!.body as Obj).content_json;
   }
-  return { bare, old, look: content.components[0] };
+  const look = content.components[0];
+  leftOver(ownedPaths(row).map(typed), old, look);
+  return { bare, old, look };
 }
 
 // ---- the camera --------------------------------------------------------------------------------------------------------------
@@ -416,7 +459,7 @@ const statesOf = (row: MapRow) => [...new Set([...row.look, ...Object.values(row
 
 interface Unit { row: MapRow; option: string; root: string }
 type Docs = Record<Place, string>;
-interface Compared { changes: Change[]; moved: boolean; hides?: boolean; missing?: string; pushed?: boolean }
+interface Compared { once?: string[]; changes: Change[]; moved: boolean; hides?: boolean; missing?: string; pushed?: boolean }
 const hasState = (u: Unit, state: string) => u.row.look_kind === "state" && statesOf(u.row).includes(state);
 const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] === b.rect![1];
 
@@ -449,12 +492,16 @@ export async function openAsold() {
       /** Per unit, what differs between two drawings: property → [first, second]. */
       const differs = async (a: Shot, b: Shot, only: (n: number) => boolean) => Promise.all(units.map(async (u, n) => {
         const found = new Map<string, [string, string]>(), x = a.seen[n]!, y = b.seen[n]!;
+        let named = 0;
         if (!only(n) || !x.rect || !y.rect) return found;
         if (x.css.length !== y.css.length) found.set("element count", [String(x.css.length), String(y.css.length)]);
         const same = x.around.length === y.around.length, mine = same ? [...x.css, ...x.around] : x.css, theirs = same ? [...y.css, ...y.around] : y.css;
-        if (x.css.length === y.css.length) for (const i of mine.map((d, k) => d === theirs[k] ? -1 : k).filter(k => k >= 0).slice(0, ELEMENTS)) {
+        if (x.css.length === y.css.length) for (const i of mine.map((d, k) => d === theirs[k] ? -1 : k).filter(k => k >= 0)) {
+          if (named === ELEMENTS) break;
           const [p, q] = await Promise.all([cam.detail(a.page, roots, [n, i]), cam.detail(b.page, roots, [n, i])]);
+          const before = found.size;
           for (const prop of Object.keys(p)) if (prop && !sameDrawing(prop, p, q)) found.set(`${prop} on ${p[""]}`, [p[prop]!, q[prop] ?? ""]);
+          if (found.size > before) named++;
         }
         const apart = await pixelsApart(a, b, n);
         if (apart) found.set("picture", ["0 pixels", `${apart} pixels differ`]);
@@ -478,10 +525,20 @@ export async function openAsold() {
           if (!first.some(f => f.size)) continue;
           const [old2, look2] = await Promise.all([shoot("old", state), shoot("look", state)]), again = (n: number) => first[n]!.size > 0;
           const [second, noise] = [await differs(old2, look2, again), await differs(old, old2, again)];
+          // A difference that is gone in the second pair must stay away in a third: two equal pairs of three, and it is named.
+          const gone = (n: number) => [...first[n]!.keys()].some(p => !second[n]!.has(p));
+          const third = units.some((_u, n) => gone(n)) ? await Promise.all([shoot("old", state), shoot("look", state)]).then(([o, l]) => differs(o, l, gone)) : [];
           for (const [n, u] of units.entries()) for (const [property, [was, now]] of first[n]!) {
-            if (!second[n]!.has(property) || noise[n]!.has(property)) continue;
+            const seen = `${property} on ${where}: ${was} / ${now}`.slice(0, 300);
+            if (!second[n]!.has(property)) {
+              if (third[n]!.has(property)) out[n]!.missing ??= `differs in two of three drawings, ${seen}`;
+              else (out[n]!.once ??= []).push(`${u.option}, ${seen}`);
+              continue;
+            }
+            // The old side alone does not repeat: that hides what the look does. Not measured, and drawn once more alone.
+            if (noise[n]!.has(property)) { out[n]!.missing ??= `two drawings of the old field differ (${noise[n]!.get(property)!.join(" / ").slice(0, 120)}), ${seen}`; continue; }
             // A copy pushed down by a longer one above it stands on another piece of the page's background: drawn again elsewhere.
-            if (property === "picture" && first[n]!.size === 1 && !samePlace(old.seen[n]!, look.seen[n]!)) { out[n]!.pushed = true; continue; }
+            if (property === "picture" && units.length > 1 && first[n]!.size === 1 && !samePlace(old.seen[n]!, look.seen[n]!)) { out[n]!.pushed = true; continue; }
             out[n]!.changes.push({ where: `${u.option}, ${where}${state ? `, ${state}` : ""}`, property, old: was, look: now });
           }
         }
@@ -493,18 +550,22 @@ export async function openAsold() {
     ({ old: await w.draw(entry, s.old), look: await w.draw(entry, s.look), bare: await w.draw(entry, s.bare) });
 
   const results = new Map<string, RowResult>();
+  /** Why a value is not measured, by value; `moved` holds the values that changed the drawing. */
+  const open = new Map<string, string[]>(), key = (row: MapRow, option: string) => `${row.control}\n${option}`;
+  const notMeasured = (row: MapRow, option: string, why: string) => { const k = key(row, option); open.set(k, [...open.get(k) ?? [], `${option}: ${why}`]); };
   const take = (u: Unit, v: Compared, moved: Set<string>) => {
     const r = results.get(u.row.control)!;
     r.changes.push(...v.changes);
-    if (v.missing) r.unmeasured.push(`${u.option}: ${v.missing}`);
-    if (v.moved) moved.add(u.row.control);
+    if (v.once) (r.once ??= []).push(...v.once);
+    if (v.missing) notMeasured(u.row, u.option, v.missing);
+    if (v.moved) moved.add(key(u.row, u.option));
   };
   /** Runs one value; a value that cannot be stored or drawn is not measured, a save the product refuses is a difference. */
   const attempt = async (row: MapRow, option: string, run: () => Promise<void> | void) => {
     try { await run(); } catch (e) {
       const r = results.get(row.control)!, text = (e as Error).message.split("\n")[0]!;
       if (e instanceof Refused) r.changes.push({ where: `${option}, save`, property: "save", old: "stored", look: text.slice(0, 300) });
-      else r.unmeasured.push(`${option}: ${e instanceof CannotDraw ? "" : FAULT}${text}`);
+      else notMeasured(row, option, `${e instanceof CannotDraw ? "" : FAULT}${text}`);
     }
   };
 
@@ -560,7 +621,9 @@ export async function openAsold() {
       if (!scope) throw new CannotDraw(`${row.binding.owner} has no look level yet (P01 S1)`);
       const targetId = scope === "theme" ? w.ids.theme : w.ids.funnel;
       const records = scope === "theme" ? { theme: { theme: old.theme } } : { funnel: { theme: old.funnelTheme, frame: old.frame } };
+      if (!inputsFor(row, v, { scope, targetId, current: null }, records).length && !isDeepStrictEqual(at(old, row.binding.owner), at(bare, row.binding.owner))) throw new CannotDraw(NO_LOOK);
       const look = await w.saveRecords(entry, old, scope, current => inputsFor(row, v, { scope, targetId, current }, records));
+      leftOver(ownedPaths(row), at(old, row.binding.owner), at(look, row.binding.owner));
       take(unit, (await compare(await drawSides(entry, { old, look, bare }), [unit], leaves(entry)))[0]!, moved);
     });
   }
@@ -580,12 +643,13 @@ export async function openAsold() {
       if (!jobs.length) continue;
       if (!w.screen(entry)) { for (const { row, v } of jobs) results.get(row.control)!.unmeasured.push(`${v.option}: the fixture funnel has no screen for ${entry}`); continue; }
       const moved = new Set<string>(), onPart = jobs.filter(j => j.row.binding.owner === "part"), rest = jobs.filter(j => j.row.binding.owner !== "part");
-      // On a plain part and theme, so no other stored option hides the row's. A row that changes nothing there (an icon
+      // On a plain part and theme, so no other stored option hides the row's. A value that changes nothing there (an icon
       // colour needs an icon) is drawn again on the fixture's full theme, then on its full part or another progress frame.
       const full = w.read(entry), bare = plainTheme(full);
+      // Value by value: one that moved the drawing says nothing about its neighbours. A difference once seen stays.
       const again = (list: typeof jobs) => {
-        const still = list.filter(j => !moved.has(j.row.control));
-        for (const { row } of still) { const r = results.get(row.control)!; Object.assign(r, { changes: [], unmeasured: r.unmeasured.filter(t => t.includes(FAULT)) }); }
+        const still = list.filter(j => !moved.has(key(j.row, j.v.option)));
+        for (const { row, v } of still) { const k = key(row, v.option); open.set(k, (open.get(k) ?? []).filter(t => t.includes(FAULT))); }
         return still;
       };
       const own = onPart.length ? find(parse(full.section.content_json).components, entry) : null;
@@ -593,13 +657,24 @@ export async function openAsold() {
       else if (own) {
         const plain = plainPart(entry, own.list[own.index]!);
         for (const [node, s] of [[plain, bare], [plain, full], [own.list[own.index]!, full]] as const) {
-          const list = again(onPart);
-          if (list.length) await partRows(entry, list, node, s, moved);
+          const forms = new Map<Obj, typeof jobs>(), other = new Map<string, Obj>();
+          for (const j of again(onPart)) {
+            let at: Obj;
+            try { at = formFor(j.row, node, node !== plain); } catch (e) { notMeasured(j.row, j.v.option, (e as Error).message); continue; }
+            if (at !== node) other.set(at.type, at = other.get(at.type) ?? at);
+            forms.set(at, [...forms.get(at) ?? [], j]);
+          }
+          for (const [at, list] of forms) await partRows(entry, list, at, s, moved);
         }
       }
       for (const s of [bare, full, ...w.frames.map(frame => ({ ...full, frame }))])
         for (const { row, v } of again(rest)) await recordRow(entry, row, v, s, moved);
-      for (const { row } of jobs) results.get(row.control)!.inert = !moved.has(row.control);
+      for (const row of new Set(jobs.map(j => j.row))) {
+        const r = results.get(row.control)!, own = jobs.filter(j => j.row === row).map(j => j.v.option);
+        r.unmeasured.push(...own.flatMap(o => open.get(key(row, o)) ?? []));
+        r.unmoved = own.filter(o => !moved.has(key(row, o)));
+        r.inert = r.unmoved.length === own.length;
+      }
     }
     return rows.map(r => results.get(r.control)!);
   }
@@ -682,7 +757,7 @@ export async function openAsold() {
     const content = parse(full.section.content_json), at = onPart ? find(content.components, row.entry) : null;
     if (onPart && !at) return { ...r, faults: [`not driven: its screen holds no ${row.entry}`] };
     const node = at?.list[at.index], qid = node ? String(node.question_id) : null;
-    const plain = node && Object.hasOwn(ADD_PART_TYPES, row.entry) ? { ...plainPart(row.entry, node), question_id: qid } as Obj : node;
+    const plain = node && Object.hasOwn(ADD_PART_TYPES, row.entry) ? { ...formFor(row, plainPart(row.entry, node)), question_id: qid } as Obj : node;
     const withNode = (n: Obj): Stored => { at!.list[at!.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
     const start = structuredClone(onPart ? withNode(other === v ? partSides(row, v, plain!).bare : partSides(row, other, plain!).old) : full);
     return stored(row.entry, start, async () => {
@@ -758,7 +833,8 @@ export function ratchetFaults(flagged: readonly string[], baseline: readonly str
 
 export type Verdict = "proven" | "flagged" | "listed" | "refiled" | "unchanged" | "not measured";
 export interface Result {
-  rows: { control: string; verdict: Verdict; changes: { property: string; before: string; after: string; where: string }[] }[];
+  /** `unmoved` = the options of a mapped row that changed nothing wherever they were drawn; left out when every option did. */
+  rows: { control: string; verdict: Verdict; changes: { property: string; before: string; after: string; where: string }[]; unmoved?: string[] }[];
   /** One line per fault, the control first. */
   red: string[]; p05_listed: number; p05_refiled: number;
 }
@@ -794,7 +870,7 @@ export async function proveRows(rows: readonly MapRow[]): Promise<Result> {
     else verdict = "proven";
     if (verdict === "listed") out.p05_listed++;
     if (verdict === "refiled") out.p05_refiled++;
-    out.rows.push({ control, verdict, changes });
+    out.rows.push({ control, verdict, changes, ...isMapped(row) && r?.unmoved?.length ? { unmoved: r.unmoved } : {} });
   }
   return out;
 }
