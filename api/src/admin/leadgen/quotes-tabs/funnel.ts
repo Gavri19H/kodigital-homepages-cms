@@ -5266,7 +5266,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     function frame() {
       return put(funnelBase + '/frame', { frame_config_json: workingFrame }).then(function (res) {
         if (!deferFrame) return res;
-        // Both panels replace the frame. Retire Templates first, then let the
+        // Both panels replace the frame. Retire Templates first, then have the
         // inspector replay just its pending paths over the acknowledged frame.
         var target = saveTargetFunnelPublicId();
         frameDirty = false;
