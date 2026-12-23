@@ -24,7 +24,7 @@ import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { setup } from "./helpers/dyn-look-check7-pages";
 import { ROOT, planted, MOVING, WORDS, closePages, counts, differences, measure, part, put, still, valuesOf, type Drawing, type Write } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
-import { pressCase } from "./helpers/dyn-look-p05-press-cases";
+import { cardListed, pressCase } from "./helpers/dyn-look-p05-press-cases";
 
 type Obj = Record<string, any>;
 /** S0 row 1399: look rows in files whose rows must be mapped. Each keeps its kind until the merge that maps it. */
@@ -75,11 +75,18 @@ const NO_LOOK = [
   // S0, line 2066: half a look, and behaviour as a whole, because one control writes one stored value and has one owner.
   "part-reviews/style/layout", // a stack, a grid or slides the visitor moves through; leaving the slides clears their settings
   "part-loading-steps/style/more-style/steps-not-started-yet", // which steps show: later ones are dimmed or stay away until their turn
+  "theme-frame/logos/show-on", // S0, line 2176: decides which screens show the logo strip (visibility logic)
 ];
 /** Their press is meant to change the drawing of the kind, so this test cannot judge them (S0, line 2067). One that changes the
  *  drawing is accepted only by the name of the case that presses it in dyn-look-p05-theme-first.test.ts: without a case, or
  *  with a held one, it is reported. */
 const BUTTON = /\/look-for-the-whole-funnel$/;
+/** S0, line 2176, under PLAN-P05.md:971: nobody can press the button on Card until info_card is listed (line 2101), so its row is
+ *  HELD: printed as NOT RUN, never as passed. The hold ends by itself when look/funnel-look-roles.json lists info_card, never
+ *  passes the final gate, and counts only while this case of dyn-look-p05-box.test.ts is green. */
+const CARD = "part-card/style/look-for-the-whole-funnel";
+const CARD_REASON = "on Card at %i no Use for whole funnel and no heading, only Reset to theme, while info_card is not listed";
+const heldCard = (control: string) => control === CARD && !cardListed() && process.env.P05_FINAL !== "1";
 /** Which words show: a hidden label is clipped, so screen readers keep it. Its 13 sisters on the other questions do the same. */
 const HIDDEN_WORDS = "part-name/style/question-label-on-the-page";
 const looksByReading = () => new Set(classification().filter(r => r.verdict === "MISFILED-LOOK").map(r => r.control));
@@ -345,14 +352,18 @@ describe("every behaviour and content row, drawn in the four places", () => {
     const measured = await drawRows(filed, process.env.P05_REFILE_OUT ? writer(filed, process.env.P05_REFILE_OUT) : undefined);
     for (const r of measured) if (pressed(r.control)) console.log(`P05-refile ${r.control}: judged by dyn-look-p05-theme-first.test.ts > ${pressCase(r.control.split("/")[0]!)}`);
     for (const [control, found] of skipped) console.log(`P05-refile ${control}: NOT COMPARED on ${new Set([...found].map(f => f.split(":")[0])).size} kinds of element, first ${[...found][0]!.slice(0, 200)}`);
-    const changed = measured.filter(r => r.changes.length && !pressed(r.control) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
+    if (measured.some(r => heldCard(r.control))) {
+      expect(readFileSync(new URL("./dyn-look-p05-box.test.ts", import.meta.url), "utf8"), "the reason for the hold is tested").toContain(CARD_REASON);
+      console.log(`P05-refile ${CARD}: NOT RUN, held by S0 (lines 2101, 2176) until info_card is listed; counts only while dyn-look-p05-box.test.ts > ${CARD_REASON} is green`);
+    }
+    const changed = measured.filter(r => r.changes.length && !pressed(r.control) && !heldCard(r.control) && ![STICKS, HIDDEN_WORDS, ...NO_LOOK].includes(r.control));
     for (const r of changed) console.log(`P05-refile ${r.control}: ${new Set(r.changes.map(c => c.split(" (")[0])).size} changes, first ${r.changes[0]!.slice(0, 200)}`);
     console.log(`refile_json ${JSON.stringify({ filed: filed.length, unmeasured: measured.filter(r => r.unmeasured).length, changed: changed.length, once: once.size, notCompared: skipped.size })}`);
     expect(changed.map(r => r.control).filter(c => LEFT === 0 || !GUARDED.includes(c))).toEqual([]);
   }, TIMEOUT);
 
   it("every row was measured", () => {
-    const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured && !pressed(r.control));
+    const missing = filed.map(r => results.get(r.control)).filter(r => !r || r.unmeasured && !pressed(r.control) && !heldCard(r.control));
     expect(missing.map(r => r && `${r.control}: ${r.unmeasured}`)).toEqual([]);
   });
 
