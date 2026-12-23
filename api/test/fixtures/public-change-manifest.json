@@ -17,11 +17,11 @@
   },
   "ALL /admin/leadgen": {
     "effect": "none",
-    "reason": "Sets response headers on the LeadGen admin shell (src/admin/leadgen/ui.ts:97)."
+    "reason": "Sets response headers on the LeadGen admin shell (src/admin/leadgen/ui.ts:99)."
   },
   "ALL /admin/leadgen/*": {
     "effect": "none",
-    "reason": "Sets response headers on LeadGen admin pages (src/admin/leadgen/ui.ts:97)."
+    "reason": "Sets response headers on LeadGen admin pages (src/admin/leadgen/ui.ts:99)."
   },
   "ALL /admin/listicles": {
     "effect": "none",
