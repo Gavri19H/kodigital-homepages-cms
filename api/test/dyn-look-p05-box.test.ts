@@ -216,10 +216,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the 
   const ELSEWHERE = "with the address of a funnel that does not use the screen, asks which funnel and never writes that one";
   const elsewhere = (entry: string) => fresh(entry, async () => {
     await show(entry, 1280, quotes.third);
-    if (!(await offered(entry)).length) { // Nothing to pick: the press shows where it goes.
-      expect(await press(entry), "written without asking").toEqual([]);
-      throw new Error("the box does not offer the funnels that use the screen");
-    }
+    // The box asks at once, or as the answer to a press that writes nothing.
+    if (!(await offered(entry)).length) expect(await press(entry), "written without asking").toEqual([]);
     expect(await offered(entry)).toEqual([NAMES.first, NAMES.second]);
     expect(await press(entry, NAMES.first)).toEqual([NAMES.first]);
   });
