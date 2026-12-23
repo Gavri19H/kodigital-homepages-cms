@@ -9,6 +9,7 @@ import type { LeadgenSnapshotEntry } from "../src/edge/leadgen-select";
 import type { PublicPageProps, SiteSnapshot } from "../src/edge/types";
 import { honoFetch } from "../src/index";
 import { PUBLIC_FONT_FILES } from "../src/public/assets/public-fonts.generated";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { LG_DYN_ENGINE_FILE } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { LEADGEN_FONT_FILES } from "../src/public/leadgen/designs/fonts.generated";
@@ -173,7 +174,9 @@ describe("a page on the newer engine during a release", () => {
   });
 
   it.each([390, 1280])("in the browser at %i: the page the old server's files come from is alive", async width => {
-    const origin = "https://alive.example", node = part("part-choice", 1);
+    vi.stubGlobal("__LG_DYN_LANES_OFF__", false); // the test setup keeps the parts off; the server has them
+    ensureDynamicRegistered();
+    const origin = `https://alive-${width}.example`, node = part("part-choice", 1);
     const shell = (await drawFourPlaces(lookFixture({ parts: [node] }), width)).page, h = harness(shell);
     const sent = await (await h.visit(origin)).text();
     browser ??= await chromium.launch();
