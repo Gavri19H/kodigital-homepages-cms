@@ -41,7 +41,7 @@ function funnelOf(row: { quote_id: number; quote_public_id: string; name: string
 
 // Funnels (quotes) that use a section: a version's page, the quote's shared page, or a quote-level setting that names
 // the section's public id (pop-up rules and screens).
-export async function funnelsUsingSection(db: D1Database, ref: string): Promise<Funnel[] | null> {
+async function funnelsUsingSection(db: D1Database, ref: string): Promise<Funnel[] | null> {
   const trimmed = ref.trim();
   if (!trimmed) return null;
   const numeric = /^\d+$/.test(trimmed);

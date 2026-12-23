@@ -14,7 +14,8 @@ import { MAP_ROWS } from "../../look/map/index";
 import type { Looks, RoleId } from "../../look/shape";
 import type { PartLooks } from "./funnel-look";
 import { funnelLookSave } from "./press";
-import { funnelsUsingSection, partLooksChangeIssues, quoteRow } from "./routes";
+import { PART_LOOKS_AREA } from "./looks";
+import { partLooksChangeIssues, quoteRow } from "./routes";
 
 type PressObject = Record<string, unknown>;
 const isPressObject = (v: unknown): v is PressObject => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -59,25 +60,31 @@ export const funnelLookRoute: DynAdminRoute = {
     const part = pressedPart(isPressObject(content) ? content["components"] : undefined, questionId);
     if (!part) return saveFirst();
 
-    // Every quote that shows this screen: on a page, on its shared page, in a pop-up rule.
-    const using = new Set((await funnelsUsingSection(c.env.DB, section.public_id) ?? []).map(q => q.quote_id));
-    if (!using.has(funnel.quote_id)) return c.json({ error: "This funnel does not use this section." }, 400);
-    const { results: others } = await c.env.DB.prepare(`SELECT quote_id, theme_json FROM leadgen_funnels
-      WHERE id <> ? AND quote_id IN (SELECT value FROM json_each(?))`)
-      .bind(funnel.id, JSON.stringify([...using])).all<{ quote_id: number; theme_json: string | null }>();
+    // Which funnels show this section: on their own pages, on their quote's shared page, or in a pop-up rule or screen,
+    // which belongs to the quote and so to each of its funnels.
+    const { affectedFunnels } = await import("../../look/engine-guard");
+    const placed = await affectedFunnels(c.env.DB, { sections: [section] });
+    const { results: funnels } = await c.env.DB.prepare(`SELECT * FROM (SELECT id, quote_id, theme_json,
+        id IN (SELECT value FROM json_each(?1)) OR quote_id IN (
+          SELECT quote_id FROM leadgen_dyn_quote_settings WHERE area <> ?2 AND instr(json, ?3) > 0) AS shows
+      FROM leadgen_funnels) WHERE quote_id = ?4 OR shows`)
+      .bind(JSON.stringify(placed), PART_LOOKS_AREA, JSON.stringify(section.public_id), funnel.quote_id)
+      .all<{ id: number; quote_id: number; theme_json: string | null; shows: number }>();
+    if (!funnels.some(f => f.id === funnel.id && f.shows)) return c.json({ error: "This funnel does not use this section." }, 400);
+    const others = funnels.filter(f => f.id !== funnel.id);
     const quote = await quoteRow(c.env.DB, String(funnel.quote_id));
     if (!quote) return c.json({ error: "Funnel not found" }, 404);
     const save = funnelLookSave({
       funnel: funnel.public_id, section: section.public_id, part: { partType: part.partType, partIndex: part.partIndex }, node: part.node, look,
       kinds, rows: MAP_ROWS, quoteId: funnel.quote_id, before: (parseJsonColumn(quote.json) ?? {}) as PartLooks,
       others: others.filter(f => f.quote_id === funnel.quote_id).map(f => ownFunnelLooks(f.theme_json)),
-      // ponytail: a quote's funnel counts even if only a sister funnel shows the screen; the part then keeps its value.
-      sharing: others.map(f => ownFunnelLooks(f.theme_json)),
+      sharing: others.filter(f => f.shows).map(f => ownFunnelLooks(f.theme_json)),
     });
     if (!save) return c.json({ today: true });
     const notYet = (status: 409 | 501) => c.json({ error: "This look can't be used for the whole funnel yet." }, status);
     if (save === "lost") return notYet(409);
-    if (!(await sectionOnNewerEngine(c, section))) return c.json({ error: "This funnel runs on the older page engine, so its looks can't be changed here." }, 409);
+    // A pop-up rule or screen already puts the page on the newer engine (engine-guard.ts affectedFunnels).
+    if (placed.length && !(await sectionOnNewerEngine(c, section))) return c.json({ error: "This funnel runs on the older page engine, so its looks can't be changed here." }, 409);
     // The old store is the last write of the press: what it would refuse is refused here, before the first one.
     const issues = save.clearOld ? await partLooksChangeIssues(save.clearOld.before, save.clearOld.after) : [];
     if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);

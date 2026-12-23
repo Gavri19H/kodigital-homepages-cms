@@ -20,7 +20,7 @@ export function funnelLookSave(input: {
   look: Record<string, unknown>; kinds: readonly RoleId[]; rows: readonly MapRow[]; quoteId: number; before: PartLooks;
   /** The own looks of the quote's other funnels. */
   others: readonly (Looks | undefined)[];
-  /** The own looks of the other funnels that place this section, whatever their quote. */
+  /** The own looks of the other funnels that show this section, whatever their quote. */
   sharing: readonly (Looks | undefined)[];
 }): FunnelLookSave | null | "lost" {
   const { carried, partLooks, lost } = planFunnelLookPress({ ...input, partLooks: input.before });
