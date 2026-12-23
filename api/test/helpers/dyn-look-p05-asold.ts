@@ -535,7 +535,8 @@ export async function openAsold() {
         }
         const apart = await pixelsApart(a, b, n);
         if (apart) found.set("picture", ["0 pixels", `${apart} pixels differ`]);
-        if (u.row.look_kind === "motion" && JSON.stringify(x.motion) !== JSON.stringify(y.motion)) found.set("animations", [x.motion.join("; ").slice(0, 400), y.motion.join("; ").slice(0, 400)]);
+        // Every row, not only a motion one: an endless animation is read at its first moment, so another distance shows here alone.
+        if (JSON.stringify(x.motion) !== JSON.stringify(y.motion)) found.set("animations", [x.motion.join("; ").slice(0, 400), y.motion.join("; ").slice(0, 400)]);
         return found;
       }));
       const states = live ? [...new Set(units.flatMap(u => u.row.look_kind === "state" ? statesOf(u.row) : []))].filter(s => INPUT[s]) : [];
