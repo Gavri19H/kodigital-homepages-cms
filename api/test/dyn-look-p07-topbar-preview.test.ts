@@ -186,10 +186,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
 
   it("a quote's theme in the list: its version's, else its funnel's, else its own colours, else Navy (default)", async () => {
     const { quoteThemeName } = await functions();
-    const themes = [{ id: "a", name: "Walk" }, { id: "b", name: "Harbour" }];
+    const themes = [{ id: "a", name: "Lantern" }, { id: "b", name: "Harbour" }];
     const funnel = { theme_json: { theme_id: "a", version: 2 } }, version = { frame_overrides_json: { theme_id: "b" } };
     expect(quoteThemeName(funnel, version, themes)).toBe("Harbour");
-    expect(quoteThemeName(funnel, { frame_overrides_json: {} }, themes)).toBe("Walk");
+    expect(quoteThemeName(funnel, { frame_overrides_json: {} }, themes)).toBe("Lantern");
     expect(quoteThemeName({ theme_json: { roles: { accent: "#123456" } } }, undefined, themes)).toBe("own theme");
     for (const nothing of [undefined, {}, { theme_json: null }, { theme_json: {} }, { theme_json: { version: 2 } }]) expect(quoteThemeName(nothing, undefined, themes)).toBe("Navy (default)");
   });
