@@ -6,8 +6,9 @@
 // desktop twins in ONE trailing `@container lg-page (min-width: <desktopMin>){…}` block (never @media: the editor
 // canvas is narrower than the page), preceded by `body:has(<scope>){container:lg-page / inline-size}` (lg-page exists today only
 // on frames with a page-level Columns/Grid). S2 lead review (F3, F4, m3, m4), overriding the draft brief: every
-// declaration ends with !important (the look must beat inline colours, id-level frame rules and stick.ts' !important
-// rules); a part's rules stay heavier (the [data-lg-look] tag) and are written after the theme's (precedence part >
+// stored value uses !important (the look must beat inline colours, id-level frame rules and stick.ts' !important
+// rules), except display. Field edges read those values at normal priority. A part's rules stay heavier (the
+// [data-lg-look] tag) and are written after the theme's (precedence part >
 // funnel > theme). The places pass one shared root `:is(#lg-funnel-root,.lg-preview)`: an element that is the root
 // (the page) is written as the root itself, and every selector — each part of a comma-list state pattern too — starts
 // with it. Element model v1 (draw-api §5): "frame" / "page" elements are theme scope only (skipped with a part
@@ -30,7 +31,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  scaleCssLength, themeTextSize, type EffectiveFunnelDesign,
+  readFieldDefaults, scaleCssLength, themeTextSize, type EffectiveFunnelDesign,
 } from "../designs/theme";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
@@ -156,7 +157,9 @@ export const LOOK_CSS_TABLE: {
       keys: ["box.border.colour"],
       write: c => {
         const line = colour(c.get("box.border.colour"), "currentColor", CARD_BASE);
-        return [["border-color", line], ...visual(c, "chart_drawing", "--lg-dyn-visuals-line", line)];
+        // Only the resting field reads this variable. Focus and invalid set border-color themselves.
+        return [[c.role === "input" ? "--lg-field-border" : "border-color", line],
+          ...visual(c, "chart_drawing", "--lg-dyn-visuals-line", line)];
       },
     },
     one("box.border.style", "border-style", String),
@@ -167,12 +170,15 @@ export const LOOK_CSS_TABLE: {
       write: c => {
         const all = c.has("box.corners.all");
         const out: Decl[] = [];
-        if (all) {
+        // A joined field can have two free corners and two square ones.
+        if (all && c.role !== "input") {
           const radius = px(c.get("box.corners.all"));
           out.push(["border-radius", radius], ...visual(c, "chart_drawing", "--lg-dyn-visuals-segment-corners", radius));
         }
         for (const [key, property] of CORNERS) {
-          if (c.has(key) || (all && c.get(key) !== undefined)) out.push([property, px(c.get(key))]);
+          if (c.has(key) || (all && (c.role === "input" || c.get(key) !== undefined))) {
+            out.push([property, px(c.get(key) ?? c.get("box.corners.all"))]);
+          }
         }
         return out;
       },
@@ -737,13 +743,53 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
   })).join("");
 }
 
+/** Look values have the usual weight on the field's variables. Only free edges read them, at normal priority.
+ *  Keep the readers here with the stored values so the design without a look needs no extra rules. */
+function fieldEdges(out: string[], selectors: string[], decls: Decl[], design?: EffectiveFunnelDesign): Decl[] {
+  const look = design && readFieldDefaults(design)?.look;
+  const line = ".l1-contact-underline,[data-p03-look=underline],[data-lg-field-look=underline],[data-lg-field-look=underline] *";
+  const end = ":is(.l1-date-box,.l2-secret,[data-l2-valid-box]) > input";
+  const reserved: Record<string, string> = {
+    "padding-left": `.lg-currency-input,${end}:dir(rtl)`,
+    "padding-right": `.lg-dropdown,${end}:dir(ltr)`,
+    "padding-top": ".l1-contact-inside input,[data-p03-look=label_inside],[data-lg-field-look=inside]," +
+      "[data-lg-field-look=inside] *,[data-account-label=inside] *",
+    "padding-bottom": ".l1-contact-inside input",
+  };
+  const values: Decl[] = [];
+  const rest: Decl[] = [];
+  for (const [property, value] of decls) {
+    let except = reserved[property];
+    if (property.endsWith("-radius")) {
+      const left = property.endsWith("-left-radius");
+      except = `${line},.l1-phone-country input:dir(${left ? "ltr" : "rtl"}),.l1-phone-country>select:dir(${left ? "rtl" : "ltr"})`;
+    } else if (property.startsWith("border-")) {
+      // Includes the individual sides written by box.border.sides. Both theme variants own their bottom line.
+      if (look === "underline" || look === "filled") continue;
+      except = line;
+    }
+    if (!except) { rest.push([property, value]); continue; }
+    const variable = `--lg-field-${property}`;
+    values.push([variable, value]);
+    const free = selectors.map(sel => `${sel}:not(${except})`);
+    out.push(`${free.join(",")}{${property}:var(${variable})}`);
+  }
+  if (values.length) out.push(rule(selectors, values));
+  return rest;
+}
+
 /** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
 const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
 /** One role's rules for one pass (base, desktop or phone), appended to `out`. */
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
-  const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
-  baseDecls.push(...writeBox(c), ...writePlacement(c));
+  let baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  baseDecls.push(...writeBox(c));
+  if (def.id === "input" && baseDecls.length) {
+    const selectors = [...new Set(els.flatMap(el => forms(scope, el, partScope)))];
+    baseDecls = fieldEdges(out, selectors, baseDecls, c.design);
+  }
+  baseDecls.push(...writePlacement(c));
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
@@ -909,15 +955,24 @@ const DOWN = 2;
 /** Keys that make an element draw a box (fill, border, shadow): its inner space is then visible, never zeroed. */
 const DRAW_KEYS = ["box.fill.type", "box.fill.colour", "box.border.width", "box.border.colour", "box.shadow.colour",
   "box.shadow.blur", "box.shadow.spread", "box.shadow.step"];
-// ponytail: the one role drawn as a box around other roles at G1; S3–S5 add theirs (info cards, tiles) here.
-const BOX_ROLES: readonly RoleId[] = ["answer_card"];
-/** The box roles' elements, each known by its own (last) compound (shorter, and a superset of its elements: stopping
- *  early is safe): `box` lists them, `open` is "not one of them" ("" when there is none). */
-function boxesOf(registry: ReadonlyMap<string, RoleDef>): { box: string; open: string } {
-  const boxes = [...new Set(BOX_ROLES.flatMap(r => {
+// These roles can have padding on the element itself, even with no stored fill, border or shadow.
+const BOX_ROLES: readonly RoleId[] = [
+  "column", "header_row", "progress_row", "pinned_bar", "popup", "footer_row", "back_button",
+  "headline", "body_text", "helper_text", "legal_text", "big_number", "field_label", "chart_label",
+  "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "input", "unit_switch",
+  "info_card", "info_card_text", "group_box", "review_card",
+];
+/** X32 stops at an answer card's own compound. For padding resets inside a wrapper keep the full selectors:
+ *  a bare last compound could be any button or span, and these selectors can themselves contain :has(). */
+function boxesOf(registry: ReadonlyMap<string, RoleDef>, padding = false): { box: string; open: string } {
+  const roles = padding ? BOX_ROLES : ["answer_card"];
+  const boxes = [...new Set(roles.flatMap(r => {
     const def = registry.get(r);
     return def ? drawnElements(def, registry, undefined) : [];
-  }).filter(e => !e.pseudo && !e.only).map(e => e.listItem ?? e.sel).map(sel => sel.slice(lastCompoundStart(sel))))];
+  }).filter(e => !e.pseudo && !e.only).map(e => {
+    const sel = e.listItem ?? self(e);
+    return padding ? sel : sel.slice(lastCompoundStart(sel));
+  }))];
   return boxes.length ? { box: `:is(${boxes.join(",")})`, open: `:not(${boxes.join(",")})` } : { box: "", open: "" };
 }
 
@@ -959,13 +1014,18 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const paths = levels.map(k => `${path(k, FIRST, target)}:is(${BLEED} *)`);
     zero([`${from}:has(${paths.join(",")}) :is(${EMPTY_TITLE}):has(~ ${FIRST})`], ["margin-top", "margin-bottom"]);
   };
-  // The wrappers that open (close) `from` on `side`, k levels down: their margin, and their padding when they hold
-  // other elements; never into a box.
+  // A slot or column can reach a padded part through several wrappers. Exclude the part and everything inside it
+  // from the padding reset, without changing the path that finds the preceding role.
+  const innerPadding = (from: string, wrappers: string[], side: string) => {
+    const { box, open } = boxesOf(registry, true);
+    const outside = box ? `${open}:not(${from} ${box} *)` : "";
+    zero([`:is(${wrappers.join(",")})${outside}:has(> *)`], [`padding-${side}`]);
+  };
   const inside = (from: string, side: "top" | "bottom", withPadding: boolean) => {
     const edge = side === "top" ? FIRST : LAST;
     const down = (k: number) => `${from} > ${`*${edge}${open} > `.repeat(k - 1)}*${edge}`;
     zero(levels.map(down), [`margin-${side}`]);
-    if (withPadding) zero(levels.map(k => `${down(k)}${open}:has(> *)`), [`padding-${side}`]);
+    if (withPadding) innerPadding(from, levels.map(down), side);
   };
   // mediaCss and hiddenMediaCss hide native media when a replacement is inserted.
   // It can still be the first child, so guard both paths to its immediate wrapper.
@@ -1003,7 +1063,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   };
   // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
   // sets is part of the gap too, unless stored (its look rule wins).
-  const draws = DRAW_KEYS.some(k => c.get(k) !== undefined);
+  const draws = BOX_ROLES.includes(def.id) || DRAW_KEYS.some(k => c.get(k) !== undefined);
   if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
   if (above) {
     if (firstInFlow) zero([`*:has(> ${firstInFlow})${visible}`], ["padding-top"]);
@@ -1084,7 +1144,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   }
   for (const side of pads) {
     if (side === "left" || side === "right") {
-      zero(levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*${open}:has(> *)`), [`padding-${side}`]);
+      innerPadding(me, levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*`), side);
       // X41: the question card's side margins only cancel .lg-content's side padding (default-funnel styles.ts, "the
       // padding-cancellation"); that padding is zeroed above, so the card would stick out past the column by as much.
       zero([`${me} ${BLEED}`], [`margin-${side}`]);

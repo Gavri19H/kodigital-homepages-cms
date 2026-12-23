@@ -148,13 +148,15 @@ function removeLeaf(record: unknown, path: string): void {
   const segs = path.split(".");
   for (const parent of parentsOf(record, segs)) delete parent[segs.at(-1)!];
 }
-/** Part scope (4.3b): after a clear, an option group strictly below `props.dyn` (and any container between it and the
- *  leaf) that the clear emptied is removed, because the part validators refuse an empty group (l2/choice-look.ts:136);
- *  `props.dyn` itself stays, even as {} (engine safety). */
-function dropEmptiedGroups(node: unknown, path: string): void {
+/** Part validators refuse empty groups below props.dyn. A theme reference likewise accepts only groups holding
+ *  a value beside theme_id. Prune just the cleared path, keeping props.dyn and funnel dyn groups (engine safety). */
+function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
   const segs = path.split(".");
-  if (segs[0] !== "props" || segs[1] !== "dyn") return;
-  for (let n = segs.length - 1; n >= 3; n--) {
+  if (scope === "part") {
+    if (segs[0] !== "props" || segs[1] !== "dyn") return;
+  } else if (!isObj(node) || typeof node.theme_id !== "string" || segs[0] === "dyn") return;
+  const keep = scope === "part" ? 2 : 0;
+  for (let n = segs.length - 1; n > keep; n--) {
     const key = segs[n - 1]!;
     for (const parent of parentsOf(node, segs.slice(0, n))) {
       const v = parent[key];
@@ -325,12 +327,13 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
 /** The old-field records of the scope, as the projector reads them. */
 const oldSource = (r: Records): OldFieldSource => ({ node: r.node, section: r.section, theme: r.theme, frame: r.frame });
 
-/** A copy of the records with the cleared fields removed (leaf only). */
+/** A copy of the records with the same clears as the outgoing requests. */
 function withoutCleared(scope: LookScope, records: Records, clear: readonly LookClear[]): Records {
   const next: Records = { ...records, node: clone(records.node), section: clone(records.section), theme: clone(records.theme), frame: clone(records.frame) };
   for (const c of clear) {
     removeLeaf(next[OWNERS[scope][c.owner]!], c.path);
-    if (scope === "part" && c.owner === "part") dropEmptiedGroups(next.node, c.path);
+    if (scope === "part" && c.owner === "part") dropEmptiedGroups(next.node, c.path, scope);
+    if (scope === "funnel" && c.owner === "funnel-theme") dropEmptiedGroups(next.theme, c.path, scope);
   }
   return next;
 }
@@ -575,7 +578,10 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
     if (themeClears.some(c => c.owner === "funnel-theme")) {
       // {dyn, looks} can't reach the inline theme's other fields: the whole theme_json goes back, changed only there.
       const next = clone(theme);
-      for (const { path } of themeClears) removeLeaf(next, path);
+      for (const { path, owner } of themeClears) {
+        removeLeaf(next, path);
+        if (owner === "funnel-theme") dropEmptiedGroups(next, path, "funnel");
+      }
       next.looks = mergedLooks(theme.looks, plan.looks) ?? {};
       body = { theme_json: next };
     } else {
@@ -607,7 +613,7 @@ export function lookSaveRequests(plan: LookSavePlan): LookSaveRequest[] {
       else delete member.look;
     }
   }
-  for (const c of plan.clear) if (c.owner === "part") { removeLeaf(node, c.path); dropEmptiedGroups(node, c.path); }
+  for (const c of plan.clear) if (c.owner === "part") { removeLeaf(node, c.path); dropEmptiedGroups(node, c.path, "part"); }
   const look = mergedLooks(node.look, plan.looks);
   if (look) node.look = look;
   else delete node.look;
