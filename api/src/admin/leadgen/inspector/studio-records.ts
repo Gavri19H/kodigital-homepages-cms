@@ -845,6 +845,14 @@ export function studioRecordsScript(): string {
           });
           return { theme_json: theme };
         }
+        if (before && own(before, 'id')) {
+          // Built from the saved theme itself, never from the record shown here: that one also holds the funnel's own
+          // values, and those must not reach the theme other funnels use.
+          var shownRecord = record;
+          before = savedItem;
+          record = JSON.parse(JSON.stringify(savedItem));
+          paths.forEach(function (path) { copyPath(record, shownRecord, path.split('.'), 0); });
+        }
         var body = savedThemeBody(record, before);
         if (!before || own(before, 'id')) {
           // C-37: a saved theme's PATCH carries only what changed (PATCH merges each group and replaces each named
