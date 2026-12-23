@@ -181,10 +181,20 @@ const both = (a: Changes, b: Changes): Changes => Object.fromEntries(Object.entr
   const then = b[where]?.get(what);
   return then !== undefined && (then === how || !`${how} ${then}`.includes(MOVING));
 }))]));
-/** Seen in the first try and not in the second: no failure, but named in the run. */
+const moves = (c: Changes) => Object.values(c).some(m => [...m.values()].some(how => how.includes(MOVING)));
+/** What is there in the first try and in every later one. Two tries are enough for a value at rest. A loader on the screen
+ *  moves and rests in turn, so a difference that is only "moving here, at rest there" must hold in five. */
+const tried = async (first: Changes[], look: () => Promise<Changes[]>): Promise<Changes[]> => {
+  let left = first;
+  for (let n = 1; n < 5 && (n === 1 ? left.some(any) : left.some(moves)); n++) {
+    const more = await look();
+    left = left.map((c, i) => both(c, more[i]!));
+  }
+  return left;
+};
+/** Seen in the first try and not in every later one: no failure, but named in the run. */
 const once = new Map<string, string[]>();
-const note = (control: string, option: string, first: Changes, second: Changes) => {
-  const found = both(first, second);
+const note = (control: string, option: string, first: Changes, found: Changes) => {
   for (const [where, m] of Object.entries(first)) for (const [what, how] of m) {
     if (!found[where]!.has(what)) once.set(control, [...once.get(control) ?? [], `${what} (${how}) [${option}, ${where}]`]);
   }
@@ -235,8 +245,8 @@ async function drawParts(entry: string, rows: MapRow[]) {
         return [where, new Map<string, string>()];
       })));
     };
-    const found = await look(), second = found.some(any) ? await look() : [];
-    batch.forEach((job, n) => { if (any(found[n]!)) note(job.row.control, job.option, found[n]!, second[n]!); });
+    const found = await look(), left = await tried(found, look);
+    batch.forEach((job, n) => { if (any(found[n]!)) note(job.row.control, job.option, found[n]!, left[n]!); });
   }
 }
 
@@ -250,6 +260,8 @@ async function drawDocument(rows: MapRow[], done: Done) {
     if (n && rows[n - 1]!.entry !== row.entry) done(rows[n - 1]!.entry);
     const values = row.control === STEP_NAMES ? otherNames(h) : valuesOf(row);
     if (typeof values === "string") { results.get(row.control)!.unmeasured = values; continue; }
+    /** The row's own two drawings without the value, where it needs something beside it: the same for each of its values. */
+    let beside: [typeof base, typeof base] | undefined;
     /** The document with the value, compared with `from` (two drawings of it without the value). */
     const look = async (v: (typeof values)[number], [first, second]: [typeof base, typeof base]): Promise<Changes> => {
       const undo: (() => void)[] = [];
@@ -257,7 +269,7 @@ async function drawDocument(rows: MapRow[], done: Done) {
         if (BESIDE[row.control]) {
           for (const w of BESIDE[row.control]!) undo.push(store(h, w));
           accepted(h);
-          [first, second] = [await draw(), await draw()];
+          [first, second] = beside ??= [await draw(), await draw()];
         }
         for (const w of v.writes) undo.push(store(h, w));
         if (v.writes.some(w => w.owner === "frame")) accepted(h);
@@ -273,7 +285,8 @@ async function drawDocument(rows: MapRow[], done: Done) {
     for (const v of values) {
       try {
         const found = await look(v, [base, again]);
-        if (any(found)) note(row.control, v.option, found, await look(v, [await draw(), again]));
+        const [left] = await tried([found], async () => [await look(v, [await draw(), again])]);
+        if (any(found)) note(row.control, v.option, found, left!);
       } catch (e) {
         if (!(e instanceof NotStored)) throw e;
         results.get(row.control)!.unmeasured = e.message;
@@ -393,12 +406,23 @@ describe("every behaviour and content row, drawn in the four places", () => {
     expect(record).toEqual({ a: {}, x: { y: 2 } });
   });
 
-  it("planted: a value that moves between two readings is no difference, a value at rest is", () => {
+  it("planted: a value that moves between two readings is no difference, a value at rest is", async () => {
     const at = (width: string, colour: string): Drawing[] => [{ "SPAN ": [[width, colour]] }];
     const [a] = still(at("22.2%", "red"), at("22.1%", "red")), [b] = still(at("21.7%", "red"), at("21.6%", "red")), [c] = still(at("22.1%", "blue"), at("22.0%", "blue")), [d] = still(at("30%", "red"), at("30%", "red"));
     expect([b, c, d].map(x => differences(a!, x!).size)).toEqual([0, 1, 1]);
     const tries = (first: string, second?: string) => both({ page: new Map([["color", first]]) }, { page: new Map(second ? [["color", second]] : []) }).page!.size;
     expect([tries("red → blue"), tries(`red → ${MOVING}`, "red → blue"), tries("red → blue", "red → blue"), tries("red → blue", "red → green")]).toEqual([0, 0, 1, 1]);
+    // What later tries find, one after the other: how many tries are drawn, and whether the change is left.
+    const left = async (first: string, ...later: (string | undefined)[]) => {
+      let n = 0;
+      const [c] = await tried([{ page: new Map([["color", first]]) }], async () => { const how = later[n++]; return [{ page: new Map(how ? [["color", how]] : []) }]; });
+      return [n, c!.page!.size];
+    };
+    const stops = `${MOVING} → red`;
+    expect(await left("red → blue", "red → blue"), "at rest: two tries").toEqual([1, 1]);
+    expect(await left("red → blue", undefined), "at rest, not there again").toEqual([1, 0]);
+    expect(await left(stops, stops, undefined), "a loader that was moving twice").toEqual([2, 0]);
+    expect(await left(stops, stops, stops, stops, stops), "a value that really ends a motion").toEqual([4, 1]);
   });
 
   it("planted: a behaviour row that takes an element away, a content row that adds an item in another colour, a group that was empty, a group whose number is not steady", () => {
