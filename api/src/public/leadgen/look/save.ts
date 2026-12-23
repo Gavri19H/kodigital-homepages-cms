@@ -772,6 +772,7 @@ interface SaveRecord {
   url: string;
   targetId: string;
   before: Obj;
+  beforeVersion: string;
   current: Obj;
   pairWrites: Set<string>;
   version: string;
@@ -882,7 +883,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     const key = recordKey(kind, targetId);
     if (records.has(key)) return;
     const { body, version, tagged } = await read(kind, url);
-    const record = { kind, targetId, url, before: body, current: body, tagged,
+    const record = { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged,
       version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() };
     records.set(key, record);
   };
@@ -979,6 +980,19 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
 
   for (const record of records.values()) record.current = record.before;
   const written = new Set<SaveRecord>();
+  const restored = new Set<SaveRecord>();
+  const outstanding = (record: SaveRecord, status: number) => {
+    restored.delete(record);
+    if (!result.written.some(w => w.url === record.url)) result.written.push({ url: record.url, status });
+  };
+  // A frame revision covers both stored columns. Its editor view cannot prove either was restored.
+  const verifyFrameUndo = (frame: SaveRecord, tag: string | undefined, status: number) => {
+    const theme = records.get(`funnel:${frame.targetId}`)!;
+    const themeTag = tag && frameThemeTag(tag);
+    if (themeTag !== theme.beforeVersion) outstanding(theme, status);
+    const original = frameThemeTag(frame.beforeVersion);
+    return !!(original && themeTag && advanceFrameTag(frame.beforeVersion, original, themeTag) === tag);
+  };
   const send = async (record: SaveRecord, q: LookSaveRequest, undo: boolean): Promise<number> => {
     const { kind, url, version } = record;
     if (!record.tagged) {
@@ -988,7 +1002,24 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     }
     const headers = writeHeaders(record);
     q.headers = headers;
-    const response = await o.fetch(base + url, { method: q.method, headers, body: JSON.stringify(q.body) });
+    let response: Response;
+    try {
+      response = await o.fetch(base + url, { method: q.method, headers, body: JSON.stringify(q.body) });
+    } catch {
+      // A lost response may follow a commit. Never adopt an unacknowledged revision for another write.
+      const stored = await read(kind, url, true).catch(() => undefined);
+      if (undo) {
+        const confirmed = kind === "frame" ? verifyFrameUndo(record, stored?.version, 0)
+          : stored?.version === record.beforeVersion;
+        return confirmed ? 200 : 0;
+      }
+      if (stored?.version !== version) {
+        written.delete(record);
+        if (stored?.version === record.beforeVersion) result.written = result.written.filter(w => w.url !== url);
+        else outstanding(record, 0);
+      }
+      return 0;
+    }
     const tag = response.headers.get("ETag");
     // A frame shows theme values. Carry forward only versions accepted by our own writes, including undo.
     if (response.ok && tag && kind === "funnel") {
@@ -1001,7 +1032,10 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     }
     if (response.ok && undo && kind === "frame") {
       const reply: unknown = await response.json().catch(() => null);
-      if (isObj(reply) && isObj(reply.theme)) {
+      if (!isObj(reply)) {
+        const stored = tag ?? await read(kind, url, true).then(r => r.version).catch(() => undefined);
+        if (!verifyFrameUndo(record, stored, response.status)) return 0;
+      } else if (isObj(reply.theme)) {
         record.undoTheme = { looks: parseObj(reply.theme.looks), status: response.status };
       }
     }
@@ -1019,16 +1053,18 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
           }
         }
       } else if (isObj(reply)) {
-        record.current = recordBody(kind, reply, record.current);
-        if (kind === "frame" && isObj(reply.theme)) records.get(`funnel:${record.targetId}`)!.current = reply.theme;
+        // The frame reply fills cleared fields from looks. Undo needs the frame we sent.
+        if (kind !== "frame") record.current = recordBody(kind, reply, record.current);
+        else if (isObj(reply.theme)) records.get(`funnel:${record.targetId}`)!.current = reply.theme;
       }
       record.tagged = !!tag;
-      record.version = tag || await snapshotVersion(record.current);
+      record.version = tag || await snapshotVersion(kind === "frame" && isObj(reply)
+        ? recordBody(kind, reply, record.current) : record.current);
     }
     o.onResponse?.({ ...q, headers }, response.status, undo);
     return response.status;
   };
-  for (const [index, { record, request }] of steps.entries()) {
+  for (const { record, request } of steps) {
     let status: number;
     let failedRead: ReadFailure | undefined;
     try { status = await send(record, request, false); } catch (error) {
@@ -1036,8 +1072,6 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       status = 0;
     }
     if (status >= 200 && status < 300) continue;
-    const restored = new Set<SaveRecord>();
-    const unsaved = new Set<Edit>();
     const undoOrder = [...written].reverse();
     // Restore the theme first because the frame PUT can move old colours into its looks.
     for (const [i, frame] of undoOrder.entries()) {
@@ -1056,34 +1090,29 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         }
         if (ok) {
           if (undo.length) restored.add(done);
+          done.current = done.before;
           result.written = result.written.filter(w => w.url !== done.url);
           // Keep newly moved frame values. Only put back looks the funnel already had.
           if (!done.undoTheme) continue;
           const theme = records.get(`funnel:${done.targetId}`)!;
           const looks: Obj = {};
           for (const [role, values] of Object.entries(parseObj(theme.before.looks))) {
+            const prior = parseObj(parseObj(theme.current.looks)[role]);
             const now = parseObj(done.undoTheme.looks[role]);
             const changed = Object.entries(parseObj(values)).filter(([key, value]) =>
-              value != null && JSON.stringify(value) !== JSON.stringify(now[key]));
+              value != null && JSON.stringify(prior[key]) !== JSON.stringify(now[key])
+              && JSON.stringify(value) !== JSON.stringify(now[key]));
             if (changed.length) looks[role] = Object.fromEntries(changed);
           }
           if (!Object.keys(looks).length) continue;
           const code = await send(theme, { method: "PUT", url: theme.url, body: { looks } }, true).catch(() => 0);
-          if (code < 200 || code >= 300) {
-            restored.delete(theme);
-            result.written = result.written.filter(w => w.url !== theme.url);
-            result.written.push({ url: theme.url, status: done.undoTheme.status });
-            for (const step of steps) if (step.record === theme) unsaved.add(step.edit);
-          }
+          if (code < 200 || code >= 300) outstanding(theme, done.undoTheme.status);
         }
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
     }
     if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored: restored.size };
-    // Include restored, failed and unsent edits once, even when an edit spans multiple records.
-    const retained = new Set(result.written.map(w => w.url));
-    for (const [i, step] of steps.entries()) {
-      if (i >= index || !retained.has(step.record.url)) unsaved.add(step.edit);
-    }
+    // A failed batch refuses every planned edit once, including those still in storage.
+    const unsaved = new Set(steps.map(step => step.edit));
     const reason = failedRead?.message ?? (status ? `Could not save the changes (${status}). Reload and retry.`
       : "Could not save the changes. Check your connection and retry.");
     for (const item of unsaved) reject(item, reason, failedRead ? "read" : "write");
