@@ -123,8 +123,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   }
   const row = (entry: string) => editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first();
   /** Opens a part from one of the two funnels and presses the box's first ("use") or second ("reset") button. */
-  async function press(entry: string, funnel: string, which: "use" | "reset" = "use") {
+  async function press(entry: string, funnel: string, which: "use" | "reset" = "use", beforehand?: () => Promise<void>) {
     await editor.open(entry, 1280, `${editor.ids.quote}&funnel=${funnel}`);
+    await beforehand?.();
     await editor.tab("Style");
     await row(entry).evaluate(el => {
       for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true;
@@ -136,6 +137,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     if (which === "reset") return;
     for (let i = 0; i < 40 && await everything() === before; i++) await editor.page.waitForTimeout(50);
     await editor.page.waitForTimeout(400);
+  }
+
+  /** Picks another value of one of the part's own Style settings, as a person does, and does not save it. */
+  async function edit(entry: string) {
+    await editor.tab("Style");
+    const other = editor.page.locator(`[data-insp-control^="${entry}/style/"]:not([data-insp-control$="look-for-the-whole-funnel"]) button[aria-pressed="false"]:visible:enabled`).first();
+    await other.click();
+    await expect.poll(() => editor.page.locator("#lg-section-save").isEnabled(), { message: "the editor has something to save", timeout: 5_000 }).toBe(true);
   }
 
   /** Parts as a funnel draws them now, with everything stored for it. */
@@ -427,6 +436,36 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(about(between(before, 0, await draw(first, [plain])), /^flex-basis/), "another part takes the layout").not.toEqual([]);
   }, TIMEOUT);
 
+  // S0 line 2045: a press takes the stored part, so with unsaved edits it writes nothing and says why. After a press the editor
+  // holds the section as it is stored now, so the next Save is not refused (412). Planted: today's press, which writes at once.
+  const UNSAVED = "Save the section first, then use its look.";
+  const SAVES = [["part-email", { [BORDER]: "brand_primary" }], ["part-button", { "design_overrides.buttonBackground": "accent" }]] as [string, Entry][];
+  const shipped = () => kinds.splice(0, kinds.length, ...JSON.parse(readFileSync(PRODUCT_LIST, "utf8")));
+  it.each(SAVES)("%s, a press with unsaved edits: nothing is written and the box says to save first", async (entry, values) => {
+    shipped();
+    only(entry, values);
+    const before = await everything();
+    await press(entry, first, "use", () => edit(entry));
+    expect.soft(await everything(), "the funnels, the saved theme, the parts and the old store").toBe(before);
+    expect.soft(await editor.page.getByText(UNSAVED, { exact: true }).filter({ visible: true }).count(), "the message is on screen").toBeGreaterThan(0);
+    expect(await editor.page.locator("#lg-section-save").isEnabled(), "the edit is still there to save").toBe(true);
+  }, TIMEOUT);
+
+  const thenSave = async (entry: string, values: Entry) => {
+    only(entry, values);
+    const looks = () => JSON.stringify([entries(), own(first)]), before = looks();
+    await press(entry, first);
+    const given = looks(), part = JSON.stringify(editor.part(entry));
+    expect(given, "the press gives the funnel the look").not.toBe(before);
+    await edit(entry);
+    await editor.save(); // throws when the save is refused, with the server's status and reason
+    expect.soft(JSON.stringify(editor.part(entry)), "the edit is stored").not.toBe(part);
+    expect(looks(), "the look stays on the funnel").toBe(given);
+  };
+  it.each(SAVES)("%s, a press and then Save: the save is taken and the look stays on the funnel", async (entry, values) => { shipped(); await thenSave(entry, values); }, TIMEOUT);
+  // The press that also takes the value from the stored part: the case where an old copy in the editor would be refused.
+  P01_WRITE.it(P01_WRITE.name("a listed kind, a press and then Save: the save is taken and the look stays on the funnel"), () => thenSave(...SAVES[0]!), TIMEOUT);
+
   // REQUESTS.csv line 2057: the refile test cannot judge these buttons, because their press is meant to change the drawing. So
   // each kind is pressed here, with the product's own list of kinds and the values its fixture part holds. The other kinds with
   // the button (Amount, Button, Card, Phone, Reviews, Text) have their cases above. Planted: a press whose stored look is taken away again.
@@ -434,7 +473,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     "headline", "highlight", "trust", "loading-steps", "ring-loader", "line-chart", "bars-chart", "cycle", "rating", "timer", "plan-stages", "plan-cards", "checkout",
     "addon-offer", "get-app", "iconlist"];
   it.each(KINDS)("the press on part-%s: another part of the kind draws the look on the visitor page, and Reset clears the pressed part", async kind => {
-    kinds.splice(0, kinds.length, ...JSON.parse(readFileSync(PRODUCT_LIST, "utf8")));
+    shipped();
     const entry = `part-${kind}`, node = structuredClone(editor.part(entry)), plain = part(entry, 1);
     if (kind === "timer") put(plain, "props.timer_id", "t1");
     // What the old editor's button gives to the kind and what its Reset takes from the part, from its own saves.
