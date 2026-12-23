@@ -4885,6 +4885,8 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     activity: document.getElementById('lg-section-activity'),
     vertical: document.getElementById('lg-section-vertical')
   };
+  // What followInputs last saw in these and the title inputs.
+  var seenInputs = {};
   var sectionKeys = ['answer_maps', 'selected_offers', 'continue_mode', 'address_validation_enabled',
     'design_overrides', 'dyn', 'display_mode', 'continue_timing'].concat(Object.keys(sectionInputs));
   function withSectionInputs(record) {
@@ -5239,7 +5241,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     if (target === state) {
       Object.keys(stripTextIds).forEach(function (key) {
         var el = paths.indexOf(key) !== -1 && document.getElementById(stripTextIds[key]);
-        if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; }
+        if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; seenInputs[key] = el.value; }
         if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
       });
     }
@@ -5260,6 +5262,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           appendOption(input, value, value);
           input.value = value;
         }
+        seenInputs[key] = input.value;
       }
       if (value === undefined) { delete target[key]; }
       else { target[key] = value; }
@@ -5321,9 +5324,27 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
   ${studioRecordsScript()}
   ${screenHostScript(true)}
   ${studioPanelScript}
+  // Name, title, subtitle, activity and vertical have the page's own input and one or more panels. The last change counts:
+  // whatever changed the input (typing, the canvas, "+ New activity") overtakes an older edit waiting in a panel.
+  function followInputs(typed) {
+    ['section_name', 'headline_text', 'subheadline_text', 'activity', 'vertical'].forEach(function (key) {
+      var el = document.getElementById('lg-section-' + key.replace(/^section_|_text$/g, ''));
+      if (!el) { return; }
+      var changed = Object.prototype.hasOwnProperty.call(seenInputs, key) && (el === typed || el.value !== seenInputs[key]);
+      seenInputs[key] = el.value;
+      if (changed && inspectorApi.overtake) { inspectorApi.overtake('section', key, el.value); }
+    });
+  }
+  followInputs();
+  ['input', 'change'].forEach(function (type) {
+    document.addEventListener(type, function (event) { followInputs(event.target); }, true);
+  });
+  // Before the first key in a panel, so its field already shows a title changed on the canvas.
+  document.addEventListener('focusin', function () { followInputs(); }, true);
   function pendingSectionEdit() {
     // FULL-U4 (sweep B3b): a half-filled edit elsewhere (Show when before its field) refuses with its reason, already
     // shown on that field; a drawing that asks for the section's pending edit draws the saved one, never a page error.
+    followInputs();
     try {
       return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
     } catch (error) {

@@ -359,7 +359,7 @@ export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
       changes: function () { return []; }, collect: function () { return { changed: false }; },
       collectOwners: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); } };
     ['widget', 'select', 'populate', 'openView', 'back', 'onInput', 'clearPaths', 'records', 'openPopupRule', 'seedNewPart',
-      'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf'
+      'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf', 'overtake'
     ].forEach(function (name) { api[name] = none; });
   }());
 }`;
@@ -1728,6 +1728,25 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     });
     return changed;
   }
+  // A field of this owner was changed outside the panels (the page's own input). That is the later edit: the one still
+  // waiting here goes, and the panels show the new value from now on.
+  function overtake(name, path, value) {
+    var owner = providers[name], session = sessions[name];
+    if (!owner || !owner.record) return;
+    [owner, owner.saving].forEach(function (held) {
+      if (held) { held.paths.delete(path); writePath(held.snapshot, path, value); }
+    });
+    writePath(owner.record, path, value);
+    if (!session || session.owner !== owner) return;
+    session.selectionWrites.delete(path);
+    session.draft = null;
+    writePath(session.state.snapshot, path, value);
+    Object.keys(session.bindings).forEach(function (id) {
+      if (session.bindings[id].path !== path) return;
+      session.state.touched.delete(id);
+      showField(id, session, owner.record);
+    });
+  }
   function saveRank(name) {
     if (name === 'section') return 0;
     if (name.indexOf('quote-area:') === 0) return 1;
@@ -2081,7 +2100,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners,
+    collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
