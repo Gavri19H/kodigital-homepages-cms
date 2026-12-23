@@ -99,12 +99,30 @@ function put(record: Obj, path: string, value: unknown) {
 interface Stored { section: Row; theme: Obj; funnelTheme: Obj; frame: Obj; areas: Record<string, Obj> }
 const COLUMNS: Record<string, string> = { dyn: "dyn_json", continue_timing: "continue_timing_json", design_overrides_json: "design_overrides_json", image_json: "image_json" };
 
-/** The same records with the funnel's and the saved theme's own settings left out: its colours, fonts and frame stay. */
+/** The same records with the funnel's and the saved theme's own settings left out: its colours, fonts and frame stay.
+ *  With the settings goes what puts the page on the newer engine, and the older one draws no look: the funnel carries
+ *  the product's own marker for it (look/engine.ts readEngineMarker). */
 function plainTheme(s: Stored): Stored {
   const { button_style: _b, button_defaults: _d, card_defaults: _k, scales: _s, extra_roles: _e, ...theme } = s.theme;
   const { typography: _t, button_defaults: _f, card_defaults: _g, scales: _h, ...funnelTheme } = s.funnelTheme;
   const { field_height, button_size, corners } = theme.controls, { headline_font, body_font, base_px } = theme.typography; // the ones a record must have
-  return { ...s, theme: { ...theme, controls: { field_height, button_size, corners }, typography: { headline_font, body_font, base_px }, dyn: {} }, funnelTheme };
+  return { ...s, theme: { ...theme, controls: { field_height, button_size, corners }, typography: { headline_font, body_font, base_px }, dyn: {} }, funnelTheme: { ...funnelTheme, engine: "dyn" } };
+}
+
+/** Content without which an added part draws nothing. It is no look: a mapped setting never stands here. */
+const CONTENT: Record<string, string[]> = { "part-picture": ["logoMediaId"], "part-beforeafter": ["logoMediaId", "dyn.compare.right"],
+  "part-table": ["columns", "rows"], "part-trust": ["items"], "part-timer": ["timer_id"] };
+/** The part as Studio adds it, prepared as check 7 does. An empty part is not shown: it gets the content of the fixture's part. */
+function plainPart(entry: string, own: Obj): Obj {
+  if (!Object.hasOwn(ADD_PART_TYPES, entry)) return own;
+  const part = makePart(entry, 1) as Obj;
+  prepare[entry]?.(part as never);
+  if (own.children?.length && !part.children?.length) part.children = structuredClone(own.children);
+  for (const path of CONTENT[entry] ?? []) {
+    const keys = path.split("."), last = keys.pop()!, from = keys.reduce((o: Obj | undefined, k) => o?.[k], own.props);
+    if (from?.[last] !== undefined) keys.reduce((o: Obj, k) => o[k] ??= {}, part.props ??= {})[last] = structuredClone(from[last]);
+  }
+  return part;
 }
 
 type Found = { list: Obj[]; index: number; path: number[] };
@@ -194,6 +212,7 @@ async function world() {
           { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string }) };
       stage.everyPart = stage;
       let html = await drawPlace(stage, place, s.theme);
+      if (place === "page" && !html.includes(DYN_PATH)) throw new CannotDraw("its page is drawn by the older engine, which draws no look");
       if (place === "page" && /"type":"Checkout"/.test(String(section.content_json))) {
         const { offers } = await studioDrawing(h.env.DB, JSON.parse(String(section.content_json)).components, {}, ids.funnel, ids.variant);
         html = html.replace("</head>", () => studioOffersScript(offers) + "</head>");
@@ -259,7 +278,9 @@ function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
 
 // ---- the camera --------------------------------------------------------------------------------------------------------------
 
-interface Seen { rect: number[] | null; css: string[]; around: string[]; motion: string[] }
+/** A question carries its id in data-question-id, a part of the dynamic registry (Table, Timer, a chart) in data-lg-dyn-id. */
+const rootOf = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`;
+interface Seen { shown: boolean; rect: number[] | null; css: string[]; around: string[]; motion: string[] }
 /** In the page: per root the strip of the page it stands in, a digest of every computed longhand of each of its elements
  *  and of the boxes around it, and its animations. */
 function readInPage({ roots, detail }: { roots: string[]; detail?: [number, number] }): Seen[] | Record<string, string> {
@@ -269,10 +290,10 @@ function readInPage({ roots, detail }: { roots: string[]; detail?: [number, numb
   const names = ([...w.getComputedStyle(w.document.documentElement)] as string[]).filter(n => !n.startsWith("--") && !/-(block|inline)(-|$)|^(block|inline)-size$|^border-(start|end)-(start|end)-radius$/.test(n));
   const skip = /^(SCRIPT|STYLE|TEMPLATE|TITLE|META|LINK|HEAD)$/;
   // A part's spacing sits on the boxes around it: up to the last one that holds no other part.
-  const parts = [...w.document.querySelectorAll("[data-question-id]")];
+  const PART = "[data-question-id],[data-lg-dyn-id]", parts = [...w.document.querySelectorAll(PART)];
   const box = (own: any) => {
     let found = own;
-    if (own.hasAttribute("data-question-id")) while (found.parentElement && !parts.some(o => !own.contains(o) && !o.contains(own) && found.parentElement.contains(o))) found = found.parentElement;
+    if (own.matches(PART)) while (found.parentElement && !parts.some(o => !own.contains(o) && !o.contains(own) && found.parentElement.contains(o))) found = found.parentElement;
     return found;
   };
   // The part's own elements first, then the boxes around it: those are compared only when both sides have as many (a look
@@ -302,9 +323,9 @@ function readInPage({ roots, detail }: { roots: string[]; detail?: [number, numb
   if (detail) { const { inside, around } = elements(all[detail[0]]), el = [...inside, ...around][detail[1]]; return { ...css(el), "": `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}` }; }
   const digest = (text: string) => { let a = 7, b = 11; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b + c, 2654435761) ^ (b >>> 13); } return `${a}.${b}`; };
   return all.map((own: any) => {
-    if (!own) return { rect: null, css: [], around: [], motion: [] };
+    if (!own) return { shown: false, rect: null, css: [], around: [], motion: [] };
     const { root, inside, around } = elements(own), sum = (e: any) => digest(Object.values(css(e)).join("|"));
-    return { rect: strip(own), css: inside.map(sum), around: around.map(sum),
+    return { shown: own.getClientRects().length > 0, rect: strip(own), css: inside.map(sum), around: around.map(sum),
       motion: ((w.__p05 ?? []) as { el: any; text: string }[]).filter(m => root.contains(m.el)).map(m => `${inside.indexOf(m.el)} ${m.text}`).sort() };
   });
 }
@@ -395,7 +416,7 @@ const statesOf = (row: MapRow) => [...new Set([...row.look, ...Object.values(row
 
 interface Unit { row: MapRow; option: string; root: string }
 type Docs = Record<Place, string>;
-interface Compared { changes: Change[]; moved: boolean; missing?: string; pushed?: boolean }
+interface Compared { changes: Change[]; moved: boolean; hides?: boolean; missing?: string; pushed?: boolean }
 const hasState = (u: Unit, state: string) => u.row.look_kind === "state" && statesOf(u.row).includes(state);
 const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] === b.rect![1];
 
@@ -448,6 +469,9 @@ export async function openAsold() {
           for (const n of units.keys()) if (mine(n)) {
             const x = old.seen[n]!, y = look.seen[n]!, c = bare?.seen[n];
             if (!x.rect || !y.rect) out[n]!.missing ??= `the part is not drawn on ${where}${x.rect ? " with its look" : ""}`;
+            // Two parts that are not shown say nothing about each other, unless it is this value that hides them.
+            if (c?.shown && !x.shown) out[n]!.hides = true;
+            if (!x.shown && !y.shown && !out[n]!.hides) out[n]!.missing ??= `the part is not shown on ${where}`;
             if (c && (JSON.stringify([x.css, x.around, x.motion]) !== JSON.stringify([c.css, c.around, c.motion]) || (x.rect && c.rect && !out[n]!.moved && await pixelsApart(old, bare!, n) > 0 && samePlace(x, c)))) out[n]!.moved = true;
           }
           const first = await differs(old, look, mine);
@@ -497,7 +521,7 @@ export async function openAsold() {
     const sidesOf = (some: typeof ready): Sides<Stored> => ({ old: put(some.map((x, i) => renamed(x.sides.old, `_p${i}`))),
       look: put(some.map((x, i) => renamed(x.sides.look, `_p${i}`))), bare: put(some.map((x, i) => renamed(x.sides.bare, `_p${i}`))) });
     for (let queue = ready; queue.length;) {
-      const batch = queue.slice(0, size), units = batch.map((x, n): Unit => ({ row: x.row, option: x.v.option, root: `[data-question-id="${x.sides.old.question_id}_p${n}"]` }));
+      const batch = queue.slice(0, size), units = batch.map((x, n): Unit => ({ row: x.row, option: x.v.option, root: rootOf(`${x.sides.old.question_id}_p${n}`) }));
       queue = queue.slice(size);
       let verdicts: Compared[] | undefined, fault: unknown;
       try { verdicts = await compare(await drawSides(entry, sidesOf(batch)), units, leaves(entry)); } catch (e) { fault = e; }
@@ -507,7 +531,7 @@ export async function openAsold() {
         const v = verdicts?.[n];
         if (v && !v.pushed && !(v.missing && batch.length > 1)) { take(units[n]!, v, moved); continue; }
         await attempt(x.row, x.v.option, async () => {
-          const unit = { ...units[n]!, root: `[data-question-id="${x.sides.old.question_id}_p0"]` };
+          const unit = { ...units[n]!, root: rootOf(`${x.sides.old.question_id}_p0`) };
           take(unit, (await compare(await drawSides(entry, sidesOf([x])), [unit], leaves(entry)))[0]!, moved);
         });
       }
@@ -567,8 +591,7 @@ export async function openAsold() {
       const own = onPart.length ? find(parse(full.section.content_json).components, entry) : null;
       if (onPart.length && !own) for (const { row, v } of onPart) results.get(row.control)!.unmeasured.push(`${v.option}: its screen holds no ${entry}`);
       else if (own) {
-        const plain = Object.hasOwn(ADD_PART_TYPES, entry) ? makePart(entry, 1) as Obj : own.list[own.index]!;
-        if (Object.hasOwn(ADD_PART_TYPES, entry)) prepare[entry]?.(plain as never);
+        const plain = plainPart(entry, own.list[own.index]!);
         for (const [node, s] of [[plain, bare], [plain, full], [own.list[own.index]!, full]] as const) {
           const list = again(onPart);
           if (list.length) await partRows(entry, list, node, s, moved);
@@ -659,8 +682,7 @@ export async function openAsold() {
     const content = parse(full.section.content_json), at = onPart ? find(content.components, row.entry) : null;
     if (onPart && !at) return { ...r, faults: [`not driven: its screen holds no ${row.entry}`] };
     const node = at?.list[at.index], qid = node ? String(node.question_id) : null;
-    const plain = node && Object.hasOwn(ADD_PART_TYPES, row.entry) ? { ...makePart(row.entry, 1) as Obj, question_id: qid } as Obj : node;
-    if (plain && plain !== node) prepare[row.entry]?.(plain as never);
+    const plain = node && Object.hasOwn(ADD_PART_TYPES, row.entry) ? { ...plainPart(row.entry, node), question_id: qid } as Obj : node;
     const withNode = (n: Obj): Stored => { at!.list[at!.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
     const start = structuredClone(onPart ? withNode(other === v ? partSides(row, v, plain!).bare : partSides(row, other, plain!).old) : full);
     return stored(row.entry, start, async () => {
@@ -691,7 +713,7 @@ export async function openAsold() {
           if (JSON.stringify(sides.look.look) === JSON.stringify(now.look)) r.drawn = "same record";
           else {
             const docs = await drawSides(row.entry, { old: withNode(sides.old), look: after, bare: withNode(sides.bare) });
-            const [d] = await compare(docs, [{ row, option: v.option, root: `[data-question-id="${qid}"]` }], leaves(row.entry));
+            const [d] = await compare(docs, [{ row, option: v.option, root: rootOf(`${qid}`) }], leaves(row.entry));
             r.drawn = "drawn";
             if (d!.changes.length) r.faults.push(`what the editor stored draws otherwise: ${d!.changes[0]!.property} [${d!.changes[0]!.where}] ${d!.changes[0]!.old} → ${d!.changes[0]!.look}`);
           }

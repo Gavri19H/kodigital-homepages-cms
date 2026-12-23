@@ -31,6 +31,11 @@ const MAP = join(import.meta.dirname, "../src/public/leadgen/look/map");
 const mapFiles = readdirSync(MAP).filter(f => /^[a-z].*\.json$/.test(f) && (JSON.parse(readFileSync(join(MAP, f), "utf8")) as MapRow[]).some(isMapped)).map(f => f.slice(0, -5)).sort();
 const RED_CELLS = join(STATE, "check7-red.txt");
 
+/** P05_DRAWN = the asold-<run>.json of an earlier drawing run (S0, REQUESTS line 1989: the drawing half may run before the editor half).
+ *  A row is taken from it only while its content is the same; the others are drawn here. Entries to draw again are cut from that file. */
+const kept = new Map<string, RowResult>(process.env.P05_DRAWN
+  ? (JSON.parse(readFileSync(process.env.P05_DRAWN, "utf8")) as (RowResult & { hash?: string })[]).filter(k => rows.some(r => r.control === k.control && rowHash(r) === k.hash)).map(k => [k.control, k]) : []);
+
 let opened: ReturnType<typeof openAsold> | undefined;
 const open = () => opened ??= openAsold(); // no Chromium = a failed run
 afterAll(async () => {
@@ -38,11 +43,12 @@ afterAll(async () => {
   if (proof) {
     const verdict = judge(all, { carried, baseline, final: FINAL });
     console.log(`asold_json ${JSON.stringify({ run: RUN, rows: all.length, of: rows.length, writes: proof.counts().writes, places: PLACES.length, widths: WIDTHS.length,
-      flagged: verdict.flagged.length, flagged_carried: verdict.carried.length, not_measured: all.filter(r => r.unmeasured.length).length, inert: all.filter(r => r.inert && !r.unmeasured.length).length,
+      drawn_before: kept.size, flagged: verdict.flagged.length, flagged_carried: verdict.carried.length, not_measured: all.filter(r => r.unmeasured.length).length, inert: all.filter(r => r.inert && !r.unmeasured.length).length,
       editor_leg: { rows: edited.length, passed: edited.filter(r => !r.faults.length).length, not_driven: edited.filter(r => r.faults.some(f => f.startsWith("not driven"))).length },
       baseline: baseline?.flagged.length ?? null, loads: proof.counts().loads, minutes: +((Date.now() - started) / 60_000).toFixed(1) })}`);
     if (STATE) {
-      writeFileSync(join(STATE, `asold-${RUN}.json`), JSON.stringify(all, null, 1) + "\n");
+      const hashes = new Map(rows.map(r => [r.control, rowHash(r)]));
+      writeFileSync(join(STATE, `asold-${RUN}.json`), JSON.stringify(all.map(r => ({ ...r, hash: hashes.get(r.control) })), null, 1) + "\n");
       writeFileSync(join(STATE, `asold-editor-${RUN}.json`), JSON.stringify(edited, null, 1) + "\n");
       const by = new Map(rows.map(r => [r.control, r as MapRow & { owner?: string }]));
       const seen = (r: RowResult) => r.changes.some(c => !c.property.includes(" on ")) ? "picture" : "same picture"; // a longhand alone moves no pixel
@@ -63,7 +69,8 @@ afterAll(async () => {
 
 describe("a mapped look row draws as its old field", () => {
   for (const entry of asoldFiles(rows)) it(entry, async () => {
-    const results = await (await open()).prove(rows.filter(r => r.entry === entry));
+    const own = rows.filter(r => r.entry === entry), fresh = own.filter(r => !kept.has(r.control));
+    const results = [...own.flatMap(r => kept.get(r.control) ?? []), ...fresh.length ? await (await open()).prove(fresh) : []];
     all.push(...results);
     for (const r of results) for (const c of r.changes.slice(0, 6)) console.log(`draws-as-old ${r.control} [${c.where}] ${c.property}: old ${c.old.slice(0, 120)}, look ${c.look.slice(0, 120)}`);
     const { faults, carried: known } = judge(results, { carried, baseline, final: FINAL });
