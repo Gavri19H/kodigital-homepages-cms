@@ -93,9 +93,9 @@ const problems = () => readOnly(() => checkQuoteProblems(env.DB, quote, env));
 
 const emailMessage = "This offer pays with the visitor’s email, but no earlier screen asks for it: buyers see “Please enter your email before checking out” and cannot pay. Add an email question before this checkout.";
 
-function problem(key: string, severity: Problem["severity"], message: string, section: Id, qid?: string): Problem {
+function problem(key: string, severity: Problem["severity"], message: string, section: Id, qid?: string, tab?: string): Problem {
   return { path: "activation.check." + key, scope: qid ? "component" : "section", severity, message,
-    fix_url: "/admin/leadgen/sections/" + section.public_id + "/edit" + (qid ? "?q=" + qid + "&tab=content" : "") };
+    fix_url: "/admin/leadgen/sections/" + section.public_id + "/edit" + (qid ? "?q=" + qid + "&tab=content" : tab ? "?tab=" + tab : "") };
 }
 
 beforeAll(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
@@ -141,9 +141,9 @@ it("returns the publish rows and applies live levels to the specific section or 
   await popups(help);
 
   const deadEnd = problem(`dead_end.${details.public_id}.${funnel.public_id}.${variant.public_id}`,
-    "error", "Screen 2 has no way forward", details);
-  const backOnly = problem("back_only." + back.public_id, "error", "Screen 3 can only go back", back);
-  const neverOpens = problem("popup_never_opens." + help.public_id, "error", "Pop-up “Help” never opens: no trigger", help);
+    "error", "Screen 2 has no way forward", details, undefined, "timing");
+  const backOnly = problem("back_only." + back.public_id, "error", "Screen 3 can only go back", back, undefined, "show%20when");
+  const neverOpens = problem("popup_never_opens." + help.public_id, "error", "Pop-up “Help” never opens: no trigger", help, undefined, "content");
   const rawCode = problem(`raw_code.${plans.public_id}.copy.0`, "error", "“{{v:missing}}” is not a known value", plans, "copy");
   const keys = problem(`payment_keys.${plans.public_id}.pay`, "error", "Checkout offer has no payment keys (Membership)", plans, "pay");
   // contract B20, L9b-25: this saved offer's price and app plan have never been checked.

@@ -72,7 +72,7 @@ it.skipIf(!stored.length)("saves the payment sheet's own timed price list from t
   const list = slot.querySelector("#l9-timed-list")!;
   expect(shown(list)).toBe(true);
   // INT-M19 ruling: shown in plain words, and only for a payment-only Checkout.
-  expect(slot.querySelector("[data-l9-timed]")!.querySelector("legend")!.textContent).toBe("Price list during the timer");
+  expect(slot.querySelector("[data-l9-timed]")!.querySelector("legend")!.textContent).toBe("Sale price until a timer ends");
   expect(list.value).toBe("exit_discount");
   const option = list.appendChild(document.createElement("option"));
   option.value = "summer_sale";

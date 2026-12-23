@@ -100,7 +100,7 @@ it.each(types)("accounts for every %s drawing, shared binding and registered key
   const { panel } = open(part(type));
   for (const control of controls) {
     const field = panel.querySelector(`[data-insp-control="${control.id}"]`)!;
-    expect(field.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"), control.id).toBe(control.tab);
+    expect(field.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"), control.id).toBe(control.tab === "Action" ? control.id.endsWith("/show-when") ? "Show when" : "Content" : control.tab);
     expect(field.hasAttribute("data-insp-pending"), control.id).toBe(pending.includes(control.id));
   }
   for (const id of pending) expect(spec.pendingReasons?.[id]?.trim(), id).toBeTruthy();
