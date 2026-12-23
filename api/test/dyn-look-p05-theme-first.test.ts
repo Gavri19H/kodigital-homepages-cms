@@ -10,7 +10,6 @@
 // when the code it waits for is there (WAITS below); P05_RUN_HELD=1 and P05_FINAL=1 run them all.
 import { existsSync, readFileSync } from "node:fs";
 import { Hono } from "hono";
-import { chromium } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { withFunnelOwnValues } from "../src/public/leadgen/designs/theme";
 import { checkoutOfferHandler } from "../src/public/leadgen/dynamic/l8/public-route";
@@ -79,7 +78,7 @@ const unlanded = (list: readonly string[], rows: readonly MapRow[]) =>
 const TOAST_VALUES = { style: "outline", corner: "square" };
 const FA = "props.dyn.field_appearance", BORDER = `${FA}.border_colour`, FILL = `${FA}.box_fill`;
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the press of the whole funnel look", () => {
+describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   let editor: Editor, quote: number, first: string, second: string, start: Obj[];
   const asked: string[] = [];
   const sql = (text: string, ...args: (string | number)[]) => editor.db.prepare(text).all(...args) as Obj[];
@@ -597,7 +596,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   // Card have their cases above. The refile test reads the same list (helpers/dyn-look-p05-press-cases.ts). Planted: a press whose stored look is taken away again.
   // Reset leaves these on purpose: the section cannot be saved without them (r6-m02/look-units.ts; full-u1-funnel-look-reset
   // guards it). Written out here, so a Reset that starts to leave more is seen.
-  const KEPT: Record<string, string[]> = { "line-chart": ["props.line.shape", "props.line.area", "props.line.gradient"], "bars-chart": ["props.bars.direction"] };
+  const KEPT: Record<string, string[]> = { "line-chart": ["props.line.shape", "props.line.area", "props.line.gradient"], "bars-chart": ["props.bars.direction"],
+    legal: ["props.dyn.stick"] }; // where the note stands is no look (S0, REQUESTS line 2425)
   it.each(PRESS_KINDS)("the press on part-%s: another part of the kind draws the look on the visitor page, and Reset clears the pressed part", async kind => {
     shipped();
     const entry = `part-${kind}`, node = structuredClone(editor.part(entry)), plain = structuredClone(node); // the same part, without the look

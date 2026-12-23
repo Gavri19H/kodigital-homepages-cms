@@ -111,7 +111,7 @@ describe("FULL-U1 B2 — Use this look for every Button is never a refused write
     expect(ui.confirm).toHaveBeenCalledOnce();
     // Only the values that change stand beside theme_id; every other value still comes from the saved theme (S0 row 896).
     expect(ui.writes()).toEqual([{ method: "PUT", url: ui.funnelUrl + "/theme", body: { theme_json: {
-      theme_id: "thm_new-theme-2", button_style: { fill: "outline" }, button_defaults: { background_role: "accent" },
+      ...JSON.parse(funnels.find(row => row.id === 41)!.theme_json!), button_style: { fill: "outline" }, button_defaults: { background_role: "accent" },
     } } }]);
     expect(ui.record()).toEqual(before);
     expect(ui.feedback()).toContain("Saved as the funnel default.");

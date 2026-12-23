@@ -3,8 +3,7 @@
 //     12 words, with no funnel's name; it is readable (4.5:1) and nothing in it covers anything. Every Style tab, two widths.
 //   - The press writes the funnel the person picked, or the one the screen was opened from; never a funnel that does not
 //     use the screen, even when the address names it. "Writes" is read from the database, wherever the press stores a look.
-import { existsSync, readFileSync } from "node:fs";
-import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -48,7 +47,7 @@ function faults(box: Box, names: string[]): string[] {
   return [...out, ...box.covers, ...box.outside];
 }
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("U25: the Whole funnel look box", () => {
+describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   let editor: Editor;
   const quotes = {} as Record<keyof typeof NAMES, string>;
   beforeAll(async () => {

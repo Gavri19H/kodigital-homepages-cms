@@ -2,7 +2,6 @@
 // proves that the choice is stored and shown again. This file proves what a visitor gets, in Chromium on the real visitor page
 // with the product's own runtime: one placed section, once as a screen and once as a pop-up, nothing else changed between the two.
 // The pop-up opens by a rule of the quote (after a second on the first screen). The rule stands in both runs.
-import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
@@ -13,7 +12,7 @@ import { call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-
 type Obj = Record<string, any>;
 const ORIGIN = "https://p05.invalid";
 
-describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Show as, on the visitor page", () => {
+describe.skipIf(!hasSqlite)("Show as, on the visitor page", () => {
   let db: SqliteDb, browser: Browser, quote: Obj, first = "", notice = "", last = "";
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
     const { status, json } = await call(db, method, `/api/admin/leadgen${path}`, body);
