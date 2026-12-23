@@ -322,7 +322,7 @@ async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_R
 }
 
 export async function runCheck(db: D1Database, quote: Quote, env?: Env): Promise<CheckFinding[]> {
-  return findingsFor(await loadCheckModel(db, quote), { db, env });
+  return findingsFor(await loadCheckModel(db, quote), { db, env, cache: env?.CACHE });
 }
 
 export async function quotesPlacingSections(db: D1Database, sectionIds: readonly number[]): Promise<Quote[]> {
@@ -376,7 +376,7 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   const findings = [];
   for (const quote of quotes) {
     const model = await loadCheckModel(db, quote);
-    const ctx = { db, env: c.env };
+    const ctx = { db, env: c.env, cache: c.env.CACHE };
     const [checks, text] = await Promise.all([
       findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [],
     ]);
@@ -390,11 +390,11 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   return c.json({ findings });
 }
 
-export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env): Promise<Problem[]> {
+export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env, cache = env?.CACHE): Promise<Problem[]> {
   const model = await loadCheckModel(db, quote);
   // L10-12 already publishes activation.section_overlap; theme.palette.* is also
   // produced by the existing preflight. Neither Studio projection adds a publish row.
-  const findings = await findingsFor(model, { db, env }, CHECK_RULES.filter(rule => rule !== duplicateScreens));
+  const findings = await findingsFor(model, { db, env, cache }, CHECK_RULES.filter(rule => rule !== duplicateScreens));
   // quotes-handlers.ts:7051-7055 drops and recomputes activation.* rows on a stored verdict.
   return findings.map(finding => ({
     path: `activation.check.${finding.key}`, scope: finding.qid ? "component" : "section",

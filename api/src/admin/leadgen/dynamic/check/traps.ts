@@ -50,7 +50,8 @@ export interface CheckFinding {
   key: string;
 }
 
-export interface CheckContext { db: D1Database; env?: Env }
+/** `cache` holds the saved themes. Publish passes it without `env`: with `env` a check may ask a payment provider. */
+export interface CheckContext { db: D1Database; env?: Env; cache?: KVNamespace }
 export type CheckRule = (model: CheckModel, ctx: CheckContext) => readonly CheckFinding[] | Promise<readonly CheckFinding[]>;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
