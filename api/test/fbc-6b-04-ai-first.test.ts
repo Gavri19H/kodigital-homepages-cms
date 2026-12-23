@@ -118,8 +118,11 @@ function studio(available: boolean, pictureRead?: (url: string, init?: RequestIn
   const script = SECTION_STUDIO_SCRIPT;
   const sandbox = {
     document, canvas, window: { __LG_INSPECTOR__: api, fetch: requests }, fetch: requests, inspectorApi: api,
-    selectedQuestionId: null, selectedNode: () => part, selectComponent: vi.fn(), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(),
-    afterModelChange: redraw, renderChoiceEditor: vi.fn(), selectChoice: vi.fn(),
+    selectedQuestionId: null as string | null, selectedChoiceValue: null as string | null, selectedChoiceIndex: null as number | null,
+    selectedNode: () => part, selectComponent: (id: string) => { sandbox.selectedQuestionId = id; },
+    selectedChoiceKey: () => ({ value: sandbox.selectedChoiceValue, index: sandbox.selectedChoiceIndex }), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(),
+    afterModelChange: redraw, renderChoiceEditor: vi.fn(), 
+    selectChoice: (id: string, value: string, index: number) => { Object.assign(sandbox, { selectedQuestionId: id, selectedChoiceValue: value, selectedChoiceIndex: index }); },
     typeMeta: (type: string) => ({ choice: type === "ImageCardAnswerGrid" }),
     canvasIsCurrent: () => true, canvasOwns: (el: MiniNode) => el === grid || el === photo,
     findRef: (id: string) => id === part.question_id ? { node: part } : null,
@@ -151,11 +154,15 @@ it("opens either answer picture in one click, reopens on Create, and applies a l
   const ui = studio(true);
   const before = JSON.stringify(ui.part);
   const image = ui.grid.querySelector(".lg-card-img")!, emptyBox = ui.grid.querySelector(".lg-card-img-placeholder")!;
+  image.click(); // picks it (S0, REQUESTS line 2047)
+  expect(ui.picker.classList.contains("lg-hidden")).toBe(true);
   image.click();
   expect(ui.picker.classList.contains("lg-hidden")).toBe(false);
   expect(ui.active()).toEqual(["Create"]);
   ui.tabs[3]!.click();
   ui.close();
+  expect(ui.picker.classList.contains("lg-hidden")).toBe(true);
+  emptyBox.click();
   expect(ui.picker.classList.contains("lg-hidden")).toBe(true);
   emptyBox.click();
   expect(ui.active()).toEqual(["Create"]);
@@ -190,6 +197,8 @@ it("keeps unavailable generation inert when the Studio click handlers are wired"
 
 it("opens a standalone Picture in one click and applies the uploaded library pick to its input target", async () => {
   const ui = studio(false);
+  ui.photo.querySelector("img")!.click(); // picks it (S0, REQUESTS line 1999)
+  expect(ui.picker.classList.contains("lg-hidden")).toBe(true);
   ui.photo.querySelector("img")!.click();
   expect(ui.picker.classList.contains("lg-hidden")).toBe(false);
   expect(ui.active()).toEqual(["Create"]);
@@ -240,6 +249,7 @@ function pictureReply(key: string, init: RequestInit) {
 it("creates a single picture through the existing CMS action only after an explicit click", async () => {
   const ui = studio(true, pictureRead);
   ui.grid.querySelector(".lg-card-img")!.click();
+  ui.grid.querySelector(".lg-card-img")!.click();
   ui.picker.querySelector("[data-ai-one]")!.click();
   const create = ui.picker.querySelector("#lg-media-ai-generate")!;
   expect(create.disabled).toBe(true);
@@ -275,6 +285,7 @@ it("keeps a late creation from picking a picture for a newly opened answer", asy
   let finish!: (response: Response) => void;
   ui.fetch.mockReturnValue(new Promise<Response>(resolve => { finish = resolve; }));
   ui.grid.querySelector(".lg-card-img")!.click();
+  ui.grid.querySelector(".lg-card-img")!.click();
   ui.picker.querySelector("[data-ai-one]")!.click();
   ui.prompt.value = "A blue bicycle";
   ui.prompt.fire("input");
@@ -282,6 +293,7 @@ it("keeps a late creation from picking a picture for a newly opened answer", asy
   await vi.waitFor(() => expect(create.disabled).toBe(false));
   create.click();
   ui.close();
+  ui.grid.querySelector(".lg-card-img-placeholder")!.click();
   ui.grid.querySelector(".lg-card-img-placeholder")!.click();
   finish(pictureReply("late/key", ui.fetch.mock.calls[0]![1]));
   await new Promise(resolve => setTimeout(resolve, 0));
