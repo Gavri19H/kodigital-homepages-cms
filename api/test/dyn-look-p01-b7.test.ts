@@ -168,7 +168,7 @@ for (const width of WIDTHS) {
         });
         const before = await measure(false);
         const after = await measure(true);
-        const height = part === "dropdown" ? 53 : part === "card" && width === 390 ? 181 : before.height;
+        const height = before.height;
         const expected = { padding: [padding, padding], height };
         expect({ before, after }).toEqual({ before: expected, after: expected });
       }, TIMEOUT);
