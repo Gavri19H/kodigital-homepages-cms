@@ -453,9 +453,9 @@ it.each([
   if (failFrame) {
     expect(after.sources).toEqual([]);
     const refused = result.refused.map(r => [r.targetId, r.role, r.key]);
-    expect.soft(refused).not.toContainEqual([FUNNEL, role, key]);
+    expect(refused).toHaveLength(3);
     expect(refused).toEqual(expect.arrayContaining([
-      [FUNNEL, "headline", "text.size"], [SEC.c, "headline", "text.size"],
+      [FUNNEL, "headline", "text.size"], [FUNNEL, role, key], [SEC.c, "headline", "text.size"],
     ]));
   } else {
     expect(after).toEqual(before);
