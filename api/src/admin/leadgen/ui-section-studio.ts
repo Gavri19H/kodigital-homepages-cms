@@ -14475,8 +14475,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         }
         reqEl.textContent = 'Require this question when ' + reqClauses.join(rw.match === 'any' ? ' OR ' : ' AND ');
       } else if (rw && rw.when) { reqEl.textContent = conditionSentence('Require this question', rw, fieldLabels[rw.when], refFieldInfo(rw.when)); }
-      else if (node && node.required === true) { reqEl.textContent = 'Always'; }
-      else { reqEl.textContent = 'Never'; }
+      else if (node && node.required === true) { reqEl.textContent = '${inspector ? "Always" : "This question is always required (Validation tab)."}'; }
+      else { reqEl.textContent = '${inspector ? "Never" : "No requirement condition \\u2014 add one below."}'; }
     }
   }
 
