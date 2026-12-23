@@ -406,6 +406,9 @@ it.each([
     [`part:${SEC.c}`]: await tag(section),
   };
   let during: typeof before | undefined;
+  // REQUESTS 2393. The versioned frame PUT owns both columns, even on refusal.
+  const columns = () => db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL);
+  let batch: ReturnType<typeof columns>;
   const undo: { path: string; status: number; movedPeer: boolean }[] = [];
   const race = async (url: string, init: RequestInit) => {
     if (init.method === "GET") return send(url, init);
@@ -415,6 +418,7 @@ it.each([
     expect.soft(headers.get("If-Match")).toBe(await tag(path));
     if (path === section) {
       during = await read();
+      batch = columns();
       const other = await send(url, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content_json: { components: [{
@@ -426,6 +430,9 @@ it.each([
     }
     if (!during) return send(url, init);
     expect.soft(init.method).toBe("PUT");
+    expect.soft(JSON.parse(String(init.body))).toEqual({
+      restore: { frame_config_json: JSON.stringify(frame), theme_json: JSON.stringify(theme) },
+    });
     const peer = path === framePath ? themePath : framePath;
     const previous = await tag(peer);
     const response = failFrame && path === framePath ? new Response(null, { status: 500 }) : await send(url, init);
@@ -439,25 +446,20 @@ it.each([
       part: { partType: "QuestionHeadline", partIndex: 0 } },
   ], { scope: "funnel", admin: ADMIN, fetch: race, versions });
   expect(during).toEqual({ size: 33, sources: ["#872341"], at390: "#872341", at1280: "#872341" });
-  expect(undo.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+  expect(undo).toEqual([
     { path: framePath, status: failFrame ? 500 : 200, movedPeer: !failFrame },
-    { path: themePath, status: 200, movedPeer: true },
   ]);
   const after = await read();
-  const restored = Number(after.size === before.size) +
-    Number(after.sources.length === 1 && after.sources[0] === colour);
-  expect.soft(result.conflict).toEqual({ url: section, status: 412, restored });
+  expect.soft(result.conflict).toEqual({ url: section, status: 412, restored: failFrame ? 0 : 2 });
   expect(result.ok).toBe(false);
-  expect(result.written).toEqual(failFrame ? [{ url: framePath, status: 200 }] : []);
-  expect(after.size).toBe(27);
   if (failFrame) {
-    expect(after.sources).toEqual([]);
-    const refused = result.refused.map(r => [r.targetId, r.role, r.key]);
-    expect(refused).toHaveLength(3);
-    expect(refused).toEqual(expect.arrayContaining([
-      [FUNNEL, "headline", "text.size"], [FUNNEL, role, key], [SEC.c, "headline", "text.size"],
-    ]));
+    expect(columns()).toEqual(batch);
+    expect(after).toEqual(during);
+    expect(new Set(result.written.map(w => w.url))).toEqual(new Set([themePath, framePath]));
+    expect(result.written.every(w => w.status === 200)).toBe(true);
+    expect(result.refused.map(r => [r.targetId, r.role, r.key])).toEqual([[SEC.c, "headline", "text.size"]]);
   } else {
+    expect(result.written).toEqual([]);
     expect(after).toEqual(before);
   }
 });
@@ -478,7 +480,7 @@ async function paint(item: typeof header | typeof fill) {
 // B1w · A frame saved before the engine move can still carry an older
 // colour beside the funnel's own look. Preserve both the drawing and the look.
 type Refusal = 412 | 409 | 500 | "disconnect";
-type UndoScenario = "both stored" | "repair refused" | "another session" | "frame only";
+type UndoScenario = "both stored" | "restore refused" | "another session" | "frame only";
 
 async function refusedColour(item: typeof header | typeof fill, refusal: Refusal, scenario: UndoScenario) {
   const { role, key, field } = item;
@@ -532,10 +534,11 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
   };
   const colourEdit = (value: string) => ({ scope: "funnel" as const, targetId: FUNNEL, role, changes: { [key]: value } });
   const requests: string[] = [];
-  const undo = new Set<string>();
+  const undo: string[] = [];
+  const columns = () => db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL);
+  let batch: ReturnType<typeof columns>;
   let during: typeof before | undefined;
   let frameRestored = false;
-  let repairRefused = false;
   let lastOwnTag: string | undefined;
   const race = async (url: string, init: RequestInit) => {
     const { pathname: path, search } = new URL(url);
@@ -547,6 +550,7 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
     expect.soft(headers.get("If-Match")).toBe(lastOwnTag ?? await tag(path));
     if (path === section) {
       during = await read();
+      batch = columns();
       if (refusal === "disconnect") throw new TypeError("Connection lost");
       if (refusal !== 412) return new Response(null, { status: refusal });
       const edit = await send(url, {
@@ -562,13 +566,15 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
     }
     if (!during) return send(url, init);
     expect.soft(init.method).toBe("PUT");
-    if (frameRestored && path === themePath && scenario === "repair refused") {
-      repairRefused = true;
+    undo.push(path);
+    if (scenario === "restore refused" && path === framePath) {
+      expect.soft(JSON.parse(String(init.body))).toEqual({
+        restore: { frame_config_json: JSON.stringify(frame), theme_json: JSON.stringify(theme) },
+      });
       return new Response(null, { status: 412 });
     }
     const response = await send(url, init);
     if (lastOwnTag) expect.soft(response.status).toBe(412);
-    if (response.ok) undo.add(path);
     if (path === framePath && response.ok) {
       frameRestored = true;
       if (scenario === "another session") {
@@ -587,7 +593,7 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
   ], { scope: "funnel", admin: ADMIN, fetch: race, versions });
   expect(during).toEqual(role === fill.role ? changed : [changed, changed]);
   expect(result.ok).toBe(false);
-  expect(frameRestored).toBe(true);
+  expect(frameRestored).toBe(scenario !== "restore refused");
   if (!frameOnly) {
     expect(funnelTheme().looks?.headline).toEqual({ "text.size": 27 });
     expect(await frameColour(FUNNEL, other)).toEqual({ drawn: other.colour, stored: [other.colour] });
@@ -597,24 +603,24 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
     expect(funnelTheme().looks[role][key]).toBe(concurrent);
     return;
   }
-  if (scenario === "repair refused") {
-    expect.soft(result.written.map(w => w.url)).toEqual([themePath]);
-    expect.soft(result.conflict).toEqual({ url: section, status: 412, restored: 1 });
-    expect.soft(repairRefused).toBe(true);
-    const refused = result.refused.map(r => [r.targetId, r.role, r.key]);
-    expect(refused).toHaveLength(2);
-    expect(refused).toEqual(expect.arrayContaining([[FUNNEL, role, key], [SEC.c, "headline", "text.size"]]));
+  // REQUESTS 2393. Count records restored, independently of the single PUT.
+  expect(undo).toEqual([framePath]);
+  if (scenario === "restore refused") {
+    expect(columns()).toEqual(batch);
+    expect(await read()).toEqual(during);
+    expect(result.written.map(w => w.url).sort()).toEqual([framePath, themePath]);
+    expect(result.conflict).toEqual({ url: section, status: 412, restored: 0 });
+    expect(result.refused.map(r => [r.targetId, r.role, r.key])).toEqual([[SEC.c, "headline", "text.size"]]);
     return;
   }
   if (frameOnly) {
     expect(requests).toEqual([
       "GET " + themePath + "?looks=1", "GET " + framePath, "GET " + section,
       "PUT " + themePath, "PUT " + framePath, "PATCH " + section,
-      "PUT " + themePath, "PUT " + framePath,
+      "PUT " + framePath,
     ]);
   }
   expect(result.written).toEqual([]);
-  expect(undo).toEqual(new Set([themePath, framePath]));
   if (refusal === 409 || refusal === 412) {
     expect(result.conflict).toEqual({ url: section, status: refusal, restored: 2 });
   }
@@ -628,8 +634,8 @@ it.each([header, fill].flatMap(item =>
   await refusedColour(item, item.refusal, "both stored");
 });
 
-it.each([header, fill])("B1 · both stored $field reports a refused repair", async item => {
-  await refusedColour(item, 412, "repair refused");
+it.each([header, fill])("B1 · both stored $field reports a refused restore", async item => {
+  await refusedColour(item, 412, "restore refused");
 });
 
 it.each([header, fill])("B1 · both stored $field keeps another session's colour after frame undo", async item => {
@@ -719,7 +725,7 @@ it.each([
   const target = refuse === "frame" ? framePath : partPath;
   const send = routerFetch(db);
   const requests: string[] = [];
-  const restored = new Set<string>();
+  const undo: string[] = [];
   let initialFrameTag: string | null = null;
   let refused = false;
   const race = async (url: string, init: RequestInit) => {
@@ -755,7 +761,7 @@ it.each([
     }
     const reply = await send(url, init);
     expect.soft(reply.status).toBe(200);
-    if (refused && reply.ok) restored.add(path);
+    if (refused) undo.push(init.method + " " + path);
     return reply;
   };
   const result = await saveLooks([
@@ -764,19 +770,21 @@ it.each([
       part: { partType: "QuestionHeadline", partIndex: 0 } },
   ], { scope: "funnel", admin: ADMIN, fetch: race });
   const undoFrame = refuse === "part" && start !== "neither";
-  expect(restored).toEqual(new Set(undoFrame ? [themePath, framePath] : [themePath]));
+  // REQUESTS 2393. Only a committed frame can put both records back together.
+  const undoRequest = "PUT " + (undoFrame ? framePath : themePath);
+  expect(undo).toEqual([undoRequest]);
   if (start !== "both different") {
     expect(requests).toEqual([
       "GET " + themePath + "?looks=1", "GET " + framePath, "GET " + partPath,
       "PUT " + themePath,
       ...(start === "neither" ? [] : ["PUT " + framePath]),
       ...(refuse === "part" ? ["PATCH " + partPath] : []),
-      "PUT " + themePath, ...(undoFrame ? ["PUT " + framePath] : []),
+      undoRequest,
     ]);
   }
   expect(result.ok).toBe(false);
   expect(result.written).toEqual([]);
-  expect(result.conflict).toEqual({ url: target, status: 412, restored: restored.size });
+  expect(result.conflict).toEqual({ url: target, status: 412, restored: undoFrame ? 2 : 1 });
   expect.soft(await paint(item)).toBe(before);
   if (look) expect(funnelTheme().looks?.[role]?.[key]).toBe(look);
 });

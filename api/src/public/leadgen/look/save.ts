@@ -1054,7 +1054,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     o.onResponse?.({ ...q, headers }, response.status, undo);
     return response.status;
   };
-  for (const { record, request } of steps) {
+  for (const [index, { record, request }] of steps.entries()) {
     let status: number;
     let failedRead: ReadFailure | undefined;
     try { status = await send(record, request, false); } catch (error) {
@@ -1091,8 +1091,12 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       } catch { /* A failed restore must not prevent the remaining targets from being put back. */ }
     }
     if (status === 409 || status === 412) result.conflict = { url: record.url, status, restored: restored.size };
-    // A failed batch refuses every planned edit once, including those still in storage.
-    const unsaved = new Set(steps.map(step => step.edit));
+    // Include restored, failed and unsent edits once, even when an edit spans multiple records.
+    const retained = new Set(result.written.map(w => w.url));
+    const unsaved = new Set<Edit>();
+    for (const [i, step] of steps.entries()) {
+      if (i >= index || !retained.has(step.record.url)) unsaved.add(step.edit);
+    }
     const reason = failedRead?.message ?? (status ? `Could not save the changes (${status}). Reload and retry.`
       : "Could not save the changes. Check your connection and retry.");
     for (const item of unsaved) reject(item, reason, failedRead ? "read" : "write");

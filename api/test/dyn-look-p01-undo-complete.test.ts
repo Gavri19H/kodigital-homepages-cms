@@ -89,10 +89,11 @@ function drawn(html: string, role: string, key: string) {
   return token ? html.split(token + ":")[1]?.split(/[;}]/)[0] : colour;
 }
 
+// N1. Failed, unsent and restored edits are refused. A retained edit is reported in written.
 function expectNamed(result: SaveLooksResult, edits: LookChange[]) {
   const names = result.refused.map(r => [r.scope, r.targetId, r.role, r.key, r.part]);
   const expected = edits.flatMap(e => Object.keys(e.changes).map(key => [e.scope, e.targetId, e.role, key, e.part]));
-  expect.soft(names, "refused must name every edit once").toEqual(expect.arrayContaining(expected));
+  expect.soft(names, "refused must name each unsaved edit once").toEqual(expect.arrayContaining(expected));
   expect.soft(names).toHaveLength(expected.length);
 }
 
@@ -248,7 +249,7 @@ it("B1 · cut frame undo body cannot conceal an unrestored record", async () => 
   if (!isDeepStrictEqual(after.theme, before.theme)) missing.push(themePath);
   expect.soft(result.conflict?.restored, "count only records that came back").toBe(2 - missing.length);
   expect.soft(result.written.map(w => w.url).sort(), "name each unrestored record").toEqual(missing.sort());
-  expectNamed(result, edits);
+  expectNamed(result, missing.length === 2 ? [headline] : edits);
   if (!missing.length) expect(drawn(await page(), recolour.role, fill)).toBe("#112233");
 });
 
@@ -300,7 +301,7 @@ it.each(["old field only", "stored twice"])("B1 · failed undo keeps both batch 
   expect.soft(await visitorValues(), "visitor after failed undo").toEqual(visible);
   expect.soft(result).toMatchObject({ ok: false, conflict: { status: 409, url: sectionPath, restored: 0 } });
   expect.soft(new Set(result.written.map(w => w.url))).toEqual(new Set([framePath, themePath]));
-  expectNamed(result, edits);
+  expectNamed(result, [part, button]);
 });
 
 // N7. BASE red: a successful write followed by a lost response disappears
@@ -331,5 +332,7 @@ it.each([
   const remaining = Object.keys(before).filter(url => !isDeepStrictEqual(before[url], after[url]));
   expect(result.ok).toBe(false);
   expect.soft(result.written.map(w => w.url).sort(), "committed changes must not disappear from written").toEqual(remaining.sort());
-  if (remaining.length) expectNamed(result, [edit]);
+  // The response was lost after commit. A partial rollback still needs a retry.
+  const retained = remaining.includes(path) && (path !== framePath || remaining.includes(themePath));
+  expectNamed(result, retained ? [] : [edit]);
 });

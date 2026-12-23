@@ -1,5 +1,7 @@
 // B1, REQUESTS 2393. The first look can add phone padding to a bare
 // question card even when the header or progress bar keeps its colour.
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LOOK_VERSION } from "../src/admin/leadgen/record-etag";
 import { saveLooks } from "../src/public/leadgen/look/save";
@@ -205,5 +207,141 @@ describe.each(["versioned", "unversioned"])("B1 · ordinary %s frame save", mode
     expect(reply.status).toBe(400);
     expect(await reply.json()).toMatchObject({ error: "Validation failed" });
     expect(records()).toEqual(before);
+  });
+});
+
+// REQUESTS 2393. Exercise the frame route independently of saveLooks. Only a
+// specific revision of both columns may replace them with the stored texts.
+describe("B1 · frame restore", () => {
+  const pair = {
+    frame_config_json: JSON.stringify(header, null, 2) + "\n",
+    theme_json: " " + JSON.stringify(marked, null, 2),
+  };
+
+  async function openFrame() {
+    const reply = await send(ADMIN + framePath, { headers: LOOK_VERSION });
+    expect(reply.status).toBe(200);
+    const tag = reply.headers.get("ETag");
+    expect(tag).toBeTruthy();
+    const { frame_record } = await reply.json() as { frame_record: Record<string, string | null> };
+    expect(frame_record).toEqual(records());
+    return { tag: tag!, frame_record };
+  }
+
+  function sendFrame(body: object, match?: string, versioned = true) {
+    const headers = new Headers({ "Content-Type": "application/json", ...(versioned && LOOK_VERSION) });
+    if (match !== undefined) headers.set("If-Match", match);
+    return send(ADMIN + framePath, { method: "PUT", headers, body: JSON.stringify(body) });
+  }
+
+  async function expectRefusal(body: object, status: 400 | 412, match?: string, versioned = true) {
+    const before = records();
+    const version = variant().content_version;
+    const reply = await sendFrame(body, match, versioned);
+    expect(reply.status).toBe(status);
+    expect(records()).toEqual(before);
+    expect(variant().content_version).toBe(version);
+    if (status === 400) return reply.json();
+  }
+
+  it.each(["no version header", "missing If-Match", "wildcard"])("refuses %s", async fault => {
+    start(bare);
+    const { tag } = await openFrame();
+    const match = fault === "missing If-Match" ? undefined : fault === "wildcard" ? "*" : tag;
+    await expectRefusal({ restore: pair }, 412, match, fault !== "no version header");
+  });
+
+  it.each(["frame", "theme"])("refuses the old revision after only the %s changed", async column => {
+    const before = start(bare);
+    const { tag } = await openFrame();
+    const reply = column === "frame"
+      ? await put(framePath, { frame_config_json: { ...bare, section_slot: { ...bare.section_slot, padding: "m" } } }, true)
+      : await put(themePath, { looks: { headline: headline.changes } }, true);
+    expect(reply.status).toBe(200);
+    const after = records();
+    expect(after.frame_config_json !== before.frame_config_json).toBe(column === "frame");
+    expect(after.theme_json !== before.theme_json).toBe(column === "theme");
+    await expectRefusal({ restore: pair }, 412, tag);
+  });
+
+  it.each([
+    { fault: "ordinary field alongside restore", body: { restore: pair, frame_config_json: header } },
+    { fault: "missing frame key", body: { restore: { theme_json: pair.theme_json } } },
+    { fault: "missing theme key", body: { restore: { frame_config_json: pair.frame_config_json } } },
+    { fault: "extra key", body: { restore: { ...pair, extra: null } } },
+    { fault: "non-text frame", body: { restore: { ...pair, frame_config_json: header } } },
+    { fault: "non-text theme", body: { restore: { ...pair, theme_json: marked } } },
+  ])("refuses $fault", async ({ body }) => {
+    start(bare);
+    // Reject the wire shape before attempting to parse or validate either text.
+    expect(await expectRefusal(body, 400, (await openFrame()).tag)).toEqual({ error: "Validation failed" });
+  });
+
+  it.each([
+    { fault: "invalid frame", body: { restore: { ...pair, frame_config_json: JSON.stringify({
+      ...header, section_slot: { ...bare.section_slot, card: "invalid" },
+    }) } } },
+    { fault: "invalid theme", body: { restore: { ...pair, theme_json: JSON.stringify({ version: 2 }) } } },
+    { fault: "invalid theme look", body: { restore: { ...pair, theme_json: JSON.stringify({
+      looks: { headline: { "text.size": "invalid" } },
+    }) } } },
+  ])("refuses $fault", async ({ body }) => {
+    start(bare);
+    const error = await expectRefusal(body, 400, (await openFrame()).tag);
+    expect(error).toMatchObject({ error: "Validation failed" });
+  });
+
+  it.each([
+    { name: "both texts", original: pair },
+    { name: "null frame", original: { ...pair, frame_config_json: null } },
+    { name: "null theme", original: { ...pair, theme_json: null } },
+    { name: "both nulls", original: { frame_config_json: null, theme_json: null } },
+  ])("restores $name exactly, refreshes the visitor cache and issues a usable revision", async ({ original }) => {
+    db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+      .run(original.frame_config_json, original.theme_json, FUNNEL);
+    const opened = await openFrame();
+    const version = variant().content_version;
+    const changed = { ...bare, header: { enabled: true, background_role: "own_872341" } };
+    const saved = await sendFrame({ frame_config_json: changed }, opened.tag);
+    expect(saved.status).toBe(200);
+    expect(records().frame_config_json).not.toBe(original.frame_config_json);
+    expect(records().theme_json).not.toBe(original.theme_json);
+    expect(variant().content_version).toBe(version + 1);
+
+    const restored = await sendFrame({ restore: opened.frame_record }, saved.headers.get("ETag")!);
+    expect(restored.status).toBe(200);
+    expect(records()).toEqual(original);
+    expect(variant().content_version).toBe(version + 2);
+    const tag = restored.headers.get("ETag");
+    expect(tag).toBe(opened.tag);
+    expect(tag).not.toBe(saved.headers.get("ETag"));
+    const nextFrame = { version: 1, template: "header-footer", header: { enabled: true } };
+    const following = await sendFrame({ frame_config_json: nextFrame }, tag!);
+    expect(following.status).toBe(200);
+    expect(JSON.parse(records().frame_config_json)).toEqual(nextFrame);
+  });
+
+  it("keeps the stored pair out of an unversioned GET", async () => {
+    start(header, marked);
+    const reply = await send(ADMIN + framePath);
+    expect(reply.status).toBe(200);
+    const body = await reply.json();
+    expect(body).toHaveProperty("frame_config");
+    expect(body).not.toHaveProperty("frame_record");
+  });
+
+  it("only save.ts builds a restore body", () => {
+    // A valid restore is the sole key. Include shorthand, quoted keys and
+    // assignments to a request body, including in embedded editor scripts.
+    const buildsRestore = /\{\s*["']?restore["']?\s*[:,}]|\bbody\s*(?:\.restore|\[["']restore["']\])\s*=(?!=)/;
+    const builders: string[] = [];
+    for (const dir of ["src", "scripts"]) {
+      const root = join(import.meta.dirname, "..", dir);
+      for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+        if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+        if (buildsRestore.test(readFileSync(join(root, file), "utf8"))) builders.push(join(dir, file));
+      }
+    }
+    expect(builders).toEqual(["src/public/leadgen/look/save.ts"]);
   });
 });
