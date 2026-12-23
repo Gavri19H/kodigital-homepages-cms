@@ -119,7 +119,7 @@ const PREVIEW_CHIPS = `
   var CHIP_LOOK = 'display:inline-block;border:1px solid rgba(37,99,235,.45);border-radius:1em;padding:0 .45em;background:rgba(37,99,235,.08);color:inherit;font-size:.85em;line-height:1.35;max-width:100%;overflow-wrap:anywhere';
   function playSamplesOn() {
     var mode = document.querySelector('[data-play-mode="sample"]');
-    return !!mode && mode.getAttribute('aria-pressed') === 'true';
+    return !mode || mode.getAttribute('aria-pressed') === 'true'; // the Studio has no such switch: Play always uses samples there
   }
   function previewSample(quote, span) {
     var key = JSON.stringify([quote, span.var, span.format]);
