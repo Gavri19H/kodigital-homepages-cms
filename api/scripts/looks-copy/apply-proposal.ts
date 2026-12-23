@@ -21,8 +21,11 @@ export function isLocalAdmin(admin: string): boolean {
 }
 
 /** Preview a single change against an already opened record. */
-export const lookSaveBuilder: RequestBuilder = (ch, current) =>
-  saveLooks([ch], { scope: ch.scope, current, dryRun: true }).requests;
+export const lookSaveBuilder: RequestBuilder = (ch, current) => {
+  const { requests, refused } = saveLooks([ch], { scope: ch.scope, current, dryRun: true });
+  if (refused.length) throw new Error(refused.map(({ key, reason }) => `${key}: ${reason}`).join('\n'));
+  return requests;
+};
 
 export interface ApplyOptions {
   funnelId: string;

@@ -58,6 +58,8 @@ export function hereView(t: HereTarget): HereView {
 export function herePlan(t: HereTarget, changes: LookChanges): LookSaveRequest[] {
   const id = (t.section as { public_id?: unknown } | null)?.public_id;
   const current = { section: t.section, ...located(t) };
-  return saveLooks([{ scope: "part", targetId: String(id), part: t.part, role: t.role, changes }],
-    { scope: "part", current, dryRun: true }).requests;
+  const { requests, refused } = saveLooks([{ scope: "part", targetId: String(id), part: t.part, role: t.role, changes }],
+    { scope: "part", current, dryRun: true });
+  if (refused.length) throw new Error(refused.map(({ key, reason }) => `${key}: ${reason}`).join("\n"));
+  return requests;
 }
