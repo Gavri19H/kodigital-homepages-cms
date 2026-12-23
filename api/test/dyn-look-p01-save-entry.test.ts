@@ -462,6 +462,19 @@ it.each([
   }
 });
 
+// frameColour reads explicit hex overrides. With no override, read the
+// header background or the !important rule matching the rendered bar.
+async function paint(item: typeof header | typeof fill) {
+  const { drawn } = await frameColour(FUNNEL, item);
+  if (drawn !== undefined) return drawn;
+  const { html } = await visitorFrame(FUNNEL);
+  if (item.role === header.role) return /\.lg-header\{background-color:([^;}]+)/.exec(html)?.[1];
+  const bar = /\.lg-progress-fill\{background-color:var\(--lg-dyn-role-([\w-]+)/.exec(html)?.[1]
+    ?? /class="[^"]*\blg-frame-progress--role-([\w-]+)\b/.exec(html)?.[1];
+  const rule = html.split(".lg-frame-progress--role-" + bar + " .lg-progress-fill{background:")[1];
+  return rule?.match(/^(#[\da-f]+)!important/i)?.[1];
+}
+
 // B1w · A frame saved before the engine move can still carry an older
 // colour beside the funnel's own look. Preserve both the drawing and the look.
 type Refusal = 412 | 409 | 500 | "disconnect";
@@ -475,25 +488,27 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
   const frame = {
     version: 1, template: "header-footer",
     header: { enabled: true, background_role: header.colour.replace("#", "own_") },
-    ...(!frameOnly && { progress: { style: "bar", color_role: fill.colour.replace("#", "own_") } }),
+    ...(!frameOnly && { progress: { style: "bar", color_role: role === fill.role ? "accent" : fill.colour.replace("#", "own_") } }),
   };
   const theme = { looks: { [role]: { [key]: original }, headline: { "text.size": 27 } } };
   db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
     .run(JSON.stringify(frame), frameOnly ? null : JSON.stringify(theme), FUNNEL);
+  // S0 12:06Z. An old own-hex bar wins with !important until undo moves
+  // it into the theme. Use a role so the stored look paints the bar throughout.
   const read = async () => {
+    if (role === fill.role) return paint(item);
     const { html } = await visitorFrame(FUNNEL);
     return [390, 1280].map(width => visitorInk(html, field, width));
   };
   const before = await read();
-  // The bar's old !important fill can win before the batch (frame.ts).
-  // Compare its actual drawing independently of the stored look.
   if (role === fill.role) {
-    for (const ink of before) expect([original, item.colour]).toContain(ink);
+    expect(before).toBe(original);
+    expect((await frameColour(FUNNEL, item)).stored).toEqual(["accent", original]);
   } else {
     const initial = frameOnly ? item.colour : original;
     expect(before).toEqual([initial, initial]);
+    expect((await frameColour(FUNNEL, item)).stored).toEqual(frameOnly ? [item.colour] : [item.colour, original]);
   }
-  expect((await frameColour(FUNNEL, item)).stored).toEqual(frameOnly ? [item.colour] : [item.colour, original]);
   if (!frameOnly) expect(await frameColour(FUNNEL, other)).toEqual({ drawn: other.colour, stored: [other.colour] });
 
   const send = routerFetch(db);
@@ -570,7 +585,7 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
     { scope: "part", targetId: SEC.c, role: "headline", changes: { "text.size": 31 },
       part: { partType: "QuestionHeadline", partIndex: 0 } },
   ], { scope: "funnel", admin: ADMIN, fetch: race, versions });
-  expect(during).toEqual([changed, changed]);
+  expect(during).toEqual(role === fill.role ? changed : [changed, changed]);
   expect(result.ok).toBe(false);
   expect(frameRestored).toBe(true);
   if (!frameOnly) {
@@ -578,7 +593,7 @@ async function refusedColour(item: typeof header | typeof fill, refusal: Refusal
     expect(await frameColour(FUNNEL, other)).toEqual({ drawn: other.colour, stored: [other.colour] });
   }
   if (scenario === "another session") {
-    expect(await read()).toEqual([concurrent, concurrent]);
+    expect(await read()).toEqual(role === fill.role ? concurrent : [concurrent, concurrent]);
     expect(funnelTheme().looks[role][key]).toBe(concurrent);
     return;
   }
@@ -625,6 +640,53 @@ it("B1 · frame only background_role survives 412 with the original requests", a
   await refusedColour(header, 412, "frame only");
 });
 
+it.each(["stored twice", "old field only"].flatMap(start =>
+  ([500, "disconnect"] as const).map(refusal => ({ start, refusal })),
+))("B1 · applyProposal header from $start survives second theme $refusal", async ({ start, refusal }) => {
+  const twice = start === "stored twice";
+  const original = "#112233";
+  const frame = { version: 1, template: "header-footer", header: { enabled: true, background_role: "own_315478" } };
+  const theme = { looks: { [header.role]: { [header.key]: original } } };
+  db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+    .run(JSON.stringify(frame), twice ? JSON.stringify(theme) : null, FUNNEL);
+  const before = await paint(header);
+  expect(before).toBe(twice ? original : header.colour);
+
+  const send = routerFetch(db);
+  const writes: string[] = [];
+  const undoFailures: object[] = [];
+  let during: string | undefined;
+  const result = await applyProposal({
+    ...proposal(),
+    theme: { [header.role]: { [header.key]: "#872341" }, headline: { "text.size": 33 } },
+    counts: { rules: 2, exceptions: 0, themeKeys: 2, partKeys: 0, unmapped: 0 },
+  }, {
+    admin: ADMIN, funnelId: FUNNEL, dryRun: false, build: lookSaveBuilder,
+    async fetch(url, init) {
+      if (init?.method === "PUT") {
+        const path = new URL(String(url)).pathname;
+        writes.push(path);
+        if (writes.length === 3 && path.endsWith("/theme")) {
+          during = await paint(header);
+          if (refusal === "disconnect") throw new TypeError("Connection lost");
+          return new Response(null, { status: refusal });
+        }
+      }
+      return send(url, init);
+    },
+    log(line) {
+      if ("undo_failed" in line) undoFailures.push(line);
+    },
+  });
+  const root = "/api/admin/leadgen/funnels/" + FUNNEL;
+  expect(writes.slice(0, 3)).toEqual([root + "/theme", root + "/frame", root + "/theme"]);
+  expect(during).toBe("#872341");
+  expect(result.ok).toBe(false);
+  expect(undoFailures).toEqual([]);
+  expect.soft(await paint(header)).toBe(before);
+  if (twice) expect(funnelTheme().looks?.[header.role]?.[header.key]).toBe(original);
+});
+
 // B1w3 · Later part 412 for header old-only and both-different is covered by
 // "B1 · frame only background_role survives 412 with the original requests"
 // and "B1 · both stored background_role survives 412", respectively.
@@ -647,19 +709,7 @@ it.each([
   const theme = { looks: { headline: { "text.size": 27 }, ...(look && { [role]: { [key]: look } }) } };
   db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
     .run(JSON.stringify(frame), JSON.stringify(theme), FUNNEL);
-  // frameColour reads explicit hex overrides. With no override, read the
-  // header background or the !important rule matching the rendered bar.
-  const paint = async () => {
-    const { drawn } = await frameColour(FUNNEL, item);
-    if (drawn !== undefined) return drawn;
-    const { html } = await visitorFrame(FUNNEL);
-    if (role === header.role) return /\.lg-header\{background-color:([^;}]+)/.exec(html)?.[1];
-    const bar = /\.lg-progress-fill\{background-color:var\(--lg-dyn-role-([\w-]+)/.exec(html)?.[1]
-      ?? /class="[^"]*\blg-frame-progress--role-([\w-]+)\b/.exec(html)?.[1];
-    const rule = html.split(".lg-frame-progress--role-" + bar + " .lg-progress-fill{background:")[1];
-    return rule?.match(/^(#[\da-f]+)!important/i)?.[1];
-  };
-  const before = await paint();
+  const before = await paint(item);
   expect(before).toBeTruthy();
 
   const root = "/api/admin/leadgen";
@@ -727,6 +777,6 @@ it.each([
   expect(result.ok).toBe(false);
   expect(result.written).toEqual([]);
   expect(result.conflict).toEqual({ url: target, status: 412, restored: restored.size });
-  expect.soft(await paint()).toBe(before);
+  expect.soft(await paint(item)).toBe(before);
   if (look) expect(funnelTheme().looks?.[role]?.[key]).toBe(look);
 });
