@@ -353,26 +353,14 @@ export async function quotesPlacingSections(db: D1Database, sectionIds: readonly
   return results;
 }
 
-function studioFix(finding: LinkedFinding, model: CheckModel, screen?: CheckScreen): LinkedFinding {
+// A finding without a part is about the whole screen: its link names no question and opens the Section.
+function studioFix(finding: LinkedFinding, model: CheckModel): LinkedFinding {
   if (finding.fix_url) return finding;
-  let qid = finding.qid;
-  if (!qid && finding.tab && screen) {
-    // A dead end is recorded against the screen. Open the question whose Action
-    // can move it forward, falling back to an editable part for a copy-only screen.
-    let question: string | undefined, leaf: string | undefined, first: string | undefined;
-    walkNodes(screen.nodes, node => {
-      first ??= node.question_id;
-      if (!node.children?.length) leaf ??= node.question_id;
-      if (node.internal_field) question ??= node.question_id;
-    });
-    qid = question ?? leaf ?? first;
-  }
-  const target = { ...finding, qid };
-  let href = fixUrl(target, model);
+  let href = fixUrl(finding, model);
   if (href.startsWith("/admin/leadgen/sections/")) {
     href += (href.includes("?") ? "&" : "?") + "quote_id=" + encodeURIComponent(model.quote.public_id);
   }
-  return { ...target, fix_url: href };
+  return { ...finding, fix_url: href };
 }
 
 export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
@@ -393,9 +381,8 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
       findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [],
     ]);
     const owner = { quote: quote.public_id, quote_name: quote.quote_name };
-    const screens = new Map(model.screens.map(s => [s.section, s]));
     for (const finding of checks) {
-      if (wholeQuote) findings.push({ ...studioFix(finding, model, screens.get(finding.section ?? "")), ...owner });
+      if (wholeQuote) findings.push({ ...studioFix(finding, model), ...owner });
       else if (finding.section === section.public_id) findings.push({ ...finding, ...owner });
     }
     for (const finding of text) findings.push({ ...finding, ...owner });

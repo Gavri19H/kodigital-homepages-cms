@@ -5529,10 +5529,10 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       var after = label === 'Action';
       if (after) { label = 'Content'; }
       if (['Content', 'Style', 'Animation', 'Show when', 'Timing'].indexOf(label) === -1) { return false; }
+      // Only the Section has a Timing tab; with no part selected the tab is the Section's, not that of a screen left open.
+      if ((label === 'Timing' || !selectedNode()) && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
       var entry = visibleInspectorEntry();
       var button = entry && entry.querySelector('[data-insp-tab-btn="' + label + '"]');
-      // Only the Section has a Timing tab; with no part selected the tab is the Section's.
-      if (!button && (label === 'Timing' || !selectedNode()) && window.__studio && window.__studio.openSection) { return window.__studio.openSection(label); }
       if (!button) { return false; }
       button.click();
       var group = after && entry.querySelector('[data-insp-group$="/content/after"]');

@@ -318,8 +318,8 @@ export const sectionViewScript = String.raw`
     var screens = inspectorApi.screens;
     // A check's Fix link names the Section's tab (dynamic/check/fix-links.ts). Without a part (q) it means the Section, even
     // though the Studio has picked the first question by itself.
-    var search = window.location && window.location.search || '', tab = /[?&]tab=(timing|show%20when)(&|$)/.exec(search);
+    var search = window.location && window.location.search || '', tab = /[?&]tab=(content|timing|show%20when)(&|$)/.exec(search);
     if ((!tab || /[?&]q=/.test(search)) && (studio.selected() || !screens || screens.current() !== 'screen-settings')) return;
-    openSection(!tab ? 'Content' : tab[1] === 'timing' ? 'Timing' : 'Show when');
+    openSection(!tab || tab[1] === 'content' ? 'Content' : tab[1] === 'timing' ? 'Timing' : 'Show when');
   });
 }());`;
