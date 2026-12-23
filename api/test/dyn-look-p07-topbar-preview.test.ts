@@ -21,7 +21,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
   // The two checks of a section: planted answers, and how many were asked for and given.
   type Side = "save" | "publish";
   type Answer = { status: number; body: unknown; after?: number } | "fails";
-  let planted: Partial<Record<Side, Answer>> = {}, asked = 0, answered = 0;
+  let planted: Partial<Record<Side, Answer>> = {}, checks = { asked: 0, answered: 0 };
   let writes: { method: string; path: string; body: string }[] = [];
   let ask: (path: string, init: RequestInit) => Promise<Response>;
 
@@ -47,9 +47,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       headline_text: "Sample headline", subheadline_text: null, status: "active", continue_mode: "button", content_json: { components: [
         { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" }, { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }, ...more] } })).public_id);
     [used, unused] = [await section("Used screen"), await section("Lonely screen")];
-    const quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "Sample", verticals: ["Sample"], status: "active" });
-    await send("PUT", `/variants/${quote.funnels[0].variants[0].public_id}`, { pages: [{ name: "One", slots: [{ kind: "fixed", section_id: used }] }] });
     blocked = await section("Blocked screen", [{ type: "TextBlock", question_id: "q_copy", props: { text: "Dear {{nobody}}" } }]);
+    const quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "Sample", verticals: ["Sample"], status: "active" });
+    await send("PUT", `/variants/${quote.funnels[0].variants[0].public_id}`, { pages: [{ name: "One", slots: [{ kind: "fixed", section_id: used }] }, { name: "Two", slots: [{ kind: "fixed", section_id: blocked }] }] });
     browser = await chromium.launch();
   }, 120_000);
   afterEach(async () => { failPages = false; planted = {}; await page?.close(); });
@@ -62,7 +62,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
     page.setDefaultTimeout(8_000);
     if (first) await page.addInitScript(first);
     writes = [];
-    asked = answered = 0;
+    const mine = checks = { asked: 0, answered: 0 }; // a late answer to the page before counts there
     page.on("dialog", d => { d.accept().catch(() => {}); });
     await page.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
@@ -71,16 +71,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       if (failPages && req.method() !== "GET" && /\/preview$/.test(url.pathname)) return route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"no"}' });
       const side: Side | undefined = /\/check-save$/.test(url.pathname) ? "save" : /\/dyn\/check\/section\//.test(url.pathname) ? "publish" : undefined;
       const answer = side && planted[side];
-      if (side) asked++;
+      if (side) mine.asked++;
       if (answer) {
         if (answer !== "fails") await new Promise(done => setTimeout(done, answer.after ?? 0));
         await (answer === "fails" ? route.abort() : route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) })).catch(() => {});
-        answered++;
+        mine.answered++;
         return;
       }
       const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
       await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
-      if (side) answered++;
+      if (side) mine.answered++;
     });
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit`);
     await bar().getByText(/^used in \d+ quotes?$/i).waitFor();
@@ -120,9 +120,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
     /** Both checks have answered, and nobody asks again (the Studio asks 0.4 seconds after an edit). */
     const quiet = async () => {
       for (let still = 0, last = -1, i = 0; still < 8; i++) {
-        if (i > 120) throw new Error(`the checks do not come to rest: ${asked} asked, ${answered} answered`);
-        still = asked === answered && asked === last ? still + 1 : 0;
-        last = asked;
+        if (i > 120) throw new Error(`the checks do not come to rest: ${checks.asked} asked, ${checks.answered} answered`);
+        still = checks.asked === checks.answered && checks.asked === last ? still + 1 : 0;
+        last = checks.asked;
         await page.waitForTimeout(100);
       }
     };
