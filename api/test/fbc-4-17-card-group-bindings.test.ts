@@ -92,7 +92,7 @@ it.each(entries)("accounts for each drawn control of %s and checks every registe
   ));
   for (const control of drawn) {
     const rendered = panel.querySelector(`[data-insp-control="${control.id}"]`)!;
-    expect(rendered.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe(control.tab);
+    expect(rendered.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe(control.tab === "Action" ? control.id.endsWith("/show-when") ? "Show when" : "Content" : control.tab);
     expect(rendered.hasAttribute("data-insp-pending"), control.id).toBe(pending.includes(control.id));
   }
   for (const id of pending) expect(spec.pendingReasons?.[id]?.trim(), id).toBeTruthy();

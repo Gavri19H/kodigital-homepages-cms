@@ -163,13 +163,14 @@ it.each(buttons.map(item => [item.section, item.qid] as const))("%s %s: open and
   expect(valid(copy, saved.record)).toEqual([]);
 });
 
-it("draws every row with the catalogue label, the catalogue's On tap wording and only the chosen action's settings", async () => {
+it("draws every row with its label, the catalogue's wording of the actions and only the chosen action's settings", async () => {
   const copy = button("q_mxdyayfx_joze");
   const { row } = await open(copy, copy.node);
   for (const label of rowLabels) {
     const field = row(label);
     expect(field.getAttribute("data-insp-covered-by") ?? id("On tap"), label).toBe(id("On tap"));
-    expect(field.textContent.replace(/\s+/g, " "), label).toContain(label);
+    // The approved Button names this row "Action"; the catalogue's word for it is "On tap".
+    expect(field.textContent.replace(/\s+/g, " "), label).toContain(label === "On tap" ? "Action" : label);
     expect(field.querySelectorAll("[data-insp-input]"), label).toEqual([]);
     expect(field.querySelectorAll("label.form-label").map(el => el.textContent), label).toEqual([]);
   }

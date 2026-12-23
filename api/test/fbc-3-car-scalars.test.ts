@@ -30,7 +30,7 @@ function openCar(node: LeadgenComponentNode, live: boolean) {
   client.select(node);
   const panel = document.querySelector('[data-insp-entry="part-car"]')!;
   expect(panel.hidden).toBe(false);
-  panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
+  panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
   const field = panel.querySelector(`[data-insp-control="${reportName}"]`)!;
   expect(field.closest("[data-insp-tab]")?.hidden).toBe(false);
   const input = field.querySelector("[data-insp-input]")!;

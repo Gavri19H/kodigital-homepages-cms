@@ -103,7 +103,8 @@ function mount(id: string | null, read = vi.fn((path: string, init: RequestInit)
   const listeners: Record<string, ((detail?: unknown) => void)[]> = {};
   const local = vi.fn((): { qid: string; message: string }[] => []);
   const select = vi.fn((qid: string) => window.__LG_INSPECTOR__.select(qid === copy.question_id ? copy : null));
-  const window = { __LG_INSPECTOR__: { select: (_part: typeof copy | null) => {} } };
+  const openSection = vi.fn((_tab: string) => true);
+  const window = { __LG_INSPECTOR__: { select: (_part: typeof copy | null) => {} }, __studio: { openSection } };
   // Run the shipped studio.select/openTab adapters and engine tab handler.
   // The canvas selection supplies its picked node; all findings arrive through the admin router.
   runInNewContext([
@@ -114,12 +115,12 @@ function mount(id: string | null, read = vi.fn((path: string, init: RequestInit)
     state: {}, studioSectionState: () => ({ public_id: id, content: { components: [copy] } }),
     selectComponent: select, selectedNode: () => null, deleteSelectedWithUndo: vi.fn(), afterModelChange: vi.fn() });
   document.root.fire("DOMContentLoaded");
-  return { document, local, read, select, event: (name: string, detail?: unknown) => listeners[name]!.forEach(fn => fn(detail)),
+  return { document, local, read, select, openSection, event: (name: string, detail?: unknown) => listeners[name]!.forEach(fn => fn(detail)),
     lines: () => document.querySelectorAll("[data-check-rows] li"),
     row: (rule: string) => document.querySelector('[data-check-rule="' + rule + '"]')! };
 }
 
-it("opens a dead end’s exact part and Action tab, and links other screens with the correct quote and V2 context", async () => {
+it("opens Section › Timing for a dead end, and links other screens with the correct quote and V2 context", async () => {
   const dead = await section("Details", { type: "Stack", question_id: "stack", children: [copy] });
   const other = await section("Elsewhere", { ...copy, question_id: "other", props: { text: "{{unknown}}" } }, next);
   await shared(await section("Welcome", next));
@@ -135,9 +136,7 @@ it("opens a dead end’s exact part and Action tab, and links other screens with
   expect(row.getAttribute("data-level")).toBe("block");
   expect(ui.select).not.toHaveBeenCalled();
   expect(row.querySelector("[data-check-fix]")!.fire("click").defaultPrevented).toBe(true);
-  expect(ui.select).toHaveBeenCalledExactlyOnceWith("copy");
-  expect(ui.document.querySelector('[data-insp-entry="part-text"]')!.hidden).toBe(false);
-  expect(ui.document.querySelector('[data-insp-tab-btn="Action"]')!.getAttribute("aria-selected")).toBe("true");
+  expect(ui.openSection).toHaveBeenCalledExactlyOnceWith("Timing");
   const link = ui.row("raw_code").querySelector("a")!;
   const target = new URL(link.getAttribute("href")!, "https://studio.test");
   expect(target.pathname).toBe("/admin/leadgen/sections/" + other.public_id + "/edit");

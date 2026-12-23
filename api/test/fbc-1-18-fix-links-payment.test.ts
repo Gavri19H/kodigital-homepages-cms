@@ -205,28 +205,28 @@ it("links real section, part and payment findings on the same saved quote", asyn
   await write("PUT", "/dyn/l12/flow?quote_id=" + quote.public_id, { v: 1, screens: [{
     section: target.public_id, show_when: { match: "all", conditions: [{ when: "covered", op: "eq", value: true }] },
   }] });
-  // Moving the question into its own dependent screen makes the real L1-13 rule name the part to fix.
+  // Moving the question into its own dependent screen hides it; the rule to fix is the screen's, not the question's.
   await write("PATCH", "/sections/" + target.public_id, { content_json: { components: [{ ...question, question_id: "own" }] } });
   await place([target, payment]);
   const model = storedModel();
   const ctx = { db: env.DB };
   const findings = [...await deadEnds(model, ctx), ...await hiddenScreens(model, ctx), ...await check(model)];
   expect(findings.map(f => [f.rule, fixUrl(f, model)])).toEqual([
-    ["dead_end", `/admin/leadgen/sections/${target.public_id}/edit`],
-    ["hidden_screen", `/admin/leadgen/sections/${target.public_id}/edit?q=own&tab=action`],
+    ["dead_end", `/admin/leadgen/sections/${target.public_id}/edit?tab=timing`],
+    ["hidden_screen", `/admin/leadgen/sections/${target.public_id}/edit?tab=show%20when`],
     ["payment_keys", `/admin/leadgen/sections/${payment.public_id}/edit?q=pay-A_1&tab=content`],
   ]);
 });
 
-it("keeps all four tab words and falls back to the nearest valid editor for incomplete or invalid targets", () => {
+it("keeps every tab word and falls back to the nearest valid editor for incomplete or invalid targets", () => {
   const model = storedModel();
   const f: CheckFinding = { rule: "example", level: "warning", message: "Review this part", key: "example",
     section: "S_1-a", qid: "Q_2-b" };
   const sectionEdit = "/admin/leadgen/sections/S_1-a/edit";
   const partEdit = sectionEdit + "?q=Q_2-b";
   const quoteEdit = `/admin/leadgen/quotes/${quote.public_id}/edit`;
-  for (const tab of ["content", "style", "animation", "action"] as const) {
-    expect(fixUrl({ ...f, tab }, model)).toBe(partEdit + "&tab=" + tab);
+  for (const tab of ["content", "style", "animation", "show when", "action"] as const) {
+    expect(fixUrl({ ...f, tab }, model)).toBe(partEdit + "&tab=" + encodeURIComponent(tab));
   }
   expect(fixUrl(f, model)).toBe(partEdit);
   expect(fixUrl({ ...f, tab: "other" } as unknown as CheckFinding, model)).toBe(partEdit);
