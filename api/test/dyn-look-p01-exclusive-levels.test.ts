@@ -83,7 +83,7 @@ function drawing(levels: Levels, selector: string, width: Width, node?: Node) {
   const shared = declarations(page, selector, width);
   if (!node) return shared;
   const id = lookAttrs(node)["data-lg-look"];
-  const part = partLookSheet(LOOK_SCOPE, [node], bp, { design });
+  const part = partLookSheet(LOOK_SCOPE, [node], bp, { design, levels });
   return { ...shared, ...declarations(part, selector + `[data-lg-look="${id}"]`, width) };
 }
 
@@ -472,6 +472,6 @@ describe("controls", () => {
     const levels = { saved: { info_card: { "size.width": "80%" } } };
     const nodes = [{ type: card.type, props: { shadow: "none" } }];
     expect(nodesWithOldLooks(nodes, levels)).toBe(nodes);
-    expect(partLookSheet(LOOK_SCOPE, nodes, bp, { design })).toBe("");
+    expect(partLookSheet(LOOK_SCOPE, nodes, bp, { design, levels })).toBe("");
   });
 });
