@@ -551,3 +551,213 @@ describe("W20: the press saves the open funnel's own look, in no other store", (
   });
 });
 // ---- end TA2 -------------------------------------------------------------------------------------------------------------
+
+// ---- TA1 -----------------------------------------------------------------------------------------------------------------
+// W10, W27 and W28 have their planted breaks in their own test files: dyn-look-p05-offered (ST-184), -chips (ST-174),
+// -box (W27), -one-value (W28).
+
+/** One row fault, written short:
+ *    a<>b      the two options swapped            a>b    option a draws what option b draws       a>    option a draws nothing
+ *    @control  the look goes where that control's look goes      @kind   … to that element kind instead
+ *    k=>l      look key k written as l            later  its loop takes 5 s longer
+ *    -with     its second condition ignored       -own   only its own element kind, no companion   -next  its first companion is not reached */
+function faultOf(row: MapRow, how: string): MapRow {
+  const option = (name: string) => { expect(Object.keys(row.options), `${row.control} has the option`).toContain(name); return row.options[name]!; };
+  if (how === "-with") return JSON.parse(JSON.stringify(row), (k, v: unknown) => k === "with" ? undefined : v) as MapRow;
+  if (how === "-own") return without(row, () => false);
+  if (how === "-next") return without(row, (_, i) => i > 0);
+  if (how === "later") {
+    const key = "motion.loop.duration_ms", slow = (o: Obj) => ({ ...o, [key]: ((o[key] as number | undefined) ?? 0) + 5000 });
+    return { ...row, options: Object.fromEntries(Object.entries(row.options).map(([k, o]) => [k, "motion.loop.effect" in o ? slow(o) : o])) } as MapRow;
+  }
+  if (how.startsWith("@")) {
+    const to = how.slice(1);
+    return to.includes("/") ? { ...rowOf(to), control: row.control, entry: row.entry } : { ...row, role: to } as MapRow;
+  }
+  if (how.includes("=>")) { const [from, to] = how.split("=>") as [string, string]; return JSON.parse(JSON.stringify(row).replaceAll(`"${from}`, `"${to}`)) as MapRow; }
+  if (how.includes("<>")) { const [a, b] = how.split("<>") as [string, string]; option(a); option(b); return swapped(row, [a, b]); }
+  const [a, b] = how.split(">") as [string, string];
+  option(a);
+  return { ...row, options: { ...row.options, [a]: b ? option(b) : {} } };
+}
+
+// W02 core. Box height: 44/52/60 are the old field's own values (S0 line 1779), so a row that says 48 is the fault.
+const LANDED = entries(`
+  ST-178     | part-multi-select/style/gap-between-answers | 0.25rem<>2rem
+  HO-189     | part-email/style/box-corner-radius          | box.corners.all=>box.corners.tl
+  ST-218     | part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap | xs<>xl
+  box height | part-email/style/box-height                 | small<>medium`) as [string, string, string][];
+describe("W02: a row that came back stores another old value → flagged", () => {
+  for (const [item, control, how] of LANDED) it(`${item} ${control}: ${how}`, async () => {
+    const row = rowOf(control);
+    await planted(row, faultOf(row, how));
+  }, TIMEOUT);
+});
+
+// W02 (rows not mapped today), W11 to W16. The names are the old controls' stored values.
+const VARIANTS = entries(`
+  TR-149 | 1408 | part-choice/style/answers-per-row              | 1<>2
+  U246   | 1408 | part-multi-select/style/look                   | list_ticks<>pills
+  OL-46  | 1408 | part-picture-answers/style/look                | @part-choice/style/look
+  R7-095 | 1408 | part-choice/style/look                         | tall_cards>
+  ST-111 | 1408 | part-choice/style/look                         | list_circles>tall_cards
+  U279   | 1408 | part-picture-answers/style/look                | photo_band<>label_under
+  U297   | 1408 | part-picture-answers/style/label-style         | @answer_card
+  U453   | 1408 | part-yes-no/style/look                         | side_by_side<>stacked
+  U455   | 1408 | part-yes-no/style/yes-button/look              | @part-yes-no/style/no-button/look
+  U460   | 1408 | part-yes-no/style/no-button/look               | @part-yes-no/style/yes-button/look
+  B068   | 1408 | part-car/style/look                            | logo_tiles<>list_circles
+  B016   | 1408 | part-address/style/look                        | above<>underline
+  B030   | 1408 | part-amount/style/look                         | big>above
+  B111   | 1408 | part-contact/style/look                        | -own
+  B124   | 1408 | part-create-account/style/field-look           | @part-email/style/look
+  B125   | 1408 | part-create-account/style/labels               | @input
+  B173   | 1408 | part-defaults/fields/field-look                | -with
+  B174   | 1408 | part-defaults/fields/label                     | -next
+  B191   | 1408 | part-email/style/look                          | label_above<>underline
+  B206   | 1408 | part-free-text/style/look                      | label_above<>underline
+  B347   | 1408 | part-name/style/look                           | above<>underline
+  B362   | 1408 | part-number/style/look                         | big<>stepper
+  B376   | 1408 | part-number/style/live-line-look               | @input
+  B390   | 1408 | part-phone/style/look                          | label_above<>underline
+  B604   | 1408 | part-zip/style/look                            | above<>underline
+  U127   | 1408 | part-dropdown/style/look                       | closed>arrow
+  U368   | 1408 | part-slider/style/look                         | ruler<>stepper
+  U369   | 1408 | part-slider/style/value-shown                  | hidden>big_above
+  U043   | 1408 | part-button/style/look                         | text_link>fill
+  ST-085 | 1408 | part-button/style/look                         | outline>soft
+  U336   | 1408 | part-popup/style/button-look                   | @popup
+  U152   | 1408 | part-exit-offer/style/decline-as               | text_link>
+  B002   | 1408 | part-addon-offer/style/skip-as                 | text_link<>button
+  U164   | 1408 | part-foldout/style/look                        | lines<>plain
+  ST-087 | 1408 | part-foldout/style/look                        | cards>lines
+  U386   | 1408 | part-slides/style/move-between-slides-with     | tabs>dots
+  ST-088 | 1408 | part-slides/style/move-between-slides-with     | dashes<>arrows
+  U417   | 1408 | part-story/style/look                          | big_text<>card
+  B263   | 1408 | part-iconlist/style/look                       | tick_list<>cards
+  B587   | 1408 | part-trust/style/badges-look                   | pills<>stacked
+  B443   | 1408 | part-question-group/style/look                 | label_left_right<>label_above
+  B538   | 1408 | part-table/style/look                          | lines>
+  U115   | 1408 | part-divider/style/line                        | dashed>thin
+  U339   | 1408 | part-popup/style/close-button                  | none>
+  U003   | 1408 | part-answer-toast/style/look                   | soft<>solid
+  B236   | 1408 | part-highlight/style/look                      | card<>solid_panel
+  B328   | 1408 | part-loading-steps/style/look                  | checklist<>ring
+  B491   | 1408 | part-ring-loader/style/look                    | ring<>half
+  B510   | 1408 | part-scale/style/marker                        | pin>line
+  B456   | 1408 | part-rating/style/look                         | laurel>stars
+  B566   | 1408 | part-timer/style/digits-look                   | plain<>boxes
+  B427   | 1408 | part-plan-stages/style/tabs-look               | pills<>underline
+  U225   | 1408 | part-in-page-progress/style/look               | numbered<>dots
+  ST-133 | 1408 | part-in-page-progress/style/look               | segments>
+  U226   | 1408 | part-in-page-progress/style/labels             | hidden>under
+  U227   | 1408 | part-in-page-progress/style/done-steps         | tick>number
+  U229   | 1408 | part-in-page-progress/style/current-step       | state.picked.fill=>box.fill.colour
+  U018   | 1408 | part-beforeafter/style/look                    | slider<>side_by_side
+  U352   | 1408 | part-scratch/style/cover-pattern               | stripes>sparkles
+  B221   | 1408 | part-get-app/style/badge-look                  | store_badge<>button_look
+  B183   | 1408 | part-defaults/checkout-plans/plans-shown-as    | list>cards
+  B001   | 1408 | part-addon-offer/style/price-lines-look        | boxed<>plain
+  B407   | 1408 | part-plan-cards/style/price-look               | plain<>price_tag
+  B410   | 1408 | part-plan-cards/style/badge-look               | pill<>text_only
+  B411   | 1408 | part-plan-cards/style/ribbon-look              | band_above_card<>corner_tag
+  B185   | 1408 | part-defaults/checkout-plans/crossed-price     | strike>
+  B282   | 1408 | part-legal/style/links                         | brand_primary>
+  B137   | 1408 | part-cycle/style/lines                         | solid<>dashed
+  B533   | 1408 | part-subheadline/style/look                    | small_caps>plain
+  B588   | 1408 | part-trust/style/logos                         | greyed_out>original
+  U061   | 1408 | part-checkout/style/summary-look               | lines<>boxed
+  U064   | 1505 | part-checkout/style/card-fields                | boxed<>filled
+  ST-091 | 1505 | part-checkout/style/card-fields                | filled>funnel_default
+  B155   | 1408 | part-cycle/animation/lines                     | @chart_label
+  B523   | 1408 | part-scale/animation/marker                    | slides>at_value
+  U041   | 1408 | part-beforeafter/animation/handle-hint         | wiggles_until_first_touch>slides_once_show_moves
+  U242   | 1408 | part-in-page-progress/animation/current-step   | @progress_track
+  U384   | 1408 | part-slider/animation/while-dragging           | state.pressed.=>state.hover.
+  B601   | 1408 | part-trust/animation/logos                     | later`) as [string, string, string, string][];
+describe.skipIf(HELD)("W02, W11 to W16: an option drawn as another, on another element or not at all → flagged", () => {
+  for (const [item, line, control, how] of VARIANTS) it(`${item} HELD ${line}: ${control} ${how}`, async () => {
+    const row = rowOf(control);
+    await planted(row, faultOf(row, how));
+  }, TIMEOUT);
+
+  // These rows have no stored names in the map today, or one option only: the first two that differ.
+  it.each([["U418", "part-story/style/shows-progress-with"], ["B476", "part-reviews/style/more-style/star-style"], ["OL-38", "theme-progress/look/position-on-phones"],
+    ["U162", "part-exit-offer/animation/new-price"]])("%s HELD 1408: %s, two options swapped", async (_item, control) => {
+    const row = rowOf(control), two = pair(row);
+    expect(two, `${control} has two options that differ`).toBeDefined();
+    await planted(row, swapped(row, two!));
+  }, TIMEOUT);
+});
+
+// unmap. R8-186: one of the eight input parts left on its old field. CP-A04: one of the rows it stands for put back.
+describe.skipIf(HELD)("W11, W12 HELD 1408: a row put back to not mapped → the G2 check names it", () => {
+  const ROWS = [["R8-186", "part-name/style/look"], ["CP-A04", "part-car/style/look"]] as const;
+  it.each(ROWS)("%s %s", (_item, control) => {
+    expect(notMapped([control]), "mapped before the fault").toEqual([]);
+    expect(unmapped([control], () => notMapped([control]))).toEqual([control]);
+  }, TIMEOUT);
+});
+
+// W03: a mapped row written back to the list of rows that may stay unmapped.
+const LISTED = entries(`
+  CT-X57 | part-headline/style/width
+  HO-084 | part-choice/style/answer-height
+  TR-038 | part-headline/animation/how-it-appears
+  TR-070 | theme-progress/look/width
+  ST-024 | part-choice/style/answer-text
+  HO-089 | part-choice/style/pictures-and-icons-on-the-answers/size`) as [string, string][];
+describe.skipIf(HELD)("W03 HELD 1408: a row back on the X57 list → red at G2", () => {
+  let good: string[] = [], bad: string[] = [];
+  beforeAll(() => {
+    const controls = LISTED.map(([, c]) => c);
+    good = notMapped(controls);
+    bad = edited("src/public/leadgen/look/i5-g1-unmapped.txt", t => `${t.trimEnd()}\n${controls.map(c => `${c} | (x) planted | planted`).join("\n")}\n`, () => notMapped(controls));
+  }, TIMEOUT);
+  for (const [item, control] of LISTED) it(`${item} ${control}`, () => {
+    expect(good, "mapped, and off the list").not.toContain(control);
+    expect(bad).toContain(control);
+  });
+});
+
+// Markup values: the drawing takes them through look/reader.ts, so that is where the fault forgets them.
+const READ = "export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {\n";
+const unread = (reader: string) => reader.replace(READ, `${READ}  { const gone = ((globalThis as any).process?.env?.P05_DROP ?? "").split(",").filter(Boolean);
+    if (gone.length && looks) looks = Object.fromEntries(Object.entries(looks as any).map(([role, v]: any) => [role, isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => !gone.includes(role + " " + k.split("@")[0]))) : v])) as any; }
+`);
+const markupCells = (role: string, width: string, key: string, drop: boolean) =>
+  edited("src/public/leadgen/look/reader.ts", unread, () => cells(role, width, [key], drop ? [key] : [])).get(key)!;
+describe.skipIf(HELD)("W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red", () => {
+  it.each([["TR-102", "answer_card", "1280"], ["ST-210", "brand_strip", "390"], ["ST-090", "input", "390"], ["ST-089", "group_box", "390"]])("%s: %s at %s", (_item, role, width) => {
+    const good = markupCells(role, width, "place.variant", false), bad = markupCells(role, width, "place.variant", true);
+    expect(good.ok, `drawn before the fault: ${good.message.slice(0, 300)}`).toBe(true);
+    expect(bad.ok, "still green with its drawing taken away").toBe(false);
+  }, TIMEOUT);
+});
+
+/** A setting of the Content tab: filed as content, and it writes no look. */
+const contentFaults = (row: MapRow | undefined) => !row ? ["no such row"]
+  : [...(row.kind === "content" ? [] : [`kind ${row.kind || "empty"}`]), ...row.look, ...Object.values(row.options).flatMap(o => Object.keys(o)), ...(row.binding.fields ?? []).map(f => f.key)];
+describe.skipIf(HELD)("W11, W14, W16: content settings and the lists per element kind", () => {
+  it("CRB-006 HELD 742: the two Choice looks that change the part's type are one Content setting; planted: it writes a look key → red", () => {
+    const row = MAP_ROWS.find(r => r.entry === "part-choice" && ["Buttons", "Icon cards"].every(o => r.binding.valueMap.some(v => v.option === o)));
+    expect(contentFaults(row)).toEqual([]);
+    expect(contentFaults({ ...row!, look: ["place.variant"] } as MapRow)).toEqual(["place.variant"]);
+  });
+  it("U019 HELD 1505: where the handle starts is content; planted: written as a look key → red", () => {
+    const row = rowOf("part-beforeafter/style/handle-starts-at");
+    expect(contentFaults(row)).toEqual([]);
+    expect(contentFaults({ ...row, look: ["place.offset_x"] } as MapRow)).toEqual(["place.offset_x"]);
+  });
+  it("ST-158 HELD 1408: each element kind's list has every value its part draws; planted: one value gone → the part no longer offers it", () => {
+    const shape = "src/public/leadgen/look/shape.v2.json", run = () => vitest("test/dyn-look-p05-offered.test.ts", "exactly its own options");
+    const good = run();
+    expect(good.filter(t => !t.ok).map(t => t.title)).toEqual([]);
+    const bad = edited(shape, t => { const s = JSON.parse(t) as Obj, of = s.values["place.variant"].enum_per_role; of.answer_card = of.answer_card.filter((v: string) => v !== "pills"); return JSON.stringify(s); }, run);
+    expect(bad.filter(t => !t.ok).map(t => t.title).join()).toContain("part-choice/style/look");
+  }, TIMEOUT);
+  // The owner decides if there is a look for returning visitors at all (P05-R-03). R7-223 follows that answer.
+  it.todo("R6A-17 HELD 1505: planted: a returning visitor sees the first-visit look → red");
+  it.todo("R7-223 HELD 1505: planted: a theme used only by a look rule does not count as in use → red");
+});
+// ---- end TA1 -------------------------------------------------------------------------------------------------------------
