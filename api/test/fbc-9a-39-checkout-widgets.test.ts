@@ -249,7 +249,7 @@ async function accountEditor(initial = area(), usePublicId = false) {
   await vi.waitFor(() => expect(field.hasAttribute("data-insp-unavailable")).toBe(false));
   const selector = (root: MiniNode, label: string) => root.querySelectorAll("input, textarea")
     .filter(input => input.getAttribute("aria-label") === label);
-  const waits = () => selector(ui.document.querySelector('[data-insp-tab="Action"]')!, "Wait at most");
+  const waits = () => selector(ui.document.querySelector('[data-insp-tab="Content"]')!, "Wait at most");
   const inputs = (label: string) => selector(ui.slot, label);
   const stored = () => (db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'")
     .get(quote.id) as { json: string }).json;

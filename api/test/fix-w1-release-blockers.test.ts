@@ -172,7 +172,7 @@ describe("M2: Scratch card › Saved as › Unlock… opens the confirmation", (
     });
     const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
     expect(panel.hidden).toBe(false);
-    panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
+    panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
     const field = panel.querySelector(`[data-insp-control="${savedAs}"]`)!;
     expect(field.querySelector("input")!.disabled).toBe(true);
     field.querySelector("[data-insp-lock] button")!.click();

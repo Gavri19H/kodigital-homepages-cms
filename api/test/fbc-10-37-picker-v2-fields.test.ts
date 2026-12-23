@@ -213,17 +213,22 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("par
     expect(JSON.stringify(choice)).toBe(original);
   });
 
-  it("binds text revealed by a tab change without another part selection", () => {
+  it("binds text revealed by an opened group and by a tab change without another part selection", () => {
     const { choice } = copyParts();
     const ui = page();
     ui.client.populate(yesNo, choice);
     expect(ui.buttons(requiredMessage)).toHaveLength(0);
     const panel = ui.document.querySelector(`[data-insp-entry="${yesNo}"]`)!;
-    panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
+    ui.input(requiredMessage).closest("details")!.setAttribute("open", "");
     ui.visibilityChanged();
     expect(ui.client.textFields()).toContain(ui.input(requiredMessage));
     expect(ui.buttons(requiredMessage)).toHaveLength(1);
+    expect(ui.buttons(yes)[0]!.hidden).toBe(false);
+    panel.querySelector('[data-insp-tab-btn="Style"]')!.click();
+    ui.visibilityChanged();
+    expect(ui.buttons(requiredMessage)[0]!.hidden).toBe(true);
     expect(ui.buttons(yes)[0]!.hidden).toBe(true);
+    ui.input(requiredMessage).closest("details")!.removeAttribute("open");
     panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
     ui.visibilityChanged();
     expect(ui.buttons(requiredMessage)[0]!.hidden).toBe(true);

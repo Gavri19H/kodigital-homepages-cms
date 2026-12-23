@@ -123,7 +123,7 @@ it.each(entries)("accounts for every drawing of %s once, with the real shared co
   const document = miniDocument(panels);
   for (const control of drawn) {
     const field = document.querySelector('[data-insp-control="' + control.id + '"]')!;
-    expect(field.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe(control.tab);
+    expect(field.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"), control.id).toBe(control.tab === "Action" ? /\/(show|hide)-when$/.test(control.id) ? "Show when" : "Content" : control.tab);
     expect(field.hasAttribute("data-insp-pending")).toBe(pending.includes(control.id));
     const b = spec.bindings[control.id];
     if (b?.kind !== "scalar" || b.key.startsWith("existing:")) continue;

@@ -124,7 +124,7 @@ async function openEditor() {
   };
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
   expect(panel.hidden).toBe(false);
-  panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
+  panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
   const field = (id: string) => panel.querySelector(`[data-insp-control="${id}"]`)!;
   const report = field(reportName);
   async function openDialog(target = report) {

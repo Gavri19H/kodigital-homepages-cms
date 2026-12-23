@@ -273,12 +273,12 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("C4 
     ui.client.populate(button, node);
     expect(populated).toHaveBeenCalledTimes(1);
     expect(populated.mock.results[0]!.value).toEqual([ui.input(label)]);
-    ui.document.querySelector('[data-insp-tab-btn="Action"]')!.click();
     const group = ui.field(nested).closest("details")!;
+    // The row stands in Content too, in a closed group: opened, it is listed beside the label.
     group.removeAttribute("open");
-    expect(ui.client.textFields()).toEqual([]);
+    expect(ui.client.textFields()).toEqual([ui.input(label)]);
     group.setAttribute("open", "");
-    expect(ui.client.textFields()).toEqual([ui.input(nested)]);
+    expect(ui.client.textFields()).toEqual([ui.input(label), ui.input(nested)]);
     untouched(ui.client, node, original);
     const heading = part(21, 0);
     const headingBytes = JSON.stringify(heading);
