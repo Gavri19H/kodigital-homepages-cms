@@ -5,6 +5,15 @@
 //
 // Which kinds a press carries is the product's list look/funnel-look-roles.json. It is empty until a kind's last row
 // lands, so these tests set it; the last block checks the product's own list.
+//
+// What the red cases wait for on the first build of W20 (5d831338; part 1 = the toast, and the planner of the rest):
+//   per value · two funnels · part-amount · part-car · part-email on a saved theme · Email also restyles Phone
+//        P01: the funnel-scope write (saveLooks) and clearOld. The press writes the quote's part_looks until then.
+//   part-button · part-card     P07: studio-records.ts still takes promoteToSavedTheme (REQUESTS line 1476), then P01 as above.
+//   part-popup                  P06 C-3 (U346) brings its kind and its box (widgets/r6/p09.ts). HELD below.
+//   part-answer-toast           P06 C-4 (U015): its look goes to the funnel's own popup look. HELD below; until then dyn.toast.
+//   old data reads as the theme's look       P01: the steward reads part_looks at funnel level (D-19, S0 line 1402).
+//   a per-screen setting (R8-171, two cases)  P01 S1: section scope for frame settings, then P06 A-4.
 import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +29,10 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const kinds = vi.hoisted(() => [] as string[]);
 vi.mock("../src/public/leadgen/look/funnel-look-roles.json", () => ({ default: kinds }));
+const PRODUCT_LIST = new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url);
+/** Cases of the popup kind switch on by themselves when the product carries that kind. */
+const POPUP_HELD = process.env.P05_RUN_HELD !== "1" && process.env.P05_FINAL !== "1"
+  && !(existsSync(PRODUCT_LIST) && (JSON.parse(readFileSync(PRODUCT_LIST, "utf8")) as string[]).includes("popup"));
 const LISTED = ["input", "answer_card", "button", "info_card", "popup"], TIMEOUT = 400_000;
 
 const read = (o: unknown, path: string) => path.split(".").reduce<any>((v, k) => v?.[k], o);
@@ -37,6 +50,8 @@ const lost = (before: Entry, after: Entry | undefined, carried: string[]) => {
 const unlanded = (list: readonly string[], rows: readonly MapRow[]) =>
   rows.filter(r => !r.kind && r.binding.kind && rowRoles(r).some(role => list.includes(role))).map(r => r.control);
 
+/** { look: "outline", corners: "square" } of a toast at the theme's own places (Themes › Short messages). */
+const TOAST_VALUES = { style: "outline", corner: "square" };
 const FA = "props.dyn.field_appearance", BORDER = `${FA}.border_colour`, FILL = `${FA}.box_fill`;
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the press of the whole funnel look", () => {
@@ -182,10 +197,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     ["part-button", "button", { "design_overrides.buttonBackground": "accent" }],
     ["part-card", "info_card", { "props.radius": "xl" }],
     ["part-email", "input", { [BORDER]: "brand_primary" }],
+  ] as const;
+  const POPUPS = [
     ["part-answer-toast", "popup", { "props.dyn.answer_toast": { look: "outline", corners: "square" } }],
     ["part-popup", "popup", null], // the whole screen's settings, as the fixture has them
   ] as const;
-  it.each(PRESSES)("a funnel on a saved theme, %s: the theme and the other funnel stay, this funnel gets the look", async (entry, role, values) => {
+  type Press = readonly [entry: string, role: string, values: Entry | null];
+  const pressed = async (entry: string, role: string, values: Entry | null) => {
     const node = values && (entry === "part-answer-toast" ? editor.part(entry) : only(entry, values));
     if (entry === "part-answer-toast") { put(node!, "props.dyn.answer_toast", values!["props.dyn.answer_toast" as never]); editor.setPart(entry, node!); }
     const drawn = values && entry !== "part-answer-toast", plain = drawn ? part(entry, 1) : null; // a toast and a pop-up are not drawn at first
@@ -200,6 +218,27 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
       expect.soft(between(before[1], 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
       expect(between(before[0], 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
     }
+  };
+  it.each<Press>(PRESSES)("a funnel on a saved theme, %s: the theme and the other funnel stay, this funnel gets the look", pressed, TIMEOUT);
+  it.skipIf(POPUP_HELD).each<Press>(POPUPS)("HELD until popup is in funnel-look-roles.json · a funnel on a saved theme, %s: the theme and the other funnel stay, this funnel gets the look", pressed, TIMEOUT);
+
+  // W20 part 1. The old press wrote the saved theme here, so the base is this case's planted fault.
+  it("the toast press before its kind is listed: the funnel's own toast settings beside its saved theme, and nothing else", async () => {
+    kinds.length = 0;
+    const node = editor.part("part-answer-toast"), was = own(first), other = own(second), theme = await saved(), looks = entries();
+    expect(was.theme_id, "the funnel stands on the saved theme").toBe(editor.ids.theme);
+    put(node, "props.dyn.answer_toast", { look: "outline", corners: "square" });
+    editor.setPart("part-answer-toast", node);
+    await press("part-answer-toast", first);
+    const now = own(first);
+    expect.soft(await saved(), "the saved theme").toBe(theme);
+    expect.soft(own(second), "the other funnel's record").toEqual(other);
+    expect.soft(asked.join("\n"), "the question").toMatch(/Parts that set their own look keep it\.$/);
+    expect.soft(asked.join("\n"), "the question names no saved theme").not.toMatch(/saved theme/i);
+    expect.soft(now.dyn?.toast, "the pressed values").toMatchObject(TOAST_VALUES);
+    const { toast: _now, ...dyn } = now.dyn ?? {}, { toast: _was, ...dynWas } = was.dyn ?? {};
+    expect({ ...now, dyn }, "every other value of the funnel, its saved theme included").toEqual({ ...was, dyn: dynWas });
+    expect(entries(), "the quote's stored looks").toEqual(looks);
   }, TIMEOUT);
 
   // Values beside a deleted theme draw nothing, so a press must not bring them back to life.
@@ -232,13 +271,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   it("a kind that is not in the list: today's write, and nothing else", async () => {
     kinds.length = 0;
     old({ "part-phone": { [`${FA}.icon_colour`]: "accent" } });
-    only("part-email", { [BORDER]: "brand_primary", [FILL]: "accent" });
+    const node = only("part-email", { [BORDER]: "brand_primary", [FILL]: "accent" }), before = await draw(first, [node]);
     const theme = await saved(), funnels = [own(first), own(second)];
     await press("part-email", first);
     expect(entries()["part-phone"], "another kind's old look").toEqual({ [`${FA}.icon_colour`]: "accent" });
     expect([held(entries()["part-email"], BORDER), held(entries()["part-email"], FILL)]).toEqual(["brand_primary", "accent"]);
     expect([own(first), own(second)]).toEqual(funnels);
     expect(await saved()).toBe(theme);
+    expect(between(before, 0, await draw(first, [editor.part("part-email")])), "the pressed part draws the same").toEqual([]);
+    expect(between(before, 0, await draw(first, [only("part-email", {})])), "a part without its own look draws the pressed one").toEqual([]);
   }, TIMEOUT);
 
   it("old data reads as the theme's look, a part's own value as different here", async () => {
@@ -317,9 +358,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
 });
 
 describe("W20: the product's list of carried kinds", () => {
-  const file = new URL("../src/public/leadgen/look/funnel-look-roles.json", import.meta.url);
   it("names only kinds whose every row has landed", () => {
-    expect(unlanded(JSON.parse(readFileSync(file, "utf8")), MAP_ROWS)).toEqual([]);
+    expect(unlanded(JSON.parse(readFileSync(PRODUCT_LIST, "utf8")), MAP_ROWS)).toEqual([]);
   });
   it("planted: a listed kind with one row not landed is named", () => {
     const row = MAP_ROWS.find(r => r.control === "part-email/style/border-colour")!;
