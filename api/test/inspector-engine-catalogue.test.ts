@@ -249,6 +249,11 @@ function withContentAdditions(control: CatalogueControl): CatalogueControl {
 
 // S7 F4 (CR-S7-1): the one Pixel connection adds a tab before "Web address" and its platforms to the search words.
 function withEntryAdditions(entry: CatalogueEntry): CatalogueEntry {
+  // P07 M3: the approved outline names this part "Slides" (catalogue patch of 20-content.js); once approved, the name is already there.
+  if (entry.id === "part-slides" && entry.name !== "Slides") {
+    expect(entry.name).toBe("Slides (carousel)");
+    return { ...entry, name: "Slides" };
+  }
   if (entry.id !== "scr-connections" || entry.tabs.includes("Pixel")) return entry;
   const tabs = [...entry.tabs];
   tabs.splice(tabs.indexOf("Web address"), 0, "Pixel");
