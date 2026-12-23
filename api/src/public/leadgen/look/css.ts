@@ -782,7 +782,9 @@ function fieldEdges(out: string[], selectors: string[], decls: Decl[], design?: 
     const variable = `--lg-field-${property}`;
     values.push([variable, value]);
     const free = selectors.map(sel => `${sel}:not(${except})`);
-    out.push(`${free.join(",")}{${property}:var(${variable})}`);
+    // Only padding and corners must beat inline field styles. Borders defer to focus and wrong answers.
+    const priority = property.startsWith("padding-") || property.endsWith("-radius") ? "!important" : "";
+    out.push(`${free.join(",")}{${property}:var(${variable})${priority}}`);
   }
   if (values.length) out.push(rule(selectors, values));
   return rest;

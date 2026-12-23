@@ -12,7 +12,9 @@ import { setup, teardown, type Check7Harness } from "./helpers/dyn-look-check7-p
 const TIMEOUT = 120_000;
 const PARTS = ["name", "address", "amount", "dropdown", "email", "phone", "date",
   "button", "get-app", "card", "picture-answers"] as const;
-type Part = typeof PARTS[number];
+const FIELDS = ["email", "free-text", "phone", "zip", "number", "date", "dropdown", "amount"] as const;
+type Part = typeof PARTS[number] | typeof FIELDS[number];
+type Overrides = LeadgenComponentNode["design_overrides"];
 
 let browser: Promise<Browser> | undefined;
 afterAll(async () => {
@@ -22,18 +24,25 @@ afterAll(async () => {
 
 // Check 7 stores one Studio tile per section, preceded by a heading. Open just that
 // section as the first screen so the visitor runtime decorates its actual controls.
-function draw(h: Check7Harness, part: Part, looks?: Looks): string {
+function draw(h: Check7Harness, part: Part, looks?: Looks, overrides?: Overrides): string {
   const input = structuredClone(h.everyPart!.input);
   const screen = input.sections.find(s => s.section.section_name === `part-${part}`)!;
   input.sections = [{ ...screen, position: 0 }];
   delete input.pages;
   const content = JSON.parse(screen.section.content_json) as { components: LeadgenComponentNode[] };
   const node = content.components[1]!;
-  if (part === "phone" || part === "date") {
+  if (overrides) {
+    // B7-7 uses a part look on the original control, without the Number unit proxy.
+    if (part === "number") delete node.props?.dyn;
+    node.design_overrides = overrides;
+    node.look = looks;
+  } else if (part === "phone" || part === "date") {
     const dyn = part === "date" ? { input_look: { clear_button_box: true } }
       : { phone_country: { country: { picker: "flag_and_code", starts_in: "united_states",
         countries_offered: [{ iso: "US", pattern: "nanp" }, { iso: "IL", pattern: "il" }] } } };
     node.props = { ...node.props, dyn };
+  }
+  if (overrides || part === "phone" || part === "date") {
     expect(validateSectionContent(content, "button").errors, part).toEqual([]);
     screen.section.content_json = JSON.stringify(content);
   }
@@ -43,16 +52,17 @@ function draw(h: Check7Harness, part: Part, looks?: Looks): string {
       page_bg: "#FFFFFF", card: "#FFFFFF", text: "#202030" },
     typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
     controls: { field_height: "medium", button_size: "m", corners: "rounded", field_focus_role: "accent",
-      ...(part === "email" && { field_look: "underline" }) },
+      ...(part === "email" && !overrides && { field_look: "underline" }) },
   };
-  input.funnel.theme_json = JSON.stringify({ theme_id: h.themeId, engine: "dyn", looks });
+  input.funnel.theme_json = JSON.stringify({ theme_id: h.themeId, engine: "dyn", looks: overrides ? undefined : looks });
   return h.today.page(input, record);
 }
 
 // load serves the local engine and packs (including the country picker and date
 // controls). All remaining requests stay offline, including fonts and pictures.
-async function visit<T>(width: Width, part: Part, looks: Looks | undefined, read: (page: Page) => Promise<T>) {
-  const html = draw(await setup(), part, looks);
+async function visit<T>(width: Width, part: Part, looks: Looks | undefined, read: (page: Page) => Promise<T>,
+  overrides?: Overrides) {
+  const html = draw(await setup(), part, looks, overrides);
   const page = await (await (browser ??= chromium.launch())).newPage({ viewport: VIEWPORTS[width] });
   try {
     page.setDefaultTimeout(5_000);
@@ -81,6 +91,20 @@ const AMOUNT = "input.lg-currency-input";
 const CORNERS = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"];
 const SPACE = { "place.above": 23, "place.below": 29 };
 
+async function checkBorder(field: Locator) {
+  await field.blur();
+  const [rest] = await style(field, "border-color");
+  await field.focus();
+  expect(await field.evaluate((el: any) => el.matches(":focus"))).toBe(true);
+  const [focus] = await style(field, "border-color");
+  await field.blur();
+  await field.evaluate((el: any) => el.setAttribute("aria-invalid", "true"));
+  const [wrong] = await style(field, "border-color");
+  expect({ rest, focus, wrong }).toEqual({
+    rest: "rgb(120, 81, 169)", focus: "rgb(41, 79, 183)", wrong: "rgb(197, 49, 66)",
+  });
+}
+
 for (const width of WIDTHS) {
   describe(`B7-1 · field border at ${width} (2208)`, () => {
     for (const [part, selector] of [
@@ -89,18 +113,7 @@ for (const width of WIDTHS) {
     ] as const) {
       it(`${part} shows the pick at rest, then the focus and wrong-answer colours`, async () => {
         await visit(width, part, { input: { "box.border.colour": "#7851A9" } }, async page => {
-          const field = await visible(page, selector);
-          await field.blur();
-          const [rest] = await style(field, "border-color");
-          await field.focus();
-          expect(await field.evaluate((el: any) => el.matches(":focus"))).toBe(true);
-          const [focus] = await style(field, "border-color");
-          await field.blur();
-          await field.evaluate((el: any) => el.setAttribute("aria-invalid", "true"));
-          const [wrong] = await style(field, "border-color");
-          expect({ rest, focus, wrong }).toEqual({
-            rest: "rgb(120, 81, 169)", focus: "rgb(41, 79, 183)", wrong: "rgb(197, 49, 66)",
-          });
+          await checkBorder(await visible(page, selector));
         });
       }, TIMEOUT);
     }
@@ -239,3 +252,41 @@ it("B7-6 · without a stored look the same parts emit byte-identical CSS", async
   expect(createHash("sha256").update(JSON.stringify(sheets)).digest("hex"))
     .toBe("59afadd48f78315e271f3b2ae0d50ed35d89b2d8e004ab54bce02ba434ebef37");
 }, TIMEOUT);
+
+for (const width of WIDTHS) {
+  describe(`B7-7 · part looks with old field settings at ${width}`, () => {
+    for (const part of FIELDS) {
+      for (const [setting, size, height] of [
+        ["Small", { height: "small" }, 44],
+        // Amount draws no old Height: 44 with either choice, on the release before too.
+        ["Large", { height: "large" }, part === "amount" ? 44 : 60],
+        ["cleared Small", {}, 44],
+      ] as const) {
+        it(`${part} with ${setting} draws 5px above and below at ${height}px high`, async () => {
+          // Clearing Small moves its minimum to the part look and leaves size: {}.
+          const input = { "box.pad.top": 5, "box.pad.bottom": 5,
+            ...(!("height" in size) && { "size.min_height": 44 }) };
+          await visit(width, part, { input }, async page => {
+            const field = await visible(page, part === "dropdown" ? DROPDOWN : part === "amount" ? AMOUNT : "input.lg-input");
+            expect({
+              padding: await style(field, "padding-top", "padding-bottom"),
+              height: Math.round((await field.boundingBox())!.height),
+            }).toEqual({ padding: ["5px", "5px"], height });
+          }, { size });
+        }, TIMEOUT);
+      }
+    }
+
+    it("dropdown with old pill corners draws four 9px corners", async () => {
+      await visit(width, "dropdown", { input: { "box.corners.all": 9 } }, async page => {
+        expect(await style(await visible(page, DROPDOWN), ...CORNERS)).toEqual(["9px", "9px", "9px", "9px"]);
+      }, { corners: "pill" });
+    }, TIMEOUT);
+
+    it("email with Small keeps the rest, focus and wrong-answer colours", async () => {
+      await visit(width, "email", { input: { "box.border.colour": "#7851A9" } }, async page => {
+        await checkBorder(await visible(page, 'input[type="email"].lg-input'));
+      }, { size: { height: "small" } });
+    }, TIMEOUT);
+  });
+}

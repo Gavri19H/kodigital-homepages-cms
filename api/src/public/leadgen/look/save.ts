@@ -1052,13 +1052,16 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     }
     const headers = writeHeaders(record);
     q.headers = headers;
-    let response: Response;
+    let response: Response | undefined;
     try {
       response = await o.fetch(base + url, { method: q.method, headers, body: JSON.stringify(q.body) });
-    } catch {
-      // A lost response may follow a commit. Never adopt an unacknowledged revision for another write.
+    } catch { /* A lost reply and a failed refresh can both follow a commit. */ }
+    if (!response || response.status >= 500) {
+      const status = response?.status ?? 0;
+      if (response) o.onResponse?.({ ...q, headers }, status, undo);
+      // Read only for accounting. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
-      if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : 0;
+      if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
       if (!sameVersion(stored?.version, version)) {
         // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
         if (record.frameRecord) {
@@ -1067,7 +1070,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
           lostWrite(record, !!now && now.frame_config_json === record.frameRecord.frame_config_json);
         } else lostWrite(record, sameVersion(stored?.version, record.beforeVersion));
       }
-      return 0;
+      return status;
     }
     const tag = response.headers.get("ETag");
     // A frame shows theme values. Carry forward only versions accepted by our own writes, including undo.
