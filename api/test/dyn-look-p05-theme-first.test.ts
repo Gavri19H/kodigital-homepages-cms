@@ -140,9 +140,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   }
 
   /** Picks another value of one of the part's own Style settings, as a person does, and does not save it. */
-  async function edit(entry: string) {
+  async function edit(entry: string, pick?: string) {
     await editor.tab("Style");
-    const other = editor.page.locator(`[data-insp-control^="${entry}/style/"]:not([data-insp-control$="look-for-the-whole-funnel"]) button[aria-pressed="false"]:visible:enabled`).first();
+    const other = editor.page.locator(pick ?? `[data-insp-control^="${entry}/style/"]:not([data-insp-control$="look-for-the-whole-funnel"]) button[aria-pressed="false"]:visible:enabled`).first();
     await other.click();
     await expect.poll(() => editor.page.locator("#lg-section-save").isEnabled(), { message: "the editor has something to save", timeout: 5_000 }).toBe(true);
   }
@@ -436,19 +436,30 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     expect(about(between(before, 0, await draw(first, [plain])), /^flex-basis/), "another part takes the layout").not.toEqual([]);
   }, TIMEOUT);
 
-  // S0 line 2045: a press takes the stored part, so with unsaved edits it writes nothing and says why. After a press the editor
-  // holds the section as it is stored now, so the next Save is not refused (412). Planted: today's press, which writes at once.
+  // S0 line 2045, the proposal of line 2035: the press of a LISTED kind moves the stored part's value, so with unsaved edits it
+  // writes nothing and says why; after a press the editor holds the section as it is stored now, so the next Save is not refused
+  // (412). Planted: today's press, which writes at once. A kind that is not listed keeps today's press.
   const UNSAVED = "Save the section first, then use its look.";
   const SAVES = [["part-email", { [BORDER]: "brand_primary" }], ["part-button", { "design_overrides.buttonBackground": "accent" }]] as [string, Entry][];
   const shipped = () => kinds.splice(0, kinds.length, ...JSON.parse(readFileSync(PRODUCT_LIST, "utf8")));
-  it.each(SAVES)("%s, a press with unsaved edits: nothing is written and the box says to save first", async (entry, values) => {
-    shipped();
+  it.each(SAVES)("%s as a listed kind, a press with unsaved edits: nothing is written and the box says to save first", async (entry, values) => {
     only(entry, values);
     const before = await everything();
     await press(entry, first, "use", () => edit(entry));
     expect.soft(await everything(), "the funnels, the saved theme, the parts and the old store").toBe(before);
     expect.soft(await editor.page.getByText(UNSAVED, { exact: true }).filter({ visible: true }).count(), "the message is on screen").toBeGreaterThan(0);
     expect(await editor.page.locator("#lg-section-save").isEnabled(), "the edit is still there to save").toBe(true);
+  }, TIMEOUT);
+
+  it("today's press, its kind not listed, with unsaved edits: it gives the part as the editor holds it and leaves the stored part alone", async () => {
+    kinds.length = 0;
+    only("part-email", { [BORDER]: "brand_primary" });
+    const part = editor.part("part-email"), WIDTH = "design_overrides.size.width";
+    await press("part-email", first, "use", () => edit("part-email", '[data-insp-control="part-email/style/width"] [data-insp-option="Small"]'));
+    expect.soft([BORDER, WIDTH].map(path => held(entries()["part-email"], path)), "the saved value and the unsaved one").toEqual(["brand_primary", "s"]);
+    expect.soft(editor.part("part-email"), "the stored part").toEqual(part);
+    await editor.save();
+    expect(read(editor.part("part-email"), WIDTH), "the edit can still be saved").toBe("s");
   }, TIMEOUT);
 
   const thenSave = async (entry: string, values: Entry) => {
