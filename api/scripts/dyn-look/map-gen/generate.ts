@@ -26,7 +26,7 @@ const json = <T>(file: string, none?: T): T => none !== undefined && !existsSync
 const text = (rows: readonly unknown[]) => rows.length ? `[\n${rows.map(r => JSON.stringify(r)).join(",\n")}\n]\n` : "[]\n";
 const listed = (base: BaseRow, row: MapRow, why: string): MapRow => ({
   control: row.control, entry: row.entry, binding: codeBinding(controls().find(u => u.control === row.control)!),
-  kind: "", look_kind: "", role: base.kind === "" ? base.role ?? "" : "", look: [], options: {}, desktop: false, why, owner: base.owner,
+  kind: "", look_kind: "", role: "", look: [], options: {}, desktop: false, why, owner: base.owner,
 });
 
 export const passes = (row: MapRow, landed: Record<string, Proof>) => landed[row.control]?.hash === rowHash(row);
@@ -70,7 +70,8 @@ export function generate(candidates: boolean) {
     else if (guarded && !held) faults.push(`${u.control}: a guarded behaviour row is refiled only by the run that lands its mapping row, and nothing proves it`);
     else {
       report.push(`${held ? "held" : "unproven"} ${u.control}: ${why}`);
-      rows.push(carried || guarded ? today : listed(was, row, why));
+      // A row held back by X20 names its element and its measured difference: it stays as it is until its rule lands.
+      rows.push(carried || guarded || (was.kind === "" && was.role) ? today : listed(was, row, why));
     }
   }
   for (const control of Object.keys(base)) if (!controls().some(u => u.control === control)) faults.push(`${control}: base-rows.json names no control of the catalogue`);
