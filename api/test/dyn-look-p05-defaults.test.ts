@@ -45,7 +45,8 @@ const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1
 const HELD = !READER.with && !RUN_ALL;
 const unmapped = (control: string) => !RUN_ALL && MAP_ROWS.find(r => r.control === SHAPES + control)?.kind !== "look";
 const not = (control: string) => `${SHAPES}${control} is not mapped yet`;
-const HELD_ITEMS: Record<string, [why: string, held: boolean]> = { B176: ["line 1584", HELD], B178: [not("borders"), unmapped("borders")], B179: [`line 848, ${not("shadows")}`, unmapped("shadows")], B180: [`line 849, ${not("spacing")}`, unmapped("spacing")] };
+const WAITS = (control: string) => `line 1584, ${SHAPES}${control} waits until the product reads "with"`;
+const HELD_ITEMS: Record<string, [why: string, held: boolean]> = { B176: [WAITS("corners"), HELD], B178: [not("borders"), unmapped("borders")], B179: [`line 848, ${not("shadows")}`, unmapped("shadows")], B180: [`line 849, ${not("spacing")}`, unmapped("spacing")] };
 const HEIGHT = "part-defaults/buttons/exact-sizes/height", HEIGHT_PATH = "button_defaults.min_height_px";
 const heightHeld = !RUN_ALL && !MAP_ROWS.some(r => r.control === HEIGHT && r.kind === "look" && rowRoles(r).length > 1);
 
@@ -163,7 +164,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
     expect(wrong.slice(0, 20), `${wrong.length} differences`).toEqual([]);
   }, TIMEOUT);
 
-  it.skipIf(HELD)(`${HELD ? "HELD line 1584 · " : ""}B177 the exact size: it draws what the step of the same size draws, on every part`, async () => {
+  it.skipIf(HELD)(`${HELD ? `HELD ${WAITS(EXACT)} · ` : ""}B177 the exact size: it draws what the step of the same size draws, on every part`, async () => {
     const old = await oldSide("dyn.shape.corners", "round");
     const px = differences(corner(bare, "fixture button"), corner(old, "fixture button")), size = /→ (\d+)px/.exec([...px].find(([what]) => what.startsWith("border-top-left-radius"))?.[1] ?? "")?.[1];
     expect(size, "the Round step's size on a button").toBeDefined();
@@ -193,7 +194,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the share
     expect(other(shared, old).sort(), "parts with a corner of their own").toEqual([...own].sort());
     expect(other(none, shared), "the shared corner reaches").toEqual(expect.arrayContaining(["part-choice", "part-email", "fixture answers", "fixture email", "fixture button"]));
   }
-  describe.skipIf(HELD)("HELD line 1584 · B176, B177: a button's own corner beside the shared one", () => {
+  describe.skipIf(HELD)(`${HELD ? `HELD ${WAITS("corners")} · ` : ""}B176, B177: a button's own corner beside the shared one`, () => {
     it.each<[string, Obj, Obj | null, string[]]>([
       ["the step on the saved theme", { dyn: { button_defaults: { radius: "xl" } } }, null, BUTTONS],
       ["the exact size on the saved theme", { button_defaults: { radius_px: 24 } }, null, CONTINUE],
