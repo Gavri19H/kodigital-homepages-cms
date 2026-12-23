@@ -47,6 +47,11 @@ const ON = STATE ? drawnOn(STATE) : "";
 const kept = new Map<string, RowResult>(process.env.P05_DRAWN
   ? (JSON.parse(readFileSync(process.env.P05_DRAWN, "utf8")) as (RowResult & { hash?: string; on?: string })[]).filter(k => [ON, process.env.P05_DRAWN_ON].includes(k.on ?? "none") && rows.some(r => r.control === k.control && rowHash(r) === k.hash)).map(k => [k.control, k]) : []);
 
+/** Written after every file, so a run that is cut short keeps what it drew (P05_DRAWN). */
+const keep = () => {
+  const hashes = new Map(rows.map(r => [r.control, rowHash(r)]));
+  if (STATE) writeFileSync(join(STATE, `asold-${RUN}.json`), JSON.stringify(all.map(r => ({ on: ON, ...r, hash: hashes.get(r.control) })), null, 1) + "\n");
+};
 let opened: ReturnType<typeof openAsold> | undefined;
 const open = () => opened ??= openAsold(); // no Chromium = a failed run
 afterAll(async () => {
@@ -58,8 +63,7 @@ afterAll(async () => {
       editor_leg: { rows: edited.length, passed: edited.filter(r => !r.faults.length).length, not_driven: edited.filter(r => r.faults.some(f => f.startsWith("not driven"))).length },
       baseline: baseline?.flagged.length ?? null, loads: proof.counts().loads, minutes: +((Date.now() - started) / 60_000).toFixed(1) })}`);
     if (STATE) {
-      const hashes = new Map(rows.map(r => [r.control, rowHash(r)]));
-      writeFileSync(join(STATE, `asold-${RUN}.json`), JSON.stringify(all.map(r => ({ on: ON, ...r, hash: hashes.get(r.control) })), null, 1) + "\n");
+      keep();
       writeFileSync(join(STATE, `asold-editor-${RUN}.json`), JSON.stringify(edited, null, 1) + "\n");
       const by = new Map(rows.map(r => [r.control, r as MapRow & { owner?: string }]));
       const seen = (r: RowResult) => r.changes.some(c => !c.property.includes(" on ")) ? "picture" : "same picture"; // a longhand alone moves no pixel
@@ -68,7 +72,9 @@ afterAll(async () => {
     }
     if (STATE && existsSync(RED_CELLS)) {
       const bad = new Map<string, string>(edited.filter(r => r.faults.length).map(r => [r.control, `editor: ${r.faults[0]}`]));
-      for (const r of all) { const c = r.changes[0]; if (c) bad.set(r.control, `${c.property} ${c.old} is drawn as ${c.look} (${c.where})`); else if (r.unmeasured.length || r.inert) bad.set(r.control, "not measured"); }
+      for (const r of all) { const c = r.changes[0]; if (c) bad.set(r.control, `${c.property} ${c.old} is drawn as ${c.look} (${c.where})`); else if (r.unmeasured.length || r.inert) bad.set(r.control, "not measured");
+        // Not red, and not landed by itself: one option that changes nothing is a default, more of them or an unsteady drawing is looked at.
+        else if (r.once?.length || (r.unmoved?.length ?? 0) > 1) bad.set(r.control, `held: ${r.once?.[0] ?? `these options change nothing: ${r.unmoved!.join(", ")}`}`); }
       // P05_HALF=draw (S0, REQUESTS line 1989): the drawing half lands rows; the editor half is still owed at P05's final gate.
       const driven = new Set((process.env.P05_HALF === "draw" && !FINAL ? all : edited).map(r => r.control)), clean = all.filter(r => !bad.has(r.control) && driven.has(r.control)).map(r => ({ control: r.control, verdict: "proven" as const, changes: [] }));
       const landed = landedFrom(rows, { rows: clean, red: [], p05_listed: 0, p05_refiled: 0 }, RUN, readFileSync(RED_CELLS, "utf8").split("\n").filter(Boolean));
@@ -84,6 +90,7 @@ describe("a mapped look row draws as its old field", () => {
     const own = rows.filter(r => r.entry === entry), fresh = own.filter(r => !kept.has(r.control));
     const results = [...own.flatMap(r => kept.get(r.control) ?? []), ...fresh.length ? await (await open()).prove(fresh) : []];
     all.push(...results);
+    keep();
     for (const r of results) for (const c of r.changes.slice(0, 6)) console.log(`draws-as-old ${r.control} [${c.where}] ${c.property}: old ${c.old.slice(0, 120)}, look ${c.look.slice(0, 120)}`);
     const { faults, carried: known } = judge(results, { carried, baseline, final: FINAL });
     if (known.length) console.log(`carried rows that differ (${baseline ? "named by " + baseline.run : "no baseline yet"}): ${known.join(", ")}`);

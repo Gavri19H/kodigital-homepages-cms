@@ -459,6 +459,22 @@ const statesOf = (row: MapRow) => [...new Set([...row.look, ...Object.values(row
 
 interface Unit { row: MapRow; option: string; root: string }
 type Docs = Record<Place, string>;
+type Differences = ReadonlyMap<string, readonly [string, string]>;
+const oneSided = (a: Differences, b: Differences) => [...new Set([...a.keys(), ...b.keys()])].some(p => a.has(p) !== b.has(p));
+/** What two pairs of drawings (old field, look) say, property by property, and a third pair where the two disagree. `old` =
+ *  what two drawings of the old side alone differ in. In both pairs = the look's, unless the old side doesn't repeat; in one
+ *  pair of three = named only; anything else is unsteady, which is not measured. */
+export function pairVerdict(first: Differences, second: Differences, third: Differences | undefined, old: Differences) {
+  const out = { changes: [] as [string, readonly [string, string]][], unsteady: [] as string[], once: [] as string[] };
+  for (const p of new Set([...first.keys(), ...second.keys()])) {
+    const seen = first.get(p) ?? second.get(p)!, text = `${p}: ${seen.join(" / ")}`.slice(0, 300);
+    if (first.has(p) && second.has(p)) { if (old.has(p)) out.unsteady.push(text); else out.changes.push([p, seen]); }
+    else if (!third || third.has(p)) out.unsteady.push(text);
+    else out.once.push(text);
+  }
+  return out;
+}
+const UNSTEADY = "its drawings do not repeat: ";
 interface Compared { once?: string[]; changes: Change[]; moved: boolean; hides?: boolean; missing?: string; pushed?: boolean }
 const hasState = (u: Unit, state: string) => u.row.look_kind === "state" && statesOf(u.row).includes(state);
 const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] === b.rect![1];
@@ -519,27 +535,33 @@ export async function openAsold() {
             // Two parts that are not shown say nothing about each other, unless it is this value that hides them.
             if (c?.shown && !x.shown) out[n]!.hides = true;
             if (!x.shown && !y.shown && !out[n]!.hides) out[n]!.missing ??= `the part is not shown on ${where}`;
-            if (c && (JSON.stringify([x.css, x.around, x.motion]) !== JSON.stringify([c.css, c.around, c.motion]) || (x.rect && c.rect && !out[n]!.moved && await pixelsApart(old, bare!, n) > 0 && samePlace(x, c)))) out[n]!.moved = true;
           }
+          // A value moves the drawing when both its sides differ from the part without it, and the old one from a second drawing of that:
+          // one flicker is no evidence.
+          const unlike = async (a: Shot, b: Shot, n: number) => {
+            const x = a.seen[n]!, c = b.seen[n]!;
+            return JSON.stringify([x.css, x.around, x.motion]) !== JSON.stringify([c.css, c.around, c.motion]) || !!(x.rect && c.rect && samePlace(x, c)) && await pixelsApart(a, b, n) > 0;
+          };
+          const moving: number[] = [];
+          if (bare) for (const n of units.keys()) if (mine(n) && !out[n]!.moved && await unlike(old, bare, n) && await unlike(look, bare, n)) moving.push(n);
+          if (moving.length) { const bare2 = await shoot("bare", state); for (const n of moving) if (await unlike(old, bare2, n)) out[n]!.moved = true; }
           const first = await differs(old, look, mine);
           if (!first.some(f => f.size)) continue;
           const [old2, look2] = await Promise.all([shoot("old", state), shoot("look", state)]), again = (n: number) => first[n]!.size > 0;
           const [second, noise] = [await differs(old2, look2, again), await differs(old, old2, again)];
-          // A difference that is gone in the second pair must stay away in a third: two equal pairs of three, and it is named.
-          const gone = (n: number) => [...first[n]!.keys()].some(p => !second[n]!.has(p));
-          const third = units.some((_u, n) => gone(n)) ? await Promise.all([shoot("old", state), shoot("look", state)]).then(([o, l]) => differs(o, l, gone)) : [];
-          for (const [n, u] of units.entries()) for (const [property, [was, now]] of first[n]!) {
-            const seen = `${property} on ${where}: ${was} / ${now}`.slice(0, 300);
-            if (!second[n]!.has(property)) {
-              if (third[n]!.has(property)) out[n]!.missing ??= `differs in two of three drawings, ${seen}`;
-              else (out[n]!.once ??= []).push(`${u.option}, ${seen}`);
-              continue;
-            }
-            // The old side alone does not repeat: that hides what the look does. Not measured, and drawn once more alone.
-            if (noise[n]!.has(property)) { out[n]!.missing ??= `two drawings of the old field differ (${noise[n]!.get(property)!.join(" / ").slice(0, 120)}), ${seen}`; continue; }
+          const unsure = (n: number) => again(n) && oneSided(first[n]!, second[n]!);
+          const third = units.some((_u, n) => unsure(n)) ? await Promise.all([shoot("old", state), shoot("look", state)]).then(([o, l]) => differs(o, l, unsure)) : undefined;
+          for (const [n, u] of units.entries()) {
+            if (!again(n)) continue;
+            if (!old2.seen[n]!.rect || !look2.seen[n]!.rect) out[n]!.missing ??= `${UNSTEADY}the part is gone in a repeat on ${where}`;
+            const said = pairVerdict(first[n]!, second[n]!, unsure(n) ? third![n] : undefined, noise[n]!), at = `${u.option}, ${where}${state ? `, ${state}` : ""}`;
+            if (said.unsteady.length) out[n]!.missing ??= `${UNSTEADY}${said.unsteady[0]} on ${where}`;
+            if (said.once.length) (out[n]!.once ??= []).push(...said.once.map(t => `${at}, ${t}`));
+            for (const [property, [was, now]] of said.changes) {
             // A copy pushed down by a longer one above it stands on another piece of the page's background: drawn again elsewhere.
             if (property === "picture" && units.length > 1 && first[n]!.size === 1 && !samePlace(old.seen[n]!, look.seen[n]!)) { out[n]!.pushed = true; continue; }
-            out[n]!.changes.push({ where: `${u.option}, ${where}${state ? `, ${state}` : ""}`, property, old: was, look: now });
+            out[n]!.changes.push({ where: at, property, old: was, look: now });
+            }
           }
         }
       } finally { await Promise.all(opened.map(p => p.context().close())); }
@@ -558,7 +580,7 @@ export async function openAsold() {
     r.changes.push(...v.changes);
     if (v.once) (r.once ??= []).push(...v.once);
     if (v.missing) notMeasured(u.row, u.option, v.missing);
-    if (v.moved) moved.add(key(u.row, u.option));
+    if (v.moved || v.changes.length) moved.add(key(u.row, u.option));
   };
   /** Runs one value; a value that cannot be stored or drawn is not measured, a save the product refuses is a difference. */
   const attempt = async (row: MapRow, option: string, run: () => Promise<void> | void) => {
@@ -593,7 +615,11 @@ export async function openAsold() {
         if (v && !v.pushed && !(v.missing && batch.length > 1)) { take(units[n]!, v, moved); continue; }
         await attempt(x.row, x.v.option, async () => {
           const unit = { ...units[n]!, root: rootOf(`${x.sides.old.question_id}_p0`) };
-          take(unit, (await compare(await drawSides(entry, sidesOf([x])), [unit], leaves(entry)))[0]!, moved);
+          const alone = (await compare(await drawSides(entry, sidesOf([x])), [unit], leaves(entry)))[0]!;
+          // Alone decides. What differed only beside other copies is named, never dropped in silence.
+          const beside = (v?.changes ?? []).filter(c => !alone.changes.some(a => a.where === c.where && a.property === c.property)).map(c => `beside other copies only: ${c.where}, ${c.property}: ${c.old} / ${c.look}`.slice(0, 300));
+          if (beside.length) (alone.once ??= []).push(...beside);
+          take(unit, alone, moved);
         });
       }
     }
@@ -637,8 +663,10 @@ export async function openAsold() {
       for (const row of rows) if (row.entry === entry) {
         const values = valuesOf(row, captures), r = results.get(row.control)!;
         if (typeof values === "string") { r.unmeasured.push(values); continue; }
+        if (!values.length) { r.unmeasured.push("it has no value to draw"); continue; }
         r.writes = values.length; writes += values.length;
-        jobs.push(...values.map(v => ({ row, v })));
+        // Two values may carry one name: each is judged by its own.
+        jobs.push(...values.map((v, i) => { const same = values.slice(0, i).filter(x => x.option === v.option).length; return { row, v: same ? { ...v, option: `${v.option} (${same + 1})` } : v }; }));
       }
       if (!jobs.length) continue;
       if (!w.screen(entry)) { for (const { row, v } of jobs) results.get(row.control)!.unmeasured.push(`${v.option}: the fixture funnel has no screen for ${entry}`); continue; }
@@ -649,7 +677,7 @@ export async function openAsold() {
       // Value by value: one that moved the drawing says nothing about its neighbours. A difference once seen stays.
       const again = (list: typeof jobs) => {
         const still = list.filter(j => !moved.has(key(j.row, j.v.option)));
-        for (const { row, v } of still) { const k = key(row, v.option); open.set(k, (open.get(k) ?? []).filter(t => t.includes(FAULT))); }
+        for (const { row, v } of still) { const k = key(row, v.option); open.set(k, (open.get(k) ?? []).filter(t => t.includes(FAULT) || t.includes(UNSTEADY))); }
         return still;
       };
       const own = onPart.length ? find(parse(full.section.content_json).components, entry) : null;
@@ -790,6 +818,7 @@ export async function openAsold() {
             const docs = await drawSides(row.entry, { old: withNode(sides.old), look: after, bare: withNode(sides.bare) });
             const [d] = await compare(docs, [{ row, option: v.option, root: rootOf(`${qid}`) }], leaves(row.entry));
             r.drawn = "drawn";
+            if (d!.missing) r.faults.push(`what the editor stored could not be measured: ${d!.missing}`);
             if (d!.changes.length) r.faults.push(`what the editor stored draws otherwise: ${d!.changes[0]!.property} [${d!.changes[0]!.where}] ${d!.changes[0]!.old} → ${d!.changes[0]!.look}`);
           }
         }
