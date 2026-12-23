@@ -73,6 +73,7 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { resolveFrameComposition } from "../src/public/leadgen/serve";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (the leadgen-frame-serve.test.ts pattern) -----------
 
@@ -411,7 +412,7 @@ function themePayload(name: string): Record<string, unknown> {
 }
 
 describeDb("P7fix (narrow): PUT /funnels/:id/theme on a frameless funnel — no DB frame write, render composes", () => {
-  it("theme applied to a brand-new (frameless) funnel: frame_config_json stays NULL in storage; resolveFrameComposition on the persisted row is non-null", async () => {
+  it.each(["older", "newer"] as const)("theme applied to a brand-new (frameless) funnel: frame_config_json stays NULL in storage; resolveFrameComposition on the persisted row is non-null (%s funnel)", async kind => {
     const { sdb, env } = newHarness();
     const themeRecordRes = await admin.request(`${API}/themes`, jsonInit("POST", themePayload("P7 Narrow Fix Preset")), env);
     expect(themeRecordRes.status, `create theme preset: ${await themeRecordRes.clone().text()}`).toBe(201);
@@ -426,6 +427,7 @@ describeDb("P7fix (narrow): PUT /funnels/:id/theme on a frameless funnel — no 
     expect(createRes.status, `create quote: ${await createRes.clone().text()}`).toBe(201);
     const quote = (await createRes.json()) as { funnels: Array<{ public_id: string }> };
     const funnelPublicId = quote.funnels[0]!.public_id;
+    if (kind === "older") await markOlderEngine(sdb, funnelPublicId); // nothing stored; a new funnel stores its engine
 
     // Sanity: freshly created funnel is frameless, exactly as it always was —
     // this fix writes NOTHING at create time.
@@ -433,7 +435,7 @@ describeDb("P7fix (narrow): PUT /funnels/:id/theme on a frameless funnel — no 
       .prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?")
       .get(funnelPublicId) as { frame_config_json: string | null; theme_json: string | null };
     expect(beforeRow.frame_config_json, "a freshly-created funnel has NO frame (unchanged create path)").toBeNull();
-    expect(beforeRow.theme_json).toBeNull();
+    expect(beforeRow.theme_json).toBe(kind === "older" ? null : '{"engine":"dyn"}');
 
     const themeRes = await admin.request(
       `${API}/funnels/${funnelPublicId}/theme`,
@@ -446,7 +448,7 @@ describeDb("P7fix (narrow): PUT /funnels/:id/theme on a frameless funnel — no 
       .prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?")
       .get(funnelPublicId) as { frame_config_json: string | null; theme_json: string | null };
     expect(afterRow.frame_config_json, "applying a theme never writes frame_config_json (render-path-only fix)").toBeNull();
-    expect(JSON.parse(afterRow.theme_json as string)).toEqual({ theme_id: themeId });
+    expect(JSON.parse(afterRow.theme_json as string)).toEqual({ theme_id: themeId, ...(kind === "newer" && { engine: "dyn" }) });
 
     // The exact columns now on the row: resolveFrameComposition composes.
     const design = getFunnelDesign("default");
@@ -459,7 +461,7 @@ describeDb("P7fix (narrow): PUT /funnels/:id/theme on a frameless funnel — no 
     expect(composition!.frame.header.enabled).toBe(false);
   });
 
-  it("a funnel that never receives a theme stays frameless end-to-end (matches the legacy-pin fixture's exact shape)", async () => {
+  it.each(["older", "newer"] as const)("a funnel that never receives a theme stays frameless end-to-end (matches the legacy-pin fixture's exact shape) (%s funnel)", async kind => {
     const { sdb, env } = newHarness();
     const createRes = await admin.request(
       `${API}/quotes`,
@@ -468,11 +470,12 @@ describeDb("P7fix (narrow): PUT /funnels/:id/theme on a frameless funnel — no 
     );
     expect(createRes.status).toBe(201);
     const quote = (await createRes.json()) as { funnels: Array<{ public_id: string }> };
+    if (kind === "older") await markOlderEngine(sdb, quote.funnels[0]!.public_id); // nothing stored; a new funnel stores its engine
     const row = sdb
       .prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?")
       .get(quote.funnels[0]!.public_id) as { frame_config_json: string | null; theme_json: string | null };
     expect(row.frame_config_json).toBeNull();
-    expect(row.theme_json).toBeNull();
+    expect(row.theme_json).toBe(kind === "older" ? null : '{"engine":"dyn"}');
     const design = getFunnelDesign("default");
     const composition = resolveFrameComposition(
       { frame_config_json: row.frame_config_json, theme_json: row.theme_json, frame_overrides_json: null },
