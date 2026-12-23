@@ -66,7 +66,8 @@ export const inspectorLayoutScript = `(function () {
       });
       new Set(Array.prototype.map.call(entry.querySelectorAll('button[aria-pressed]'), function (b) { return b.parentElement; })).forEach(shape);
       // Inner boxes first: a group whose rows are all empty is empty too.
-      Array.prototype.slice.call(entry.querySelectorAll('[data-insp-control],.lg-insp-group')).reverse().forEach(function (box) {
+      // The Screen timeline row is only the heading of the bars drawn below it (studio/section-view.ts).
+      Array.prototype.slice.call(entry.querySelectorAll('[data-insp-control]:not([data-insp-control$="/screen-timeline-read-only"]),.lg-insp-group')).reverse().forEach(function (box) {
         box.toggleAttribute('data-insp-empty', !filled(box));
       });
     }
