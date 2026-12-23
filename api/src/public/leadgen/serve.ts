@@ -95,7 +95,7 @@ import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
-import { hasStoredLooks } from "./look/css";
+import { hasStoredLooks, type LookLevels } from "./look/css";
 import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { markupRecord } from "./look/reader";
@@ -1223,7 +1223,7 @@ export function dynamicPageCss(
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
   // draw-api v1 §2/§8: the saved theme's looks and the funnel's own (theme_json.looks; D9: the funnel's value wins per
   // key). Their sheet and the parts' look sheet come LAST; nothing stored → nothing added (bytes unchanged).
-  looks?: { saved?: Looks; funnel?: Looks },
+  looks?: LookLevels,
   markup?: readonly PageMarkup[],
   marker?: boolean,
 ): string {
@@ -1256,7 +1256,7 @@ export function dynamicPageCss(
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
     themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
-    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design, levels: looks, theme: themeRecord });
+    partLookSheet(LOOK_SCOPE, visible.sections.flatMap(section => section.components), breakpoints, { design, levels: looks });
 }
 
 function dynamicRuntimeTags(
@@ -1264,7 +1264,7 @@ function dynamicRuntimeTags(
   framePacks: readonly string[] = [],
   frameCss = "",
   funnelDyn?: ThemeDyn, design?: EffectiveFunnelDesign,
-  looks?: { saved?: Looks; funnel?: Looks },
+  looks?: LookLevels,
   markup?: readonly PageMarkup[],
   marker?: boolean,
 ): string {
@@ -1381,8 +1381,9 @@ function renderFunnelShell(
   // C-34: the funnel's own saved-theme style settings (theme_json.dyn), under the saved theme's. C-37: they never
   // switch a page to the dyn engine by themselves; only what already makes it dynamic does (classic stays classic).
   const funnelDyn = funnelOwnDyn(resolved.funnel.theme_json);
-  const looks = { saved: themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(resolved.funnel.theme_json),
-    themeRecord?.looks, resolved.funnel.theme_json, resolved.funnel.frame_config_json) };
+  const funnelTheme = parseJsonRecordColumn(resolved.funnel.theme_json);
+  const looks = { saved: themeRecord?.looks, theme: themeRecord, funnelTheme,
+    funnel: funnelLooksWithOldFields(funnelLooksOf(funnelTheme), themeRecord?.looks, funnelTheme, resolved.funnel.frame_config_json) };
   // Render input = look-inverted old field. Engine decisions = stored config + marker.
   // Keep the stored config for the registry and style sheets. Only #lg-config gets the render projection.
   let config!: LeadgenPublicConfig;

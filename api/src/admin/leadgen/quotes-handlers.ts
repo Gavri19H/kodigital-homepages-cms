@@ -6259,8 +6259,9 @@ export function renderComposedVariantPreview(
   const framePacks = registeredFrameProgressStyle(plainComposition?.frame.progress?.style)?.packs ?? [];
   const page = { themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!plainComposition?.frame.header.enabled };
   const storedFrame = frameSource.frame_config_json;
-  const looks = { saved: input.themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(frameSource.theme_json),
-    input.themeRecord?.looks, frameSource.theme_json, storedFrame) };
+  const funnelTheme = parseJsonColumn(frameSource.theme_json ?? null);
+  const looks = { saved: input.themeRecord?.looks, theme: input.themeRecord, funnelTheme,
+    funnel: funnelLooksWithOldFields(funnelLooksOf(funnelTheme), input.themeRecord?.looks, funnelTheme, storedFrame) };
   const header = input.header && sectionsWithOldLooks({ sections: input.header }, looks).sections;
   // The visitor projection removes the header setting (including empty dyn parents)
   // and publishes only the detached parts on a page already using the newer engine.

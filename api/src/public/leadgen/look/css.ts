@@ -76,7 +76,7 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext & { suffix?: string };
+type Ctx = LookCssContext;
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -561,7 +561,7 @@ export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakp
 
 // `extras`: the registered role and sheet extras go with lookCss only (lookSideCss draws spacing, never an extra).
 function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions,
-  write: typeof roleRules, extras = false): string {
+  write: typeof roleRules, extras = false, levels?: LookLevels): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
   const where = opts.partScope ? "part" : "theme";
@@ -665,12 +665,20 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
-          suffix: mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "",
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
         };
         write(out, scope, def, registry, opts.partScope, els, c);
+        if (levels && c.has("size.height") !== c.has("size.min_height")) {
+          const suffix = mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "";
+          const own = c.has("size.height") ? "size.height" : "size.min_height";
+          const [partner] = exclusivePartners(own);
+          if (partner && allows(partner) && hasHeightPartner(levels, role, own, partner, suffix)) {
+            const reset: Decl = partner === "size.height" ? ["height", "auto"] : ["min-height", "0"];
+            out.push(rule(els.flatMap(el => forms(scope, el, opts.partScope)), [reset]));
+          }
+        }
         if (layers.length) {
           const decls: Decl[] = [];
           if (c.has("box.overlay.height")) decls.push(["height", px(c.get("box.overlay.height"))]);
@@ -1250,45 +1258,26 @@ export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: L
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
-// Old defaults already draw through the design. Keep them out of the page sheet and stored JSON.
-export const OLD_HEIGHTS = Symbol("old heights");
-export const PART_LEVELS = Symbol("draft part levels");
-export type LookLevels = { saved?: Looks; funnel?: Looks & { [OLD_HEIGHTS]?: Looks } };
+export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };
 
-function componentRules(levels: LookLevels, theme?: ThemeRecord | null): typeof roleRules {
-  const page = mergeThemeLooks(levels.saved, levels.funnel);
-  const stored = (role: string, key: string) => {
-    const value = page[role]?.[key];
-    return value !== undefined && !validateLook({ [role]: { [key]: value } }, "theme").length;
-  };
-  // Mapped defaults apply at every width unless a new height choice replaces them.
-  const competes = (role: string, key: string, suffix: string) => {
-    if (stored(role, key + suffix)) return true;
-    if (!theme && !levels.funnel?.[OLD_HEIGHTS]) return false;
-    if (exclusivePartners(key).some(k => stored(role, k + suffix))) return false;
-    if (suffix && [key, ...exclusivePartners(key)].some(k => stored(role, k))) return false;
-    if (levels.funnel?.[OLD_HEIGHTS]?.[role]?.[key] !== undefined) return true;
-    return !!theme && effectiveLook(role, { old: { theme: { theme } }, rows: rowsForKey(role, key) })[key] !== undefined;
-  };
-  return (out, scope, def, registry, partScope, els, c) => {
-    roleRules(out, scope, def, registry, partScope, els, c);
-    const reset = (key: string, decl: Decl) => {
-      if (c.has(key) || !exclusivePartners(key).some(c.has)) return;
-      if (!competes(c.role, key, c.suffix ?? "")) return;
-      const targets = els.filter(el => !el.only || el.only.includes(key)).flatMap(el => forms(scope, el, partScope));
-      if (targets.length) out.push(rule(targets, [decl]));
-    };
-    reset("size.height", ["height", "auto"]);
-    reset("size.min_height", ["min-height", "0"]);
-  };
+/** A stored look competes only in its own pass. A mapped default applies at every width
+ *  until a stored height choice replaces it. The design's built-in size never competes. */
+function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, role: RoleId,
+  own: string, partner: string, suffix: string): boolean {
+  const page = effectiveLook(role, { savedTheme: saved, funnelTheme: funnel, rows: rowsForKey(role, partner),
+    old: { theme: { theme }, funnel: { theme: funnelTheme } } });
+  if (suffix && page[partner + suffix] !== undefined) return true;
+  const base = page[partner];
+  if (base === undefined) return false;
+  if (base === saved?.[role]?.[partner] || base === funnel?.[role]?.[partner]) return !suffix;
+  return page[own] === undefined && page[own + suffix] === undefined;
 }
 
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
-  opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels; theme?: ThemeRecord | null } = {}): string {
+  opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels } = {}): string {
   const seen = new Set<string>();
-  let writer: typeof roleRules | undefined;
   let css = "";
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
@@ -1298,9 +1287,8 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     if (id !== undefined && !seen.has(id)) {
       seen.add(id);
       const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign() };
-      const levels = opts.levels?.saved || opts.levels?.funnel ? opts.levels : (node as { [PART_LEVELS]?: LookLevels })[PART_LEVELS];
-      if (levels || opts.theme) writer ??= componentRules(levels ?? {}, opts.theme);
-      css += drawLooks(scope, node.look as Looks, breakpoints, part, typeof node.type === "string" && writer ? writer : roleRules, true) +
+      const levels = typeof node.type === "string" ? opts.levels : undefined;
+      css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
         lookSideCss(scope, node.look as Looks, breakpoints, part);
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
