@@ -2481,8 +2481,10 @@ function headerProgressClientScript(): string {
           if (binding.valueMap) {
             var choice = binding.valueMap.find(function (item) { return item.stored === value; });
             if (choice) Array.prototype.forEach.call(row.querySelectorAll('[data-insp-option]'), function (button) {
-              // Both are pressed: the template's value, and that the setting follows it.
-              button.setAttribute('aria-pressed', String([choice.option, 'Follow the template'].indexOf(button.getAttribute('data-insp-option')) !== -1));
+              // Without a value of its own the setting shows the template's value, and that it follows the template.
+              var option = button.getAttribute('data-insp-option');
+              button.setAttribute('aria-pressed', String(option === choice.option ||
+                (option === 'Follow the template' && read(state.record, binding.path) === undefined)));
             });
           } else {
             var input = row.querySelector('[data-insp-input]');

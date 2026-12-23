@@ -797,7 +797,7 @@ const script = String.raw`
     clearKept(slot);
     var config = ctx && ctx.config;
     var state = {
-      slot: slot, controlId: ctx && ctx.controlId, effective: projection(record, config),
+      slot: slot, controlId: ctx && ctx.controlId, record: record, effective: projection(record, config),
       inheritsBrandPages: get(record, 'brand_logos.pages') === undefined,
       controls: Object.create(null), kept: Object.create(null), initial: Object.create(null),
       edits: Object.create(null), boxes: Object.create(null), templates: Object.create(null),
