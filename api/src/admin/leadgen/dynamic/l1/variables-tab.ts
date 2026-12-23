@@ -1,9 +1,10 @@
 import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
+import { ENGINE_WAY_SCRIPT } from "../../looks-move/engine-way";
 import { registerDynQuoteTab } from "../slots";
 import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
-import { REMOVED_VARIABLES_HEADER, STALE_SAVE_MESSAGE, VARIABLES_REVISION_HEADER } from "./variables-routes";
+import { REMOVED_VARIABLES_HEADER, VARIABLES_REVISION_HEADER } from "./variables-routes";
 
 export const PRICE_LIST_TRIGGER_LABEL = "A button applies a price list (starts again on every tap)";
 
@@ -118,6 +119,7 @@ export const L1_TAB_SCRIPT = `
   var initialTimerValues;
   var kind;
 
+${ENGINE_WAY_SCRIPT}
   function element(tag, text) {
     var el = document.createElement(tag);
     if (text !== undefined) el.textContent = String(text);
@@ -591,12 +593,19 @@ export const L1_TAB_SCRIPT = `
   save.addEventListener('click', function () {
     var calc = calcEditor.hidden ? null : readCalcFields();
     if (!calcEditor.hidden && !calc) return;
-    if (hasTimerEdits() && !applyTimer()) return;
+    // A timer typed and sent with this Save: its form opens again when the save is refused.
+    var typedTimer = null;
+    if (hasTimerEdits()) {
+      typedTimer = editingTimer;
+      if (!applyTimer()) return;
+      typedTimer = typedTimer || vars.settings.timers[vars.settings.timers.length - 1];
+    }
     if (calc) applyCalc(calc);
     var savingRevision = revision;
     var submitted = JSON.parse(JSON.stringify(vars.settings));
     saving = true;
     save.disabled = true;
+    var way = null;
     request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
@@ -605,11 +614,14 @@ export const L1_TAB_SCRIPT = `
         });
         vars.data.settings = submitted;
         cleanRevision = savingRevision;
+        typedTimer = null;
         return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
-        return [response.status === 409 && !result.funnels ? ${JSON.stringify(STALE_SAVE_MESSAGE)} : result.error || 'Could not save variables.'];
+        // The server says why: a newer save, an older funnel in the way, or something else.
+        way = engineWay(result);
+        return [result.error || 'Could not save variables.'];
       });
     }).catch(function () {
       return ['Could not save variables.'];
@@ -617,11 +629,13 @@ export const L1_TAB_SCRIPT = `
       saving = false;
       syncSave();
       if (revision !== savingRevision) return;
+      if (typedTimer && timerEditor.hidden) openTimer(typedTimer);
       status.textContent = '';
       messages.forEach(function (message, index) {
         if (index) status.appendChild(element('br'));
         status.appendChild(element('span', message));
       });
+      if (way) status.appendChild(way);
     });
   });
 

@@ -73,6 +73,12 @@ export interface EngineRefusal {
   how: string;
   /** The page of the button, for a funnel on the older engine (looks-move/panel.ts opens it there). */
   fix_url?: string;
+  /** The funnels a copy of the section helps, as the rows of GET /sections/:id/usage name them ("Edit a copy"). */
+  copy_for?: CopyTarget[];
+}
+
+export interface CopyTarget {
+  variant_public_id: string; variant_label: string; funnel_public_id: string; funnel_name: string; quote_public_id: string; quote_name: string;
 }
 
 /** A copy of a stored row with every value a save writes (a defined value; null clears) over it. A key the row does not
@@ -167,15 +173,17 @@ async function explainRefusal(
 ): Promise<EngineRefusal | null> {
   const older = refusal?.funnels.filter(id => [before.get(id)].flat().includes("classic")) ?? [];
   if (!refusal || older.length === 0) return refusal;
-  const [{ results: rows }, placed] = await Promise.all([
+  const [{ results: rows }, { results: copies }] = await Promise.all([
     db.prepare(`SELECT f.public_id, f.funnel_name, q.public_id AS quote, q.quote_name FROM leadgen_funnels f
       JOIN leadgen_quotes q ON q.id = f.quote_id WHERE f.public_id IN (SELECT value FROM json_each(?)) ORDER BY f.id`)
       .bind(JSON.stringify(older)).all<{ public_id: string; funnel_name: string; quote: string; quote_name: string }>(),
     // A copy helps only a funnel that isn't in the way itself and holds the section on its own page (a quote's first page is shared).
-    db.prepare(`SELECT COUNT(*) AS n FROM leadgen_funnel_variant_sections fvs
+    db.prepare(`SELECT DISTINCT v.public_id AS variant_public_id, v.variant_label, f.public_id AS funnel_public_id, f.funnel_name,
+        q.public_id AS quote_public_id, q.quote_name FROM leadgen_funnel_variant_sections fvs
       JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id AND v.status = 'active' JOIN leadgen_funnels f ON f.id = v.funnel_id
-      WHERE fvs.section_id IN (SELECT value FROM json_each(?1)) AND f.public_id NOT IN (SELECT value FROM json_each(?2))`)
-      .bind(JSON.stringify((change.sections ?? []).map(section => section.id)), JSON.stringify(older)).first<{ n: number }>(),
+      JOIN leadgen_quotes q ON q.id = f.quote_id
+      WHERE fvs.section_id IN (SELECT value FROM json_each(?1)) AND f.public_id NOT IN (SELECT value FROM json_each(?2)) ORDER BY f.id, v.id`)
+      .bind(JSON.stringify((change.sections ?? []).map(section => section.id)), JSON.stringify(older)).all<CopyTarget>(),
   ]);
   const first = rows[0];
   if (first === undefined) return refusal;
@@ -183,9 +191,9 @@ async function explainRefusal(
   const rest = names.length > 3 ? `${names.length - 3} more` : names.length > 1 ? names.pop()! : "";
   const who = names.slice(0, 3).join(", ") + (rest && ` and ${rest}`), one = rows.length === 1;
   return { ...refusal,
-    error: `${refusal.error}: ${who} still ${one ? "runs" : "run"} the older engine. Press Move to the new engine in ${one ? "that funnel" : "each of them"}`
-      + " (Templates › Settings › Part and motion defaults › Answers), then save again"
-      + ((placed?.n ?? 0) > 0 ? ", or use a copy of this section." : "."),
+    error: `${refusal.error}: ${who} still ${one ? "runs" : "run"} the older engine, so ${copies.length ? "edit a copy for your funnel, or " : ""}`
+      + `move ${one ? "it" : "each of them"} to the new engine first (Templates › Settings › Part and motion defaults › Answers).`,
+    ...(copies.length && { copy_for: copies }),
     fix_url: `/admin/leadgen/quotes/${encodeURIComponent(first.quote)}/edit?screen=part-defaults&move=engine#tab=templates&funnel=${encodeURIComponent(first.public_id)}` };
 }
 
