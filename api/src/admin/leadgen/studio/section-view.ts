@@ -125,11 +125,34 @@ export const sectionViewScript = String.raw`
     }
     return true;
   }
+  // Save sends the value a part's panel still holds, whatever the Section's own field says: that panel is the place to correct it.
+  function revealWaiting(key) {
+    var waiting = inspectorApi.changes().filter(function (change) { return change.path === key; })[0];
+    var field = waiting && one('[data-insp-control="' + waiting.control + '"] [data-insp-input]');
+    var home = field && field.closest('[data-insp-entry]');
+    if (!home) return false;
+    var entry = home.getAttribute('data-insp-entry'), opening;
+    if (home.hidden) {
+      var part = /^part-(sub)?headline$/.test(entry) && findBoundNode(key === 'subheadline_text' ? 'section_subheadline' : 'section_headline');
+      if (part) studio.select(part.question_id);
+      else if (entry === 'fn-outline') inspectorApi.openView(entry, studio.selected() || {}, { owner: 'part' });
+      else if (entry === 'part-popup') inspectorApi.openView(entry, sectionProvider.read(), { owner: 'section' });
+      else if (entry === 'part-exit-offer') opening = inspectorApi.openPopupRule(null);
+      else return false;
+    }
+    Promise.resolve(opening).then(function () {
+      var tab = field.closest('[data-insp-tab]');
+      if (tab && tab.hidden) home.querySelector('[data-insp-tab-btn="' + tab.getAttribute('data-insp-tab') + '"]').click();
+      field.focus();
+    });
+    return true;
+  }
   // A field that a message, a link or a failed save points at must be in sight.
   function revealField(input) {
     if (!input || !panel.contains(input)) return false;
     var funnel = one('[data-funnel-panel]');
     if (funnel && !funnel.hidden) funnel.querySelector('[data-panel-close]').click();
+    if (revealWaiting(input.name)) return true;
     var tab = input.closest('[data-insp-tab]');
     openSection(tab ? tab.getAttribute('data-insp-tab') : 'Content');
     input.focus();
