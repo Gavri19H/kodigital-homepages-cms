@@ -1,0 +1,212 @@
+{
+ "about": "P05 small second fixture funnel, beside dyn-look-p05-allparts.json: field options that funnel cannot hold as well (one screen per entry, one theme per funnel). An underlined text field, an underlined Contact, and a Phone with the country picker. The theme's own underline (controls.field_look) is set by the caller, because it changes every field at once. Contact's underline and the picker are made by the visitor script: a drawing without scripts shows neither. All content is made up.",
+ "quote": {
+  "quote_name": "Fields",
+  "funnel_name": "Fields",
+  "activity": "Sample",
+  "verticals": [
+   "Sample"
+  ],
+  "status": "active"
+ },
+ "theme": {
+  "name": "Fields",
+  "roles": {
+   "brand_primary": "#1f4e79",
+   "accent": "#c2571a",
+   "page_bg": "#f7f8fa",
+   "card": "#ffffff",
+   "text": "#1b2733",
+   "success": "#2e7d4f",
+   "error": "#b3261e"
+  },
+  "typography": {
+   "headline_font": "Inter",
+   "body_font": "Inter",
+   "base_px": 16
+  },
+  "controls": {
+   "field_height": "medium",
+   "button_size": "m",
+   "corners": "rounded"
+  }
+ },
+ "funnel_theme": {},
+ "frame": {
+  "header": {
+   "enabled": true,
+   "brand_name_mode": "show",
+   "brand_name": "Sample"
+  }
+ },
+ "offers": {},
+ "screens": [
+  {
+   "entry": "part-email",
+   "section": {
+    "section_name": "Fields: part-email",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_fields_1_headline",
+       "bind": "section_headline"
+      },
+      {
+       "type": "EmailInputQuestion",
+       "question_id": "q_fields_1",
+       "internal_field": "field_fields_1",
+       "required": true,
+       "answer_type": "string",
+       "props": {
+        "dyn": {
+         "field_appearance": {
+          "look": "underline"
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_fields_1_next",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-contact",
+   "section": {
+    "section_name": "Fields: part-contact",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_fields_2_headline",
+       "bind": "section_headline"
+      },
+      {
+       "type": "Stack",
+       "question_id": "q_fields_2",
+       "children": [
+        {
+         "type": "NameFieldsGroup",
+         "question_id": "q_fields_2_name",
+         "required": false,
+         "answer_type": "object",
+         "props": {
+          "fields": [
+           "field_fields_2_first",
+           "field_fields_2_last"
+          ]
+         }
+        },
+        {
+         "type": "EmailInputQuestion",
+         "question_id": "q_fields_2_email",
+         "internal_field": "field_fields_2_email",
+         "required": false,
+         "answer_type": "string"
+        },
+        {
+         "type": "PhoneInputQuestion",
+         "question_id": "q_fields_2_phone",
+         "internal_field": "field_fields_2_phone",
+         "required": false,
+         "answer_type": "string"
+        }
+       ],
+       "props": {
+        "dyn": {
+         "group_look": {
+          "look": "underline"
+         }
+        },
+        "gap": "s",
+        "direction": "vertical"
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_fields_2_next",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "entry": "part-phone",
+   "section": {
+    "section_name": "Fields: part-phone",
+    "activity": "Sample",
+    "vertical": "Sample",
+    "headline_text": "Sample headline",
+    "subheadline_text": "Sample subheadline",
+    "status": "active",
+    "continue_mode": "button",
+    "content_json": {
+     "components": [
+      {
+       "type": "QuestionHeadline",
+       "question_id": "q_fields_3_headline",
+       "bind": "section_headline"
+      },
+      {
+       "type": "PhoneInputQuestion",
+       "question_id": "q_fields_3",
+       "internal_field": "field_fields_3",
+       "required": true,
+       "answer_type": "string",
+       "props": {
+        "dyn": {
+         "phone_country": {
+          "country": {
+           "picker": "flag_and_code",
+           "starts_in": "united_states",
+           "countries_offered": [
+            {
+             "iso": "US",
+             "pattern": "nanp"
+            },
+            {
+             "iso": "IL",
+             "pattern": "il"
+            }
+           ]
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "ContinueButton",
+       "question_id": "q_fields_3_next",
+       "props": {
+        "label": "Next"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "settings": {}
+}

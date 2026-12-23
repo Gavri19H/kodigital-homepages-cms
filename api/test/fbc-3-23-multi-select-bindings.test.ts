@@ -153,7 +153,8 @@ it("opens copied section 40 byte-for-byte and saves a single validated edit with
   expect(entryForNode(node)).toBe(entry.id);
   expect(collect(load(node, { live: true }), spec.bindings, unexpected, unexpected)).toEqual({ changed: false, record: node, paths: [] });
   const { client, field, panel } = open(node);
-  expect(panel.querySelectorAll("[data-insp-control]").map(row => row.getAttribute("data-insp-control"))).toEqual(controls.map(control => control.id));
+  // Every control once; inspector-engine-render checks their order.
+  expect(panel.querySelectorAll("[data-insp-control]").map(row => row.getAttribute("data-insp-control")).sort()).toEqual(controls.map(control => control.id).sort());
   const opened = client.collect(node);
   expect(opened.changed).toBe(false);
   content.components[index] = opened.record;

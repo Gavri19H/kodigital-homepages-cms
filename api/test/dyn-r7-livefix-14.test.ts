@@ -224,7 +224,8 @@ it.skipIf(!existsSync(chromium.executablePath())).each(["first", "last"])(
     await ui.panel.locator('[data-insp-group$="/' + mediaGroup + '"] > summary').click();
     const place = ui.field(mediaGroup + "/place");
     expect(await place.locator('[data-l2="media-place"][value="background"]').isChecked()).toBe(true);
-    const right = place.locator('[data-l2="media-place"][value="right"]');
+    // A chip since WI-37: a person presses the word, the round input itself is not drawn.
+    const right = place.locator("label", { has: ui.panel.page().locator('[data-l2="media-place"][value="right"]') });
     if (order === "first") await right.check();
     await ui.choose(mediaGroup + "/size", "Extra large");
     await ui.field(mediaGroup + "/picture-reaches-the-card-edge").locator('input[type="checkbox"]').check();

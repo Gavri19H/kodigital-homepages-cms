@@ -53,7 +53,7 @@ it("classifies all 25 progress controls and requires a mapping for every unblock
       expect(row.why).toMatch(/^X20: CR-S5-PROGRESS-45\b/);
       expect(row.role).toBe("progress_row");
       expect(row.binding).toMatchObject({
-        owner: "quote-area:progress", owns: ["sections.hide_unmapped", "sections.count_current"],
+        owner: "quote-area:progress", owns: ["sections.hide_unmapped", "sections.count_current", "sections.look", "sections.gap_px", "sections.corner_px", "sections.label"],
       });
       continue;
     }

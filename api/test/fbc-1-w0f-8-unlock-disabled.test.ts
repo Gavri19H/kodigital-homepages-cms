@@ -30,7 +30,7 @@ it("shows a visible reason beside each disabled Unlock after the editor's usage 
     document, window: {}, fetch, part,
   });
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
-  panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
+  panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
 
   for (const id of [reportName, answerKey]) {
     const field = panel.querySelector(`[data-insp-control="${id}"]`)!;
