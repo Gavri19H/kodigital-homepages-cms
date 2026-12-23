@@ -69,9 +69,14 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     refreshers.forEach(function (fn) { fn(); });
   }
 
+  // What an empty control shows: the theme's value in a few words, never as a colour code.
+  function unset(themes: unknown, control: any): string {
+    return themes === undefined ? "Not set" : "Theme: " + (typeof themes === "string" && HEX.test(themes) ? "own colour" : show(themes, control));
+  }
+
   // One input for one control; done(value) on an edit, done(null) when cleared.
   function input(control: any, value: unknown, greyValue: unknown, done: (v: unknown) => void): any {
-    var notSet = greyValue === undefined ? "Not set" : "As the theme: " + show(greyValue, control);
+    var notSet = unset(greyValue, control);
     if (control.kind === "colour") {
       var box = el("span", { "data-look-control": "colour" });
       var roles = el("select", { "aria-label": "Theme colour" });
@@ -214,7 +219,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       select: function (ctx: any): any {
         var list = ctx.control.options || [];
         var node = el("select", { "data-look-control": "select" });
-        option(node, "", ctx.themeValue === undefined ? "Not set" : "As the theme: " + show(ctx.themeValue, raw));
+        option(node, "", unset(ctx.themeValue, raw));
         list.forEach(function (item: any, i: number) { option(node, String(i), item.label); });
         node.value = "";
         list.forEach(function (item: any, i: number) { if (same(item.value, ctx.value)) node.value = String(i); });
