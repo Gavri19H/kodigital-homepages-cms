@@ -178,7 +178,7 @@ async function world() {
   const snapshot = "2026-01-01", files: Record<string, unknown> = { [VEHICLE_LIVE_KEY]: { snapshot },
     [vehicleMakesKey(snapshot)]: { snapshot, makes: [{ make_id: 1, name: "Make A", slug: "make-a" }, { make_id: 2, name: "Make B", slug: "make-b" }] } };
   Object.assign(h.env, { MEDIA: { get: async (k: string) => files[k] ? { text: async () => JSON.stringify(files[k]), httpEtag: '"1"' } : null } });
-  const fixture = JSON.parse(readFileSync(join(API, "test/fixtures/dyn-look-p05-allparts.json"), "utf8")) as Fixture;
+  const fixture = JSON.parse(readFileSync(join(API, "test/fixtures", process.env.P05_FIXTURE ?? "dyn-look-p05-allparts.json"), "utf8")) as Fixture;
   const call = async (method: string, path: string, body?: unknown) => {
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
@@ -476,6 +476,10 @@ export function pairVerdict(first: Differences, second: Differences, third: Diff
 }
 const UNSTEADY = "its drawings do not repeat: ";
 interface Compared { once?: string[]; changes: Change[]; moved: boolean; hides?: boolean; missing?: string; pushed?: boolean }
+/** Every style and every size is equal and only pixels differ, in both pairs. With many copies on one screen the browser paints the same round corner a
+ *  shade differently (run picsb-125308: 1 to 75 pixels in a field's corners, 0 for the same values with fewer copies), so the drawing alone decides. */
+export const pictureOnly = (v: Pick<Compared, "changes" | "once" | "missing">) =>
+  !v.missing && !v.once?.length && v.changes.length > 0 && v.changes.every(c => c.property === "picture");
 /** A value drawn again alone is judged by that drawing. What the drawing beside other copies said and this one doesn't is named, never
  *  dropped: a row with such a text is held. `alone` is undefined when the value could not be drawn alone. */
 export function besideOthers(seen: Pick<Compared, "changes" | "once" | "missing"> | undefined, alone: Pick<Compared, "changes"> | undefined): string[] {
@@ -617,15 +621,16 @@ export async function openAsold() {
       let verdicts: Compared[] | undefined, fault: unknown;
       try { verdicts = await compare(await drawSides(entry, sidesOf(batch)), units, leaves(entry)); } catch (e) { fault = e; }
       if (!verdicts && batch.length === 1) await attempt(batch[0]!.row, batch[0]!.v.option, () => { throw fault; });
-      // Not drawable together, or pushed out of place by a neighbour: each of those again on a screen of its own.
+      // Not drawable together, pushed out of place by a neighbour, or different in the picture alone: each of those again on a screen of its own.
       else for (const [n, x] of batch.entries()) {
         const v = verdicts?.[n];
-        if (v && !v.pushed && !(v.missing && batch.length > 1)) { take(units[n]!, v, moved); continue; }
+        const alias = batch.length > 1 && !!v && pictureOnly(v);
+        if (v && !v.pushed && !alias && !(v.missing && batch.length > 1)) { take(units[n]!, v, moved); continue; }
         await attempt(x.row, x.v.option, async () => {
           const unit = { ...units[n]!, root: rootOf(`${x.sides.old.question_id}_p0`) };
           let alone: Compared | undefined;
           try { alone = (await compare(await drawSides(entry, sidesOf([x])), [unit], leaves(entry)))[0]!; }
-          finally { const said = besideOthers(v, alone); if (said.length) (results.get(x.row.control)!.once ??= []).push(...said); }
+          finally { const said = alias && alone ? [] : besideOthers(v, alone); if (said.length) (results.get(x.row.control)!.once ??= []).push(...said); }
           take(unit, alone, moved);
         });
       }

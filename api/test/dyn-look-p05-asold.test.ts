@@ -5,6 +5,7 @@
 // first full run) and what a run leaves: asold-<run>.json (every row) and asold-reds-<run>.tsv (every row that differs).
 // With check7-red.txt there ("<role> <key>" per line, the cells check 7 found red) it also leaves landed-<run>.json and
 // failed-<run>.json, the two lists scripts/dyn-look/map-gen/generate.ts reads.
+// P05_FIXTURE=<file in test/fixtures> draws on another test funnel (a trial: it never passes).
 // P05_ROWS=<pattern> draws only those controls (a trial; it never passes). P05_RUN names the run. P05_FINAL=1 = P05's final gate: nothing may differ.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -20,7 +21,7 @@ const STATE = process.env.P05_STATE ?? "", FINAL = process.env.P05_FINAL === "1"
 const RUN = process.env.P05_RUN ?? `proof-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
 const CARRY = join(import.meta.dirname, "../scripts/dyn-look/map-gen/families/p05-carry.json");
 const BASELINE = join(STATE, "asold-baseline.json");
-const ONLY = process.env.P05_ROWS ? new RegExp(process.env.P05_ROWS) : null;
+const ONLY = process.env.P05_ROWS || process.env.P05_FIXTURE ? new RegExp(process.env.P05_ROWS ?? "") : null;
 const rows = MAP_ROWS.filter(r => isMapped(r) && (!ONLY || ONLY.test(r.control))), started = Date.now(), all: RowResult[] = [], edited: EditorResult[] = [];
 
 /** The commit, a checksum of what is not committed in the product and the harness (the map files are in each row's own hash), and the capture. */
