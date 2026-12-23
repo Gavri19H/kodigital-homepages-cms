@@ -370,11 +370,10 @@ describe.skipIf(HELD)("W23, W24 HELD 1408: an element kind back on a not-offered
 // other. -------------------------------------------------------------------------------------------------------------------------
 
 it("HO-109: a stored look hides no more of the wrongly filed controls than the release did; planted: one of them given an element kind → one more", () => {
-  const file = process.env.P05_CLASSIFICATION ?? "";
-  if (!existsSync(file)) throw new Error("set P05_CLASSIFICATION to behaviour-classification-2026-12-22.json");
   const guarded = ["part-choice", "part-headline", "theme-frame", "theme-progress"]; // these wait for their own mapping row (S0 line 1399)
-  const wrong = new Set((JSON.parse(readFileSync(file, "utf8")) as { rows: { control: string; entry: string; verdict: string }[] }).rows
-    .filter(r => r.verdict === "MISFILED-LOOK" && !guarded.includes(r.entry)).map(r => r.control));
+  // The controls that the classification of 2026-12-22 reads as looks: name and kind only, its reasons stay with the plan.
+  const wrong = new Set((JSON.parse(readFileSync(new URL("./fixtures/dyn-look-p05-filed-looks.json", import.meta.url), "utf8")) as { control: string }[])
+    .map(r => r.control).filter(c => !guarded.includes(c.split("/")[0]!)));
   const hidden = (rows: readonly MapRow[]) => [...lookHeldControls(LOOK_ROLES, rows).keys()].filter(c => wrong.has(c));
   const left = MAP_ROWS.filter(r => wrong.has(r.control) && r.kind !== "" && r.kind !== "look");
   expect(left.length, `still filed as behaviour, first ${left[0]?.control}`).toBe(0);

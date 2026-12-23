@@ -68,9 +68,11 @@ export function put(o: Obj, path: string, value: unknown) {
   keys.reduce<Obj>((v, k) => (v[k] !== null && typeof v[k] === "object" ? v[k] : (v[k] = {})), o)[leaf] = structuredClone(value);
 }
 
+const CAPTURE = new URL("../fixtures/dyn-look-p05-oldside.json", import.meta.url);
 export const captures = (): Record<string, Record<string, Write[]>> => {
   const dir = process.env.P05_STATE;
-  if (!dir || !existsSync(dir)) return {};
+  if (!dir) return JSON.parse(readFileSync(CAPTURE, "utf8")); // the capture kept with the tests; without it every reader fails
+  if (!existsSync(dir)) return {};
   return Object.assign({}, ...readdirSync(dir).filter(f => /^oldside-.*\.json$/.test(f)).sort().map(f => JSON.parse(readFileSync(join(dir, f), "utf8"))));
 };
 export const WORDS = "other words";

@@ -328,7 +328,7 @@ describe("W01: an earlier drawing run is used again only for the very same code 
   const mark = "drawn by the earlier run";
   /** One trial of the drawing half over the two rows: how many it took over, and the rows it left. */
   const trial = (run: string, extra: Record<string, string> = {}) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, P05_STATE: dir, P05_ROWS: `^(${CONTROL}|${SECOND})$`, P05_RUN: run, ...extra };
+    const env: NodeJS.ProcessEnv = { ...process.env, P05_PROOFS: "1", P05_STATE: dir, P05_ROWS: `^(${CONTROL}|${SECOND})$`, P05_RUN: run, ...extra };
     for (const k of ["P05_DRAWN", "P05_DRAWN_ON"]) if (!(k in extra)) delete env[k];
     const done = spawnSync(process.execPath, [join(API, "node_modules/vitest/vitest.mjs"), "run", "test/dyn-look-p05-asold.test.ts", "-t", "draws as its old field", "--maxWorkers=1"], { cwd: API, env, encoding: "utf8" });
     const line = /asold_json (\{.*\})/.exec(done.stdout)?.[1], file = join(dir, `asold-${run}.json`);
