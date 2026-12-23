@@ -9,7 +9,8 @@ import { hereTabs } from "./here-panel";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
-import { LOOK_PANEL_OLDER_ENGINE_TEXT } from "../look-panel/panel";
+import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookRefusals } from "../look-panel/panel";
+import type { LookPanelRole } from "../look-panel/model";
 import { LOOK_SHAPE } from "../../../public/leadgen/look/shape";
 import { copyLookPanel } from "./copy-panel";
 
@@ -52,13 +53,14 @@ const SCRIPT = `window.__LG_INSPECTOR__.module('copy-look', { mount: function (r
 
 export const copyLookModule: CopyLookStudioModule = { key: "copy-look", region: "left", html: () => "", css: CSS, script: SCRIPT };
 
-// Use the same catalogue entry and declared roles as planLookSave. Several selectors can draw one role.
+// Use the same catalogue entry and declared roles as saveLooks. Several selectors can draw one role.
 const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].map(entry => [
   entry, [...new Set(declareElements(entry).map(e => e.role))].map(role => ({ role, label: roleById(role)!.label })),
 ]));
 
 function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
-  roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, older: string, noFunnel: string, kinds?: unknown) {
+  roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
+  older: string, noFunnel: string, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0;
@@ -72,6 +74,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       headers: { "Content-Type": "application/json", ...headers } });
     if (res.ok && method === "PATCH") return;
     const data = await res.json().catch(() => null);
+    if (method === "POST" && res.status === 400 && data?.refused?.length) return { refused: data.refused };
     if (!res.ok) throw new Error(data?.error || "Request failed (HTTP " + res.status + ").");
     return data;
   }
@@ -124,6 +127,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
     let changes: Record<string, unknown> = {};
+    let model: LookPanelRole;
     let funnelId: string | undefined;
     async function plan(edits?: Record<string, unknown>) {
       const data = await call(api + "/looks/plan", "POST", {
@@ -139,8 +143,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const data = await plan();
       if (turn !== generation) return;
       changes = {};
+      model = data.model;
       draw(tabs, {
-        role: picker.value, model: data.model, kinds,
+        role: picker.value, model, kinds,
         view: { values: data.values, grey: data.grey, dots: Object.keys(data.values) },
         onChange(key, value) {
           changes[key] = value;
@@ -158,7 +163,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       save.disabled = picker.disabled = tabs.disabled = true;
       status.textContent = "Saving…";
       try {
-        const { requests } = await plan(changes);
+        const reply = await plan(changes);
+        const refused = refusals(model, reply, changes);
+        const { requests } = reply;
         if (!requests?.length) throw new Error("No part save was returned.");
         for (const req of requests) {
           if (req.method !== "PATCH" || req.url !== api + "/sections/" + encodeURIComponent(targetId) || !req.headers?.["If-Match"])
@@ -168,8 +175,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           await call(req.url, req.method, req.body, req.headers);
         }
         if (turn !== generation) return;
-        await load();
-        status.textContent = "Saved. Reload the section to refresh the canvas.";
+        if (refused) {
+          changes = refused.pending;
+          save.disabled = picker.disabled = false;
+        } else await load();
+        status.textContent = (refused ? refused.message : "Saved.") + " Reload the section to refresh the canvas.";
       } catch (error) {
         fail(error as Error);
         if (!tabs.hidden) save.disabled = picker.disabled = false;
@@ -199,7 +209,7 @@ export const differentHereModule = {
 [data-here-dot]{margin-right:4px;color:var(--c-primary)}`,
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
-      ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)},
+      ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
       ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${kindsSource()});
   } });`,
 } as const;

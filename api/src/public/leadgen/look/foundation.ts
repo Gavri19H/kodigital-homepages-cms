@@ -22,11 +22,12 @@ export interface SaveLooksOptions {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   admin: string;
   dryRun?: boolean;
-  versions?: Record<string, string>;
+  versions?: Record<`${RecordKind}:${string}`, string>; // Opened ETag by kind:targetId, separate for funnel and frame.
 }
+export type RecordKind = LookScope | "frame";
 export interface SaveLooksResult {
   ok: boolean;
-  refused: Refused[];
+  refused: (Refused & Partial<Pick<LookChange, "scope" | "targetId" | "part">>)[];
   requests: { method: "PATCH" | "PUT"; url: string; body: unknown; headers: Record<string, string> }[];
   written: { url: string; status: number }[];
   conflict?: { url: string; status: 409 | 412; restored: number };

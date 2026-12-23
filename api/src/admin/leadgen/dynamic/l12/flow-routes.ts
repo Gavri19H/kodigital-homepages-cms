@@ -316,12 +316,11 @@ async function putFlow(c: AdminContext): Promise<Response> {
         for (const popup of active.results) popupIds.add(popup.public_id);
       }
     }
-    // W2-H: a screen taken off the board keeps its stored Flow row, which the tab no longer
-    // lists. When this save changes something else, such a row, sent back exactly as stored,
-    // neither blocks the save nor is dropped. A no-change save still checks every row.
+    // The Flow tab sends back stored rows for screens it no longer lists.
+    // Keep exact matches on every save, including a repeat save.
     const storedRow = await readL12SettingsRow(c.env.DB, quote.id);
     const kept = new Set<string>();
-    if (storedRow && storedRow.json !== JSON.stringify(settings)) {
+    if (storedRow) {
       const offBoard = (id: string | undefined) => id !== undefined && !screenIds.has(id);
       for (const row of storedRow.settings.links ?? []) if (offBoard(row.section)) kept.add("l" + sameRowKey(row));
       for (const row of storedRow.settings.screens ?? []) {

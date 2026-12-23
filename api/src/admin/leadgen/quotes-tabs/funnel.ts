@@ -1836,9 +1836,16 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
-      var step1 = frameDirty
+      ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
+      var page = pageSave(funnelBase);
+      var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
+      ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
+        return frameDirty
+          ? page.frame()
+          : { ok: true, body: null };
+      });` : `frameDirty
         ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
-        : Promise.resolve({ ok: true, body: null });
+        : Promise.resolve({ ok: true, body: null });`}
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
@@ -5193,10 +5200,158 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
-  function markDirtyFor(el) {
+  ${inspectorHost ? `function pageSave(funnelBase) {
+    var inspector = window.__LG_INSPECTOR__;
+    var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
+    var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
+      'quote-area:check_preferences': 'Check before publishing' };
+    var failed = [];
+    var themeConflict = '';
+    var deferFrame = false;
+    function pending() {
+      return inspector && inspector.collectOwners ? inspector.collectOwners().filter(function (change) {
+        return except.indexOf(change.owner) === -1;
+      }) : [];
+    }
+    function notice(id, text) {
+      if (themeConflict) {
+        text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
+        id = 'lg-quote-error';
+      }
+      if (id === 'lg-quote-error') {
+        var names = [];
+        failed.concat(pending()).forEach(function (change) {
+          var name = labels[change.owner] || 'Settings';
+          if (names.indexOf(name) === -1) names.push(name);
+        });
+        if (frameDirty) names.push('Templates layout');
+        if (themeDirty) names.push('Templates theme');
+        if (variantDirty || overridesDirty) names.push('Variant');
+        if (names.length) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+      }
+      showMsg(id, text);
+    }
+    function checkTarget() {
+      if (funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
+        throw new Error('The selected funnel changed. Review your changes and save again.');
+      }
+    }
+    function saveOwners(skip) {
+      if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
+      return inspector.saveOwners({ except: skip }).then(function (report) {
+        failed = failed.concat(report.failed);
+        // An external assignment blocks both theme writers, but the layout
+        // and variant can still save. Other errors keep the usual retry order.
+        var errors = report.failed.filter(function (failure) {
+          if ((failure.owner === 'theme' || failure.owner === 'funnel-theme') &&
+              failure.message === inspector.themeAssignmentChanged) {
+            themeConflict = failure.message;
+            return false;
+          }
+          return true;
+        });
+        if (errors.length) throw new Error(errors.map(function (failure) { return failure.message; }).join(' '));
+        checkTarget();
+      });
+    }
+    function settings() {
+      if (!inspector && !root.querySelector('[data-insp-host]')) return Promise.resolve();
+      if (!inspector || inspector.failed || !inspector.saveOwners) {
+        failed = [{ owner: 'settings' }];
+        return Promise.reject(new Error('Reload and try again.'));
+      }
+      deferFrame = frameDirty && pending().some(function (change) { return change.owner === 'frame'; });
+      return saveOwners(deferFrame ? except.concat('frame') : except);
+    }
+    function put(url, body) {
+      checkTarget();
+      return fetch(url, { method: 'PUT', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body)
+      }).then(function (reply) {
+        return reply.json().catch(function () { return null; }).then(function (saved) {
+          if (!reply.ok) {
+            var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
+            throw new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
+          }
+          checkTarget();
+          // A null body means the step was skipped. An empty 2xx still clears its draft.
+          return { ok: true, body: saved || {} };
+        });
+      });
+    }
+    function frame() {
+      return put(funnelBase + '/frame', { frame_config_json: workingFrame }).then(function (res) {
+        var target = saveTargetFunnelPublicId();
+        if (!deferFrame) {
+          if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+          return res;
+        }
+        // Both panels replace the frame. Retire Templates first, then have the
+        // inspector replay just its pending paths over the acknowledged frame.
+        frameDirty = false;
+        frameDirtyPaths.clear();
+        root.acceptPageFrame(target, res.body);
+        root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+        return saveOwners(except).then(function () {
+          // The host already applied the newer frame. Only pass the notes on.
+          return { ok: true, body: { problems: res.body.problems } };
+        });
+      });
+    }
+    function theme() {
+      if (themeConflict) return Promise.resolve({ ok: true, body: null });
+      // The opening theme can predate a host save. Apply only outstanding
+      // paths (including resets) to the same funnel's latest theme.
+      var url = funnelBase + '/theme';
+      var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
+      return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
+        if (!reply.ok) throw new Error(unreadable);
+        return reply.json();
+      }).then(function (body) {
+        if (!body || body.theme === undefined) throw new Error(unreadable);
+        var current = body.theme || {};
+        if (!current.theme_id) return current;
+        return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
+          credentials: 'same-origin', headers: { Accept: 'application/json' }
+        }).then(function (reply) {
+          if (!reply.ok) throw presetLoadError();
+          return reply.json();
+        }).then(function (preset) {
+          if (!preset || !preset.item) throw presetLoadError();
+          // The funnel's own settings sit beside the preset reference. Keep
+          // the groups that use the same names on an inline theme.
+          var own = body.own || {}, inline = {};
+          ['button_defaults', 'card_defaults', 'scales', 'dyn'].forEach(function (key) {
+            if (own[key]) { inline[key] = own[key]; delete own[key]; }
+          });
+          if (own.typography && own.typography.size) {
+            inline.typography = { size: own.typography.size };
+            delete own.typography.size;
+          }
+          return deepMerge(askBeforePresetCopy(deepMerge(preset.item, own)), inline);
+        });
+      }).then(function (merged) {
+        checkTarget();
+        Object.keys(themeDirtyPaths).forEach(function (path) {
+          var value = getPath(workingTheme, path);
+          if (value === undefined) clearPath(merged, path);
+          else setPath(merged, path, value);
+        });
+        if (workingTheme.version) merged.version = workingTheme.version;
+        return put(url, { theme_json: merged }).then(function (res) {
+          if (inspector && inspector.acceptFunnelTheme) {
+            inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
+          }
+          return res;
+        });
+      });
+    }
+    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice };
+  }
+  ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
-    // Brief step 33: the settings host saves its own edits (its Save button); they never arm this guard.
+    // The settings host tracks its own drafts separately from the Templates controls.
     if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }

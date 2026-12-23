@@ -364,7 +364,8 @@ export function studioRecordsScript(): string {
   var openFromFunnel = Array.isArray(themeFunnels)
     ? 'No funnel uses this theme yet. Apply it to a funnel to set its header, progress and page frame.'
     : 'No funnel uses this section yet. Add it to a funnel to change this.';
-  var assignmentChanged = 'The assigned theme changed. Reopen this section to edit the current theme.';
+  var quoteEditor = document.getElementById('lg-quote-editor');
+  var assignmentChanged = 'The assigned theme changed. Reload the page to review it.';
   var couldNotLoad = 'These settings could not be loaded. Reload the page to try again.';
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
@@ -444,7 +445,12 @@ export function studioRecordsScript(): string {
         error.body = body;
         throw error;
       });
-      return reply.json().then(function (body) {
+      // Reads need a record. A write can acknowledge the submitted record
+      // with no body, including an empty 200 or 201.
+      var result = options ? reply.text().then(function (text) {
+        return text.trim() ? JSON.parse(text) : null;
+      }) : reply.json();
+      return result.then(function (body) {
         return { body: body, etag: reply.headers.get('ETag') };
       });
     });
@@ -638,26 +644,49 @@ export function studioRecordsScript(): string {
         // X3 (ruling 3b): a record shared beyond this funnel asks first (def.shared).
         return !def.shared ? loaded : def.shared(funnel, paths).then(function () { return loaded; });
       }).then(function (loaded) {
-        if (def.url(funnel) !== url || (owner === 'theme' && record.id !== loaded.id)) throw new Error(assignmentChanged);
+        // The screen can retain a draft across a local reassignment. Replay
+        // only its paths on the newly loaded record, never its old identity.
+        if (def.url(funnel) !== url || (owner === 'theme' && !quoteEditor && record.id !== loaded.id)) throw new Error(assignmentChanged);
         var next = JSON.parse(snapshot);
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
         if (JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
-        function send() {
+        function send(currentTheme) {
           var headers = { 'Content-Type': 'application/json' };
           if (etag) headers['If-Match'] = etag;
-          var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel) : next;
+          var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel, currentTheme) : next;
           var method = typeof def.method === 'function' ? def.method(funnel, paths) : def.method || 'PUT';
           var target = def.target ? def.target(funnel, paths) : url;
-          return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
-            var saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
+          function accepted(reply) {
+            var saved = next;
+            if (reply.body !== null) saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             etag = reply.etag;
             remember(flow || progress ? submitted : saved, saved, paths);
+          }
+          return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
+            // Templates also replaces the entire frame. Refresh its effective
+            // values without making a successful write depend on that read.
+            if (reply.body === null && owner === 'frame' && quoteEditor && quoteEditor.acceptPageFrame) {
+              return request(target).then(accepted, function () { accepted(reply); });
+            }
+            accepted(reply);
           }, function (error) {
             if (etag && error.status === 412) renewTag = true;
             throw error;
+          });
+        }
+        // Compare the server assignment with the last one acknowledged on
+        // this page. An inline copy has no id in either direction.
+        // In the section Studio only what the funnel keeps for itself is saved there, so only then it is read first.
+        if ((owner === 'theme' && (quoteEditor || funnelValues(funnel, paths))) || (quoteEditor && owner === 'funnel-theme')) {
+          return request(funnelUrl(funnel, 'theme')).then(function (reply) {
+            var body = reply.body;
+            if (!body || (body.theme !== null && !isObject(body.theme))) throw new Error(couldNotLoad);
+            if (themeId(body.theme) !== themeId(funnel.theme_json)) throw new Error(inspector.themeAssignmentChanged || assignmentChanged);
+            if (owner === 'funnel-theme' || funnelValues(funnel, paths) || funnelOwnTheme(funnel)) etag = reply.etag;
+            return send(body);
           });
         }
         if (!flow && !renewTag) return send();
@@ -706,6 +735,7 @@ export function studioRecordsScript(): string {
 
   function funnelUrl(row, field) { return '/funnels/' + encodeURIComponent(row.public_id) + '/' + field; }
   function quoteUrl(row, route) { return '/dyn/' + route + '?quote=' + encodeURIComponent(row.quote_id); }
+  function themeId(theme) { return theme && theme.theme_id || ''; }
   function savedThemeUrl(row) {
     var theme = row.theme_json;
     return theme && typeof theme.theme_id === 'string' && theme.theme_id.trim() && Object.keys(theme).length === 1
@@ -754,7 +784,7 @@ export function studioRecordsScript(): string {
   // stored it): there an edit of the saved theme would change the other funnels and not this one.
   var ownValues = {};
   function keptByFunnel(path) {
-    return !isName(path) && (!!document.getElementById('lg-quote-editor') ||
+    return !isName(path) && (!!quoteEditor ||
       pathValue(ownValues, path.split('.').slice(0, 2)) !== undefined);
   }
   function funnelValues(row, paths) {
@@ -762,6 +792,10 @@ export function studioRecordsScript(): string {
   }
   function pathValue(object, keys) {
     return keys.reduce(function (node, key) { return isObject(node) && own(node, key) ? node[key] : undefined; }, object);
+  }
+  function inlineThemeBody(theme, record, paths) {
+    paths.forEach(function (path) { copyPath(theme, record, path.split('.'), 0); });
+    return { theme_json: theme };
   }
   // The saved theme with the funnel's own values on top, merged as a PATCH of the saved theme merges them (each group
   // key by key, each named dyn group whole: designs/theme.ts withFunnelOwnValues) — what this funnel draws.
@@ -804,7 +838,8 @@ export function studioRecordsScript(): string {
       target: function (row, paths) { return funnelValues(row, paths) ? funnelUrl(row, 'theme') : this.url(row); },
       also: function (row) { return funnelValues(row) ? funnelUrl(row, 'theme') : null; },
       gone: savedThemeGone,
-      // A saved theme's GET/PATCH answer {item}; the funnel's own answers {theme} and shows its dyn group only.
+      // A saved theme answers {item}. An inline copy answers {theme}. Outside
+      // the quote editor this provider only owns the inline dyn group.
       // D9/B3: in the funnel's editor the saved theme shows with the funnel's own values ('own') on top.
       read: function (body, also) {
         if (body && own(body, 'item')) {
@@ -813,6 +848,7 @@ export function studioRecordsScript(): string {
           return withOwnValues(savedItem, ownValues);
         }
         var theme = body && body.theme;
+        if (quoteEditor && !own(theme, 'theme_id')) return theme || {};
         var dyn = theme && !own(theme, 'theme_id') && theme.dyn && typeof theme.dyn === 'object' ? theme.dyn : null;
         return dyn ? { dyn: JSON.parse(JSON.stringify(dyn)) } : {};
       },
@@ -821,10 +857,16 @@ export function studioRecordsScript(): string {
         ownValues = isObject(reply && reply.own) ? reply.own : {};
         return withOwnValues(savedItem, ownValues);
       },
-      body: function (record, before, paths, row) {
+      body: function (record, before, paths, row, current) {
+        // A screen opened on a preset keeps its bindings after a local copy.
+        // The dyn-only edit below still uses the server's group merge.
+        if (current && !themeId(current.theme) && paths.some(function (path) {
+          return !isName(path) && path.split('.')[0] !== 'dyn';
+        })) return inlineThemeBody(current.theme || {}, record, paths);
         if (funnelValues(row, paths)) {
+          if (current.theme.theme_id !== record.id) throw new Error(assignmentChanged);
           // Only the edited groups: the server keeps the others and removes a group sent as null.
-          var values = JSON.parse(JSON.stringify(ownValues)), theme = { theme_id: record.id };
+          var values = current.own || {}, theme = { theme_id: current.theme.theme_id };
           paths.forEach(function (path) { editOwnValues(values, record, path); });
           paths.forEach(function (path) {
             var key = path.split('.')[0];
@@ -912,8 +954,12 @@ export function studioRecordsScript(): string {
       Object.keys(theme).forEach(function (key) { if (key !== 'dyn') rest[key] = theme[key]; });
       return rest;
     },
-    body: function (record) { return { theme_json: record }; },
+    body: function (record, before, paths, row, current) {
+      if (!current) return { theme_json: record };
+      return inlineThemeBody(this.read(current), record, paths);
+    },
     assigned: function (row, record) {
+      if (quoteEditor) return;
       var previous = savedThemeUrl(row);
       row.theme_json = record;
       if (savedThemeUrl(row) !== previous) registerSavedTheme();
@@ -1079,6 +1125,34 @@ export function studioRecordsScript(): string {
       inspector.records(record[0], record[1]);
     });
   };
+  if (quoteEditor) {
+    // Only successful writes from this editor advance its funnel context.
+    // The screen bindings are chosen at page load, so either owner can have
+    // open controls or pending paths when the assignment changes.
+    inspector.themeAssignmentChanged = 'The theme changed in another tab. Reload to review it.';
+    inspector.acceptFunnelTheme = function (id, theme) {
+      if (!contextRequest) return;
+      return contextRequest.then(function (row) {
+        if (!row || row.public_id !== id) return;
+        row.theme_json = theme;
+        registerSavedTheme();
+        funnelTheme.forget();
+        inspector.records('funnel-theme', savedThemeUrl(row) ? savedThemeRecord : funnelTheme);
+      });
+    };
+    inspector.assignFunnelTheme = function (id, theme) {
+      return request('/funnels/' + encodeURIComponent(id) + '/theme', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme_json: theme })
+      }).then(function (reply) {
+        return inspector.acceptFunnelTheme(id, reply.body && reply.body.theme || theme);
+      });
+    };
+    // The Themes rail only writes inline copies. Its event carries the
+    // funnel id and edited paths, so the providers read the copy on demand.
+    document.addEventListener('lg:theme-autosaved', function (event) {
+      if (event.detail) inspector.acceptFunnelTheme(event.detail.funnel_public_id, {});
+    });
+  }
   // C-37: on a funnel whose page runs on the classic engine, the saved-theme style settings only the dyn engine draws
   // (message look, picture tiles, motion…) are hidden, with one note where each group of them was. Never a disabled row.
   // FULL-INT3: asked when the saved-theme record is first read (register's assigned hook), never at panel start, so a
@@ -1140,18 +1214,17 @@ export function studioRecordsScript(): string {
       row.parentNode.insertBefore(note, row);
     });
   }
-  var frameEditor = document.getElementById('lg-quote-editor');
   var pageFrame = register('frame', {
     label: 'Frame',
     url: function (row) { return funnelUrl(row, 'frame'); },
     read: function (body) { return body.frame_config || {}; },
     body: function (record) { return { frame_config_json: record }; },
     saved: function (body, submitted, row) {
-      if (frameEditor && frameEditor.acceptPageFrame) frameEditor.acceptPageFrame(row.public_id, body);
+      if (quoteEditor && quoteEditor.acceptPageFrame) quoteEditor.acceptPageFrame(row.public_id, body);
       return body.frame_config || {};
     }
   });
-  if (frameEditor) frameEditor.refreshPageFrame = function (id, saved) {
+  if (quoteEditor) quoteEditor.refreshPageFrame = function (id, saved) {
     if (!contextRequest) return;
     contextRequest.then(function (row) {
       if (!row || row.public_id !== id) return;

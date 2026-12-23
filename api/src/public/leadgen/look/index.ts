@@ -36,6 +36,7 @@ export { effectiveLook, lookSources } from "./project";
 export type { LookSource, OldFieldSource, StoredLooks } from "./project";
 export { LOOK_SCOPE, funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet } from "./css";
 export type { LookBreakpoints, LookCssOptions } from "./css";
+// Existing draw-api consumers import the pure planner through this barrel. Writes go through saveLooks.
 export { lookSaveRequests, planLookSave } from "./save";
 export type { LookChanges, LookClear, LookSaveInput, LookSavePlan, LookSaveRequest } from "./save";
 // Slice 3.1c (engine guard): types only. Its functions are imported from ./engine-guard directly: it reads the stored

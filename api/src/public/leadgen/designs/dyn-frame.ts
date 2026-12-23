@@ -22,11 +22,12 @@ export function dynFrameCss(
   frame: EffectiveFrameConfig | null | undefined,
   breakpoints: { mobileMax: string; desktopMin: string },
   design?: EffectiveFunnelDesign,
+  hasStoredLooks = false,
 ): string {
   if (!frame) return "";
   let css = "";
   const bg = frame.background;
-  const sideMargin = frame.mobile.side_margin_px;
+  const sideMargin = frame.mobile.side_margin_px ?? 0;
   if (bg.style === "flat" && bg.image_media_id === null && !(isFramePixelCount(sideMargin, 1))) {
     css += `@media (max-width: ${breakpoints.mobileMax}){` +
       '#lg-funnel-root [data-frame-region="background"]{background:none}}';
@@ -40,6 +41,11 @@ export function dynFrameCss(
     if (bare) css += card + "{border:0;padding:0}";
     // The phone already fills the page. Keep the question inset, without painting a second card.
     else css += `@media (max-width: ${breakpoints.mobileMax}){${card}{border:0;border-radius:0;box-shadow:none;background:transparent}}`;
+    // Play keeps the slot but uses its own root. Authored column padding overrides this default.
+    if (bare && sideMargin === 0 && hasStoredLooks && design) {
+      css += `@media (max-width: ${breakpoints.mobileMax}){` +
+        `#lg-funnel-root .lg-frame-slot--bare{padding-inline:${design.content.paddingMobile}}}`;
+    }
     // Fixed controls are measured against the section, outside the card's
     // padding. Keep the content inset for an explicitly sized button theme
     // in a card frame. An explicit button inset (including zero) wins.
@@ -71,9 +77,10 @@ export function dynFrameCss(
   const progress = frame.progress;
   if (isFramePixelCount(width, 1) && progress.style !== "hidden" && progress.width === "content" &&
     (progress.position === "top" || progress.position === "under_header")) {
+    const bare = hasStoredLooks && hasQuestionCardChoice(frame) && frame.section_slot.card === "bare";
     css += `@media (min-width: ${breakpoints.desktopMin}){` +
       `#lg-funnel-root [data-frame-region="progress"]{max-width:${width}px;margin-top:0;padding-top:1rem;` +
-      "background:var(--lg-dyn-role-card_background)}}";
+      (bare ? "background:transparent}}" : "background:var(--lg-dyn-role-card_background)}}");
   }
   if (customStickyRow(frame)) {
     const { row_height_px: height, row_margin_top_px: margin, row_padding_px: padding } = progress;

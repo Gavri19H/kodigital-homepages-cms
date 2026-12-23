@@ -9,19 +9,19 @@
 // engine = the funnel's page engine (null for a saved theme or a section no funnel places); with `role`: the panel model,
 // values = effectiveLook at that scope (part: the part's own keys and old fields only), grey (part only) = what the part
 // draws without its own values (funnel's own > saved theme), sources = lookSources over every level; with `changes`:
-// requests = lookSaveRequests(planLookSave(…)), sent in order by the browser (a part save carries the section revision
+// requests from saveLooks and any refused settings. The browser sends them in order (a part save carries the revision
 // as If-Match). An older-engine funnel's looks are not edited: changes there are refused (409).
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
 import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
 import { affectedFunnels } from "../../../public/leadgen/look/engine-guard";
 import {
-  CUSTOM_STYLING, CUSTOM_STYLING_MAX, LOOK_ROLES, effectiveLook, lookKeyOffered, lookSaveRequests, lookSources, parseLookKey, planLookSave,
+  CUSTOM_STYLING, CUSTOM_STYLING_MAX, LOOK_ROLES, effectiveLook, lookSources,
   type LookChanges, type LookScope, type Looks, type StoredLooks,
 } from "../../../public/leadgen/look/index";
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
-import { PART_ENTRIES } from "../../../public/leadgen/look/save";
+import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
@@ -103,11 +103,6 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (!isObj(changes) || Object.keys(changes).length === 0) {
       return bad("changes", "changes must name at least one look setting, each with a value or null.");
     }
-    for (const key of Object.keys(changes)) {
-      if (!parseLookKey(key) || !lookKeyOffered(role, key)) {
-        return bad(`changes.${key}`, `"${key}" is not a look setting of the ${words(role)}.`);
-      }
-    }
   }
 
   // The stored records of the scope, read here (never from the browser).
@@ -181,8 +176,16 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   if (changes !== undefined) {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
     try {
-      const plan = planLookSave({ scope, targetId: id, current, rows: MAP_ROWS, role: role as string, changes: changes as LookChanges });
-      reply["requests"] = lookSaveRequests(plan);
+      const { requests, refused } = saveLooks([{
+        scope, targetId: id, role: role as string, changes: changes as LookChanges,
+        ...(scope === "part" && { part: { partType, partIndex } }),
+      }], { scope, current, dryRun: true });
+      if (!requests.length && refused.length) {
+        const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
+        return c.json({ error: refused[0]!.reason, fields, refused }, 400);
+      }
+      reply["requests"] = requests;
+      if (refused.length) reply["refused"] = refused;
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
     }
@@ -195,7 +198,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (customStyling !== undefined) {
       if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
       try {
-        reply["requests"] = lookSaveRequests(planLookSave({ scope, targetId: id, current, rows: MAP_ROWS, customStyling: customStyling as string | null }));
+        reply["requests"] = saveLooks([{ scope, targetId: id, customStyling: customStyling as string | null }],
+          { scope, current, dryRun: true }).requests;
       } catch (error) {
         return c.json({ error: (error as Error).message }, 400);
       }

@@ -125,10 +125,22 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     new Script(inspectorClientScript()).runInContext(context);
     const client = window.__LG_INSPECTOR__;
     const providers = new Map<Owner, Provider>();
+    const writeSpies = new Set<Provider["write"]>();
     const register = client.records;
     client.records = (owner, provider) => {
       providers.set(owner, provider);
-      vi.spyOn(provider, "write");
+      // Saved themes wrap write after registration. Watch each version from page open.
+      if (!writeSpies.has(provider.write)) {
+        let write = vi.fn(provider.write);
+        writeSpies.add(write);
+        Object.defineProperty(provider, "write", {
+          get: () => write,
+          set(next: Provider["write"]) {
+            write = vi.fn(next);
+            writeSpies.add(write);
+          },
+        });
+      }
       register(owner, provider);
     };
     new Script(studioRecordsScript()).runInContext(context);
@@ -151,7 +163,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
       expectPartUnchanged();
       expect(client.collectOwners()).toEqual([]);
       expect(await client.saveOwners()).toEqual({ saved: [], failed: [] });
-      for (const provider of providers.values()) expect(provider.write).not.toHaveBeenCalled();
+      for (const write of writeSpies) expect(write).not.toHaveBeenCalled();
       expect(writes()).toEqual([]);
       expect(changes()).toEqual(beforeOpen);
     }

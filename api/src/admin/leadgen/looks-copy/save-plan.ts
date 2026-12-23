@@ -1,7 +1,7 @@
 // The save plan for an approved looks-copy proposal: which look changes go to which stored place
 // (draw-api §2: the funnel's own theme record for theme keys, D9; node.look on the part for "different here"
-// keys). Pure and Worker-safe. The HTTP requests for one change come from S2's save functions through
-// `RequestBuilder` (apply-proposal's lookSaveBuilder = lookSaveRequests(planLookSave(...))) — never built here.
+// keys). Pure and Worker-safe. The HTTP requests for one change come from saveLooks through
+// `RequestBuilder` (apply-proposal's lookSaveBuilder).
 // Undo is not an inverse look change: `restoreRequests` puts back the target's GET snapshot (so old fields a save
 // cleared come back too) through the same admin endpoints.
 
@@ -17,7 +17,7 @@ export type LookChange = {
   part?: { partType: string; partIndex: number };
 };
 
-/** One change -> the requests that save it, given the target's current stored state (S2's planLookSave input). */
+/** One change -> the requests that save it, given the target's current stored state. */
 export type RequestBuilder = (ch: LookChange, current: unknown) => { method: "PATCH" | "PUT"; url: string; body: unknown }[];
 
 /** CONTRACT §6 rule 4: looks are never stored under these names. */

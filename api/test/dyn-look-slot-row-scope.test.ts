@@ -38,7 +38,13 @@ describe.skipIf(!hasSqlite)("POST /looks/plan for slot row placement", () => {
     it.each(keys)(`${scope} refuses %s`, async key => {
       const reply = await plan(scope, { [key]: "with_next" });
       expect(reply.status).toBe(400);
-      expect(reply.body).toEqual({ error: "Set row placement on the part itself." });
+      // Row placement is part-only. Identify both the field and the refused target.
+      const reason = "Set row placement on the part itself.";
+      expect(reply.body).toStrictEqual({
+        error: reason,
+        fields: { [`changes.${key}`]: reason },
+        refused: [{ scope, targetId: targets[scope], role: "slot", key, reason }],
+      });
     });
 
     it.each(keys)(`${scope} can clear a stored %s`, async key => {

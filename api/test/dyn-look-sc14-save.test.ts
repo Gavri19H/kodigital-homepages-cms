@@ -92,14 +92,17 @@ it("limits both writer inputs to the actual entry and resolved type path, includ
   const sites = {
     "admin/leadgen/frame-handlers": "frameLookEdits frameWithoutEchoes writeFrameEdits frameReadBack",
     "admin/leadgen/sections-handlers": "partReadBack partLookEdits partWithoutEchoes writePartEdits",
-    "admin/leadgen/look-panel/plan-route": "planLookSave lookSaveRequests", "admin/leadgen/looks-copy/here": "planLookSave lookSaveRequests",
-    "admin/leadgen/looks-copy/save-plan": "planLookSave lookSaveRequests", "public/leadgen/look/save": "lookSaveRequests",
-    "public/leadgen/look/write-through": "planLookSave lookSaveRequests writePartEdits writeFrameEdits partLookEdits partReadBack partWithoutEchoes frameLookEdits frameReadBack frameWithoutEchoes",
+    "admin/leadgen/look-panel/plan-route": "saveLooks",
+    "admin/leadgen/looks-copy/here": "saveLooks",
+    "admin/leadgen/looks-copy/save-plan": "",
+    "public/leadgen/look/save": "lookSaveRequests planLookSave saveLooks",
+    "public/leadgen/look/write-through": "saveLooks writePartEdits writeFrameEdits partLookEdits partReadBack partWithoutEchoes frameLookEdits frameReadBack frameWithoutEchoes",
   };
   for (const [file, names] of Object.entries(sites)) {
-    const source = readFileSync(new URL("../src/" + file + ".ts", import.meta.url), "utf8");
-    const calls = /\b(planLookSave|lookSaveRequests|(?:part|frame)(?:ReadBack|LookEdits|WithoutEchoes)|write(?:Part|Frame)Edits)\(/g;
-    expect(new Set([...source.matchAll(calls)].map(m => m[1])), file).toEqual(new Set(names.split(" ")));
+    const source = readFileSync(new URL("../src/" + file + ".ts", import.meta.url), "utf8")
+      .replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, " ");
+    const calls = /\b(saveLooks|planLookSave|lookSaveRequests|(?:part|frame)(?:ReadBack|LookEdits|WithoutEchoes)|write(?:Part|Frame)Edits)\s*\(/g;
+    expect(new Set([...source.matchAll(calls)].map(m => m[1])), file).toEqual(new Set(names ? names.split(" ") : []));
   }
   const other = find("part-choice/style/more-style/answer-text-colour"), car = find("part-car/style/more-style/answer-text-colour");
   const row = candidate(car, [{ path: car.binding.path, role: "answer_text", key: "text.colour" }]);
