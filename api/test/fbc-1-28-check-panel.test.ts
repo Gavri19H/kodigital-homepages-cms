@@ -18,6 +18,8 @@ type Row = Omit<CheckFinding, "level"> & { level: "ok" | "warning" | "block"; qu
 const api = "/api/admin/leadgen";
 const next = { type: "ContinueButton", question_id: "next" };
 const copy = { type: "TextBlock" as const, question_id: "copy", props: { text: "Welcome" } };
+/** Another Studio screen with a tab Content of its own. */
+const OTHER_SCREEN = "scr-offers-list";
 const slot = (s: Id) => ({ kind: "fixed", section_id: s.public_id });
 let db: SqliteDb, env: ReturnType<typeof makeEnv>, quote: Quote;
 
@@ -97,9 +99,9 @@ function slice(script: string, start: string, end: string) {
   if (i < 0 || j < 0) throw new Error("Missing Studio code at " + start);
   return script.slice(i, j);
 }
-function mount(id: string | null, read = vi.fn((path: string, init: RequestInit) => admin.request(path, init, env))) {
+function mount(id: string | null, read = vi.fn((path: string, init: RequestInit) => admin.request(path, init, env)), entries = ["part-text"]) {
   const { ctx, script } = render(id, true);
-  const document = miniDocument(renderCheckPanel(ctx) + renderInspectorV2(ctx, { entries: ["part-text"] }));
+  const document = miniDocument(renderCheckPanel(ctx) + renderInspectorV2(ctx, { entries }));
   const listeners: Record<string, ((detail?: unknown) => void)[]> = {};
   const local = vi.fn((): { qid: string; message: string }[] => []);
   const select = vi.fn((qid: string) => window.__LG_INSPECTOR__.select(qid === copy.question_id ? copy : null));
@@ -144,6 +146,55 @@ it("opens Section › Timing for a dead end, and links other screens with the co
   expect(link.fire("click").defaultPrevented).toBe(false);
   expect((await rows(dead, "")).every(row => row.section === dead.public_id)).toBe(true);
   expect(db.prepare("SELECT total_changes() AS n").get()).toEqual(writes);
+});
+
+it("sends a finding about the whole screen to the Section's own tab, on this screen and in the link to another one", async () => {
+  // The Section has Content (title, subtitle, how a pop-up opens), Timing (how a screen moves on) and Show when (the screen's
+  // own rule). A part has a Content and a Show when of its own, so no part may open for a finding about the screen.
+  await markNewerEngine(db, quote.funnels[0]!.public_id); // a screen's own rule is a newer-engine feature
+  const popup = (name: string) => save("POST", "/sections", { section_name: name, headline_text: name, status: "active",
+    activity: "quote_funnel", vertical: "finance", display_mode: "popup", content_json: { components: [copy] } });
+  const ask = await section("Coverage", { type: "TwoButtonYesNo", question_id: "coverage", internal_field: "covered", answer_type: "boolean" }, next);
+  const hidden = await section("Hidden", copy, next), ruled = await section("Unknown rule", copy, next);
+  const titled = await section("Unknown title", copy, next), dead = await section("Dead end", copy);
+  const idle = await popup("No trigger"), stuck = await popup("Missing timer");
+  await place([ask, hidden, ruled, titled, dead]);
+  const covered = { when: "covered", op: "eq" };
+  await save("PUT", "/dyn/l12/flow?quote_id=" + quote.public_id, { v: 1, screens: [
+    { section: hidden.public_id, show_when: { match: "all", conditions: [{ ...covered, value: true }, { ...covered, value: false }] } },
+    { section: ruled.public_id, show_when: { match: "all", conditions: [{ ...covered, value: true }] } }] });
+  // The part that offered this field was removed after the rule was saved.
+  db.prepare(`UPDATE leadgen_dyn_quote_settings SET json = json_set(json, '$.screens[1].show_when.conditions[0].when', 'dyn:l9:has_purchased')
+    WHERE quote_id = ? AND area = 'flow'`).run(quote.id);
+  await save("PATCH", "/sections/" + titled.public_id, { subheadline_text: "Ends in {{v:clock}}",
+    dyn: { vars_section: { spans: { clock: { var: "timer:t1" } } } } });
+  await save("PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [
+    { id: "idle", popup: idle.public_id, trigger: { kind: "manual" }, where: [], once: true },
+    { id: "stuck", popup: stuck.public_id, trigger: { kind: "timer_end", timer: "timer:t1" }, where: [], once: true }] });
+
+  const cases = [[hidden, "hidden_screen", "Show when"], [dead, "dead_end", "Timing"], [idle, "popup_never_opens", "Content"],
+    [stuck, "popup_never_opens", "Content"], [titled, "unknown_value", "Content"], [ruled, "unknown_value", "Show when"]] as const;
+  const names = new Map([[hidden, "hidden"], [dead, "dead end"], [idle, "pop-up without a trigger"], [stuck, "pop-up with a missing timer"],
+    [titled, "unknown value in the subtitle"], [ruled, "unknown value in the screen's rule"]]);
+  const all = await rows(ask);
+  for (const [s, rule, tab] of cases) {
+    const name = names.get(s)!, row = all.find(found => found.rule === rule && found.section === s.public_id);
+    expect(row, name + " is found").toBeTruthy();
+    const url = new URL(row!.fix_url, "https://studio.test");
+    expect.soft([url.pathname, url.searchParams.get("q"), url.searchParams.get("tab")], "link: " + name)
+      .toEqual(["/admin/leadgen/sections/" + s.public_id + "/edit", null, tab.toLowerCase()]);
+    for (const before of ["", OTHER_SCREEN]) {
+      const ui = mount(s.public_id, undefined, ["part-text", OTHER_SCREEN]);
+      const panel = (id: string) => ui.document.querySelector(`[data-insp-entry="${id}"]`)!;
+      // Another screen can have the same kind of finding: this screen's own row is the one that links to it.
+      const fix = () => ui.document.querySelectorAll(`[data-check-rule="${rule}"] [data-check-fix]`)
+        .find(link => link.getAttribute("href")!.includes(s.public_id));
+      await vi.waitFor(() => expect(fix(), name).toBeTruthy());
+      if (before) { panel("part-text").hidden = true; panel(before).hidden = false; }
+      fix()!.fire("click");
+      expect.soft(ui.openSection.mock.calls, "Fix here: " + name + (before && ", with an offer open before")).toEqual([[tab]]);
+    }
+  }
 });
 
 async function upload(width: number, padding = 0) {
