@@ -91,6 +91,11 @@ export async function startBoth({ cars = false } = {}) {
       const res = await call(db, "PATCH", "/api/admin/leadgen/sections/" + SEC.a, { content_json: { components: parts } });
       if (res.status !== 200) throw new Error(`the save was refused (${res.status}): ${JSON.stringify(res.json).slice(0, 600)}`);
     },
+    /** The same parts as an older version left them: written into the database, never saved by today's editor. */
+    async stored(parts: Obj[]) {
+      const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as { content_json: string };
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ ...JSON.parse(row.content_json), components: parts }), SEC.a);
+    },
     /** `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it.
      *  `open`: the screen the editor has open, the first one when not given. */
     async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false, open: string = SEC.a): Promise<T> {
