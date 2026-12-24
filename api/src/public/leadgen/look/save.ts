@@ -1,6 +1,7 @@
 // The one save plan (draw-api v1 §2–§4 planLookSave / lookSaveRequests, §6). Owner: "the sections are, in the CMS
 // logic, a designless card, and the theme define the design language" — a look value is stored in exactly one place:
-// a save writes the new key at the scope saved and clears, in the same save, every old field mapped to that key there
+// a save writes the new key at the scope saved and clears, in the same save, every old field mapped to that key there that
+// supplies no other value (X66: an old choice of several values stays, under the look, while it still supplies one)
 // (CONTRACT §6 rule 2, rule test dyn-look-i3-one-owner). Used by the panel's Save (exact value, preset chip = its
 // option's keys, reset = null), by an existing control on a newer-engine funnel (it writes THROUGH its mapping row)
 // and by S6's apply-proposal. On older-engine funnels existing controls keep today's write path (no plan).
@@ -28,10 +29,10 @@ import { isFunnelColour } from "../designs/colour";
 import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
 import { lookResetKeeps } from "../dynamic/r6-m02/look-units";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -291,9 +292,48 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
   return withCompanions(row, Object.fromEntries(primary.map(([k, v]) => [rowLookKey(row, k), v])), scope);
 }
 
-/** A change to any destination clears the source field. All roles it supplied may lose values. */
+const SHADOW = "box.shadow.";
+/** The looks that take the place of `key`: itself or its partner; a named shadow is a whole shadow. */
+const coveredBy = (key: LookKey): LookKey[] => [key, ...exclusivePartners(key), ...(key.startsWith(SHADOW) ? [SHADOW + "step"] : [])];
+/** X67: what the theme's button style also draws on the answers and the answer cards (designs/default-funnel/styles.ts,
+ *  pushButtonStyleRules). Looks on the main button never cover it. */
+const ANSWERS: Readonly<Record<string, readonly LookKey[]>> = {
+  outline: ["box.border.width", "box.border.colour"],
+  soft: ["box.corners.all", ...["x", "y", "blur", "spread", "colour"].map(name => SHADOW + name)],
+};
+/** What an old choice draws beyond its look values. A card without a background has no line either, unless a border was picked. */
+function alsoDraws(row: MapRow, record: Obj | undefined): { role: RoleId; keys: readonly LookKey[] }[] {
+  const { path } = row.binding, stored = optionKey(oldFieldOf(row, record)?.stored);
+  if (path === "button_style.fill") return (ANSWERS[stored] ?? []).map(key => ({ role: "answer_card", keys: [key] }));
+  return path === "props.background" && stored === "transparent" && row.look.includes("box.border.width")
+    && parseObj(parseObj(record?.props).dyn).card_border == null ? [{ role: row.role, keys: ["box.border.width", "box.border.style"] }] : [];
+}
+
+/** X66, X67, X70: does the old choice of `row` still supply a value no look covers, after this save?
+ *  X68: "Space above and below" is the one exception, never kept. */
+function stillSupplies(row: MapRow, rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole, reset: (key: LookKey) => boolean) {
+  const { binding } = row;
+  // A choice of a shadow alone goes as it always did.
+  if (row.look.every(key => key.startsWith(SHADOW)) || binding.fields || row.companions || isPartSpacing(row) || row.look.length < 2 || row.look.some(reset)) return false;
+  const record = records[OWNERS[scope][binding.owner]!], old = oldFieldOf(row, record);
+  if (!old) return false;
+  // Another old setting can lie over a value of this one; then this one does not supply it. A place is no such value: the alignment
+  // moves only a part that has a width of its own.
+  const sources = lookSources(row.role, { old: { [scope]: oldSource(records) }, rows });
+  const stored = storedLooksAt(scope, records);
+  const covered = (role: RoleId, key: LookKey) => coveredBy(key).some(k => {
+    const next = changed[role], prior = stored[role];
+    return next && Object.hasOwn(next, k) ? next[k] !== null : isObj(prior) && prior[k] != null;
+  });
+  // A shadow is one thing: a number typed over an old shadow takes the other numbers along (the carry in the plan).
+  const shadow = Object.entries(changed[row.role] ?? {}).some(([k, value]) => value !== null && k.startsWith(SHADOW) && !k.includes("@"));
+  return Object.keys(old.look).some(key => (sources[key]?.control === row.control || key.startsWith("place.")) && !(shadow && key.startsWith(SHADOW)) && !covered(row.role, key))
+    || alsoDraws(row, record).some(({ role, keys }) => !keys.some(key => covered(role, key)));
+}
+
+/** Clears each source field a change replaces. All roles it supplied may lose values. */
 function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
-  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source) {
+  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, reset: (role: RoleId, key: LookKey) => boolean = () => false) {
   const clear: LookClear[] = [];
   const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
@@ -306,9 +346,14 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     if (row.binding.fields?.some(f => indexed(f.path) && !itemPaths.has(f.path) && touched({ role: f.role, key: rowLookKey(row, f.key) }))) {
       throw new Error("Indexed edits are not supported.");
     }
-    if (!destinations.some(touched)) continue;
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
+    // One side of the part's space typed for one width replaces the old choice too (X68).
+    const oneWidth = isPartSpacing(row) && Object.entries(changed[row.role] ?? {}).some(([key, value]) => value !== null
+      && destinations.some(t => t.role === row.role && t.key === parseLookKey(key)?.base));
+    const others = alsoDraws(row, record).some(({ role, keys }) => keys.flatMap(coveredBy).some(key => touched({ role, key })));
+    if (!oneWidth && !others && !destinations.some(touched)) continue;
+    if (row !== edited && stillSupplies(row, rows, scope, records, changed, key => reset(row.role, key))) continue;
     let leaves: string[] | undefined;
     if (row.binding.fields && !isRowMembership(row.binding)) {
       const constant = fieldConstants(row, scope).some(touched);
@@ -432,6 +477,9 @@ export function lookSavePlanner(deps: {
     const stored = storedLooksAt(scope, records);
     const original = { old: { [scope]: oldSource(records) }, rows };
     const itemPaths = new Map<string, string[]>();
+    // A reset of a value no look holds takes the old choice itself. A key that only makes way for its partner is no reset.
+    const reset = (dest: RoleId, key: LookKey) => "changes" in input && dest === role && input.changes[key] === null
+      && ![key, ...exclusivePartners(key)].some(k => input.changes[k] != null || parseObj(stored[dest])[k] != null);
     for (const [dest, changes] of Object.entries(looks)) {
       // Standalone planners keep their detailed validation errors. Batch inputs have already passed this check.
       const [invalid] = checkChanges(dest, changes, scope, !("control" in input)).refused;
@@ -481,13 +529,23 @@ export function lookSavePlanner(deps: {
       }
     }
 
+    // A shadow is one thing: a number typed over the shadow of an old choice that stays takes the rest of that shadow along.
+    for (const old of rows) {
+      const numbers = Object.entries(looks[old.role] ?? {}).some(([key, value]) => value !== null && key.startsWith(SHADOW) && old.look.includes(key));
+      if (!numbers || old === row || old.kind !== "look" || !held(old, scope) || !old.look.some(key => !key.startsWith(SHADOW))) continue;
+      const under = oldFieldOf(old, records[OWNERS[scope][old.binding.owner]!])?.look ?? {}, saved = parseObj(stored[old.role]);
+      for (const [key, value] of Object.entries(under)) {
+        if (key.startsWith(SHADOW) && !Object.hasOwn(looks[old.role]!, key) && saved[key] === undefined) looks[old.role]![key] = value;
+      }
+    }
+
     // Clear the old fields mapped to the changed keys. A cleared field may also have drawn other keys (a preset's
     // stored option, a row with several keys): those are carried over as new keys at this scope (S2-lead ruling on
     // 3.6a) unless this save changes them, a new key is already stored here, or they belong to the control being
     // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
     let clear: LookClear[];
     for (;;) {
-      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected);
+      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected, reset);
       clear = result.clear;
       if (!clear.length) break;
       const cleared = { old: { [scope]: oldSource(withoutCleared(scope, records, clear)) }, rows };
@@ -498,7 +556,7 @@ export function lookSavePlanner(deps: {
         const own = selected ? selected.fields.filter(f => f.role === dest).map(f => f.key) : row && rowKeys(row, dest);
         const saved = stored[dest];
         for (const [key, value] of Object.entries(before)) {
-          if (Object.hasOwn(looks[dest] ?? {}, key) || own?.includes(key) || (isObj(saved) && Object.hasOwn(saved, key))
+          if (Object.hasOwn(looks[dest] ?? {}, key) || own?.includes(key) || (isObj(saved) && [key, ...exclusivePartners(key)].some(k => Object.hasOwn(saved, k)))
             || JSON.stringify(after[key]) === JSON.stringify(value)) continue;
           const changes: LookChanges = looks[dest] ??= {};
           changes[key] = value;
