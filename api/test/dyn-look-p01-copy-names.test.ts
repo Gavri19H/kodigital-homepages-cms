@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import { module as addPart } from "../src/admin/leadgen/studio/add-part";
-import { originalName } from "../src/leadgen/copy-name";
+import { originalName, protectedName } from "../src/leadgen/copy-name";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyNames, renamedColumns } from "../src/admin/leadgen/section-copy-identity";
 import { P14_ES5 } from "../src/admin/leadgen/inspector/widgets/r6/p14-es5.generated";
@@ -11,7 +12,7 @@ import { collectKnownAnswerFields } from "../src/public/leadgen/components/conte
 import { buildAuctionMetaUserData, buildSectionFacts, enrichTrackEvents, resetLeadgenEnrichCaches } from "../src/analytics/leadgen-enrich";
 import { blankLeadgenEvent } from "../src/analytics/leadgen-events";
 import { buildPayload } from "../src/leadgen/payload";
-import { redactPii } from "../src/leadgen/redact";
+import { isPiiKey, redactPii } from "../src/leadgen/redact";
 import { metaMatchFieldMap } from "../src/public/leadgen/serve";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -291,14 +292,14 @@ function browserMap(question: Part) {
   return metaMatchFieldMap(resolved);
 }
 
-function gaEvent(field: string, value: string) {
+function gaEvent(field: string, value: string | Record<string, string>) {
   return PRESETS.ga4_server.envelope({
     envelope: { event_id: "e", moment: "answer", quote_id: "q", variant_id: "v", visitor_id: "device", ts: 0, test: false, props: {} },
     page: {}, values: {},
   }, {
     event: { [field]: value, profile: { [field]: value, plan: "A" } },
     custom: {}, contact: {}, user: {}, user_data: {}, set: {}, set_once: {}, unset: {},
-  }, { event: "answer", key: "a", connector_id: "ga", rules: {}, fields: [] });
+  }, { event: "answer", key: "a", connector_id: "ga", rules: {}, fields: [] }) as Record<string, string>;
 }
 
 // For a group with an arbitrary key the greeting reads its first box. Only a
@@ -390,7 +391,7 @@ for (const [name, value] of lookalikes) {
       });
       const answers = { [field]: value };
       expect.soft(redactPii(answers)).toEqual(answers);
-      const params = gaEvent(field, value) as Record<string, string>;
+      const params = gaEvent(field, value);
       expect.soft(params["ep." + field]).toBe(value);
       expect.soft(JSON.parse(params["ep.profile"]!)).toEqual({ [field]: value, plan: "A" });
       expect.soft(browserMap(question)).toEqual({});
@@ -438,4 +439,103 @@ it("F3 a birth hint beyond character 44 survives section and part duplication", 
     expect.soft(browserMap(question)).toEqual({ [field]: "db" });
     expect.soft(await buildAuctionMetaUserData([section(question)], { [field]: "1990-03-24" })).toEqual({ db: sha("19900324"), country: sha("us") });
   }
+});
+
+for (const suffix of ["_copy", "_c1a2b3", "_ca1b2c3", "_copy_ca1b2c3", "_copy_2_c1a2b3"]) {
+  it(`N2 removes 200,000 characters of repeated ${suffix} in under 100 ms`, () => {
+    const tail = suffix.repeat(Math.floor((200000 - 5) / suffix.length));
+    const name = "email".padEnd(200000 - tail.length) + tail;
+    const start = performance.now();
+    const base = protectedName(name);
+    const elapsed = performance.now() - start;
+    expect(base === "email").toBe(true);
+    expect(elapsed).toBeLessThan(100);
+  }, 60000);
+}
+
+const manual = [
+  "first_name_2", "first_name2", "first_name (2)", "first_name copy", "first_name copy 2",
+  "firstName2", "email2", "email_2", "dob_2", "FIRST_NAME   COPY  2", "last_name (2)",
+  "fullName2", "email_2_c1a2b3", "first_name_copy_2",
+];
+const logOnly = ["address_line_1", "addressline1", "address2", "addressline1_copy", "addressline1_2", "zip5"];
+const unchanged = [
+  "question_5", "answer1", "plan_2", "utm_2", "my_first_name", "my_first_name_2",
+  "copy", "2", "_copy", "field_alpha_ab123", "field_beta_2", "field_gamma_ca1b2c3",
+];
+for (const field of [...manual, ...logOnly, ...unchanged]) {
+  it(`D1 routes free text saved as ${field} according to each destination`, async ({ onTestFinished }) => {
+    vi.stubGlobal("window", {});
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const question = ask(field);
+    const value = field === "dob_2" ? "1990-03-24" : field.startsWith("email") ? "Alex@local" : "Sam";
+    const answers = { [field]: value };
+    const hashed = manual.includes(field);
+    const event = await recorded(question, value);
+    expect.soft(event).toMatchObject({
+      answer_hashed: hashed, answer_value_raw: hashed ? "" : value, answer_label: hashed ? "" : value,
+      answer_value_normalized: hashed ? sha(field === "dob_2" ? "19900324" : value.toLowerCase()) : value,
+    });
+    const payload = buildPayload({ version: 1, root: { type: "object", children: [
+      { path: field, name: field, type: "string", source: "answer" },
+    ] } }, { answers, answer_bindings: { [field]: [{ internal_field: field }] } });
+    expect.soft(payload).toEqual(answers);
+    const logged = hashed || logOnly.includes(field) ? { [field]: "sha256:" + sha(value.toLowerCase()) } : answers;
+    expect.soft(redactPii(payload)).toEqual(logged);
+    expect.soft(redactPii({ reply: [answers] })).toEqual({ reply: [logged] });
+    const params = gaEvent(field, value);
+    const hide = hashed && field !== "dob_2"; // GA's personName list excludes dates.
+    expect.soft(params["ep." + field]).toBe(hide ? undefined : value);
+    expect.soft(JSON.parse(String(params["ep.profile"]))).toEqual(hide ? { plan: "A" } : { ...answers, plan: "A" });
+    expect.soft(browserMap(question)).toEqual({});
+    expect.soft(await buildAuctionMetaUserData([section(question)], answers)).toEqual({});
+    expect.soft(await greeting(field)).toBe("Hello Sam");
+    checkAccount(field, false);
+  });
+}
+
+it("D1 each destination keeps its own contact list", () => {
+  expect(buildSectionFacts(section(ask("zip5"))).by_field.get("zip5")?.contact).toBe("zp");
+  expect(buildSectionFacts(section(ask("surname2"))).by_field.get("surname2")?.contact).toBe("ln");
+  expect(isPiiKey("surname2")).toBe(false);
+  expect(gaEvent("surname2", "Lee")["ep.surname2"]).toBe("Lee");
+  expect(gaEvent("billing_email2", "Sam")["ep.billing_email2"]).toBeUndefined();
+  expect(isPiiKey("billing_email2")).toBe(false);
+  expect(isPiiKey("addressline 1_copy")).toBe(true);
+});
+
+it("D1 GA recognises numbered people but keeps product names", () => {
+  const item = { name2: "Sample", plan: "A" };
+  expect(gaEvent("profile copy 2", item)["ep.profile copy 2"]).toBe('{"plan":"A"}');
+  expect(gaEvent("item_2", item)["ep.item_2"]).toBe(JSON.stringify(item));
+});
+
+for (const [type, contact] of [
+  ["EmailInputQuestion", "em"], ["PhoneInputQuestion", "ph"], ["DateQuestion", "db"],
+  ["AddressAutocompleteQuestion", "street"],
+]) {
+  it(`D1 ${type} still decides how to store its answer`, () => {
+    const part = { ...ask("first_name_2"), type };
+    const key = contact === "street" ? part.internal_field + "_street" : part.internal_field;
+    expect(buildSectionFacts(section(part)).by_field.get(key)).toMatchObject({ contact, hashed: true });
+  });
+}
+
+it("D1 keeps the privacy decisions of the saved section copy", () => {
+  const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
+  const rows: { content_json: string }[] = JSON.parse(readFileSync(copy, "utf8"));
+  type Node = { question_id: string; internal_field?: string; children?: Node[];
+    props?: { fields?: unknown[]; maps?: { fills?: Record<string, string> } } };
+  const nodes: Node[] = rows.flatMap(row => JSON.parse(row.content_json).components);
+  for (const node of nodes) nodes.push(...node.children ?? []);
+  const names = [...new Set(nodes.flatMap(node => [
+    node.internal_field, node.question_id, ...node.props?.fields ?? [], ...Object.values(node.props?.maps?.fills ?? {}),
+  ]).filter((name): name is string => typeof name === "string" && !!name))];
+  expect([nodes.length, names.length]).toEqual([253, 193]);
+  // At 7d28ba78 only index 16 is masked in logs. No name implies a free-text contact or GA person.
+  const changed = names.filter((name, index) =>
+    isPiiKey(name) !== (index === 16) ||
+    buildSectionFacts(section(ask(name))).by_field.get(name)?.contact !== null ||
+    gaEvent(name, { name: "Sam" })["ep." + name] !== '{"name":"Sam"}');
+  expect(changed.length).toBe(0);
 });

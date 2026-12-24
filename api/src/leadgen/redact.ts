@@ -61,9 +61,13 @@ function normalizeKey(key: string): string {
   return key.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function listedKey(key: string): boolean {
+  return PII_KEYS_NORMALIZED.has(normalizeKey(key));
+}
+
 // True when `key` names PII per the §30.3-derived list above.
 export function isPiiKey(key: string): boolean {
-  return PII_KEYS_NORMALIZED.has(normalizeKey(key)) || PII_KEYS_NORMALIZED.has(normalizeKey(protectedName(key.trim())));
+  return listedKey(key) || listedKey(protectedName(key, listedKey));
 }
 
 // The §30.3 hash: lowercased, trimmed, SHA-256 — "sha256:"-prefixed so a

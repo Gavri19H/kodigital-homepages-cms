@@ -5,14 +5,23 @@ export { originalName };
 // Page requests can supply an all-letter action id. Only the stored ending needs a digit.
 export const isCopyId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-z]{6}$/.test(value);
 
-// Older part copies may be nested or copied again with a new id. Only privacy
-// filters may infer a contact from these ambiguous names.
-export function protectedName(name: string): string {
-  for (;;) {
-    const base = originalName(name).replace(/_copy[0-9]*$/, "").trim();
-    if (!base || base === name) return name;
-    name = base;
+// Only privacy filters use this candidate. Matching and copying still require originalName.
+// Track the last contiguous run in one pass, even for long chains of mixed endings.
+export function protectedName(name: string, keepNumbered?: (base: string) => boolean): string {
+  name = name.trim();
+  const ending = /_c(?=[a-z]{0,5}\d)[a-z0-9]{5,6}|_?copy|_?\d|\(\d+\)|\s+\d?/gi;
+  let start = 0, firstEnd = 0, end = 0;
+  for (let match; (match = ending.exec(name)); ) {
+    if (match.index !== end) {
+      start = match.index;
+      firstEnd = ending.lastIndex;
+    }
+    end = ending.lastIndex;
   }
+  if (!start || end !== name.length) return name;
+  // A number can belong to the protected key itself (e.g. addressline1_copy).
+  if (keepNumbered?.(name.slice(0, firstEnd))) return name.slice(0, firstEnd);
+  return name.slice(0, start);
 }
 
 // Shared with the ES5 Studio island. Page copies need the same result in every
