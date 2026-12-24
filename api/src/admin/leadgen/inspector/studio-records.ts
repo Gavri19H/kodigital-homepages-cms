@@ -584,8 +584,9 @@ export function studioRecordsScript(): string {
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
-    var confirmedProgress;
+    var confirmedProgress, unansweredFrame;
     function remember(record, saved, paths) {
+      unansweredFrame = null;
       snapshot = JSON.stringify(record);
       cached = JSON.parse(snapshot);
       if (progress) {
@@ -643,6 +644,8 @@ export function studioRecordsScript(): string {
       if (!paths.length) return;
       return Promise.resolve(read()).then(function (loaded) {
         if (!loaded) throw new Error(provider.why);
+        var waiting = owner === 'frame' && pendingTheme(funnel.public_id);
+        if (waiting) return waiting.then(read);
         // X3 (ruling 3b): a record shared beyond this funnel asks first (def.shared).
         return !def.shared ? loaded : def.shared(funnel, paths).then(function () { return loaded; });
       }).then(function (loaded) {
@@ -651,7 +654,7 @@ export function studioRecordsScript(): string {
         if (def.url(funnel) !== url || (owner === 'theme' && !quoteEditor && record.id !== loaded.id)) throw new Error(assignmentChanged);
         var next = JSON.parse(snapshot);
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
-        if (JSON.stringify(next) === snapshot) return;
+        if (!unansweredFrame && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
         function send(currentTheme, again) {
@@ -676,6 +679,10 @@ export function studioRecordsScript(): string {
             }
             accepted(reply);
           }, function (error) {
+            if (owner === 'frame' && !error.status) {
+              unansweredFrame = next;
+              renewTag = true;
+            }
             if ((etag || owner === 'frame') && error.status === 412) {
               renewTag = true;
               // The section, saved just before in the same Save, can change the quote's screen list (its name, or Show as
@@ -717,6 +724,7 @@ export function studioRecordsScript(): string {
               // Frame controls can edit independent leaves of the same group.
               var keys = owner === 'frame' ? path.split('.') : [path.split('.')[0]];
               var current = JSON.stringify(pathValue(fresh, keys));
+              if (unansweredFrame && current === JSON.stringify(pathValue(unansweredFrame, keys))) return;
               if (current !== JSON.stringify(pathValue(before, keys)) && current !== JSON.stringify(pathValue(next, keys))) {
                 throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
               }
@@ -742,6 +750,7 @@ export function studioRecordsScript(): string {
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
     } };
+    if (owner === 'frame') provider.target = function () { return funnel && funnel.public_id; };
     if (owner === 'frame') provider.advance = function (id, previous, saved) {
       if (!funnel || funnel.public_id !== id || !etag || etag.replace(/^W\//, '') !== previous) return;
       etag = saved.frame_version;
@@ -1394,6 +1403,10 @@ export function studioRecordsScript(): string {
       });
     };
   }
+  // Wait through the receipt's projection before either panel builds a frame PUT.
+  var themeWrites = new Map();
+  function pendingTheme(id) { return themeWrites.get(encodeURIComponent(id)); }
+  if (quoteEditor) quoteEditor.pendingTheme = pendingTheme;
   var transport = globalThis.fetch;
   if (transport) globalThis.fetch = function (input, options) {
     var response = transport(input, options);
@@ -1401,10 +1414,13 @@ export function studioRecordsScript(): string {
     var origin = window.location && window.location.origin;
     if (origin && url.indexOf(origin + '/') === 0) url = url.slice(origin.length);
     if (url.indexOf('/api/admin/leadgen/') !== 0 || !/^(PUT|PATCH|POST|DELETE)$/i.test(options && options.method || input.method)) return response;
-    return response.then(function (reply) {
+    var observed = response.then(function (reply) {
       var receipt = reply.ok && reply.headers && reply.headers.get('X-Frame-Change');
       if (!receipt) return reply;
       var change = JSON.parse(receipt);
+      // A shared section can keep the marker on several funnels.
+      if (Array.isArray(change)) change = change.find(function (item) { return item.id === (templateTarget || pageFrame.target()); });
+      if (!change) return reply;
       var projection = change.projected ? reply.clone().json()
         : request('/funnels/' + encodeURIComponent(change.id) + '/frame').then(function (fresh) { return fresh.body; });
       return projection.then(function (saved) {
@@ -1417,6 +1433,15 @@ export function studioRecordsScript(): string {
         }
       }).then(function () { return reply; }, function () { return reply; });
     });
+    var theme = /^\/api\/admin\/leadgen\/funnels\/([^/]+)\/theme(?:\?|$)/.exec(url);
+    if (theme) {
+      var id = theme[1];
+      var waiting = Promise.allSettled([themeWrites.get(id), observed]).then(function () {
+        if (themeWrites.get(id) === waiting) themeWrites.delete(id);
+      });
+      themeWrites.set(id, waiting);
+    }
+    return observed;
   };
   // C-9 / C-17b: a pop-up section opened from the Sections list (no funnel in view) edits the pop-up rules of a funnel
   // that uses it: the one holding the requested rule (?popup_rule=), else the first whose rules open this section.

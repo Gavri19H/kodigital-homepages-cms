@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import { QUOTE_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { LOOK_VERSION } from "../src/admin/leadgen/record-etag";
-import { ADMIN, FUNNEL, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
+import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
 import { renderScreenHost, screenHostScript } from "../src/admin/leadgen/inspector/screen-host";
 import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
@@ -70,14 +70,19 @@ async function editor(script: string, key: string, value: string) {
   const input = document.querySelector("[data-frame-key]")!;
   input.value = value;
   input.fire("change");
-  return { input, puts, async save() {
-    const button = document.getElementById("lg-variant-save")!;
-    button.click();
-    for (let n = 0; button.disabled && n < 100; n++) await settle();
-    expect(button.disabled).toBe(false);
-    const error = document.getElementById("lg-quote-error")!;
-    return error.hidden ? document.getElementById("lg-quote-ok")!.textContent : error.textContent;
-  } };
+  return {
+    input, puts,
+    change(text: string) { input.value = text; input.fire("change"); },
+    notice: () => document.querySelector("#lg-quote-error .studio-reason")?.textContent,
+    async save() {
+      const button = document.getElementById("lg-variant-save")!;
+      button.click();
+      for (let n = 0; button.disabled && n < 100; n++) await settle();
+      expect(button.disabled).toBe(false);
+      const error = document.getElementById("lg-quote-error")!;
+      return error.hidden ? document.getElementById("lg-quote-ok")!.textContent : error.textContent;
+    },
+  };
 }
 
 it.each([true, false])("Templates keeps the first edit and retries only the draft (heading first %s)", async first => {
@@ -101,6 +106,71 @@ it.each([true, false])("Templates keeps the first edit and retries only the draf
   expect(other.puts).toHaveLength(count);
 });
 
+// Lose the response only after the real handler has committed the edit.
+function loseNextFrameReply() {
+  const transport = send;
+  send = async (url, init) => {
+    const reply = await transport(url, init);
+    if (String(url) === ADMIN + frame && init?.method === "PUT" && reply.ok) {
+      send = transport;
+      throw new Error("Reply lost");
+    }
+    return reply;
+  };
+}
+
+for (const [name, script] of [["plain", QUOTE_EDITOR_SCRIPT], ["inspector", QUOTE_EDITOR_SCRIPT_V2]] as const) {
+  it.each(["First edit", "New text"])("Templates " + name + " recovers a lost answer, then saves %s", async text => {
+    const ui = await editor(script, "header.tagline", "First edit");
+    loseNextFrameReply();
+    expect(await ui.save()).toContain("Reply lost");
+    expect((await read()).body.frame_config).toEqual(heading);
+    if (text !== "First edit") ui.change(text);
+    expect(await ui.save()).toBe("Saved.");
+    expect((await read()).body.frame_config.header.tagline).toBe(text);
+  });
+
+  it("Templates " + name + " protects a foreign edit after losing its own reply", async () => {
+    const ui = await editor(script, "header.tagline", "First edit");
+    loseNextFrameReply();
+    expect(await ui.save()).toContain("Reply lost");
+    const other = await editor(script, "header.tagline", "Other");
+    expect(await other.save()).toBe("Saved.");
+    ui.change("New text");
+    expect(await ui.save()).toContain("in another tab or by someone else");
+    expect(ui.input.value).toBe("New text");
+    expect((await read()).body.frame_config.header.tagline).toBe("Other");
+  });
+
+  it.each(["First edit", "Original"])("Templates " + name + " protects the same field until the draft matches %s", async text => {
+    const first = await editor(script, "header.tagline", "First edit");
+    const second = await editor(script, "header.tagline", "Other");
+    expect(await first.save()).toBe("Saved.");
+    for (let i = 0; i < 2; i++) {
+      const message = await second.save();
+      expect.soft(message).toContain("in another tab or by someone else");
+      expect.soft(message).not.toMatch(/save again|reload/i);
+      expect.soft(second.notice()).toContain("in another tab or by someone else");
+      expect(second.input.value).toBe("Other");
+      expect((await read()).body.frame_config).toEqual(heading);
+    }
+    second.change(text);
+    expect(await second.save()).toBe("Saved.");
+    expect((await read()).body.frame_config).toEqual(heading);
+    expect(second.input.value).toBe("First edit");
+    second.change("Reviewed");
+    expect(await second.save()).toBe("Saved.");
+    expect((await read()).body.frame_config.header.tagline).toBe("Reviewed");
+  });
+}
+
+it("two simultaneous saves of one revision commit only the winner", async () => {
+  const { tag } = await read();
+  const replies = await Promise.all([save(heading, tag), save(margin, tag)]);
+  expect(replies.map(r => r.status).sort()).toEqual([200, 412]);
+  expect((await read()).body.frame_config).toEqual(replies[0]!.ok ? heading : margin);
+});
+
 function pageFrame() {
   type Provider = { read(): Promise<typeof initial>; write(value: typeof initial, paths: string[]): Promise<void> };
   const providers = new Map<string, Provider>();
@@ -111,6 +181,19 @@ function pageFrame() {
   runInNewContext(studioRecordsScript(), { window: { __LG_INSPECTOR__: inspector }, document, fetch, URLSearchParams });
   return providers.get("frame")!;
 }
+
+it("Page frame recovers a lost answer even after typing new text", async () => {
+  const provider = pageFrame();
+  const draft = await provider.read();
+  const press = () => provider.write(draft, ["header.tagline"]);
+  draft.header.tagline = "First edit";
+  loseNextFrameReply();
+  await expect(press()).rejects.toThrow("Reply lost");
+  expect((await read()).body.frame_config).toEqual(heading);
+  draft.header.tagline = "New text";
+  await press();
+  expect((await read()).body.frame_config.header.tagline).toBe("New text");
+});
 
 it("the Page frame inspector refuses a stale phone margin and preserves the draft on retry", async () => {
   const provider = pageFrame();
@@ -440,6 +523,49 @@ it("a foreign frame before our theme stays foreign, then the next own save follo
   expect((await read()).body.frame_config).toMatchObject({ mobile: margin.mobile, header: { tagline: "Next" } });
 });
 
+it("Page frame cannot advance past a foreign frame before our theme save", async () => {
+  const ui = await tab();
+  await ui.margin(17);
+  expect((await save(heading, (await read()).tag)).status).toBe(200);
+  await ui.pick("#315478");
+  expect(await ui.press()).toContain(reason);
+  expect((await read()).body.frame_config).toEqual(heading);
+  await ui.saved();
+  expect(ui.writes).toEqual([412, 200]);
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
+});
+
+it("Templates cannot adopt a foreign frame after our theme save", async () => {
+  const ui = await tab();
+  await ui.colour("#315478");
+  expect((await save(margin, (await read()).tag)).status).toBe(200);
+  ui.title("First edit");
+  expect(await ui.press()).toContain("in another tab or by someone else");
+  expect((await read()).body.frame_config).toEqual(margin);
+  await ui.saved();
+  expect(ui.writes).toEqual([412, 200]);
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
+});
+
+it.each(["Templates", "Page frame"])("%s waits for the pending theme reply before saving", async panel => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const ui = await tab(() => pending);
+  if (panel === "Templates") ui.title("First edit");
+  else await ui.margin(17);
+  const picking = ui.pick("#315478");
+  await settle();
+  expect((await read()).body.frame_record.theme_json).toContain("#315478");
+  const saving = ui.press();
+  await settle();
+  expect.soft(ui.writes).toEqual([]);
+  release();
+  await picking;
+  expect(await saving).toMatch(/^Saved[.]/);
+  expect(ui.writes).toEqual([200]);
+  expect((await read()).body.frame_config).toEqual(panel === "Templates" ? heading : margin);
+});
+
 const looks = { headline: { "text.size": 30 } };
 const quote = "lgq_" + "61".padStart(26, "0");
 const lane = { ...initial, progress: { style: "dyn_sections" } };
@@ -462,6 +588,76 @@ it.each([true, false])("unversioned frame maps a colour while removing progress 
   }
 });
 
+it("a section save keeping the engine advances both open frame drafts", async () => {
+  plainSections();
+  start(initial, { looks });
+  db.prepare("UPDATE leadgen_sections SET dyn_json = ? WHERE id = 61").run(JSON.stringify({ reveal: { reveal: "one_by_one" } }));
+  const ui = await tab();
+  await ui.margin(17);
+  ui.title("First edit");
+  const result = await ui.request("/api/admin/leadgen/sections/" + SEC.a, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dyn: {} }),
+  });
+  expect(result.status, await result.text()).toBe(200);
+  expect(JSON.parse((await read()).body.frame_record.theme_json!)).toEqual({ looks, engine: "dyn" });
+  await ui.saved();
+  expect(ui.writes).toEqual([200, 200]);
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
+});
+
+it("a lost template switch points back to the preview", async () => {
+  plainSections();
+  start(initial, { looks });
+  db.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (61, ?, 'Example', ?)")
+    .run("lgft_" + "61".padStart(26, "0"), JSON.stringify(lane));
+  db.prepare("UPDATE leadgen_funnels SET frame_template_id = 61").run();
+  db.prepare(`CREATE TRIGGER lost_switch BEFORE UPDATE OF frame_template_id ON leadgen_funnels
+    BEGIN SELECT RAISE(IGNORE); END`).run();
+  const result = await send(ADMIN + base + "/apply-template", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template_id: null }),
+  });
+  expect(result.status).toBe(412);
+  const { error } = await result.json() as { error: string };
+  const panel = miniDocument(renderTemplatesTabPanel(true, [], true));
+  expect(error).toContain("in another tab or by someone else");
+  expect(error).toContain(panel.getElementById("lg-tpl-apply-back-btn")!.textContent);
+  expect(error).not.toContain("Save");
+});
+
+it("keeping a part look cannot replace unreadable theme text with a marker", async () => {
+  plainSections();
+  db.prepare("UPDATE leadgen_sections SET content_json = json_set(content_json, '$.components[0].look', json(?))")
+    .run(JSON.stringify({ "text.size": 30 }));
+  start(lane);
+  db.prepare("UPDATE leadgen_funnels SET theme_json = 'unreadable'").run();
+  expect((await save(margin, (await read()).tag)).status).toBe(409);
+  expect((await read()).body.frame_record).toEqual({ frame_config_json: JSON.stringify(lane), theme_json: "unreadable" });
+});
+
+it("Templates refuses a quote default until the quote chooses another template", async () => {
+  db.prepare("PRAGMA foreign_keys = ON").run();
+  expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+  for (const id of [61, 62]) {
+    db.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (?, ?, ?, ?)")
+      .run(id, "lgft_" + String(id).padStart(26, "0"), "Example " + id, JSON.stringify(initial));
+  }
+  db.prepare("INSERT INTO leadgen_quote_default_template (quote_public_id, frame_template_id) VALUES (?, 61)").run(quote);
+  const remove = () => send(ADMIN + "/api/admin/leadgen/frame-template-records/61", { method: "DELETE" });
+  const template = db.prepare("SELECT id FROM leadgen_frame_templates WHERE id = 61");
+  const refused = await remove();
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({
+    error: expect.stringMatching(/in use.*choose another default template.*Synthetic/i),
+    in_use: { quotes: [{ public_id: quote, name: "Synthetic" }] },
+  });
+  expect(template.get()).toEqual({ id: 61 });
+  expect(db.prepare("SELECT frame_template_id FROM leadgen_quote_default_template WHERE quote_public_id = ?").get(quote))
+    .toEqual({ frame_template_id: 61 });
+  db.prepare("UPDATE leadgen_quote_default_template SET frame_template_id = 62 WHERE quote_public_id = ?").run(quote);
+  expect((await remove()).status).toBe(200);
+  expect(template.get()).toBeUndefined();
+});
+
 // S0 23 Dec 20:20Z. Locations on f907f5c53. Each route removes the only newer-engine input.
 const removals = {
   "quotes-handlers.ts:3367 delete shared page": async () => {
@@ -477,6 +673,8 @@ const removals = {
     return put(frame, { frame_config_json: { ...initial, progress: { style: "bar" } } }, undefined, false);
   },
   "frame-handlers.ts:960 remove quote default template": async () => {
+    db.prepare("PRAGMA foreign_keys = ON").run();
+    expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
     db.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (61, ?, 'Example', ?)")
       .run("lgft_" + "61".padStart(26, "0"), JSON.stringify(lane));
     db.prepare("INSERT INTO leadgen_quote_default_template (quote_public_id, frame_template_id) VALUES (?, 61)").run(quote);
@@ -506,12 +704,20 @@ for (const [site, remove] of Object.entries(removals)) {
     plainSections();
     start(initial, retained ? { looks } : null);
     const reply = await remove();
+    // A quote default draws live pages even without a direct funnel reference.
+    if (site.includes("default template")) {
+      expect(reply.status).toBe(409);
+      // X26 takes precedence when deleting the default would switch the engine.
+      expect(await reply.json()).toMatchObject(retained
+        ? { in_use: { quotes: [{ public_id: quote, name: "Synthetic" }] } }
+        : { error: "This save would switch the funnel's engine", funnels: [FUNNEL] });
+      expect(db.prepare("SELECT frame_template_id FROM leadgen_quote_default_template").get()).toEqual({ frame_template_id: 61 });
+      expect(db.prepare("SELECT frame_json FROM leadgen_frame_templates WHERE id = 61").get()).toEqual({ frame_json: JSON.stringify(lane) });
+      expect((await read()).body.frame_record.theme_json).toBe(retained ? JSON.stringify({ looks }) : null);
+      return;
+    }
     expect(reply.status, await reply.text()).toBe(retained ? 200 : 409);
     const saved = JSON.parse((await read()).body.frame_record.theme_json ?? "{}");
-    if (site.includes("default template")) {
-      expect(db.prepare("SELECT frame_template_id FROM leadgen_quote_default_template").get())
-        .toEqual({ frame_template_id: retained ? null : 61 });
-    }
     if (retained) expect(saved).toMatchObject({ engine: "dyn", looks });
     else expect(saved.engine).toBeUndefined();
   });

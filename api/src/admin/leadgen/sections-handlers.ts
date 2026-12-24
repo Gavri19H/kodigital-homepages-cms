@@ -116,6 +116,7 @@ import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/rend
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
+import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -1673,9 +1674,13 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     return c.json({ ...(await readLooksBack(c, existing, await sectionDetailJson(c.env.DB, existing, stored))), problems: prepared.problems });
   }
   // Slice 3.1c: a save that would switch a funnel's engine is refused (the row as this save stores it).
-  const refused = await engineSwitchRefusal(c.env, { sections: [rowAfterSave(existing,
-    { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })] });
+  const changes: ReturnType<typeof frameChange>[] = [];
+  const refused = await engineSwitchRefusal(c.env, {
+    sections: [rowAfterSave(existing, { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })],
+    markerWritten: (before, theme) => changes.push(frameChange(before, frameVersion(before.frame_config_json, theme))),
+  });
   if (refused) return c.json(refused, 409);
+  if (changes.length) c.header("X-Frame-Change", JSON.stringify(changes.length === 1 ? changes[0] : changes));
 
   const contentChanged = value.content_json !== existing.content_json;
   if (contentChanged && !mappingWrites.length &&

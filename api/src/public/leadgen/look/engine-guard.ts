@@ -42,6 +42,8 @@ export interface EngineChange {
   funnels?: readonly LeadgenFunnelRow[];
   /** A legacy frame PUT can map a colour into a first look. That alone cannot authorize a switch. */
   requireStoredLook?: boolean;
+  /** Report the expected transition so the section editor can verify its own marker write. */
+  markerWritten?: (before: LeadgenFunnelRow, theme: string) => void;
   variants?: readonly LeadgenFunnelVariantRow[];
   /** Saved theme records (KV lg-funnel-themes) as the save would store them; null = removed. */
   themes?: readonly { id: string; record: ThemeRecord | null }[];
@@ -177,13 +179,22 @@ export async function engineSwitchRefusal(
     return refusal;
   }
   if (keepInWrite) {
+    // A joined marker must refuse unreadable stored text just as writeEngineMarker does.
+    for (const id of refusal.funnels) {
+      const raw = keep.get(id)!.theme_json;
+      if (raw && !jsonRecord(raw)) return refusal;
+    }
     refusal.funnels.forEach(keepInWrite);
     return null;
   }
   // A caller replacing the theme would overwrite a separate marker write.
   if (change.funnels?.some(row => keep.has(row.public_id) && row.theme_json !== keep.get(row.public_id)!.theme_json)) return refusal;
   try {
-    for (const id of refusal.funnels) await writeEngineMarker(env.DB, String(keep.get(id)!.id));
+    for (const id of refusal.funnels) {
+      const before = keep.get(id)!;
+      await writeEngineMarker(env.DB, String(before.id));
+      change.markerWritten?.(before, JSON.stringify({ ...jsonRecord(before.theme_json), engine: "dyn" }));
+    }
   } catch {
     return refusal;
   }

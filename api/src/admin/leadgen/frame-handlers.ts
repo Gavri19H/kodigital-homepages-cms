@@ -152,9 +152,12 @@ export function frameVersion(frame: string | null, theme: string | null): string
 
 // Only this request's transition may advance an open editor. A later GET alone
 // cannot say which tab changed the frame. Never send either stored text here.
+export function frameChange(before: LeadgenFunnelRow, version: string, projected = false) {
+  return { id: before.public_id, previous: frameVersion(before.frame_config_json, before.theme_json), version, projected };
+}
+
 function frameChanged(c: AdminContext, before: LeadgenFunnelRow, version: string, projected = false) {
-  c.header("X-Frame-Change", JSON.stringify({ id: before.public_id,
-    previous: frameVersion(before.frame_config_json, before.theme_json), version, projected }));
+  c.header("X-Frame-Change", JSON.stringify(frameChange(before, version, projected)));
 }
 
 function staleRecord(c: AdminContext) {
@@ -964,10 +967,15 @@ export async function setDefaultFrameTemplateHandler(c: AdminContext): Promise<R
 }
 
 // DELETE /frame-template-records/:id — §4.3-14 in-use guard: a template cannot
-// be deleted while ANY funnel or variant references it (409 naming referrers).
+// be deleted while a funnel, variant or quote references it (409 naming referrers).
 export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Response> {
   const row = await resolveFrameTemplateRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
+  // X26 takes precedence even when the template is a quote default.
+  // Any funnel needing a marker still uses the template, so deletion will be refused.
+  // Use the deferred marker callback to keep this check read-only.
+  const refused = await engineSwitchRefusal(c.env, { templates: [{ id: row.id, frameJson: null }] }, () => {});
+  if (refused) return c.json(refused, 409);
   const funnelRefs = await c.env.DB.prepare(
     "SELECT public_id, funnel_name FROM leadgen_funnels WHERE frame_template_id = ? ORDER BY id ASC",
   )
@@ -980,11 +988,19 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
     .all<{ public_id: string; variant_label: string }>();
   const funnels = funnelRefs.results ?? [];
   const variants = variantRefs.results ?? [];
-  if (funnels.length > 0 || variants.length > 0) {
+  const { bump, hasDefaults } = await frameTemplateVersionBump(c.env.DB, row.id, null);
+  const quotes = hasDefaults ? (await c.env.DB.prepare(
+    "SELECT q.public_id, q.quote_name AS name FROM leadgen_quote_default_template d " +
+    "JOIN leadgen_quotes q ON q.public_id = d.quote_public_id WHERE d.frame_template_id = ? ORDER BY q.id",
+  ).bind(row.id).all<{ public_id: string; name: string }>()).results : [];
+  if (funnels.length > 0 || variants.length > 0 || quotes.length > 0) {
     return c.json(
       {
-        error: `Can't delete template '${row.name}': it is in use.`,
+        error: quotes.length
+          ? `This template is in use. Choose another default template first in these quotes: ${quotes.map(q => q.name).join(", ")}.`
+          : `Can't delete template '${row.name}': it is in use.`,
         in_use: {
+          ...(quotes.length ? { quotes } : {}),
           funnels: funnels.map((f) => ({ public_id: f.public_id, name: f.funnel_name })),
           variants: variants.map((v) => ({ public_id: v.public_id, label: v.variant_label })),
         },
@@ -992,18 +1008,7 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
       409,
     );
   }
-  // Slice 3.1f (S0 X26): a template used only as a quote's default still draws that quote's funnels; deleting it is
-  // refused when it would switch one's engine (the deleted template reads as one without frame settings).
-  const refused = await engineSwitchRefusal(c.env, { templates: [{ id: row.id, frameJson: null }] });
-  if (refused) return c.json(refused, 409);
-  // The explicit-reference guard above permits a template used only as a
-  // per-quote fallback. Capture its consumers before a successful delete.
-  const { bump, hasDefaults } = await frameTemplateVersionBump(c.env.DB, row.id, null);
-  // Migration 0055 references the template without ON DELETE SET NULL.
-  const writes = hasDefaults ? [c.env.DB.prepare(
-    "UPDATE leadgen_quote_default_template SET frame_template_id = NULL WHERE frame_template_id = ?",
-  ).bind(row.id)] : [];
-  writes.push(c.env.DB.prepare("DELETE FROM leadgen_frame_templates WHERE id = ?").bind(row.id));
+  const writes = [c.env.DB.prepare("DELETE FROM leadgen_frame_templates WHERE id = ?").bind(row.id)];
   await commitLeadgenContentChange(c, writes, bump, "leadgen.frame-template.delete");
   return c.json({ ok: true, id: row.id, public_id: row.public_id, deleted: true });
 }
@@ -1164,7 +1169,9 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
       "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = ?, updated_at = unixepoch() " +
       "WHERE id = ? AND frame_config_json IS ? AND theme_json IS ?",
     ).bind(templateId, next.frame_config_json, next.theme_json, funnel.id, funnel.frame_config_json, funnel.theme_json).run();
-    if (!update.meta.changes) return staleRecord(c);
+    if (!update.meta.changes) {
+      return c.json({ error: "Changes were made in another tab or by someone else. Press Back to preview the template again." }, 412);
+    }
   } else if (materialise) {
     await c.env.DB.prepare(
       "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, updated_at = unixepoch() WHERE id = ?",

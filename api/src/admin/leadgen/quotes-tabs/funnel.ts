@@ -908,7 +908,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var el = byId(id);
     if (!el) return;
     el.textContent = text;
-    if (id === 'lg-quote-error' && text.indexOf('Someone else made changes') !== -1) {
+    if (id === 'lg-quote-error' && text.indexOf('in another tab or by someone else') !== -1) {
       el.textContent = '';
       el.appendChild((${embedFn(reasonLine).replace(/\bconst /g, "var ")})({ text: text }));
     }
@@ -2004,11 +2004,17 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     });
     workingFrame = next;
     frameState = saved;
+    unansweredFrame = null;
     if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
   }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
-  var renewFrame = false;
+  var renewFrame = false, unansweredFrame;
   function putFrame(funnelBase, put) {
     var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
+    var waiting = root.pendingTheme && root.pendingTheme(target);
+    if (waiting) return waiting.then(function () {
+      if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
+      return putFrame(funnelBase, put);
+    });
     // A theme write advances the pair tag. Never adopt a different frame.
     if (renewFrame) return fetch(url, { credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('Could not confirm the latest settings. Try again.');
@@ -2019,27 +2025,41 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       renewFrame = false;
       return putFrame(funnelBase, put);
     });
-    return put(url, { frame_config_json: workingFrame }, {
+    var sent = deepClone(workingFrame);
+    return put(url, { frame_config_json: sent }, {
       'Content-Type': 'application/json', Accept: 'application/json',
       'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
     }).then(function (res) {
       if (res.status !== 412) return res;
-      // Never replay a stale frame automatically. Keep disjoint draft paths
-      // on the new baseline for the next Save; overlapping edits need review.
+      // A rejected PUT is never evidence of our own edit. Only a previous
+      // unanswered request can explain a saved value different from our draft.
       return fetch(url, { credentials: 'same-origin' }).then(function (reply) {
         return reply.ok ? reply.json() : null;
       }).then(function (fresh) {
         if (!fresh || opened !== frameState) return res;
-        var overlap = false;
+        var overlap = false, recovered = false, reverted = [];
         frameDirtyPaths.forEach(function (path) {
-          if (JSON.stringify(getPath(fresh.frame_config, path)) !== JSON.stringify(getPath(opened.frame_config, path))) overlap = true;
+          var current = JSON.stringify(getPath(fresh.frame_config, path));
+          var before = JSON.stringify(getPath(opened.frame_config, path));
+          var draft = JSON.stringify(getPath(workingFrame, path));
+          if (current === before || current === draft) return;
+          if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
+          else if (draft === before) reverted.push(path);
+          else overlap = true;
         });
-        if (!overlap) {
-          acceptPageFrame(target, fresh);
-          throw new Error('Someone else made changes. Review yours and save again.');
+        if (overlap) {
+          throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
         }
+        reverted.forEach(function (path) { frameDirtyPaths.delete(path); });
+        acceptPageFrame(target, fresh);
+        if (reverted.length) populateAllControls();
+        if (JSON.stringify(workingFrame) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
+        if (recovered) return putFrame(funnelBase, put);
         return res;
       }, function () { return res; });
+    }, function (error) {
+      if (opened === frameState && !error.status) unansweredFrame = sent;
+      throw error;
     });
   }
   var themeDirty = false;
@@ -2955,6 +2975,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
+    unansweredFrame = null;
     workingFrame = deepClone(frameState.frame_config || {});
     footerBlocksTouched = false;
     workingTheme = {};
@@ -5321,7 +5342,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           if (reply.status === 412 && headers) return { ok: false, status: 412, body: saved };
           if (!reply.ok) {
             var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
-            throw new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
+            var error = new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
+            error.status = reply.status;
+            throw error;
           }
           checkTarget();
           // A null body means the step was skipped. An empty 2xx still clears its draft.
