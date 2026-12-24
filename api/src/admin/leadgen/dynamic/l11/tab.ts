@@ -3,7 +3,7 @@ import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registr
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { unmatchedLoopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/test-endings";
-import { loadPersonalValues } from "../../../../public/leadgen/dynamic/l11/server/personal";
+import { loadPersonalValues } from "../../../../public/leadgen/personal-answers";
 import { validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
 import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
