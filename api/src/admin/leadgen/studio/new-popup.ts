@@ -362,6 +362,7 @@ export const newPopupScript = String.raw`
   // Undo can bring back the link to a pop-up that is gone, also of a part that isn't shown now. Only a link that isn't
   // stored yet stops the save: one that is stored stops no other edit. The server refuses a deleted one, not an archived one.
   inspectorApi.studio.on('before-save', function (save) {
+    if (!Object.keys(gone).length && !Object.keys(leaving).length) return; // the draft is collected only when needed
     var stored = (savedSectionBody && savedSectionBody.content_json) || null, draft = inspectorApi.studio.draftSection().content;
     if (typeof stored === 'string') stored = JSON.parse(stored);
     [[gone, 'was removed'], [leaving, 'may be gone: the server has not answered yet']].forEach(function (list) {
