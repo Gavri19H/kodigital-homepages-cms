@@ -79,22 +79,44 @@ const cases: [string, Obj[]][] = [
     [`Space above and below None above, pull-up ${step}`, [space(words, "none"), pull(step)]],
     [`Space above and below Medium above, pull-up ${step}`, [space(words, "m"), pull(step)]]]),
   // P01's points (row 2995) and S0's extra cases (row 2999).
-  ["own space None on the pulled part", [words, space(pull("lg"), "none")]],
   ["own space Large on the pulled part", [space(words, "m"), space(pull("lg"), "l")]],
   ["pulled part first, space below it", [pull("lg"), space(words, "m")]],
-  ["pulled card in a Group", [group(4, [space(words, "none"), pull("lg"), last])]],
-  ["pulled card first in a Group, space above the Group", [space(words, "none"), group(4, [pull("lg"), last])]],
-  ["pulled card in a row, space above the row", [space(words, "none"), row(pull("lg")), row(last)]],
   ["pulled card in a Group with other spaced joints", [group(4, [words, pull("lg"), space(last, "none")])]],
 ];
+// Here the editor draws the joint itself otherwise than the page, also without any pull-up: it doesn't take away the margin
+// or gap that faces a part with its own space. So only the way the pull-up moves the card is compared (own row to S0).
+const joints: [string, Obj[]][] = [
+  ["pulled card with a width of its own", [space(words, "none"), { ...pull("lg"), layout: { width: "m" } }]],
+  ["own space None on the pulled part", [words, space(pull("lg"), "none")]],
+  ["pulled card in a Group", [group(4, [space(words, "none"), pull("lg"), last])]],
+  ["pulled card first in a Group, space above the Group", [space(words, "none"), group(4, [pull("lg"), last])]],
+  ["pulled card first in a Group with a setting of its own", [space(words, "none"), withDyn(group(4, [pull("lg"), last]), { limit: { max: 3 } })]],
+  ["pulled card in a row, space above the row", [space(words, "none"), row(pull("lg")), row(last)]],
+];
+/** The same parts without the pull-up. */
+const flat = (parts: Obj[]): Obj[] => parts.map(node => {
+  const { pull_up: _out, ...dyn } = node.props?.dyn ?? {};
+  return { ...node, props: { ...node.props, dyn }, ...(node.children && { children: flat(node.children) }) };
+});
+async function both(parts: Obj[], width: number, file: string) {
+  const docs = await drawFourPlaces(lookFixture({ parts }), width);
+  const editor = await overlap(docs.canvas, false, width, file), page = await overlap(docs.page, true, width, file);
+  expect(editor, "both parts are drawn in the editor").not.toBeNull();
+  expect(page, "both parts are drawn on the page").not.toBeNull();
+  return { editor: editor!, page: page! };
+}
 for (const [name, parts] of cases) for (const width of WIDTHS) {
-  it(`${name}: editor and page show the same, ${width}`, async () => {
-    const docs = await drawFourPlaces(lookFixture({ parts }), width);
-    const file = name.replace(/\W+/g, "-");
-    const editor = await overlap(docs.canvas, false, width, file), page = await overlap(docs.page, true, width, file);
+  it(`${name}: page as the editor, ${width}`, async () => {
+    const { editor, page } = await both(parts, width, name.replace(/\W+/g, "-"));
     console.log("B5", name, width, JSON.stringify({ editor, page }));
-    expect(editor, "both parts are drawn in the editor").not.toBeNull();
-    expect(page, "both parts are drawn on the page").not.toBeNull();
-    expect(page, "page as the editor").toEqual(editor);
+    expect(page).toEqual(editor);
+  }, 240_000);
+}
+for (const [name, parts] of joints) for (const width of WIDTHS) {
+  it(`${name}: the pull-up moves the card on the page as in the editor, ${width}`, async () => {
+    const file = name.replace(/\W+/g, "-"), now = await both(parts, width, file), without = await both(flat(parts), width, file + "-without");
+    const moved = { editor: now.editor.over - without.editor.over, page: now.page.over - without.page.over };
+    console.log("B5", name, width, JSON.stringify({ editor: now.editor.over, page: now.page.over, without: [without.editor.over, without.page.over], moved }));
+    expect(moved.page).toBe(moved.editor);
   }, 240_000);
 }
