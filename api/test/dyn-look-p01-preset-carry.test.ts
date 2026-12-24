@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { validateThemeBody } from "../src/admin/leadgen/themes-handlers";
+import { mergeLooks, validateThemeBody } from "../src/admin/leadgen/themes-handlers";
 import type { LeadgenComponentNode as Part } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
@@ -7,7 +7,7 @@ import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign, type FunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens, validateTheme, type ThemeJson, type ThemeRecord } from "../src/public/leadgen/designs/theme";
-import { dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
+import { DYN_ANSWER_PAGE_CSS, dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { partLookSheet, themeLookSheet } from "../src/public/leadgen/look/css";
 import { MAP_ROWS } from "../src/public/leadgen/look/map";
@@ -66,7 +66,7 @@ function expand(css: string) {
 }
 
 type InlineTheme = ThemeJson & Pick<ThemeRecord, "looks">;
-function draw(theme: ThemeRecord | null, part: Part, target: string, inline?: InlineTheme) {
+function draw(theme: ThemeRecord | null, part: Part, target: string, inline?: InlineTheme, phone = false) {
   const ref = validateTheme(theme ? { theme_id: theme.id } : inline);
   expect(ref.problems).toEqual([]);
   const effectiveTokens = resolveTokens(getFunnelDesign(), ref.theme, null, theme);
@@ -89,17 +89,21 @@ function draw(theme: ThemeRecord | null, part: Part, target: string, inline?: In
   const levels = { saved: theme?.looks, funnel: inline?.looks, theme };
   // The probe takes one rule per line and simple selectors. Use the visitor arm of
   // the look scope, and the actual document root for inherited :root variables.
-  const dynamic = dynThemeCss(theme, roles) +
+  const themeCss = dynThemeCss(theme, roles);
+  const dynamic = themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     themeLookSheet(scope, levels, design.breakpoints, { design }) +
     partLookSheet(scope, [part], design.breakpoints, { design, levels });
-  // No responsive edits in these fixtures. A motion @media block in the dynamic
-  // sheet would make the desktop probe stop before the look and chrome rules.
-  const css = dynamic.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "").replaceAll(":root{", "html{").replaceAll("}", "}\n") +
+  // The probe handles the chrome media query but not look containers or substring selectors.
+  const css = dynamic.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "")
+    .replace(/@container lg-page \(max-width: [^)]+\)\{((?:[^{}]*\{[^{}]*\})*)\}/g, phone ? "$1" : "")
+    .replaceAll('[style*="background:transparent;"]', "[data-transparent]")
+    .replaceAll(":root{", "html{").replaceAll("}", "}\n") +
     funnelChromeCss(design, undefined, { frameRegions: true });
   const frame = renderQuoteFrame({ effectiveTokens, frame: effectiveFrame("centered").frame,
     sectionsHtml: html, sectionCount: 1, bannersMountHtml: "",
     root: { funnelId: "sample", funnelVariantId: "v", quoteId: "q", contentVersion: 1 } });
-  const page = visiblePage(expand(css), "<html>" + expand(frame) + "</html>");
+  const marked = frame.replace(/style="[^"]*background:transparent;[^"]*"/g, "$& data-transparent");
+  const page = visiblePage(expand(css), "<html>" + expand(marked) + "</html>", phone ? "mobile" : "desktop");
   const element = page.visible.find(e => e.classes.includes(target) || e.el.attrs.has(target));
   if (!element) throw new Error("Missing visible element " + target);
   return Object.fromEntries([...element.style].map(([key, win]) => [key, win.value]));
@@ -119,7 +123,8 @@ function shadow(s: Record<string, string>) {
   const match = /^(-?\d+)(?:px)? (-?\d+)(?:px)? (\d+)(?:px)?(?: (-?\d+)(?:px)?)? (.+)$/.exec(value);
   if (!match) throw new Error("Unexpected shadow " + value);
   const [, x, y, blur, spread = "0", colour] = match;
-  const ink = colour!.replace(/rgba\((\d+),(\d+),(\d+),([\d.]+)\)/, (_, r, g, b, a) =>
+  const ink = colour!.replace(/rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)/, (_, r, g, b, a) =>
+    "rgba(" + [r, g, b, Number(a) / 100].join(",") + ")").replace(/rgba\((\d+),(\d+),(\d+),([\d.]+)\)/, (_, r, g, b, a) =>
     "#" + [r, g, b, Math.round(Number(a) * 255)].map(n => Number(n).toString(16).padStart(2, "0")).join("")).toUpperCase();
   if (/^#[\dA-F]{6}00$/.test(ink) || ![x, y, blur, spread].some(Number)) return null;
   return { x: Number(x), y: Number(y), blur: Number(blur), spread: Number(spread), ink };
@@ -308,18 +313,55 @@ for (const [control, node, role, target] of [
   });
 }
 
+function saveColumn(theme: InlineTheme, changes: LookChanges): InlineTheme {
+  const plan = planLookSave({ scope: "funnel", targetId: "sample", role: "column",
+    rows: MAP_ROWS, current: { theme, frame: {} }, changes });
+  const [put] = lookSaveRequests(plan);
+  const body = put!.body as { theme_json?: InlineTheme; looks?: unknown };
+  if (body.theme_json) return body.theme_json;
+  const errors = {};
+  const looks = mergeLooks(body.looks, theme.looks, "funnel", errors);
+  expect(errors).toEqual({});
+  return { ...theme, looks };
+}
+
 it("part-defaults/cards/shadow / changing blur keeps the chosen shadow offsets", () => {
   const theme: InlineTheme = { card_defaults: { shadow: "sm" } };
   const before = shadow(draw(null, title, "lg-question-card", theme));
   expect(before).toMatchObject({ y: 1, blur: 3 });
   const changes = { "box.shadow.blur": 17 };
-  const plan = planLookSave({ scope: "funnel", targetId: "sample", role: "column",
-    rows: MAP_ROWS, current: { theme, frame: {} }, changes });
-  const [put] = lookSaveRequests(plan);
-  const saved = (put!.body as { theme_json: InlineTheme }).theme_json;
+  const saved = saveColumn(theme, changes);
   expect(saved.looks?.column).toMatchObject(changes);
   const after = shadow(draw(null, title, "lg-question-card", saved));
   expect(after).toEqual({ ...before, blur: 17 });
+});
+
+it("part-button/style/more-style/shadow / a single blur overrides the inline shadow only at its width", () => {
+  const part = { ...button, props: { ...button.props, dyn: { button_style: { shadow: "soft" } } } };
+  const read = (node: Part, phone = false) => shadow(draw(base, node, "lg-continue", undefined, phone));
+  const before = read(part);
+  expect(before).toMatchObject({ y: 3, blur: 12 });
+  const baseEdit = savePart(part, "button", { "box.shadow.blur": 17 });
+  const phoneEdit = savePart(part, "button", { "box.shadow.blur@phone": 17 });
+  expect(read(phoneEdit)).toEqual(before);
+  expect.soft(read(baseEdit), "base").toEqual({ ...before, blur: 17 });
+  expect.soft(read(phoneEdit, true), "phone").toEqual({ ...before, blur: 17 });
+});
+
+it("part-defaults/cards/shadow / the frame slot must not draw a second shadow", () => {
+  const theme: InlineTheme = { card_defaults: { shadow: "sm" } };
+  const read = (t: InlineTheme, phone: boolean) => ({
+    card: shadow(draw(null, title, "lg-question-card", t, phone)),
+    slot: shadow(draw(null, title, "lg-frame-slot", t, phone)),
+  });
+  const before = read(theme, false);
+  expect(before).toMatchObject({ card: { y: 1, blur: 3 }, slot: null });
+  const baseEdit = saveColumn(theme, { "box.shadow.blur": 17 });
+  const phoneEdit = saveColumn(theme, { "box.shadow.step@phone": "lg" });
+  const large = read({ card_defaults: { shadow: "lg" } }, true);
+  expect(read(phoneEdit, false)).toEqual(before);
+  expect.soft(read(baseEdit, false), "base").toEqual({ ...before, card: { ...before.card, blur: 17 } });
+  expect.soft(read(phoneEdit, true), "phone").toEqual(large);
 });
 
 it("part-reviews/style/card / plain to a visible border width", () => {
@@ -339,4 +381,133 @@ it("part-button/style/size / keep exact height when changing box sizing", () => 
   expect(before).toMatchObject({ "min-height": "69px", "box-sizing": "border-box" });
   const next = savePart(part, "button", { "size.box_sizing": "content" });
   expect(draw(theme, next, "lg-continue")).toMatchObject({ "min-height": before["min-height"], "box-sizing": "content-box" });
+});
+
+it("keeps the BASE request bytes for no clear, pressing a choice and Reset", () => {
+  const current: ThemeRecord = { ...base, button_style: { fill: "outline" } };
+  const input = { scope: "theme" as const, targetId: base.id, current, rows: MAP_ROWS };
+  const control = "part-defaults/buttons/default-look";
+  const bodies = [
+    planLookSave({ ...input, role: "button", changes: { "text.size": 21 } }),
+    planLookSave({ ...input, control: { id: control, value: "soft" } }),
+    planLookSave({ ...input, role: "button", changes: { "box.fill.colour": null } }),
+  ].flatMap(plan => lookSaveRequests(plan).map(request => JSON.stringify(request.body)));
+  expect(bodies).toEqual([
+    '{"looks":{"button":{"text.size":21}}}',
+    '{"looks":{"button":{"box.fill.colour":"button_primary_bg","text.colour":"button_primary_text","box.border.width":0,"box.border.style":"none","box.border.colour":"brand_primary","box.corners.all":"full","box.shadow.x":0,"box.shadow.y":8,"box.shadow.blur":24,"box.shadow.spread":0,"box.shadow.colour":"#1B3A5C14"}},"button_style":{"fill":null}}',
+    '{"looks":{"button":{"box.fill.colour":null,"text.colour":"brand_primary","box.border.width":2,"box.border.style":"solid","box.border.colour":"brand_primary","box.corners.all":"md","box.shadow.x":0,"box.shadow.y":0,"box.shadow.blur":0,"box.shadow.spread":0,"box.shadow.colour":"#00000000"}},"button_style":{"fill":null}}',
+  ]);
+});
+
+it("a positive border width respects stored none and an explicit style in this save", () => {
+  const theme: ThemeRecord = { ...base, button_style: { fill: "fill" }, looks: { button: { "box.border.style": "none" } } };
+  expect(paint(saveTheme(theme, { "box.border.width": 3 })).border).toBeNull();
+  expect(paint(saveTheme(theme, { "box.border.width": 3, "box.border.style": "dashed" })).border)
+    .toMatchObject({ width: "3px", style: "dashed" });
+});
+
+it("a new shadow uses Small ink while a soft shadow keeps its scaled offset and ink", () => {
+  const edit = { "box.shadow.blur": 17 };
+  const plain = saveTheme({ ...base, button_style: { fill: "fill" } }, edit);
+  expect(paint(plain).shadow).toEqual({ x: 0, y: 0, blur: 17, spread: 0, ink: "#1B3A5C0F" });
+  const theme: ThemeRecord = { ...base, button_style: { fill: "soft" }, scales: { shadow: "high" } };
+  expect(paint(saveTheme(theme, edit)).shadow).toEqual({ ...paint(theme).shadow, blur: 17 });
+});
+
+it("a card border edit keeps its background and a shadow edit keeps its offsets", () => {
+  const part = { ...card, props: { background: "wash", shadow: "lg", dyn: { card_border: "accent" } } };
+  const before = draw(base, part, "lg-card-panel");
+  const next = savePart(part, "info_card", { "box.border.width": 4, "box.shadow.blur": 17 });
+  const after = draw(base, next, "lg-card-panel");
+  expect(after["background-color"]).toBe(before["background-color"]);
+  expect(border(after)).toEqual({ ...border(before), width: "4px" });
+  expect(shadow(after)).toEqual({ ...shadow(before), blur: 17 });
+});
+
+it("after a border edit the button still follows changes to the theme colours and shadow scale", () => {
+  const saved = saveTheme({ ...base, button_style: { fill: "soft" } }, { "box.border.width": 3 });
+  const later: ThemeRecord = { ...saved, scales: { shadow: "high" },
+    button_defaults: { background_role: "success", text_role: "error" } };
+  expect(paint(later)).toMatchObject({ fill: base.roles.success, text: base.roles.error,
+    border: { width: "3px", style: "solid" }, shadow: { y: 16, blur: 48 } });
+});
+
+it("1 / a part button keeps its own height over a different theme size", () => {
+  const part: Part = { ...button, design_overrides: { size: { height: "medium" } } };
+  const next = savePart(part, "button", { "size.box_sizing": "border" });
+  for (const button_size of ["s", "l"] as const) {
+    const theme = { ...base, controls: { ...base.controls, button_size }, button_defaults: { min_height_px: 69 } };
+    const before = draw(theme, part, "lg-continue");
+    expect(before["min-height"]).toBe("52px");
+    expect(draw(theme, next, "lg-continue")).toMatchObject({ "min-height": before["min-height"], "box-sizing": "border-box" });
+  }
+});
+
+it("2 / a narrow field keeps the height step and opposite padding over exact defaults", () => {
+  const field: Part = { type: "EmailInputQuestion", question_id: "field", design_overrides: { size: { width: "s" } } };
+  for (const field_height of ["large", "small"] as const) {
+    const theme = { ...base, controls: { ...base.controls, field_height }, button_defaults: { min_height_px: 69, padding_px: 9 } };
+    const before = draw(theme, field, "lg-input");
+    expect(before["padding-bottom"]).toBe(field_height === "large" ? "19px" : "11px");
+    const next = saveTheme(theme, { "box.pad.top": 3 }, "input");
+    expect(draw(next, field, "lg-input")).toMatchObject({
+      "padding-top": "3px", "padding-bottom": before["padding-bottom"], "min-height": before["min-height"],
+    });
+  }
+});
+
+it("3 / Soft keeps its other shadow components in either edit order", () => {
+  const theme: ThemeRecord = { ...base, button_style: { fill: "soft" } };
+  const before = paint(theme);
+  expect(before.shadow).toMatchObject({ y: 8, blur: 24 });
+  const fill = { "box.fill.colour": fillColour };
+  for (const [key, value, prop] of [["box.shadow.blur", 17, "blur"], ["box.shadow.y", 5, "y"],
+    ["box.shadow.colour", "#FF0000", "ink"]] as const) {
+    const edit = { [key]: value };
+    const expected = { ...before, fill: fillColour, shadow: { ...before.shadow, [prop]: value } };
+    expect(paint(saveTheme(saveTheme(theme, fill), edit))).toEqual(expected);
+    expect(paint(saveTheme(saveTheme(theme, edit), fill))).toEqual(expected);
+  }
+});
+
+it("4 / Outline keeps the Shapes border when changing corners", () => {
+  for (const line of ["none", "thin", "medium", "thick"] as const) {
+    const theme: ThemeRecord = { ...base, button_style: { fill: "outline" }, dyn: { shape: { border: line } } };
+    expect.soft(paint(saveTheme(theme, { "box.corners.all": 11 })), line).toEqual({ ...paint(theme), corners: "11px" });
+  }
+});
+
+it("5 / Soft keeps the Shapes corners when changing fill", () => {
+  const theme: ThemeRecord = { ...base, button_style: { fill: "soft" }, dyn: { shape: { radius_px: 18 } } };
+  const before = paint(theme);
+  expect(before.corners).toBe("18px");
+  expect(paint(saveTheme(theme, { "box.fill.colour": fillColour }))).toEqual({ ...before, fill: fillColour });
+});
+
+it("6 / Card Background None keeps the line off when changing fill or border ink", () => {
+  const part = { ...card, props: { background: "transparent" } };
+  const before = border(draw(base, part, "lg-card-panel"));
+  expect(before).toBeNull();
+  for (const key of ["box.fill.colour", "box.border.colour"]) {
+    const after = draw(base, savePart(part, "info_card", { [key]: fillColour }), "lg-card-panel");
+    expect(after[key === "box.fill.colour" ? "background-color" : "border-color"]).toBe(fillColour);
+    expect.soft(border(after), key).toEqual(before);
+  }
+});
+
+it("7 / a card edit keeps the fill, line and shadow that won the cascade", () => {
+  const theme: ThemeRecord = { ...base, looks: { info_card: {
+    "box.fill.colour": "#00FFFF", "box.border.width": 5, "box.border.style": "dotted", "box.border.colour": "#00FF00",
+    "box.shadow.step": "xl",
+  } } };
+  const part = { ...card, props: { background: "outline", dyn: { card_border: "accent" }, shadow: "lg" } };
+  const before = draw(theme, part, "lg-card-panel");
+  expect(before["background-color"]).toBe("#00FFFF");
+  expect(border(before)).toMatchObject({ style: "dotted", width: "5px" });
+  expect(shadow(before)).toMatchObject({ y: 16, blur: 48 });
+  const line = draw(theme, savePart(part, "info_card", { "box.border.width": 3 }), "lg-card-panel");
+  expect.soft(line["background-color"]).toBe(before["background-color"]);
+  expect.soft(border(line)).toEqual({ ...border(before), width: "3px" });
+  const red = draw(theme, savePart(part, "info_card", { "box.shadow.colour": "#FF0000" }), "lg-card-panel");
+  expect(shadow(red)).toEqual({ ...shadow(before), ink: "#FF0000" });
 });
