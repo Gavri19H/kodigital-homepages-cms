@@ -39,7 +39,7 @@ import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { takeCleared } from "../../public/leadgen/look/write-through";
 import { frameLooksThrough } from "./frame-handlers";
-import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict } from "./sections-handlers";
+import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict, versionAsks, withOwnQuestions } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
 // through (parity by construction — the admin structure panel and the live
@@ -4538,6 +4538,7 @@ interface LibraryPlacement {
   pageIndex: number;
   source: LeadgenSectionRow;
   copyId: number | null;
+  own: Awaited<ReturnType<typeof withOwnQuestions>>;
 }
 
 // The read API nests ruled values under rules and fixed ids under candidates.
@@ -4620,10 +4621,12 @@ export async function placeFunnelSectionHandler(c: AdminContext): Promise<Respon
   const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, section: source }] });
   if (refused) return c.json(refused, 409);
 
+  // A copy keeps its questions only where the funnel doesn't ask them yet.
+  const own = as === "copy" && await versionAsks(db, variant.public_id, [source]) ? await withOwnQuestions(c, source) : null;
   // A fresh clone id can be retried. Keep the chosen version and page snapshot
   // throughout: a concurrent board change must never redirect a placement.
   const place = async () => putVariant(c, {
-    variant, oldPages, pageIndex, source, copyId: as === "copy" ? await nextCloneId(db, "leadgen_sections") : null,
+    variant, oldPages, pageIndex, source, own, copyId: as === "copy" ? await nextCloneId(db, "leadgen_sections") : null,
   });
   try {
     const response = await retryCloneIdConflict(c, place);
@@ -5158,7 +5161,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
       placedSection = { public_id: source.public_id, name: source.section_name };
     } else {
       const name = source.section_name + " (copy)";
-      const copy = await prepareSectionDuplicate(c.env.DB, source, placement.copyId, name, true);
+      const copy = await prepareSectionDuplicate(c.env.DB, source, placement.copyId, name, true, placement.own);
       statements.push(...copy.statements);
       placedSection = { public_id: copy.publicId, name };
     }

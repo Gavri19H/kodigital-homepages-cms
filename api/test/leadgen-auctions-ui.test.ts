@@ -174,7 +174,7 @@ async function createAuction(env: Env, body: Record<string, unknown>): Promise<{
 function seedOfferWithPlacement(sdb: SqliteDb, offerType: string): { offer_id: number; placement_id: number } {
   const offerPublic = mintPublicId("offer");
   sdb
-    .prepare("INSERT INTO leadgen_offers (public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type, status) VALUES (?, ?, 'quote_funnel', 'life', 's2s_postback', ?, 'active')")
+    .prepare("INSERT INTO leadgen_offers (public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type, status, static_bid_value) VALUES (?, ?, 'quote_funnel', 'life', 's2s_postback', ?, 'active', 5)")
     .run(offerPublic, `Offer ${offerType}`, offerType);
   const offer = sdb.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(offerPublic) as { id: number };
   const placementPublic = mintPublicId("offer_placement");

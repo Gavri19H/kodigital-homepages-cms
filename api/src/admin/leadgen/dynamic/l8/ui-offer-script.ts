@@ -732,8 +732,9 @@ function offerEditorScript(searchIds: boolean): string {
     });
     return aliases;
   }
+  // Resolves with '' once the server has said yes, else with the reason (native-host.ts).
   function persist(action) {
-    if (fields.disabled) return;
+    if (fields.disabled) return Promise.resolve('The offer is still being saved.');
     clearIssues();
     var duplicate = action === 'duplicate';
     var archive = action === 'archive';
@@ -742,7 +743,7 @@ function offerEditorScript(searchIds: boolean): string {
     if (duplicate) url += '/duplicate';
     else {
       var offer = readOffer();
-      if (!offer) return;
+      if (!offer) return Promise.resolve(status.textContent);
       if (archive) offer.status = 'archived';
       options.headers = { 'Content-Type': 'application/json' };
       options.body = JSON.stringify(offer);
@@ -750,7 +751,7 @@ function offerEditorScript(searchIds: boolean): string {
     fields.disabled = true;
     status.textContent = archive ? 'Archiving...' : duplicate ? 'Duplicating...' : 'Saving...';
     var retry = 'Could not ' + action + ' the offer. Try again.';
-    fetch(url, options).then(function (response) {
+    return fetch(url, options).then(function (response) {
       return response.json().then(function (saved) {
         if (!response.ok) {
           fields.disabled = false;
@@ -764,7 +765,7 @@ function offerEditorScript(searchIds: boolean): string {
           } else {
             showIssues([{ message: saved.error || retry }]);
           }
-          return;
+          return status.textContent;
         }
         if (archive) {
           form.setAttribute('data-offer-status', saved.status);
@@ -772,7 +773,7 @@ function offerEditorScript(searchIds: boolean): string {
           form.querySelector('[data-l8-action="archive"]').hidden = true;
           status.textContent = 'Archived';
           window.location.assign(form.getAttribute('data-list-url'));
-          return;
+          return '';
         }
         status.textContent = 'Saved';
         if (offerId && !duplicate) {
@@ -787,20 +788,26 @@ function offerEditorScript(searchIds: boolean): string {
           field(form, 'payment_forecast_url').value = payment.ltv && payment.ltv.url || '';
           savedIssueTargets = issueTargets();
           fields.disabled = false;
-          if (!keyContextChanged(saved.provider, saved.mode)) return;
+          if (!keyContextChanged(saved.provider, saved.mode)) return '';
         }
         // The saved page renders the current provider's slots and fresh vault metadata.
         window.location.assign(form.getAttribute('data-list-url') + '/' + encodeURIComponent(saved.id));
+        return '';
       });
     }).catch(function () {
       fields.disabled = false;
       status.textContent = retry;
+      return retry;
     });
   }
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     persist('save');
   });
+  var saveButton = form.querySelector('button[type="submit"]');
+  if (saveButton) saveButton.lgSave = function () {
+    return form.reportValidity() ? persist('save') : Promise.resolve('Fill in the marked field first.');
+  };
   window.addEventListener('pageshow', function (event) {
     if (event.persisted) fields.disabled = false;
     toggleKeyRows();

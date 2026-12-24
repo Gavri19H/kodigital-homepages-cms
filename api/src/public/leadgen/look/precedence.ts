@@ -8,8 +8,9 @@
 import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
 import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
-import { MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
+import { columnReadRow, MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, replacedBy, rowRoles, type StoredLooks } from "./project";
+import type { LookClear } from "./save";
 import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
 import { funnelLooksOf, mergeThemeLooks } from "./css";
 import { looklessChoice, partLookRows, shownField } from "./write-through";
@@ -88,6 +89,36 @@ export function contentJsonWithOldLooks(contentJson: unknown, levels: { saved?: 
   return next === content.components ? contentJson : JSON.stringify({ ...content, components: next });
 }
 
+/** The sheet and the panel read Cards only where a saved Column would cover a funnel setting.
+ *  Keep catalogue order (exact radius after the preset) and leave the save rows untouched. */
+export function funnelReadRows(saved: Looks | undefined, rows: readonly MapRow[] = MAP_ROWS): readonly MapRow[] {
+  if (!isObj(saved?.column)) return rows;
+  const competes = (key: string) => [key, ...exclusivePartners(key)].some(k => stores(saved, "column", k));
+  return rows.map(row => {
+    const read = columnReadRow(row);
+    if (!read) return row;
+    const look = read.look.filter(competes);
+    if (!look.length) return row;
+    if (look.length === read.look.length) return read;
+    const options = Object.fromEntries(Object.entries(read.options).map(([name, values]) =>
+      [name, Object.fromEntries(Object.entries(values).filter(([key]) => look.includes(key)))]));
+    return { ...read, look, options };
+  });
+}
+
+/** The Cards settings behind the Column values the funnel reads through funnelReadRows: look key -> every setting that
+ *  supplies it (corners can be stored in two forms). A reset clears them (save.ts), so the value does not come back. */
+export function cardsBehind(role: string, src: StoredLooks): Record<string, LookClear[]> {
+  const read = src.rows.filter(row => row.role === role && !MAP_ROWS.includes(row));
+  const out: Record<string, LookClear[]> = {};
+  if (!read.length) return out;
+  for (const [key, source] of Object.entries(lookSources(role, src))) {
+    if (source.from !== "old" || source.level !== "funnel" || !read.some(row => row.control === source.control)) continue;
+    out[key] = read.filter(row => row.look.includes(key)).map(({ control, binding }) => ({ control, owner: binding.owner, path: binding.path }));
+  }
+  return out;
+}
+
 /** Funnel level: the funnel's own looks with its old fields (frame config, theme_json dyn) drawn at funnel precedence
  *  where the saved theme stores the same key; the same object when nothing applies. */
 export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks | undefined, themeJson: unknown,
@@ -103,7 +134,8 @@ export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks
     funnel = { ...funnel, brand_strip: strip };
   }
   if (!saved) return funnel;
-  const funnelRows = rows.filter(r => r.kind === "look" && r.role !== "" && ["frame", "theme", "funnel-theme"].includes(r.binding?.owner));
+  const funnelRows = funnelReadRows(saved, rows).filter(r => r.kind === "look" && r.role !== ""
+    && ["frame", "theme", "funnel-theme"].includes(r.binding?.owner));
   let out = liftOldFields(funnel, "funnel", [saved], { savedTheme: saved, funnelTheme: funnel,
     old: { funnel: { theme: parse(themeJson) ?? undefined, frame: frame ?? undefined } } }, funnelRows);
   // A choice without a look value ("Medium", "Centre") takes the saved theme's value away: null, see mergeThemeLooks.

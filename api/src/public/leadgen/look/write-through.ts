@@ -22,7 +22,7 @@ import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
+import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
@@ -96,10 +96,11 @@ function* walk(nodes: unknown, path: readonly number[] = []): Generator<[Obj, nu
 }
 const componentsOf = (content: unknown) => isObj(content) ? content.components : undefined;
 
-/** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf). */
+/** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf), each on the element
+ *  this node draws. */
 export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
   const entry = lookEntryOf(PART_ENTRIES, node);
-  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part") : [];
+  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => rowFor(r, node)) : [];
 }
 
 /** S2-B4: what a missing source of `row` shows in `record` for all that source's destinations at the
@@ -273,8 +274,12 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
     if (isObj(home) && Object.hasOwn(home, leaf)) { (at(out, segs.slice(0, -1)) as Obj)[leaf] = structuredClone(home[leaf]); continue; }
     for (let n = segs.length; n > 0; n--) {
       const parent = at(out, segs.slice(0, n - 1)), leaf = segs[n - 1]!;
+      const had = at(stored, segs.slice(0, n));
+      // A group below props.dyn that held a setting of its own, cleared in this save, goes too: the part check refuses
+      // an empty one (as save.ts dropEmptiedGroups). A group stored empty stays as stored.
+      const cleared = n > 2 && segs[0] === "props" && segs[1] === "dyn" && isObj(had) && Object.keys(had).length > 0;
       if (!isObj(parent) || (n < segs.length && (!isObj(parent[leaf]) || Object.keys(parent[leaf] as Obj).length
-        || at(stored, segs.slice(0, n)) !== undefined))) break;
+        || (had !== undefined && !cleared)))) break;
       delete parent[leaf];
     }
   }
@@ -457,8 +462,9 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       continue;
     }
     const control = { id: row.control, value, ...selector };
+    const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
-      { section: { content_json: out }, nodePath, editedRun }, rows);
+      { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
@@ -516,8 +522,9 @@ export function takeCleared(frame: Obj, rows: readonly MapRow[] = MAP_ROWS): Loo
 const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame");
 
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
- *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`). */
-export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+ *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`).
+ *  `cleared`: the fields a person emptied; any other missing field was only not sent. */
+export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS, cleared: readonly string[] = []): LookEdit[] {
   const local = frameRows(rows), fields = controls(local, after);
   // The planner sends a raw frame after the theme PUT. Its missing echoes are not editor resets.
   const clearing = fields.some(({ source }) => {
@@ -526,7 +533,9 @@ export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows
     return at(before, path) != null && at(after, path) == null;
   });
   return removals(local, before, after, looks).concat(fields.flatMap(({ row, source }) => {
-    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, !clearing && source?.row !== undefined, source);
+    const path = row.binding && "path" in row.binding ? String(row.binding.path) : "";
+    const emptied = cleared.some(c => path === c || path.startsWith(c + "."));
+    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, emptied || (!clearing && source?.row !== undefined), source);
     return edit ? [{ row, ...edit }] : [];
   }));
 }

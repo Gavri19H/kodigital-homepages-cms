@@ -17,9 +17,11 @@ import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-han
 import { RULES as CODE_RULES } from "./codes";
 import { fixUrl } from "./fix-links";
 import { isLiveQuote, levelFor, liveChangeRows } from "./live";
+import { lostPartnerFields } from "./lost-partner-fields";
 import { RULES as PAYMENT_RULES } from "./payment";
 import { popupOpeners, RULES as POPUP_RULES } from "./popups";
 import { RULES as READABLE_RULES, textReadable } from "./readable";
+import { sameSaveName } from "./save-names";
 import { RULES as SCREEN_RULES } from "./screens";
 import {
   isRecord, numberedPages, pagesOf, RULES as TRAP_RULES, walkNodes,
@@ -36,7 +38,7 @@ type RouteRow = Funnel & LeadgenFrameSource & {
 type SectionRow = Pick<CheckScreen, "section" | "sectionName" | "continueMode" | "displayMode"> & {
   content_json: string; continue_timing_json: string | null; dyn_json: string | null;
 };
-type Location = Pick<CheckScreen, "funnel" | "variant" | "pageId" | "position">;
+type Location = Pick<CheckScreen, "funnel" | "variant" | "pageId" | "slotId" | "position">;
 const sectionColumns = `s.public_id AS section, s.section_name AS sectionName, s.continue_mode AS continueMode,
   s.display_mode AS displayMode, s.content_json, s.continue_timing_json, s.dyn_json`;
 
@@ -103,14 +105,14 @@ export async function loadCheckModel(db: D1Database, quote: Quote): Promise<Chec
       WHERE f.quote_id = ? ORDER BY f.id ASC, v.variant_label ASC, v.id ASC`)
       .bind(quote.public_id, quote.id).all<RouteRow>(),
     // quotes-handlers.ts:2905-2911,2918-2937. Keep every placement, including alternative candidates for one slot.
-    db.prepare(`SELECT ${sectionColumns}, p.page_id AS pageId, p.position
+    db.prepare(`SELECT ${sectionColumns}, p.page_id AS pageId, p.slot_id AS slotId, p.position
       FROM leadgen_funnel_variant_sections p JOIN leadgen_sections s ON s.id = p.section_id
       WHERE p.quote_id = ?1 OR p.page_id IN (
         SELECT pg.id FROM leadgen_funnel_pages pg WHERE pg.quote_id = ?1
           AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = pg.id)
       ) ORDER BY p.position ASC, p.id ASC`)
-      .bind(quote.id).all<SectionRow & Pick<Location, "pageId" | "position">>(),
-    db.prepare(`SELECT ${sectionColumns}, f.public_id AS funnel, v.public_id AS variant, p.page_id AS pageId, p.position
+      .bind(quote.id).all<SectionRow & Pick<Location, "pageId" | "slotId" | "position">>(),
+    db.prepare(`SELECT ${sectionColumns}, f.public_id AS funnel, v.public_id AS variant, p.page_id AS pageId, p.slot_id AS slotId, p.position
       FROM leadgen_funnels f JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
       JOIN leadgen_funnel_variant_sections p ON p.variant_id = v.id JOIN leadgen_sections s ON s.id = p.section_id
       WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active'
@@ -140,10 +142,10 @@ export async function loadCheckModel(db: D1Database, quote: Quote): Promise<Chec
   const sharedPlacement = withoutButton === undefined ? frames[0] ?? null : withoutButton;
   const screens = [
     ...shared.results.map(row => screenAt(row, {
-      funnel: null, variant: null, pageId: row.pageId, position: row.position,
+      funnel: null, variant: null, pageId: row.pageId, slotId: row.slotId, position: row.position,
     }, sharedPlacement)),
     ...variants.results.map(row => screenAt(row, {
-      funnel: row.funnel, variant: row.variant, pageId: row.pageId, position: row.position,
+      funnel: row.funnel, variant: row.variant, pageId: row.pageId, slotId: row.slotId, position: row.position,
     }, placements.get(row.variant) ?? null)),
   ];
   const model: CheckModel = {
@@ -293,7 +295,7 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
-  ...READABLE_RULES, pictureSizes, duplicateScreens,
+  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
 ];
 
 async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_RULES): Promise<CheckFinding[]> {

@@ -437,7 +437,8 @@ export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);
 }
 
-export interface Refused { role: RoleId; key: LookKey; reason: string }
+/** `held`: nothing is wrong with this setting; it was held back because of another one, whose reason it carries. */
+export interface Refused { role: RoleId; key: LookKey; reason: string; held?: true }
 
 /** Check each setting independently so one refusal never removes a valid sibling. */
 export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; refused: Refused[] } {

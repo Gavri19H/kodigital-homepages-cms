@@ -50,13 +50,14 @@ const indexed = [
 ] as const;
 
 describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
-  it("resolves the 56 roles in order and parses the full inventory at all three widths", () => {
+  it("resolves the 57 roles in order and parses the full inventory at all three widths", () => {
     expect(LOOK_SHAPE.version).toBe(2);
-    expect(LOOK_ROLES).toHaveLength(56);
-    expect(LOOK_ROLES.slice(-6)).toEqual(["compare_label", "frame_image", "brand_strip", "header_logo", "header_name", "header_badge"]);
-    expect(ROLES.slice(-5, -3)).toMatchObject([
+    expect(LOOK_ROLES).toHaveLength(57);
+    expect(LOOK_ROLES.slice(-7)).toEqual(["compare_label", "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "link"]);
+    expect([...ROLES.slice(-6, -4), ...ROLES.slice(-1)]).toMatchObject([
       { id: "frame_image", label: "Frame image", owner: "S5" },
       { id: "brand_strip", label: "Brand strip", owner: "S5" },
+      { id: "link", label: "Link", owner: "S3" },
     ]);
     for (const [i, { id, owner }] of LOOK_SHAPE.roles.entries()) {
       expect(roleById(id), id).toMatchObject({ id, owner, elements: expect.any(Array) });
@@ -64,8 +65,8 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
       expect(ROLES[i], id).toBe(roleById(id));
     }
     expect(G1_ROLES).toEqual(v1.g1_roles);
-    expect(LOOK_SHAPE.count).toEqual({ box: 30, text: 13, size: 8, place: 21, states: 85, motion: 19, total: 176 });
-    expect(lookKeyCount()).toBe(176);
+    expect(LOOK_SHAPE.count).toEqual({ box: 30, text: 13, size: 8, place: 21, states: 87, motion: 19, total: 178 });
+    expect(lookKeyCount()).toBe(178);
     const { values, states, motion } = LOOK_SHAPE;
     const keys = Object.keys(values).flatMap(k => k.includes("<role>") ? LOOK_ROLES.map(r => k.replace("<role>", r)) : [k]);
     for (const name of states.names) for (const [key, spec] of Object.entries(states.values)) {

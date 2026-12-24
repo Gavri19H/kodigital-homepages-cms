@@ -93,8 +93,10 @@ describe("empty admin registries", () => {
     // Merged with ticket-13 B1/B3 (the Bucket conditions list gains the Bot score field; de615ed2… on the base; removing that one entry reproduces 32bb0f77…).
     ["auction", "a64d81386d496f7885c15242f5034b0082063a76d08331eb1e3eecfad52b7b86"],
     // #11 re-review 5: this page's Buckets fail to load (empty registries), so it draws no rule list or rule form;
-    // 093ab98f… before.
-    [auctionPath, "e36fb48f6fee622cae25907379775a2d59468d903d7ec16ae4f1d84aa7e7ee4b"],
+    // 093ab98f… before. Then the card look's save tells the settings panel whether the server said yes
+    // (ui-auctions.ts saveBanner, that script only); e36fb48f… before. Then a refused offer list says why
+    // (saveParticipating, that script only); 6bc6893d… before.
+    [auctionPath, "48307398523f52b3e50edbc3fee5d803105d229251a2bd65e03f52d5ffe10fae"],
     // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     ["templates", "d02173c1e56d3dd19370e4dd0e20b6002f71d75cd96b78da470cbb4ab591ac39"],

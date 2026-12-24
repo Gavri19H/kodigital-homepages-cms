@@ -7,6 +7,7 @@ import {
   type LookChanges, type LookSaveRequest, type LookValue, type Looks, type OldFieldSource, type RoleId, type StoredLooks,
 } from "../../../public/leadgen/look/index";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { rowFor } from "../../../public/leadgen/look/project";
 import { locatePart } from "./save-plan";
 
 /** One part of one section, with the theme looks it sits under. */
@@ -57,9 +58,9 @@ export function hereView(t: HereTarget): HereView {
 /** The requests that save `changes` (null = reset to theme) on the part: S2's one part-scope save plan. */
 export function herePlan(t: HereTarget, changes: LookChanges): LookSaveRequest[] {
   const id = (t.section as { public_id?: unknown } | null)?.public_id;
-  const current = { section: t.section, ...located(t) };
+  const at = located(t), current = { section: t.section, ...at };
   const { requests, refused } = saveLooks([{ scope: "part", targetId: String(id), part: t.part, role: t.role, changes }],
-    { scope: "part", current, dryRun: true });
+    { scope: "part", current, rows: MAP_ROWS.map(r => rowFor(r, at.node)), dryRun: true });
   if (refused.length) throw new Error(refused.map(({ key, reason }) => `${key}: ${reason}`).join("\n"));
   return requests;
 }

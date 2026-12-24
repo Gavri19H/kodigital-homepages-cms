@@ -81,6 +81,7 @@ describe("NT-22: every landed row is proven", () => {
     built();
     const { proveRows, landedFrom } = await proof(), outcome = async (spec: unknown, redCells: string[]) => {
       const asked = candidate(spec), result = await proveRows([asked]);
+      if (result.rows.some(r => r.verdict === "not measured")) throw new Error(`NT-22: ${result.red.join("\n")}`); // the proof's own reason
       land(landedFrom([asked], result, "ta2", redCells));
       expect(run()).toMatchObject({ code: 0 });
       return { verdict: result.rows.map(r => r.verdict), kind: row().kind, why: row().why };

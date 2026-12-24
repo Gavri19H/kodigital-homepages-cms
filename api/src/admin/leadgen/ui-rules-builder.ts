@@ -3025,10 +3025,10 @@ function renderQuoteRuleCard(rule: QuoteRulesRailRule, data: QuoteRulesRailData,
     needsFunnel +
     presentOnly +
     `<div class="lg-qr-foot">` +
-    `<span class="lg-qr-act" role="button" tabindex="0" data-qr-edit>✎ Edit</span>` +
-    `<span class="lg-qr-act" role="button" tabindex="0" data-qr-duplicate>⎘ Duplicate</span>` +
-    `<span class="lg-qr-toggle-wrap"><span class="lg-qr-swi${isDisabled ? "" : " on"}" role="switch" tabindex="0" aria-checked="${isDisabled ? "false" : "true"}" aria-label="Enabled" data-qr-toggle><span class="lg-qr-knob"></span></span></span>` +
-    `<span class="lg-qr-act del" role="button" tabindex="0" data-qr-delete aria-label="Delete rule">✖</span>` +
+    `<button type="button" class="lg-qr-act" data-qr-edit>✎ Edit</button>` +
+    `<button type="button" class="lg-qr-act" data-qr-duplicate>⎘ Duplicate</button>` +
+    `<span class="lg-qr-toggle-wrap"><button type="button" class="lg-qr-swi${isDisabled ? "" : " on"}" role="switch" aria-checked="${isDisabled ? "false" : "true"}" aria-label="Enabled" data-qr-toggle><span class="lg-qr-knob"></span></button></span>` +
+    `<button type="button" class="lg-qr-act del" data-qr-delete aria-label="Delete rule">✖</button>` +
     `</div>` +
     `</div>`
   );
@@ -3081,12 +3081,12 @@ function renderQuoteRuleActions(data: QuoteRulesRailData): string {
     `<div class="lg-qr-actions-head"><span class="lg-qr-cbtitle">Actions</span> <span class="lg-qr-opt">· pick at least one</span></div>` +
     // target funnel
     `<div class="lg-qr-arow" data-pin="action-target-funnel" data-qr-action="target_funnel">` +
-    `<span class="lg-qr-swi on" role="switch" tabindex="0" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></span>` +
+    `<button type="button" class="lg-qr-swi on" role="switch" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></button>` +
     `<div class="lg-qr-amain"><div class="lg-qr-aname">Target funnel</div><div class="lg-qr-adesc">Serve this funnel to matching visitors.</div>` +
     `<select class="form-select" data-qr-target-funnel aria-label="Target funnel"><option value="">— choose a funnel —</option>${funnelOpts}</select></div></div>` +
     // traffic tag (stored as feed_name; the {feed_name} macro is unchanged)
     `<div class="lg-qr-arow" data-pin="action-feed-name" data-qr-action="feed_name">` +
-    `<span class="lg-qr-swi on" role="switch" tabindex="0" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></span>` +
+    `<button type="button" class="lg-qr-swi on" role="switch" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></button>` +
     `<div class="lg-qr-amain"><div class="lg-qr-aname">Traffic tag</div><div class="lg-qr-adesc">Tag matching sessions for analytics and downstream offer routing.</div>` +
     `<input class="form-input" type="text" maxlength="64" list="${feedListId}" data-qr-feed-name aria-label="Traffic tag" />` +
     `<datalist id="${feedListId}">${feedOpts}</datalist>` +
@@ -3095,26 +3095,26 @@ function renderQuoteRuleActions(data: QuoteRulesRailData): string {
     `<div class="lg-qr-help" data-qr-feed-help>${feedHelp}</div></div></div>` +
     // fb multiplier
     `<div class="lg-qr-arow" data-pin="action-fb-multiplier" data-qr-action="value_multiplier">` +
-    `<span class="lg-qr-swi on" role="switch" tabindex="0" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></span>` +
+    `<button type="button" class="lg-qr-swi on" role="switch" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></button>` +
     `<div class="lg-qr-amain"><div class="lg-qr-aname">FB multiplier</div><div class="lg-qr-adesc">Replaces the base S2S multiplier for this conversion.</div>` +
     `<input class="form-input" type="number" step="any" min="0" data-qr-multiplier aria-label="FB multiplier" style="max-width:140px" /></div></div>` +
     // redirect %
     `<div class="lg-qr-arow" data-pin="action-redirect-pct" data-qr-action="redirect_pct">` +
-    `<span class="lg-qr-swi on" role="switch" tabindex="0" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></span>` +
+    `<button type="button" class="lg-qr-swi on" role="switch" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></button>` +
     `<div class="lg-qr-amain"><div class="lg-qr-aname">Redirect %</div><div class="lg-qr-adesc">0 = no redirect. Share of matching sessions sent to the target instead of our funnel; the rest continue with the other actions.</div>` +
     `<input class="form-input" type="number" step="any" min="0" max="100" data-qr-redirect-pct aria-label="Redirect percent" style="max-width:140px" /></div></div>` +
     // redirect target
     `<div class="lg-qr-arow" data-pin="action-redirect-target" data-qr-action="redirect_target">` +
-    `<span class="lg-qr-swi on" role="switch" tabindex="0" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></span>` +
+    `<button type="button" class="lg-qr-swi on" role="switch" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></button>` +
     `<div class="lg-qr-amain"><div class="lg-qr-aname">Redirect target</div><div class="lg-qr-adesc">Where redirected sessions go — an offer, or an allowlisted URL.</div>` +
-    `<div class="lg-qr-seg" data-qr-target-mode><span class="lg-qr-segitem active" data-qr-mode="offer" role="button" tabindex="0">Offer</span><span class="lg-qr-segitem" data-qr-mode="url" role="button" tabindex="0">Allowlisted URL</span></div>` +
+    `<div class="lg-qr-seg" data-qr-target-mode><button type="button" class="lg-qr-segitem active" data-qr-mode="offer">Offer</button><button type="button" class="lg-qr-segitem" data-qr-mode="url">Allowlisted URL</button></div>` +
     `<select class="form-select" data-qr-target-offer aria-label="Redirect offer"><option value="">— choose an offer —</option>${offerOpts}</select>` +
     `<div data-qr-url-wrap hidden><input class="form-input" type="text" data-qr-redirect-url aria-label="Allowlisted redirect URL" placeholder="https://…" />` +
     `<div class="lg-qr-help">Only hosts on the site allowlist can be entered here.</div></div>` +
     `</div></div>` +
     // present only this offer (0061 — partner QA)
     `<div class="lg-qr-arow" data-pin="action-present-only" data-qr-action="force_offer">` +
-    `<span class="lg-qr-swi on" role="switch" tabindex="0" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></span>` +
+    `<button type="button" class="lg-qr-swi on" role="switch" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></button>` +
     `<div class="lg-qr-amain"><div class="lg-qr-aname">Present only this offer</div><div class="lg-qr-adesc">Matching visitors stay in the funnel and see only this offer on the results page — for partner QA links. Redirect sends them away instead.</div>` +
     `<select class="form-select" data-qr-force-offer aria-label="Offer to present"><option value="">— choose an offer —</option>${presentOpts}</select>` +
     `<div class="lg-qr-callout warn" data-qr-force-warn role="note" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span data-qr-force-warn-text></span></div>` +
@@ -3147,7 +3147,7 @@ function renderQuoteRuleModal(data: QuoteRulesRailData, builder: boolean): strin
     `<div class="lg-qr-overlay" id="lg-qr-modal" data-pin="8.2-rule-modal" role="dialog" aria-modal="true" aria-label="Routing rule" hidden>` +
     `<div class="lg-qr-modal card">` +
     `<div class="lg-qr-modal-head"><h3 id="lg-qr-modal-title">New routing rule</h3>` +
-    `<span class="lg-qr-x" role="button" tabindex="0" data-qr-cancel aria-label="Close">✖</span></div>` +
+    `<button type="button" class="lg-qr-x" data-qr-cancel aria-label="Close">✖</button></div>` +
     `<div class="lg-qr-modal-body">` +
     // name
     `<div class="lg-qr-fieldblock" data-pin="8.2-rule-name"><label class="lg-qr-label" for="lg-qr-name">Rule name<span class="lg-qr-req">*</span> <span class="lg-qr-opt">· up to 80 characters</span></label>` +
@@ -3166,7 +3166,7 @@ function renderQuoteRuleModal(data: QuoteRulesRailData, builder: boolean): strin
     // conditions
     `<div class="lg-qr-cardblock" data-pin="8.2-rule-conditions">` +
     `<div class="lg-qr-cbhead"><span class="lg-qr-cbtitle">Conditions</span>` +
-    `<div class="lg-qr-seg" data-pin="8.2-anyall" data-qr-matchmode><span class="lg-qr-segitem active" data-qr-match="all" role="button" tabindex="0">Match ALL</span><span class="lg-qr-segitem" data-qr-match="any" role="button" tabindex="0">Match ANY</span></div></div>` +
+    `<div class="lg-qr-seg" data-pin="8.2-anyall" data-qr-matchmode><button type="button" class="lg-qr-segitem active" data-qr-match="all">Match ALL</button><button type="button" class="lg-qr-segitem" data-qr-match="any">Match ANY</button></div></div>` +
     `<div id="lg-qr-cond-mount"></div>` +
     `<input type="hidden" data-qr-cond-out />` +
     `<div class="lg-qr-help">${renderConditionsHelpText()}</div>` +
@@ -3180,8 +3180,8 @@ function renderQuoteRuleModal(data: QuoteRulesRailData, builder: boolean): strin
     `<div class="lg-qr-sentence" data-pin="8.2-rule-sentence"><span class="lg-qr-sentlab">In plain language</span> <span data-qr-sentence></span></div>` +
     `</div>` +
     `<div class="lg-qr-modal-foot">` +
-    `<span class="btn btn-outline" role="button" tabindex="0" data-qr-cancel>Cancel</span>` +
-    `<span class="btn btn-primary" role="button" tabindex="0" data-qr-save>Save rule</span>` +
+    `<button type="button" class="btn btn-outline" data-qr-cancel>Cancel</button>` +
+    `<button type="button" class="btn btn-primary" data-qr-save>Save rule</button>` +
     `</div>` +
     `</div></div>`
   );
@@ -3220,6 +3220,8 @@ const QUOTE_RULES_STYLES = `<style>
 .lg-qr-callout.warn{color:#8a5a00;background:rgba(251,191,36,.12);border:1px solid rgba(180,120,9,.4)}
 .lg-qr-warnico{flex:0 0 auto}
 .lg-qr-foot{display:flex;align-items:center;gap:4px;margin-top:11px;padding-top:9px;border-top:1px solid rgba(20,32,54,.08)}
+.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-swi,.lg-qr-newbtn{margin:0;border:0;padding:0;background:none;color:inherit;font:inherit;text-align:inherit}
+.lg-qr-modal-foot .btn{font-family:inherit;line-height:inherit;text-align:inherit}
 .lg-qr-act{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:#5e6b82;padding:4px 7px;border-radius:6px;cursor:pointer}
 .lg-qr-act:hover{background:rgba(27,58,92,.10);color:#1b3a5c}
 .lg-qr-act.del{color:#8a5050}
@@ -3298,7 +3300,7 @@ export function renderQuoteRulesRail(data: QuoteRulesRailData, builder = false):
     `<div class="lg-qr-list" id="lg-qr-list" data-pin="8.2-rules-table">` +
     `<p class="alert alert-error lg-qr-error" data-qr-rail-error role="alert" hidden></p>` +
     `<div data-qr-cards>${cards}</div>` +
-    `<div class="lg-qr-newbtn" data-pin="8.2-new-rule-btn" role="button" tabindex="0" data-qr-new>+ New rule</div>` +
+    `<button type="button" class="lg-qr-newbtn" data-pin="8.2-new-rule-btn" data-qr-new>+ New rule</button>` +
     `</div>` +
     renderQuoteRuleModal(data, builder) +
     `<script id="lg-qr-data" type="application/json">${blobJson}</script>` +
@@ -3636,8 +3638,8 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     foot.appendChild(footAct('\\u270e Edit', 'data-qr-edit'));
     foot.appendChild(footAct('\\u2398 Duplicate', 'data-qr-duplicate'));
     var tw = el('span', 'lg-qr-toggle-wrap');
-    var sw = el('span', 'lg-qr-swi' + (disabled ? '' : ' on')); sw.setAttribute('role', 'switch'); sw.setAttribute('tabindex', '0'); sw.setAttribute('aria-checked', disabled ? 'false' : 'true'); sw.setAttribute('aria-label', 'Enabled'); sw.setAttribute('data-qr-toggle', ''); sw.appendChild(el('span', 'lg-qr-knob')); tw.appendChild(sw); foot.appendChild(tw);
-    var del = el('span', 'lg-qr-act del'); del.setAttribute('role', 'button'); del.setAttribute('tabindex', '0'); del.setAttribute('data-qr-delete', ''); del.setAttribute('aria-label', 'Delete rule'); txt(del, '\\u2716'); foot.appendChild(del);
+    var sw = el('button', 'lg-qr-swi' + (disabled ? '' : ' on')); sw.setAttribute('type', 'button'); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', disabled ? 'false' : 'true'); sw.setAttribute('aria-label', 'Enabled'); sw.setAttribute('data-qr-toggle', ''); sw.appendChild(el('span', 'lg-qr-knob')); tw.appendChild(sw); foot.appendChild(tw);
+    var del = el('button', 'lg-qr-act del'); del.setAttribute('type', 'button'); del.setAttribute('data-qr-delete', ''); del.setAttribute('aria-label', 'Delete rule'); txt(del, '\\u2716'); foot.appendChild(del);
     card.appendChild(foot);
     // Review 1 (MAJOR-1): a refused card action reads on THIS card, right
     // under the switch the operator clicked (never the boot render).
@@ -3666,7 +3668,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     c.appendChild(txt(el('span'), text));
     return c;
   }
-  function footAct(label, attr) { var s = el('span', 'lg-qr-act'); s.setAttribute('role', 'button'); s.setAttribute('tabindex', '0'); s.setAttribute(attr, ''); txt(s, label); return s; }
+  function footAct(label, attr) { var s = el('button', 'lg-qr-act'); s.setAttribute('type', 'button'); s.setAttribute(attr, ''); txt(s, label); return s; }
 
   function sortRules() { rules.sort(function (a, b) { return a.priority - b.priority; }); }
   function renderList() {

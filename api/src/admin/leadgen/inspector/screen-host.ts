@@ -208,7 +208,9 @@ export function savedThemeProviderScript(themeId: string): string {
         return reply.text().then(function (text) {
           var body = null;
           try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-          if (!reply.ok) throw new Error((body && body.error) || ('HTTP ' + reply.status));
+          // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
+          var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
+          if (!reply.ok) throw new Error(reasons || (body && body.error) || ('HTTP ' + reply.status));
           return body;
         });
       });
@@ -222,8 +224,8 @@ export function savedThemeProviderScript(themeId: string): string {
     paths.forEach(function (path) {
       var key = path.split('.')[0];
       if (key === 'id' || own(body, key)) return;
-      if (!own(record, key)) { body[key] = key === 'dyn' ? {} : null; return; }
-      body[key] = JSON.parse(JSON.stringify(record[key]));
+      // dyn itself can't be null: emptied, each of its groups is.
+      body[key] = own(record, key) ? JSON.parse(JSON.stringify(record[key])) : key === 'dyn' ? {} : null;
       if (before && before[key] && typeof before[key] === 'object' && body[key] && typeof body[key] === 'object') {
         Object.keys(before[key]).forEach(function (field) { if (!own(body[key], field)) body[key][field] = null; });
       }

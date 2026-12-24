@@ -234,7 +234,8 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     );
   }
 
-  const themeJson = await frameLooksThrough(c, funnel, raw);
+  const cleared = Array.isArray(body.cleared) ? body.cleared.filter(path => typeof path === "string") : [];
+  const themeJson = await frameLooksThrough(c, funnel, raw, cleared);
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
@@ -306,12 +307,14 @@ async function contradictedChoices(c: AdminContext, funnel: LeadgenFunnelRow, ra
 
 // S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
 // and clear the corresponding leaves in raw. Return pending theme_json only when a mapped control changed.
-export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
+/** `emptied`: the fields of number boxes a person emptied (the body's "cleared"); a setting taken back comes as null in `raw`. */
+export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>, emptied: readonly string[] = []): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
   const stored = parsedJsonRecord(funnel.frame_config_json);
   // A cleared control sends null ("Theme: Page", "Same", "Follow the template"): taken out here on either engine.
   const cleared = takeCleared(raw);
-  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(cleared);
+  // A box that is emptied comes both ways: one edit.
+  const edits = frameLookEdits(stored, raw, theme["looks"], undefined, emptied).filter(edit => !cleared.some(({ row }) => row === edit.row)).concat(cleared);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
   if ((!edits.length && kept === raw) || (await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
   let through = edits.length

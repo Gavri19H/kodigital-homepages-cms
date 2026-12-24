@@ -1,6 +1,7 @@
 // B7-5 · Part defaults / Buttons and Cards / Background. Read the committed
 // funnel after the real PUT, including the interval before a batch rolls back.
 import { describe, expect, it, onTestFinished } from "vitest";
+import { chromium, type Browser } from "playwright";
 import { parse } from "postcss";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import admin from "../src/admin/router";
@@ -111,9 +112,31 @@ describe.each(["saved", "inline"])("B7-5 · %s theme", kind => {
     const e = editor(saved, button, true);
     e.check(await e.save());
   });
-  it("clears the last card background", async () => {
-    const e = editor(saved, card);
-    e.check(await e.save());
+  // S0, 24 Dec (REQUESTS 3264): the colour of the frame's box (Column) and the background of the question card are two
+  // things. Each has its own save, neither clears the other, and both are drawn, in whichever order they were set.
+  // Frame "Card": on a phone it shows no card at all, with or without a colour on the box, so there only the box is seen.
+  it.each(["card first", "box first"])("keeps the card's background and the box's colour apart, %s", async order => {
+    const unchanged = { ...(saved ? { theme_id: theme.id } : { version: 1 }), ...card.other, engine: "dyn" };
+    const e = visitorFunnel(unchanged);
+    e.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?").run(JSON.stringify({ version: 1, template: "centered", section_slot: { card: "card" } }));
+    const box = { "box.fill.colour": "#123456" }, none = "rgba(0, 0, 0, 0)", accent = saved ? "rgb(85, 102, 136)" : "rgb(232, 93, 38)", blue = "rgb(18, 52, 86)";
+    const drawn = async () => [await drawnColours(await e.page(), 390), await drawnColours(await e.page(), 1280)];
+    const cardBackground = async () => {
+      const stored = JSON.parse(e.read());
+      const response = await admin.request(`/api/admin/leadgen/funnels/${FUNNEL}/theme`, { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme_json: { ...(saved ? { theme_id: theme.id } : { version: 1 }), ...card.other, card_defaults: { background_role: "accent" } } }) }, e.bindings);
+      expect(response.status, await response.text()).toBe(200);
+      expect(JSON.parse(e.read()).looks, "the card's save leaves the box's colour").toEqual(stored.looks);
+    };
+    const steps = [cardBackground, () => e.panel("column", box)];
+    const cardFirst = order === "card first";
+    if (!cardFirst) steps.reverse();
+    await steps[0]!();
+    // Alone, each draws as before: a box with a colour still shows through a card without a background of its own (X41).
+    expect(await drawn(), "after the first").toEqual(cardFirst ? [{ card: none, box: none }, { card: accent, box: none }] : [{ card: none, box: blue }, { card: none, box: blue }]);
+    await steps[1]!();
+    expect(JSON.parse(e.read())).toStrictEqual({ ...unchanged, card_defaults: { background_role: "accent" }, looks: { column: box } });
+    expect(await drawn(), "both").toEqual([{ card: none, box: blue }, { card: accent, box: blue }]);
   });
   it("keeps the same bytes on a second save", async () => {
     const e = editor(saved);
@@ -155,17 +178,17 @@ function visitorFunnel(initial: object) {
   const next = { id: "next", question_id: "next", type: "ContinueButton", props: { label: "Next" } };
   e.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
     .run(JSON.stringify({ components: [next] }), SEC.a);
-  async function page() {
-    const visitor = await todayRenderer();
-    const row = e.db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as {
-      id: number; quote_id: number; theme_json: string;
-    };
-    const variant = e.db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ?").get(row.id);
-    const site = { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id };
-    const input = await visitor.resolve(e.bindings.DB, site, row, variant);
-    return visitor.page(input, await getThemeRecord(e.bindings.CACHE, JSON.parse(row.theme_json).theme_id));
-  }
-  return { ...e, page };
+  return { ...e, page: () => pageOf(e) };
+}
+async function pageOf(e: ReturnType<typeof funnel>) {
+  const visitor = await todayRenderer();
+  const row = e.db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as {
+    id: number; quote_id: number; theme_json: string;
+  };
+  const variant = e.db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ?").get(row.id);
+  const site = { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id };
+  const input = await visitor.resolve(e.bindings.DB, site, row, variant);
+  return visitor.page(input, await getThemeRecord(e.bindings.CACHE, JSON.parse(row.theme_json).theme_id));
 }
 
 // Read the primary button rule and Continue's background fallback from the visitor styles.
@@ -183,6 +206,50 @@ function buttonStyle(html: string) {
   });
   return style;
 }
+
+/** One page at one width; every outside address is blocked. */
+async function openPage(browser: Browser, html: string, width: number) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  await page.route("**/*", route => new URL(route.request().url()).pathname === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+  await page.goto("https://sample.invalid/");
+  return page;
+}
+
+/** The colours a visitor sees: the question card, and the frame's box behind it. */
+async function drawnColours(html: string, width: number) {
+  const browser = await chromium.launch();
+  try {
+    const page = await openPage(browser, html, width);
+    const colour = (selector: string) => page.locator(selector).first().evaluate(el => (globalThis as any).getComputedStyle(el).backgroundColor as string);
+    return { card: await colour(".lg-question-card"), box: await colour('[data-frame-region="section_slot"]') };
+  } finally { await browser.close(); }
+}
+
+// S0, 24 Dec (REQUESTS 3361): the saved theme of a live funnel holds card values: the theme's card colour, no border, large
+// corners, no shadow. A colour on the funnel's box must not touch such a card.
+it("a saved theme's own card stays as it is when the funnel's box gets a colour", async () => {
+  const cards = { background_role: "card_background", border_width_px: 0, radius: "lg", shadow: "none" };
+  const e = funnel({ theme_id: theme.id, engine: "dyn" }, { ...theme, card_defaults: cards } as typeof theme);
+  e.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?").run(JSON.stringify({ version: 1, template: "centered", section_slot: { card: "card" } }));
+  const drawn = async (width: number) => {
+    const html = await pageOf(e), browser = await chromium.launch();
+    try {
+      const page = await openPage(browser, html, width);
+      const style = (selector: string, names: string[]) => page.locator(selector).first().evaluate((el, all) => {
+        const css = (globalThis as any).getComputedStyle(el);
+        return Object.fromEntries(all.map(name => [name, css.getPropertyValue(name) as string]));
+      }, names);
+      return { card: await style(".lg-question-card", ["background-color", "border-top-width", "border-top-left-radius", "box-shadow", "padding-top", "color"]),
+        box: await style('[data-frame-region="section_slot"]', ["background-color"]) };
+    } finally { await browser.close(); }
+  };
+  const phone = await drawn(390), desktop = await drawn(1280);
+  expect(desktop.card).toMatchObject({ "background-color": "rgb(238, 238, 238)", "border-top-width": "0px", "border-top-left-radius": "14px", "box-shadow": "none" });
+  await e.panel("column", { "box.fill.colour": "#123456" });
+  const box = { "background-color": "rgb(18, 52, 86)" };
+  expect(await drawn(390)).toEqual({ card: phone.card, box });
+  expect(await drawn(1280)).toEqual({ card: desktop.card, box });
+});
 
 describe.each(["saveLooks", "plan"])("B7 · clear through %s", route => {
   it.each([false, true])("inherits the saved background with own padding = %s", async padded => {

@@ -1301,6 +1301,9 @@ function textAlignCss(node: LeadgenComponentNode, design: DefaultFunnelDesign): 
   return followTheme(design) && isPlacementAlign(align) ? TEXT_ALIGN_CSS[align] : undefined;
 }
 
+/** A line break typed into a title is a new line on the page. A text without one draws as before. */
+const typedLines = (text: string | undefined | null) => text?.includes("\n") ? "pre-line" : undefined;
+
 export function renderQuestionHeadline(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -1321,7 +1324,7 @@ export function renderQuestionHeadline(
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) }) +
     `>${content}</h1>`
   );
 }
@@ -1342,7 +1345,7 @@ export function renderSubheadline(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
-    `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design) })}>` +
+    `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) })}>` +
     `${content}</p>`
   );
 }
@@ -2314,9 +2317,9 @@ export function renderMultiChoiceCardGroup(
   const markerResolutions = choices.map((c) => resolveSelectedMarker(node, c.style, design));
   const anyMark = markerResolutions.some((m) => m === "mark");
   // X07: under a mark group every .lg-card-multi is the styles.ts 2-column
-  // grid (ring | text), otherwise the base flex column — the Answer text
-  // alignment is expressed in whichever layout the card really has.
-  const textFamily: ChoiceTextFamily = anyMark ? "card_mark_grid" : "card";
+  // grid (ring | text), otherwise the base flex column, and Picture on the right has its own three columns: the alignment follows
+  // whichever layout the card really has.
+  const textFamily: ChoiceTextFamily = anyMark && (ctx?.classic_studio || dynOption(node, "choice_look")?.look !== "picture_right") ? "card_mark_grid" : "card";
   const card = (c: LeadgenChoice, index: number): string => {
     const titleText = typeof c.title === "string" && c.title !== "" ? c.title : c.label;
     const desc =
@@ -5234,7 +5237,7 @@ function renderTextBlockHeading(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
   return (
     `<h2 class="lg-text-heading"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design), "white-space": typedLines(propStr(node, "text")) }) +
     `>${highlightedText(node, design, { "font-weight": "inherit" }, undefined, ctx)}</h2>`
   );
 }
@@ -6054,22 +6057,28 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
   const look = scopeOnSlot(part.look) ? {} : lookAttrs(part);
   const dyn = node.props?.dyn;
   const options = typeof dyn === "object" && dyn !== null && !Array.isArray(dyn) ? dyn : {};
-  if (!html || (marker === undefined && options !== dyn && !Object.keys(look).length)) return html;
+  // A group a look replaced still redraws its markup, also when the look is scoped on the slot (scopeOnSlot).
+  const looked = Object.values(part.look ?? {}).some(values => Object.keys(values ?? {}).length > 0);
+  if (!html || (marker === undefined && options !== dyn && !looked)) return html;
 
   const attrs = new Map<string, string>();
   const preview = inPlainMediaScope();
   const classicStudio = ctx?.classic_studio ?? false;
-  const groups = options === dyn ? dynOptionGroups() : [];
+  const groups = options === dyn || looked ? dynOptionGroups() : [];
+  const stored = (group: (typeof groups)[number]): unknown => Object.hasOwn(options, group.key)
+    ? (options as Record<string, unknown>)[group.key]
+    : group.lookRole && Object.keys(part.look?.[group.lookRole] ?? {}).length ? {} : undefined;
   // A group's own markup redraw (legal rich text) runs before any preview wrapper changes the part's markup.
   for (const group of groups) {
-    if (!group.markup || !Object.hasOwn(options, group.key)) continue;
+    const value = group.markup && stored(group);
+    if (!group.markup || value === undefined) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
-    html = group.markup((options as Record<string, unknown>)[group.key], node, html, classicStudio);
+    html = group.markup(value, node, html, classicStudio);
   }
   for (const group of groups) {
-    if (!Object.hasOwn(options, group.key)) continue;
+    const value = stored(group);
+    if (value === undefined) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
-    const value = (options as Record<string, unknown>)[group.key];
     // A script-free admin preview also draws what the visitor pack adds after boot.
     if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, ctx?.preview);
     if (!group.serverAttrs) continue;

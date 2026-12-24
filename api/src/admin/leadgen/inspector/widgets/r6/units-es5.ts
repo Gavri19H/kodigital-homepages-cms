@@ -11,3 +11,9 @@ export const startUnitEs5 = String.raw`function (units, country) {
     var countries = units.b_countries || ["US", "LR", "MM"];
     return typeof country === "string" && countries.indexOf(country.toUpperCase()) !== -1 ? "b" : "a";
   }`;
+/** dynamic/shared/look-mark.ts takeLookMark: the switch built beside a question takes over the part's look mark. */
+export const takeLookMarkEs5 = String.raw`function (from, built) {
+    var marked = from.closest("[data-lg-look]"), id = marked && marked.getAttribute("data-lg-look");
+    if (!id || marked.closest(".lg-el") !== from.closest(".lg-el") || built.closest('[data-lg-look="' + id + '"]')) return;
+    built.setAttribute("data-lg-look", id);
+  }`;

@@ -54,6 +54,8 @@ export interface LookCssOptions {
   roles?: readonly RoleDef[];
   /** The same resolved design as the chrome sheet. */
   design?: EffectiveFunnelDesign;
+  /** X41 only removes the design's default question-card fill. */
+  hasCardBackground?: boolean;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
 export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
@@ -76,7 +78,7 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext;
+type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground">;
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -232,14 +234,22 @@ export const LOOK_CSS_TABLE: {
         ? [["-webkit-font-smoothing", "antialiased"], ["-moz-osx-font-smoothing", "grayscale"]]
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
-    one("size.width", "width", pick({ fill: "100%", fit: "fit-content" })),
+    {
+      // A set size beats the lowest size of the unit buttons (r6-p03 appearance.ts: 5rem wide, 36px high).
+      keys: ["size.width"],
+      write: c => {
+        const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
+        return [["width", width], ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : [])];
+      },
+    },
     {
       // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
       // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
       keys: ["size.height"],
       write: c => {
         const height = String(c.get("size.height"));
-        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : [])];
+        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : []),
+          ...(c.role === "unit_switch" ? [["min-height", height === "auto" ? "auto" : "0"] as const] : [])];
       },
     },
     {
@@ -316,6 +326,7 @@ export const LOOK_CSS_TABLE: {
       ? `${px(v.x as number)} ${px(v.y as number)} ${px(v.blur as number)} ${px(v.spread as number)} ${colour(v.colour as LookValue)}`
       : "none"]],
     text_colour: v => [["color", colour(v)]],
+    text_weight: v => [["font-weight", String(v)]],
     opacity: v => [["opacity", String(v)]],
     scale: v => [["transform", `scale(${Number(v)})`]],
     tick: v => [["--lg-look-tick", String(v)]],
@@ -409,7 +420,7 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
-  only?: readonly string[]; sizedItem?: "shrink" | "share";
+  only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair";
   outOfFlowBefore?: string;
   listItem?: string;
   layoutBox?: "root" | "slot";
@@ -675,6 +686,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
+          hasCardBackground: opts.hasCardBackground,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
@@ -769,6 +781,12 @@ const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscar
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  // Leave focus and error colours to the field rules without increasing resting specificity.
+  const inputBorder = def.id === "input" ? baseDecls.findIndex(([p]) => p === "border-color") : -1;
+  if (inputBorder >= 0) {
+    const resting = (s: string) => s + ':where(:not(:focus,[aria-invalid="true"]))';
+    out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
+  }
   baseDecls.push(...writeBox(c), ...writePlacement(c));
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
@@ -794,15 +812,24 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (scale !== 1 && (size.startsWith("var(") || size.endsWith("pt"))) return ["font-size", `calc(${size} * ${scale})`];
     return ["font-size", scale === 1 ? size : scaleCssLength(size, scale)];
   } : undefined;
+  // "auto" at one width takes back the 0 a set size wrote for every width: the look Underline has its lowest size again.
+  const lowest = def.id !== "unit_switch" ? [] : ([["size.width", "min-width", "5rem"], ["size.height", "min-height", "36px"]] as const)
+    .flatMap(([key, prop, value]): Decl[] => c.has(key) && c.get(key) === "auto" ? [[prop, value]] : []);
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
+    // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
+    if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
       decls = [...decls, ["flex-shrink", String(c.get("size.width")).endsWith("px") ? "0" : "1"]];
-    } else if (el.sizedItem === "share" && c.get("size.basis") === undefined &&
+    } else if (el.sizedItem === "pair" && c.has("size.width") && c.get("size.basis") === undefined) {
+      // Side by side on one row: each grows to the set width at most.
+      const width = decls.find(([p]) => p === "width")![1];
+      decls = [...decls, ["flex", "1 1 0"], ["max-width", width === "auto" ? "none" : width]];
+    } else if (el.sizedItem && el.sizedItem !== "shrink" && c.get("size.basis") === undefined &&
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
     }
@@ -819,6 +846,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         if (p !== `margin-${edge}` || v.startsWith("-") || v.startsWith("calc(-")) return [];
         return [[edge, `max(${v},env(safe-area-inset-${edge}))`]];
       });
+    }
+    if (def.colourMarksPicked && def.states?.picked) {
+      const isColour = ([p]: Decl) => p === "color" || p.startsWith("background"), colours = decls.filter(isColour);
+      // :where, so a set colour keeps the weight every other value has.
+      const others = `:where(:not(${def.states.picked.replaceAll("&", "")}))`;
+      if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
+      decls = decls.filter(d => !isColour(d));
     }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
@@ -853,6 +887,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       if (fontSize[1] !== scaled(element.sel)[1]) out.push(rule(forms(scope, { ...element, sel }, partScope), [fontSize]));
     }
   }
+  if (lowest.length) out.push(rule(els.flatMap(el => forms(scope, { ...el, sel: el.sel + ':is([data-p03-look="underline"] *)' }, partScope)), lowest));
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
     const s = c.has(key) ? afterScope(before, registry) : null;
@@ -1140,8 +1175,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     inside(me, side, true);
   }
-  // X41 round 5: a column with a stored fill is the box; the design's question card inside it draws no fill of its own.
-  if (fills) out.push(rule([`${scope ? `${scope} ` : ""}:where(${me} ${BLEED})`], [["background", "none"]]));
+  // X41: show the column through the default card. A part's own panel has its own selector.
+  if (fills && !c.hasCardBackground) out.push(rule([`${scope ? `${scope} ` : ""}:where(${me} ${BLEED})`], [["background", "none"]]));
 }
 
 // --- part tag --------------------------------------------------------------------------------------------------------
@@ -1229,10 +1264,13 @@ function withLocalProperties(css: string): string {
 }
 
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
-export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
+export function themeLookSheet(scope: string, looks: LookLevels | undefined,
   breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
-  const theme = { roles: opts.roles, design: opts.design };
+  const own = looks?.funnelTheme;
+  const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
+    || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
+  const theme = { roles: opts.roles, design: opts.design, hasCardBackground };
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
