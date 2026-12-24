@@ -840,6 +840,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
     }
+    // The box round a picture cuts it at its corners, as the older settings do (r6-p05/picture-display.ts, l3/options.ts).
+    if (def.id === "picture" && el.sel === ".lg-image-block" && decls.some(([p]) => p.endsWith("radius"))) decls = [...decls, ["overflow", "hidden"]];
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
