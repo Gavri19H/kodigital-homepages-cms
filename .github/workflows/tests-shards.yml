@@ -1,9 +1,9 @@
 name: Proof of the text settings
 
-# Trial branch looks/ci/c-text-proof only, never merged: 13 candidate rows drawn against their old fields.
+# Trial branch looks/ci/c-text-proof-2 only, never merged: 7 candidate rows drawn against their old fields.
 on:
   push:
-    branches: ['looks/ci/c-text-proof']
+    branches: ['looks/ci/c-text-proof-2']
 
 permissions:
   contents: read
