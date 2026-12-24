@@ -280,17 +280,45 @@ describe.skipIf(!hasSqlite)("a new name under “Save the answer as”", () => {
     });
   }
 
-  it("takes both halves of a from–to question along", async () => {
+  /** Two answers of one partner: data.low and data.high. */
+  const twoFields = async () => {
     const { offer } = await mapped();
-    const edge = (field: string, path: string) => ({ question_id: "q_size", internal_field: field, offer_id: offer.id,
-      offer_payload_field_path: path, provider_expected_type: "string" });
     await request("POST", `offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: ["low", "high"].map(name =>
       ({ path: `data.${name}`, name, type: "string", source: "answer", internal_field: name })) } } }, 201);
+    return (question_id: string, internal_field: string, offer_payload_field_path: string) =>
+      ({ question_id, internal_field, offer_id: offer.id, offer_payload_field_path, provider_expected_type: "string" });
+  };
+
+  it("takes both halves of a from–to question along, and an editor opened before the rename does not bring the old names back", async () => {
+    const edge = await twoFields();
     const size = await section("Size", [{ type: "NumberRangeQuestion", question_id: "q_size", internal_field: "size", answer_type: "number",
-      props: { min: 0, max: 100, step: 1, slider_type: "from_to" } }], { selected_offers: [offer.id], answer_maps: [edge("size_min", "data.low"), edge("size_max", "data.high")] });
-    expect(maps(size).map(m => m.internal_field)).toEqual(["size_min", "size_max"]);
+      props: { min: 0, max: 100, step: 1, slider_type: "from_to" } }],
+    { selected_offers: [edge("", "", "").offer_id], answer_maps: [edge("q_size", "size_min", "data.low"), edge("q_size", "size_max", "data.high")] });
+    const names = () => maps(size).map(m => m.internal_field);
+    expect(names()).toEqual(["size_min", "size_max"]);
+    const opened = await request("GET", `sections/${size.public_id}`);
     await rename(size, part => { part.internal_field = "home_size"; });
-    expect(maps(size).map(m => m.internal_field)).toEqual(["home_size_min", "home_size_max"]);
+    expect(names()).toEqual(["home_size_min", "home_size_max"]);
+    const old = structuredClone(opened.answer_maps);
+    old[1].default_value = "1";
+    await request("PATCH", `sections/${size.public_id}`, { answer_maps: old });
+    expect(names()).toEqual(["home_size_min", "home_size_max"]);
+    expect(maps(size).map(m => m.default_value)).toEqual([null, "1"]);
+    // the same old rows once more, together with a second new name
+    const content = structuredClone(opened.content_json);
+    content.components[0].internal_field = "area";
+    await request("PATCH", `sections/${size.public_id}`, { content_json: content, answer_maps: old });
+    expect(names()).toEqual(["area_min", "area_max"]);
+  });
+
+  it("two questions that swap their names in one save swap them in their partner rows too", async () => {
+    const edge = await twoFields();
+    const s = await section("Swap", ["one", "two"].map(n => ({ type: "FreeTextQuestion", question_id: "q_" + n, internal_field: n, answer_type: "string", props: { label: n } })),
+      { selected_offers: [edge("", "", "").offer_id], answer_maps: [edge("q_one", "one", "data.low"), edge("q_two", "two", "data.high")] });
+    const content = (await request("GET", `sections/${s.public_id}`)).content_json;
+    content.components[0].internal_field = "two"; content.components[1].internal_field = "one";
+    await request("PATCH", `sections/${s.public_id}`, { content_json: content });
+    expect(maps(s).map(m => [m.question_id, m.internal_field, m.offer_payload_field_path])).toEqual([["q_one", "two", "data.low"], ["q_two", "one", "data.high"]]);
   });
 
   it("a mapping the save did not touch stays as stored, and Checks shows a name the question no longer saves", async () => {

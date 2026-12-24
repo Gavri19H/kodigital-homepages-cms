@@ -1,6 +1,8 @@
 // REQUESTS 2950, 2953, 2954 (2), in the real editor:
 //   1. an answer deleted on the canvas (✕, Delete key, "Delete choice") takes its emoji setting along; one Undo brings all back;
 //   2. a leftover that is already stored: Fix in Checks opens the setting itself, Remove there clears it, and Save goes through;
+//   4. (row 2986) a new name under "Save the answer as" of a question with two answers: the open editor's partner rows follow
+//      at once, with a true sentence, through Save and back with Undo;
 //   3. a refused "After the last answer" on a Multi-select leaves "Can be tapped" as it was.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
@@ -84,6 +86,45 @@ describe.skipIf(!hasSqlite)("what a deleted answer or a refused option leaves be
     // On tap is still the way to clear it.
     await move("tap").evaluate(el => (el as unknown as { click(): void }).click());
     await expect.poll(timing).toBe("null");
+    expect(editor.errors).toEqual([]);
+  }, 60_000);
+
+  it("a from–to question under a new name keeps both partner fields in the open editor, and Undo takes them back", async () => {
+    const id = editor.ids.sections["part-slider"]!, api = async (method: string, path: string, body?: unknown) => {
+      const res = await editor.call(method, path, body);
+      expect(res.status, `${method} ${path} ${res.text.slice(0, 300)}`).toBeLessThan(300);
+      return JSON.parse(res.text) as Obj;
+    };
+    const opened = await api("GET", `/sections/${id}`);
+    const offer = await api("POST", "/offers", { offer_name: "Partner", activity: opened.activity, vertical: opened.vertical, placements: ["default"],
+      offer_type: "cpl", conversion_tracking_method: "s2s_postback", calls_provider_api: false, bid_source: "static", cap_enabled: false });
+    await api("POST", `/offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: ["low", "high"].map(name =>
+      ({ path: `data.${name}`, name, type: "string", source: "answer", internal_field: name })) } } });
+    const content = opened.content_json, part = content.components[1];
+    part.internal_field = "size";
+    part.props = { min: 0, max: 100, step: 1, slider_type: "from_to" };
+    await api("PATCH", `/sections/${id}`, { content_json: content, selected_offers: [offer.id], answer_maps: ["min", "max"].map((half, i) => ({ question_id: part.question_id,
+      internal_field: `size_${half}`, offer_id: offer.id, offer_payload_field_path: ["data.low", "data.high"][i], provider_expected_type: "string" })) });
+    const stored = () => (editor.db.prepare("SELECT m.internal_field AS name FROM leadgen_section_answer_maps m JOIN leadgen_sections s ON s.id = m.section_id WHERE s.public_id = ? ORDER BY m.id")
+      .all(id) as Obj[]).map(row => row.name);
+    const rows = async () => (JSON.parse(await editor.page.evaluate("JSON.stringify(window.__LG_INSPECTOR__.studio.state().answer_maps)") as string) as Obj[]).map(m => m.internal_field);
+    expect(stored()).toEqual(["size_min", "size_max"]);
+
+    await editor.open("part-slider", 1280);
+    await editor.page.waitForLoadState("networkidle");
+    const setting = editor.page.locator('[data-insp-control$="/save-the-answer-as"]:visible');
+    await setting.getByText("Unlock").first().click();
+    await editor.page.locator("[data-insp-lock-confirm]").click();
+    const box = setting.locator("input:visible").first();
+    await box.fill("home_size");
+    await box.press("Tab");
+    await expect.poll(rows).toEqual(["home_size_min", "home_size_max"]);
+    await press('[data-studio-act="undo"]');
+    await expect.poll(rows).toEqual(["size_min", "size_max"]);
+    await press('[data-studio-act="redo"]');
+    await expect.poll(rows).toEqual(["home_size_min", "home_size_max"]);
+    await editor.save();
+    expect(stored()).toEqual(["home_size_min", "home_size_max"]);
     expect(editor.errors).toEqual([]);
   }, 60_000);
 });

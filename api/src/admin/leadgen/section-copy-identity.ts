@@ -4,7 +4,6 @@ import {
 import { answerRefNames } from "../../public/leadgen/dynamic/l1/answer-key";
 import { readVehicleSource, vehicleSnapshotFieldOf } from "../../leadgen/vehicles/props";
 import { isRecord, walkContent } from "./dynamic/check/traps";
-import { parseJsonColumn } from "./offers-handlers";
 
 // REQUESTS row 2954 (2). A question that Duplicate puts beside its original needs its own identity and save name:
 // with the original's, the two share one answer and partners receive the wrong one.
@@ -15,6 +14,8 @@ const COPY_SUFFIX = /_c[0-9a-z]{6}$/;
 // References are limited to 64 characters (l2/units.ts, l2/hidden-typing.ts): 44 + a counter + the suffix + "_street2".
 const MAX_BASE = 44;
 
+// Not offers-handlers' parseJsonColumn: importing that file from here changes the order the editor's own files load in.
+const parseJsonColumn = (stored: string): unknown => { try { return JSON.parse(stored); } catch { return null; } };
 const text = (value: unknown): string | null => typeof value === "string" && value.trim() ? value : null;
 export const partsOf = (contentJson: string): unknown[] => {
   const content = parseJsonColumn(contentJson);

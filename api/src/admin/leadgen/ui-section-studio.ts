@@ -6218,14 +6218,12 @@ const SECTION_STUDIO_SCRIPT = (
     return c;
   }
   function removeChoiceFromNode(node, value) {
-${PRUNE_DELETED_ANSWER}
-    var idx = choiceIndexOf(node, value);
+${inspector ? PRUNE_DELETED_ANSWER + "\n" : ""}    var idx = choiceIndexOf(node, value);
     if (idx === -1) { return false; }
     var sel = typeof selectedChoiceObject !== 'undefined' ? selectedChoiceObject(node) : null;
     var removedObj = node.choices[idx];
     node.choices.splice(idx, 1);
-    pruneDeletedAnswer(node, removedObj);
-    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
+${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
     else if (String(selectedChoiceValue) === String(value && typeof value === 'object' ? value.value : value)) { selectedChoiceValue = null; }
     afterModelChange();
     return true;
@@ -11568,7 +11566,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var el = document.querySelector('[data-studio-rename-warning]');
     if (!el) { return; }
     if (!oldField || newField === oldField) { el.hidden = true; el.textContent = ''; return; }
-    // §7.4: the destructive control carries its CONSEQUENCE inline, counted
+${inspector ? `    // A new name takes the question's own Offer mappings along when the section is saved; rules keep the name they were given.
+    var part = selectedNode(), refs = findConditionalRefs(oldField), msg = '';
+    var mapCount = state.answer_maps.filter(function (map) { return map && part && map.question_id === part.question_id; }).length;
+    if (mapCount > 0) { msg = 'Saving takes ' + (mapCount === 1 ? 'the Offer mapping' : 'the ' + mapCount + ' Offer mappings') + ' of this question along to the new name. '; }
+    msg += 'Rules that use "' + oldField + '" keep the old name.';
+` : `    // §7.4: the destructive control carries its CONSEQUENCE inline, counted
     // against the live mapping model ("will unlink N Offer mappings").
     var mapCount = 0, mi;
     for (mi = 0; mi < state.answer_maps.length; mi++) {
@@ -11581,7 +11584,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     } else {
       msg = 'Renaming this internal field can break Offer mappings that reference "' + oldField + '" (the mapping panel shows exact usage).';
     }
-    if (refs.length > 0) {
+`}    if (refs.length > 0) {
       msg += ' ' + refs.length + ' dependency reference(s) still point at it: ' + refs.join(', ') + ' — update them before saving.';
     }
     el.hidden = false;
@@ -20876,7 +20879,9 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   }
   function repairStaleAnswerKeys() {
     var i, e, node, keys, k, known, rep, movedAny = false, rq, list, still, at;
-    // a listed "not sent" mapping that is gone, or whose key the question
+${inspector ? `    // each question's save name at the last look: a renamed question that saves several answers takes its mappings along
+    var names = repairStaleAnswerKeys.names || (repairStaleAnswerKeys.names = {}), to;
+` : ""}    // a listed "not sent" mapping that is gone, or whose key the question
     // records again, is no longer stale: its Remove would delete a WORKING
     // mapping (review 3: an Address back to one part left the note, and
     // Remove emptied the ZIP field)
@@ -20907,7 +20912,11 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       known = false;
       for (k = 0; k < keys.length; k++) { if (keys[k].key === e.internal_field) { known = true; } }
       if (known) { continue; }
-      rep = answerKeyRepairs[e.question_id] || (answerKeyRepairs[e.question_id] = { moved: 0, from: e.internal_field, to: '', stale: [] });
+${inspector ? `      to = keys.length > 1 && names[e.question_id] && e.internal_field.indexOf(names[e.question_id]) === 0
+        ? trimStr(node.internal_field) + e.internal_field.slice(names[e.question_id].length) : '';
+      for (k = 0; k < keys.length && to; k++) { if (keys[k].key === to) { e.internal_field = to; known = movedAny = true; } }
+      if (known) { continue; }
+` : ""}      rep = answerKeyRepairs[e.question_id] || (answerKeyRepairs[e.question_id] = { moved: 0, from: e.internal_field, to: '', stale: [] });
       if (keys.length === 1) {
         rep.moved += 1;
         rep.from = e.internal_field;
@@ -20922,7 +20931,11 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
         rep.stale.push(e);
       }
     }
-    // an automatic repair is part of the page as it stands, never a step an
+${inspector ? `    for (i = 0; i < state.answer_maps.length; i++) {
+      node = state.answer_maps[i] ? findQuestionByQid(state.answer_maps[i].question_id) : null;
+      if (node && trimStr(node.internal_field) !== '') { names[node.question_id] = trimStr(node.internal_field); }
+    }
+` : ""}    // an automatic repair is part of the page as it stands, never a step an
     // Undo could take back (that would bring the dead key back)
     if (movedAny && typeof historyAbsorb !== 'undefined') { historyAbsorb(); }
   }
