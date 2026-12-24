@@ -46,6 +46,7 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     [control("style/look")]: questionField(control("style/look"), "dropdown-look", "props.dyn.field_appearance", ["props.dyn.choice_look"]),
     [control("icon-colour")]: iconColour(control("icon-colour"), "Theme: Muted text"),
     [control("when-the-list-opens")]: { kind: "scalar", owner: "part", key: "K5a-18", path: "props.dyn.answer_motion.list_opens", absentOption: "None",
+      pruneEmpty: true, // None clears the key; an empty answer_motion left behind is refused by the save check
       valueMap: valueMap({ None: "none", "Slide down": "slide_down", Fade: "fade" }) },
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:488", { absentOption: "" }),

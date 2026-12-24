@@ -31,11 +31,17 @@ const rows = Object.entries(bindings).flatMap(([id, b]) => {
   return other ? [{ id, first: other.option, pick: b.absentOption }] : [];
 });
 
+/** The Studio's own group editors take the emptied group away after the binder: saved in the real editor by dyn-look-c1-default-saves-browser. */
+const CLEANED_BY_STUDIO = ["part-button/style/more-style/width-in-its-row", "part-picture-answers/style/card-shadow", "part-yes-no/style/look",
+  "part-card/animation/parts-inside-appear", "part-group/animation/parts-inside-appear"];
+
 it("every default that is stored as nothing can be picked again and saved", () => {
   const judged = rows.map(r => ({ ...r, result: again(r.id, r.first, r.pick) })), seen = judged.filter(r => r.result);
   console.log(`defaults judged: ${seen.length} of ${rows.length}`);
   expect(seen.length).toBeGreaterThan(100);
-  expect(seen.filter(r => r.result!.refused.length).map(r => `${r.id}: ${r.first}, then ${r.pick}: ${r.result!.refused[0]}`)).toEqual([]);
+  const refused = seen.filter(r => r.result!.refused.length);
+  expect(refused.filter(r => !CLEANED_BY_STUDIO.includes(r.id)).map(r => `${r.id}: ${r.first}, then ${r.pick}: ${r.result!.refused[0]}`)).toEqual([]);
+  expect(refused.map(r => r.id).sort(), "a name that is no longer needed goes from the list").toEqual([...CLEANED_BY_STUDIO].sort());
 });
 
 it.each([["when-the-answer-is-wrong", "wrong", "Shake"], ["when-the-lookup-fills-the-boxes", "lookup_fills_boxes", "Fade"]])(

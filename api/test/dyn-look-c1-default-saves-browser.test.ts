@@ -11,6 +11,7 @@ const CONTROLS: [id: string, first: string, pick: string][] = [
   ["part-card/animation/parts-inside-appear", "One by one", "All at once"],
   ["part-yes-no/style/look", "Stacked", "Side by side"],
   ["part-picture-answers/style/card-shadow", "None", "Funnel default"],
+  ["part-button/style/more-style/width-in-its-row", "Small", "Auto"],
 ];
 let proof: Awaited<ReturnType<typeof openAsold>>;
 beforeAll(async () => { proof = await openAsold(); }, 120_000);

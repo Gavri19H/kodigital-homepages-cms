@@ -130,7 +130,8 @@ function bindMotion(suffix: string, key: string, field: string, options: Record<
     return typeof projected === "object" && projected !== null && Reflect.get(projected, field) === stored;
   });
   if (ready) {
-    bindings[id] = { kind: "scalar", owner: "part", key, path: `props.dyn.answer_motion.${field}`, valueMap, absentOption: "None", seed: "drawn" };
+    // No absentOption, as std/M07.ts: None is stored as "none". Clearing the key could leave an empty answer_motion, which the save check refuses.
+    bindings[id] = { kind: "scalar", owner: "part", key, path: `props.dyn.answer_motion.${field}`, valueMap, seed: "drawn" };
   } else {
     pendingReasons[id] = `NEEDS: ${dependency} to validate and project ${key} on Address.`;
   }
