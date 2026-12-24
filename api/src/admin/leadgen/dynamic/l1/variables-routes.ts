@@ -10,6 +10,8 @@ export const REMOVED_VARIABLES_HEADER = "X-L1-Removed-Variables";
 // the revision it loaded; a save over someone else's newer save is refused.
 export const VARIABLES_REVISION_HEADER = "X-L1-Revision";
 export const STALE_SAVE_MESSAGE = "Someone else saved this funnel. Reload to see their changes.";
+/** A save that doesn't say which version it was made from (S0, REQUESTS 1581). */
+export const NO_REVISION_MESSAGE = "This page changed, reload to see the latest";
 const MAX_SETTINGS_BYTES = 256 * 1024;
 
 declare module "hono" {
@@ -291,10 +293,11 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   }
   const issues = variablesArea.validate(settings);
   if (issues.length) return c.json({ issues }, 400);
+  const loaded = c.req.header(VARIABLES_REVISION_HEADER);
+  if (!loaded) return c.json({ error: NO_REVISION_MESSAGE }, 428);
   const db = c.env.DB;
   const row = await storedRow(db, id);
-  const loaded = c.req.header(VARIABLES_REVISION_HEADER);
-  if (loaded !== undefined && loaded !== await variablesRevision(row?.json)) {
+  if (loaded !== await variablesRevision(row?.json)) {
     return c.json({ error: STALE_SAVE_MESSAGE }, 409);
   }
   const { parseJsonColumn } = await import("../../offers-handlers");

@@ -58,7 +58,7 @@ export function findWrites(src: string): Write[] {
 }
 
 // ---- (b) the routes, on the production-configuration fixture (as test/dyn-look-i2-engine.test.ts seeds it) ----
-import admin from "../../src/admin/router";
+import admin from "./variables-tab-admin";
 import { snapshotToSql } from "../../scripts/dyn-guard/seed-sql";
 import { PROD_CONFIG_DIR } from "./prod-config-fixture";
 import { createDb, env as makeEnv, type SqliteDb } from "./x06-a2-sqlite";

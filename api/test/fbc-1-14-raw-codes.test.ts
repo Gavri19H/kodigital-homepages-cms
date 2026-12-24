@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { knownRefs, rawCodes, RULES, unknownValues } from "../src/admin/leadgen/dynamic/check/codes";
 import type { CheckModel, CheckNode, CheckScreen } from "../src/admin/leadgen/dynamic/check/traps";
 import { findUnknownCodes } from "../src/public/leadgen/dynamic/l1/codes";

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { checkQuoteProblems, loadCheckModel, runCheck } from "../src/admin/leadgen/dynamic/check";
 import type { Env } from "../src/env";
 import type { Problem } from "../src/public/leadgen/designs/theme";
