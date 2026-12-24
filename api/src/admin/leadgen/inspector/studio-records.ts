@@ -1045,6 +1045,61 @@ export function studioRecordsScript(): string {
     var savedItem = null;
     showInlineRemoval(null);
     ownValues = {};
+    showToastWayBack();
+    // Order 98 (S0, REQUESTS row 2476): Soft, Rounded and Under the answers are choices this funnel stores, so no option
+    // of these rows means "as the theme". Where the funnel has message settings of its own, one button gives them back.
+    // The funnel keeps them as one group, so they go together: one kept value would hold the others at today's theme.
+    function showToastWayBack() {
+      Array.prototype.forEach.call(root.querySelectorAll('[data-insp-toast-theme]'), function (item) { item.parentNode.removeChild(item); });
+      if (quoteEditor || !savedItem || pathValue(ownValues, ['dyn', 'toast']) === undefined) return;
+      Array.prototype.forEach.call(root.querySelectorAll('[data-insp-control]'), function (row) {
+        if ((row.getAttribute('data-insp-control') || '').slice(-37) !== '/message-after-an-answer/message-look') return;
+        var box = document.createElement('div'), button = document.createElement('button'), note = document.createElement('p');
+        box.setAttribute('data-insp-toast-theme', '');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-outline';
+        button.textContent = 'Follow the theme';
+        note.className = 'form-help';
+        note.setAttribute('role', 'status');
+        note.textContent = 'This funnel has its own message look.';
+        button.addEventListener('click', function () { toastFollowsTheme(button, note); });
+        box.appendChild(button);
+        box.appendChild(note);
+        row.parentNode.insertBefore(box, row);
+      });
+    }
+    function toastFollowsTheme(button, note) {
+      if (!window.confirm('Follow the theme again for messages after an answer in this funnel? The look, corners, place and motion set for this funnel are removed.')) return;
+      button.disabled = true;
+      note.textContent = 'Saving…';
+      var theme = savedItem;
+      funnelContext().then(function (row) {
+        var url = funnelUrl(row, 'theme');
+        return request(url, { headers: lookVersion }).then(function (reply) {
+          if (themeId(reply.body.theme) !== theme.id) throw new Error(assignmentChanged);
+          var dyn = JSON.parse(JSON.stringify(reply.body.own && reply.body.own.dyn || {}));
+          delete dyn.toast;
+          var headers = Object.assign({ 'Content-Type': 'application/json' }, lookVersion);
+          if (reply.etag) headers['If-Match'] = reply.etag;
+          // Only the edited group: the server keeps the others and removes a group sent as null.
+          return request(url, { method: 'PUT', headers: headers,
+            body: JSON.stringify({ theme_json: { theme_id: theme.id, dyn: Object.keys(dyn).length ? dyn : null } }) });
+        });
+      }).then(function () {
+        // A pick in these rows that was not saved yet goes with them.
+        ['dyn.toast', 'dyn.toast.style', 'dyn.toast.corner', 'dyn.toast.place'].forEach(function (path) {
+          var value = pathValue(theme, path.split('.'));
+          inspector.overtake('theme', path, value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+        });
+        inspector.refreshChanges(true);
+        if (isObject(ownValues.dyn)) delete ownValues.dyn.toast;
+        showToastWayBack();
+        inspector.rereadTheme();
+      }).catch(function (error) {
+        button.disabled = false;
+        note.textContent = error.message || String(error);
+      });
+    }
     // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing,
     // so the funnel keeps it as its value, as the quote editor's rows do. null: the row can't show a stored value for it,
     // so the funnel's group stays without one.
@@ -1126,6 +1181,7 @@ export function studioRecordsScript(): string {
           savedItem = body.item;
           // Own values belong to the theme they stand beside: another theme by now, and they are not laid on this one.
           if (also) ownValues = isObject(also.own) && themeId(also.theme) === savedItem.id ? also.own : {};
+          showToastWayBack();
           return withOwnValues(savedItem, ownValues);
         }
         var theme = body && body.theme;
@@ -1136,6 +1192,7 @@ export function studioRecordsScript(): string {
       saved: function (reply, next, row, paths) {
         if (!funnelValues(row, paths)) return this.read(reply);
         ownValues = isObject(reply && reply.own) ? reply.own : {};
+        showToastWayBack();
         return withOwnValues(savedItem, ownValues);
       },
       body: function (record, before, paths, row, current) {
