@@ -1,0 +1,160 @@
+# Conductor only. Keep test file > full name lines sorted (append x2 for two). Remove a line when its case is green.
+test/dyn-look-check7.test.ts > answer_card canvas 1280 place.variant
+test/dyn-look-check7.test.ts > answer_card canvas 390 place.variant
+test/dyn-look-check7.test.ts > answer_card page 1280 place.variant
+test/dyn-look-check7.test.ts > answer_card page 390 place.variant
+test/dyn-look-check7.test.ts > answer_card play 1280 place.variant
+test/dyn-look-check7.test.ts > answer_card play 390 place.variant
+test/dyn-look-check7.test.ts > answer_card preview 1280 place.variant
+test/dyn-look-check7.test.ts > answer_card preview 1280 state.picked.marker
+test/dyn-look-check7.test.ts > answer_card preview 390 place.variant
+test/dyn-look-check7.test.ts > answer_card preview 390 state.picked.marker
+test/dyn-look-check7.test.ts > progress_label canvas 1280 place.variant (named steps)
+test/dyn-look-check7.test.ts > progress_label canvas 390 place.variant (named steps)
+test/dyn-look-check7.test.ts > progress_label preview 1280 place.variant (named steps)
+test/dyn-look-check7.test.ts > progress_label preview 390 place.variant (named steps)
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts part 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts part 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-choice/animation/extra-wait-before-it-starts theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/buttons/exact-sizes/border-thickness funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/buttons/exact-sizes/border-thickness funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/buttons/exact-sizes/border-thickness none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/buttons/exact-sizes/border-thickness none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/buttons/exact-sizes/border-thickness theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/buttons/exact-sizes/border-thickness theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/background funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/background funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/background none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/background none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/background theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/background theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/border funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/border funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/border none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/border none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/border theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/border theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/corners funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/corners funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/corners none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/corners none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/corners theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/corners theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/border-thickness funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/border-thickness funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/border-thickness none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/border-thickness none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/border-thickness theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/border-thickness theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/corner-radius funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/corner-radius funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/corner-radius none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/corner-radius none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/corner-radius theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/corner-radius theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/margin funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/margin funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/margin none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/margin none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/margin theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/margin theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/padding funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/padding funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/padding none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/padding none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/padding theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/exact-sizes/padding theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/shadow funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/shadow funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/shadow none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/shadow none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/shadow theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/cards/shadow theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/how-parts-appear funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/how-parts-appear funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/how-parts-appear none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/how-parts-appear none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/how-parts-appear theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/how-parts-appear theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/speed funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/speed funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/speed none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/speed none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/speed theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-defaults/motion/speed theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from part 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from part 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-from theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time part 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time part 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/count-up-time theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers part 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers part 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/animation/several-numbers theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look part 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look part 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/look theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap part 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap part 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > the class: every row has the editor's binding, a value A and another value B, and a part that draws its role
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/alignment funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/alignment funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/alignment none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/alignment none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/alignment theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/alignment theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/space-above-sticky-row funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/space-above-sticky-row funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/space-above-sticky-row none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/space-above-sticky-row none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/space-above-sticky-row theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/space-above-sticky-row theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-minimum-height funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-minimum-height funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-minimum-height none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-minimum-height none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-minimum-height theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-minimum-height theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-vertical-padding funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-vertical-padding funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-vertical-padding none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-vertical-padding none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-vertical-padding theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/sticky-row-vertical-padding theme 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps funnel 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps funnel 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps none 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps none 390
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps theme 1280
+test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps theme 390

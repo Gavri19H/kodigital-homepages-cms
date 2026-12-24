@@ -33,6 +33,7 @@ import { ingestBrowserPixel } from "../../src/public/leadgen/postback";
 import { ctxCapture, makeResolved, NO_BINDING, seedAuction, seedAuctionOffer, attachOffer } from "./leadgen-analytics-harness";
 import { createDb, env } from "./x06-a2-sqlite";
 import { chromium } from "playwright";
+import { browserArgs } from "./browser-args";
 import { LG_DYN_ENGINE_JS } from "../../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { fillFromSource, presentCards, reserveSource } from "../../src/public/leadgen/dynamic/auction-presentation";
 import { applyBackfill } from "../../src/leadgen/auction-core";
@@ -391,7 +392,7 @@ async function cardPresentation(row: Data, path: string) {
 }
 
 async function checkCards(auction: Data, path: string, rendered: ReturnType<typeof renderBanners>) {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage();
     await page.route("**/*", route => route.abort());
