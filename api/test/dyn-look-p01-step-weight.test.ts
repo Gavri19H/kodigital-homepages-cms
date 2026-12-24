@@ -71,7 +71,7 @@ it("lists only the declared picked state in the progress label panel", () => {
   expect(keys).not.toContain("text.weight");
 });
 
-// Full visitor HTML and sheet from 77074e56, with the renderer's pinned clock and ids.
+// Full visitor HTML and sheet, equal to release 1 (adc461aa) but for the file names of the scripts l1, l6-text and l6-progress, with the renderer's pinned clock and ids.
 it("preserves page and sheet bytes with no looks and with step colours alone", async () => {
   const db = seed();
   try {
@@ -91,8 +91,8 @@ it("preserves page and sheet bytes with no looks and with step colours alone", a
       hashes.push(createHash("sha256").update(html).digest("hex"));
     }
     expect(hashes).toEqual([
-      "6b17286b47f3732dcd05ded8ac9618ef2181ebb9203f05f5b06a51d05d08faa7",
-      "6d3bcd87e18931215a36d8a97e8b84a3dd5238fb4a95fedd367c82e5039a9a44",
+      "0cb514e98e5ab40f878d7f573fcfda7d7bb4c1fa89f00e06c1453cea77dd515e",
+      "6f284eea63c515f740065b931ccc536babdcfbd357d5a805f6ce4f42ddab3389",
     ]);
   } finally { db.close(); }
 });

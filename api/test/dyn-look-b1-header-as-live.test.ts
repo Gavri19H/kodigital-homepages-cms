@@ -1,5 +1,6 @@
 // What release 1 stored on the header row is drawn as release 1 draws it: the boxes a visitor sees, at both widths, for
 // every mix of "visible" and of the two alignments. BASE is release 1, built from git; TODAY is this worktree.
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderers, type Renderer } from "./helpers/dyn-look-base";
@@ -11,7 +12,7 @@ let db: SqliteDb, live: Renderer, today: Renderer, browser: Browser;
 const pages = new Map<number, Page>();
 beforeAll(async () => {
   db = seed();
-  ({ base: live, today } = await renderers({ sha: process.env.LOOKS_BASE ?? "adc461aa" }));
+  ({ base: live, today } = await renderers({ sha: "adc461aaeb92f6a53c038849ededb61fa08498bf" /* release 1, whatever LOOKS_BASE the run has */ }));
   browser = await chromium.launch();
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
@@ -22,7 +23,8 @@ beforeAll(async () => {
 afterAll(async () => { db?.close(); await browser?.close(); });
 
 const LOGO = { logo_source: "manual", logo_media_id: "b1-logo" };
-/** Every box a visitor sees in the header, and where the page under it starts. The editor's "no logo set" note is no part of it. */
+/** Every box a visitor sees in the header, and where the page under it starts. The editor's "no logo set" note, which release 1 drew for
+ *  visitors too, is no part of it, nor is the room it took. */
 async function boxes(r: Renderer, header: Obj, looks: Obj, width: number): Promise<string[]> {
   const frame = { version: 1, template: "header-footer", header: { ...LOGO, ...header }, progress: { style: "bar" } };
   db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?").run(JSON.stringify(frame), JSON.stringify({ looks }), FUNNEL);
@@ -30,7 +32,7 @@ async function boxes(r: Renderer, header: Obj, looks: Obj, width: number): Promi
   const variant = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ?").get(row.id);
   const html = r.page(await r.resolve(env(db).DB, { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id }, row as never, variant as never), null);
   const page = pages.get(width)!;
-  await page.setContent(html.replace(/<script[\s\S]*?<\/script>/g, ""));
+  await page.setContent(withoutLogoChip(html).replace(/<script[\s\S]*?<\/script>/g, ""));
   return page.evaluate(() => {
     const at = (e: any) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); };
     const doc = (globalThis as any).document, band = doc.querySelector(".lg-frame-region.lg-frame-header");

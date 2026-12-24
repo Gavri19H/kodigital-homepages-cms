@@ -1,6 +1,7 @@
 // A12, L2-05. Quote/funnel creation, placement and public serving follow
 // leadgen-section-preview-frame.test.ts (seedFixture). Both sections go through
 // POST /api/admin/leadgen/sections, createSectionHandler in admin/leadgen/router.ts.
+import { logoHintCss } from "../src/admin/leadgen/sections-handlers";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LeadgenSectionApi } from "../src/admin/leadgen/db-types";
@@ -287,7 +288,7 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
     await vi.waitFor(() => expect(view.drawn()).toContain('id="lg-funnel-root"'));
     const expectedBody = previewRequestBody({ content: question.content_json, viewport: "mobile",
       funnelPublicId: funnel.public_id, variantPublicId: variant.public_id });
-    expect(view.bodies()).toEqual([{ ...expectedBody, headline: question.headline_text, subheadline: question.subheadline_text,
+    expect(view.bodies()).toEqual([{ ...expectedBody, look_read_back: true, headline: question.headline_text, subheadline: question.subheadline_text,
       section_public_id: question.public_id, continue_mode: question.continue_mode, design_overrides: question.design_overrides_json }]);
     const drawn = view.loadCanvas();
     const root = drawn.getElementById("lg-funnel-root")!;
@@ -299,7 +300,8 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
     // The newer page has its theme sheet first; the canvas draws both, that one last. An older page has none.
     const liveCss = live.head!.querySelectorAll("style").find(sheet => sheet.id !== "lg-dyn-theme")!.textContent
       + (live.getElementById("lg-dyn-theme")?.textContent ?? "");
-    expect(drawn.head!.querySelectorAll("style").at(-1)!.textContent).toBe(liveCss);
+    expect(drawn.head!.querySelectorAll("style").at(-1)!.textContent)
+      .toBe(liveCss + (template === null ? "" : logoHintCss)); // the editor's own hint, on a funnel with a theme
     if (template !== null) expect(liveCss).toContain("#101820");
     if (template === "centered") {
       // This site has no uploaded logo. The badge and optional settings link

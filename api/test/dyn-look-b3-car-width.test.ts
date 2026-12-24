@@ -2,6 +2,8 @@
 // Width as the older field (Small 140 px, Large 280, a dragged 252) and as a look; the list with the real catalogue, and the text box a
 // visitor gets when the catalogue can't be read. The page is as wide as set, the editor as the page.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { renderComponent } from "../src/public/leadgen/components/presets";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { next, startBoth, WIDTHS, type Both, type Obj, type Where } from "./helpers/dyn-look-editor-page";
 
 const SIZES: readonly (readonly [string, number, Obj])[] = [
@@ -53,4 +55,41 @@ describe.each([["the text box without a catalogue", false], ["the car list", tru
       });
     }, 120_000);
   }
+});
+
+// S0 (row 3776): what separates "the save stores a wrong width" from "the page draws a stored width wrongly".
+describe("a car list from an older version, never saved again", () => {
+  const OLD = SIZES.filter(([name]) => name.includes("older field")), ids = OLD.map((_, i) => "q_old_" + i);
+  let both: Both;
+  beforeAll(async () => { both = await startBoth({ cars: true }); await both.stored([...OLD.map(([, , more], i) => car(ids[i]!, more)), next()]); }, 120_000);
+  afterAll(async () => { await both?.stop(); });
+  it.each(WIDTHS)("the page draws it as wide as set, %i", async width => {
+    const page = await both.measure("page", width, read, ids);
+    console.log("B3 car never saved page", width, JSON.stringify(page));
+    OLD.forEach(([size, px], i) => {
+      expect(page[ids[i]!]!.field).toBe("SELECT");
+      expect.soft(Math.abs(page[ids[i]!]!.width - px), `${size}: ${page[ids[i]!]!.width}, wanted ${px}`).toBeLessThanOrEqual(1);
+    });
+  }, 120_000);
+});
+
+describe("the text box takes only a dragged width", () => {
+  const box = (size: unknown, type = "DropdownQuestion", vehicle: unknown = null, asks = "make") => /<input[^>]*data-lg-vtext[^>]*>/.exec(renderComponent(
+    { ...car("q_car", size ? { design_overrides: { size } } : {}), type, props: { choice_source: "vehicle", vehicle_asks: asks, vehicle_make_field: "make", vehicle_year_field: "year" } } as never,
+    defaultFunnelDesign, 1, { ctx: { headline_text: "", subheadline_text: null, vehicle }, errorBoundFields: new Set(), answerKeyClaims: new Map() } as never))![0];
+  const list = { snapshot: "2026-10-05", makes: [{ make_id: 448, name: "Toyota", slug: "toyota" }], logos: {}, default_featured: [448], sample: null };
+  it("a named size, a height alone and a car as buttons keep the box letter for letter", () => {
+    const plain = box(undefined);
+    expect(plain).not.toContain("style=");
+    for (const size of [{ width: "s" }, { width: "m" }, { width: "l" }, { width: "full" }, { height: { custom_px: 60 } }]) expect(box(size), JSON.stringify(size)).toBe(plain);
+    expect(box({ width: { custom_px: 252 } }, "ButtonAnswerGroup")).toBe(box(undefined, "ButtonAnswerGroup"));
+    expect(box({ width: { custom_px: 252 } })).toContain("width:252px");
+  });
+  it("the box behind the Year and the Model list has the width too and stays hidden", () => {
+    for (const asks of ["year", "model"]) {
+      const html = box({ width: { custom_px: 252 } }, "DropdownQuestion", list, asks);
+      expect(html).toContain("width:252px"); expect(html).toMatch(/ hidden>$/);
+      expect(box(undefined, "DropdownQuestion", list, asks)).not.toContain("style=");
+    }
+  });
 });

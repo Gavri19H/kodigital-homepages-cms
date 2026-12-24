@@ -1,0 +1,21 @@
+{
+  "whole": {
+    "test/dyn-look-i2-engine.test.ts": "its cases depend on order: the first case of \"behaviour\" picks the two funnels that all later ones read"
+  },
+  "split": {
+    "test/dyn-look-p05-own-beats-look.test.ts": {"cuts":[0.5,0.666667,0.833333],"shares":[0.223,0.266,0.259,0.252]},
+    "test/dyn-look-i5-parity.test.ts": {"cuts":[0.629213,0.764045,0.932584],"shares":[0.263,0.214,0.257,0.267]},
+    "test/dyn-look-p05-theme-first.test.ts": {"cuts":[0.591398,0.741935],"shares":[0.331,0.338,0.334]},
+    "test/dyn-look-p05-named-and-exact.test.ts": {"cuts":[0.45,0.6],"shares":[0.308,0.335,0.361]},
+    "test/dyn-look-check7-rows.test.ts": {"cuts":[0.27278,0.63019],"shares":[0.375,0.369,0.256]},
+    "test/dyn-look-p05-emptied-part-number.test.ts": {"cuts":[0.340426,0.702128],"shares":[0.342,0.318,0.345]},
+    "test/dyn-look-p05-choice-look.test.ts": {"cuts":[0.452381],"shares":[0.502,0.499]},
+    "test/dyn-look-check7.test.ts": {"cuts":[0.466354],"shares":[0.492,0.508]},
+    "test/dyn-look-p05-asold-planted.test.ts": {"cuts":[0.402597],"shares":[0.525,0.504]},
+    "test/dyn-look-p05-box.test.ts": {"cuts":[0.08],"shares":[0.403,0.599]},
+    "test/dyn-look-check7-actions.test.ts": {"cuts":[0.448215],"shares":[0.499,0.501]},
+    "test/dyn-look-check7-legal.test.ts": {"cuts":[0.443807],"shares":[0.494,0.506]},
+    "test/dyn-look-p05-item-breaks.test.ts": {"cuts":[0.459677],"shares":[0.471,0.531]},
+    "test/dyn-look-b3-edge-picture-space.test.ts": {"cuts":[0.416667],"shares":[0.512,0.489]}
+  }
+}

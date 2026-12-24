@@ -304,8 +304,6 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
 export const differentHereModule = {
   key: "different-here", region: "inspector", html: () => "",
   css: `[data-studio-module="different-here"] fieldset{border:0;padding:0;margin:6px 0;min-width:0}
-[data-studio-module="different-here"] [data-look-tab-toggle]{width:100%;text-align:left;padding:6px}
-[data-studio-module="different-here"] [data-look-key]{margin:6px 0}
 [data-studio-module="different-here"] :is(input,select){max-width:100%;box-sizing:border-box}
 [data-studio-module="different-here"] [data-look-key]:not(:has([data-here-dot])) select,
 [data-studio-module="different-here"] input::placeholder{color:#667085}

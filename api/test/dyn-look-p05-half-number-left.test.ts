@@ -51,7 +51,8 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       if (by === "another part") await editor.page.locator("[data-outline-qid] [data-outline-row]:visible").first().click();
       if (by !== "Save") expect(await shows(SIZE)).toEqual(["23", false]);
       await editor.save();
-      expect(editor.part(E).look.headline).toEqual({ "text.size": 23, "text.size@desktop": 31, "motion.count.from": 9 });
+      expect(editor.part(E).look.headline).toEqual({ "text.size": 23, "text.size@desktop": 31 });
+      expect(editor.part(E).props.dyn.count_up.from).toBe(9); // how it counts stays in its own field (S0-0075)
       await editor.open(E, 1280);
       expect(await shows(SIZE)).toEqual(["23", false]);
     });
@@ -76,7 +77,8 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       await type(OTHER, "9");
       await leave();
       await editor.save();
-      expect(editor.part(E).look.headline).toEqual({ "motion.count.from": 9 });
+      expect(editor.part(E).look).toBeUndefined();
+      expect(editor.part(E).props.dyn.count_up.from).toBe(9);
     });
   });
 

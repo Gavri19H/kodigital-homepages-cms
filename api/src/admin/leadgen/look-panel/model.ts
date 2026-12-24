@@ -6,6 +6,7 @@
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { indexedField, isRowMembership } from "../../../public/leadgen/look/binding-fields";
 import { MAP_ROWS, columnReadRow, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
+import { motionChoices, motionPlayed } from "../../../public/leadgen/look/motion-played";
 import { exclusivePartners, lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
 import {
@@ -131,9 +132,19 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
   return null;
 }
 
+/** A movement's choices, less those nothing plays there. */
+function playedOnly(role: RoleId, key: string, control: LookControl): LookControl {
+  if (control.kind === "select") return { ...control, options: motionChoices(role, key, control.options) };
+  if (control.kind !== "switch") return control;
+  const alts = control.alts.map(alt => playedOnly(role, key, alt)).filter(alt => alt.kind !== "select" || alt.options.length > 0);
+  // Two lists of one value are one list to a person.
+  return alts.every(alt => alt.kind === "select") ? { kind: "select", options: alts.flatMap(alt => alt.options) } : { kind: "switch", alts };
+}
+
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
   if (!lookKeyOffered(role, key)) return false;
+  if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
   // The sticky row's class says "Keep on top is on", not "stuck right now": a size holds from the start, as the old fields do, a colour would
   // show before anybody scrolls, and the row has no tick. ponytail: goes when the page marks what is really stuck (S0 row 3521, ST-152).
   if (role === "progress_row" && key.startsWith("state.stuck.") && !/\.(above|min_height|pad_y)$/.test(key)) return false;
@@ -242,7 +253,7 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
       const spec = hit && lookSpecOn(hit.spec, role); // v2: a per-role value (enum_per_role) as this role's choices
       // One element, several parts: each part offers only the drawings its own rows hold (ST-184). Its other settings stay.
       const values = key === "place.variant" && rows !== MAP_ROWS ? new Set(rows.filter(r => r.kind === "look" && r.role === role).flatMap(r => Object.values(r.options).flatMap(o => o[key] ?? []))) : undefined;
-      const full = spec && lookControl(spec);
+      const every = spec && lookControl(spec), full = every && key.startsWith("motion.") ? playedOnly(role, key, every) : every;
       const control = values && full?.kind === "select" ? { ...full, options: full.options.filter(v => values.has(v)) } : full;
       if (values?.size === 0) return [];
       return hit && control ? [{ key, label: hit.label, control }] : [];

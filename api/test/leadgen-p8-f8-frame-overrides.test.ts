@@ -39,6 +39,7 @@ import { winningThemeId } from "../src/public/leadgen/designs/theme";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRODUCER_SRC = join(HERE, "..", "src", "admin", "leadgen", "quotes-tabs", "funnel.ts");
+const VERSION_SRC = join(HERE, "..", "src", "admin", "leadgen", "quotes-tabs", "theme-preset-resolve.ts");
 
 // The REAL producer: the admin editor's per-arm theme writers. Both the
 // "A/B this theme" one-click and the apply-with-override patch build the SAME
@@ -50,6 +51,10 @@ function producedOverrideKey(): string {
   const writes = [...src.matchAll(/frame_overrides_json(?:\s*=|:)\s*\{\s*([a-z_]+)\s*:/g)].map(
     (m) => m[1] as string,
   );
+  // Applying to one version keeps what the version already has beside the theme.
+  const version = readFileSync(VERSION_SRC, "utf8");
+  expect(version).toContain("function versionSave(overrides) { return { frame_overrides_json: overrides }; }");
+  writes.push(...[...version.matchAll(/versionSave\(Object\.assign\(\{\}, before, \{ ([a-z_]+): /g)].map((m) => m[1] as string));
   // Both known write sites must be present — if the editor stops writing a
   // per-arm theme override at all, this fixture is no longer real.
   expect(writes.length).toBeGreaterThanOrEqual(2);

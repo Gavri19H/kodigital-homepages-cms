@@ -1,4 +1,16 @@
 # Conductor only. Keep test file > full name lines sorted (append x2 for two). Remove a line when its case is green.
+test/dyn-look-b3-car-width.test.ts > the car list > canvas, 1280: as on the page
+test/dyn-look-b3-car-width.test.ts > the car list > canvas, 390: as on the page
+test/dyn-look-b3-car-width.test.ts > the car list > preview, 1280: as on the page
+test/dyn-look-b3-car-width.test.ts > the car list > preview, 390: as on the page
+test/dyn-look-b3-car-width.test.ts > the car list > the page draws it as wide as set, 1280
+test/dyn-look-b3-car-width.test.ts > the car list > the page draws it as wide as set, 390
+test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > canvas, 1280: as on the page
+test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > canvas, 390: as on the page
+test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > preview, 1280: as on the page
+test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > preview, 390: as on the page
+test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > the page draws it as wide as set, 1280
+test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > the page draws it as wide as set, 390
 test/dyn-look-check7-actions.test.ts > answer_card canvas 1280 place.variant
 test/dyn-look-check7-actions.test.ts > answer_card canvas 390 place.variant
 test/dyn-look-check7-actions.test.ts > answer_card page 1280 place.variant

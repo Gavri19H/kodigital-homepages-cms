@@ -292,7 +292,7 @@ async function openPage(screens: ReadonlyArray<readonly [id: string, nodes: read
     async back() { section(index()).querySelector("[data-lg-back]")!.click(); await settle(); },
     async choose(value: string) { section(index()).querySelector(`[data-lg-choice="${value}"]`)!.click(); await settle(); },
     async type(question: string, value: string) {
-      const input = section(index()).querySelector(`[data-question-id="${question}"] input`)!;
+      const input = section(index()).querySelector(`input[data-question-id="${question}"]`)!;
       input.value = value;
       input.fire("input");
       input.fire("change");

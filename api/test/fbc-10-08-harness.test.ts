@@ -71,9 +71,10 @@ async function fixture(db: SqliteDb) {
           { label: "Family", value: "family", analytics_id: "family" },
           { label: "Individual", value: "individual", analytics_id: "individual" },
         ] },
+      { type: "ContinueButton", question_id: "continue" },
     ] }, selected_offers: [offer.id], answer_maps: [mapping] }, 201);
   const intro = await request("POST", "/sections", { ...scope, section_name: "Introduction", headline_text: "Ready?",
-    content_json: { components: [{ type: "TwoButtonYesNo", question_id: "ready", internal_field: "ready", answer_type: "boolean" }] } }, 201);
+    content_json: { components: [{ type: "TwoButtonYesNo", question_id: "ready", internal_field: "ready", answer_type: "boolean" }, { type: "ContinueButton", question_id: "continue" }] } }, 201);
   const quote = await request<Id & { funnels: (Id & { variants: Id[] })[] }>("POST", "/quotes",
     { activity: scope.activity, quote_name: "Coverage quote", verticals: [scope.vertical] }, 201);
   const funnel = quote.funnels[0]!, a = funnel.variants[0]!;

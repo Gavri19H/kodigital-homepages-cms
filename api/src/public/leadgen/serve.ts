@@ -1243,7 +1243,7 @@ export function dynamicPageCss(
   markup?: readonly PageMarkup[],
   marker?: boolean,
 ): string {
-  const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
+  const dyn = effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel);
   const visible = withHeaderParts(config);
   const packs = packsFor(visible, dyn, markupPackParts(config, markup), marker);
   const first = [...new Set([...packs.first, ...framePacks])];
@@ -1251,7 +1251,7 @@ export function dynamicPageCss(
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
   // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
   // (empty for every page that stores none, so those bytes stay as they are).
-  const themeCss = dynThemeCss(themeRecord, roles, funnelDyn);
+  const themeCss = dynThemeCss(themeRecord, roles, funnelDyn, looks?.funnel);
   const { breakpoints, spacing } = design ?? getFunnelDesign();
   // S2-T3d: the picked card colours follow the effective look tick (funnel look first, then the saved theme's).
   const tick = mergeThemeLooks(looks?.saved, looks?.funnel).answer_card?.["state.picked.tick"];
@@ -1288,7 +1288,7 @@ function dynamicRuntimeTags(
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
-  const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn),
+  const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel),
     markupPackParts(config, markup), marker);
   const first = [...new Set([...packs.first, ...framePacks])];
   const later = packs.later.filter(pack => !first.includes(pack));

@@ -362,7 +362,8 @@ const compareSettings = optionGroup<CompareOptions>(
       report("", "Choose a picture as the image source before using Compare.");
       return undefined;
     }
-    if (!isMediaKey(fields.right) || !/\.(?:jpe?g|png|webp|svg|gif|avif)$/i.test(fields.right)) {
+    // An upload keeps the ending of the file it came from, which may be .jfif or none: refuse the library's videos and fonts.
+    if (!isMediaKey(fields.right) || /\.(?:mp4|m4v|webm|mov|woff2?)$/i.test(fields.right)) {
       report("right", "Choose the right picture for Compare.");
       return undefined;
     }

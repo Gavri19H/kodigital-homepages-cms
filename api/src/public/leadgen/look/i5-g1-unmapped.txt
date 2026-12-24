@@ -8,7 +8,6 @@ part-choice/style/exact-card-width | (c) also sets the answer grid's column widt
 part-choice/style/answer-text | (x) draws align-items flex-start/flex-end on cards and justify-content on buttons; place.align draws start/end | place.align values that draw flex-start/flex-end, and a justify key
 part-choice/style/answer-text-size | (x) Small/Large multiply the theme's answer text size (15px -> 13.504px); text.size is fixed px | a theme-relative text size value type
 part-choice/style/more-style/width-in-its-row | (x) a theme size-scale width with automatic side margins on the placement wrapper, which no role covers | a role for the placement wrapper and theme-scale/auto values
-part-choice/style/more-style/space-above-and-below-overrides-the-section-gap | (x) a step of the theme spacing scale that also moves neighbours' margins | theme-scale spacing values for place.above/below
 part-headline/animation/extra-wait-before-it-starts | (x) motion.in.delay_ms exists but no reader draws motion values (CR-S5-6) | the motion reader (CR-S5-6)
 part-headline/animation/how-it-appears | (x) motion.in.type exists but no reader draws motion values (CR-S5-6); fade up/down and pop also need distance | the motion reader (CR-S5-6)
 part-headline/style/alignment | (x) aligns lines only on saved-theme funnels (presets.ts:1266-1273) and also places the wrapper slot (data-align) | a role for the placement wrapper; text.align drawn on the same funnels only

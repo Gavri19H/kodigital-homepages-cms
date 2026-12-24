@@ -476,7 +476,7 @@ describe("frame-plus-unit-composition — §10.2 header-logo ladder + site foote
   // block still assert the unchanged `<img class="lg-logo-img">` path).
   it('"site" without a logo → the A-8 fallback chip, never the bare site_name text', () => {
     const html = composed("centered", undefined, {
-      siteBranding: { ...BRANDING, logo_url: null },
+      siteBranding: { ...BRANDING, logo_url: null }, adminPreview: true,
     });
     expect(html).not.toContain("lg-logo-img");
     expect(html).not.toContain(">Acme Insure</span>");
@@ -485,7 +485,7 @@ describe("frame-plus-unit-composition — §10.2 header-logo ladder + site foote
   });
 
   it('"site" with ABSENT siteBranding → the A-8 fallback chip (§10.2 "site_branding may be absent"), never the CMS bare-text mark', () => {
-    const html = composed("centered", undefined, { siteBranding: undefined });
+    const html = composed("centered", undefined, { siteBranding: undefined, adminPreview: true });
     expect(html).not.toContain(`>${CMS_FALLBACK_LOGO_TEXT}</span>`);
     expect(html).not.toContain("lg-logo-img");
     expect(html).toContain("lg-frame-logo-fallback");
@@ -493,7 +493,7 @@ describe("frame-plus-unit-composition — §10.2 header-logo ladder + site foote
   });
 
   it('"cms_fallback" renders the A-8 fallback chip even when full branding exists, never the CMS bare-text mark', () => {
-    const html = composed("centered", { header: { logo_source: "cms_fallback" } });
+    const html = composed("centered", { header: { logo_source: "cms_fallback" } }, { adminPreview: true });
     expect(html).not.toContain(`>${CMS_FALLBACK_LOGO_TEXT}</span>`);
     expect(html).not.toContain("Acme Insure</span>");
     expect(html).toContain("lg-frame-logo-fallback");

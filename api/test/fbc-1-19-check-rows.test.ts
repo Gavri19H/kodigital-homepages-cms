@@ -327,6 +327,9 @@ it("keeps other rules' findings when the real payment rule's offer read rejects"
     // R2-3 ruling: the Membership offer pays by email and no earlier screen asks for it.
     problem(`email_identity_before_checkout.${funnel.public_id}.${plans.public_id}.pay`, "warning", emailMessage, plans, "pay"),
     problem(`timer_waiting.${plans.public_id}.pay`, "warning", timerMessage, plans, "pay"),
+    // S0, REQUESTS 3969 (2): a check that threw is named, and a draft waits.
+    ...[["paymentKeys", "payment keys"], ["providerIds", "provider ids"]].map(([name, words]) => ({ path: "activation.check.unavailable." + name,
+      scope: "section", severity: "error", message: `The check “${words}” couldn't run. Try again.`, fix_url: `/admin/leadgen/quotes/${quote.public_id}/edit` })),
   ]);
   expect(reader).toHaveBeenCalledWith(env.DB, env, offer.id);
 });

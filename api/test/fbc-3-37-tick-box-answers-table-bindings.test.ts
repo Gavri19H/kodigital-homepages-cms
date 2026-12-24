@@ -59,7 +59,8 @@ function expectHiddenValueStore(rows: readonly MiniNode[], entry: string): void 
 
 function unexpected(id: string): never { throw new Error(`Read untouched control ${id}`); }
 
-it.each([[consent, 36], [table, 30]] as const)("draws and accounts for every %s control exactly once", (entry, count) => {
+// 37: B5: the approved setting content/question-label (S0, REQUESTS.csv lines 2794 and 4075)
+it.each([[consent, 37], [table, 30]] as const)("draws and accounts for every %s control exactly once", (entry, count) => {
   const ids = engine.allControlsOf([entry]);
   const controls = controlsOf(entry);
   expect(ids).toHaveLength(count);

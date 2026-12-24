@@ -201,6 +201,8 @@
     "SearchableDropdownQuestion / Closed box",
     "SearchableDropdownQuestion / Scroll wheel"
   ],
+  "part-bars-chart/action/pause-while-any-pop-up-is-open": 2,
+  "part-bars-chart/animation/all-bars-take": 2,
   "part-bars-chart/animation/bars-grow": 2,
   "part-bars-chart/animation/each-bar-takes": 2,
   "part-bars-chart/animation/gap-between-bars": 2,

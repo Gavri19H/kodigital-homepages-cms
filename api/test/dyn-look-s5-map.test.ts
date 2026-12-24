@@ -327,7 +327,13 @@ function saveFixture(entry: string, r: MapRow, value: unknown): Record<string, u
   function partNode(fields: Record<string, unknown>) {
     for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
       if (mapped !== entry) continue;
-      const node = { ...fields, type: key.split(/[?:]/)[0] };
+      const [type, needs = ""] = key.split(/[?:]/);
+      const node: Record<string, unknown> = { ...structuredClone(fields), type };
+      // "Stack?props.dyn.show_as.mode=slides", "ImageBlock?props.dyn.compare": give the part the setting its entry needs.
+      if (key.includes("?")) for (const need of needs.split("&").filter(n => !n.startsWith("!"))) {
+        const [at, value] = need.split("=") as [string, string | undefined];
+        if (getPath(node, at) === undefined) setPath(node, at, value ?? {});
+      }
       if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
     }
     throw new Error(`Cannot build a typed node for ${entry}`);

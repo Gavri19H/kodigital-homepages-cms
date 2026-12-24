@@ -226,9 +226,13 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     only("part-email", { [BORDER]: "brand_primary" });
     const before = await everything(), sent = editor.writes.length;
     await press("part-email", first);
-    expect(asked, "the press got as far as its question").toHaveLength(1);
-    expect(editor.writes.slice(sent).some(w => w.path.endsWith("/part-looks") && "before" in JSON.parse(w.body || "{}")), "the old store was asked").toBe(true);
-    await editor.page.waitForTimeout(1_000); // the undo of what was written before the refusal
+    // The server asks the old store before the question: a press it would refuse is neither offered nor begun. A write that
+    // fails half way is put back in dyn-look-p05-funnel-look-route.test.ts.
+    expect(asked, "no question for a press that can't be stored").toHaveLength(0);
+    expect(editor.writes.slice(sent).filter(w => w.path.endsWith("/r6-m02/funnel-look")).map(w => JSON.parse(w.body).save ?? false), "asked once, never told to save").toEqual([false]);
+    const reason = JSON.parse(route.text).issues?.[0]?.message ?? "";
+    expect(reason, "the old store's own reason").not.toBe("");
+    await expect.poll(() => row("part-email").innerText(), { message: "the person reads that reason beside the button" }).toContain(reason);
     expect(await everything(), "the funnels, the saved theme, the parts and the old store").toBe(before);
   }, TIMEOUT);
 

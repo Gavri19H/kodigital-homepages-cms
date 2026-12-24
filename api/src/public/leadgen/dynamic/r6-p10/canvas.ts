@@ -114,7 +114,7 @@ export const bindChartCanvas = `(function () {
       var viewport = frame.getAttribute && frame.getAttribute('data-canvas-frame-viewport') === 'mobile' ? 'mobile' : 'desktop';
       var design = document.getElementById('lg-preview-design'), theme = document.getElementById('lg-preview-theme');
       var body = { runtime: true, content_json: draft.content, section_public_id: state.public_id,
-        viewport: viewport, headline: draft.headline_text, subheadline: draft.subheadline_text,
+        look_read_back: true, viewport: viewport, headline: draft.headline_text, subheadline: draft.subheadline_text,
         sim: { answers: answers() }, dyn: draft.dyn, design_overrides: draft.design_overrides };
       if (preview) body = frame.chartRequest;
       else {

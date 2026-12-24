@@ -203,17 +203,7 @@ const ASSEMBLE_PLAY = `(({ events, header, layout, previous }) => {
     shell.removeChild(mount);
     const placeholder = frame.querySelector("[data-lg-mount]");
     placeholder.parentNode.replaceChild(mount, placeholder);
-    Array.from(frame.children).forEach(child => {
-      if (child.tagName === 'STYLE' || child.classList.contains('lg-frame-header') ||
-          child.classList.contains('lg-frame-back') || child.classList.contains('lg-frame-progress') ||
-          child.classList.contains('lg-frame-slot') || child.classList.contains('lg-frame-brand-logos') ||
-          child.classList.contains('lg-frame-image') || child.classList.contains('lg-frame-footer')) {
-        shell.appendChild(child);
-      } else {
-        const footerBack = child.querySelector(".lg-frame-back");
-        if (footerBack) shell.appendChild(footerBack);
-      }
-    });
+    Array.from(frame.children).forEach(child => shell.appendChild(child));
   }
   if (layout) {
     const frame = new DOMParser().parseFromString(layout.html, "text/html").getElementById("lg-funnel-root");
@@ -717,6 +707,8 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
       node.answer_type = "object";
       Object.assign(node.props as Obj, { slider_type: "dual_range", label: "Range" });
     }
+    // The note needs a link of its own, or the role "link" is drawn nowhere.
+    if (node.type === "LegalNote") node.props = { ...(node.props as Obj), html: 'Read our <a href="/terms">terms</a> first.', dyn: { ...((node.props as Obj | undefined)?.dyn as Obj), legal: { link_colour: "accent" } } };
     const heading = headings.find(e => e.part !== id);
     if (!heading) throw new Error(`Missing check 7 preceding role for ${id}`);
     const before = makePart(heading.part, 2 * serial - 1);

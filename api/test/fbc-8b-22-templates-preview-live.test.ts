@@ -60,6 +60,7 @@ async function seed(frameCase: FrameCase) {
       activity: "quote_funnel", vertical: "finance", section_name: key, headline_text: key,
       content_json: { components: [
         { type: "TwoButtonYesNo", question_id: key, question_key: key, internal_field: key, answer_type: "boolean" },
+        { type: "ContinueButton", question_id: "continue" },
       ] },
     }, 201);
   }

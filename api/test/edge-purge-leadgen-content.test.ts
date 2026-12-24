@@ -267,15 +267,18 @@ describe("frames and templates", () => {
     expect([explicit.variant, inherited.variant, fallback.variant, overridden, unrelated.variant].map(version)).toEqual([2, 2, 2, 1, 1]);
   });
 
-  it("deleting a template used only through a per-quote fallback refreshes its shell when deletion succeeds", async () => {
+  it("a template that is a quote's default is not deleted: the quote is named, the template and every shell stay", async () => {
     db.prepare("PRAGMA foreign_keys = OFF").run();
     const fallback = consumer();
     const overridden = addVariant(fallback.funnel, 2);
     db.prepare("INSERT INTO leadgen_quote_default_template (quote_public_id, frame_template_id) VALUES (?, 1)").run(fallback.publicId);
-    await write("DELETE", "frame-template-records/1");
-    expect(db.prepare("SELECT id FROM leadgen_frame_templates WHERE id = 1").get()).toBeUndefined();
-    expectChange({ variantIds: [fallback.variant] });
-    expect([fallback.variant, overridden].map(version)).toEqual([2, 1]);
+    // S0, REQUESTS line 4131 (4).
+    const refused = await write("DELETE", "frame-template-records/1", undefined, 409);
+    expect(refused.in_use).toMatchObject({ quotes: [{ public_id: fallback.publicId, name: "Life quote" }] });
+    expect(refused.error).toContain("Life quote");
+    expect(db.prepare("SELECT id FROM leadgen_frame_templates WHERE id = 1").get()).toEqual({ id: 1 });
+    expect(change).not.toHaveBeenCalled();
+    expect([fallback.variant, overridden].map(version)).toEqual([1, 1]);
   });
 
   it("library changes, global default swaps and refused deletes preserve existing shells", async () => {

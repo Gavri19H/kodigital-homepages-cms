@@ -73,7 +73,8 @@ describe.each(["bars", "cycle"] as const)("%s Visual inspector", kind => {
   it("accounts for every drawn control and checks scalar keys against their owner and path", () => {
     const drawing = CATALOGUE.find(item => item.id === entry)!;
     const ids = drawnIds(drawing.controls);
-    expect(ids).toHaveLength(kind === "bars" ? 46 : 36);
+    // 46 + 3 of B5 (84d81d62b, approved): the pick for all bars, Order and Pause before each.
+    expect(ids).toHaveLength(kind === "bars" ? 49 : 36);
     if (kind === "bars") expect(ids).toContain("part-bars-chart/style/gradient-inside-each-bar");
     const local = Object.fromEntries(Object.entries(spec.bindings).filter(([id]) => id.startsWith(entry + "/")));
     const bound = claims(local);

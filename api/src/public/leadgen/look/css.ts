@@ -662,7 +662,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           if (selector === "span.lg-secure-badge-text") return design.secureFormBadge.fontSize;
           if (selector === "span.lg-trustbar-text") return design.trustBar.fontSize;
           break;
-        case "list_icon": return "1em";
+        case "link": case "list_icon": return "1em";
         case "chip": return selector === ".lg-category" ? design.categoryLabel.fontSize : "0.8em";
         case "big_number":
           if (selector === "figure.lg-dyn-highlight > strong") return "var(--lg-dyn-number-size,var(--lg-space-xxl))";
@@ -976,10 +976,10 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   });
   if (motion.length) out.push(rule(els.flatMap(el => forms(scope, el, partScope)), motion));
   if (c.has("motion.loop.repeat")) {
-    // Only the active loop repeats. Shine runs on its pseudo-element (l5/theme-motion.ts).
+    // Only the active loop repeats: not the Continue button's turn-on effect after it in the list, nor a pinned bar's arrival and exit. Shine runs on its pseudo-element (l5/theme-motion.ts).
     const loops = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
-      .flatMap(s => [`${s}[data-lg-loop]:not([data-lg-loop=shine])`, `${s}[data-lg-loop=shine]::after`]);
-    if (loops.length) out.push(rule(loops, [["animation-iteration-count", c.get("motion.loop.repeat") === "once" ? "1" : "infinite"]]));
+      .flatMap(s => [`${s}[data-lg-loop]:not([data-lg-loop=shine],[data-lg-stick-motion],[data-lg-stick-arriving])`, `${s}[data-lg-loop=shine]::after`]);
+    if (loops.length) out.push(rule(loops, [["animation-iteration-count", c.get("motion.loop.repeat") === "once" ? "1" : "infinite,1"]]));
   }
 }
 
