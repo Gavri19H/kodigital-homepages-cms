@@ -3,6 +3,7 @@ import { autoAdvanceEligibility, type LeadgenComponentNode } from "../../../../p
 import { groups as afterAnswerGroups } from "../../../../public/leadgen/dynamic/l2/after-answer";
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { parseTiming } from "../../../../public/leadgen/dynamic/l4/shared/timing-plan";
+import type { PopupName } from "../../popup-name";
 
 export type CheckLevel = "block" | "warning";
 // The Studio tab that holds the setting. "action" is Content with its group "After" open (Studio's openTab); "timing" is the Section's.
@@ -39,6 +40,8 @@ export interface CheckModel {
   funnels: readonly { public_id: string; name: string; status: string; meta_pixel_id: string | null }[];
   screens: readonly CheckScreen[];
   areas: Readonly<Record<string, unknown>>;
+  /** The pop-ups the rules name that are not among the screens: archived or deleted (popup-name.ts). */
+  missingPopups?: ReadonlyMap<string, PopupName>;
 }
 
 export interface CheckFinding {

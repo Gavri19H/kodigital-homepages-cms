@@ -3,6 +3,7 @@ import { SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_TIMES } from "../../../../../pu
 import { paintLayoutCanvas } from "../../../../../public/leadgen/dynamic/r6-p07/canvas";
 import { rankBarCss, rankBarWidth } from "../../../../../public/leadgen/dynamic/l3/rank-bar";
 import { embedFn } from "../../../embed-fn";
+import { POPUP_NAME_SCRIPT } from "../../../popup-name";
 import { registerInspectorWidget } from "../../adapter";
 import { CATALOGUE } from "../../catalogue.generated";
 import { renderControl } from "../../render";
@@ -39,6 +40,7 @@ const controls = String.raw`
     item.setAttribute('value', String(value));
     item.textContent = label;
     input.appendChild(item);
+    return item;
   }
   function picked(slot) {
     var button = slot.querySelector('[data-insp-option][aria-pressed="true"]');
@@ -260,11 +262,14 @@ const pickerScript = String.raw`
       return items;
     });
   }
-  function fill(select, label, items, value) {
+  function fill(select, label, items, value, popup) {
     select.textContent = '';
     option(select, '', label);
     items.forEach(function (item, id) { option(select, id, item.label); });
-    if (value && !items.has(value)) option(select, value, value);
+    if (value && !items.has(value)) {
+      var kept = option(select, value, popup ? 'Saved pop-up' : value);
+      if (popup) lgPopupName(value, function (name) { kept.textContent = name; });
+    }
     select.value = value;
   }
   widget('r6-p07-2', {
@@ -287,7 +292,7 @@ const pickerScript = String.raw`
       }
       var empty = popup ? 'No pop-up' : 'Choose an earlier answer';
       var items = new Map(), pending = false, ready = false;
-      fill(select, empty, items, selected);
+      fill(select, empty, items, selected, popup);
       var links = field.querySelector('[data-rank-links]');
       if (!links) { links = document.createElement('div'); links.setAttribute('data-rank-links', ''); field.appendChild(links); }
       function showLinks() {
@@ -335,7 +340,7 @@ const pickerScript = String.raw`
         targets(ctx, popup).then(function (loaded) {
           if (slot.p07Picker !== draft) return;
           items = loaded; ready = true;
-          fill(select, empty, items, draft.selected);
+          fill(select, empty, items, draft.selected, popup);
           showLinks();
           status.textContent = items.size ? '' : popup ? 'No pop-ups are attached to the funnels using this section.'
             : 'These funnels have no multi-choice answers.';
@@ -519,7 +524,7 @@ registerInspectorWidget({
 });
 registerInspectorWidget({
   id: IDS[1], lane: "4", owns: ["props.dyn.limit.tap_order", "props.dyn.limit.tap_rows", "props.dyn.scratch.popup"],
-  source: { kind: "script", html: () => "", get script() { return "var templates = " + buttonTemplates() + ";" + controls + pickerScript; } },
+  source: { kind: "script", html: () => "", get script() { return "var templates = " + buttonTemplates() + ";" + controls + POPUP_NAME_SCRIPT + pickerScript; } },
 });
 registerInspectorWidget({
   id: IDS[2], lane: "4", owns: ["props.dyn.show_as.scroll_s", "props.dyn.show_as.transition_s", "props.dyn.show_as.times", "props.dyn.stick.leave_room"],

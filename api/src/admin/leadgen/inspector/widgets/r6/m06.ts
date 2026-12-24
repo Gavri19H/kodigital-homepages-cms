@@ -18,18 +18,20 @@
 // funnel that uses this section, grouped by funnel (conductor ruling C-9). A saved destination outside the list keeps
 // its name (read from the section itself).
 import { AFTER_ANSWER_TYPED_TYPES } from "../../../../../public/leadgen/dynamic/l2/shared/after-answer-plan";
+import { POPUP_NAME_SCRIPT } from "../../../popup-name";
 import { registerInspectorWidget } from "../../adapter";
 
 export const WIDGET_ID = "r6-m06";
 const DELAYS = [100, 500, 700, 1000, 1200, 1500, 1700, 2000, 2500, 3000, 10000];
 
-const script = `
+const script = `${POPUP_NAME_SCRIPT}
   var m06Typed = ${JSON.stringify(AFTER_ANSWER_TYPED_TYPES)};
   var m06Delays = ${JSON.stringify(DELAYS)};
   var m06Views = [];
   var m06Seq = 0;
   var m06Lists = Object.create(null);
   var m06Names = Object.create(null);
+  var m06Gone = Object.create(null);
   var M06_PATH = 'props.dyn.after_answer';
   function m06Has(record, key) { return record != null && Object.prototype.hasOwnProperty.call(record, key); }
   function m06Copy(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
@@ -204,8 +206,16 @@ const script = `
     }
     return m06Lists[key];
   }
-  function m06NameOf(id, done) {
+  function m06NameOf(id, popup, done) {
     if (m06Names[id]) { done(m06Names[id]); return; }
+    if (popup) {
+      lgPopupName(id, function (name, gone) {
+        m06Names[id] = name;
+        if (gone) m06Gone[id] = true;
+        done(name);
+      });
+      return;
+    }
     m06Json('/api/admin/leadgen/sections/' + encodeURIComponent(id)).then(function (data) {
       if (data && typeof data.section_name === 'string' && data.section_name) {
         m06Names[id] = data.section_name;
@@ -245,9 +255,9 @@ const script = `
     if (selected && !m06Known(view, popup)[selected]) {
       var kept = m06El('option', { value: selected, 'data-m06-kept': '' },
         view.loading ? 'Loading…' : (m06Names[selected] || (popup ? 'Saved pop-up' : 'Saved screen')) +
-          (view.groups && view.groups.length ? ' (not in ' + (view.quoteId === null ? 'these funnels' : 'this funnel') + ')' : ''));
+          (view.groups && view.groups.length && !m06Gone[selected] ? ' (not in ' + (view.quoteId === null ? 'these funnels' : 'this funnel') + ')' : ''));
       select.appendChild(kept);
-      if (view.loaded && !m06Names[selected]) m06NameOf(selected, function () { m06Draw(view); });
+      if (view.loaded && !m06Names[selected]) m06NameOf(selected, popup, function () { m06Draw(view); });
     }
     select.value = selected || '';
   }

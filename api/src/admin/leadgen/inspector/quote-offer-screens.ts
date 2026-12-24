@@ -20,6 +20,7 @@
 import { DYN_MOMENT_LABELS } from "../../../public/leadgen/dynamic/shared/moments";
 import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
+import { POPUP_NAME_SCRIPT } from "../popup-name";
 import { CATALOGUE } from "./catalogue.generated";
 
 // FIX-X4 (B3, C-28): Event plan (same "Connections and events" group) is the Connectors tab's own event-plan grid,
@@ -504,6 +505,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (current() !== 'fn-popups') return;
     inspector.populate('fn-popups', inspector.screens.record, { owner: 'screen', row: popupRule === null ? undefined : popupRule });
   }
+  ${POPUP_NAME_SCRIPT}
   function loadPopupRules() {
     var select = popupRuleSelect();
     if (!select || popupRules || typeof fetch !== 'function') return;
@@ -518,7 +520,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       select.textContent = '';
       if (!popupRules.length) select.appendChild(make('option', { value: '' }, 'No pop-up rule in this funnel yet'));
       popupRules.forEach(function (rule, i) {
-        select.appendChild(make('option', { value: String(i) }, 'Rule ' + (i + 1) + ' · ' + (names[rule.popup] || rule.popup)));
+        var choice = select.appendChild(make('option', { value: String(i) }, 'Rule ' + (i + 1) + ' · ' + (names[rule.popup] || 'Saved pop-up')));
+        if (!names[rule.popup]) lgPopupName(rule.popup, function (name) { choice.textContent = 'Rule ' + (i + 1) + ' · ' + name; });
       });
       select.disabled = !popupRules.length;
       if (popupRules.length && popupRule === null) { popupRule = 0; select.value = '0'; openPopupRule(); }

@@ -3,6 +3,7 @@ import { KEYS_6A } from "../../../../public/leadgen/dynamic/keys/6a";
 import {
   L3_CONTAINER_TYPES, L3_STICK_TYPES, SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_START_TIMES, SLIDE_TIMES, showAsOption,
 } from "../../../../public/leadgen/dynamic/l3/options";
+import { withPopupName } from "../../popup-name";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton } from "../var-picker";
@@ -1012,5 +1013,11 @@ const cardColour: DynInspectorGroup = {
       }
     });`,
 };
+
+// The classic Studio keeps its bytes; the full editor also names a saved pop-up that is not in its list.
+const keptPopup = "        kept.textContent = 'Saved pop-up';";
+const named = [showAs, limit].find(group => group.script.includes(keptPopup))!;
+named.v2Script = withPopupName(named.script, keptPopup,
+  keptPopup + "\n        lgPopupName(selected, function (name, gone) { kept.textContent = (gone ? '' : 'Open pop-up: ') + name; });");
 
 export const containerGroups: DynInspectorGroup[] = [showAs, limit, stick, cardColour];

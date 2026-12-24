@@ -14,6 +14,7 @@ import { resolveFrameComposition, type LeadgenFrameSource } from "../../../../pu
 import { isPendingMediaRef, mediaUrl } from "../../../../public/view-models/media-url";
 import { pictureSizeFindings, type MediaCrudRow, type PictureBox } from "../../../media-crud-handlers";
 import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
+import { popupNames } from "../../popup-name";
 import { RULES as CODE_RULES } from "./codes";
 import { fixUrl } from "./fix-links";
 import { isLiveQuote, levelFor, liveChangeRows, publishLevel, publishStateOf } from "./live";
@@ -153,7 +154,11 @@ export async function loadCheckModel(db: D1Database, quote: Quote): Promise<Chec
     funnels: [...funnels.values()], screens,
     areas: Object.fromEntries(settings.results.map(row => [row.area, parseJsonColumn(row.json)])),
   };
-  return { ...model, screens: screens.concat(await referencedPopups(db, model)) };
+  const all = screens.concat(await referencedPopups(db, model));
+  const rules = isRecord(model.areas.popups) && Array.isArray(model.areas.popups.rules) ? model.areas.popups.rules : [];
+  const missing = new Set(rules.flatMap(rule => isRecord(rule) && typeof rule.popup === "string" ? [rule.popup] : []));
+  for (const screen of all) missing.delete(screen.section);
+  return { ...model, screens: all, ...(missing.size && { missingPopups: await popupNames(db, [...missing]) }) };
 }
 
 export const timerWaiting: CheckRule = model => {

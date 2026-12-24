@@ -199,9 +199,10 @@ export const popupRulesNeverFire: CheckRule = model => {
       reachable.add(rule.popup);
       failures.delete(rule.popup);
     } else if (!failures.has(rule.popup)) {
-      const name = target?.sectionName?.replace(/\s+/g, " ").trim() || rule.popup;
+      const stored = target ? undefined : model.missingPopups?.get(rule.popup);
+      const name = target?.sectionName?.replace(/\s+/g, " ").trim() || stored?.label || rule.popup;
       failures.set(rule.popup, { rule: "popup_never_opens", level: "block",
-        message: `Pop-up “${name}” never opens: ${reason}`, section: rule.popup, tab: "action", key: `popup_never_opens.${rule.id}` });
+        message: `${stored?.gone ? stored.label : `Pop-up “${name}”`} never opens: ${reason}`, section: rule.popup, tab: "action", key: `popup_never_opens.${rule.id}` });
     }
   }
   return [...failures.values()];
