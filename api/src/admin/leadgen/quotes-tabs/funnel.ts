@@ -1653,9 +1653,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // ONLY when the operator touched them (additive contract; {} clears).
     if (overridesDirty) {
       payload.frame_overrides_json = isEmptyObject(workingOverrides) ? null : workingOverrides;
-${inspectorHost ? `
-      payload.opened_frame_overrides = openedOverrides;` : ""}
-    }
+${inspectorHost ? `      payload.opened_frame_overrides = openedOverrides;
+` : ""}    }
     return payload;
   }
 
@@ -1853,11 +1852,10 @@ ${inspectorHost ? `
   // re-bump) an already-saved step. A skipped step resolves {ok, body: null};
   // its flag was already false and stays untouched.
   var saveBtn = byId('lg-variant-save');
-${inspectorHost ? `
-  ${CHANGED_ONLY}
+${inspectorHost ? `  ${CHANGED_ONLY}
   var openedPayload = collectPayload();
-  var sent;` : ""}
-  if (saveBtn) {
+  var sent;
+` : ""}  if (saveBtn) {
     saveBtn.addEventListener('click', function () {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
@@ -1899,9 +1897,8 @@ ${inspectorHost ? `
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
         if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
-${inspectorHost ? `
-        sent = deepClone(collectPayload());` : ""}
-        return (variantDirty || overridesDirty)
+${inspectorHost ? `        sent = deepClone(collectPayload());
+` : ""}        return (variantDirty || overridesDirty)
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "lgChangedOnly(sent, openedPayload)" : "collectPayload()"})
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
