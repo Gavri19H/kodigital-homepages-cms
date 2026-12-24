@@ -1,0 +1,39 @@
+{
+ "plan": "C1",
+ "family": "tick-box",
+ "version": 1,
+ "rules": [
+  {
+   "match": {
+    "control": "^part-tick-box\\/style\\/box-size$"
+   },
+   "role": "answer_tick",
+   "look_kind": "preset",
+   "look": [
+    "text.size"
+   ],
+   "options": {
+    "s": {
+     "text.size": 16
+    },
+    "m": {
+     "text.size": 20
+    },
+    "l": {
+     "text.size": 24
+    }
+   },
+   "old_writes": {
+    "Small": {
+     "props.dyn.binary_look.tick_size": "s"
+    },
+    "Medium": {
+     "props.dyn.binary_look.tick_size": "m"
+    },
+    "Large": {
+     "props.dyn.binary_look.tick_size": "l"
+    }
+   }
+  }
+ ]
+}
