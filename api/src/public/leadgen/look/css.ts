@@ -211,7 +211,9 @@ export const LOOK_CSS_TABLE: {
     one("text.letter_spacing", "letter-spacing", px),
     // "<n>px" as given, "<n>x" (times the text size) → unitless <n>
     one("text.line_height", "line-height", v => String(v).replace(/^(-?[\d.]+)x$/, "$1")),
-    one("text.case", "text-transform", pick({ none: "none", upper: "uppercase", lower: "lowercase", title: "capitalize" })),
+    { keys: ["text.case"], write: c => c.get("text.case") === "small_caps"
+      ? [["text-transform", "none"], ["font-variant-caps", "all-small-caps"]]
+      : [["text-transform", pick({ none: "none", upper: "uppercase", lower: "lowercase", title: "capitalize" })(c.get("text.case")!)]] },
     one("text.italic", "font-style", v => v === true ? "italic" : "normal"),
     one("text.decoration", "text-decoration-line", pick({ none: "none", underline: "underline", strike: "line-through" })),
     {

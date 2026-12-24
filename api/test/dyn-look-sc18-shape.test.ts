@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HIGHLIGHT_LOOKS } from "../src/public/leadgen/dynamic/highlight/model";
 import { FUNNEL_TOKEN_ROLES } from "../src/public/leadgen/designs/colour";
 import {
   FRAME_BRAND_LOGO_LAYOUTS, FRAME_ELEMENT_ALIGNS, FRAME_FREE_TEXT_LIST_STYLES, FRAME_FREE_TEXT_SLOTS,
@@ -28,6 +29,9 @@ const enums = {
     progress_label: ["label", "no_label"],
     brand_strip: FRAME_BRAND_LOGO_LAYOUTS,
     chart_drawing: ["continuous", "segments", "smooth", "blocks", "one_colour"],
+    highlight: HIGHLIGHT_LOOKS,
+    big_number: ["label_under", "label_above", "label_beside"],
+    helper_text: ["value_over_label", "label_above_value_icon"],
   },
 };
 const row = ["own", "with_next", "with_next_keep"];
@@ -49,13 +53,14 @@ const indexed = [
 ] as const;
 
 describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
-  it("resolves the 53 roles in order and parses the full inventory at all three widths", () => {
+  it("resolves the 54 roles in order and parses the full inventory at all three widths", () => {
     expect(LOOK_SHAPE.version).toBe(2);
-    expect(LOOK_ROLES).toHaveLength(53);
-    expect(LOOK_ROLES.slice(-3)).toEqual(["compare_label", "frame_image", "brand_strip"]);
-    expect(ROLES.slice(-2)).toMatchObject([
+    expect(LOOK_ROLES).toHaveLength(54);
+    expect(LOOK_ROLES.slice(-4)).toEqual(["compare_label", "frame_image", "brand_strip", "link"]);
+    expect(ROLES.slice(-3)).toMatchObject([
       { id: "frame_image", label: "Frame image", owner: "S5" },
       { id: "brand_strip", label: "Brand strip", owner: "S5" },
+      { id: "link", label: "Link", owner: "S3" },
     ]);
     for (const [i, { id, owner }] of LOOK_SHAPE.roles.entries()) {
       expect(roleById(id), id).toMatchObject({ id, owner, elements: expect.any(Array) });

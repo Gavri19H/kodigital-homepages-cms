@@ -55,6 +55,7 @@ import { role as compare_handle } from "./compare_handle";
 import { role as compare_label } from "./compare_label";
 import { role as frame_image } from "./frame_image";
 import { role as brand_strip } from "./brand_strip";
+import { role as link } from "./link";
 
 export const ROLE_FILES: readonly RoleDef[] = [
   page,
@@ -107,4 +108,5 @@ export const ROLE_FILES: readonly RoleDef[] = [
   compare_label,
   frame_image,
   brand_strip,
+  link,
 ];

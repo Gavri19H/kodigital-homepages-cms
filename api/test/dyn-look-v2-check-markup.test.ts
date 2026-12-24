@@ -190,7 +190,7 @@ describe("check 7 markup observations", () => {
   it("selects a bound variant from the role's own options and measures its actual drawing", async () => {
     const spec = LOOK_SHAPE.values[cards.key]!;
     const variants = typeof spec === "object" ? spec.enum_per_role : undefined;
-    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_label", "brand_strip", "chart_drawing"]);
+    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_label", "brand_strip", "chart_drawing", "highlight", "big_number", "helper_text"]);
     for (const [id, choices] of Object.entries(variants!)) {
       const legal = checkOf(cards.key)!.samples.filter(v => !validateLook({ [id]: { [cards.key]: v } }, "theme").length);
       expect(legal.sort()).toEqual([...choices].sort());
@@ -234,7 +234,7 @@ describe("planted", () => {
     for (const role of ROLES.filter(r => r.elements.length)) {
       const keys = phaseKeys(role).keys;
       for (const { key } of samples) {
-        const offered = key === cards.key ? ["answer_card", "progress_label", "brand_strip", "chart_drawing"].includes(role.id)
+        const offered = key === cards.key ? ["answer_card", "progress_label", "brand_strip", "chart_drawing", "highlight", "big_number", "helper_text"].includes(role.id)
           : key === tick.key ? role.id === "answer_card" && !!role.states?.picked : role.id === (key === pair.key ? "slot" : "progress_row");
         expect(keys.includes(key), role.id + " " + key).toBe(offered);
         if (offered) expect(checkOf(key)).toBeDefined();
