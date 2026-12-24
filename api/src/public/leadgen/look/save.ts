@@ -13,7 +13,7 @@
 // Explicit fields clear only matching sources and declared clears. X64 rows clear binding.path, valueMap entry paths
 // (C6), binding.owns and binding.clears for a changed key (its "@desktop" twin for desktop rows) at the owners the
 // scope holds (the same reading as project.ts and dyn-look-i3-one-owner): part ← "part" (the node), "section"; funnel ←
-// "funnel-theme", "theme" (dyn.* inside the funnel's own theme_json only), "frame"; theme ← "theme". quote-area and
+// "funnel-theme", "theme" (own values beside theme_id, dyn.* only for inline themes), "frame"; theme ← "theme". quote-area and
 // other owners are behaviour, never cleared. Only fields that hold a value are listed.
 // Engine safety (F2): the engine decision reads the presence of the keys dyn / display_mode / continue_timing and of
 // theme dyn group keys (registry.ts carriesDynamicKey, usesDynamic). Clearing removes only the leaf field: it never
@@ -102,11 +102,14 @@ export function rowKeys(row: MapRow, role = row.role): string[] {
   return [...new Set(rowDestinations(row).filter(t => t.role === role).map(t => t.key))];
 }
 
-/** True when the scope keeps the row's old field (owner "theme" inside a funnel's theme_json: its dyn.* only). */
-function held(row: MapRow, scope: LookScope, value?: unknown, path?: string): boolean {
+/** Only a saved-theme reference can hold the theme's other settings alongside dyn. */
+const dynOnly = (scope: LookScope, owner: string, records: Records) =>
+  scope === "funnel" && owner === "theme" && typeof records.theme?.theme_id !== "string";
+
+function held(row: MapRow, scope: LookScope, records: Records, value?: unknown, path?: string): boolean {
   const b = row.binding;
   if (!b || !Object.hasOwn(OWNERS[scope], b.owner)) return false;
-  if (scope !== "funnel" || b.owner !== "theme") return true;
+  if (!dynOnly(scope, b.owner, records)) return true;
   if (path !== undefined && !path.startsWith("dyn.")) return false;
   if (b.fields) return bindingFields(row).some(s => s.path.startsWith("dyn."));
   // An edit targets its own option. A reset or a clear can cover every path held here.
@@ -120,16 +123,17 @@ function held(row: MapRow, scope: LookScope, value?: unknown, path?: string): bo
 
 /** The old-field paths of a row at `scope`: binding.path, valueMap entry paths, owns and clears; on a part whose type is
  *  listed in typePaths, that type's own path too. */
-function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown, leaves?: string[]): string[] {
-  if (!held(row, scope)) return [];
+function oldPaths(row: MapRow, scope: LookScope, records: Records, leaves?: string[]): string[] {
+  if (!held(row, scope, records)) return [];
   const b = row.binding;
   // clears: the array form, or every path of the per-option record (the value moves to the new key, so none stays).
   const clears = Array.isArray(b.clears) ? b.clears : Object.values(b.clears ?? {}).flat();
+  const nodeType = records.node?.type;
   const typePath = b.owner === "part" && typeof nodeType === "string" ? b.typePaths?.[nodeType] : undefined;
   const paths = leaves ? [...leaves, ...clears.filter(p => !b.fields!.some(f => f.path === p || f.path.startsWith(p + ".")))]
     : [b.path, typePath, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
   return [...new Set(paths.filter((p): p is string => typeof p === "string" && p !== ""))]
-    .filter(p => !(scope === "funnel" && b.owner === "theme" && !p.startsWith("dyn.")));
+    .filter(p => !dynOnly(scope, b.owner, records) || p.startsWith("dyn."));
 }
 
 /** Every object holding the path's leaf ($row walks every list row). */
@@ -280,7 +284,7 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
 }
 
 /** A single override leaves a multi-key preset drawing its other values. Removing
- *  that override reveals the preset again. A reset of the preset itself still clears it. */
+ *  that override normally reveals the preset again. A reset of the preset itself still clears it. */
 function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
   itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, direct?: LookChanges) {
   const clear: LookClear[] = [];
@@ -288,7 +292,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
   const affected = new Set<RoleId>();
   const seen = new Set<string>();
   for (const row of rows) {
-    if (row.kind !== "look" || !held(row, scope)) continue;
+    if (row.kind !== "look" || !held(row, scope, records)) continue;
     const destinations = rowDestinations(row);
     // Other controls can read the same leaf. Compare all their roles before and after the clear.
     for (const { role } of destinations) affected.add(role);
@@ -304,11 +308,13 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
     if (direct && edits && !spacing && !row.binding.fields && !row.companions && row.look.length > 1) {
-      const [key, second] = row.look.map(k => rowLookKey(row, k)).filter(k => Object.hasOwn(direct, k));
+      const keys = row.look.map(k => rowLookKey(row, k)).filter(k => Object.hasOwn(direct, k));
       const saved = storedLooksAt(scope, records)[row.role];
-      // Grouped choices and a reset of the preset itself still replace the source.
-      const reset = key && direct[key] === null && !(isObj(saved) && Object.hasOwn(saved, key));
-      if (!second && !reset) {
+      // Beside theme_id, keep a partial preset until covered. Reset must inherit the saved
+      // theme, so clear the preset and carry only its untouched values below.
+      const ownPreset = scope === "funnel" && owner === "theme" && !row.binding.path.startsWith("dyn.");
+      const reset = keys.some(k => direct[k] === null && (ownPreset || !isObj(saved) || !Object.hasOwn(saved, k)));
+      if (!reset && (ownPreset || keys.length < 2)) {
         const old = oldFieldOf(row, record);
         const supplied = Object.keys(old?.look ?? {});
         // A transparent background also suppresses the design's outline (theme-dyn cardNoneCss).
@@ -323,7 +329,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
       const constant = fieldConstants(row, scope).some(touched);
       leaves = bindingFields(row, record).filter(source => {
         if (row === edited) return source.path === selected?.path;
-        if (!held(row, scope, undefined, source.path)) return false;
+        if (!held(row, scope, records, undefined, source.path)) return false;
         if (indexed(source.path)) return source.fields.some(touched);
         const segs = source.path.split(".");
         const parent = parentsOf(record, segs)[0];
@@ -333,7 +339,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
       }).flatMap(s => itemPaths.get(s.path) ?? [s.path]);
       if (!leaves.length) continue;
     }
-    for (const path of oldPaths(row, scope, records.node?.["type"], leaves)) {
+    for (const path of oldPaths(row, scope, records, leaves)) {
       const id = `${owner} ${path}`;
       if (!holds(record, path)) continue;
       if (seen.has(id)) continue;
@@ -406,7 +412,7 @@ export function lookSavePlanner(deps: {
       const { value, path } = input.control;
       const b = row.binding;
       const list = path !== undefined ? indexed(path) : b?.fields
-        ? b.fields.some(f => indexed(f.path)) : oldPaths(row, scope, records.node?.type).some(indexed);
+        ? b.fields.some(f => indexed(f.path)) : oldPaths(row, scope, records).some(indexed);
       const index = input.control.row;
       if (list ? !b?.fields || index === undefined || !Number.isSafeInteger(index) || index < 0 || Object.is(index, -0) : index !== undefined)
         throw new Error("Indexed edits require an item and a declared list field.");
@@ -418,7 +424,7 @@ export function lookSavePlanner(deps: {
         && !b?.valueMap.some(e => e.path === path && (value == null || JSON.stringify(e.stored) === JSON.stringify(value)))) {
         throw new Error("This path is not a source for this control.");
       }
-      if (!held(row, scope, value, selected?.path ?? path)) {
+      if (!held(row, scope, records, value, selected?.path ?? path)) {
         const owner = row.binding?.owner ?? "";
         throw new Error(`This control's setting is kept on the ${PLACE[owner] ?? (owner || "nowhere")}, not on the ${scope}; save it there.`);
       }
