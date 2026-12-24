@@ -28,7 +28,7 @@ import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/
 import { sectionDynPartId } from "../src/public/leadgen/config-dto";
 import { LOOK_SCOPE, LOOK_SHAPE, ROLES, effectiveLook, parseLookKey, lookCss, type LookValue, type LookValues, type RoleDef } from "../src/public/leadgen/look/index";
 import { indexedField } from "../src/public/leadgen/look/binding-fields";
-import { rowsForRole } from "../src/public/leadgen/look/map/index";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { partLookRows } from "../src/public/leadgen/look/write-through";
 import { PLACES, drawPlace, placeLimitation, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./helpers/dyn-look-check7-pages";
 
@@ -102,7 +102,8 @@ function run(role: RoleDef, place: Place, width: Width, plant?: Plant, more: Mor
       // Resolve only the part's own stored values (including mapped controls), before any theme save.
       const partLooks = new Map<string, LookValues>();
       const partNodes = new Map<string, LeadgenComponentNode>();
-      const rows = rowsForRole(role.id);
+      // Every row, not only this role's: the element of a Text part's row follows the part's kind (rowFor), and effectiveLook picks the role.
+      const rows = MAP_ROWS;
       // The resolver attaches active pop-ups and the quote header outside the variant's screen list.
       const sections = [h, ...(h.everyPart ? [h.everyPart] : [])].flatMap(({ sections, input }) =>
         [...sections, ...(input.popups ?? []).map(r => r.section), ...(input.header ?? []).map(r => r.section)]);

@@ -24,7 +24,7 @@ const SHAPE = JSON.parse(readFileSync(join(API, "src/public/leadgen/look/shape.v
 };
 const UNIVERSE_SIZE = 1714;
 const FIELDS = Object.keys(SHAPE.mapping_row).filter(k => !k.endsWith("?") && k !== "binding_paths_v2");
-const OPTIONAL = ["factor", "companions"].filter(k => Object.hasOwn(SHAPE.mapping_row, `${k}?`));
+const OPTIONAL = ["factor", "companions", "role_by_node"].filter(k => Object.hasOwn(SHAPE.mapping_row, `${k}?`));
 const TYPES: Record<string, "string" | "object" | "array" | "boolean"> = {
   control: "string", entry: "string", binding: "object", kind: "string", look_kind: "string", role: "string",
   look: "array", options: "object", desktop: "boolean", why: "string", owner: "string",
@@ -62,6 +62,9 @@ function fieldProblems(where: string, r: Row): string[] {
   }
   for (const [field, type] of Object.entries(TYPES)) {
     if (Object.hasOwn(r, field) && typeOf(r[field]) !== type) problems.push(`field ${field} not ${type}: ${where} ${idOf(r)}`);
+  }
+  if (Object.hasOwn(r, "role_by_node") && !(isRecordOf(r.role_by_node, v => LOOK_ROLES.includes(v as RoleId)) && Object.keys(r.role_by_node as Row).length)) {
+    problems.push(`role_by_node must name a known role for each kind: ${where} ${idOf(r)}`);
   }
   if (typeOf(r.binding) === "object") problems.push(...bindingProblems(where, r));
   if (!problems.length) problems.push(...X64_FORMS(r as unknown as MapRow));
@@ -317,6 +320,9 @@ describe("X64 mapping rows", () => {
   });
 
   it("rejects malformed optional fields, unknown fields and shape metadata", () => {
+    for (const role_by_node of [null, [], {}, { heading: "unknown" }, { heading: 1 }]) {
+      expect(check({ ...timed, role_by_node })).toEqual([expect.stringContaining("role_by_node must name a known role")]);
+    }
     expect(check({ ...timed, kind: "behaviour" })).toEqual([expect.stringContaining("require a look row")]);
     for (const factor of ["1000", null, 0, Infinity, NaN]) {
       expect(check({ ...timed, factor })).toEqual([expect.stringContaining("factor must be finite and nonzero")]);
