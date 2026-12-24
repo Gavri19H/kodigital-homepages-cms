@@ -157,14 +157,16 @@ describe("a number of the funnel's settings on the visitor's page", () => {
   }, TIMEOUT);
 
   // The save tells the server which boxes a person emptied. Without that list the look stays: so the case above can go red.
+  // The save names an emptied box twice: in the list "cleared", or as null in the frame (a setting stored as a look).
   it("without the list of emptied boxes the sticky row's height stays stored", async () => {
     const [[id, px, key]] = ROWS;
     let taken = 0;
     expect(await put(id, String(px))).toBe("Saved.");
     await both.editor.route("**/funnels/*/frame", async route => {
       const body = route.request().postDataJSON() as Obj | null;
-      if (!body?.cleared) return route.fallback();
-      delete body.cleared; taken++;
+      const text = JSON.stringify(body?.frame_config_json ?? {}, (_, v) => v === null ? undefined : v);
+      if (!body?.cleared && text === JSON.stringify(body?.frame_config_json ?? {})) return route.fallback();
+      delete body!.cleared; body!.frame_config_json = JSON.parse(text); taken++;
       await route.fallback({ postData: JSON.stringify(body) });
     });
     await put(id, "");
