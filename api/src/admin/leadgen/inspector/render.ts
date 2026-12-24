@@ -1,4 +1,5 @@
 import { inspectorLayoutScript, inspectorLayoutStyles } from "./layout";
+import { lookPanelStyles } from "../look-panel/style";
 import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
 import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -784,7 +785,7 @@ export function shownTabs(entry: CatalogueEntry): readonly { label: string; cont
 
 export function renderTabStrip(entry: CatalogueEntry, assets = entry.id === CATALOGUE.find(item => item.kind === "part")?.id): string {
   const shared = assets
-    ? `<style data-insp-styles>${inspectorStyles}${inspectorLayoutStyles}</style><script data-insp-display>${displayScript}${inspectorLayoutScript}</script>` : "";
+    ? `<style data-insp-styles>${inspectorStyles}${inspectorLayoutStyles}${lookPanelStyles}</style><script data-insp-display>${displayScript}${inspectorLayoutScript}</script>` : "";
   const tabs = shownTabs(entry);
   if (tabs.length < 2) return shared;
   const buttons = tabs.map((tab, index) => {

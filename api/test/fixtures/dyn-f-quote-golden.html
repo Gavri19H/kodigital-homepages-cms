@@ -7114,7 +7114,7 @@ if (!document.getElementById('toast-animations')) {
     return readToApply(themeUrl, 'the theme of this funnel').then(function (data) {
       themeStep = { read: themeUrl, url: themeUrl, body: { theme_json: Object.assign({}, data.theme, data.own) }, note: '' };
       var theme = chosen || { theme_id: themeId };
-      var whole = !chosen && data.theme && !data.theme.theme_id && Object.keys(data.theme).some(function (key) { return key !== 'version'; });
+      var whole = data.theme && !data.theme.theme_id && Object.keys(data.theme).some(function (key) { return key !== 'version'; });
       if (!(data.own || whole) || (themeId && data.theme && data.theme.theme_id === themeId)) return theme;
       return new Promise(function (resolve) {
         var box = document.createElement('dialog'), text = document.createElement('p');
