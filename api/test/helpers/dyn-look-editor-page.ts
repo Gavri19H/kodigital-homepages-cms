@@ -12,7 +12,8 @@ import { addSite, call, env } from "./x06-a2-sqlite";
 
 export type Obj = Record<string, any>;
 export const WIDTHS = [390, 1280] as const;
-export type Width = (typeof WIDTHS)[number];
+/** 320, the narrowest phone, only in the cases that ask for it. */
+export type Width = 320 | (typeof WIDTHS)[number];
 export type Where = "page" | "canvas" | "preview" | "other screen";
 const EDITOR = "https://editor.invalid", VISITOR = "https://visitor.example", HEIGHT = 844;
 
@@ -73,8 +74,9 @@ export async function startBoth() {
       const res = await call(db, "PATCH", "/api/admin/leadgen/sections/" + SEC.a, { content_json: { components: parts } });
       if (res.status !== 200) throw new Error(`the save was refused (${res.status}): ${JSON.stringify(res.json).slice(0, 600)}`);
     },
-    /** `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it. */
-    async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false): Promise<T> {
+    /** `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it.
+     *  `open`: the screen the editor has open, the first one when not given. */
+    async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false, open: string = SEC.a): Promise<T> {
       if (where === "page") {
         await page.setViewportSize({ width, height: HEIGHT });
         const res = await page.goto(VISITOR + "/lg");
@@ -83,16 +85,16 @@ export async function startBoth() {
         return still(`page ${width}`, () => page.evaluate(read as never, arg as never) as Promise<T | null>);
       }
       // The third screen is open in the editor when the first one is to be drawn as "another screen".
-      const section = where === "other screen" ? SEC.c : SEC.a;
+      const section = where === "other screen" ? SEC.c : open;
       const res = await editor.goto(`${EDITOR}/admin/leadgen/sections/${section}/edit?quote_id=61`);
       if (res?.status() !== 200) throw new Error("editor: " + res?.status());
       await editor.locator("#lg-studio-canvas-frame").waitFor();
-      await editor.locator(`[data-canvas-viewport="${width === 390 ? "mobile" : "desktop"}"]`).first().evaluate((el: any) => el.click());
+      await editor.locator(`[data-canvas-viewport="${width < 1000 ? "mobile" : "desktop"}"]`).first().evaluate((el: any) => el.click());
       let frame: Frame;
       if (where === "canvas") frame = asShown ? (await (await editor.waitForSelector("#lg-studio-canvas-frame")).contentFrame())! : await wide("#lg-studio-canvas-frame", width);
       else if (where === "preview") {
         await editor.locator("[data-preview-show]").first().click();
-        frame = await wide(`[data-overlay-page="${width === 390 ? "phone" : "desktop"}"] iframe`, width);
+        frame = await wide(`[data-overlay-page="${width < 1000 ? "phone" : "desktop"}"] iframe`, width);
       } else {
         await editor.waitForFunction(id => [...(globalThis as any).document.querySelectorAll("[data-preview-screen] option, select option")].some((o: any) => o.value === id), SEC.a);
         await editor.evaluate(id => {
