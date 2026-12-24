@@ -53,10 +53,21 @@ export function personalRule(filled: readonly string[]): PersonalRule {
     });
     return Math.max(equals >= 0 ? named(name, value) : 0, inner.indexOf(2) >= 0 ? 2 : inner.length && Math.max.apply(null, inner));
   }
+  var depth = 0;
+  /** A parameter that is personal only by the link in its value: with that link cleaned; else "". */
+  function withCleanLink(parameter: string): string {
+    var at = parameter.indexOf("=") + 1, value = parameter.slice(at), link = new URLSearchParams("v=" + value.replace(/[&#]/g, encodeURIComponent)).get("v") || "";
+    if (!at || depth > 2 || !/[?#]/.test(link)) return "";
+    depth++;
+    var next = clean(link);
+    depth--;
+    var result = parameter.slice(0, at) + (value === link ? next : encodeURIComponent(next));
+    return next !== link && !personal(result) ? result : "";
+  }
   function without(query: string, beside: boolean): string {
-    var all = query.split("&");
-    var kept = all.filter(function (parameter) { return personal(parameter) < (beside ? 1 : 2); });
-    return kept.length === all.length ? query : kept.join("&");
+    var all = query.split("&"), least = beside ? 1 : 2;
+    var kept = all.map(function (parameter) { return personal(parameter) < least ? parameter : withCleanLink(parameter) || null; });
+    return kept.indexOf(null) < 0 ? kept.join("&") : kept.filter(function (parameter) { return parameter !== null; }).join("&");
   }
   /** Without the steps that hold a mail address, and without the name before the host's "@". */
   function withoutMail(path: string): string {
