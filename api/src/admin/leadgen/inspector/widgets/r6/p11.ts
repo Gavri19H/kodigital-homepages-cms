@@ -8,6 +8,7 @@ import { MAX_SHOWN } from "../../../../../public/leadgen/dynamic/reviews/model";
 import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS, TOAST_TEXT_PX } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
 import { funnelOwnBody } from "../../../../../public/leadgen/dynamic/r6-m02/funnel-look";
 import { embedFn } from "../../../embed-fn";
+import { LOOK_VERSION } from "../../../record-etag";
 import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { registerInspectorWidget } from "../../adapter";
 import { groups as afterAnswerEditors } from "../../../dynamic/l2/after-answer";
@@ -563,8 +564,9 @@ registerInspectorWidget({
     tSay(view, format ? 'Pick the value again to choose its format.' : '');
     picker.click();
   }
-  function libraryCall(path, init) {
+  function libraryCall(path, init, seen) {
     return fetch('/api/admin/leadgen/' + path, init).then(function (response) {
+      if (seen) seen.tag = response.headers.get('ETag');
       return response.json().catch(function () { return null; }).then(function (body) {
         if (!response.ok) throw new Error([(body && (body.error || body.message)) || ('HTTP ' + response.status)]
           .concat(body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }) : []).join(' '));
@@ -659,7 +661,9 @@ registerInspectorWidget({
       if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
       tSay(view, 'Saving…');
       var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
-      return libraryCall(themeUrl, { credentials: 'same-origin' }).then(function (reply) {
+      // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
+      var version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
+      return libraryCall(themeUrl, { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
         var id = reply.theme && reply.theme.theme_id;
         // Only a deleted saved theme (404) counts as none: any other failure must not drop the funnel's theme.
         var saved = id ? fetch('/api/admin/leadgen/themes/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (response) {
@@ -668,7 +672,8 @@ registerInspectorWidget({
           return response.json().then(function (body) { return body.item; });
         }) : Promise.resolve(null);
         return saved.then(function (record) {
-          return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
             body: JSON.stringify(funnelOwnBody(reply, record, { dyn: { toast: values } })) });
         });
       }).then(function () { return name; });

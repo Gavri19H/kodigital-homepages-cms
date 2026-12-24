@@ -7,8 +7,10 @@
 // A part row is drawn many copies to a screen, one per value, old copies on one page and look copies in the same places on
 // the other. A difference is reported when a second drawing shows it too and two drawings of the old side do not.
 import { isDeepStrictEqual } from "node:util";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { freemem } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import sharp from "sharp";
@@ -385,6 +387,9 @@ const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2
   new MutationObserver(window.__p05look).observe(document, { subtree: true, childList: true, attributes: true }); }`;
 
 interface Shot { page: Page; seen: Seen[]; png: Buffer }
+/** The browser's own words when it returns no picture at all (GitHub run 51472869433; the cause is not known). */
+const NO_PICTURE = /Unable to capture screenshot/, TRIES = 3;
+class NoPicture extends Error {}
 async function camera() {
   if (!existsSync(chromium.executablePath())) throw new Error("no Chromium for Playwright on this machine: nothing was drawn, so nothing passes");
   // Two drawings of one page must be the same pixels: pictures are decoded before the frame is drawn, and a frame is drawn whole, by one thread.
@@ -419,8 +424,15 @@ async function camera() {
     await page.goto(ORIGIN + "/", { waitUntil: "load" });
     if (leave) await page.evaluate('document.dispatchEvent(new MouseEvent("mouseleave", { clientY: -1 }))');
     if (broken) throw new Error(broken);
-    await run(page, RUN_MS);
+    try { await run(page, RUN_MS); } catch (e) { throw Object.assign(e as Error, { page }); }
     return page;
+  };
+  /** What the browser weighs and how large the page is, for the log of a picture that did not come. */
+  const weight = async (page: Page | undefined): Promise<string> => {
+    const size = await Promise.race([page?.evaluate("document.documentElement.scrollWidth + ' x ' + document.documentElement.scrollHeight").catch(() => undefined), new Promise(r => setTimeout(r, 2_000))]);
+    const all = spawnSync("ps", ["-A", "-o", "pid=,ppid=,rss="], { encoding: "utf8" }).stdout?.trim().split("\n").map(l => l.trim().split(/\s+/).map(Number)) ?? [];
+    const below = (id: number): number => all.filter(p => p[1] === id).reduce((n, p) => n + p[2]! + below(p[0]!), 0);
+    return `browser ${Math.round(below(process.pid) / 1024)} MB, free ${Math.round(freemem() / 2 ** 20)} MB, page ${size ?? "unknown"} px`;
   };
   const run = async (page: Page, ms: number) => {
     for (let t = 0; t < ms; t += 500) {
@@ -452,7 +464,7 @@ async function camera() {
     });
     return page;
   };
-  return { open, run, read, detail, editor, loads: () => loads, close: () => browser.close() };
+  return { open, run, read, detail, weight, editor, loads: () => loads, close: () => browser.close() };
 }
 
 /** Pixels that differ inside each side's own strip. */
@@ -533,16 +545,26 @@ export async function openAsold() {
     const out = units.map((): Compared => ({ changes: [], moved: false })), roots = units.map(u => u.root);
     for (const place of PLACES) for (const width of WIDTHS) {
       const where = `${place} ${width}`, live = place === "page" || place === "play", opened: Page[] = [];
+      // A picture that did not come at all is asked for again, on a fresh page that takes every step of the clock anew. One that came is never asked for twice here.
       const shoot = async (side: keyof Sides<Docs>, state?: string): Promise<Shot> => {
+        for (let tries = 1; ; tries++) try { return await shootOnce(side, state); } catch (e) {
+          const why = (e as Error).message.split("\n")[0]!, page = (e as { page?: Page }).page;
+          if (!NO_PICTURE.test(why)) throw e;
+          console.log(`no picture, try ${tries} of ${TRIES}: ${side} side, ${where}${state ? `, ${state}` : ""}: ${why} (${await cam.weight(page)})`);
+          await page?.context().close().catch(() => {});
+          if (tries === TRIES) throw new NoPicture(`no picture in ${TRIES} tries: ${why}`);
+        }
+      };
+      const shootOnce = async (side: keyof Sides<Docs>, state?: string): Promise<Shot> => {
         const page = await cam.open(docs[side][place], width, leave && place === "page");
         opened.push(page);
-        if (!state) return cam.read(page, roots);
+        const read = async () => { try { if (state) await cam.run(page, 500); return await cam.read(page, roots); } catch (e) { throw Object.assign(e as Error, { page }); } };
+        if (!state) return read();
         for (const [n, u] of units.entries()) if (hasState(u, state)) {
           const inside = (roleById(u.row.role)?.elements ?? []).filter(e => !e.pseudo).map(e => u.root === "body" ? e.selector : `${u.root} ${e.selector}, ${u.root}${e.selector}`).join(", ");
           await INPUT[state]!(page, inside).catch(e => { out[n]!.missing ??= `${state} on ${where}: ${String(e.message).split("\n")[0]}`; });
         }
-        await cam.run(page, 500);
-        return cam.read(page, roots);
+        return read();
       };
       /** Per unit, what differs between two drawings: property → [first, second]. */
       const differs = async (a: Shot, b: Shot, only: (n: number) => boolean) => Promise.all(units.map(async (u, n) => {
@@ -649,7 +671,7 @@ export async function openAsold() {
       queue = queue.slice(size);
       let verdicts: Compared[] | undefined, fault: unknown;
       try { verdicts = await compare(await drawSides(entry, sidesOf(batch)), units, leaves(entry)); } catch (e) { fault = e; }
-      if (!verdicts && batch.length === 1) await attempt(batch[0]!.row, batch[0]!.v.option, () => { throw fault; });
+      if (!verdicts && (batch.length === 1 || fault instanceof NoPicture)) for (const x of batch) await attempt(x.row, x.v.option, () => { throw fault; });
       // Not drawable together, pushed out of place by a neighbour, or different in the picture alone: each of those again on a screen of its own.
       else for (const [n, x] of batch.entries()) {
         const v = verdicts?.[n];
@@ -833,11 +855,15 @@ export async function openAsold() {
       try {
         const page = await openControl(row, start, qid), shows = await setValue(page, row, v);
         if (!shows) return null;
-        const save = page.locator(qid || row.entry === "screen-settings" ? "#lg-section-save" : "[data-insp-host-save]").first();
+        const inStudio = !!qid || row.entry === "screen-settings", save = page.locator(inStudio ? "#lg-section-save" : "[data-insp-host-save]").first();
         if (await save.isDisabled()) return { ...r, faults: ["the editor sees nothing to save"] };
+        // The Studio loads its page again after a Save, unless it has remarks to show. That load must have ended before the next goto.
+        const loaded = page.waitForEvent("load");
+        loaded.catch(() => {});
         const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
         if (reply.status() !== 200) return { ...r, faults: [`Save answered ${reply.status()}`] };
-        await page.waitForTimeout(300);
+        if (inStudio) await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
+        else await page.waitForTimeout(300);
         const after = w.read(row.entry), saved = onPart ? find(parse(after.section.content_json).components, row.entry)!.list : null;
         const now = saved ? saved.find(n => n.question_id === qid)! : null;
         // With a saved theme chosen, the Themes page stores the funnel's part defaults in that theme.
