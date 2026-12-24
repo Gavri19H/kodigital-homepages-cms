@@ -2,6 +2,7 @@
 // everywhere, also over a value stored for the computer or the phone. Planted fault: take the twins' removal out of
 // writeFrameEdits, and the first four cases turn red.
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { ADMIN, FUNNEL, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 
 type Obj = Record<string, any>;
@@ -37,4 +38,13 @@ it("a header hidden on phones only stays so when something else is saved", async
 it("a save that changes nothing leaves the header's look alone", async () => {
   const look = { [V + "@desktop"]: true, [A + "@desktop"]: "right" };
   expect(await after(look, () => {})).toEqual(look);
+});
+// S0, 24 Dec: the funnel's word beats the saved theme's at every width; what the funnel does not say stays the theme's.
+it.each([["Off", { [V]: false }], ["Centre", { [A]: "center" }]])("the funnel's %s takes away the theme's value for the computer and the phone, of that setting only", (_name, own) => {
+  const key = Object.keys(own)[0]!, other = key === V ? A : V, theme = { [key + "@desktop"]: key === V ? true : "right", [key + "@phone"]: key === V ? true : "left", [other + "@desktop"]: key === V ? "right" : true, "size.row_height@desktop": 90 };
+  expect(mergeThemeLooks({ header_row: theme }, { header_row: own }).header_row).toEqual({ ...own, [other + "@desktop"]: theme[other + "@desktop"], "size.row_height@desktop": 90 });
+  expect(mergeThemeLooks({ header_row: theme }, { header_row: { "size.row_height": 70 } }).header_row).toEqual({ ...theme, "size.row_height": 70 });
+});
+it("another element keeps the theme's value for the computer", () => {
+  expect(mergeThemeLooks({ popup: { "box.fill.colour@desktop": "#112233" } }, { popup: { "box.fill.colour": "#445566" } }).popup).toEqual({ "box.fill.colour@desktop": "#112233", "box.fill.colour": "#445566" });
 });
