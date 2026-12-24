@@ -1811,6 +1811,7 @@ function answerGroupRootStyle(
     "justify-content": gridCols.hasPartialRow ? "center" : undefined,
     gap: ov(node, "gridGap") ?? (ctx?.picture_branding !== undefined ? sectionGapDefault(ctx, design) : undefined),
     width: width,
+    "max-width": widthCap(width, 300),
     // R7 U11b: a fixed-width block-level grid centers via auto side-margins (no
     // display:block needed). {} for full/unauthored → byte-identical. P3a: a
     // node's authored layout.align overrides the default centering (start/end).
@@ -2630,7 +2631,7 @@ function vehicleTextInput(
   const dragged = !VEHICLE_CARD_TYPES.has(node.type) && typeof node.design_overrides?.size?.width === "object"
     ? sizeStyleEntries(node, ctx).width : undefined;
   const align = node.layout?.align;
-  const width = dragged === undefined ? "" : style({ width: dragged, ...(hidden
+  const width = dragged === undefined ? "" : style({ width: dragged, "max-width": widthCap(dragged), ...(hidden
     ? { "margin-left": align === "start" ? "0" : `max(0px,(100% - ${dragged})${align === "end" ? "" : "/2"})` }
     : widthCenteringEntries(dragged, { block: true, align })) });
   return (
@@ -3156,6 +3157,12 @@ function widthCenteringEntries(
   };
 }
 
+// A part's own width never goes beyond its place. Small (300px) fits a phone; "100%" is Full. Boxes to type in are capped above
+// Medium (384px) only: stored pages have a Medium one, and they keep their drawing.
+function widthCap(width: string | undefined, above = 384): string | undefined {
+  return width !== undefined && Number.parseInt(width) > above ? "100%" : undefined;
+}
+
 // PURE-per-call inline style for a node's design_overrides.size — unchanged
 // public shape/behavior (still node,ctx -> "" | ` style="…"`), now a thin
 // wrapper over sizeStyleEntries so the ONE resolution rule lives in ONE
@@ -3175,6 +3182,7 @@ function fieldSizeStyle(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx
   // wrapper's padding would inset the control instead of resizing it.
   return style({
     width: sz.width,
+    "max-width": widthCap(sz.width),
     "min-height": sz.height,
     ...widthCenteringEntries(sz.width, { align: node.layout?.align }),
   });
@@ -3305,6 +3313,7 @@ function fieldStyleAttr(
   // 16px-font input leaves 8px of content area and CLIPS the text.
   return style({
     width: sz.width,
+    "max-width": widthCap(sz.width),
     "min-height": sz.height,
     "padding-top": sz.paddingBlock,
     "padding-bottom": sz.paddingBlock,
@@ -3789,7 +3798,7 @@ function renderTextInput(
     icon === ""
       ? input
       : '<span class="lg-field-box" style="position:relative;display:block' +
-        (iconWidthFixed ? ";width:" + sz.width + ";margin-left:auto;margin-right:auto" : "") +
+        (iconWidthFixed ? ";width:" + sz.width + (widthCap(sz.width) ? ";max-width:100%" : "") + ";margin-left:auto;margin-right:auto" : "") +
         '">' +
         // audit-round G MINOR-1 (surfaced by adding real baseline-pin
         // coverage): the Studio's own selection decoration wraps the field's

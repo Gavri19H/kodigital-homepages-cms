@@ -235,7 +235,7 @@ export function answerCardCss(
     if (cardWidth || cardHeight || cardColour) {
       const card = scope + root + " > button:is([data-lg-choice],[data-lg-other-trigger],[data-lg-vslot])";
       if (cardWidth) css += answerGridWidthCss(scope + root) +
-        `${card}{box-sizing:border-box!important;width:${cardWidth}px!important;min-width:0;max-width:100%;justify-self:center}`;
+        `${card}{box-sizing:border-box!important;width:${cardWidth > 300 ? `min(${cardWidth}px,100cqi)` : `${cardWidth}px`}!important;min-width:0;max-width:100%;justify-self:center}`;
       if (cardHeight) css += `${card}{box-sizing:border-box!important;height:${cardHeight}px!important;min-height:0!important;padding-block:0}`;
       if (cardColour) {
         // Only a filled selection replaces the surface. A row's own marker overrides
