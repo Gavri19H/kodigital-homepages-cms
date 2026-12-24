@@ -3,7 +3,7 @@
   "family": "space",
   "version": 1,
   "rules": [{
-    "match": { "control": "^part-.*/space-above-and-below-overrides-the-section-gap$", "binding_path": "props.dyn.spacing.space_above_below" },
+    "match": { "control": "^part-(?!(columns|grid|group)/).*/space-above-and-below-overrides-the-section-gap$", "binding_path": "props.dyn.spacing.space_above_below" },
     "role": "slot",
     "look_kind": "preset",
     "look": ["place.above", "place.below"],
