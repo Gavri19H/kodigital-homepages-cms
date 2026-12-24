@@ -505,8 +505,8 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await answer.go();
       await editor.page.keyboard.type("00");
       expect([await field.inputValue(), await field.evaluate((el: any) => el.ownerDocument.activeElement === el), await box().inputValue()], key).toEqual(["700", true, "28"]);
-      await press(); // straight from the field
-      await expect.poll(stored).toBe(28);
+      await editor.save(); // straight from the field
+      expect(stored()).toBe(28);
       expect(String(editor.part(PART).look[ROLE][key])).toBe("700");
     }, 90_000);
   });
