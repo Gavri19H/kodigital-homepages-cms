@@ -321,3 +321,42 @@ export function themePresetResolveSnippet(): string {
   }
 `;
 }
+
+/** ES5 source for both Apply buttons: the theme_json that puts a funnel on another saved theme. A funnel that keeps
+ *  values of its own beside its theme is asked first, by name: keep them, or take the theme as it is. null = closed. */
+export function themeToApplySnippet(): string {
+  return `
+  function themeToApply(themeUrl, themeId) {
+    return fetch(themeUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
+      return reply.json().then(function (data) {
+        if (reply.ok) return data;
+        var refusal = new Error(data.error || 'Could not read the theme of this funnel. Nothing was changed.');
+        refusal.refused = true;
+        throw refusal;
+      });
+    }).then(function (data) {
+      var theme = { theme_id: themeId };
+      if (!data.own || (data.theme && data.theme.theme_id === themeId)) return theme;
+      return new Promise(function (resolve) {
+        var box = document.createElement('dialog'), text = document.createElement('p');
+        box.setAttribute('data-lg-own-values', ''); box.className = 'card';
+        box.setAttribute('style', 'margin:auto;max-width:min(30rem,92vw);padding:1.25rem');
+        text.setAttribute('style', 'margin:0 0 1rem');
+        text.textContent = 'This funnel has its own values beside its theme: ' + data.own_words.join(', ') + '. Keep them on the new theme?';
+        box.appendChild(text);
+        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
+        function button(caption, look, value) {
+          var el = document.createElement('button');
+          el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption; el.setAttribute('style', 'margin:0 .5rem .5rem 0');
+          el.addEventListener('click', function () { answer(value); });
+          box.appendChild(el);
+        }
+        button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
+        button('Take the theme as it is', 'btn-outline', theme);
+        box.addEventListener('cancel', function () { answer(null); });
+        document.body.appendChild(box);
+        if (box.showModal) box.showModal(); else box.setAttribute('open', '');
+      });
+    });
+  }`;
+}

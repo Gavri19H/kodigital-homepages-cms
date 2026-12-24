@@ -569,9 +569,14 @@
       if (!data || data.theme === undefined) throw new Error('Could not read the funnel theme.');
       var errors = (data.problems || []).filter(function (p) { return p.severity === 'error'; });
       if (errors.length) throw new Error(errors.map(function (p) { return p.path + ': ' + p.message; }).join(' '));
+      var next = data.as_new_theme || {};
+      (next.left || []).forEach(function (note) { notes.push(note); });
+      if (next.record) return next.record;
       if (data.theme && data.theme.theme_id) return readLibraryTheme(data.theme.theme_id);
       if (!data.effective_tokens) throw new Error('Could not read the funnel colours.');
-      return libraryDraft(data.theme || {}, data.effective_tokens, notes);
+      var draft = libraryDraft(data.theme || {}, data.effective_tokens, notes);
+      if (next.looks) draft.looks = next.looks;
+      return draft;
     }).then(function (body) {
       var name = window.prompt('Name the new theme', funnelName || body.name || 'New theme');
       if (name === null) return null;

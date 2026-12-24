@@ -4455,9 +4455,14 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       if (!data || data.theme === undefined) throw new Error('Could not read the funnel theme.');
       var errors = (data.problems || []).filter(function (p) { return p.severity === 'error'; });
       if (errors.length) throw new Error(errors.map(function (p) { return p.path + ': ' + p.message; }).join(' '));
+      var next = data.as_new_theme || {};
+      (next.left || []).forEach(function (note) { notes.push(note); });
+      if (next.record) return next.record;
       if (data.theme && data.theme.theme_id) return readLibraryTheme(data.theme.theme_id);
       if (!data.effective_tokens) throw new Error('Could not read the funnel colours.');
-      return libraryDraft(data.theme || {}, data.effective_tokens, notes);
+      var draft = libraryDraft(data.theme || {}, data.effective_tokens, notes);
+      if (next.looks) draft.looks = next.looks;
+      return draft;
     }).then(function (body) {
       var name = window.prompt('Name the new theme', funnelName || body.name || 'New theme');
       if (name === null) return null;
@@ -7024,6 +7029,40 @@ if (!document.getElementById('toast-animations')) {
     }, function () { throw presetLoadError(); });
   }
 
+  
+  function themeToApply(themeUrl, themeId) {
+    return fetch(themeUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
+      return reply.json().then(function (data) {
+        if (reply.ok) return data;
+        var refusal = new Error(data.error || 'Could not read the theme of this funnel. Nothing was changed.');
+        refusal.refused = true;
+        throw refusal;
+      });
+    }).then(function (data) {
+      var theme = { theme_id: themeId };
+      if (!data.own || (data.theme && data.theme.theme_id === themeId)) return theme;
+      return new Promise(function (resolve) {
+        var box = document.createElement('dialog'), text = document.createElement('p');
+        box.setAttribute('data-lg-own-values', ''); box.className = 'card';
+        box.setAttribute('style', 'margin:auto;max-width:min(30rem,92vw);padding:1.25rem');
+        text.setAttribute('style', 'margin:0 0 1rem');
+        text.textContent = 'This funnel has its own values beside its theme: ' + data.own_words.join(', ') + '. Keep them on the new theme?';
+        box.appendChild(text);
+        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
+        function button(caption, look, value) {
+          var el = document.createElement('button');
+          el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption; el.setAttribute('style', 'margin:0 .5rem .5rem 0');
+          el.addEventListener('click', function () { answer(value); });
+          box.appendChild(el);
+        }
+        button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
+        button('Take the theme as it is', 'btn-outline', theme);
+        box.addEventListener('cancel', function () { answer(null); });
+        document.body.appendChild(box);
+        if (box.showModal) box.showModal(); else box.setAttribute('open', '');
+      });
+    });
+  }
 
   // R2 P2 tail (item 2) — closes the R7 residual quotes-tabs/themes.ts's own
   // header explicitly flagged as open: this ONE-Save theme path used to drop
@@ -9888,26 +9927,30 @@ if (!document.getElementById('toast-animations')) {
         // (it REPLACES the whole theme_json of a funnel nobody is looking at).
         // Both legs now resolve the same target the rest of the chain does.
         var useOverride = themeOverrideActive();
+        var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
           ? fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
               method: 'PUT', credentials: 'same-origin',
               headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
               body: JSON.stringify({ frame_overrides_json: { theme_id: themeId } })
             })
-          : fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme', {
-              method: 'PUT', credentials: 'same-origin',
-              headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify({ theme_json: { theme_id: themeId } })
+          : themeToApply(themeUrl, themeId).then(function (theme) {
+              return theme && fetch(themeUrl, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ theme_json: theme })
+              });
             });
-        req.then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (res) {
+        req.then(function (r) { return r && r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (res) {
+          if (!res) { applyBtn.disabled = false; return; }
           // P8-6 N8 class sweep: r.ok was already read here, but the SUCCESS
           // path still reloaded with nothing said.
           if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.'); window.location.reload(); return; }
           applyBtn.disabled = false;
           showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Apply failed.');
-        }).catch(function () {
+        }).catch(function (error) {
           applyBtn.disabled = false;
-          showMsg('lg-quote-error', 'Network error while applying the preset.');
+          showMsg('lg-quote-error', error && error.refused ? error.message : 'Network error while applying the preset.');
         });
       });
     }
