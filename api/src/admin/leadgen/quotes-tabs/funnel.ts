@@ -4827,7 +4827,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var inputs = allocInputs();
       var edits = [];
       var i;
-      for (i = 0; i < inputs.length; i++) {
+      ${inspectorHost ? `for (i = 0; i < inputs.length; i++) {
+        var share = parseFloat(inputs[i].value);
+        if (!(share >= 0 && share <= 100)) {
+          showMsg('lg-quote-error', 'Enter a number between 0 and 100 for every version.');
+          return Promise.resolve();
+        }
+      }
+      // A running test is stopped for the change, and can't start again until the shares add up.
+      if (findRunningExperimentId() && recomputeAllocSum() !== 10000) {
+        showMsg('lg-quote-error', 'The traffic shares must add up to 100 %.');
+        return Promise.resolve();
+      }
+      ` : ""}      for (i = 0; i < inputs.length; i++) {
         var vid = inputs[i].getAttribute('data-variant-id');
         var pct = parseFloat(inputs[i].value);
         if (!vid || !isFinite(pct)) { continue; }
@@ -5545,8 +5557,6 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   topSave.tabs.templates = { label: 'Templates layout', dirty: function () { return frameDirty; } };
   topSave.tabs.themes = { label: 'Templates theme', dirty: function () { return themeDirty; } };
   topSave.tabs.ab = { label: 'A/B', dirty: allocEdited, save: function () {
-    // A running test is stopped for the change, and can't start again until the shares add up.
-    if (findRunningExperimentId() && recomputeAllocSum() !== 10000) { return Promise.resolve('The traffic shares must add up to 100 %.'); }
     return root.saveAllocations().then(function () { return allocEdited() ? byId('lg-quote-error').textContent : ''; });
   } };
   // Going live is asked about beside the site, so the top Save names it and leaves the press to that Save.
