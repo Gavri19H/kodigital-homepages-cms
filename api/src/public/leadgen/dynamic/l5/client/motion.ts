@@ -232,17 +232,18 @@ function installPictureZoomStyle(): void {
 // The looks' own loops. Each moves by a property no stored nudge uses (css-v2/placement.ts writes translate). Marquee takes the element
 // through its own box: the cut follows the move, and the page (or its pop-up) keeps the part outside the box from widening it.
 // For visitors who ask for less motion theme-motion.ts switches every [data-lg-loop] off.
+// A pinned bar first slides in (l3/client/stick.ts), then loops. :where keeps these rules as light as its arrival and lighter than its exit.
 function installLoopStyle(): void {
   if (document.getElementById("lg-dyn-look-loops")) return;
   const style = document.createElement("style");
   style.setAttribute("id", "lg-dyn-look-loops");
-  const on = `[${loopAttribute}`, timed = `[${loopTimeAttribute}]`;
+  const on = `[${loopAttribute}`, timed = `[${loopTimeAttribute}]`, there = ":where(:not([data-lg-stick-arriving]))";
   style.textContent = `@keyframes lg-dyn-zoom{50%{scale:1.08}}
 @keyframes lg-dyn-wiggle{0%,60%,100%{rotate:0deg}10%,30%,50%{rotate:-3deg}20%,40%{rotate:3deg}}
 @keyframes lg-dyn-marquee{from{transform:translateX(100%);clip-path:inset(0 100% 0 0)}50%{transform:none;clip-path:inset(0)}to{transform:translateX(-100%);clip-path:inset(0 0 0 100%)}}
-${on}=zoom]{animation:lg-dyn-zoom 4s ease-in-out infinite}
-${on}=wiggle]{animation:lg-dyn-wiggle 2s ease-in-out infinite}
-${on}=marquee]{animation:lg-dyn-marquee 12s linear infinite}
+${on}=zoom]${there}{animation:lg-dyn-zoom 4s ease-in-out infinite}
+${on}=wiggle]${there}{animation:lg-dyn-wiggle 2s ease-in-out infinite}
+${on}=marquee]${there}{animation:lg-dyn-marquee 12s linear infinite}
 :root:has(${on}=marquee]),:root:has(${on}=marquee]) body,.lg-dyn-popup-host :has(>${on}=marquee]){overflow-x:clip}
 ${on}]${timed}:not(${on}=shine],[data-lg-stick-motion],[data-lg-stick-arriving]),${on}=shine]${timed}::after{animation-duration:var(--lg-loop-ms),var(--lg-dyn-motion-ms,300ms)!important}`;
   document.head.appendChild(style);

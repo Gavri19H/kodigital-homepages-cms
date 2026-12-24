@@ -200,6 +200,140 @@ describe.each(WIDTHS)("at %i", width => {
   }, TIMEOUT);
 });
 
+// A bar at the bottom that comes once the first part has scrolled away, with the older setting "Slides in" (part-sticky, Arrives) and a loop
+// in its look. The page's own animations say when each movement starts and ends; what is compared is where the bar stands.
+type BarFrame = Frame & { slides: boolean; loops: boolean };
+type Bar = { slide: { from: number; rest: number; ended: boolean } | null; loop: { ms: number; times: number } | null; frames: BarFrame[]; marked: boolean; height: number };
+const SLIDE_MS = 600; // the theme's speed Calm
+const barPage = (look: Obj, width: (typeof WIDTHS)[number], run: (page: Page) => Promise<void>, stick: Obj = {}, motion: Obj = {}) => {
+  const line = (id: string, text: string) => ({ type: "QuestionHeadline", question_id: id, props: { text } });
+  const bar = { type: "Stack", question_id: "q_move", props: { dyn: { stick: { to: "bottom_after_first", arrives: "slides", ...stick } } }, children: [line("q_in_bar", "Ready when you are")], look };
+  return page("q_move", [...Array.from({ length: 30 }, (_, i) => line(`q_line${i}`, `Line ${i}`)), bar], width, run, { dyn: { motion: { speed: "calm", ...motion } } });
+};
+/** Scrolls the first part away and follows the bar until nothing moves it any more, or until its loop runs for the third time. */
+const comes = (page: Page): Promise<Bar> => page.evaluate(async root => {
+  const w = globalThis as any, el = w.document.querySelector(root), first = w.document.querySelector('[data-question-id="q_line0"]');
+  const out: any = { slide: null, loop: null, frames: [], marked: false, height: 0 }, frame = () => new Promise(done => w.requestAnimationFrame(done));
+  const own = () => el.getAnimations({ subtree: true }).filter((a: any) => a.effect.target === el);
+  const slides = (a: any) => /^lg-stick-in-/.test(a.animationName), top = () => el.getBoundingClientRect().top;
+  el.addEventListener("animationend", (e: any) => { if (e.target === el && !e.pseudoElement && slides(e) && out.slide) out.slide.ended = true; });
+  w.scrollTo({ top: first.getBoundingClientRect().bottom + w.scrollY + 20, behavior: "instant" });
+  const until = w.performance.now() + 15_000; // a limit for a bar that never gets there, not a wait
+  for (let quiet = 0, third = false; quiet < 10 && !third && w.performance.now() < until;) {
+    await frame();
+    if (el.hasAttribute("data-lg-stick-wait") || !el.hasAttribute("data-lg-stick-active")) continue;
+    const list = own(), slide = list.find(slides), loop = list.find((a: any) => !slides(a));
+    if (slide && !out.slide) {
+      slide.currentTime = 0; // its very first picture, also on a slow machine
+      const from = top();
+      out.slide = { from, rest: 0, ended: false };
+    }
+    if (loop) { const t = loop.effect.getComputedTiming(); out.loop = { ms: t.duration, times: t.iterations === Infinity ? 0 : t.iterations }; third = loop.currentTime > 2.5 * t.duration; }
+    const r = el.getBoundingClientRect(), css = w.getComputedStyle(el);
+    out.frames.push({ at: w.performance.now(), x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, opacity: +css.opacity,
+      turn: css.rotate === "none" ? 0 : parseFloat(css.rotate), shown: 100, text: "", slides: !!slide, loops: !!loop });
+    quiet = list.length ? 0 : quiet + 1;
+  }
+  if (out.slide) { const box = el.offsetHeight, last = out.frames.at(-1); out.slide.rest = last.y - box / 2; }
+  out.marked = el.hasAttribute("data-lg-stick-arriving");
+  out.height = el.offsetHeight;
+  return out;
+}, ROOT("q_move"));
+const loopSeen: Record<string, (list: Frame[]) => void> = {
+  zoom: moves.zoom as never, pulse: moves.pulse as never, wiggle: moves.wiggle as never,
+  float: list => expect(span(list, "y")).toBeGreaterThan(2),
+  marquee: list => expect(span(list, "x")).toBeGreaterThan(list.at(-1)!.w),
+};
+function slidIn(bar: Bar) {
+  expect(bar.slide, "the slide-in is played").not.toBeNull();
+  expect(bar.slide!.from - bar.slide!.rest, "it starts a whole bar lower").toBeGreaterThan(bar.height * 0.9);
+  expect(bar.slide!.ended, "it plays to its end").toBe(true);
+  expect(bar.marked).toBe(false);
+}
+
+describe.each(WIDTHS)("a pinned bar that slides in and has a loop, at %i", width => {
+  it.each(["zoom", "wiggle", "marquee", "pulse", "float"])("%s once: slides in, moves once in its own time, stands still", async effect => {
+    await barPage({ pinned_bar: { "motion.loop.effect": effect, "motion.loop.duration_ms": 1000, "motion.loop.repeat": "once" } }, width, async p => {
+      const bar = await comes(p);
+      slidIn(bar);
+      expect(bar.loop).toEqual({ ms: 1000, times: 1 });
+      expect(bar.frames.some(f => f.slides && f.loops), "one after the other").toBe(false);
+      loopSeen[effect]!(bar.frames.filter(f => f.loops));
+      expect(bar.frames.slice(-10).some(f => f.slides || f.loops), "nothing moves it any more").toBe(false);
+      expect(still(bar.frames.slice(-10))).toBe(true);
+    });
+  }, TIMEOUT);
+
+  it("a short shine once passes over it and leaves the slide-in whole", async () => {
+    await barPage({ pinned_bar: { "motion.loop.effect": "shine", "motion.loop.duration_ms": SLIDE_MS / 3, "motion.loop.repeat": "once" } }, width, async p => {
+      const bar = await comes(p);
+      slidIn(bar);
+      expect(bar.loop).toEqual({ ms: SLIDE_MS / 3, times: 1 });
+      expect(still(bar.frames.slice(-10))).toBe(true);
+    });
+  }, TIMEOUT);
+
+  it.each(["zoom", "pulse"])("%s without an end: slides in, then keeps moving in its own time", async effect => {
+    await barPage({ pinned_bar: { "motion.loop.effect": effect, "motion.loop.duration_ms": 1000 } }, width, async p => {
+      const bar = await comes(p);
+      slidIn(bar);
+      expect(bar.loop).toEqual({ ms: 1000, times: 0 });
+      loopSeen[effect]!(bar.frames.filter(f => f.loops));
+    });
+  }, TIMEOUT);
+
+  /** At the end of the page the bar leaves: how far down it is at the last picture of that, or null when it does not move away. */
+  const leaves = (p: Page) => p.evaluate(async root => {
+    const w = globalThis as any, el = w.document.querySelector(root), before = el.getBoundingClientRect().top;
+    w.scrollTo({ top: w.document.documentElement.scrollHeight, behavior: "instant" });
+    let down: number | null = null;
+    for (const until = w.performance.now() + 10_000; !el.hasAttribute("data-lg-stick-hidden") && w.performance.now() < until;) {
+      await new Promise(done => w.requestAnimationFrame(done));
+      const exit = el.getAnimations().find((a: any) => /^lg-stick-out-/.test(a.animationName));
+      if (exit && down === null) { exit.currentTime = exit.effect.getComputedTiming().endTime - 1; down = el.getBoundingClientRect().top - before; }
+    }
+    return { down, hidden: el.hasAttribute("data-lg-stick-hidden"), height: el.offsetHeight };
+  }, ROOT("q_move"));
+  const LEAVES = { pinned_bar: { "motion.loop.effect": "zoom", "motion.loop.duration_ms": 1000, "motion.out.type": "slide", "motion.out.duration_ms": 900 } };
+  it("its way out plays over the loop", async () => {
+    await barPage(LEAVES, width, async p => {
+      await comes(p);
+      const out = await leaves(p);
+      expect(out.hidden).toBe(true);
+      expect(out.down).toBeGreaterThan(out.height * 0.8);
+    }, { hide: "scrolls_end" });
+  }, TIMEOUT);
+
+  it("planted: a loop's rule that weighs more keeps the way out from playing", async () => {
+    await barPage(LEAVES, width, async p => {
+      await comes(p);
+      await p.evaluate(() => { const style = (globalThis as any).document.getElementById("lg-dyn-look-loops"); style.textContent = style.textContent.replaceAll("[data-lg-loop=zoom]", "[data-lg-loop=zoom][data-lg-stick]"); });
+      expect((await leaves(p)).down).toBeNull();
+    }, { hide: "scrolls_end" });
+  }, TIMEOUT);
+
+  it.each([[true, null], [false, { ms: 1000, times: 1 }]] as const)("less motion asked for, theme follows it: %s", async (reduce, loop) => {
+    await barPage({ pinned_bar: { "motion.loop.effect": "zoom", "motion.loop.duration_ms": 1000, "motion.loop.repeat": "once" } }, width, async p => {
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      try {
+        // Enters the screen again, now as such a visitor.
+        await p.evaluate(async root => {
+          const w = globalThis as any, e = w.p05Engine, el = w.document.querySelector(root), at = e.config.sections.findIndex((_: unknown, i: number) => e.sectionEl(i)?.contains(el));
+          const is = async (hidden: boolean) => { while (e.sectionEl(at).hidden !== hidden) await new Promise(done => w.requestAnimationFrame(done)); };
+          e.goTo(at === 0 ? 1 : at - 1); await is(true);
+          e.goTo(at); await is(false);
+        }, ROOT("q_move"));
+        const bar = await comes(p);
+        expect(bar.slide).toBeNull();
+        expect(bar.marked).toBe(false);
+        expect(bar.loop).toEqual(loop);
+        expect(bar.frames.length).toBeGreaterThan(0);
+        expect(still(bar.frames.slice(-10))).toBe(true);
+      } finally { await p.emulateMedia({ reducedMotion: null }); }
+    }, {}, { reduce });
+  }, TIMEOUT);
+});
+
 it("planted: with the loops' own style gone the measure sees nothing move", async () => {
   await page("q_move", [node("part-button", "q_move", "button", { "motion.loop.effect": "zoom", "motion.loop.duration_ms": 1000 })], 1280, async p => {
     await p.evaluate(() => (globalThis as any).document.getElementById("lg-dyn-look-loops").remove());

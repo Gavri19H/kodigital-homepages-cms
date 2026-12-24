@@ -401,9 +401,15 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
         arrived.add(el);
         const motion = stickMotion(el, "in", edge);
         if (motion === undefined) {
-          // Legacy Slides in ends on the first animationend, including a child's.
+          // Without its animation (arriveCss) the arrival would never end, and the part's loop never start.
+          if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) continue;
+          // Legacy Slides in ends on the first animationend, including a child's, but not that of its own Shine (a pseudo-element).
           el.setAttribute("data-lg-stick-arriving", edge);
-          el.addEventListener("animationend", () => el.removeAttribute("data-lg-stick-arriving"), { once: true });
+          el.addEventListener("animationend", function end(event) {
+            if (event.target === el && event.pseudoElement) return;
+            el.removeEventListener("animationend", end);
+            el.removeAttribute("data-lg-stick-arriving");
+          });
           continue;
         }
         if (!motion) continue;
