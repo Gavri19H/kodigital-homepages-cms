@@ -41,3 +41,24 @@ it.each(CONTROLS.flatMap(([id, first, pick]) => [390, 1280].map(width => ({ id, 
     expect(await press.setValue(again, row, { option: pick, writes: [] }), `${pick} is what the panel shows after a reload`).toBeNull();
   });
 }, 90_000);
+
+it.each([390, 1280])("Button at %i: Small, saved; then → 4 px on the canvas and Auto: the move is stored and drawn", async width => {
+  const { world: w, press } = proof, row = (id: string) => MAP_ROWS.find(r => r.control === `part-button/style/more-style/${id}`)!;
+  const size = row("width-in-its-row"), nudge = row("fine-tune-position-up-to-48-px-each-way"), start = structuredClone(w.read("part-button")), content = parse(start.section.content_json);
+  const at = find(content.components, "part-button")!, qid = String(at.list[at.index]!.question_id);
+  at.list[at.index] = { ...plainPart("part-button", at.list[at.index]!), question_id: qid, layout: { width: "s" } };
+  start.section.content_json = JSON.stringify(content);
+  await w.stored("part-button", start, async () => {
+    const page = await press.openControl(size, w.read("part-button"), qid);
+    await page.setViewportSize({ width, height: 2000 });
+    await press.rowOn(page, nudge.control).getByText("→ 4 px", { exact: true }).click();
+    expect(await press.setValue(page, size, { option: "Auto", writes: [] }), "Auto was not chosen before").not.toBeNull();
+    const loaded = page.waitForEvent("load");
+    loaded.catch(() => {});
+    const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), page.locator("#lg-section-save").first().click()]);
+    expect(`${reply.status()} ${reply.ok() ? "" : await reply.text()}`.trim()).toBe("200");
+    await loaded;
+    const saved = find(parse(w.read("part-button").section.content_json).components, "part-button")!;
+    expect(saved.list[saved.index]!.layout).toEqual({ nudge_x: 4 });
+  });
+}, 90_000);

@@ -81,7 +81,9 @@ it("accounts for all 58 catalogue controls exactly once, including every shared 
   expect([...claims, ...spec.pending].sort()).toEqual([...ids].sort());
   expect(Object.keys(spec.pendingReasons!).sort()).toEqual([...spec.pending].sort());
   for (const pending of spec.pending) expect(spec.pendingReasons![pending]?.trim(), pending).toBeTruthy();
-  for (const [shared, binding] of Object.entries(std(entry.id))) expect(spec.bindings[shared], shared).toEqual(binding);
+  // Width: Auto also takes the emptied layout away, which the save check refuses on the Continue button.
+  for (const [shared, binding] of Object.entries(std(entry.id))) expect(spec.bindings[shared], shared).toEqual(
+    shared === "part-button/style/more-style/width-in-its-row" ? { ...binding, pruneEmpty: true } : binding);
   for (const control of drawn) {
     const binding = spec.bindings[control.id];
     if (binding?.kind !== "scalar" || !control.options) continue;

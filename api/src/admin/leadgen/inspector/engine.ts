@@ -1682,6 +1682,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     session.draft = result;
     return result;
   }
+  /** Takes out of the live group what the opened one held; true when something the panel never saw is left. */
+  function takeKnown(live, known) {
+    function group(value) { return !!value && typeof value === 'object' && !Array.isArray(value); }
+    if (!group(live) || !group(known)) return false;
+    Object.keys(known).forEach(function (key) { if (!takeKnown(live[key], known[key])) delete live[key]; });
+    return Object.keys(live).length > 0;
+  }
   function applyEdits(session, record, result) {
     var owner = session.owner;
     result.paths.forEach(function (path) {
@@ -1690,6 +1697,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var value = readPath(result.record, path);
       if (value === undefined && readPath(record, destination) === undefined) return;
       var initial = pathForRecord(owner.snapshot, path, session.rowPaths[path]) || path;
+      // The panel takes a whole group away because nothing was left in it as opened. What the canvas put into the live group
+      // since (a fine-tune beside a width) stays: then only what the panel knew goes.
+      if (value === undefined && takeKnown(readPath(record, destination), readPath(owner.snapshot, initial))) return;
       writePath(record, destination, value, owner.snapshot, initial);
       // Carry a binder clear through selection changes and concurrent canvas edits.
       // A sibling added on the canvas still owns its parent.
