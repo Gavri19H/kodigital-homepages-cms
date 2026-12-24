@@ -163,6 +163,11 @@ export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: 
   return inverseField(row, record, looks, selector, false);
 }
 
+/** Release 1 stored "Columns on desktop" of the plans as the desktop's key alone. It says what today's two keys say, so its choice is shown
+ *  and can be taken back; what is stored stays as it is until then. */
+const releasedForm = (row: MapRow, looks: Obj): Obj => row.control === "part-plan-cards/style/columns-on-desktop" && looks["place.layout@desktop"] !== undefined
+  && looks["place.layout"] === undefined ? { "place.layout": "stack", ...looks } : looks;
+
 export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean) {
   if (isRowMembership(row.binding)) return;
   const b = row.binding;
@@ -218,6 +223,8 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) trial(`own_${v.slice(1)}`);
   if (typeof v === "number") numberTrial(v);
   else if (v !== undefined) trial(v);
+  // One choice can be a part of another ("stacked" of "stacked, side by side on a computer"): the one that explains most is meant.
+  let found: { path: string; stored: unknown; look: LookValues } | undefined, most = 0;
   for (const t of tries) {
     const segs = t.path.split(".");
     if (member ? firstField?.key === "box.bar_colour" && !isFunnelColour(t.stored)
@@ -242,13 +249,16 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
     }
     if ((source || row.factor !== undefined || row.companions) && validateLook(candidate, scope).length) continue;
     if (Object.entries(expected).every(([role, keys]) => {
-      const stored = roleLooks(looks, role);
+      const stored = roleLooks(looks, role) && releasedForm(row, roleLooks(looks, role)!);
       return stored && Object.entries(keys).every(([k, x]) => Object.hasOwn(stored, k)
         && same(member && role === firstField?.role && k === firstField.key ? v : stored[k], x));
-    })) return member ? { path: member.path, stored: t.stored, look: { [firstField!.key]: { items: { [member.index]: v } } } }
-      : { ...t, look: expected[firstField?.role ?? row.role] as LookValues };
+    })) {
+      if (member) return { path: member.path, stored: t.stored, look: { [firstField!.key]: { items: { [member.index]: v } } } };
+      const keys = Object.values(expected).reduce((n, own) => n + Object.keys(own).length, 0);
+      if (keys > most) { most = keys; found = { ...t, look: expected[firstField?.role ?? row.role] as LookValues }; }
+    }
   }
-  return undefined;
+  return found;
 }
 
 /** A setting the page draws in its own markup (Content / Full) is out of force while the scope's looks hold a value that
@@ -549,6 +559,23 @@ function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]):
   return [...new Set([...looks[main] === undefined ? [] : [main], ...brought, ...partners, ...theirs])];
 }
 
+/** A Card's "Outline only" is a border as well, stored exactly like its own setting Border. Taking the background back leaves that border
+ *  to the Border setting, which the editor puts back in sight of the person at the same moment (inspector/engine.ts BRINGS). */
+const LEFT_TO_ANOTHER: Record<string, readonly string[]> = { "part-card/style/background": ["box.border.width", "box.border.style", "box.border.colour"] };
+
+/** What the last choice of `row` wrote and the new one does not: it would stay and be drawn under the new choice (side by side on a computer
+ *  under "One under another"). Only values that are still that choice's own, and never one that another setting of the part writes as well:
+ *  nobody can tell who set it. */
+function leftBehind(row: MapRow, looks: Obj | undefined, value: unknown, rows: readonly MapRow[]): string[] {
+  const next = row.look_kind === "preset" ? row.options[optionKey(value)] : undefined;
+  if (!looks || !next || !Object.keys(next).length) return [];
+  const stored = (key: string) => rowLookKey(row, key as never) as string;
+  const last = Object.values(row.options).filter(option => Object.entries(option).every(([key, own]) => same(own, looks[stored(key)])))
+    .sort((a, b) => Object.keys(b).length - Object.keys(a).length)[0] ?? {};
+  const others = rows.filter(other => other.control !== row.control).flatMap(other => rowKeys(other, row.role));
+  return Object.keys(last).filter(key => !Object.hasOwn(next, key)).map(stored).filter(key => !others.includes(key));
+}
+
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
  *  them); the same object when no edit could be planned. A refused number or bar colour stays in its old field, where
  *  the save's own check names it. Removed list items leave first, so the edits meet the list as it now is; then the list's
@@ -575,6 +602,23 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       if (look) own.look = look;
       else delete own.look;
       hand = Object.fromEntries(["box.pad.top", "box.pad.bottom"].flatMap(key => { const pad = roleLooks(look, row.role)?.[key]; return pad === undefined ? [] : [[key, pad]]; }));
+    }
+    if (nodePath && value === null && LEFT_TO_ANOTHER[row.control]) {
+      out = structuredClone(out);
+      const own = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, mine = rowKeys(row, row.role).filter(key => !LEFT_TO_ANOTHER[row.control]!.includes(key));
+      const look = mergedLooks(own.look, { [row.role]: Object.fromEntries(mine.map(key => [key, null])) } as never);
+      if (look) own.look = look;
+      else delete own.look;
+      continue;
+    }
+    if (nodePath && !selector) {
+      const was = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, looks = roleLooks(was.look, row.role), gone = leftBehind(row, looks && releasedForm(row, looks), value, partLookRows(was, rows));
+      if (gone.length) {
+        out = structuredClone(out);
+        const own = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, look = mergedLooks(own.look, { [row.role]: Object.fromEntries(gone.map(key => [key, null])) } as never);
+        if (look) own.look = look;
+        else delete own.look;
+      }
     }
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const plan = (content_json: Obj) => planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },

@@ -60,18 +60,35 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
   return out;
 }
 
+const PLAN_GAP = "motion.in.stagger_ms";
+/** Plan cards: "Columns on desktop" and "How plans come in", where the part stores one itself, count before a look that says the same
+ *  thing in other words, on the part, the funnel or the theme (release 1 stored them as looks). Drawn only, never stored; without
+ *  such a look, or without the part's own value, the same looks back. */
+function planSettingsFirst(node: Obj, own: Looks | undefined, others: readonly (Looks | undefined)[]): Looks | undefined {
+  const set = isObj(node.props) && isObj(node.props.plan_cards_look) ? node.props.plan_cards_look : undefined;
+  if (!set || lookEntryOf(PART_LOOK_TYPES, node) !== "part-plan-cards") return own;
+  const has = (key: string) => [own, ...others].some(looks => stores(looks, "answer_list", key)), list: Obj = {};
+  // It speaks of the desktop alone: whatever a look says for phones, or for every screen, stays on phones.
+  if ((set.columns_desktop === "side_side" || set.columns_desktop === "one_under_another") && (has("place.layout") || has("place.layout@desktop")))
+    list["place.layout@desktop"] = set.columns_desktop === "side_side" ? "row" : "stack";
+  // The part's own reveal is drawn by the plans themselves (l9/client/style.ts): the look's wait between them goes.
+  if ((set.plans_in === "together" || set.plans_in === "one_by_one") && has(PLAN_GAP)) list[PLAN_GAP] = 0;
+  if (!Object.keys(list).length) return own;
+  return { ...own, answer_list: { ...(isObj(own?.answer_list) ? own!.answer_list : {}), ...list } } as Looks;
+}
+
 /** Part level: the component nodes (children walked) with their old fields drawn at part precedence where the saved
  *  theme or the funnel's own looks store the same key; the same array when nothing applies. */
 export function nodesWithOldLooks<T>(nodes: readonly T[], levels: { saved?: Looks; funnel?: Looks }): T[] {
   const list = nodes as T[];
-  if (!levels.saved && !levels.funnel) return list;
   let changed = false;
   const next = list.map(node => {
     if (!isObj(node)) return node;
     const children = Array.isArray(node.children) ? nodesWithOldLooks(node.children, levels) : node.children;
     const own = isObj(node.look) ? node.look as Looks : undefined;
-    const look = liftOldFields(own, "part", [levels.saved, levels.funnel],
+    const lifted = !levels.saved && !levels.funnel ? own : liftOldFields(own, "part", [levels.saved, levels.funnel],
       { savedTheme: levels.saved, funnelTheme: levels.funnel, node: own, old: { part: { node } } }, partLookRows(node, undefined, false)); // an older dragged height is drawn as it was
+    const look = planSettingsFirst(node, lifted, [levels.saved, levels.funnel]);
     if (look === own && children === node.children) return node;
     changed = true;
     return { ...node, ...(look !== own && { look }), ...(children !== node.children && { children }) } as T;
@@ -81,7 +98,8 @@ export function nodesWithOldLooks<T>(nodes: readonly T[], levels: { saved?: Look
 
 /** A stored section content_json with nodesWithOldLooks applied; the same string when nothing applies. */
 export function contentJsonWithOldLooks(contentJson: unknown, levels: { saved?: Looks; funnel?: Looks }): unknown {
-  if (typeof contentJson !== "string" || (!levels.saved && !levels.funnel)) return contentJson;
+  if (typeof contentJson !== "string"
+    || (!levels.saved && !levels.funnel && !(contentJson.includes('"plan_cards_look"') && contentJson.includes('"look"')))) return contentJson;
   let content: unknown;
   try { content = JSON.parse(contentJson); } catch { return contentJson; }
   if (!isObj(content) || !Array.isArray(content.components)) return contentJson;

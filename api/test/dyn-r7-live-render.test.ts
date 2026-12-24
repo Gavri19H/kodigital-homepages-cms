@@ -91,6 +91,7 @@ const liveAssets = {
   "r6-p11.4605f354.js": "r6-p11.cdfc46ce.js",
   "r6-p11.898939ef.js": "r6-p11.cdfc46ce.js",
   "reviews.12732e33.js": "reviews.b2d2d34a.js",
+  "l6-charts.0846c916.js": "l6-charts.752922c2.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private

@@ -359,7 +359,8 @@ registerDrawer("line", ctx => {
         transform: "translate(-50%,-100%)", textShadow: "0 0 3px " + color("card_background") }
         : { marginTop: "var(--lg-space-xs)", fontSize: "1.75em" }),
     });
-    if (ctx.chart?.running_px) running.style.fontSize = ctx.chart.running_px + "px";
+    // Its own size counts before a size for all words of the chart, which is a look and written as !important.
+    if (ctx.chart?.running_px) running.style.setProperty("font-size", ctx.chart.running_px + "px", "important");
   }
   let runningShown: number | undefined;
   function ride(progress: number, time: number) {
