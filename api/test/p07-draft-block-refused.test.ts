@@ -252,7 +252,7 @@ it("a live funnel stays live when the check and the read 'is it live' both fail"
   await json("PUT", enable, { ...turnOn, slug: "new-address" });
 });
 
-// S0, 24 December (row 3872): visitors see an empty box where a picture part has no picture, and Checks said nothing.
+// S0, 24 December (row 3872) and O28: visitors see nothing where a picture part has no picture, and Checks said nothing.
 it("names every picture without an image, as a warning, and nothing else", async () => {
   const picture = (question_id: string, props: Record<string, unknown>) => ({ type: "ImageBlock", question_id, props: { alt: "", ...props } });
   const broken = await section("Pictures", [
@@ -263,9 +263,21 @@ it("names every picture without an image, as a warning, and nothing else", async
   await place(broken);
   const verdict = await check(), found = row(verdict.problems, "empty_picture");
   expect(found.map(p => [p.path.split(".").pop(), p.severity, p.message])).toEqual(["pending", "inside"].map(id =>
-    [id, "warning", "This picture has no image yet; visitors see an empty box"]));
+    [id, "warning", "This picture has no image yet; visitors see nothing here"]));
   const { findings } = await json<{ findings: { rule: string; qid?: string }[] }>("GET", "/dyn/check/section/" + broken.public_id);
   expect(findings.filter(f => f.rule === "empty_picture").map(f => f.qid)).toEqual(["pending", "inside"]);
   await json("PUT", enable, turnOn);
   expect(await isOn()).toBe(true);
+});
+
+it("names a picture answer, a Before/after and a video once each; not a button answer's leftover field, not a part hidden on this screen", async () => {
+  const answers = (type: string, question_id: string, refs: string[]) => ({ type, question_id, internal_field: question_id, answer_type: "enum", required: false, props: { label: "Pick" },
+    choices: refs.map((imageMediaId, i) => ({ label: "Answer " + i, value: "v" + i, analytics_id: "v" + i, imageMediaId, image_alt: "Answer " + i })) });
+  const picture = (question_id: string, dyn?: object) => ({ type: "ImageBlock", question_id, props: { alt: "", logoMediaId: "__pending__", ...(dyn && { dyn }) } });
+  await place(await section("Pictures", [answers("ImageCardAnswerGrid", "two", ["__pending__", "a.webp", "__pending__"]), answers("ImageCardAnswerGrid", "one", ["a.webp", "__pending__"]),
+    answers("ImageCardAnswerGrid", "all", ["a.webp", "b.webp"]), answers("ButtonAnswerGroup", "buttons", ["__pending__", "__pending__"]),
+    picture("compare", { compare: { right: "b.webp" } }), picture("off", { hidden: true }), next]));
+  expect(row((await check()).problems, "empty_picture").map(p => [p.path.split(".").pop(), p.severity, p.message])).toEqual([
+    ["two", "warning", "2 answers have no picture yet; visitors see only their words"], ["one", "warning", "One answer has no picture yet; visitors see only its words"],
+    ["compare", "warning", "This Before/after has no left picture yet; visitors see nothing here"]]);
 });
