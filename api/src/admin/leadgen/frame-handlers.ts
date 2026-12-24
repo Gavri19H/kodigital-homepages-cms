@@ -65,7 +65,7 @@ import { bindingHomes } from "../../public/leadgen/look/project";
 import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownAt, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
@@ -421,6 +421,10 @@ async function showFrameLooks(
     // The theme, not the funnel, sets the same width in another way, which this box cannot show.
     else if (row.look_kind === "value" && withoutReplaced(before, saved, [row]) !== before
       && withoutReplaced(before, own, [row]) === before) themeWidth.add(row.control);
+  }
+  for (const row of unmatched.size ? otherFrameRows : []) {
+    const at = shownAt(row, stored, looks);
+    if (at) setField(effective, bindingHomes(row)[0]!, at.computers || at.phones);
   }
   projection["effective_frame"] = effective;
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];

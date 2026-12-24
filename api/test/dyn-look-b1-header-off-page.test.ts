@@ -59,6 +59,44 @@ async function save() {
 }
 
 describe.each(WIDTHS)("in the editor at %i", width => {
+  it.each([["computers", "@desktop", 1280, "Shown on computers, hidden on phones."], ["phones", "@phone", 390, "Shown on phones, hidden on computers."]] as const)(
+    "off with a value of the funnel's own for %s: the switch says where it is shown; pressed off twice, saved and loaded, it is off everywhere", async (_name, at, there, line) => {
+      const mixed = { header_row: { "box.visible": false, ["box.visible" + at]: true } };
+      const says = async () => { const note = box("show-the-header").locator("[data-insp-in-force]"); return await note.count() && await note.isVisible() ? await note.textContent() : ""; };
+      const turn = (on: boolean) => box("show-the-header").locator("input").first().evaluate((e: any, v) => { if (e.checked !== v) e.click(); }, on);
+      store("nothing", {}, mixed);
+      const before = await seen();
+      expect([before[there] !== null, before[there === 390 ? 1280 : 390]]).toEqual([true, null]);
+      await open(width);
+      expect([await shows(), await says()]).toEqual([true, line]);
+      expect(looks(), "opening stores nothing").toEqual(mixed);
+      // Off and on again before a save: as it was, and the line is back.
+      await turn(false);
+      expect(await says()).toBe("");
+      await turn(true);
+      expect(await says()).toBe(line);
+      // Another setting alone.
+      await box("alignment").locator('[data-insp-option="Right"]').first().evaluate((e: any) => e.click());
+      await save();
+      expect(looks()).toEqual({ header_row: { ...mixed.header_row, "place.content_align": "right" } });
+      await open(width);
+      expect([await shows(), await says()]).toEqual([true, line]);
+      for (let time = 0; time < 2; time++) {
+        await turn(false);
+        await save();
+        expect(looks()).toEqual({ header_row: { "box.visible": false, "place.content_align": "right" } });
+        expect(await seen()).toEqual({ 390: null, 1280: null });
+        await open(width);
+        expect([await shows(), await says()]).toEqual([false, ""]);
+        if (time) break;
+        await turn(true);
+        await save();
+        const on = await seen();
+        expect([on[390] !== null, on[1280] !== null]).toEqual([true, true]);
+        await open(width);
+      }
+    }, 240_000);
+
   it("Off is off on phones and computers, also after loading again; On again brings the header back", async () => {
     store("shown");
     const before = await seen();
