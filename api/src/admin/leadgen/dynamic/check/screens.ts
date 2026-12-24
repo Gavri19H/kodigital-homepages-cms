@@ -21,7 +21,7 @@ function readableCondition(condition: unknown): condition is L12ScreenCondition 
   }
 }
 
-function screenRules(model: CheckModel): Map<string, L12ScreenRule> {
+export function screenRules(model: CheckModel): Map<string, L12ScreenRule> {
   const rules = new Map<string, L12ScreenRule>();
   const flow = model?.areas?.flow as L12Settings | null | undefined;
   if (!Array.isArray(flow?.screens)) return rules;
