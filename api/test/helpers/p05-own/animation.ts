@@ -48,7 +48,7 @@ const typed = (...values: string[]): Play => ({ act: async page => { for (const 
 
 const QUESTION = /Question$|FieldsGroup$|Grid$|Group$|^TwoButton/;
 const mustAnswer = (part: Obj): void => {
-  for (const n of [part, ...(part.children ?? []) as Obj[]]) if (n === part || QUESTION.test(n.type)) { if (QUESTION.test(n.type)) n.required = true; if (n.props) delete n.props.defaultValue; }
+  for (const n of [part, ...(part.children ?? []) as Obj[]]) if (n === part || QUESTION.test(n.type)) { if (QUESTION.test(n.type) && n.type !== "QuestionGrid") n.required = true; if (n.props) delete n.props.defaultValue; }
 };
 const chart = (part: Obj, props: Obj) => { for (const [k, v] of Object.entries(props)) part.props[k] = v && typeof v === "object" && !Array.isArray(v) && part.props[k] ? { ...part.props[k], ...v } : v; };
 const dyn = (part: Obj, add: Obj) => { part.props = { ...part.props, dyn: { ...part.props?.dyn, ...structuredClone(add) } }; };
@@ -64,6 +64,7 @@ export const animation: OwnFamily = {
     "part-trust/animation/logos": [{ type: "LogoStrip", props: { logos: ["One", "Two", "Three"].map(alt => ({ mediaId: "allparts/right.webp", alt })) } }], // offered on a row of logos only
   },
   prepare: [
+    [/^part-in-page-progress\//, part => { part.props = { step_names: ["Start", "Review", "Finish"], ...part.props }; }],
     [/^part-(?!tick-box).*\/when-the-answer-is-wrong$/, mustAnswer],
     [/^part-tick-box\//, part => { dyn(part, { tick_box: { must_tick: true } }); delete part.props.defaultValue; }],
     [/^part-bars-chart\//, part => chart(part, { bars: { items: BARS }, fill: { show: "number" } })],
@@ -100,6 +101,8 @@ export const animation: OwnFamily = {
       { name: "when the part above finishes", press: [["animation/starts", "When the part above finishes"]] }]],
   ],
   values: [
+    // A story is always a deck of slides: its default names the deck and no change of its own.
+    [/^part-story\/animation\/slide-change$/, { "Funnel default": [{ path: "props.dyn.show_as.mode", value: "slides" }, { path: "props.dyn.show_as.transition", value: null }] }],
     // The gap beside "One by one" stands at 0.3 on the panel, and a press stores what the panel shows.
     [/^part-card\/animation\/parts-inside-appear$/, { "One by one": [{ path: "props.dyn.limit.reveal", value: "one_by_one" }, { path: "props.dyn.limit.gap_s", value: 0.3 }],
       "All at once": [{ path: "props.dyn.limit.reveal", value: null }, { path: "props.dyn.limit.gap_s", value: null }] }],
