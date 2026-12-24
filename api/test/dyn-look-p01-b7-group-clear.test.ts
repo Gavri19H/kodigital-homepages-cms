@@ -1,7 +1,7 @@
 // B7-5 · Part defaults / Buttons and Cards / Background. Read the committed
 // funnel after the real PUT, including the interval before a batch rolls back.
 import { describe, expect, it, onTestFinished } from "vitest";
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
 import { parse } from "postcss";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import admin from "../src/admin/router";
@@ -178,17 +178,17 @@ function visitorFunnel(initial: object) {
   const next = { id: "next", question_id: "next", type: "ContinueButton", props: { label: "Next" } };
   e.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
     .run(JSON.stringify({ components: [next] }), SEC.a);
-  async function page() {
-    const visitor = await todayRenderer();
-    const row = e.db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as {
-      id: number; quote_id: number; theme_json: string;
-    };
-    const variant = e.db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ?").get(row.id);
-    const site = { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id };
-    const input = await visitor.resolve(e.bindings.DB, site, row, variant);
-    return visitor.page(input, await getThemeRecord(e.bindings.CACHE, JSON.parse(row.theme_json).theme_id));
-  }
-  return { ...e, page };
+  return { ...e, page: () => pageOf(e) };
+}
+async function pageOf(e: ReturnType<typeof funnel>) {
+  const visitor = await todayRenderer();
+  const row = e.db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as {
+    id: number; quote_id: number; theme_json: string;
+  };
+  const variant = e.db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ?").get(row.id);
+  const site = { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id };
+  const input = await visitor.resolve(e.bindings.DB, site, row, variant);
+  return visitor.page(input, await getThemeRecord(e.bindings.CACHE, JSON.parse(row.theme_json).theme_id));
 }
 
 // Read the primary button rule and Continue's background fallback from the visitor styles.
@@ -207,17 +207,49 @@ function buttonStyle(html: string) {
   return style;
 }
 
+/** One page at one width; every outside address is blocked. */
+async function openPage(browser: Browser, html: string, width: number) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  await page.route("**/*", route => new URL(route.request().url()).pathname === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+  await page.goto("https://sample.invalid/");
+  return page;
+}
+
 /** The colours a visitor sees: the question card, and the frame's box behind it. */
 async function drawnColours(html: string, width: number) {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
-    await page.route("**/*", route => new URL(route.request().url()).pathname === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
-    await page.goto("https://sample.invalid/");
+    const page = await openPage(browser, html, width);
     const colour = (selector: string) => page.locator(selector).first().evaluate(el => (globalThis as any).getComputedStyle(el).backgroundColor as string);
     return { card: await colour(".lg-question-card"), box: await colour('[data-frame-region="section_slot"]') };
   } finally { await browser.close(); }
 }
+
+// S0, 24 Dec (REQUESTS 3361): the saved theme of a live funnel holds card values: the theme's card colour, no border, large
+// corners, no shadow. A colour on the funnel's box must not touch such a card.
+it("a saved theme's own card stays as it is when the funnel's box gets a colour", async () => {
+  const cards = { background_role: "card_background", border_width_px: 0, radius: "lg", shadow: "none" };
+  const e = funnel({ theme_id: theme.id, engine: "dyn" }, { ...theme, card_defaults: cards } as typeof theme);
+  e.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?").run(JSON.stringify({ version: 1, template: "centered", section_slot: { card: "card" } }));
+  const drawn = async (width: number) => {
+    const html = await pageOf(e), browser = await chromium.launch();
+    try {
+      const page = await openPage(browser, html, width);
+      const style = (selector: string, names: string[]) => page.locator(selector).first().evaluate((el, all) => {
+        const css = (globalThis as any).getComputedStyle(el);
+        return Object.fromEntries(all.map(name => [name, css.getPropertyValue(name) as string]));
+      }, names);
+      return { card: await style(".lg-question-card", ["background-color", "border-top-width", "border-top-left-radius", "box-shadow", "padding-top", "color"]),
+        box: await style('[data-frame-region="section_slot"]', ["background-color"]) };
+    } finally { await browser.close(); }
+  };
+  const phone = await drawn(390), desktop = await drawn(1280);
+  expect(desktop.card).toMatchObject({ "background-color": "rgb(238, 238, 238)", "border-top-width": "0px", "border-top-left-radius": "14px", "box-shadow": "none" });
+  await e.panel("column", { "box.fill.colour": "#123456" });
+  const box = { "background-color": "rgb(18, 52, 86)" };
+  expect(await drawn(390)).toEqual({ card: phone.card, box });
+  expect(await drawn(1280)).toEqual({ card: desktop.card, box });
+});
 
 describe.each(["saveLooks", "plan"])("B7 · clear through %s", route => {
   it.each([false, true])("inherits the saved background with own padding = %s", async padded => {

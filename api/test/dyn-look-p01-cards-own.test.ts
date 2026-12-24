@@ -38,6 +38,29 @@ const frames = [{ card: "card" }, { card: "bare" }, { card: "card", max_width_px
 const columnCss = "background-color:#326478!important;border-width:3px!important;border-color:#486273!important;" +
   "border-radius:11px!important;box-shadow:0px 0px 13px 0px currentColor!important;padding-top:19px!important;margin-top:9px!important";
 
+// The box beside a card setting. S0, 24 Dec: (3352) a colour on the box leaves a card with a background of its OWN alone,
+// only a card without one stays see-through (X41); (3356, contract D9) a funnel's own card setting beats the SAVED THEME's
+// Column look for the same value, and nothing else of the box. At one and the same level the Column look counts.
+const nearer: Record<string, [string, string]> = {
+  background: ["background-color:#326478", "background-color:var(--lg-dyn-role-accent)"],
+  border: ["border-color:#486273", "border-color:var(--lg-dyn-role-accent)"],
+  corners: ["border-radius:11px", "border-radius:var(--lg-radius-xl)"],
+  shadow: ["box-shadow:0px 0px 13px 0px", "box-shadow:0px 0px 0px 0px"],
+  "exact-sizes/padding": ["padding-top:19px", "padding-top:23px"],
+  "exact-sizes/margin": ["margin-top:9px", "margin-top:17px"],
+  "exact-sizes/border-thickness": ["border-width:3px", "border-width:5px"],
+  "exact-sizes/corner-radius": ["border-radius:11px", "border-radius:21px"],
+};
+const seeThrough = ".lg-question-card){background:none!important}";
+function boxBeside(slot: string[], name: string, funnelOverTheme: boolean): string[] {
+  const [from, to] = nearer[name]!, box = `{${columnCss}}`;
+  expect(columnCss.split(from)).toHaveLength(2);
+  expect(slot.filter(rule => rule.endsWith(box))).toHaveLength(1);
+  expect(slot.filter(rule => rule.endsWith(seeThrough))).toHaveLength(1);
+  return slot.filter(rule => name !== "background" || !rule.endsWith(seeThrough))
+    .map(rule => funnelOverTheme && rule.endsWith(box) ? rule.replace(from, to) : rule);
+}
+
 function drawing(html: string, card: string, dyn: boolean) {
   expect(html.includes('id="lg-dyn-theme"')).toBe(dyn);
   expect(html.includes(`class="lg-frame-region lg-frame-slot lg-frame-slot--${card} `)).toBe(true);
@@ -158,13 +181,13 @@ describe.each(["funnel", "theme"] as const)("%s · Cards", scope => {
       current: saved ? original.theme : { theme: original.funnel },
     })).toThrow("keeps its own save");
 
-    // A saved Column must not pick up the funnel's old fields at higher precedence.
+    // Beside the saved theme's Column the funnel's own card setting counts for its value, the theme's own doesn't.
     const withLook = fixture(saved, true, true), alone = await withLook.read(), page = await withLook.draw();
     expect(page.slot.join("")).toContain(`.lg-frame-region[data-frame-region="section_slot"]{${columnCss}}`);
     expect(page.slot.join("")).toContain(".lg-question-card){background:none!important}");
     const beside = await withLook.press(id, value);
     expect(JSON.stringify(beside.theme?.looks)).toBe(JSON.stringify({ column }));
-    expect.soft((await withLook.draw()).slot).toEqual(page.slot);
+    expect.soft((await withLook.draw()).slot).toEqual(boxBeside(page.slot, name, !saved));
     expect(await withLook.press(id, null)).toEqual(alone);
     expect(await withLook.draw()).toEqual(page);
 
@@ -174,11 +197,11 @@ describe.each(["funnel", "theme"] as const)("%s · Cards", scope => {
     expect.soft(proposed[scope].card_defaults).toEqual(card_defaults);
     expect(proposed.funnel.looks).toEqual({ column });
     const bytes = JSON.stringify(proposed.funnel.looks);
-    expect((await editor.draw()).slot).toEqual(page.slot);
+    expect((await editor.draw()).slot).toEqual(boxBeside(page.slot, name, false));
     const cleared = await editor.press(id, null);
     expect(JSON.stringify(cleared.funnel.looks)).toBe(bytes);
     expect(await editor.draw()).toEqual(page);
     expect(JSON.stringify((await editor.press(id, value)).funnel.looks)).toBe(bytes);
-    expect((await editor.draw()).slot).toEqual(page.slot);
+    expect((await editor.draw()).slot).toEqual(boxBeside(page.slot, name, false));
   });
 });
