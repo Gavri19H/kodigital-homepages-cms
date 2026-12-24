@@ -1,5 +1,6 @@
 import { registerDynAdminRoute, registerDynSectionField } from "../registry";
 import { validateSectionContent } from "../../components/content-schema";
+import { withoutGaps } from "../shared/unfinished";
 import { validateAccountSettings } from "./settings";
 
 import { FLOW_PATH, patchRegistrationFlow } from "./flow";
@@ -8,7 +9,7 @@ export function register(): void {
   registerDynAdminRoute({ lane: "r6-p14", method: "POST", path: "r6-p14/check-form", async handler(c) {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== "object") return c.json({ error: "Enter a registration form." }, 400);
-    const issue = validateSectionContent(body.content, body.continue_mode).errors[0] ?? validateAccountSettings(body.settings)[0];
+    const issue = validateSectionContent(withoutGaps(body.content), body.continue_mode).errors[0] ?? validateAccountSettings(body.settings)[0];
     return issue ? c.json({ error: issue.message }, 400) : c.json({ valid: true });
   } });
   registerDynAdminRoute({ lane: "r6-p14", method: "PATCH", path: FLOW_PATH, handler: patchRegistrationFlow,

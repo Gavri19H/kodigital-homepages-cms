@@ -42,6 +42,7 @@ import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPic
 import { iconListOption, iconListTextUnused, isPictureRadius, stickOption, type IconListOptions } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
+import { finishedPart, isUnfinished, partGaps } from "../dynamic/shared/unfinished";
 import { lookAttrs } from "../look/css";
 import { effectiveLook } from "../look/project";
 import type { Looks } from "../look/shape";
@@ -6150,6 +6151,16 @@ function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState
     `Hidden on this screen${text ? " · " + esc(text) : ""}</div>`;
 }
 
+/** What stands for a part the page leaves out (hidden on this screen, or not filled in yet): nothing, and a line to pick it by in the
+ *  editor's canvas. Undefined = the part is drawn. */
+function leftOutMarkup(node: DynamicComponentNode, state?: SectionRenderState): string | undefined {
+  if (isHiddenPart(node)) return hiddenPartMarkup(node, state);
+  if (!isUnfinished(node)) return undefined;
+  if (state?.ctx?.studio_hidden_buttons !== true) return "";
+  return `<div data-lg-studio-unfinished${attr("data-component-type", node.type)}${attr("data-question-id", node.question_id)}` +
+    ` style="padding:14px 12px;border:1px dashed currentColor;border-radius:8px;opacity:.7;text-align:center">${esc(partGaps(node)?.says[0])}</div>`;
+}
+
 // R5-C: the l2-media pack (dynamic/l2/client/media.ts) puts each answer's emoji,
 // icon or picture into its button on visitor pages and in Play. The Studio's
 // script-free previews render inside withPlainMediaUrls and never run that pack,
@@ -6194,8 +6205,13 @@ export function renderComponent(
 ): string {
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
-  if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
+  const leftOut = leftOutMarkup(raw, state);
+  if (leftOut !== undefined) return leftOut;
   const marker = state?.partMarkers?.get(raw);
+  // A list is drawn without the rows that have no words yet; its place in the section is still the stored part's.
+  const stored = raw, storedId = partId;
+  raw = finishedPart(raw);
+  if (raw !== stored && storedId) partId = part => storedId(part === raw ? stored : part);
   const node = raw as LeadgenComponentNode;
   const markup = sayEmptyFirstPicture(raw, renderComponentMarkup(raw, design, depth, state, partId, placement === "row"), design, state?.ctx);
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
@@ -6823,7 +6839,8 @@ function renderVisibleNodes(
   // (renderPlacedSiblings' fast path === map(renderOne).join("")).
   const renderOne = (node: LeadgenComponentNode, placement: SiblingPlacement): string => {
     if (typeof node !== "object" || node === null) return "";
-    if (isHiddenPart(node)) return hiddenPartMarkup(node, state);
+    const leftOut = isHiddenPart(node) || state?.ctx?.studio_hidden_buttons === true ? leftOutMarkup(node, state) : undefined;
+    if (leftOut !== undefined) return leftOut;
     // R2 P1 §① the QUESTION grid: a real component (unlike a §8.5 layout
     // container it IS projected into /lg/config), but for THIS walk it behaves
     // like one — flattenComponents never yields the container itself, so its
@@ -6838,7 +6855,7 @@ function renderVisibleNodes(
         typeof child === "object" &&
         child !== null &&
         typeof child.question_id === "string" &&
-        (visibleIds.has(child.question_id) || (state?.ctx?.studio_hidden_buttons === true && isHiddenPart(child)))
+        (visibleIds.has(child.question_id) || (state?.ctx?.studio_hidden_buttons === true && leftOutMarkup(child, state) !== undefined))
           ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state, partId, childPlacement))
           : "",
       );
