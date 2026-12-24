@@ -3357,8 +3357,8 @@ export const quoteRulesScript = (v2: boolean): string => `(function () {
   var cardsEl = qs(listEl, '[data-qr-cards]');
   var editingPublicId = null;   // null when creating
 ${v2 ? `  var openedBody = null;        // the open rule as the window showed it
-  var saving = false;           // a second press never makes a second rule
-  function saved() { saving = false; }
+  var dialog = null;            // this opening of the window: a second press never makes a second rule, and an answer
+                                // that comes after it was closed never touches the next one
   var openedRule = null; // the same rule as it was stored then
   ${CHANGED_ONLY}
   ${RULE_CLASH}
@@ -3770,9 +3770,9 @@ ${v2 ? `  var openedBody = null;        // the open rule as the window showed it
       try { mountedConditions = window.lgRulesBuilder.mount(mount, raw, outEl, { fields: combinedFields(), match: currentMatchMode() }); } catch (e) { mountedConditions = null; }
     }
     updateLive();
-${v2 ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n" : ""}    modal.hidden = false;
+${v2 ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n    dialog = { saving: false };\n" : ""}    modal.hidden = false;
   }
-  function closeModal() { modal.hidden = true; editingPublicId = null; }
+  function closeModal() { modal.hidden = true; editingPublicId = null;${v2 ? " dialog = null;" : ""} }
 
   function setMatchMode(mode) {
     var items = qsa(qs(modal, '[data-qr-matchmode]'), '[data-qr-match]');
@@ -3862,17 +3862,19 @@ ${v2 ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? J
     var body = ${v2 ? "lgChangedOnly(collectBody(), openedBody)" : "collectBody()"};
     var url = editingPublicId ? (API + '/routing-rules/' + encodeURIComponent(editingPublicId)) : (API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
-${v2 ? `    if (saving) { return; }
-    saving = true;
+${v2 ? `    if (!dialog || dialog.saving) { return; }
+    var mine = dialog;
+    mine.saving = true;
+    function said(text, closed) { if (mine === dialog) { showErr(text); } else { showRailErr(closed || 'The rule was not saved. ' + text); } }
     (openedRule ? lgRuleClash(API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules', openedRule, body) : Promise.resolve(false)).then(function (clash) {
-      if (clash) { showErr('Someone else changed this setting. Save again to use yours.'); return; }
+      if (clash) { said('Someone else changed this setting. Save again to use yours.', 'The rule was not saved: someone else changed this setting.'); return; }
       return ` : "    "}fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
       .then(function (res) {
-        if (res.status === 404 && editingPublicId) { showErr(RULE_GONE_TEXT); refetch(); return; }
-        if (!res.ok) { showErr(errorText(res.body) || ('Save failed (' + res.status + ').')); return; }
-        cardErr = null; showRailErr(''); closeModal(); refetch();
-      }${v2 ? ");\n    }).then(null" : ""}, function () { showErr('Network error saving the rule.'); })${v2 ? ".then(saved, saved)" : ""};
+        if (res.status === 404 && ${v2 ? "method === 'PATCH'" : "editingPublicId"}) { ${v2 ? "said" : "showErr"}(RULE_GONE_TEXT); refetch(); return; }
+        if (!res.ok) { ${v2 ? "said" : "showErr"}(errorText(res.body) || ('Save failed (' + res.status + ').')); return; }
+        cardErr = null; showRailErr(''); ${v2 ? "if (mine === dialog) { closeModal(); }" : "closeModal();"} refetch();
+      }${v2 ? ");\n    }).then(null" : ""}, function () { ${v2 ? "said('Network error saving the rule.', 'The answer to the last rule save was lost. Reload to see what is stored.')" : "showErr('Network error saving the rule.')"}; })${v2 ? ".then(function () { mine.saving = false; })" : ""};
   }
   // OWNER 2026-09-27 (Ido): the API answers {error:"Validation failed",
   // fields:{feed_name:"…"}} and this used to print only the bare "Validation
@@ -4199,8 +4201,9 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
   var currentRules = [];
   var editingPublicId = null; // null while creating
 ${allowFallback ? `  var openedBody = null; // the open rule as the window showed it
-  var saving = false; // a second press never makes a second rule
-  function saved() { saving = false; }
+  // This opening of the dialog: a second press never makes a second rule, and an answer that comes after it was closed
+  // never touches the next one.
+  var dialog = null;
   var openedRule = null; // the same rule as it was stored then
   ${CHANGED_ONLY}
   ${RULE_CLASH}
@@ -4618,7 +4621,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
     condOut.value = raw;
     if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
     mountedConditions = null;
-${allowFallback ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n" : ""}    modal.hidden = false;
+${allowFallback ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n    dialog = { saving: false };\n" : ""}    modal.hidden = false;
     var mountFor = currentVariantPub;
     loadVariantFields(mountFor, function (fields) {
       if (mountFor !== currentVariantPub || modal.hidden) { return; }
@@ -4629,7 +4632,7 @@ ${allowFallback ? "        if (openedBody) { openedBody.conditions_json = parseC
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });
   }
-  function closeModal() { modal.hidden = true; editingPublicId = null; }
+  function closeModal() { modal.hidden = true; editingPublicId = null;${allowFallback ? " dialog = null;" : ""} }
 
   function collectBody() {
     var body = {
@@ -4683,17 +4686,19 @@ ${allowFallback ? "        if (openedBody) { openedBody.conditions_json = parseC
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
-${allowFallback ? `    if (saving) { return; }
-    saving = true;
+${allowFallback ? `    if (!dialog || dialog.saving) { return; }
+    var mine = dialog;
+    mine.saving = true;
+    function said(text, closed) { if (mine === dialog) { showModalError(text); } else { showTopError(closed || 'The rule was not saved. ' + text); } }
     body = lgChangedOnly(body, openedBody);
     (openedRule ? lgRuleClash(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules', openedRule, body) : Promise.resolve(false)).then(function (clash) {
-      if (clash) { showModalError('Someone else changed this setting. Save again to use yours.'); return; }
+      if (clash) { said('Someone else changed this setting. Save again to use yours.', 'The rule was not saved: someone else changed this setting.'); return; }
       return ` : "    "}fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
-        if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; }
-        closeModal(); refetchRules();
-      }${allowFallback ? ");\n    }).then(null" : ""}, function () { showModalError('Network error saving the rule.'); })${allowFallback ? ".then(saved, saved)" : ""};
+        if (!res.ok) { ${allowFallback ? "said" : "showModalError"}(fieldsErrorText(res.body)); return; }
+        ${allowFallback ? "if (mine === dialog) { closeModal(); }" : "closeModal();"} refetchRules();
+      }${allowFallback ? ");\n    }).then(null" : ""}, function () { ${allowFallback ? "said('Network error saving the rule.', 'The answer to the last rule save was lost. Reload to see what is stored.')" : "showModalError('Network error saving the rule.')"}; })${allowFallback ? ".then(function () { mine.saving = false; })" : ""};
   }
   function deleteFromModal() {
     if (!editingPublicId) { closeModal(); return; }
