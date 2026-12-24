@@ -9,6 +9,8 @@ const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !
 
 function isMarkup(role: string, key: string): boolean {
   if (frameDrawn(role, key)) return true;
+  // The counting players read the part's own count_up (highlight/client/pack.ts, l3/client/count-up.ts), no style value.
+  if (key.startsWith("motion.count.")) return true;
   const spec = lookSpecOf(key);
   return typeof spec === "object" && spec.reader === "markup";
 }
