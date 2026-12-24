@@ -75,7 +75,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => page.locator('[data-outline-row="part"][aria-pressed="true"], [data-outline-selected][data-outline-qid]').count()).toBe(0);
   };
   /** What stands in the picture, as the browser draws it: places as a share of the picture, colours as computed. */
-  const drawn = (scope: ReturnType<Page["frameLocator"]>, id: string) => scope.locator(`[data-question-id="${id}"] [data-lg-compare]`).first().evaluate((box: any) => {
+  const drawn = (scope: ReturnType<Page["frameLocator"]>, id: string) => scope.locator("body").evaluate((body: any, id) => {
+    // Found and read in one go: a redraw of the canvas in between would leave the old, detached picture in the hand.
+    const box = body.querySelector(`[data-question-id="${id}"] [data-lg-compare]`);
+    if (!box) throw new Error("no comparison drawn for " + id);
     const w = box.ownerDocument.defaultView, all = box.getBoundingClientRect(), pictures = Array.from(box.querySelectorAll("img")) as any[];
     const handle = box.querySelector("[data-lg-compare-handle]"), knob = handle?.querySelector("span"), at = handle?.getBoundingClientRect();
     return { size: [Math.round(all.width), Math.round(all.height)], pictures: pictures.map(p => p.getAttribute("src").replace(/^.*2026/, "2026")),
@@ -83,7 +86,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       handle: handle && { at: Math.round((at.left + at.width / 2 - all.left) / all.width * 100), line: w.getComputedStyle(handle).backgroundColor,
         knob: w.getComputedStyle(knob).backgroundColor, sign: w.getComputedStyle(knob).color, height: Math.round(at.height) },
       words: Array.from(box.querySelectorAll("small,strong,[data-lg-compare-chips] span")).filter((el: any) => !el.hidden).map((el: any) => el.textContent) };
-  });
+  }, id);
   const cases: Record<string, Obj> = {
     plain: {}, colour: { handle_colour: "accent" }, start: { start: 20 }, both: { handle_colour: "own_aa2200", start: 80, left_label: "Now", right_label: "Goal", left_chips: ["Fast"] },
     hint: { handle_hint: "wiggles_until_first_touch" }, pair: { look: "side_by_side", left_caption: "One" }, tall: { height_px: 180, gradient: true, right_caption: "After" }, square: { shape: "square" },

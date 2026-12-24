@@ -902,6 +902,8 @@ export const module: StudioModule = {
     });
     // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
     // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
+    // The page colours its body, not only the box in it: a margin of that box shows the page's colour, not the frame's white.
+    function pageColour(value) { return /^[#a-z0-9(),.% -]+$/i.test(value || '') ? 'body{background-color:' + value + '}' : ''; }
     function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin, place) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
@@ -1328,7 +1330,7 @@ export const module: StudioModule = {
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
-                  reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css, mode === 'sample' && !options.alone,
+                  reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, pageColour(reply.page_background) + (reply.screen_css || ''), mode === 'sample' && !options.alone,
                   reply.page_margin && (!frameToggle || frameToggle.checked), place);
               });
             });

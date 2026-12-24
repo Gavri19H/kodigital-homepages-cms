@@ -22,6 +22,8 @@ const ids = (nodes: Obj[]): string[] => nodes.flatMap(n => [n.question_id, ...id
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("a new part lands where a person sees it, at %i", width => {
   let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, screen = "", parts: Obj[] = [];
+  /** Set: the canvas' redraw waits for it. */
+  let redraw: Promise<void> | undefined;
   let ask: (path: string, init: RequestInit) => Promise<Response>;
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
     const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -51,6 +53,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await context.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
+      if (url.pathname.endsWith("/sections/preview")) await redraw;
       const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
       await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
     });
@@ -283,22 +286,52 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(known().has((await order())[1]!), "between the first two").toBe(false);
     await drag("q_text11", "q_text12");
     await expect.poll(async () => (await order()).length).toBe(long.length + 3);
-    // The next drag begins before the canvas has drawn the part just dropped: the canvas doesn't run back to that part under the mouse.
-    await drag("q_text1", "q_text2");
-    const top = () => drawn("q_text12").then(at => at!.top), tile = (await page.locator('[data-part-group] [data-part-id="part-text"]').first().boundingBox())!;
-    await page.evaluate(() => { (globalThis as any).document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector('[data-question-id="q_text12"]').scrollIntoView({ block: "center" }); });
-    const before = await top();
-    await page.mouse.move(tile.x + 10, tile.y + 8);
-    await page.mouse.down();
-    await page.mouse.move(tile.x + 40, tile.y + 20, { steps: 4 });
-    await page.waitForTimeout(2_000);
-    expect(Math.abs(await top() - before), "it moves by the new part's height at most").toBeLessThan(150);
-    await page.mouse.move(tile.x + 10, tile.y + 8);
-    await page.mouse.up();
-    await page.evaluate(() => { (globalThis as any).document.querySelector('[data-studio-topbar] [data-studio-act="undo"]').click(); });
-    await expect.poll(async () => (await order()).length).toBe(long.length + 3);
     await save();
     expect(shape(stored(), known())).toBe(["q_text0 NEW", ...long.slice(1, 12).map(n => n.question_id), "NEW q_text12 q_text13 q_next"].join(" "));
+  }, 120_000);
+
+  it.runIf(width === 1280)("the redraw after a drop comes in the middle of the next drag: the canvas stays where it is under the mouse", async () => {
+    const many = Array.from({ length: 40 }, (_, i) => text("q_text" + i));
+    await make([...many, next()]);
+    await open();
+    const canvas = page.frameLocator("#lg-studio-canvas-frame"), all = () => canvas.locator('[data-question-id^="q_"], [data-component-type="TextBlock"]').count();
+    await expect.poll(() => drawn("q_text30")).not.toBeNull();
+    await page.waitForTimeout(1_500); // the editor's own redraws after opening are over
+    const count = await all(), place = async (id: string) => (await drawn(id))!.top;
+    const show = (id: string) => page.evaluate(id => { (globalThis as any).document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector(`[data-question-id="${id}"]`).scrollIntoView({ block: "center" }); }, id);
+    const pitch = await place("q_text2") - await place("q_text1");
+    const take = async () => {
+      await page.locator('[data-rail-tab="add"]').click();
+      const tile = page.locator('[data-part-group] [data-part-id="part-text"]').first();
+      await tile.evaluate(el => { (el as any).scrollIntoView({ block: "nearest" }); });
+      return (await tile.boundingBox())!;
+    };
+    const lift = async (tile: { x: number; y: number }) => {
+      await page.mouse.move(tile.x + 10, tile.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(tile.x + 40, tile.y + 20, { steps: 4 });
+    };
+    let answer = () => {};
+    redraw = new Promise<void>(done => { answer = done; });
+    try {
+      await show("q_text1");
+      const frame = (await page.locator("#lg-studio-canvas-frame").boundingBox())!;
+      await lift(await take());
+      await page.mouse.move(frame.x + frame.width / 2, ((await drawn("q_text0"))!.bottom + await place("q_text1")) / 2, { steps: 8 });
+      await page.mouse.up();
+      await expect.poll(() => page.locator("[data-outline-qid]").count()).toBe(many.length + 2);
+      const tile = await take();
+      await show("q_text30");
+      expect(await all(), "the canvas hasn't drawn it yet").toBe(count);
+      await lift(tile);
+      const before = await place("q_text30");
+      answer();
+      await expect.poll(all, { timeout: 10_000 }).toBeGreaterThan(count);
+      await page.waitForTimeout(500);
+      const moved = await place("q_text30") - before;
+      expect(Math.abs(moved), `moved by ${moved}; one part takes ${pitch}`).toBeLessThan(pitch * 2);
+      await page.mouse.up();
+    } finally { answer(); redraw = undefined; }
   }, 120_000);
 
   it("two parts in a row with nothing picked; a Card beside the one card of the screen; the end of the section by name", async () => {
