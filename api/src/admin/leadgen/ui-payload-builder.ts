@@ -612,6 +612,7 @@ function renderEditorTemplate(): string {
             <select class="form-select" data-pb-field="free_text_pattern" aria-label="Free text pattern preset">
               <option value="none">None</option>
               <option value="letters">Letters only</option>
+              <option value="letters_hyphen_apostrophe">Letters, hyphens, apostrophes</option>
               <option value="digits">Digits only</option>
               <option value="custom">Custom&#8230;</option>
             </select>
@@ -1669,7 +1670,7 @@ function payloadBuilderScript(builder: boolean) {
     'value', 'computed', 'macro', 'conditional', 'choiceDisplay', 'notes',
     'free_text_max_length', 'free_text_pattern', 'free_text_pattern_custom'];
   var FREE_TEXT_KEYS = ['free_text_max_length', 'free_text_pattern', 'free_text_pattern_custom'];
-  var FREE_TEXT_PATTERNS = ['none', 'letters', 'digits', 'custom'];
+  var FREE_TEXT_PATTERNS = ['none', 'letters', 'letters_hyphen_apostrophe', 'digits', 'custom'];
   var FREE_TEXT_CUSTOM_MAX = 200;
   // §6.5 catastrophic-backtracking screen — ES5 mirror of the DEPTH-AWARE
   // server truth (payload.ts isCatastrophicRegexShape, DEV-38): per-group
@@ -3084,6 +3085,7 @@ function payloadBuilderScript(builder: boolean) {
     if (sanitized.length > max) { return undefined; }
     var pattern = node.free_text_pattern;
     if (pattern === 'letters' && !/^[A-Za-z ]+$/.test(sanitized)) { return undefined; }
+    if (pattern === 'letters_hyphen_apostrophe' && !/^(?!.*['’-]{2})[A-Za-z '’-]+$/.test(sanitized)) { return undefined; }
     if (pattern === 'digits' && !/^[0-9]+$/.test(sanitized)) { return undefined; }
     if (pattern === 'custom') {
       var custom = node.free_text_pattern_custom;

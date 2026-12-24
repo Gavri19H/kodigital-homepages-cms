@@ -54,3 +54,17 @@ it("names parts by purpose and picks a container's short line", () => {
   ]);
   expect(plainTypeLabels()).toMatchObject({ QuestionHeadline: "Title", Stack: "Group", Rating: "Stars" });
 });
+
+// R7-220: two parts of one kind without words read the same. The second has a number, also inside a group and when it is hidden.
+it("tells parts apart that have the same name and words", () => {
+  const bars = (question_id: string, more: object = {}) => ({ type: "Visual", question_id, props: { kind: "bars" }, ...more });
+  const drawn = rows([
+    bars("v1"), bars("v2", { conditional: when }), text("t1", "One"), text("t2", "Two"),
+    { type: "Rating", question_id: "r1", props: { stars: 5 } }, { type: "Rating", question_id: "r2", props: { stars: 4 } },
+    { type: "CardPanel", question_id: "c", children: [text("t3", "Inside"), bars("v3")] }, { type: "Rating", question_id: "r3", props: { stars: 5 } },
+  ]);
+  const said = Object.fromEntries(drawn.map(row => [row.id, row.text]));
+  expect([said.v2, said.v3]).toEqual([said.v1 + " 2", said.v1 + " 3"]);
+  expect([said.t1, said.t2, said.r1, said.r2, said.r3]).toEqual(["Text One", "Text Two", "Stars 5", "Stars 4", "Stars 5 2"]);
+  expect(new Set(Object.values(said)).size).toBe(drawn.length);
+});

@@ -7,7 +7,7 @@ import { planTypeOf } from "../shared/product-offer";
 import type { TestTokenClaims } from "../shared/test-visit";
 import { verifyTestToken } from "../shared/test-visit-server";
 import { LINK_PROMO_LIST_KEY, linkPromoCents, linkPromoListId, lookupLinkPromo, type LinkPromo } from "../l10/server/promo";
-import type { OfferCode, OfferDoc } from "./model";
+import { currencyDecimals, type OfferCode, type OfferDoc } from "./model";
 import { quoteExtraListKeys, quoteHasCheckout, type CheckoutSource } from "./quote-sources";
 import { pickBySplit } from "./split";
 import { loadProductOffer } from "./store";
@@ -212,6 +212,9 @@ function publicOffer(
   const { wallets, currency } = doc.settings;
   const rate = currency.show === "visitor" ? currency.rates.find(row => row.country === country) : undefined;
   const display = rate?.currency ?? currency.code;
+  // R7-302: a converted price shows the decimals chosen for that currency. In the offer's own currency the price shown is
+  // the amount charged, so it always has the currency's own decimals. Nothing here reaches the payment provider.
+  const converted = rate !== undefined && rate.currency !== currency.code;
   return {
     offer: {
       id, name: doc.name, provider: doc.provider, mode: doc.mode,
@@ -220,7 +223,7 @@ function publicOffer(
     currency: {
       code: currency.code, display,
       rate: rate?.currency === currency.code ? 1 : rate?.rate ?? 1,
-      decimals: new Intl.NumberFormat("en", { style: "currency", currency: display }).resolvedOptions().maximumFractionDigits!,
+      decimals: (converted ? rate.decimals : undefined) ?? currencyDecimals(display),
     },
     products: doc.products.map(p => ({
       id: p.id!, key: p.key!, name: p.name, kind: p.kind, plan_type: planTypeOf(p), addon: p.addon,

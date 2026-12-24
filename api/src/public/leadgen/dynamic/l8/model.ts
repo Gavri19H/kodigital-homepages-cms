@@ -48,7 +48,7 @@ export interface OfferSettings {
   currency: {
     code: string;
     show: "offer" | "visitor";
-    rates: Array<{ country: string; currency: string; rate: number; decimals: number }>;
+    rates: Array<{ country: string; currency: string; rate: number; decimals?: number }>;
   };
   labels: OfferLabel[];
   ltv: { enabled: boolean; url?: string; cache_seconds: number; timeout_ms: number };
@@ -304,6 +304,8 @@ function httpsAddress(s: string): boolean {
 
 const fact = choice(PURCHASE_FACTS.map(entry => entry.id), "Choose a purchase detail from the list.");
 
+export const FUNNEL_SOURCE_LABEL_NOTE = "Set funnel_source under Static labels. A label with this name here is not used.";
+
 const labelSource: Reader<OfferLabel["source"]> = (value, path, issues) => {
   if (!isRecord(value) || Object.hasOwn(value, "text") === Object.hasOwn(value, "fact")) {
     return issue(issues, path, "Choose either fixed text or a purchase detail for the label.");
@@ -337,6 +339,11 @@ const readLtv: Reader<OfferSettings["ltv"]> = (value, path, issues) => {
   })(value, path, issues);
 };
 
+// The currency's own number of decimals: what a rate row without a number of its own shows.
+export function currencyDecimals(currency: string): number {
+  return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
+}
+
 const positiveRate: Reader<number> = (value, path, issues) =>
   typeof value === "number" && Number.isFinite(value) && value > 0
     ? value : issue(issues, path, "Enter an exchange rate greater than zero.");
@@ -349,7 +356,7 @@ function rateReader(offerCurrency: unknown): Reader<OfferSettings["currency"]["r
       country: text("Enter a two-letter country code in capitals.", s => /^[A-Z]{2}$/.test(s)),
       currency: currencyCode,
       rate: sameCurrency ? ownCurrencyRate : positiveRate,
-      decimals: integer("Choose between 0 and 4 decimal places.", 0, 4),
+      decimals: optional(integer("Choose between 0 and 4 decimal places.", 0, 4)),
     })(row, path, issues);
   };
 }

@@ -4,7 +4,7 @@ import type { LeadgenRuleConditions } from "../src/admin/leadgen/db-types";
 import type { Env } from "../src/env";
 import { DEFAULT_OFFER_SETTINGS, type OfferDoc, type OfferPriceList } from "../src/public/leadgen/dynamic/l8/model";
 import { resolveCheckoutOffer } from "../src/public/leadgen/dynamic/l8/resolve";
-import { createProductOffer } from "../src/public/leadgen/dynamic/l8/store";
+import { createProductOffer, saveProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { OFFER_FORCE_PARAM, TEST_VISIT_PARAM, testVisitSecret } from "../src/public/leadgen/dynamic/l8/test-link";
 import { mintOfferTicket, verifyOfferTicket, type OfferTicketClaims } from "../src/public/leadgen/dynamic/l8/ticket";
 import { mintTestToken, testVisitSecret as sharedTestVisitSecret } from "../src/public/leadgen/dynamic/shared/test-visit-server";
@@ -398,14 +398,27 @@ describe("checkout price and product projection", () => {
     expect(currency).toEqual({ code: "JPY", display: "JPY", rate: 1, decimals: 0 });
   });
 
-  it("uses the converted currency's precision when the rate row specifies a different number of decimals", async () => {
+  // R7-302: the owner decided on 24 December 2026 that the stored number counts. Before, KWD showed 3 while 2 was stored.
+  it.each([[2, 2], [0, 0], [4, 4], [undefined, 3]])("shows a converted currency with the row's %s decimals as %i", async (decimals, shown) => {
     const offer = await seedOffer("stripe", {
       settings: { ...DEFAULT_OFFER_SETTINGS, currency: {
-        code: "USD", show: "visitor", rates: [{ country: "KW", currency: "KWD", rate: 0.31, decimals: 2 }],
+        code: "USD", show: "visitor", rates: [{ country: "KW", currency: "KWD", rate: 0.31, ...(decimals !== undefined && { decimals }) }],
       } },
     });
     const { currency } = await answer({ source: { offer: offer.id! }, cf: { country: "KW" } });
-    expect(currency).toEqual({ code: "USD", display: "KWD", rate: 0.31, decimals: 3 });
+    expect(currency).toEqual({ code: "USD", display: "KWD", rate: 0.31, decimals: shown });
+  });
+
+  it("counts a row's decimals again once its currency is no longer the one that is charged", async () => {
+    const settings = (code: string, rate: number): OfferDoc["settings"] => ({ ...DEFAULT_OFFER_SETTINGS, currency: {
+      code, show: "visitor", rates: [{ country: "KW", currency: "KWD", rate, decimals: 2 }] } });
+    const offer = await seedOffer("stripe", { settings: settings("USD", 0.31) });
+    const shown = async () => (await answer({ source: { offer: offer.id! }, cf: { country: "KW" } })).currency.decimals;
+    expect(await shown()).toBe(2);
+    await saveProductOffer(bindings.DB, offer.id!, { ...offer, settings: settings("KWD", 1) });
+    expect(await shown()).toBe(3);
+    await saveProductOffer(bindings.DB, offer.id!, { ...offer, settings: settings("USD", 0.31) });
+    expect(await shown()).toBe(2);
   });
 
   it("projects the exact public fields and ticket claims while keeping payment settings private", async () => {

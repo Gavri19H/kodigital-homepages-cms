@@ -151,6 +151,14 @@ export type { RulesBuilderData } from "./quotes-tabs/shared";
 export { mappingDotStatus, MAPPING_DOT_TITLES } from "./quotes-tabs/funnel";
 export { problemFixLabel } from "./quotes-tabs/activation";
 
+// R8-125: the menu's heading carries the name and follows a rename, which writes the page's title.
+const QUOTE_SETTINGS_TITLE_SCRIPT = `
+(function () {
+  var title = document.getElementById('lg-quote-title');
+  var heading = document.querySelector('[data-quote-settings-title]');
+  if (!title || !heading || !window.MutationObserver) return;
+  new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; }).observe(title, { childList: true });
+})();`;
 const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
 
 // Resolve a slot's raw-integer section_id (rules_json / ab_allocations_json)
@@ -909,8 +917,9 @@ function quoteEditorHtml(
   const head = inspectorV2 ? `<div class="lg-editor-head">
     ${title}
     <details class="builder-menu builder-context">
-      <summary title="Funnel actions">Funnel · ${statusBadge(q.status)} ⋯</summary>
+      <summary title="Settings">Settings · ${statusBadge(q.status)} ⋯</summary>
       <div class="builder-pop">
+        <h3 class="builder-group" data-quote-settings-title>Settings of ${escapeHtml(q.quote_name)}</h3>
         <a href="/admin/leadgen/quotes">‹ Funnels</a>
         ${builderNavigation(brand)}
         <button type="button" id="lg-quote-rename" aria-label="Rename this funnel">Rename funnel</button>
@@ -1007,7 +1016,7 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }

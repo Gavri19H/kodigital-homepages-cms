@@ -380,6 +380,115 @@ describe("product offer settings", () => {
   });
 });
 
+describe("R7-302 decimals of a rate row", () => {
+  it("shows the currency's own number in grey and saves an empty field as empty", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id);
+    const rate = form.querySelector("[data-l8-settings]")!.querySelector("[data-l8-rate]")!;
+    expect(control(rate, "Decimals").getAttribute("placeholder")).toBe("0");
+    fill(rate, "Currency", "K");
+    expect(control(rate, "Decimals").getAttribute("placeholder")).toBe("");
+    fill(rate, "Currency", "KWD");
+    expect(control(rate, "Decimals").getAttribute("placeholder")).toBe("3");
+    fill(rate, "Decimals", "");
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    expect((await loadProductOffer(bindings.DB, offer.id))!.settings.currency.rates)
+      .toEqual([{ country: "JP", currency: "KWD", rate: 154.75 }]);
+  });
+});
+
+describe("R7-302 a rate row in the currency that is charged", () => {
+  it("greys the decimals out, says why, and keeps a number stored before", async () => {
+    const plain = await seed();
+    const rates = [{ country: "DE", currency: "EUR", rate: 1, decimals: 0 }, { country: "JP", currency: "JPY", rate: 154.75, decimals: 0 }];
+    await saveProductOffer(bindings.DB, plain.id, { ...plain, settings: { ...plain.settings, currency: { ...plain.settings.currency, rates } } });
+    const { form } = await openEditor(plain.id);
+    const seen = () => form.querySelectorAll("#l8-rates [data-l8-rate]").map(row => {
+      const why = row.querySelector("[data-l8-own-currency]")!;
+      return [control(row, "Decimals").disabled, why.hidden ? "" : why.textContent];
+    });
+    const own = [true, "This is the currency you charge in, so the price always shows its real cents."], free = [false, ""];
+    expect(seen()).toEqual([own, free]);
+    fill(form, "Offer currency", "JPY");
+    expect(seen()).toEqual([free, own]);
+    fill(form, "Offer currency", "EUR");
+    expect(seen()).toEqual([own, free]);
+    fill(form, "Offer name", "Renamed club");
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    const saved = (await loadProductOffer(bindings.DB, plain.id))!;
+    expect([saved.name, saved.settings.currency.rates]).toEqual(["Renamed club", rates]);
+  });
+});
+
+describe("R7-302 a row that becomes the currency that is charged, and back", () => {
+  it("greys the number out and frees it again with nothing lost, in the page and after each save", async () => {
+    const plain = await seed();
+    const row = { country: "KW", currency: "KWD", rate: 0.31, decimals: 2 };
+    await saveProductOffer(bindings.DB, plain.id, { ...plain, settings: { ...plain.settings, currency: { code: "EUR", show: "visitor", rates: [row] } } });
+    let { form } = await openEditor(plain.id);
+    const decimals = () => control(form.querySelector("#l8-rates [data-l8-rate]")!, "Decimals");
+    const seen = () => [decimals().disabled, decimals().value];
+    // The rate of the offer's own currency has to be 1.
+    const save = async (code: string, rate: string) => {
+      fill(form, "Offer currency", code);
+      fill(form.querySelector("#l8-rates [data-l8-rate]")!, "Rate", rate);
+      const before = seen();
+      form.fire("submit");
+      await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+      const stored = (await loadProductOffer(bindings.DB, plain.id))!.settings.currency;
+      ({ form } = await openEditor(plain.id));
+      return [before, seen(), stored];
+    };
+    expect(seen()).toEqual([false, "2"]);
+    expect(await save("KWD", "1")).toEqual([[true, "2"], [true, "2"], { code: "KWD", show: "visitor", rates: [{ ...row, rate: 1 }] }]);
+    expect(await save("EUR", "0.31")).toEqual([[false, "2"], [false, "2"], { code: "EUR", show: "visitor", rates: [row] }]);
+  });
+});
+
+describe("R7-314 funnel_source in purchase and product labels", () => {
+  const note = "Set funnel_source under Static labels. A label with this name here is not used.";
+  const send = (method: string, path: string, doc: unknown) => admin.request("/api/admin/leadgen/dyn/l8/offers" + path, {
+    method, headers: { "content-type": "application/json" }, body: JSON.stringify(doc) }, bindings);
+  // The same offer as a document nobody saved yet, with the label in both places.
+  function draft(offer: OfferDoc) {
+    const { id: _id, ...doc } = structuredClone(offer);
+    const products = doc.products.map(({ id: _product, ...row }) => row);
+    doc.settings.labels.push({ name: "funnel_source", source: { text: "join" }, on: ["payment"] });
+    products[1]!.labels.push({ name: "funnel_source", text: "join" });
+    return { ...doc, products };
+  }
+
+  it("refuses a new one at its own field, on a saved offer and on a new one", async () => {
+    const offer = await seed();
+    const doc = draft(offer);
+    const issues = [
+      { path: "settings.labels[2].name", code: "invalid_value", message: note },
+      { path: "products[1].labels[0].name", code: "invalid_value", message: note },
+    ];
+    const before = await loadProductOffer(bindings.DB, offer.id);
+    for (const refused of [await send("PUT", "/" + offer.id, doc), await send("POST", "", doc)]) {
+      expect(refused.status).toBe(400);
+      expect((await refused.json() as { issues: unknown }).issues).toEqual(issues);
+    }
+    expect(await loadProductOffer(bindings.DB, offer.id)).toEqual(before);
+  });
+
+  it("says it beside an old one and lets the offer be saved, but not a second one", async () => {
+    const offer = await createProductOffer(bindings.DB, draft(await seed()));
+    const { form } = await openEditor(offer.id!);
+    const notes = form.querySelectorAll("[data-l8-label-note]");
+    expect(notes.map(el => el.textContent)).toEqual([note, note]);
+    expect(notes.map(el => el.parentNode!.querySelector('[name="label_name"]')!.value ||
+      el.parentNode!.querySelector('[name="label_name"]')!.getAttribute("value"))).toEqual(["funnel_source", "funnel_source"]);
+    expect((await send("PUT", "/" + offer.id, { ...offer, name: "Renamed club" })).status).toBe(200);
+    const second = structuredClone(offer);
+    second.settings.labels.push({ name: "funnel_source", source: { text: "again" }, on: ["customer"] });
+    expect((await send("PUT", "/" + offer.id, second)).status).toBe(400);
+  });
+});
+
 describe("G5 PayPal and payment method layout (walk-fit)", () => {
   it("is off by default: unticked PayPal and 'Shown together' save no new wallet fields", async () => {
     const offer = await seed();

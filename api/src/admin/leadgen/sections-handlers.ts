@@ -1305,12 +1305,19 @@ async function hasSectionQuoteSettings(db: D1Database): Promise<boolean> {
   ).bind("leadgen_dyn_quote_settings").first());
 }
 
+// R7-233: an active version v can reach a visitor when its funnel runs a test, or when it is the first active version
+// (resolver.ts loadFunnelEntryVariants, VARIANT_BUNDLE_SQL: same order). A test that is made but not started counts too: one
+// press starts it, so its sections stay locked.
+const REACHABLE_VARIANT_SQL = `(
+  EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests ab WHERE ab.funnel_id = v.funnel_id AND ab.status <> 'stopped')
+  OR v.id = (SELECT id FROM leadgen_funnel_variants WHERE funnel_id = v.funnel_id AND status = 'active' ORDER BY variant_label, id LIMIT 1))`;
+
 // Shared pages and rule-only pop-ups belong to every active variant of their quote.
 // Before 0084 only the placement branches apply. SELECT * on the patched section
 // already tells us which schema is in use.
-function activeSectionVariantSql(sectionId: SectionIdSql, includeSettings: boolean): string {
+function activeSectionVariantSql(sectionId: SectionIdSql, includeSettings: boolean, reachable = false): string {
   return `v.status = 'active' AND f.status = 'active' AND (
-    v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId})
+    (v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId})${reachable ? ` AND ${REACHABLE_VARIANT_SQL}` : ""})
     OR f.quote_id IN (
       SELECT quote_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId}
       UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections fvs JOIN leadgen_funnel_pages p ON p.id = fvs.page_id
@@ -3656,6 +3663,7 @@ interface SectionUsageRow {
   variant_label: string | null;
   variant_status: string | null;
   position: number | null; // Detached pop-ups have no page position (D5).
+  served?: false; // An active version no visitor gets (REACHABLE_VARIANT_SQL); absent on every other row.
 }
 
 // GET /usage and the DELETE conflict share these rows. Keep quote-wide triggers
@@ -3664,7 +3672,7 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
   const placements = `SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
               f.public_id AS funnel_public_id, f.funnel_name,
               v.public_id AS variant_public_id, v.variant_label, v.status AS variant_status,
-              fvs.position
+              fvs.position, CASE WHEN v.status = 'active' THEN ${REACHABLE_VARIANT_SQL} END AS served
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
        JOIN leadgen_funnels f ON f.id = v.funnel_id
@@ -3674,7 +3682,7 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
        SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
               NULL AS funnel_public_id, NULL AS funnel_name,
               NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status,
-              fvs.position
+              fvs.position, NULL AS served
        FROM leadgen_funnel_variant_sections fvs
        LEFT JOIN leadgen_funnel_pages p ON p.id = fvs.page_id AND p.quote_id IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
@@ -3686,14 +3694,14 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
        UNION ALL
        SELECT q.id, q.public_id, q.quote_name, q.status,
               NULL AS funnel_public_id, NULL AS funnel_name,
-              NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position
+              NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position, NULL AS served
        FROM leadgen_quotes q
         WHERE q.id IN (${sectionSettingsQuoteIdsSql("?1")} EXCEPT SELECT quote_id FROM placements WHERE variant_public_id IS NULL)`
     : placements;
   const usage = await db.prepare(usageSql + " ORDER BY quote_name ASC, variant_label ASC, position ASC")
     .bind(section.id)
-    .all<SectionUsageRow>();
-  return usage.results ?? [];
+    .all<Omit<SectionUsageRow, "served"> & { served: number | null }>();
+  return (usage.results ?? []).map(({ served, ...row }) => ({ ...row, ...(served === 0 && { served: false as const }) }));
 }
 
 // Round-4 P1c fix-round-3 (guard-expansion ruling): a funnel RULE (e.g.
@@ -3740,7 +3748,7 @@ function liveSectionFunnelsFromSql(sectionId: SectionIdSql, includeSettings: boo
     JOIN leadgen_funnels f ON f.id = v.funnel_id
     JOIN leadgen_quotes q ON q.id = f.quote_id
     JOIN leadgen_site_quotes sq ON sq.quote_id = q.id AND sq.enabled = 1
-    WHERE ${activeSectionVariantSql(sectionId, includeSettings)}`;
+    WHERE ${activeSectionVariantSql(sectionId, includeSettings, true)}`;
 }
 
 export async function sectionUsageHandler(c: AdminContext): Promise<Response> {
