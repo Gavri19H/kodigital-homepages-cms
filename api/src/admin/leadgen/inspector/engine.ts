@@ -1581,6 +1581,31 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     // The catalogue bindings (row templates such as rules.$row.*), not the session's row-resolved copies.
     var binding = data.bindings[id];
+    if (binding && binding.kind === 'scalar') {
+      if (recordOwner(binding) !== 'part') return;
+      // One stored value under two rows of a part (a Highlight's Width and Width in its row): the last edit counts.
+      var twins = Object.keys(fields).filter(function (other) {
+        var same = data.bindings[other];
+        return other !== id && other.split('/')[0] === id.split('/')[0] && same && same.kind === 'scalar'
+          && same.path === binding.path && recordOwner(same) === recordOwner(binding);
+      });
+      twins.forEach(function (other) {
+        session.state.touched.delete(other);
+        delete session.bindings[other];
+        delete inputSessions[other];
+        if (session === primary && lastCollected) lastCollected.touched.delete(other);
+      });
+      if (twins.length) {
+        var edited;
+        // As below: another row still being filled in can't be drawn yet, and Save names it.
+        try { edited = draftRecord(session); } catch (error) {
+          if (error && error.name === 'InspectorSaveError') return;
+          throw error;
+        }
+        twins.forEach(function (other) { showField(other, session, edited); });
+      }
+      return;
+    }
     if (!binding || binding.kind !== 'widget' || !binding.owns) return;
     var shared = binding.owns.filter(function (path) { return SHARED_ROW_PATHS.indexOf(path) !== -1; });
     if (!shared.length) return;
