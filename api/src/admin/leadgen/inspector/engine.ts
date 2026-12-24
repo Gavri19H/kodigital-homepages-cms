@@ -2038,8 +2038,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     Object.keys(primary.bindings).forEach(function (control) {
       var binding = primary.bindings[control];
+      // A widget reads its value when it is drawn. One that holds nothing but what was taken away is drawn again; one that
+      // holds more keeps what is typed in it.
       if (binding.kind === 'scalar' && (cleared(binding.path) ||
-          (binding.valueMap || []).some(function (option) { return cleared(option.path); }))) {
+          (binding.valueMap || []).some(function (option) { return cleared(option.path); })) ||
+          binding.kind === 'widget' && binding.owns && binding.owns.length && binding.owns.every(cleared)) {
         showField(control, primary, shown);
       }
     });
