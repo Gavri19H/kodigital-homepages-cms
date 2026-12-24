@@ -13,7 +13,7 @@ afterAll(() => { vi.unstubAllGlobals(); });
 
 it("every part of the Add list and every registered part has a name in the Studio", () => {
   ensureDynamicRegistered();
-  const html = renderStudioSeedData(studioDynTileMeta(), [], [], plainTypeLabels());
+  const html = renderStudioSeedData(studioDynTileMeta(true), [], [], plainTypeLabels());
   const { types } = JSON.parse(/<script type="application\/json" id="lg-studio-meta">([\s\S]*?)<\/script>/.exec(html)![1]!) as { types: Record<string, { label?: string }> };
   const parts = new Set([...Object.values(ADD_PART_TYPES).map(part => part.type), ...dynComponents().map(part => part.type)]);
   expect(parts.size).toBeGreaterThan(30);
