@@ -1,0 +1,60 @@
+name: Own lane ci/p01-menus-11b0fe15
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/p01-menus-11b0fe15']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-look-i5-parity.test.ts
+          - part: 2
+            files: test/dyn-look-p05-box.test.ts test/dyn-r7-fb4.test.ts test/dyn-r7-catalogue-actions.test.ts test/dyn-r7-catalogue-coverage.test.ts test/dyn-look-check7-surfaces.test.ts
+          - part: 3
+            files: test/dyn-look-b5-typed-title.test.ts test/p07-last-typed-is-stored.test.ts test/dyn-look-p05-generator.test.ts test/dyn-r8-044-new-popup-menus.test.ts test/dyn-r7-catalogue-studio.test.ts test/dyn-look-n4-client4-drawer.test.ts test/leadgen-r6-seams.test.ts
+          - part: 4
+            files: test/dyn-look-p05-item-breaks.test.ts test/dyn-look-b7-controls.test.ts test/dyn-look-b5-ways-on.test.ts test/dyn-look-p05-refile.test.ts test/dyn-look-r6-canvas-frame.test.ts
+          - part: 5
+            files: test/dyn-look-p05-press-readback.test.ts test/dyn-r7-catalogue.test.ts test/dyn-r7-catalogue-editor.test.ts test/dyn-look-p05-theme-switch.test.ts test/dyn-look-p01-b2b-r5.test.ts test/dyn-look-l1-css.test.ts test/dyn-look-b6-progress-phone.test.ts
+          - part: 6
+            files: test/dyn-look-p05-binds.test.ts test/dyn-look-b6-ab-tab.test.ts test/dyn-look-b5-list.test.ts test/dyn-look-p01-save-where-edited.test.ts test/dyn-look-p01-save-cleared.test.ts test/leadgen-p8-n-theme-ui.test.ts test/dyn-look-p05-funnel-look-route.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
