@@ -144,6 +144,50 @@ function recordFontToInlineId(): Record<string, string> {
 // L8a-44 also carries the field look, label and focus colour. Both copy
 // prompts can ask presetCopyDrops which saved settings have no inline value.
 // ---------------------------------------------------------------------------
+// T-TWO: the funnel theme as this window last showed it, shared by the page's own scripts. Someone else's newer value of
+// the same setting is said once. The next save then knowingly keeps the value of this window.
+export function themeSeenSnippet(): string {
+  return `
+  function themeSeen() { return window.__lgThemeSeen || (window.__lgThemeSeen = {}); }
+  function themeAt(theme, path) {
+    return path.split('.').reduce(function (node, key) { return node && typeof node === 'object' ? node[key] : undefined; }, theme);
+  }
+  // values: what this window saves, by path; null clears a setting.
+  function themeClash(funnel, current, values) {
+    var seen = themeSeen()[funnel];
+    if (!seen) { return Promise.resolve(); }
+    // Another window made the funnel's own copy of the saved theme: compare with what that theme says.
+    var shown = seen.theme_id && !current.theme_id
+      ? fetch('/api/admin/leadgen/themes/' + encodeURIComponent(seen.theme_id), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.ok ? r.json().then(function (body) { return inlineThemeFromPreset(body.item); }) : current; })
+      : Promise.resolve(seen);
+    return shown.then(function (before) {
+      var clash = Object.keys(values).some(function (path) {
+        var now = JSON.stringify(themeAt(current, path));
+        return now !== JSON.stringify(themeAt(before, path)) && now !== JSON.stringify(values[path] === null ? undefined : values[path]);
+      });
+      if (!clash) { return; }
+      themeSeen()[funnel] = JSON.parse(JSON.stringify(current));
+      var error = new Error('Someone else changed this setting. Save again to use yours.');
+      error.lgOperatorMessage = error.message;
+      throw error;
+    });
+  }
+  // Only the settings saved here: the others were not shown again. Answers with a way back for a refused save.
+  function themeWritten(funnel, saved, values) {
+    var before = themeSeen()[funnel];
+    if (!before) { return function () {}; }
+    var next = JSON.parse(JSON.stringify(before.theme_id ? saved : before));
+    Object.keys(values).forEach(function (path) {
+      var keys = path.split('.'), last = keys.pop();
+      var node = keys.reduce(function (at, key) { return at[key] && typeof at[key] === 'object' ? at[key] : (at[key] = {}); }, next);
+      if (values[path] === null) { delete node[last]; } else { node[last] = values[path]; }
+    });
+    themeSeen()[funnel] = next;
+    return function () { themeSeen()[funnel] = before; };
+  }`;
+}
+
 export function themePresetResolveSnippet(): string {
   const fontBridge = recordFontToInlineId();
   return `

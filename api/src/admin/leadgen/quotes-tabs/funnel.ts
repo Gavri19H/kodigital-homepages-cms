@@ -47,7 +47,7 @@ import { clearedByNull } from "../../../public/leadgen/look/write-through";
 // this island's own one-Save theme path (normalizedThemePut) resolves a
 // preset into inline values too, instead of the older theme_id-drop-only
 // shape. See that module's header for why this is a source-text export.
-import { themePresetResolveSnippet, themeToApplySnippet } from "./theme-preset-resolve";
+import { themePresetResolveSnippet, themeSeenSnippet, themeToApplySnippet } from "./theme-preset-resolve";
 import {
   // P3b S3b.1 follow-up: the funnel-tab RIGHT rail is S3b.2's (§8.2 RIGHT,
   // MOUNT CONTRACT documented at renderQuoteRulesRail's own doc comment). The
@@ -1679,7 +1679,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // hasAnyKey, inlineThemeFromPreset — the SAME resolve algorithm quotes-
   // tabs/themes.ts's THEMES_TAB_SCRIPT uses (MINOR-1), via the shared
   // theme-preset-resolve snippet (see that module's header).
-  ${themePresetResolveSnippet()}
+  ${themePresetResolveSnippet()}${inspectorHost ? themeSeenSnippet() : ""}
   ${themeToApplySnippet()}
 
   // R2 P2 tail (item 2) — closes the R7 residual quotes-tabs/themes.ts's own
@@ -2000,7 +2000,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
 
   var workingFrame = deepClone(frameState.frame_config || {});
-  var workingTheme = deepClone(themeState.theme || {});
+  var workingTheme = deepClone(themeState.theme || {});${inspectorHost ? "\n  themeSeen()[funnelPublicId] = deepClone(themeState.theme || {});" : ""}
   var workingOverrides = deepClone(lgData.overrides || {});
   var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
@@ -3034,7 +3034,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       populateAllControls();
       return;
     }
-    unreadableThemeFunnel = '';
+    unreadableThemeFunnel = '';${inspectorHost ? "\n    themeSeen()[detail.funnel_public_id] = deepClone(detail.theme || {});" : ""}
     // A baseline for a DIFFERENT funnel than the one this session's theme
     // edits were made against: drop those edits, exactly as the frame seam
     // above drops the layout ones. workingTheme boots as the editor funnel's
@@ -5406,7 +5406,11 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       if (themeConflict) return Promise.resolve({ ok: true, body: null });
       // The opening theme can predate a host save. Apply only outstanding
       // paths (including resets) to the same funnel's latest theme.
-      var url = funnelBase + '/theme';
+      var url = funnelBase + '/theme', target = saveTargetFunnelPublicId(), values = {};
+      Object.keys(themeDirtyPaths).forEach(function (path) {
+        var value = getPath(workingTheme, path);
+        values[path] = value === undefined ? null : value;
+      });
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
       return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
         if (!reply.ok) throw new Error(unreadable);
@@ -5414,6 +5418,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }).then(function (body) {
         if (!body || body.theme === undefined) throw new Error(unreadable);
         var current = body.theme || {};
+        return themeClash(target, current, values).then(function () { return { theme: current, own: body.own }; });
+      }).then(function (body) {
+        var current = body.theme;
         if (!current.theme_id) return current;
         return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
           credentials: 'same-origin', headers: { Accept: 'application/json' }
@@ -5443,6 +5450,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });
         if (workingTheme.version) merged.version = workingTheme.version;
         return put(url, { theme_json: merged }).then(function (res) {
+          themeWritten(target, merged, values);
           if (inspector && inspector.acceptFunnelTheme) {
             inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
           }

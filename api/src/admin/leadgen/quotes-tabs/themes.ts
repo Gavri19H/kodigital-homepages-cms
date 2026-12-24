@@ -108,7 +108,7 @@ import { LOGO_UNREACHABLE_CANVAS_TEXT } from "./templates";
 // this shared snippet so quotes-tabs/funnel.ts's one-Save theme path can
 // reuse it byte-identically instead of a hand-copied duplicate — see that
 // module's header for why this is a source-text export, not a runtime import.
-import { themePresetResolveSnippet } from "./theme-preset-resolve";
+import { themePresetResolveSnippet, themeSeenSnippet } from "./theme-preset-resolve";
 // F13 (MAJOR-2): this panel no longer includes the clip reveal itself. It
 // ships inside the quote-editor page, which — like every other leadgen admin
 // page — is built by ui.ts's leadgenPageShell, and THAT is now the single
@@ -712,6 +712,7 @@ const THEMES_TAB_SCRIPT = `
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet()}
+  ${themeSeenSnippet()}
   ${THEME_LIBRARY_ACTIONS}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
@@ -1565,6 +1566,7 @@ const THEMES_TAB_SCRIPT = `
     pendingFunnel = '';
     if (targetFunnel === '') { return; }
     var ownsThemeCopy = false;
+    var unwritten = function () {};
     function releaseThemeCopy() {
       if (ownsThemeCopy) { ownsThemeCopy = false; themeCopyBusy = false; }
     }
@@ -1579,6 +1581,9 @@ const THEMES_TAB_SCRIPT = `
         // P8-1 J1 (F-1): fail CLOSED — see themeReadIsReadable above.
         if (!themeReadIsReadable(getRes)) { throw themeWriteAbortError(getRes.body, targetFunnel); }
         var current = getRes.body.theme || {};
+        return themeClash(targetFunnel, current, edits).then(function () { return current; });
+      })
+      .then(function (current) {
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
@@ -1617,6 +1622,7 @@ const THEMES_TAB_SCRIPT = `
           railDraftTheme = merged;
           refreshCanvas();
         }
+        unwritten = themeWritten(targetFunnel, merged, edits);
         return fetch(base, {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
@@ -1626,6 +1632,7 @@ const THEMES_TAB_SCRIPT = `
       .then(function (res) {
         releaseThemeCopy();
         if (!res.ok) {
+          unwritten();
           // A rejected save must not leave the canvas showing a value the
           // funnel does not have — roll the draft back and re-render (same
           // still-on-that-funnel condition as the draft render above).
@@ -1655,6 +1662,7 @@ const THEMES_TAB_SCRIPT = `
       })
       .catch(function (err) {
         releaseThemeCopy();
+        unwritten();
         // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
         if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
