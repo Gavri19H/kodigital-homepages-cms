@@ -122,7 +122,7 @@ describe.skipIf(!hasSqlite)("what a deleted answer or a refused option leaves be
     await editor.page.evaluate("window.__LG_INSPECTOR__.studio.select(null)");
     await editor.page.evaluate(`window.__LG_INSPECTOR__.studio.select(${JSON.stringify(part.question_id)})`);
     const shown = () => editor.page.evaluate("Array.from(document.querySelectorAll('[data-studio-inspector-mapping] select')).map(s => s.options[s.selectedIndex].textContent).join(' | ')");
-    await expect.poll(shown, { message: "the partner fields of size_min and size_max" }).toBe("Low — text | High — text");
+    await expect.poll(shown, { message: "the partner fields of size_min and size_max" }).toBe("Low | High");
     expect(await rows()).toEqual(["home_size_min", "home_size_max"]);
     await press('[data-studio-act="undo"]');
     await expect.poll(rows).toEqual(["size_min", "size_max"]);
