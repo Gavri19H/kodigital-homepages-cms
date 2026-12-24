@@ -374,8 +374,11 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   it("half a colour is named beside the field, kept, stops Save and is asked about when leaving", async () => {
     await open();
     const hex = panel().locator('[data-look-key="text.colour"] input[aria-label="Hex colour"]').first();
-    if (!await hex.isVisible()) await panel().locator('[data-look-tab-toggle="text"]').evaluate((el: any) => el.click());
-    await hex.fill("#12");
+    const half = async () => {
+      if (!await hex.isVisible()) await panel().locator('[data-look-tab-toggle="text"]').evaluate((el: any) => el.click());
+      await hex.fill("#12");
+    };
+    await half();
     await expect.poll(saveOn).toBe(true);
     await hex.blur();
     await panel().locator("[data-look-status]").filter({ hasText: /colour/i }).waitFor();
@@ -385,7 +388,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await editor.save();
     expect(editor.part(PART).look?.[ROLE]?.["text.colour"]).toBe("#123456"); // the rest of the band it wears is written out beside it
     await open();
-    await hex.fill("#12"); await hex.blur();
+    await half(); await hex.blur();
     await editor.page.goto("https://studio.test/admin/leadgen/sections").catch(() => {});
     expect([asked, patches()]).toEqual([["beforeunload"], []]);
   }, 120_000);
