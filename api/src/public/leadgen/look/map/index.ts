@@ -153,6 +153,8 @@ export interface MapRow {
   role_by_node?: Readonly<Record<string, RoleId>>;
   /** Only on a row without look values: the look keys its old setting draws on `role`. */
   draws?: readonly LookKey[];
+  /** Read rows only: the whole choice under a key of its own that this row's value takes the place of (the shadow's step). */
+  replaces?: LookKey;
   /** true: the row's keys carry "@desktop". */
   desktop: boolean;
   /** behaviour/content rows only. */
@@ -275,5 +277,6 @@ export function columnReadRow(row: MapRow): MapRow | undefined {
   if (row.kind !== "" || row.binding?.owner !== "funnel-theme") return;
   const read = columnRead[row.binding.path];
   if (read) return { ...row, kind: "look", role: "column", look_kind: read.options ? "preset" : "value",
-    look: read.look, options: read.options ?? row.options };
+    look: read.look, options: read.options ?? row.options,
+    ...(read.look.includes("box.shadow.blur") && { replaces: "box.shadow.step" as LookKey }) };
 }

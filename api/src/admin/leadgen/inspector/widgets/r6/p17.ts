@@ -904,14 +904,15 @@ const applePayScript = tableHelper + String.raw`
       save.setAttribute('data-p17-save-file', '');
       var status = document.createElement('p');
       status.setAttribute('role', 'status');
-      var saved = { body: '' };
+      var saved = { body: '' }, tag;
       function request(method, payload) {
         var init = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
-        if (payload) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(payload); }
+        if (payload) { init.headers['Content-Type'] = 'application/json'; init.headers['If-Match'] = tag || '*'; init.body = JSON.stringify(payload); }
         if (typeof fetch !== 'function') return Promise.reject(new Error('The file could not be loaded. Try again.'));
         return fetch(url, init).then(function (res) {
           return res.json().catch(function () { return {}; }).then(function (json) {
             if (!res.ok) throw new Error(typeof json.error === 'string' ? json.error : 'The file could not be saved. Try again.');
+            tag = res.headers && res.headers.get('ETag');
             return json;
           });
         });

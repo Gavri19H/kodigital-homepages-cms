@@ -196,19 +196,23 @@ it.each(release1.flatMap(label => ([step, "None", ...keys] as const).map(name =>
   "%s: a shared %s and its own Reset draw as in release 1", async (label, name) => {
     const f = await setup("editor", lower[label]!, {}), start = drawn(f.below, {});
     const fixture = recorded.editor[label];
-    const [after, back] = fixture.presses[name.replace("box.shadow.", "") as keyof typeof fixture.presses];
+    let [after, back] = fixture.presses[name.replace("box.shadow.", "") as keyof typeof fixture.presses];
+    // S0 row 4143: over the theme's step the funnel stores its numbers whole, and they are drawn; the computer keeps the theme's own number.
+    const own = { [step]: "own" }, whole = { ...steps.sm, ...(name === "None" ? none : { [name]: picks[name] }) } as LookValues;
+    const theme: LookValues = label.endsWith("blur") ? { [blur]: 35 } : { [y]: 12 }, reset: LookValues = { ...none, [blur]: 3 };
+    const both = (line: LookValues) => picture({ phone: line, desktop: { ...line, ...theme } });
+    if (name !== step) [after, back] = [both(whole), name === "None" ? both(reset) : fixture.start];
     expect.soft(picture(start)).toBe(fixture.start);
     const p = await f.openKind();
     edit(p.card, name);
     const saved = await p.save();
     expect.soft(picture(drawn(f.below, saved))).toBe(after);
-    expect.soft(saved).toEqual(name === "None" ? none : { [name]: picks[name] });
+    expect.soft(saved).toEqual(name === step ? { [name]: picks[name] } : { ...whole, ...own });
     const q = await f.openKind();
     edit(q.card, name, true);
     const left = await q.save();
     expect.soft(picture(drawn(f.below, left))).toBe(back);
-    const { [blur]: _blur, ...otherFields } = none;
-    expect(left).toEqual(name === "None" ? otherFields : {});
+    expect(left).toEqual(name === "None" ? { ...reset, ...own } : {});
   });
 
 it("a computer value that differs from the theme's stays when the shared line is reset", async () => {

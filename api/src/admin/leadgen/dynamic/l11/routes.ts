@@ -29,7 +29,7 @@ function editableArea({ v, connectors, plan }: ConnectorsArea): ConnectorsArea {
   return { v, connectors, plan };
 }
 
-function connectorsEtag(area: ConnectorsArea): string {
+export function connectorsEtag(area: ConnectorsArea): string {
   return `"${sha256Hex(JSON.stringify(area))}"`;
 }
 
@@ -141,6 +141,12 @@ function staleSettings(c: AdminContext): Response {
   return c.json({ error: "The connector settings changed. Reload and try again." }, 412);
 }
 
+// The page's next save starts from what it just saved.
+function saved(c: AdminContext, area: ConnectorsArea): Response {
+  c.header("ETag", connectorsEtag(area));
+  return c.json(area);
+}
+
 async function putConnectors(c: AdminContext, validate: typeof validateConnectorsForSave): Promise<Response> {
   const quote = await quoteForRequest(c);
   if (!quote) return c.json({ error: "Funnel not found." }, 404);
@@ -181,12 +187,12 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   if (snapshot) {
     // Opening the default empty area on a quote without a row must leave it absent.
     const stored = snapshot.json ?? JSON.stringify({ ...snapshot.area, secret_answers: secretAnswerKeys });
-    if (json === stored) return c.json(snapshot.area);
+    if (json === stored) return saved(c, snapshot.area);
   }
   // A stored area turns the dynamic engine on for a live classic funnel. Saving
   // the no-row default, or the stored bytes again, never writes (or purges).
   const current = await db.prepare(selectConnectors).bind(quote.id).first<{ json: string }>();
-  if (current ? current.json === JSON.stringify(body) : !area.connectors.length && !area.plan.length) return c.json(area);
+  if (current ? current.json === JSON.stringify(body) : !area.connectors.length && !area.plan.length) return saved(c, area);
   // Slice 3.1d: a save that would switch a funnel's engine is refused.
   const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
   const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: quote.id, area: "connectors", json }] });
@@ -226,7 +232,7 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   // The next visit served by this isolate uses the saved settings at once.
   forgetConnectorsArea(c.req.param("quote_id") ?? "");
   c.set("l11SavedQuoteId", quote.id);
-  return c.json(area);
+  return saved(c, area);
 }
 
 async function listCopySources(c: AdminContext): Promise<Response> {

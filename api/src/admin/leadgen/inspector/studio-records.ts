@@ -625,8 +625,8 @@ export function studioRecordsScript(): string {
   }
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
-    var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
-    var confirmedProgress, unansweredFrame, failedFramePaths;
+    var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress', popupRules = owner === 'quote-area:popups';
+    var confirmedProgress, unansweredFrame, failedFramePaths, told = {};
     function remember(record, saved, paths) {
       unansweredFrame = null;
       failedFramePaths = null;
@@ -716,8 +716,14 @@ export function studioRecordsScript(): string {
             var saved = next;
             if (reply.body !== null) saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
+            var before = etag;
             etag = reply.etag;
             remember(flow || progress ? submitted : saved, saved, paths);
+            told = {};
+            if (popupRules && quoteEditor && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:popup-panel-saved', { detail: { rules: JSON.parse(JSON.stringify(saved.rules)), before: before, tag: etag } }));
+            // The Themes tab of this window compares with what the window itself saved (theme-preset-resolve.ts themeSeen).
+            var seen = themeOwner && window.__lgThemeSeen && window.__lgThemeSeen[funnel.public_id];
+            if (seen) paths.forEach(function (path) { copyPath(seen, saved, path.split('.'), 0); });
           }
           return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
             // Templates also replaces the entire frame. Refresh its effective
@@ -754,8 +760,26 @@ export function studioRecordsScript(): string {
               return !keptByFunnel(path) && !isName(path) && pathValue(body.own, path.split('.').slice(0, 2)) !== undefined;
             })) throw new Error('This funnel has its own value for this setting now. Reload the page to review it.');
             // The version guards the moment between this check and the save. It is the funnel's: a saved theme's own record has another.
-            etag = owner === 'funnel-theme' || kept || funnelOwnTheme(funnel) ? reply.etag : null;
-            return send(quoteEditor || kept || owner === 'funnel-theme' ? body : undefined);
+            var ofFunnel = url === funnelUrl(funnel, 'theme');
+            return (ofFunnel ? Promise.resolve(reply) : request(url, { headers: lookVersion })).then(function (stored) {
+              etag = ofFunnel || kept ? reply.etag : stored.etag;
+              // The edits go on the settings as they are now, so an older window never puts its old values back.
+              var before = JSON.parse(snapshot);
+              var fresh = JSON.parse(JSON.stringify(ofFunnel ? def.read(body) : def.read(stored.body, funnelValues(funnel) && body)));
+              // The same setting changed elsewhere: said once. A second Save knowingly keeps the value of this window.
+              var clash = paths.filter(function (path) {
+                var keys = path.split('.'), current = JSON.stringify(pathValue(fresh, keys));
+                if (current === JSON.stringify(pathValue(before, keys)) || current === JSON.stringify(pathValue(next, keys)) ||
+                    (own(told, path) && told[path] === current)) return false;
+                told[path] = current;
+                return true;
+              });
+              if (clash.length) throw new Error('Someone else changed this setting. Save again to use yours.');
+              snapshot = JSON.stringify(fresh);
+              paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
+              next = submitted = fresh;
+              return send(quoteEditor || kept || owner === 'funnel-theme' ? body : undefined);
+            });
           });
         }
         // l6/progress hashes both settings and screens on GET, and its PUT returns
@@ -1633,7 +1657,7 @@ export function studioRecordsScript(): string {
       });
     });
   }
-  register('quote-area:popups', {
+  var popupSettings = register('quote-area:popups', {
     label: 'Pop-up settings',
     why: 'No funnel opens this pop-up yet. Add it in Funnel tools › Pop-ups.',
     context: popupFunnel,
@@ -1643,6 +1667,11 @@ export function studioRecordsScript(): string {
       return { rules: body.rules };
     },
     saved: function (reply, submitted) { return submitted; }
+  });
+  // The table on the same tab saved the rules: read them again before the next edit here.
+  if (quoteEditor) document.addEventListener('lg:popup-rules-saved', function () {
+    popupSettings.forget();
+    inspector.records('quote-area:popups', popupSettings);
   });
   register('quote-area:progress', {
     label: 'Progress settings',

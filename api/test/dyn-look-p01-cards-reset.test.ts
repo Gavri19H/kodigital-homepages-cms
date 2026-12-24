@@ -64,7 +64,7 @@ async function drawn(document: string) {
   return out;
 }
 
-async function editor(column: Obj, cards: Obj) {
+async function editor(column: Obj, cards: Obj, saved = true) {
   const visitor = await todayRenderer(), db = seed(), { kv, store } = makeKvStub();
   onTestFinished(() => db.close());
   Object.assign(kv, { async list({ prefix = "" }) {
@@ -75,7 +75,7 @@ async function editor(column: Obj, cards: Obj) {
   const content = JSON.stringify({ components: [{ type: "CardPanel", question_id: "panel", children: [{ type: "QuestionHeadline", question_id: "title", bind: "section_headline" }] }] });
   store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [theme.id]: { ...theme, looks: { column } } }));
   db.prepare("UPDATE leadgen_sections SET content_json = ?").run(content);
-  db.prepare("UPDATE leadgen_funnels SET theme_json = ?, frame_config_json = ?").run(JSON.stringify({ theme_id: theme.id, engine: "dyn", card_defaults: cards }),
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ?, frame_config_json = ?").run(JSON.stringify({ ...(saved && { theme_id: theme.id }), engine: "dyn", card_defaults: cards }),
     JSON.stringify({ version: 1, template: "centered", section_slot: { card: "card" } }));
   const row = () => db.prepare("SELECT * FROM leadgen_funnels").get() as { quote_id: number; theme_json: string };
   async function send(url: string, method: string, body?: object): Promise<Obj> {
@@ -91,6 +91,7 @@ async function editor(column: Obj, cards: Obj) {
     savedTheme: () => JSON.parse(store.get(LEADGEN_THEMES_KV_KEY)!)[theme.id] as Obj,
     /** The Cards panel's own reading. */
     cards: async () => (await send(`funnels/${FUNNEL}/theme`, "GET")).own?.card_defaults,
+    async set(changes: Obj) { for (const q of (await panel(changes)).requests) await send(q.url, q.method, q.body); },
     async reset(key: string) { for (const q of (await panel({ [key]: null })).requests) await send(q.url, q.method, q.body); },
     page: async () => drawn(visitor.page(await visitor.resolve(bindings.DB, { site_id: "offline", settings_overrides_json: null, quote_id: row().quote_id }, row() as never, variant as never),
       await getThemeRecord(kv, theme.id))),
@@ -142,4 +143,41 @@ it("the border's Reset also gives the card inside its normal border back, no oth
     for (const width of ["390", "1280"]) if (JSON.stringify(all[width]!.inner) !== JSON.stringify(less[width]!.inner)) moved.push(`${name}, ${width}`);
   }
   expect(moved).toEqual(["border, 390", "border, 1280", "border thickness, 390", "border thickness, 1280"]);
+}, 60_000);
+
+// S0, 24 Dec: one number typed in the Column panel changes that number of the funnel's Cards shadow. Release 1 (adc461aa) drew the
+// values below for the same presses; the cut before this repair drew the number alone, in the text colour.
+const large = { "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" };
+const typed: [name: string, changes: Obj, phone: string, computer?: string][] = [
+  ["blur 40", { "box.shadow.blur": 40 }, "rgba(27, 58, 92, 0.08) 0px 8px 40px 0px"],
+  ["a colour", { "box.shadow.colour": "#345678" }, "rgb(52, 86, 120) 0px 8px 24px 0px"],
+  ["blur 40 and a colour", { "box.shadow.blur": 40, "box.shadow.colour": "#345678" }, "rgb(52, 86, 120) 0px 8px 40px 0px"],
+  ["0 down", { "box.shadow.y": 0 }, "rgba(27, 58, 92, 0.08) 0px 0px 24px 0px"],
+  ["blur 40 on a computer", { "box.shadow.blur@desktop": 40 }, "rgba(27, 58, 92, 0.08) 0px 8px 24px 0px", "rgba(27, 58, 92, 0.08) 0px 8px 40px 0px"],
+];
+describe.each([["a saved theme without a Column", {}, true], ["a saved theme with a Column shadow", shadow, true], ["no saved theme", {}, false]] as [string, Obj, boolean][])(
+  "one shadow number over the funnel's own Cards shadow, %s", (_, column, saved) => {
+    it.each(typed)("%s", async (_name, changes, phone, computer = phone) => {
+      const e = await editor(column, { shadow: "lg" }, saved), before = await e.page();
+      await e.set(changes);
+      expect(e.stored(), "only what was typed").toMatchObject({ looks: { column: changes }, card_defaults: { shadow: "lg" } });
+      expect(Object.keys(e.stored().looks.column)).toEqual(Object.keys(changes));
+      const page = await e.page(), screen = await e.screen();
+      expect.soft([page["390"]!.box!["box-shadow"], page["1280"]!.box!["box-shadow"]], "page").toEqual([phone, computer]);
+      if (saved) expect.soft([screen["390"]!.box!["box-shadow"], screen["1280"]!.box!["box-shadow"]], "editor").toEqual([phone, computer]);
+      expect.soft((await e.panel()).values, "the panel shows the whole shadow").toMatchObject({ ...large, ...changes });
+      for (const key of Object.keys(changes)) await e.reset(key);
+      expect.soft(e.stored().card_defaults, "Reset gives the Cards shadow back").toEqual({ shadow: "lg" });
+      expect(await e.page()).toEqual(before);
+    }, 60_000);
+  });
+
+it("a step in the Column stays alone, and a funnel without a Cards shadow draws the number alone, as release 1", async () => {
+  const step = await editor({}, { shadow: "lg" });
+  await step.set({ "box.shadow.step": "sm" });
+  const none = await editor({}, { padding_px: 23 });
+  await none.set({ "box.shadow.step": "sm" });
+  expect((await step.page())["390"]!.box!["box-shadow"]).toBe((await none.page())["390"]!.box!["box-shadow"]);
+  await none.set({ "box.shadow.step": null, "box.shadow.blur": 40 });
+  expect((await none.page())["390"]!.box!["box-shadow"]).toBe("rgb(34, 34, 34) 0px 0px 40px 0px");
 }, 60_000);

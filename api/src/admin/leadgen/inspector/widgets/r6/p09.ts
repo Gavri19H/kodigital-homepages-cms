@@ -112,6 +112,7 @@ const script = String.raw`
         var body = null;
         try { body = text ? JSON.parse(text) : null; } catch (_) {}
         if (!reply.ok) throw new Error((body && body.error) || ('HTTP ' + reply.status));
+        if (options && options.tagged) return { body: body, tag: reply.headers && reply.headers.get('ETag') };
         return body;
       });
     });
@@ -227,32 +228,55 @@ const script = String.raw`
     },
     write: function (record, paths) {
       if (!paths.length || !ruleState.record) return;
-      var loaded = ruleState.record, edited = record.rule;
-      if (JSON.stringify(edited) === JSON.stringify(loaded.rule)) return;
-      var url = '/dyn/l7/settings?quote=' + encodeURIComponent(loaded.quote);
-      return p09Request(url).then(function (body) {
-        var rules = (body && body.rules) || [];
-        if (!loaded.rule) {
-          if (edited) rules.push(edited);
-        } else {
-          var at = rules.findIndex(function (rule) { return rule && rule.id === loaded.rule.id && rule.popup === loaded.popup; });
-          if (at < 0) throw new Error('This pop-up rule changed in another editor. Reload the page to review it.');
-          var current = rules[at], before = loaded.rule;
-          var keys = Object.keys(before).concat(Object.keys(edited || {})).filter(function (k, n, all) { return all.indexOf(k) === n; });
-          keys.forEach(function (key) {
-            var after = edited && p09Own(edited, key) ? edited[key] : undefined;
-            var was = p09Own(before, key) ? before[key] : undefined;
-            if (JSON.stringify(after) === JSON.stringify(was)) return;
-            if (after === undefined) delete current[key];
-            else current[key] = p09Clone(after);
-          });
-        }
-        return p09Request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: rules }) });
-      }).then(function () {
-        ruleState.record = p09Clone(record);
-      });
+      // One save at a time, so a quick second press never meets the first one as somebody else's.
+      var typed = p09Clone(record), turn = ruleTurn.then(function () { return ruleWrite(typed); });
+      ruleTurn = turn.catch(function () {});
+      return turn;
     }
   };
+  var ruleTurn = Promise.resolve();
+  function ruleWrite(record) {
+    var loaded = ruleState.record, edited = record.rule;
+    if (JSON.stringify(edited) === JSON.stringify(loaded.rule)) return;
+    var url = '/dyn/l7/settings?quote=' + encodeURIComponent(loaded.quote);
+    return p09Request(url, { tagged: true }).then(function (stored) {
+      var rules = (stored.body && stored.body.rules) || [];
+      // Another window saved the same setting since: say it once, the next Save counts.
+      var clash = 'Someone else changed this setting. Save again to use yours.', told = false;
+      if (!loaded.rule) {
+        var made = rules.find(function (rule) { return rule && rule.popup === loaded.popup; });
+        if (made && edited) { loaded.rule = p09Clone(made); throw new Error(clash); }
+        if (edited) rules.push(edited);
+      } else {
+        var at = rules.findIndex(function (rule) { return rule && rule.id === loaded.rule.id && rule.popup === loaded.popup; });
+        if (at < 0) throw new Error('This pop-up rule changed in another editor. Reload the page to review it.');
+        var current = p09Clone(rules[at]), before = loaded.rule;
+        var keys = Object.keys(before).concat(Object.keys(edited || {})).filter(function (k, n, all) { return all.indexOf(k) === n; });
+        keys.forEach(function (key) {
+          if (key === 'id') return;
+          var after = edited && p09Own(edited, key) ? edited[key] : undefined;
+          var was = p09Own(before, key) ? before[key] : undefined;
+          if (JSON.stringify(after) === JSON.stringify(was)) return;
+          var now = JSON.stringify(current[key]);
+          if (now !== JSON.stringify(was) && now !== JSON.stringify(after)) {
+            told = true;
+            before[key] = p09Clone(rules[at][key]);
+          }
+          if (after === undefined) delete current[key];
+          else current[key] = p09Clone(after);
+        });
+        if (told) throw new Error(clash);
+        rules[at] = current;
+      }
+      var headers = { 'Content-Type': 'application/json' };
+      if (stored.tag) headers['If-Match'] = stored.tag; // the rules may change between this read and the write
+      return p09Request(url, { method: 'PUT', headers: headers, body: JSON.stringify({ rules: rules }) });
+    }).then(function () {
+      var kept = loaded.rule && loaded.rule.id;
+      ruleState.record = p09Clone(record);
+      if (kept && ruleState.record.rule) ruleState.record.rule.id = kept;
+    });
+  }
   records(P09.owner, ruleProvider);
 
   var ruleFieldRequest;

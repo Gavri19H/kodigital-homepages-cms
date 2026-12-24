@@ -89,7 +89,11 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
     await button.click();
     await (await asked).setFiles({ name, mimeType: "image/png", buffer: bytes });
   };
-  const close = async () => { if (await picker().isVisible()) await picker().locator("#lg-media-picker-close").click(); };
+  /** Close, pressed in a window that stays open: a refused file, a file of another kind, or a library only looked at. */
+  const close = async () => { await picker().locator("#lg-media-picker-close").click(); await picker().waitFor({ state: "hidden" }); };
+  /** One uploaded file of the setting's own kind: the window puts it into the setting and closes BY ITSELF (ai-pictures.ts addFiles).
+   *  Waited for as such: asked "is it still open?" and pressed after that, the press can meet a window that closes in between. */
+  const closesByItself = () => picker().waitFor({ state: "hidden" });
 
   describe.each([390, 1280])("at %i", width => {
     it.each(SETTINGS)("$name: uploaded, saved, there after a reload and in the library", async setting => {
@@ -102,8 +106,7 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
         await upload(name, png(600 + n, 400, 40 + n));
         await poll(() => media.rows(name).length).toBe(1);
         const key = media.rows(name)[0]!.storage_key;
-        await poll(async () => !await picker().isVisible() || (await picker().innerText()).includes(name), { message: "the window has the answer" }).toBe(true);
-        await close();
+        await closesByItself();
         await save();
         await poll(() => setting.stored(), { message: "the record after Save" }).toBe(key);
         await setting.open(width);
@@ -124,8 +127,9 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
         await upload(name, png(500 + n, 300, 20 + n));
         await poll(() => media.rows(name).length).toBe(1);
         const key = media.rows(name)[0]!.storage_key;
-        await poll(async () => !await picker().isVisible() || (await picker().innerText()).includes(name)).toBe(true);
-        if (!await picker().isVisible()) await setting.library();
+        await closesByItself();
+        await poll(() => media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue(), { message: "the picture stands in the setting" }).toBe(key);
+        await setting.library();
         await picker().locator(`[data-media-pick="${key}"]`).click();
         await picker().waitFor({ state: "hidden" });
         await save();

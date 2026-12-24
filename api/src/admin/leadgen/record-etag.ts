@@ -53,3 +53,42 @@ export async function guardRecord(c: AdminContext, stored: StoredRecord, theme?:
   if (!match.split(",").some(tag => tag.trim().replace(/^W\//, "") === current)) return staleRecord(c);
   return true;
 }
+
+// SAVE-ROUTES-24: a save from an older window never puts back what someone else changed since. Three small tools:
+// - a list saved whole: its reads and saves answer tagStored, the page sends that tag back, guardRecord refuses;
+// - a form without such a read: the page sends what it opened with, staleOpened refuses when the record is another now;
+// - a form of single settings: the page sends only the settings changed here (CHANGED_ONLY).
+// A caller that sends neither works as before.
+export async function tagStored(c: AdminContext, stored: StoredRecord): Promise<void> {
+  c.header("ETag", await recordTag(stored));
+}
+
+export function staleOpened(c: AdminContext, opened: unknown, now: unknown): Response | null {
+  return opened === undefined || JSON.stringify(opened) === JSON.stringify(now ?? null) ? null : staleRecord(c);
+}
+
+export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
+    var out = {};
+    Object.keys(now).forEach(function (key) {
+      if (!opened || JSON.stringify(now[key]) !== JSON.stringify(opened[key])) { out[key] = now[key]; }
+    });
+    return out;
+  }`;
+
+// A window whose list already carries every stored field (rules): before the save it reads the list again. A setting
+// changed here that is another now than when the window opened is said once; the next Save counts.
+export const RULE_CLASH = `function lgRuleClash(listUrl, opened, body) {
+    return fetch(listUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
+      if (!r.ok) { throw new Error('list'); }
+      return r.json();
+    }).then(function (list) {
+      var now = ((list && list.items) || []).filter(function (item) { return item.public_id === opened.public_id; })[0];
+      if (!now) { return false; } // deleted since: the save itself says so
+      var clash = Object.keys(body).some(function (key) {
+        var stored = JSON.stringify(now[key]);
+        return stored !== JSON.stringify(opened[key]) && stored !== JSON.stringify(body[key]);
+      });
+      Object.keys(now).forEach(function (key) { opened[key] = now[key]; });
+      return clash;
+    });
+  }`;

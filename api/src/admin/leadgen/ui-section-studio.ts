@@ -87,7 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, STUDIO_DYN_RULE_FUNNEL, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
 import { fillSectionView, sectionViewCss, timingBar } from "./studio/section-view";
 import { selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
@@ -197,6 +197,7 @@ import {
 // the re-chromed shell may use; sourced here so the Gate-1b token audit can
 // verify every computed style traces to this single module (contract §13).
 import { ENGINE_WAY_SCRIPT } from "./looks-move/engine-way";
+import { SECTION_CHANGED_MESSAGE, SECTION_CONTENT_TAG } from "./section-revision";
 import { STUDIO_COLOR, STUDIO_GEOMETRY, STUDIO_RADIUS, STUDIO_TYPE } from "./studio-tokens";
 // F18 Vehicle database: which component types may take their choices from the
 // vehicle list (the island gets the same sets as one JSON literal).
@@ -4873,6 +4874,11 @@ ${ENGINE_WAY_SCRIPT}
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
+  var saveWaits = false;
+  function sayWaiting(message) {
+    var status = document.querySelector('[data-insp-save-status]');
+    if (status) { status.textContent = message; status.hidden = !message; }
+  }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
@@ -4881,6 +4887,16 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
         if (error) { error.textContent = message; error.hidden = false; }
+        sayWaiting('');
+      }, wait: function (work, message) {
+        // Something is still on its way into the section: this Save goes on by itself when it is there.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (saveWaits) { return; }
+        saveWaits = true;
+        sayWaiting(message);
+        function go() { saveWaits = false; sayWaiting(''); studioSaveButton.click(); }
+        work.then(go, go);
       } });
     }, true);
   }
@@ -5052,8 +5068,16 @@ ${ENGINE_WAY_SCRIPT}
       status.textContent = message;
       status.hidden = !message;
     }
+    // The page loads again after a good save: the new page says so, until the next change.
+    var justSaved = '';
+    try {
+      if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) { justSaved = 'Saved.'; }
+      window.sessionStorage.removeItem('lg-section-saved');
+    } catch (storageError) { /* the word is only a courtesy */ }
+    if (justSaved) { feedback(justSaved); }
     function paint(changes) {
-      var off = changes.length === 0;
+      var off = changes.length === 0 && !typingHere;
+      if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
@@ -5065,8 +5089,21 @@ ${ENGINE_WAY_SCRIPT}
         cancel.hidden = picker.hidden;
       }
     }
+    var copyWaits = false;
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
+      // The copy takes the edits along, so it asks what Save asks first.
+      var ready = true;
+      emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message); },
+        wait: function (work, message) {
+          ready = false;
+          if (copyWaits) { return; }
+          copyWaits = true;
+          feedback(message);
+          function go() { copyWaits = false; feedback(''); editCopy(row); }
+          work.then(go, go);
+        } });
+      if (!ready) { return; }
       copying = true;
       picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
       feedback('');
@@ -5166,7 +5203,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          feedback('');
+          feedback(justSaved);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
         });
       }).catch(function (error) {
@@ -5474,12 +5511,13 @@ ${ENGINE_WAY_SCRIPT}
       if (selectedNode()) { inspectorApi.select(selectedNode()); }
     });
   }
-  var saveInFlight = false;
+  var saveInFlight = false, saveEnds;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
-    return submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+    saveEnds = submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
       function (error) { settled(); throw error; });
+    return saveEnds;
   }
   function submitInspectorSectionNow(url, options) {
     var sectionEdit = pendingSectionEdit();
@@ -5561,6 +5599,8 @@ ${ENGINE_WAY_SCRIPT}
     });
     return out;
   }
+  var typingHere = false;
+  var hereWaiting = [];
   inspectorApi.studio = {
     state: function () {
       var open = studioSectionState();
@@ -5594,6 +5634,41 @@ ${ENGINE_WAY_SCRIPT}
     },
     selected: selectedNode,
     select: selectComponent,
+    nameOf: function (node) { return typeof typeLabel === 'function' ? typeLabel(node.type) : node.type; },
+    // A value is being typed that is not in the section yet: Save is offered for it, and leaving asks.
+    typing: function (active) {
+      if (typingHere === active) { return; }
+      typingHere = active;
+      updateHistoryButtons();
+      if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(); }
+      emitStudioEvent('change');
+    },
+    // Values typed in a panel that the server has not worked out yet, or refused. They are part of the page's history: one
+    // step at the moment they are typed ("join": the same step as the one before), and the answer is no step of its own.
+    waiting: function () { return hereWaiting; },
+    // Over when the running Save has its answer and the stored parts are taken over, or when it was refused or lost.
+    saving: function () { return saveInFlight ? saveEnds.catch(function () {}) : undefined; },
+    hold: function (list, join) {
+      hereWaiting = list;
+      if (join) { inspectorApi.draftInPlace(historyAbsorb, true); return; }
+      hideUndoToast(); // its Undo would take this value back, not the deleted part
+      lastPushFocus = null; // a finished value is a step, also in the box used before
+      inspectorApi.draftInPlace(historyPush, true);
+    },
+    // A part as the panel worked it out from draftSection (its pending edits included), and what still waits after it.
+    settle: function (list, qid, part) {
+      hereWaiting = list;
+      var ref = findRef(qid);
+      if (ref) {
+        Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
+        Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
+        if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
+      }
+      inspectorApi.draftInPlace(historyAbsorb, true);
+      markDirty();
+      renderIssues();
+      scheduleCanvasRender();
+    },
     undo: function () { return historyUndo(); },
     redo: function () { return historyRedo(); },
     duplicate: function (qid) {
@@ -5789,7 +5864,7 @@ ${ENGINE_WAY_SCRIPT}
     if (!inspectorApi.saveOwners) { return; }
     ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
-      if (!result.failed.length && !inspectorApi.collectOwners().length && !(savedSectionBody && inspectorApi.canSave())) { return true; }
+      if (!result.failed.length && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
@@ -5841,7 +5916,7 @@ const SECTION_STUDIO_SCRIPT = (
   var studioMeta = { max_depth: 4, types: {} };
   var metaEl = document.getElementById('lg-studio-meta');
   if (metaEl) { try { studioMeta = JSON.parse(metaEl.textContent || '{}'); } catch (e3) { studioMeta = { max_depth: 4, types: {} }; } }
-  if (!studioMeta.types) { studioMeta.types = {}; }${hasRuleFields ? STUDIO_DYN_RULE_FIELDS : ""}
+  if (!studioMeta.types) { studioMeta.types = {}; }${hasRuleFields ? STUDIO_DYN_RULE_FIELDS + (inspector ? STUDIO_DYN_RULE_FUNNEL : "") : ""}
   var MAX_DEPTH = studioMeta.max_depth || 4;
   // §9.1/§9.4: role → resolved default-design value (swatch chips + the
   // legacy-hex Convert exact match) and role → operator label.
@@ -6063,7 +6138,7 @@ const SECTION_STUDIO_SCRIPT = (
   function updateHistoryButtons() {
     var u = document.querySelector('[data-studio-act="undo"]');
     var r = document.querySelector('[data-studio-act="redo"]');
-    if (u) { u.disabled = undoStack.length === 0; }
+    if (u) { u.disabled = undoStack.length === 0${inspector ? " && !typingHere" : ""}; }
     if (r) { r.disabled = redoStack.length === 0; }
   }
   // Called AFTER every model mutation (afterModelChange): pushes the PREVIOUS
@@ -6080,7 +6155,7 @@ const SECTION_STUDIO_SCRIPT = (
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : []" : ""}
     });
   }
   // the "now uses …" repair notes as they stand (review 4: a Redo of the part
@@ -6166,7 +6241,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;
+    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -17898,7 +17973,16 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     if (name === '') { return; }
     var payload = buildPresetPayload(node);
     payload.name = name;
-    fetch('/api/admin/leadgen/component-presets', {
+${inspector ? `    fetch('/api/admin/leadgen/component-presets', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
+      if (!r.ok) { throw new Error('list'); }
+      return r.json();
+    }).then(function (list) {
+      var taken = ((list && list.items) || []).some(function (item) { return item && item.name === name; });
+      if (!taken || window.confirm('A saved look named "' + name + '" already exists. Replace it?')) { writePreset(node, name, payload); }
+    }).catch(function () { showRefusal('Preset save failed: network error'); });
+  }
+  function writePreset(node, name, payload) {
+` : ""}    fetch('/api/admin/leadgen/component-presets', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -18081,31 +18165,71 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   // Finish: remove the node and persist the removal on the SAME action — a
   // content-only PATCH (merge-then-revalidate keeps every other stored field;
   // §5.4 "delete-from-Section only after confirm").
-  function finishMoveToFrame(qid, funnel, wasDirty) {
+  ${inspector ? `${SECTION_CONTENT_TAG}
+  function finishMoveToFrame(qid, funnel, wasDirty, undoFrame) {
+    var moved = findRef(qid);
+    var kids = moved && isContainerType(moved.node.type) && moved.node.children ? moved.node.children.slice() : [];
+    // The section was not saved: the element comes back, and the layout goes back to what it was.
+    function refused(why) {
+      if (moved) {
+        var at = kids.length ? moved.list.indexOf(kids[0]) : Math.min(moved.index, moved.list.length);
+        if (at < 0) { at = moved.list.length; } else if (kids.length) { moved.list.splice(at, kids.length); moved.node.children = kids; }
+        moved.list.splice(at, 0, moved.node);
+        afterModelChange();
+        if (!wasDirty) { dirty = false; }
+      }
+      return Promise.resolve(undoFrame ? undoFrame() : false).catch(function () { return false; }).then(function (undone) {
+        showRefusal(why + (undone ? ' The element stays in this Section.' : ' The element now stands in both places. Remove one of them.'));
+      });
+    }` : `function finishMoveToFrame(qid, funnel, wasDirty) {`}
     removeMovedFrameNode(qid);
     if (selectedQuestionId === qid) { selectComponent(null); }
     if (!state.public_id) {
       showMoveNote('Moved into the funnel layout of “' + funnel.name + '”. Save the Section to persist the removal.');
       return;
     }
-    fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+${inspector ? `    var sent = JSON.stringify(inspectorApi.studio.draftSection().content);
+    // The answer got lost: read what is stored. Our own content there means the save counted.
+    function lost(tries) {
+      return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+        credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+      }).then(function (r) {
+        if (!r.ok) { throw new Error('read'); }
+        var tag = r.headers && r.headers.get('ETag');
+        return r.json().then(function (j) {
+          var stored = typeof j.content_json === 'string' ? j.content_json : JSON.stringify(j.content_json);
+          if (stored !== sent) { return refused('The section could not be saved.'); }
+          if (tag) { state.revision = lgContentTag(state.revision, tag); }
+          if (!wasDirty) { dirty = false; }
+          showMoveNote('Moved into the funnel layout of “' + funnel.name + '” — the Section was saved without the element.');
+        });
+      }).catch(function () {
+        if (tries > 1) { return new Promise(function (again) { window.setTimeout(again, 1500); }).then(function () { return lost(tries - 1); }); }
+        showRefusal('No connection, so the move may or may not be saved. Reload to see what is stored.');
+      });
+    }
+` : ""}    fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
       method: 'PATCH',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json'${inspector ? ", 'If-Match': state.revision || '*'" : ""} },
       // v3.1 R3 MINOR-3 (reland): route through collectSection — the ONE
       // shared save/migration helper, no duplicate logic — so this
       // content-only PATCH runs the SAME §5.3/§8.1/§11.3 migrations as the
       // main Save. confirmSaveMigrationLoss already gated doMoveToFrame
       // before any write began, so by here the operator has consented if the
       // tree contains a retired LogoStrip anywhere.
-      body: JSON.stringify({ content_json: ${inspector ? "JSON.stringify(inspectorApi.studio.draftSection().content)" : "collectSection().content_json"} })
+      body: JSON.stringify({ content_json: ${inspector ? "sent" : "collectSection().content_json"} })
     }).then(function (r) {
-      return r.json().then(function (j) { return { ok: r.ok, body: j }; });
+${inspector ? `      // Only the content was compared and saved, so only its part of the version moves on.
+      if (r.ok && r.headers && r.headers.get('ETag')) { state.revision = lgContentTag(state.revision, r.headers.get('ETag')); }
+` : ""}      return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
-      if (!res.ok) {
+      if (!res.ok) {${inspector ? `
+        return refused((res.body && res.body.error) || 'The section could not be saved.');
+      }` : `
         showRefusal('The element moved into the funnel layout, but saving its removal failed: ' + ((res.body && res.body.error) || 'error') + ' — Save the Section to persist it.');
         return;
-      }
+      }`}
       // R4a deliverable 20 scope note: NOT wired to renderDirtyIndicator()
       // here (unlike the Save/Archive buttons) — this vm-probed function is
       // sliced standalone by test/leadgen-section-studio-ui.test.ts's own
@@ -18116,7 +18240,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       if (!wasDirty) { dirty = false; }
       showMoveNote('Moved into the funnel layout of “' + funnel.name + '” — the Section was saved without the element.');
     }).catch(function () {
-      showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');
+      ${inspector ? "return lost(3);" : "showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');"}
     });
   }
   function doMoveToFrame(qid, funnel) {
@@ -18136,10 +18260,21 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       return;
     }
     var wasDirty = dirty;
-    fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+    ${inspector ? `// The section first: when somebody else changed its content, nothing is written.
+    (state.public_id && state.revision ? fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (r) {
+      var tag = r.ok && r.headers && r.headers.get('ETag');
+      if (tag && lgContentTag(state.revision, tag) !== state.revision) { throw new Error('section'); }
+    }) : Promise.resolve()).then(function () {
+      return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'X-Look-Version': '1' }
+      });
+    })` : `fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json' }
-    }).then(function (r) {
+    })`}.then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (!res.ok) {
@@ -18150,7 +18285,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
         method: 'PUT',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json'${inspector ? `,
+          'X-Look-Version': '1', 'If-Match': (res.body && res.body.frame_version) || '*'` : ""} },
         body: JSON.stringify({ frame_config_json: merged })
       }).then(function (r2) {
         return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; });
@@ -18159,9 +18295,19 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
           showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
           return;
         }
-        finishMoveToFrame(qid, funnel, wasDirty);
+        finishMoveToFrame(qid, funnel, wasDirty${inspector ? `, function () {
+          return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+            method: 'PUT', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1', 'If-Match': putRes.body.frame_version },
+            body: JSON.stringify({ restore: res.body.frame_record })
+          }).then(function (r3) { return r3.ok; });
+        }` : ""});
       });
-    }).catch(function () {
+    }).catch(function (${inspector ? "error" : ""}) {${inspector ? `
+      if (error && error.message === 'section') {
+        showRefusal(${JSON.stringify(SECTION_CHANGED_MESSAGE)} + ' Nothing was moved.');
+        return;
+      }` : ""}
       showRefusal('Funnel-layout save failed — the element stays in this Section.');
     });
   }
@@ -22395,6 +22541,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
+        try { window.sessionStorage.setItem('lg-section-saved', String(res.body && res.body.public_id)); } catch (storageError) { /* as above */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question
@@ -22441,7 +22588,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (dirty${inspector ? " || typingHere" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;
@@ -22484,7 +22631,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
-    saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
+    saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');

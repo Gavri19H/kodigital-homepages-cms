@@ -5,6 +5,7 @@ import admin from "../src/admin/router";
 import { browserArgs } from "./helpers/browser-args";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
+import { saveSection } from "./helpers/dyn-look-section-save";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { call, env } from "./helpers/x06-a2-sqlite";
 
@@ -61,8 +62,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("from one looks field to
           await field(n).click();
           await page.keyboard.type(String(n + 5));
         }
-        await panel.locator("[data-look-save]").click();
-        await expect.poll(() => panel.locator("[data-look-status]").innerText(), { timeout: 10_000 }).toMatch(/^Saved/);
+        if (here) await saveSection(page); // what is typed here is saved with the section
+        else await panel.locator("[data-look-save]").click();
+        if (!here) await expect.poll(() => panel.locator("[data-look-status]").innerText(), { timeout: 10_000 }).toMatch(/^Saved/);
         const row = db.prepare(here ? "SELECT content_json AS stored FROM leadgen_sections WHERE public_id = ?" : "SELECT theme_json AS stored FROM leadgen_funnels WHERE public_id = ?")
           .get(here ? SEC.a : FUNNEL) as { stored: string };
         const stored = JSON.parse(row.stored);

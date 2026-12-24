@@ -46,6 +46,21 @@ export async function variablesRevision(json: string | null | undefined): Promis
   return Array.from(new Uint8Array(digest).subarray(0, 8), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// Number questions that say nothing about a real number (no default, placeholder or lowest value): their example is a
+// plain 1 (l1/samples.ts answerDefault), and the tab says so (R7-268).
+async function standInAnswers(sections: Parameters<typeof import("../../../../public/leadgen/dynamic/l1/answer-questions").answerQuestionsBySection>[0]): Promise<Set<string>> {
+  const { answerQuestionsBySection } = await import("../../../../public/leadgen/dynamic/l1/answer-questions");
+  const given = (value: unknown) => (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) && Number.isFinite(Number(value));
+  const refs = new Set<string>();
+  for (const { questions } of answerQuestionsBySection(sections)) {
+    for (const { node, fields, key } of questions) {
+      const { spec, rule } = fields[0]!;
+      if (key && !rule?.stored_choices?.length && ![spec.defaultValue, node.props?.placeholder, node.props?.min].some(given)) refs.add(`answer:${key}`);
+    }
+  }
+  return refs;
+}
+
 async function getVariables(c: AdminContext, id: number): Promise<Response> {
   const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
   // Older databases lack the settings table; readL1Settings already reads them as empty.
@@ -58,8 +73,11 @@ async function getVariables(c: AdminContext, id: number): Promise<Response> {
     return c.json({ groups: [{ group: "Answers", items }] });
   }
   const publicFields = fields.filter(field => !hiddenRefs.has(`answer:${field.internal_field}`));
+  const standIns = await standInAnswers(sections);
+  const standIn = (answer: (typeof answers)[number]) => (answer.valueType === "number" || answer.valueType === "money")
+    && "defaultSample" in answer && answer.defaultSample === 1 && standIns.has(answer.id);
   return c.json({
-    settings: { ...settings, samples }, answers, ready,
+    settings: { ...settings, samples }, answers: answers.map(answer => standIn(answer) ? { ...answer, standIn: true } : answer), ready,
     calculationExamples: Object.fromEntries(settings.calcs.map(calc => [calc.id, calculation(calc.id).text])),
     screens: sections.map(({ public_id, section_name }) => ({ public_id, name: section_name })),
     rule_fields: [...publicFields, ...l1RuleFields(settings)],
