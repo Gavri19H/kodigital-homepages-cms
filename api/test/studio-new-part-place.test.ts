@@ -195,6 +195,23 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(shape(stored(), known()), "asked for by name: the very end").toBe("a NEW card[b NEW inner] NEW c q_next NEW");
   }, 120_000);
 
+  it("Move into a group and a drag into it follow the same rule; a group without a button takes it last", async () => {
+    await make([text("a"), text("b"), box("card", [text("c"), next("inner")], {}, "CardPanel"), box("plain", [text("d")]), next()]);
+    await open();
+    await row("a").click();
+    await page.locator("[data-outline-move-into]").first().selectOption("card", { force: true });
+    await expect.poll(picked).toBe("a");
+    await page.locator('[data-outline-qid="b"] [data-outline-handle]').first().dragTo(row("card"));
+    await save();
+    expect(shape(stored(), known())).toBe("card[c a b inner] plain[d] q_next");
+    await row("c").click();
+    await page.locator("[data-outline-move-into]").first().selectOption("plain", { force: true });
+    await save();
+    expect(shape(stored(), known())).toBe("card[a b inner] plain[d c] q_next");
+    const all = (nodes: Obj[]): Obj[] => nodes.flatMap(n => [n, ...all(n.children ?? [])]).filter(n => !n.children).sort((x, y) => x.question_id < y.question_id ? -1 : 1);
+    expect(all(stored()), "only the places changed").toEqual(all(parts));
+  }, 120_000);
+
   it("a part dropped on the free canvas, and Undo and the same press again", async () => {
     await make([text("a"), next()]);
     await open();

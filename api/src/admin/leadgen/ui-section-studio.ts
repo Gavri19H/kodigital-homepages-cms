@@ -8122,7 +8122,9 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var at = (typeof index === 'number' && index >= 0) ? index : target.length;
     if (target === ref.list && ref.index < at) { at -= 1; }
     ref.list.splice(ref.index, 1);
-    if (at > target.length) { at = target.length; }
+    if (at > target.length) { at = target.length; }${inspector ? `
+    // Moved into a group without an exact place: before the button that ends the group, like a new part.
+    if (pref && typeof index !== 'number') { at = (${embedFn(endSlot)})(target, pref.node, 0).index; }` : ""}
     target.splice(at, 0, ref.node);
     afterModelChange();
     return true;

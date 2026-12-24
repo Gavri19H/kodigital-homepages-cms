@@ -6,7 +6,9 @@ import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 import { TYPE_MAPS } from "../inspector/spec";
 import { outlineSettingsScript } from "../inspector/spec/screens-editor";
 import type { StudioModule } from "../inspector/types";
+import { embedFn } from "../embed-fn";
 import { ANSWER_TOAST_TYPES } from "./add-part";
+import { endSlot } from "./end-slot";
 import { messagesCss, messagesScript } from "./messages";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
@@ -193,6 +195,7 @@ export const module: StudioModule = {
     var screenHistory = Object.create(null);
     var orderError = root.querySelector('[data-outline-order-error]');
     var rowsById, rowsByPath, namesById;
+    var endSlot = ${embedFn(endSlot)};
     var checked = [];
     var saveOnly = [];
     var pendingSave = null;
@@ -1440,7 +1443,10 @@ export const module: StudioModule = {
       var parent = mode === 'inside' ? inside : overRef.parent;
       if ((mode === 'inside' && !group) || !selection.canLandIn(parent)) return null;
       var list = mode === 'inside' ? inside.node.children || [] : overRef.list;
-      var index = mode === 'inside' ? list.length : overRef.index + (mode === 'after' ? 1 : 0);
+      // Into a group: before the button that ends it, like a new part (studio/end-slot.ts).
+      var into = mode === 'inside' && endSlot(list.filter(function (node) { return node !== source.node; }), inside.node, 0).index;
+      if (mode === 'inside' && source.list === list && source.index <= into) into++;
+      var index = mode === 'inside' ? into : overRef.index + (mode === 'after' ? 1 : 0);
       var to = source.list === list && source.index < index ? index - 1 : index;
       if (source.list !== list || source.index !== to) {
         // A vertical drop between two side-by-side siblings would split their
@@ -1661,8 +1667,8 @@ export const module: StudioModule = {
       // moveIntoContainer (:7234) appends to the chosen group.
       leaveSiblingRow(ref);
       ref.list.splice(ref.index, 1);
-      if (!group.node.children) group.node.children = [];
-      group.node.children.push(ref.node);
+      var inside = group.node.children || (group.node.children = []);
+      inside.splice(endSlot(inside, group.node, 0).index, 0, ref.node);
       changed(ref.node.question_id);
     });
     studio.on('select', syncSelection);
