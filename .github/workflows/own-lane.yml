@@ -1,0 +1,56 @@
+name: Own lane second-joining-9b8a1071
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/second-joining-9b8a1071']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-f-reserved-slug.test.ts test/dyn-l4-button-admin.test.ts test/dyn-look-b6-ab-tab.test.ts test/dyn-look-b6-one-value-two-rows.test.ts test/dyn-look-c-theme-preview-looks.test.ts test/fbc-10-13-board-words.test.ts test/inspector-engine-catalogue.test.ts test/leadgen-section-studio-ui.test.ts
+          - part: 2
+            files: test/dyn-l11-admin-connectors.test.ts test/dyn-l6-progress-admin.test.ts test/dyn-look-b6-button-names.test.ts test/dyn-look-b6-progress-phone.test.ts test/dyn-look-p05-theme-switch.test.ts test/fbc-10-28-funnel-board-widgets.test.ts test/leadgen-p3a-split-parity.test.ts test/r6-M06-destinations.test.ts
+          - part: 3
+            files: test/dyn-l11-events.test.ts test/dyn-l8-offers-ui.test.ts test/dyn-look-b6-destinations-page.test.ts test/dyn-look-c-play-frame-areas.test.ts test/dyn-x5-flag-off-bytes.test.ts test/fbc-10-29-flow-settings.test.ts test/leadgen-p8-b3-funnel-identity.test.ts test/r6-P09-storage.test.ts
+          - part: 4
+            files: test/dyn-l11-prune-alert.test.ts test/dyn-look-b1-live-bytes.test.ts test/dyn-look-b6-destinations.test.ts test/dyn-look-c-play-samples.test.ts test/edge-route-sweep.test.ts test/fbc-10-45-publish-bind.test.ts test/leadgen-quote-builder-ui.test.ts test/r6-P15-board.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
