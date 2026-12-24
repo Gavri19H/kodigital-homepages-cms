@@ -640,7 +640,10 @@ ${ENGINE_WAY_SCRIPT}
       if (response.ok) {
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
         removedRows.forEach(function (removed, ref) {
-          if (removed.at <= savingRevision) removedRows.delete(ref);
+          if (removed.at <= savingRevision) { removedRows.delete(ref); return; }
+          // Removed while this save ran: what is stored under the id now is the row that was just saved.
+          var stored = submitted[ref.indexOf('calc:') === 0 ? 'calcs' : 'timers'].find(function (row) { return row.id === ref.slice(ref.indexOf(':') + 1); });
+          if (stored) removed.variable = stored;
         });
         vars.data.settings = submitted;
         cleanRevision = savingRevision;
