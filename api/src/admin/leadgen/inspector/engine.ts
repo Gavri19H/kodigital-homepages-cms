@@ -1549,30 +1549,6 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     touch(session.state, pair.name);
   }
-  // A choice that brings a value of another setting along: a Card's "Outline only" is a neutral Border too, and both are stored alike. When
-  // the choice goes, the other setting goes back to its default where the person sees it, and a press on it after that counts as any other.
-  var BRINGS = { 'part-card/style/background': { outline: { 'part-card/style/border': 'neutral' } } };
-  function takeBackBrought(id, session) {
-    var binding = session.bindings[id], choices = BRINGS[id];
-    if (!choices || !binding || binding.kind !== 'scalar') return;
-    var brought = choices[scalarValue(binding, session.owner.record, binding.path).stored], picked = readControl(id);
-    var gone = !binding.valueMap.some(function (item) { return item.option === picked && choices[item.stored] === brought; });
-    Object.keys(brought || {}).forEach(function (other) {
-      var theirs = session.bindings[other], taken = (session.takenBack = session.takenBack || {});
-      if (!theirs || inputSessions[other] !== session) return;
-      var reading = scalarValue(theirs, session.owner.record, theirs.path);
-      if (gone && !session.state.touched.has(other) && reading.stored === brought[other]) {
-        taken[other] = true;
-        press(fields[other], theirs.absentOption);
-        touch(session.state, other);
-      } else if (!gone && taken[other] && readControl(other) === theirs.absentOption) {
-        delete taken[other];
-        press(fields[other], reading.value);
-        session.state.touched.delete(other);
-      }
-      if (session === primary && lastCollected) lastCollected.touched[session.state.touched.has(other) ? 'add' : 'delete'](other);
-    });
-  }
   function onInput(id) {
     if (!state || populating) return;
     if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
@@ -1602,7 +1578,6 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     touch(session.state, id);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
     syncPair(id, session);
-    takeBackBrought(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
     session.draft = null;

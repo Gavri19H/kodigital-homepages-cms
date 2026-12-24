@@ -1,5 +1,5 @@
 // C1 · A choice that writes fewer values than the one before it leaves none of that one's behind, and takes no value that was set by hand.
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Script } from "node:vm";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { miniDocument } from "./helpers/mini-dom";
@@ -37,6 +37,9 @@ it("every value of a neighbour survives every choice", () => {
   for (const row of ROWS) for (const other of MAP_ROWS.filter(r => r.entry === row.entry && r.control !== row.control && r.kind === "look" && r.role === row.role)) {
     const values = row.binding.valueMap.map(v => v.stored).filter(v => Object.keys(row.options[typeof v === "string" ? v : JSON.stringify(v)] ?? {}).length);
     for (const theirs of Object.values(other.options).filter(o => Object.keys(o).length)) for (const a of values) for (const b of values) {
+      // Stored alike: "Outline only" with a border of its own that is the very same one. The panel shows Outline then (the table below).
+      const both: Obj = { ...row.options[String(a)], ...theirs };
+      if (Object.values(row.options).some(o => Object.keys(theirs).every(key => key in o) && Object.entries(o).every(([key, value]) => both[key] === value))) continue;
       if (a === b || Object.keys(row.options[String(b)] ?? {}).some(key => key in theirs)) continue;
       const first = pick(nodeOf(row.entry), row, a), node = { ...first, look: { ...first.look, [row.role]: { ...first.look?.[row.role], ...theirs } } };
       expect(pick(node, row, b).look[row.role], `${row.control}: ${a} to ${b} beside ${other.control}`).toMatchObject(theirs);
@@ -44,41 +47,76 @@ it("every value of a neighbour survives every choice", () => {
   }
 });
 
-/** Card in the real panel: opened with what is stored, pressed, saved. */
-function panel(stored: Obj) {
-  const node = (partReadBack({ components: [stored] }) as { components: Obj[] }).components[0]!;
-  const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: ["part-card"] })), window = {} as { __LG_INSPECTOR__: any };
-  new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => node });
-  window.__LG_INSPECTOR__.populate("part-card", node);
+/** Card in the real panel: opened with what is stored, pressed, saved. One panel for all, as in the Studio: opening another part, coming
+ *  back, Undo and a loaded page all fill the same panel again. */
+let page: { document: ReturnType<typeof miniDocument>; inspector: any } | undefined;
+function panel(stored: Obj, draft?: Obj) {
+  // A copy: the panel writes into the record it is given.
+  const node = structuredClone(draft ?? (partReadBack({ components: [stored] }) as { components: Obj[] }).components[0]!);
+  if (!page) {
+    const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: ["part-card"] })), window = {} as { __LG_INSPECTOR__: any };
+    new Script(inspectorClientScript()).runInNewContext({ window, document });
+    page = { document, inspector: window.__LG_INSPECTOR__ };
+  }
+  const { document, inspector } = page;
+  inspector.populate("part-card", node);
   const options = (name: string) => document.querySelector(`[data-insp-control="part-card/style/${name}"]`)!.querySelectorAll("[data-insp-option]");
-  return { pressed: (name: string) => options(name).filter(o => o.getAttribute("aria-pressed") === "true").map(o => o.getAttribute("data-insp-option")).join(),
-    press: (name: string, label: string) => options(name).find(o => o.getAttribute("data-insp-option") === label)!.click(),
-    save: () => { const before = { components: [stored] }, sent = { components: [window.__LG_INSPECTOR__.collect(node).record] };
-      return (writePartEdits(partWithoutEchoes(before, sent), partLookEdits(before, sent, undefined, true)) as { components: Obj[] }).components[0]!.look?.info_card; } };
+  const draftNow = (): Obj => structuredClone(inspector.collect(node).record);
+  return { shows: (name: string) => options(name).filter(o => o.getAttribute("aria-pressed") === "true").map(o => o.getAttribute("data-insp-option")).join(),
+    press: (name: string, label: string) => options(name).find(o => o.getAttribute("data-insp-option") === label)!.click(), draft: draftNow,
+    save: (): Obj => { const before = { components: [stored] }, sent = { components: [draftNow()] };
+      return (writePartEdits(partWithoutEchoes(before, sent), partLookEdits(before, sent, undefined, true)) as { components: Obj[] }).components[0]!; } };
 }
-const OUTLINE = MAP_ROWS.find(r => r.control === "part-card/style/background")!.options.outline!, NEUTRAL = MAP_ROWS.find(r => r.control === "part-card/style/border")!.options.neutral!;
+/** What the two settings mean together, in words of the panel, written here by hand: a border of its own over the one Outline brings. */
+const CLEAR = { "box.fill.colour": "#00000000" }, NEUTRAL = { "box.border.width": 1, "box.border.style": "solid", "box.border.colour": "border" };
+const FILL: Obj = { Card: {}, "Outline only": { ...CLEAR, ...NEUTRAL }, None: CLEAR }, EDGE: Obj = { "Card colour": undefined, None: { "box.border.width": 0, "box.border.style": "none" }, Neutral: NEUTRAL };
+const meant = (fill: string, edge: string): Obj => EDGE[edge] ? { ...(fill === "Card" ? {} : CLEAR), ...EDGE[edge] } : FILL[fill];
+const card = (look: Obj): Obj => ({ type: "CardPanel", question_id: "q", ...(Object.keys(look).length && { look: { info_card: look } }) });
+/** The Card's fill said out loud is the same picture as none. */
+const drawn = (node: Obj): Obj => { const look = { ...node.look?.info_card }; if (look["box.fill.colour"] === "card_background") delete look["box.fill.colour"]; return look; };
 
-it("Card: the border that Outline brought goes in sight of the person, and can be pressed again at once", () => {
-  const stored: Obj = { type: "CardPanel", question_id: "q", look: { info_card: { ...OUTLINE } } };
-  let ui = panel(stored);
-  expect([ui.pressed("background"), ui.pressed("border")]).toEqual(["Outline only", "Neutral"]);
-  ui.press("background", "Card");
-  expect(ui.pressed("border"), "seen before Save").toBe("Card colour");
-  expect(ui.save(), "Card is the default: nothing is stored").toBeUndefined();
-  ui.press("border", "Neutral");
-  expect(ui.save(), "pressed again in the same visit").toEqual(NEUTRAL);
-  ui.press("border", "Brand");
-  expect(ui.save()).toEqual({ ...NEUTRAL, "box.border.colour": "brand_primary" });
-  ui = panel(stored);
-  ui.press("background", "Card"); ui.press("background", "Soft wash"); ui.press("background", "Outline only");
-  expect([ui.pressed("border"), ui.save()], "back to Outline").toEqual(["Neutral", OUTLINE]);
+describe("Card: Background and Border, every order", () => {
+  const PRESSES = [["background", "Card"], ["background", "Outline only"], ["background", "None"], ["border", "None"], ["border", "Neutral"], ["border", "Card colour"]] as const;
+  const WAYS = ["same visit", "left and back", "Undo", "Undo and Redo", "saved and loaded again"] as const;
+  const STORED = [["nothing", {}], ["Card", { "box.fill.colour": "card_background" }], ["Outline", FILL["Outline only"]], ["None with Neutral", meant("None", "Neutral")]] as const;
+  it.each(STORED.flatMap(([name, look]) => WAYS.map(way => [name, way, look] as const)))("stored %s, %s", (_name, way, look) => {
+    for (const first of PRESSES) for (const second of PRESSES) {
+      const label = `${first.join(" ")}, then ${second.join(" ")}`;
+      let stored = card(look), ui = panel(stored);
+      const opened = ui.draft();
+      // Fills the panel again, so nothing is pressed after it in the same visit.
+      const check = (when: string) => {
+        const shows = [ui.shows("background"), ui.shows("border")] as const, saved = ui.save();
+        expect(drawn(saved), `${label}, ${when}: shows ${shows.join(" + ")}`).toEqual(meant(...shows));
+        const again = panel(saved);
+        expect(meant(again.shows("background"), again.shows("border")), `${label}, ${when}: opened again`).toEqual(drawn(saved));
+        expect(drawn(again.save()), `${label}, ${when}: saved again without a press`).toEqual(drawn(saved));
+        return saved;
+      };
+      ui.press(...first);
+      expect(ui.shows(first[0]), label).toBe(first[1]);
+      if (way !== "same visit") {
+        const pressed = ui.draft(), saved = check("first press");
+        if (way === "left and back") ui = panel(stored, pressed);
+        if (way === "Undo" || way === "Undo and Redo") ui = panel(stored, opened);
+        if (way === "Undo and Redo") { check("undone"); ui = panel(stored, pressed); }
+        if (way === "saved and loaded again") { stored = saved; ui = panel(stored); }
+      }
+      ui.press(...second);
+      expect(ui.shows(second[0]), label).toBe(second[1]);
+      check("second press");
+    }
+  });
 });
-it("Card: a border of another kind stays when the background changes", () => {
+it("Card: a border of another kind stays when the background changes, and goes with a press on Border", () => {
   for (const own of [{ ...NEUTRAL, "box.border.colour": "brand_primary" }, { ...NEUTRAL, "box.border.width": 3 }, { ...NEUTRAL, "box.border.colour": "#123456" }]) {
-    const ui = panel({ type: "CardPanel", question_id: "q", look: { info_card: { "box.fill.colour": "#00000000", ...own } } });
-    ui.press("background", "Card");
-    expect(ui.save()).toEqual(own);
-    ui.press("background", "Soft wash");
-    expect(ui.save()).toEqual({ "box.fill.colour": "surface_wash", ...own });
+    for (const [fill, look] of [["Card", {}], ["Soft wash", { "box.fill.colour": "surface_wash" }], ["Outline only", CLEAR]] as const) {
+      const ui = panel(card({ ...CLEAR, ...own }));
+      ui.press("background", "Soft wash");
+      ui.press("background", fill);
+      expect(drawn(ui.save()), `${JSON.stringify(own)} ${fill}`).toEqual({ ...look, ...own });
+      ui.press("border", "Accent");
+      expect(drawn(ui.save())).toEqual({ ...look, ...NEUTRAL, "box.border.colour": "accent" });
+    }
   }
 });

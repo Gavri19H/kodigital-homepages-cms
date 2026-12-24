@@ -130,10 +130,10 @@ function countsInField(node: Obj, rows: readonly MapRow[], was?: Obj): Obj {
 const componentsOf = (content: unknown) => isObj(content) ? content.components : undefined;
 
 /** The rows of "Height" beside Small / Medium / Large where a drag sizes the very box the look sizes. The name, the address and the amount
- *  stretch as a whole when their edge is dragged, and a car question drawn as a dropdown has no answer card: a drag stays in the old field there. */
+ *  stretch as a whole when their edge is dragged, and a car question drawn as a dropdown (each one that asks the model is) has no answer card: a drag stays in the old field there. */
 const dragged = (row: MapRow, node: unknown) => row.kind === "look" && row.binding.path === "design_overrides.size.height" && row.look[0] === "size.min_height"
   && !["part-address", "part-amount", "part-name"].includes(row.entry)
-  && !(row.role === "answer_card" && isObj(node) && ["DropdownQuestion", "SearchableDropdownQuestion"].includes(String(node.type)));
+  && !(row.role === "answer_card" && isObj(node) && (["DropdownQuestion", "SearchableDropdownQuestion"].includes(String(node.type)) || at(node, ["props", "vehicle_asks"]) === "model"));
 /** A height dragged to its own pixels is one more choice of such a row, for the pixels `node` holds: what a step of that height would
  *  store, the text's own space above and below included (designs/theme.ts fieldPaddingBlockForPx). */
 function withDragged(row: MapRow, node: unknown): MapRow {
@@ -160,7 +160,49 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS, drag
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
 export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector): { path: string; stored: unknown; look: LookValues } | undefined {
-  return inverseField(row, record, looks, selector, false);
+  return inverseField(row, record, unexplained(row, record, looks), selector, false);
+}
+
+/** A Card's Background and its Border write the same keys ("Outline only" is a border too, stored exactly like None with Border Neutral), and
+ *  Border colour and Border width name parts of them again. What is stored can't say who wrote it, so each value is shown once, by the first
+ *  of these that accounts for it, and a save writes the whole of what the person then sees, in this order (cardEdits). Nothing is remembered. */
+const CARD_BORDER = ["background", "border", "border-colour", "border-width"].map(name => `part-card/style/${name}`);
+const cardRow = (control: string) => MAP_ROWS.find(row => row.control === control)!;
+/** `looks` without the border values an earlier setting of CARD_BORDER accounts for. */
+function unexplained(row: MapRow, record: Obj, looks: unknown): unknown {
+  const at = CARD_BORDER.indexOf(row.control), own = roleLooks(looks, row.role);
+  if (at < 1 || !own) return looks;
+  const left = { ...own };
+  for (const before of CARD_BORDER.slice(0, at === 1 ? 1 : 2)) {
+    for (const key of Object.keys(shownField(cardRow(before), record, looks)?.look ?? {})) if (key.startsWith("box.border.")) delete left[key];
+  }
+  return { ...(looks as Obj), [row.role]: left };
+}
+/** The edits of one Card with a change to any of CARD_BORDER written out: its stored values go, then Background, the settings that were not
+ *  touched and the pressed ones are written, so a press always counts and nothing of a former choice is left. */
+function cardEdits(edits: LookEdit[], rows: readonly MapRow[], was: Obj, now: Obj, nodePath: number[]): LookEdit[] {
+  const role = "info_card", stored = roleLooks(was.look, role), family = CARD_BORDER.flatMap(control => rows.find(row => row.control === control) ?? []);
+  if (!same(stored, roleLooks(now.look, role)) || !edits.some(edit => family.includes(edit.row))) return edits;
+  const values = family.map(row => {
+    const edit = edits.find(e => e.row === row), shown = shownField(row, was, was.look);
+    return { row, pressed: !!edit, keys: Object.keys(shown?.look ?? {}), value: edit ? edit.value : (shown ?? oldFieldOf(row, now))?.stored };
+  });
+  const [background, border, ...exact] = values;
+  // A border of its own takes the place of the one "Outline only" brings: the same background without a border.
+  if (background && border?.value != null) {
+    const whole = background.row.options[optionKey(background.value)], bare = Object.fromEntries(Object.entries(whole ?? {}).filter(([key]) => !key.startsWith("box.border.")));
+    const plain = whole && Object.entries(background.row.options).find(([, option]) => same(option, bare));
+    if (plain) background.value = plain[0];
+  }
+  const rest = [border, ...exact].filter(v => v !== undefined);
+  const write = [background, ...rest.filter(v => !v.pressed), ...rest.filter(v => v.pressed)].filter(v => v !== undefined && v.value != null);
+  // A border that none of them accounts for (a line style beside a width of its own) goes with a press on Border only.
+  const gone = border?.pressed ? family.flatMap(row => rowKeys(row, role)) : values.flatMap(v => v.keys);
+  const prune = { [role]: Object.fromEntries(gone.map(key => [key, null])) } as LookEdit["prune"];
+  const back = values.filter(v => v.pressed && v.value === null).map(v => v.row);
+  return [...edits.filter(edit => !family.includes(edit.row)),
+    ...(back.length ? back : [family[0]!]).map(row => ({ row, value: null, nodePath, prune })),
+    ...write.map(v => ({ row: v!.row, value: v!.value, nodePath }))];
 }
 
 /** Release 1 stored "Columns on desktop" of the plans as the desktop's key alone. It says what today's two keys say, so its choice is shown
@@ -455,11 +497,13 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
     const local = partLookRows(node, rows);
     if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
+    const own: LookEdit[] = [];
     for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding) || staysInField(row)) continue;
       const edit = editOf(row, was, node, was?.look, node.look, resets, source);
-      if (edit) out.push({ row, nodePath, ...edit });
+      if (edit) own.push({ row, nodePath, ...edit });
     }
+    out.push(...(resets && was && node.type === "CardPanel" ? cardEdits(own, local, was, node, nodePath) : own));
   }
   return out;
 }
@@ -559,10 +603,6 @@ function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]):
   return [...new Set([...looks[main] === undefined ? [] : [main], ...brought, ...partners, ...theirs])];
 }
 
-/** A Card's "Outline only" is a border as well, stored exactly like its own setting Border. Taking the background back leaves that border
- *  to the Border setting, which the editor puts back in sight of the person at the same moment (inspector/engine.ts BRINGS). */
-const LEFT_TO_ANOTHER: Record<string, readonly string[]> = { "part-card/style/background": ["box.border.width", "box.border.style", "box.border.colour"] };
-
 /** What the last choice of `row` wrote and the new one does not: it would stay and be drawn under the new choice (side by side on a computer
  *  under "One under another"). Only values that are still that choice's own, and never one that another setting of the part writes as well:
  *  nobody can tell who set it. */
@@ -602,14 +642,6 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       if (look) own.look = look;
       else delete own.look;
       hand = Object.fromEntries(["box.pad.top", "box.pad.bottom"].flatMap(key => { const pad = roleLooks(look, row.role)?.[key]; return pad === undefined ? [] : [[key, pad]]; }));
-    }
-    if (nodePath && value === null && LEFT_TO_ANOTHER[row.control]) {
-      out = structuredClone(out);
-      const own = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, mine = rowKeys(row, row.role).filter(key => !LEFT_TO_ANOTHER[row.control]!.includes(key));
-      const look = mergedLooks(own.look, { [row.role]: Object.fromEntries(mine.map(key => [key, null])) } as never);
-      if (look) own.look = look;
-      else delete own.look;
-      continue;
     }
     if (nodePath && !selector) {
       const was = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, looks = roleLooks(was.look, row.role), gone = leftBehind(row, looks && releasedForm(row, looks), value, partLookRows(was, rows));
