@@ -56,6 +56,7 @@ import {
   // unexported) uses — imported read-only so the composed variant preview
   // (composedVariantPreviewResponse below) can never diverge from serve on
   // section composition. No query is duplicated here.
+  dedupeSharedFirstPage,
   loadSharedPages,
   sectionsFromPages,
   // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge
@@ -6742,7 +6743,9 @@ async function composedVariantPreviewResponse(
     sharedPages = [];
   }
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages([...sharedPages, ...variantPages]).map((rs) => rs.section);
+  // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
+  // scripts followed the hidden second one, so an answer's message lost its own look.
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
