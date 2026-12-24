@@ -37,7 +37,7 @@ it("a funnel's fill takes the place of the theme's whole colour, its text too; w
 describe("U015: the answer message", () => {
   const client = new Script(inspectorClientScript());
   /** The press on a message with `toast`; `reply` is what the funnel's theme answers. */
-  async function press(toast: Obj, reply: Obj, status = 200) { // 0: the answer is lost
+  async function press(toast: Obj, reply: Obj, status = 200, button = "Use for whole funnel") { // 0: the answer is lost
     const node = { type: "IconCardAnswerGrid", question_id: "q", internal_field: "f", choices: [{ label: "A", value: "a", analytics_id: "a" }],
       props: { dyn: { after_answer: { then: "message_move", messages: { a: { text: "Well done." } } }, answer_toast: toast } } };
     const document = miniDocument(renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: "lgs_x" }, { entries: ["part-answer-toast"] }));
@@ -53,9 +53,9 @@ describe("U015: the answer message", () => {
     window.__LG_INSPECTOR__.funnelContext = async () => ({ public_id: "lgf_1", funnel_name: "Walk" });
     window.__LG_INSPECTOR__.populate("part-answer-toast", node);
     const row = document.querySelector('[data-insp-control="part-answer-toast/style/look-for-the-whole-funnel"]')!;
-    row.querySelectorAll("button").find(b => b.textContent === "Use for whole funnel")!.click();
+    row.querySelectorAll("button").find(b => b.textContent === button)!.click();
     const says = () => document.querySelector("[data-r6-toast-status]")!.textContent;
-    await vi.waitFor(() => expect(says()).toMatch(/Saved for|Only on|first\.|Someone|No answer/));
+    await vi.waitFor(() => expect(says()).toMatch(/Saved for|Only on|first\.|Someone|No answer|Taken back|has no colour/));
     return { asked, sent, says: says() };
   }
 
@@ -71,6 +71,14 @@ describe("U015: the answer message", () => {
     expect(sent.length).toBe(1);
     expect(sent[0]![1].theme_json).toEqual({ dyn: { toast: { style: "solid", corner: "square" } }, looks: { popup: { "box.fill.colour": "accent" } } });
     expect(says).toBe("Saved for the whole funnel. Only on this message: Icon colour, Text size.");
+  });
+  it("Take the colour back: only the colour of the funnel's look goes, and it says so when there is none", async () => {
+    const back = await press({ corners: "square" }, { theme: {}, looks: { popup: { ...GREEN, "box.fill.colour@phone": "#000000", "box.corners.all": 4 } } }, 200, "Take the colour back");
+    expect(back.sent.map(([, body]) => body)).toEqual([{ looks: { popup: { "box.fill.colour": null, "text.colour": null, "box.fill.colour@phone": null } } }]);
+    expect(back.says).toBe("Taken back for the whole funnel.");
+    const none = await press({ bar_colour: "accent" }, { theme: {}, looks: { popup: { "box.corners.all": 4 } } }, 200, "Take the colour back");
+    expect([none.sent, none.says]).toEqual([[], "This funnel has no colour for its messages."]);
+    expect((await press({}, { theme: {}, looks: { popup: GREEN } }, 0, "Take the colour back")).says).toMatch(/^No answer came/);
   });
   it("without a colour the save is the one it was", async () => {
     const { sent, asked } = await press({ corners: "square" }, { theme: {}, looks: { popup: GREEN } });
@@ -123,6 +131,16 @@ describe.skipIf(!hasSqlite || !haveSnapshot)("U346: the pop-up's press, both sto
     expect(looks()).toBeUndefined();
     expect(themes().filter(r => r.quote_id === 16).every(r => JSON.parse(r.theme_json).looks.popup["box.fill.colour"] === "accent")).toBe(true);
     expect(JSON.parse(themes().find(r => r.public_id === row.public_id)!.theme_json).looks.popup).toEqual({ "box.fill.colour": "accent", "box.corners.all": 4 });
+  });
+  it("colour null takes the colour back in every funnel of the quote and leaves the rest; none is said", async () => {
+    const start = themes().map(r => r.theme_json && JSON.parse(r.theme_json));
+    expect((await call(db, "POST", url, { look: outline, colour: "own_0A7B55" })).status).toBe(200);
+    expect((await call(db, "POST", url, { look: {}, colour: null })).status).toBe(200);
+    expect(themes().filter(r => r.quote_id === 16).some(r => JSON.parse(r.theme_json ?? "{}").looks?.popup)).toBe(false);
+    expect(JSON.parse(looks())).toEqual({ "part-popup": outline });
+    expect(themes().filter(r => r.quote_id !== 16).map(r => r.theme_json && JSON.parse(r.theme_json))).toEqual(start.filter((_, i) => themes()[i]!.quote_id !== 16));
+    expect((await call(db, "POST", url, { look: {}, colour: null })).json).toEqual({ none: true });
+    expect((await call(db, "POST", url, { look: outline, colour: null })).status).toBe(400);
   });
   it("a refused value stores nothing in either place", async () => {
     const before = JSON.stringify(themes());

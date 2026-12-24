@@ -640,6 +640,31 @@ registerInspectorWidget({
       if (item && words[at]) item.textContent = words[at];
     });
   }
+  // Takes the funnel's colour for messages, pop-ups and exit offers out of its own look; nothing else of the look or of this part changes.
+  function funnelColourBack(view) {
+    var context = window.__LG_INSPECTOR__.funnelContext, sending = false;
+    tSay(view, 'Finding the funnel…');
+    (context ? context() : Promise.resolve(null)).then(function (funnel) {
+      if (!funnel) return 'Add this section to a funnel first.';
+      var name = funnel.funnel_name || funnel.public_id;
+      if (!window.confirm('Take the colour back in ' + name + '? Its messages, pop-ups and exit offers without a colour of their own show the theme again.')) return '';
+      tSay(view, 'Saving…');
+      var url = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme', version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
+      return libraryCall(url + '?looks=1', { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
+        var gone = popupColourLook(null, (reply.looks || {}).popup);
+        if (!Object.keys(gone).length) return 'This funnel has no colour for its messages.';
+        sending = true;
+        return libraryCall(url, { method: 'PUT', credentials: 'same-origin',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
+          body: JSON.stringify({ looks: { popup: gone } }) }).then(function () {
+          if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
+          return 'Taken back for the whole funnel.';
+        });
+      });
+    }).then(function (text) { tSay(view, text); }, function (error) {
+      tSay(view, sending && !(error && error.answered) ? 'No answer came, so it may be saved or not. Reload the page before you press again.' : (error && error.message) || 'Could not save. Try again.');
+    });
+  }
   function funnelLook(view, reset) {
     var toast = toastRead(view);
     if (reset) {
@@ -773,7 +798,11 @@ registerInspectorWidget({
       // studio-records.ts hides "Look for the whole funnel" on entries without funnel-default targets; this widget
       // writes the toast's funnel default (the theme's Short messages) itself.
       var whole = view.rows[T + 'style/look-for-the-whole-funnel'];
-      if (whole) { whole.hidden = false; funnelLabels(whole); }
+      if (whole) {
+        whole.hidden = false;
+        funnelLabels(whole);
+        if (!whole.querySelector('[data-r6-toast-own]')) tButton(whole, 'Take the colour back', '', function () { funnelColourBack(slot.answerToast); });
+      }
       tSay(view, '');
       drawRaw(view, null);
       drawFollows(view, record);

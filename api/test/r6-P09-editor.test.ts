@@ -316,6 +316,17 @@ it("U346: the press takes the panel colour along, unsaved too, in one request wi
   }
 });
 
+it("U346: Take the colour back says first that it is for every funnel, and sends no look", async () => {
+  const ui = studio(17);
+  await ui.openPopup();
+  const look = ui.field(control("style/look-for-the-whole-funnel"));
+  await vi.waitFor(() => expect(look.textContent).toContain("Parts with their own look keep it."), wait);
+  look.querySelectorAll("button").find(b => b.textContent === "Take the colour back")!.click();
+  await vi.waitFor(() => expect(look.textContent).toContain("Taken back in all funnels of Walk-fit."), wait);
+  const sent = ui.fetch.mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(sent.map(([url, init]) => [url, JSON.parse(String(init!.body))])).toEqual([["/api/admin/leadgen/dyn/r6-m02/popup-press?quote=17", { look: {}, colour: null }]]);
+});
+
 it("FULL-FD: Saved looks use the component-presets list (M01): Save posts the look, Apply lists only pop-up looks", async () => {
   const ui = studio(17);
   await ui.openPopup();

@@ -3,6 +3,7 @@
 // before. Both or neither is stored (look/save.ts saveLooks with clearOld puts the first back when the second is refused or lost).
 //   POST /api/admin/leadgen/dyn/r6-m02/popup-press?quote=<id|public id> { look: { "dyn.popup_part.<field>": value }, colour }
 //     -> { funnels: [...] }   as PUT part-looks answers
+//        colour null takes the funnels' colour back and touches nothing else; { none: true } when there is none
 //     -> { error }            nothing is stored, or the words say that a part of it may be
 import type { DynAdminRoute } from "../registry";
 import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
@@ -21,7 +22,7 @@ export const popupPressRoute: DynAdminRoute = {
     const quote = await quoteRow(c.env.DB, c.req.query("quote") ?? "");
     if (!quote) return c.json({ error: "Funnel not found" }, 404);
     const body = await readJsonBody(c), look = body?.["look"], colour = body?.["colour"];
-    if (look === null || typeof look !== "object" || Array.isArray(look) || !isFunnelColour(colour)) return c.json({ error: "Check the funnel look." }, 400);
+    if (look === null || typeof look !== "object" || Array.isArray(look) || (colour === null ? Object.keys(look).length > 0 : !isFunnelColour(colour))) return c.json({ error: "Check the funnel look." }, 400);
     const rest = look as Record<string, unknown>, more = Object.keys(rest).length > 0;
     const issues = more ? await lookIssues(ENTRY, rest) : [];
     if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
@@ -31,8 +32,11 @@ export const popupPressRoute: DynAdminRoute = {
     if (!funnels.length) return c.json({ error: "Funnel not found" }, 404);
     const { default: leadgenApi } = await import("../../../../admin/leadgen/router");
     const { adminExecutionCtx } = await import("../../../../admin/workflow-api");
-    const done = await saveLooks(funnels.map(funnel => ({ scope: "funnel" as const, targetId: funnel.public_id, role: "popup" as const,
-      changes: popupColourLook(colour, (parseJsonColumn(funnel.theme_json) as { looks?: { popup?: Record<string, unknown> } } | null)?.looks?.popup) })), {
+    const changes = funnels.map(funnel => ({ scope: "funnel" as const, targetId: funnel.public_id, role: "popup" as const,
+      changes: popupColourLook(colour, (parseJsonColumn(funnel.theme_json) as { looks?: { popup?: Record<string, unknown> } } | null)?.looks?.popup) }))
+      .filter(change => Object.keys(change.changes).length > 0);
+    if (!changes.length) return c.json({ none: true });
+    const done = await saveLooks(changes, {
       scope: "funnel", admin: "", clearOld: { quoteId: quote.quote_id, before, after },
       fetch: async (url, init) => leadgenApi.request(url, init, c.env, adminExecutionCtx(c)),
     });
