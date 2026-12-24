@@ -223,11 +223,11 @@
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4525)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4560)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4533)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4568)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
@@ -244,7 +244,7 @@
   },
   "POST /api/admin/leadgen/frame-template-records": {
     "effect": "none",
-    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1058)."
+    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1062)."
   },
   "DELETE /api/admin/leadgen/frame-template-records/:id": {
     "effect": "purges",
@@ -256,11 +256,11 @@
   },
   "PUT /api/admin/leadgen/frame-template-records/:id/default": {
     "effect": "none",
-    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1131)."
+    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1135)."
   },
   "POST /api/admin/leadgen/frame-template-records/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1103)."
+    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1107)."
   },
   "DELETE /api/admin/leadgen/funnels/:id": {
     "effect": "purges",
@@ -430,11 +430,11 @@
   },
   "POST /api/admin/leadgen/sections": {
     "effect": "none",
-    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:1135)."
+    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:1160)."
   },
   "DELETE /api/admin/leadgen/sections/:id": {
     "effect": "none",
-    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1960)."
+    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1994)."
   },
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
@@ -443,23 +443,23 @@
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1888)."
+    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1922)."
   },
   "POST /api/admin/leadgen/sections/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2241)."
+    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2275)."
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4077)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4112)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1171)."
+    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1196)."
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2916)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2950)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
@@ -487,7 +487,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5922)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5923)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",
