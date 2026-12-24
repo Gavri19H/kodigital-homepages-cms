@@ -78,8 +78,43 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       o.onChange(other, values[other] ?? null);
     });
     o.onChange(key, value === undefined ? null : value);
+    redraw();
+  }
+  // A field is left while the mouse button or the key that leaves it is still down. Redrawing right then removes the
+  // field being pressed, and the press goes nowhere: wait for the release, then keep the cursor in its place.
+  var down = false, waiting = false, disarm = function () {};
+  function redraw(): void {
+    if (down) { waiting = true; return; }
     refreshers.forEach(function (fn) { fn(); });
   }
+  function fieldsOf(row: any): any[] { return Array.from(row.querySelectorAll("input,select,textarea,button")); }
+  function released(): void {
+    down = false;
+    if (!waiting) return;
+    waiting = false;
+    var field = doc.activeElement;
+    var row = host.contains(field) ? field.closest("[data-look-key]") : null;
+    var at = row ? fieldsOf(row).indexOf(field) : -1;
+    redraw();
+    if (at >= 0 && doc.activeElement !== field && fieldsOf(row)[at]) fieldsOf(row)[at].focus();
+  }
+  function hold(ends: string[]): () => void {
+    return function () {
+      disarm();
+      down = true;
+      function end(event: any): void {
+        if (event.type === "pointermove" && event.buttons || event.type === "change" && event.target.tagName !== "SELECT") return;
+        disarm();
+        setTimeout(released, 0); // after the click itself
+      }
+      disarm = function () { ends.forEach(function (name) { doc.removeEventListener(name, end, true); }); };
+      ends.forEach(function (name) { doc.addEventListener(name, end, true); });
+    };
+  }
+  // A scroll by touch ends with pointercancel, and an opened list can swallow the release: then its pick, or the next move
+  // without a button, ends the press.
+  host.onpointerdown = hold(["pointerup", "pointercancel", "pointermove", "change"]);
+  host.onkeydown = hold(["keyup"]);
 
   // What an empty control shows: the theme's value in a few words, never as a colour code.
   function unset(themes: unknown, control: any): string {

@@ -1830,6 +1830,43 @@ function pageFrameClientScript(): string {
       input.step = '1';
     });
     var card = field(${jsonForScriptTag(cardControl)});
+    // The page draws the card's column only for a choice somebody made (frames.ts hasQuestionCardChoice): on the funnel, or
+    // in the saved template it uses. A built-in template's own value is no choice, so it isn't shown as one.
+    var cardUnset = el('p', 'Not set: the template decides.');
+    cardUnset.className = 'form-help';
+    cardUnset.setAttribute('data-card-unset', '');
+    cardUnset.hidden = true;
+    card.appendChild(cardUnset);
+    function cardStored() { return !!card.querySelector('[data-insp-option][aria-pressed="true"]'); }
+    // Whether that saved template holds a card value of its own: undefined until its record is read.
+    var templateCard = {};
+    function savedTemplate() {
+      function boot(id) { var node = document.getElementById(id); return node ? JSON.parse(node.textContent || '{}') : {}; }
+      var carried = /[#&]funnel=([^&]*)/.exec(window.location.hash || '');
+      var id = carried ? decodeURIComponent(carried[1]) : boot('lg-quote-data').funnel_public_id;
+      var used = (boot('lg-board-data').funnels || []).find(function (item) { return item.public_id === id; });
+      var template = used && used.frame_template_id;
+      if (template == null) return false;
+      if (!(template in templateCard) && typeof fetch === 'function') {
+        templateCard[template] = undefined;
+        fetch('/api/admin/leadgen/frame-template-records/' + encodeURIComponent(template), { credentials: 'same-origin' })
+          .then(function (res) { return res.ok ? res.json() : Promise.reject(); })
+          .then(function (row) { templateCard[template] = !!read(row.frame_json, 'section_slot.card'); paintCard(); })
+          .catch(function () { delete templateCard[template]; });
+      }
+      return templateCard[template];
+    }
+    // The template's value is shown as pressed only where the template holds one itself.
+    function paintCard() {
+      var chosen = cardStored() || savedTemplate();
+      cardUnset.hidden = chosen !== false;
+      if (!chosen || cardStored()) return;
+      var match = bindings[${jsonForScriptTag(cardControl)}].valueMap.find(function (item) { return item.stored === cardUnset.templateValue; });
+      each(card, '[data-insp-option]', function (button) {
+        button.setAttribute('aria-pressed', String(!!match && button.getAttribute('data-insp-option') === match.option));
+      });
+    }
+    inspector.on('changes', function () { if (cardStored()) cardUnset.hidden = true; });
     if (card.closest('[data-insp-host]')) {
       var note = el('p', ${jsonForScriptTag(CONFIRM_CARD_ON_SAVE)});
       note.className = 'form-help';
@@ -1841,8 +1878,8 @@ function pageFrameClientScript(): string {
           !changes.some(function (change) { return change.control === ${jsonForScriptTag(cardControl)}; });
       });
     } else card.addEventListener('click', function (event) {
-      if (event.target.closest('[data-insp-option="None"]') && card.querySelector('[data-insp-option="Card"][aria-pressed="true"]')
-          && !window.confirm(${jsonForScriptTag(REMOVE_QUESTION_CARD)})) {
+      if (event.target.closest('[data-insp-option="None"]') && (card.querySelector('[data-insp-option="Card"][aria-pressed="true"]') ||
+          !cardUnset.hidden && cardUnset.templateValue === 'card') && !window.confirm(${jsonForScriptTag(REMOVE_QUESTION_CARD)})) {
         event.preventDefault(); event.stopPropagation();
       }
     });
@@ -1880,6 +1917,11 @@ function pageFrameClientScript(): string {
         var value = reset ? undefined : read(frame, path);
         if (value == null) value = rd ? rdDefaults[path.slice(9)] : read(base, path);
         if (value == null) return;
+        if (id === ${jsonForScriptTag(cardControl)}) {
+          cardUnset.templateValue = value;
+          paintCard();
+          if (!cardStored()) return;
+        }
         if (binding.valueMap) {
           var match = binding.valueMap.find(function (item) { return item.stored === value; });
           var old = reset && row.querySelector('[data-insp-custom-kept]');
