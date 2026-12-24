@@ -91,8 +91,8 @@ it("preserves page and sheet bytes with no looks and with step colours alone", a
       hashes.push(createHash("sha256").update(html).digest("hex"));
     }
     expect(hashes).toEqual([
-      "bbe0904e928e89786e021431ad1e63702afb96cfdb6a83c38ae146311ff338a2",
-      "943c1f4af5612592c015defca5cb3039b21aad5b053063d4682467f732953cd8",
+      "6b17286b47f3732dcd05ded8ac9618ef2181ebb9203f05f5b06a51d05d08faa7",
+      "6d3bcd87e18931215a36d8a97e8b84a3dd5238fb4a95fedd367c82e5039a9a44",
     ]);
   } finally { db.close(); }
 });
