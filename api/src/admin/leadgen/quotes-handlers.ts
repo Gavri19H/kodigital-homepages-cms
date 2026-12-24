@@ -151,7 +151,7 @@ import { screenBackgroundCss } from "./studio/screen-background";
 // (resolveFrameComposition + renderVariantSectionsHtml + renderQuoteFrame —
 // parity by construction, never a fork), and the activation preflight adopts
 // the 03 §3.6 problems[] projection over the frozen frame/theme validators.
-import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } from "../../public/leadgen/serve";
+import { dynamicPageCss, onDemandFonts, renderVariantSectionsHtml, resolveFrameComposition } from "../../public/leadgen/serve";
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
   validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
@@ -6198,6 +6198,7 @@ export interface ComposedVariantPreview {
   playFrame?: true; // Play needs the authored slot around the runtime draft.
   pageMargin?: true;
   composition?: { effectiveTokens: EffectiveTokens };
+  fonts?: string; // the page's extra font files (serve.ts onDemandFonts)
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6545,6 +6546,7 @@ export function renderComposedVariantPreview(
     config,
     ...pageMargin,
     ...(composition && { composition }),
+    fonts: onDemandFonts(effectiveDesign, [input.themeRecord, frameSource, resolved, input.quoteDyn, headerNodes]),
   };
 }
 
@@ -6901,8 +6903,8 @@ async function composedVariantPreviewResponse(
   // With `mode` set the renderer never yields null (legacy funnels compose
   // through the pinned legacy shell) — this guard is type narrowing only.
   if (preview === null) return c.json({ error: "preview render failed" }, 500);
-  const { css } = preview;
   const current = sections[visibleIndex], asPage = wantsLookVersion(c); // the Templates tab asks; other callers keep their bytes
+  const css = (asPage && preview.fonts || "") + preview.css;
   if (asPage && mode === "section" && preview.html && current && visibleIndex < Math.max(1, sectionsFromPages(pages.slice(0, 1)).length)) {
     // The first screen has no Back (engine.ts setBackVisible), and its row stays only for a progress shown there.
     const flow = (quoteDyn?.quote as { flow?: L12PublicSettings } | undefined)?.flow;

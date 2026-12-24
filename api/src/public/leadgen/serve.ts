@@ -1204,9 +1204,14 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
 const STORED_WEIGHT = /weight(?:@desktop)?\\*"\s*:\s*\\*"?(\d{3}(?!\d)|light\b|extra_bold\b|black\b)/g;
 const storedWeight = (w: string) => w in TEXT_WEIGHTS ? TEXT_WEIGHTS[w as keyof typeof TEXT_WEIGHTS] : Number(w);
 const ROBOTS_TAG = '<meta name="robots" content="noindex">';
-function withOnDemandFonts(html: string, families: ReadonlySet<string>, stored: string): string {
-  const weights = new Set(Array.from(stored.matchAll(STORED_WEIGHT), ([, weight]) => storedWeight(weight!)));
-  const faces = Array.from(families, family => onDemandFontFaceCss(family.replace(/^'|'$/g, ""), weights)).join("");
+const pageFontFamilies = (design: FunnelDesign | EffectiveFunnelDesign): ReadonlySet<string> =>
+  new Set([design.page.fontFamily, design.page.fontDisplay].map(stack => stack.split(",", 1)[0]!.trim()));
+// Exported so the admin previews list the same files as the page.
+export function onDemandFonts(design: FunnelDesign | EffectiveFunnelDesign, stored: unknown): string {
+  const weights = new Set(Array.from(JSON.stringify(stored).matchAll(STORED_WEIGHT), ([, weight]) => storedWeight(weight!)));
+  return Array.from(pageFontFamilies(design), family => onDemandFontFaceCss(family.replace(/^'|'$/g, ""), weights)).join("");
+}
+function withOnDemandFonts(html: string, faces: string): string {
   return faces ? html.replace(ROBOTS_TAG, `<style>${faces}</style>${fontPreloads(faces)}${ROBOTS_TAG}`) : html;
 }
 
@@ -1383,8 +1388,7 @@ function renderFunnelShell(
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const effectiveDesign: FunnelDesign | EffectiveFunnelDesign =
     composition === null ? design : composition.effectiveTokens.design;
-  const firstScreenFamilies = new Set([effectiveDesign.page.fontFamily, effectiveDesign.page.fontDisplay]
-    .map(stack => stack.split(",", 1)[0]!.trim()));
+  const firstScreenFamilies = pageFontFamilies(effectiveDesign);
   const chromeCss =
     composition === null
       ? funnelChromeCss(design, scope)
@@ -1583,7 +1587,7 @@ function renderFunnelShell(
     `<script>${REDIRECT_PAGE_SCRIPT}</script>` +
     VITALS_BEACON +
     "</body></html>"
-  ), firstScreenFamilies, JSON.stringify([themeRecord, savedTemplateDefaults,
+  ), onDemandFonts(effectiveDesign, [themeRecord, savedTemplateDefaults,
     resolved.header && !config.header ? { ...resolved, header: undefined } : resolved]));
 }
 

@@ -34,7 +34,7 @@ import {
 // the SAME serve-owned pieces as the live /lg frame path and the variant
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
-import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
+import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -159,6 +159,7 @@ import {
 import { loadVehicleRenderData } from "../../leadgen/vehicles/store";
 import { collectVehicleQuestions, resolveVehicleAnswerValues } from "../../leadgen/vehicle-answers";
 import { buildWhereClause, type FilterCondition } from "../query-filters";
+import { wantsLookVersion } from "./record-etag";
 import {
   buildPaging,
   commitLeadgenContentChange,
@@ -2348,6 +2349,8 @@ interface SectionPreviewFrame {
   funnelLooks?: Looks;
   funnelTheme?: Record<string, unknown> | null;
   liveConfig?: LeadgenPublicConfig | null;
+  // The stored page, for its font files.
+  stored?: ResolvedActivatedFunnel | null;
   // The header is projected separately, after the page's engine has been chosen.
   headerSource?: ResolvedActivatedFunnel;
   // draw-api §7: the funnel's stored engine marker (theme_json.engine = "dyn"; readEngineMarker), an engine input.
@@ -2687,6 +2690,7 @@ async function resolveSectionPreviewFrame(
       funnelLooks,
       funnelTheme,
       liveConfig,
+      stored: resolved,
       headerSource: resolved?.dyn?.quote?.header ? resolved : undefined,
       engineMarker: marker,
       composition,
@@ -3419,7 +3423,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
       ...(drawing && { chart_answers: drawing.chartAnswers }),
-      css: css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
+      css: (wantsLookVersion(c) ? onDemandFonts(renderDesign, [theme, frame.frameSource, frame.stored, nodes]) : "") + // the theme manager asks
+        css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
         (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
           undefined, framePageDyn)) +
         // Write header and draft looks once, together, after the draft pack's pin rules.
