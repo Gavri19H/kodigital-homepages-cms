@@ -256,6 +256,7 @@ export const module: StudioModule = {
     // The panel's title says the same name as the row.
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
+      if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');
       var input = document.getElementById(bind === 'section_subheadline' ? 'lg-section-subheadline' : 'lg-section-headline');
       return input ? input.value : studio.state()[bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text'];
     }
@@ -1934,6 +1935,14 @@ export const module: StudioModule = {
       Promise.resolve().then(syncHistory);
     }
     studio.on('change', change);
+    // A title typed in a panel waits there for Save; its row follows every key.
+    var drawnTitles = '';
+    document.addEventListener('input', function () {
+      if (studio.titleText) Promise.resolve().then(function () {
+        var titles = [boundText('section_headline'), boundText('section_subheadline')].join('\n\n');
+        if (titles !== drawnTitles) { drawnTitles = titles; refreshParts(studio.state()); }
+      });
+    });
     var saveButton = document.getElementById('lg-section-save');
     if (saveButton) {
       saveButton.addEventListener('click', function (event) {

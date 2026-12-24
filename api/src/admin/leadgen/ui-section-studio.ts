@@ -1104,12 +1104,12 @@ export function renderStudioSettings(view: StudioSectionView, mapsKeyConfigured:
   <form id="lg-section-form" novalidate style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end">
     <div class="form-group" style="flex:1.5;margin:0">
       <label class="form-label" for="lg-section-headline" style="display:block;font-size:11px;font-weight:700;color:${STUDIO_COLOR.mutedLabel};margin-bottom:5px">Question headline *</label>
-      <input id="lg-section-headline" name="headline_text" required aria-required="true" value="${escapeHtml(view.headline_text)}" style="width:100%;padding:10px 13px;font-size:15px;font-weight:600;color:${STUDIO_COLOR.ink};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white}" />
+      <textarea id="lg-section-headline" name="headline_text" required aria-required="true" rows="1" style="width:100%;padding:10px 13px;font-size:15px;font-weight:600;color:${STUDIO_COLOR.ink};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white};font-family:inherit;resize:none;field-sizing:content">${escapeHtml(view.headline_text)}</textarea>
       ${hiddenChip("section_headline")}
     </div>
     <div class="form-group" style="flex:1.2;margin:0">
       <label class="form-label" for="lg-section-subheadline" style="display:block;font-size:11px;font-weight:700;color:${STUDIO_COLOR.mutedLabel};margin-bottom:5px">Subheadline <span style="font-weight:500;color:${STUDIO_COLOR.sectionEyebrow}">&#183; optional</span></label>
-      <input id="lg-section-subheadline" name="subheadline_text" value="${escapeHtml(view.subheadline_text ?? "")}" style="width:100%;padding:10px 13px;font-size:13.5px;color:${STUDIO_COLOR.text2Strong};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white}" />
+      <textarea id="lg-section-subheadline" name="subheadline_text" rows="1" style="width:100%;padding:10px 13px;font-size:13.5px;color:${STUDIO_COLOR.text2Strong};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white};font-family:inherit;resize:none;field-sizing:content">${escapeHtml(view.subheadline_text ?? "")}</textarea>
       ${hiddenChip("section_subheadline")}
     </div>
     <div style="flex:0 0 auto;padding-bottom:11px;font-size:11.5px;color:${STUDIO_COLOR.faintSub};display:flex;align-items:center;gap:6px;max-width:150px;line-height:1.35">
@@ -4817,6 +4817,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
           previewBody.design_overrides = draft.design_overrides || null;
+          previewBody.headline = draft.headline_text || '';
+          previewBody.subheadline = draft.subheadline_text || '';
           if (draft.continue_timing || (draft.dyn && draft.dyn.continue_timing)) {
             previewBody.continue_timing = draft.continue_timing;
             previewBody.dyn = draft.dyn;
@@ -5262,6 +5264,9 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; seenInputs[key] = el.value; }
         if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
       });
+    } else {
+      // A draft takes them as they wait in the panel.
+      Object.keys(stripTextIds).forEach(function (key) { if (paths.indexOf(key) !== -1) { target[key] = record[key]; } });
     }
     var changed = false;
     var previousOverrides = target.design_overrides;
@@ -5480,6 +5485,11 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     state: function () {
       var open = studioSectionState();
       return state.section_settings_loaded ? withSectionInputs(open) : open;
+    },
+    // The title or subtitle as it stands now, also while it waits in a panel for Save.
+    titleText: function (key) {
+      var edit = pendingSectionEdit();
+      return edit && edit.paths.indexOf(key) !== -1 ? edit.record[key] : withStripText({})[key];
     },
     draftSection: function () {
       var draft = {
@@ -19630,7 +19640,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   if (choiceAdd) {
     choiceAdd.addEventListener('click', function () {
       var c = choiceContainer();
-      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); }
+      // Collected at once, like "+ Add value" below: a row the part doesn't know is lost when the panel redraws.
+      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); collectChoices(); }
     });
   }
   // Rework §6.5: the authored "Other" values editor controls — enable toggle
