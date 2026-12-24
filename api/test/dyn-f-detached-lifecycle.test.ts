@@ -120,6 +120,7 @@ it("GET usage names each quote with an exact reference to the unplaced pop-up", 
       rules: [],
     },
     live_funnels: 1, // contract C23, L10-07: usage reply gains live_funnels
+    popup: true, // R7-294: the Sections list says "Pop-up of quote X"
   });
 });
 
