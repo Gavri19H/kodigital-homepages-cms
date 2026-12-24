@@ -1398,7 +1398,8 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
     const unlinked = MAP_READ.filter(r => r.role !== "" && !known.has(r.role) && !KIND_TABLE.some(e => tableRows(e).includes(r)));
     expect(unlinked.map(r => `${r.file} ${r.control} (role ${r.role})`), "rows whose role is no element kind, not in the table").toEqual([]);
     // A kind whose rows wait for their proof run has none yet; their old controls stay in the editor (HO-109).
-    const waiting = (role: string) => role === "link" ? MAP_READ.filter(r => r.kind === "" && /^part-legal\/style\/link/.test(r.control)) : [];
+    const waits: Record<string, RegExp> = { link: /^part-legal\/style\/link/, list_icon: /^part-iconlist\/style\/icon-(size|colour)$/ };
+    const waiting = (role: string) => waits[role] ? MAP_READ.filter(r => r.kind === "" && waits[role]!.test(r.control)) : [];
     for (const role of KINDS) expect(rowsOf(role).length + waiting(role).length, role).toBeGreaterThan(0);
   });
 
