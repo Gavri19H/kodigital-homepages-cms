@@ -826,10 +826,27 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
 const FIELD = ".lg-input";
 const FIELD_BOXES = ":is(.lg-currency,.lg-address,.lg-name-group)";
 const PICKER = ".l1-phone-country";
+const BOXED = ".lg-field-boxed";
+const HELP = ".lg-field-help";
+/** Where the space of a question with a field stands, as the older space of a part finds it (l3/client/place.ts): around
+ *  the box that holds its label, field and error text, or around its field or the box of its fields, with a label right
+ *  before it and a help line right after it. A label's or a help line's own space is the closer one, so it weighs more. */
+function questionEdges(partScope: string | undefined): { top: string[]; bottom: string[] } {
+  const outer = `:where(:not(:is(${BOXED},${FIELD_BOXES}) *))`, any = `:is(${BOXED},${FIELD_BOXES},${FIELD})`;
+  const marked = partScope ? `:is(${any}${partScope},${partScope} ${any})${outer}` : `:is(${FIELD_BOXES},${FIELD})${outer}`;
+  const boxed = `${BOXED} ${partScope ?? FIELD}`; // as it stands inside a :has, which takes no other :has
+  const whole = `:is(${marked},${BOXED}:has(${partScope ?? `:where(${FIELD})`}))`;
+  const label = `${LABEL}:where(:has(${["+ ", "+ style + ", `+ ${CHOSEN} > `].map(way => way + marked).join(",")},+ ${boxed}))`;
+  const help = `:where(${whole},${CHOSEN}:has(> ${marked},> ${boxed}))`;
+  return {
+    top: [`${whole}:where(:not(${LABEL} + *,${LABEL} + style + *,${LABEL} + ${CHOSEN} > *))`, partScope ? label : `:where(${label})`],
+    bottom: [`${whole}:where(:not(:has(+ ${HELP}),${CHOSEN}:has(+ ${HELP}) > *))`, partScope ? `${help} + ${HELP}` : `:where(${help} + ${HELP})`],
+  };
+}
 /** A part's own width and place, on the box around its fields, or around its field and icon. The fields fill that box,
  *  also past a theme's margins. */
 function fieldBoxRules(out: string[], scope: string, partScope: string, decls: readonly Decl[]): void {
-  const own = decls.filter(([p]) => /^(?:width|max-width|margin-(?:top|bottom|left|right|inline))$/.test(p));
+  const own = decls.filter(([p]) => /^(?:width|max-width|margin-(?:left|right|inline))$/.test(p));
   if (!own.length) return;
   const on = (sel: string) => forms(scope, { sel, pseudo: "" }, partScope);
   const icon = `.lg-field-box:where(:not(${PICKER} *))`;
@@ -856,6 +873,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
   }
   baseDecls.push(...writeBox(c), ...writePlacement(c));
+  // The space above and below a question stands around all of it, never between its label and its field.
+  if (def.id === "input" && els.some(el => el.sel === FIELD)) for (const [side, edge] of Object.entries(questionEdges(partScope))) {
+    const at = baseDecls.findIndex(([p]) => p === `margin-${side}`);
+    if (at >= 0) out.push(rule(edge.map(sel => scoped(scope, sel)), baseDecls.splice(at, 1)));
+  }
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
@@ -1110,12 +1132,18 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const fills = def.id === "column" && (c.has("box.fill.colour") || c.has("box.fill.type"));
   if (!above && !below && !afterRole && !pads.length && !fills) return;
   const els = elements.filter(el => !el.pseudo && !(el.fixedEdge && (above || below)))
-    .map(el => el.listItem ? { ...el, sel: el.listItem } : el)
-    // The space goes around the box that holds the fields (fieldBoxRules), never between them.
-    .flatMap(el => partScope && el.sel === FIELD ? [{ ...el, sel: `${FIELD}:where(:not(${FIELD_BOXES} *))` }, { ...el, sel: FIELD_BOXES }] : [el]);
+    .map(el => el.listItem ? { ...el, sel: el.listItem } : el);
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
   const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;
+  // The space above and below a question goes around all of it (questionEdges): its field, or the box of its fields, is
+  // the first thing after a label and the last one before a help line or an error text.
+  const question = def.id === "input" && els.some(el => el.sel === FIELD);
+  const block = question ? `:is(${[`${FIELD}:where(:not(${FIELD_BOXES} *))`, FIELD_BOXES].flatMap(sel => forms("", { sel, pseudo: "" }, partScope)).join(",")})` : me;
+  const first = question ? FIRST.replace(SHOWN, `${SHOWN}:not(${LABEL})`) : FIRST;
+  const last = question ? LAST.replace(SHOWN, `${SHOWN}:not(${HELP},.lg-error)`) : LAST;
+  const previous = (x: string) => question ? before(x).map(sel => sel.replace("*", `*:not(${LABEL})`)) : before(x);
+  const next = (x: string) => question ? [...after(x).map(sel => `${sel}:not(${HELP})`), `${x} + ${HELP} + *`] : after(x);
   const { open } = boxesOf(registry);
   // `within`: the rule only for the elements of an @scope (X32), still with no specificity past the scope.
   let within = "";
@@ -1139,8 +1167,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const levels = Array.from({ length: CLIMB }, (_, i) => i + 1);
   // An empty title's margins collapse into the gap. Follow the same first shown path from the card (above)
   // or the block after the preceding role (above_after), and only clear titles before the card's first shown child.
-  const resetLeadingTitle = (from: string, target = me) => {
-    const paths = levels.map(k => `${path(k, FIRST, target)}:is(${BLEED} *)`);
+  const resetLeadingTitle = (from: string, target = me, edge = FIRST) => {
+    const paths = levels.map(k => `${path(k, edge, target)}:is(${BLEED} *)`);
     zero([`${from}:has(${paths.join(",")}) :is(${EMPTY_TITLE}):has(~ ${FIRST})`], ["margin-top", "margin-bottom"]);
   };
   // A slot or column can reach a padded part through several wrappers. Exclude the part and everything inside it
@@ -1200,12 +1228,12 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
   // sets is part of the gap too, unless stored (its look rule wins).
   const draws = DRAWN_BOX_ROLES.includes(def.id) || DRAW_KEYS.some(k => c.get(k) !== undefined);
-  if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
+  if (above || below) zero([`*:has(> ${block}${question ? `,> :is(${BOXED},${CHOSEN}) ${block}` : ""})${visible}`], ["row-gap"]);
   if (above) {
     if (firstInFlow) zero([`*:has(> ${firstInFlow})${visible}`], ["padding-top"]);
-    resetLeadingTitle(BLEED);
-    zero(before(me), ["margin-bottom"]);
-    for (const x of before(me)) inside(`${x}${open}`, "bottom", false);
+    resetLeadingTitle(BLEED, block, first);
+    zero(previous(block), ["margin-bottom"]);
+    for (const x of previous(block)) inside(`${x}${open}`, "bottom", false);
   }
   // X32: place.above_after.<role> draws where that role's element is drawn right above (afterScope), so it zeroes only
   // there: the margin of the element (or of the wrapper ending with it) before the block and the margins its last shown
@@ -1260,16 +1288,16 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     });
   }
   if (below) {
-    zero(after(me), ["margin-top"]);
-    for (const x of after(me)) inside(`${x}${open}`, "top", false);
+    zero(next(block), ["margin-top"]);
+    for (const x of next(block)) inside(`${x}${open}`, "top", false);
   }
-  for (const [on, edge, near, far] of [[above, FIRST, "top", "bottom"], [below, LAST, "bottom", "top"]] as const) {
+  for (const [on, edge, near, far] of [[above, first, "top", "bottom"], [below, last, "bottom", "top"]] as const) {
     if (!on) continue;
     answerEdge(near);
-    zero(levels.map(k => `*:has(${path(k, edge)})${k === 1 ? visible : ""}`), [`padding-${near}`]);
-    zero(levels.map(k => `*${open}:has(${path(k, edge)})`), [`margin-${near}`]);
-    zero(levels.flatMap(k => near === "top" ? before(`*${open} ${path(k, edge)}`)
-      : after(`*${open}:has(${path(k, edge)})`)), [`margin-${far}`]);
+    zero(levels.map(k => `*:has(${path(k, edge, block)})${k === 1 ? visible : ""}`), [`padding-${near}`]);
+    zero(levels.map(k => `*${open}:has(${path(k, edge, block)})`), [`margin-${near}`]);
+    zero(levels.flatMap(k => near === "top" ? previous(`*${open} ${path(k, edge, block)}`)
+      : next(`*${open}:has(${path(k, edge, block)})`)), [`margin-${far}`]);
     if (!draws) gapPadding(me, near);
   }
   outsideCard = ""; // X41: stored column padding still replaces the design inset.
