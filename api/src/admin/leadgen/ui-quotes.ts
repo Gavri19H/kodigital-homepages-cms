@@ -750,6 +750,33 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
 
 const DYN_QUOTE_TAB_ORDER = new Map([["variables", 0], ["popups", 1], ["connectors", 2], ["flow", 3]]);
 
+// FLOW-MSG: the one place for every request of the quote editor. A request without an answer fails with one sentence, which
+// each caller shows as it shows any failure (typed values stay, the button works again); `unanswered` marks it for a caller
+// with words of its own. A page in place of an answer, such as
+// a sign-in page with status 200, is no answer either: some callers took it for a success. The server's own JSON is untouched.
+const QUOTE_REQUESTS_SCRIPT = `
+;(function () {
+  if (typeof window.fetch !== 'function') { return; }
+  var send = window.fetch;
+  function silent() {
+    return Object.assign(new Error('The server did not answer. Nothing was changed as far as we know. Reload the page to check.'), { unanswered: true });
+  }
+  window.fetch = function (input, init) {
+    var path = new URL(typeof input === 'string' ? input : input.url || String(input), window.location.href).pathname;
+    if (path.indexOf('/api/admin/') !== 0) { return send.apply(window, arguments); }
+    return send.apply(window, arguments).then(function (reply) {
+      var type = reply.headers.get('content-type') || '';
+      if (/^text\\/html/i.test(type) || (reply.status >= 500 && !/json/i.test(type))) { throw silent(); }
+      var json = reply.json;
+      reply.json = function () { return json.call(reply).catch(function () { throw silent(); }); };
+      return reply;
+    }, function (error) {
+      throw error && error.name === 'AbortError' ? error : silent();
+    });
+  };
+}());
+`;
+
 async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: boolean) {
   ensureDynamicRegistered();
   const tabs = [...dynQuoteTabs()].sort((a, b) =>
@@ -767,7 +794,7 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
     // dynamic tab is first shown (a click, a restored #tab=, or a jump), so
     // opening the editor sends exactly the requests it sent before dynamic
     // tabs existed and the existing tabs load without competing with them.
-    scripts: scripts ? `\n;(function () {
+    scripts: scripts ? `${QUOTE_REQUESTS_SCRIPT};(function () {
   var lgDynTabsStarted = false;
   function lgDynTabsStart() {
     if (lgDynTabsStarted) { return; }
