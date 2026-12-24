@@ -18,7 +18,8 @@ export const SITE = "flow-site";
 const VISITOR = `https://${SITE}.example`;
 
 /** How the server answers the action: as it is, with a refusal and its reason, with a crash (a plain-text 500), or not at all. */
-export type Fault = "refused" | "crashed" | "silent";
+/** … or "lost": it is stored, and the answer never arrives. */
+export type Fault = "refused" | "crashed" | "silent" | "lost";
 export const REASON = "This is not allowed on this funnel.";
 /** Words that only a machine says. */
 export const MACHINE = /Unexpected token|not valid JSON|Internal Server Error|TypeError|SyntaxError|Failed to fetch|\[object |undefined|\bnull\b/;
@@ -104,6 +105,11 @@ export async function startWorld(product: Product = today): Promise<World> {
       if (write) world.writes.push(write);
       if (world.hold?.on.test(name)) await world.hold.until;
       if (world.fault?.on.test(name)) {
+        if (world.fault.how === "lost") {
+          const res = await request(url.pathname + url.search, { method, headers: req.headers(), body: req.postData() ?? undefined });
+          if (write) write.status = res.status;
+          return route.abort("connectionreset");
+        }
         if (world.fault.how === "silent") return route.abort("connectionreset");
         const refused = world.fault.how === "refused";
         if (write) write.status = refused ? 409 : 500;

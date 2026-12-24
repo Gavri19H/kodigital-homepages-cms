@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { changed, MACHINE, ORIGIN, REASON, startWorld, type Fault, type Obj, type Product, type Win, type World } from "./dyn-look-flow-world";
 
-export type State = "done" | "no" | "refused" | "crashed" | "silent" | "second window" | "during" | `stopped at step ${number}`;
+export type State = "done" | "no" | "refused" | "crashed" | "silent" | "second window" | "during" | "pressed twice" | "answer lost" | `stopped at step ${number}`;
 export interface Line {
   id: string;
   /** The words on the button, and what they promise, in plain words. */
@@ -29,6 +29,8 @@ export interface Line {
   want(w: World): unknown;
   /** Nothing is stored because the words say it can't be done: `read` stays, and the screen says this. */
   says?: RegExp;
+  /** Also pressed twice at once, and once with an answer that is lost after it was stored: both must end like one press. */
+  once?: true;
   /** The requests held back in "during", when a save starts with another one. */
   holds?: RegExp;
   /** The promised value stands before what the person does first (Undo). */
@@ -58,7 +60,7 @@ export interface Fault5 { action: string; state: string; promised: string; store
 export function statesOf(line: Line): State[] {
   if (line.only) return line.only;
   if (!line.sends || line.blocked) return ["done"];
-  return ["done", ...line.asks ? ["no" as const] : [], "refused", "crashed", "silent", ...line.other ? ["second window" as const] : [], ...line.during ? ["during" as const] : [], ...(line.steps ?? []).map((_, i) => `stopped at step ${i + 1}` as const)];
+  return ["done", ...line.asks ? ["no" as const] : [], "refused", "crashed", "silent", ...line.other ? ["second window" as const] : [], ...line.during ? ["during" as const] : [], ...line.once ? ["pressed twice" as const, "answer lost" as const] : [], ...(line.steps ?? []).map((_, i) => `stopped at step ${i + 1}` as const)];
 }
 
 const short = (v: unknown, n = 260) => { const t = typeof v === "string" ? v : JSON.stringify(v) ?? "nothing"; return t.length > n ? t.slice(0, n) + "…" : t; };
@@ -149,6 +151,31 @@ export async function run(line: Line, state: State, product?: Product): Promise<
         await press().catch(() => {});
         if (!same(line.read(w), want)) say(`the second press does it: ${short(want)}`, line.read(w), await shownNow());
       }
+      return faults;
+    }
+    if (state === "pressed twice" || state === "answer lost") {
+      // A press that is not possible (the button is off or gone) is fine; it is given two seconds.
+      const again = () => Promise.race([line.press(win, w).catch(() => {}), win.page.waitForTimeout(2_000)]);
+      if (state === "pressed twice") {
+        let free = () => {};
+        w.hold = { on: line.sends!, until: new Promise<void>(done => { free = done; }) };
+        await line.press(win, w);
+        await again();
+        free();
+        w.hold = null;
+        await quiet(win, w);
+        if (!same(line.read(w), want)) say(want, line.read(w), await shownNow());
+        return faults;
+      }
+      w.fault = { on: line.sends!, how: "lost" };
+      await press();
+      const shown = await shownNow();
+      if (!same(line.read(w), want)) say(want, line.read(w), shown);
+      if (MACHINE.test(shown)) say("a sentence a person understands", line.read(w), shown);
+      w.fault = null;
+      await again();
+      await quiet(win, w);
+      if (!same(line.read(w), want)) say(`pressed again it stays one: ${short(want)}`, line.read(w), await shownNow());
       return faults;
     }
     if (state.startsWith("stopped")) {

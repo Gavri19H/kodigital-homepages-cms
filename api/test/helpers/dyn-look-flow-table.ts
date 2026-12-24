@@ -174,7 +174,9 @@ const pressArm = async (win: Win, w: World) => {
       if (/visitors/i.test(await win.page.locator("#lg-tpl-ab-dialog").innerText()) && /start/i.test(await win.page.locator("#lg-tpl-ab-dialog").innerText())) TOLD.add(w);
       await win.page.locator("#lg-tpl-ab-confirm-btn").click();
 };
-const addVersion = async (win: Win) => { await inner(win, "Test"); await win.page.locator("button:visible", { hasText: /^Add a version$/ }).click(); };
+const pressStart = async (win: Win) => { await inner(win, "Test"); await win.page.locator("[data-start-experiment]").click(); };
+const typeShares = async (win: Win) => { const boxes = win.page.locator("[data-alloc-input]"); await boxes.nth(0).fill("70"); await boxes.nth(1).fill("30"); };
+const addVersion = async (win: Win) => { await inner(win, "Test"); await win.page.locator("button:visible", { hasText: /^Add a version$/ }).click({ timeout: 3_000 }); };
 const publish = async (win: Win) => {
   await win.page.locator("[data-site-slug]").fill("one");
   await win.page.locator("[data-site-enabled]").check();
@@ -230,7 +232,7 @@ export const TABLE: Line[] = [
       await win.page.locator(".lg-tpl2-tpl-menu button", { hasText: "Delete" }).click();
     }, sends: /^DELETE \/frame-template-records\//, asks: /Own template/,
     read: w => w.sql("SELECT name FROM leadgen_frame_templates WHERE name = 'Own template'").length, want: () => 0, may: may(/^leadgen_frame_templates\//), other: "same" },
-  { id: "ab-template-arm", words: "Create A/B arm", promise: "a second version exists; visitors get it only after Start or a question", source: "B178: a question, or the test waits for Start", bench: ["B178"],
+  { id: "ab-template-arm", once: true, words: "Create A/B arm", promise: "a second version exists; visitors get it only after Start or a question", source: "B178: a question, or the test waits for Start", bench: ["B178"],
     code: ["quotes-tabs/templates.ts POST /funnels/:/experiments", "quotes-tabs/templates.ts POST /experiments/:/start", "quotes-tabs/templates.ts POST /variants/:/fork", "quotes-tabs/templates.ts PUT /variants/:"],
     before: live, at: w => quote(w, "templates"),
     press: pressArm, sends: /^PUT \/variants\/|^POST \/variants\/[^/]+\/fork/,
@@ -239,7 +241,20 @@ export const TABLE: Line[] = [
     // Told = the dialog says before the press that the test starts and visitors get the new version.
     read: w => { const { shares: s, test } = shares(w), runs = test.includes("running"); return { versions: s.length, "a test runs that nobody was told of": runs && !TOLD.has(w), "a test runs without a new version": runs && s.length === 1 }; },
     want: () => ({ versions: 2, "a test runs that nobody was told of": false, "a test runs without a new version": false }), may: may(/^leadgen_funnel\w*\//) },
-  { id: "board-add-version", words: "Add a version", promise: "a second version gets half of the visitors, after a question that says so", source: "the words of its question: start or use the test and split traffic equally with a new version B", code: [],
+  { id: "start-after-shares", words: "Start A/B test", promise: "the test runs with the shares another window saved in between", source: `the words; ${LOST}`, code: [], only: ["done", "second window"],
+    before: async w => { await halves(w); await w.api("POST", `/experiments/${w.sql("SELECT public_id FROM leadgen_funnel_ab_tests")[0]!.public_id}/stop`); }, at: w => quote(w, "ab"),
+    press: pressStart, sends: /^POST \/experiments\/[^/]+\/start/, read: w => shares(w).test, want: () => ["running"], may: may(AB),
+    other: { do: async (win, w) => { await typeShares(win); await win.page.locator("#lg-save-allocations").click(); await quiet(win, w); }, read: w => shares(w).shares, want: () => [70, 30] } },
+  { id: "shares-while-start", words: "Save allocations", promise: "the shares are stored and the test another window starts meanwhile runs with them", source: OVERLAP, code: [], only: ["during"],
+    before: async w => { await halves(w); await w.api("POST", `/experiments/${w.sql("SELECT public_id FROM leadgen_funnel_ab_tests")[0]!.public_id}/stop`); }, at: w => quote(w, "ab"),
+    type: typeShares, press: async win => { await win.page.locator("#lg-save-allocations").click({ timeout: 2_000 }); }, sends: /^PUT \/(variants\/|funnels\/[^/]+\/traffic)/, read: w => shares(w).shares, want: () => [70, 30], may: may(AB),
+    during: { do: async (_, w) => {
+      const second = await w.open(quote(w, "ab"));
+      await pressStart(second);
+      const end = Date.now() + 5_000;
+      while (tests(w)[0]!.status !== "running" && Date.now() < end) await second.page.waitForTimeout(50);
+    }, read: w => shares(w).test, want: () => ["running"] } },
+  { id: "board-add-version", once: true, words: "Add a version", promise: "a second version gets half of the visitors, after a question that says so", source: "the words of its question: start or use the test and split traffic equally with a new version B", code: [],
     before: live, at: w => quote(w, "ab"), press: addVersion, sends: /^POST \/variants\/[^/]+\/fork/, asks: /new version B/,
     steps: [/^POST \/funnels\/[^/]+\/experiments/, /^POST \/experiments\/[^/]+\/start/, /^POST \/variants\/[^/]+\/fork/],
     other: { do: async (win, w) => { await addVersion(win); await quiet(win, w); }, read: w => shares(w).shares.length, want: () => 2, alone: true },
@@ -248,17 +263,17 @@ export const TABLE: Line[] = [
     at: w => quote(w, "builder"), type: async (win, w) => { await win.page.locator(`[data-funnel-col][data-funnel-public-id="${w.ids.second}"] [data-ab-badge]`).click(); await quiet(win, w); },
     press: async win => { await inner(win, "Test"); await win.page.locator("#lg-create-experiment:visible").click(); }, sends: /^POST \/(quotes|funnels)\/[^/]+\/experiments/,
     read: w => tests(w).map(t => t.funnel === w.ids.second ? "second funnel" : "first funnel"), want: () => ["second funnel"], may: may(AB) },
-  { id: "publish", words: "Publish anyway", promise: "the funnel is on for that site", source: "the words", code: [],
+  { id: "publish", once: true, words: "Publish anyway", promise: "the funnel is on for that site", source: "the words", code: [],
     before: ready, at: w => quote(w, "activation"), press: publish, sends: /^PUT \/quotes\/[^/]+\/activation\//, read: w => w.sql("SELECT enabled, slug FROM leadgen_site_quotes").map(r => ({ ...r })), want: () => [{ enabled: 1, slug: "one" }],
     may: may(/^leadgen_site_quotes\//, /^leadgen_quotes\//), other: "same" },
   { id: "ab-badge", words: "A/B", promise: "opens the A/B split of the funnel whose badge it is", source: "B157: the A/B split of the second funnel", bench: ["B157"], code: [],
     at: w => quote(w, "builder"), press: async (win, w) => { await win.page.locator(`[data-funnel-col][data-funnel-public-id="${w.ids.second}"] [data-ab-badge]`).click(); }, sends: null,
     read: () => null, want: () => null, may: may(), shows: async win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => e.getAttribute("data-variant-id"))), shown: w => [w.ids.secondVariant] },
-  { id: "start-test", words: "Start A/B test", promise: "the test runs", source: "the words", code: ["quotes-tabs/funnel.ts POST /experiments/:/start", "quotes-tabs/ab.ts «Start A/B test»"],
+  { id: "start-test", once: true, words: "Start A/B test", promise: "the test runs", source: "the words", code: ["quotes-tabs/funnel.ts POST /experiments/:/start", "quotes-tabs/ab.ts «Start A/B test»"],
     before: async w => { await w.api("POST", `/quotes/${w.ids.quote}/experiments`, {}); }, at: w => quote(w, "ab"),
     press: async win => { await inner(win, "Test"); await win.page.locator("[data-start-experiment]").click(); }, sends: /^POST \/experiments\/[^/]+\/start/,
     read: w => tests(w).map(t => t.status), want: () => ["running"], may: may(/^leadgen_funnel(_ab_tests|_variants|s)\//), other: "same" },
-  { id: "save-shares", words: "Save allocations", promise: "both new shares are stored and the test runs on", source: `the words; ${LOST}`, code: ["quotes-tabs/funnel.ts PUT /variants/:", "quotes-tabs/ab.ts «Save allocations»"],
+  { id: "save-shares", once: true, words: "Save allocations", promise: "both new shares are stored and the test runs on", source: `the words; ${LOST}`, code: ["quotes-tabs/funnel.ts PUT /variants/:", "quotes-tabs/ab.ts «Save allocations»"],
     before: halves, at: w => quote(w, "ab"), type: async win => { const boxes = win.page.locator("[data-alloc-input]"); await boxes.nth(0).fill("70"); await boxes.nth(1).fill("30"); },
     press: async win => { await win.page.locator("#lg-save-allocations").click(); }, sends: /^PUT \/(variants\/|funnels\/[^/]+\/traffic)/,
     steps: [/^POST \/experiments\/[^/]+\/stop/, /^PUT \/variants\//, /^POST \/experiments\/[^/]+\/start/],
@@ -266,7 +281,7 @@ export const TABLE: Line[] = [
     read: shares, want: () => ({ shares: [70, 30], test: ["running"] }), may: may(AB),
     typed: win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => (e as unknown as { value: string }).value)),
     shows: win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => (e as unknown as { value: string }).value)), shown: () => ["70", "30"] },
-  { id: "make-draft", words: "Draft", promise: "the funnel is off on every site, after a question that names them", source: "the words", code: [],
+  { id: "make-draft", once: true, words: "Draft", promise: "the funnel is off on every site, after a question that names them", source: "the words", code: [],
     before: live, at: w => quote(w, "activation"), press: async win => { await inner(win, "Status"); await win.page.locator('[data-publish-status="draft"]').click(); }, sends: /^PUT \/quotes\/[^/]+\/activation\//, asks: /Sample site/,
     read: w => w.sql("SELECT enabled FROM leadgen_site_quotes WHERE enabled = 1").length, want: () => 0, may: may(/^leadgen_site_quotes\//, /^leadgen_quotes\//) },
   { id: "undo-theme", words: "Undo (after “Apply to this funnel”)", promise: "the funnel has the theme it had before, with its own looks", source: `the words; ${COPY.replace("“Save as a new theme”", "Apply")}`, code: ["quotes-tabs/theme-preset-resolve.ts PUT :", "quotes-tabs/theme-preset-resolve.ts «Undo»"],
@@ -284,7 +299,7 @@ export const TABLE: Line[] = [
       if (json(funnel(w, w.ids.funnel)!.theme_json).theme_id === w.ids.theme) throw new Error("SETUP (not a red): the other theme was not applied");
     }, press: async win => { await win.page.locator("[data-lg-theme-undo]").click(); }, sends: /^PUT \/funnels\/[^/]+\/theme/, afterType: true,
     read: w => json(funnel(w, w.ids.funnel)!.theme_json), want: w => THEME_BEFORE.get(w), may: may(/^leadgen_funnel(s|_variants)\//) },
-  { id: "stop-test", words: "Stop A/B test", promise: "the test no longer runs", source: "the words", code: ["quotes-tabs/funnel.ts POST /experiments/:/stop", "quotes-tabs/ab.ts «Stop A/B test»"],
+  { id: "stop-test", once: true, words: "Stop A/B test", promise: "the test no longer runs", source: "the words", code: ["quotes-tabs/funnel.ts POST /experiments/:/stop", "quotes-tabs/ab.ts «Stop A/B test»"],
     before: async w => { const t = await w.api("POST", `/quotes/${w.ids.quote}/experiments`, {}); await w.api("POST", `/experiments/${t.public_id}/start`); }, at: w => quote(w, "ab"),
     press: async win => { await inner(win, "Test"); await win.page.locator("[data-stop-experiment]").click(); }, sends: /^POST \/experiments\/[^/]+\/stop/,
     read: w => tests(w).map(t => t.status), want: () => ["stopped"], may: may(/^leadgen_funnel(_ab_tests|_variants|s)\//), other: "same" },
@@ -309,7 +324,7 @@ export const TABLE: Line[] = [
   { id: "archive-quote", words: "Archive", promise: "the funnel is archived, after a question", source: "the words", code: ["ui-quotes.ts PATCH /quotes/:", "ui-quotes.ts «Archive»"],
     at: () => "/admin/leadgen/quotes", press: win => rowMenu(win, "All parts", "data-quote-archive"), sends: /^PATCH \/quotes\//, asks: /Archive/,
     read: w => w.sql("SELECT status FROM leadgen_quotes")[0]!.status, want: () => "archived", may: may(/^leadgen_quotes\//), other: "same" },
-  { id: "deactivate-site", words: "Deactivate", promise: "the funnel is off on that site", source: "the words", code: ["quotes-tabs/funnel.ts DELETE /quotes/:/activation/:", "quotes-tabs/activation.ts «Deactivate»"],
+  { id: "deactivate-site", once: true, words: "Deactivate", promise: "the funnel is off on that site", source: "the words", code: ["quotes-tabs/funnel.ts DELETE /quotes/:/activation/:", "quotes-tabs/activation.ts «Deactivate»"],
     before: live, at: w => quote(w, "activation"), press: async win => { await win.page.locator("[data-deactivate]").click(); }, sends: /^DELETE \/quotes\/[^/]+\/activation\//,
     read: w => w.sql("SELECT enabled FROM leadgen_site_quotes WHERE enabled = 1").length, want: () => 0, may: may(/^leadgen_site_quotes\//, /^leadgen_quotes\//), other: "same" },
 
@@ -491,4 +506,4 @@ export const TABLE: Line[] = [
 ];
 
 /** What turns visitors or money: these lines also run on their own (dyn-look-flow-money.test.ts). */
-export const MONEY = ["save-shares", "ab-template-arm", "board-add-version", "ab-badge", "second-funnel-test", "start-test", "stop-test", "publish", "publish-no-way-on", "make-draft", "deactivate-site"];
+export const MONEY = ["save-shares", "start-after-shares", "shares-while-start", "ab-template-arm", "board-add-version", "ab-badge", "second-funnel-test", "start-test", "stop-test", "publish", "publish-no-way-on", "make-draft", "deactivate-site"];
