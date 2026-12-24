@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { writeSnapshotSeedFiles } from "../scripts/dyn-guard/seed-sql";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
-import { call, createDb, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
+import { withOpened } from "./helpers/rule-opened";
 
 const SNAPSHOT = process.env.DYN_GUARD_SNAPSHOT
   ?? PROD_CONFIG_DIR;
@@ -24,7 +25,7 @@ function dump(db: SqliteDb): string {
 }
 
 async function ok(db: SqliteDb, method: string, path: string, body?: unknown) {
-  const r = await call(db, method, api + path, body);
+  const r = await call(db, method, api + path, await withOpened(env(db).DB, method, path, body));
   expect(r.status, method + " " + path + " " + JSON.stringify(r.json).slice(0, 400)).toBe(200);
   return r.json;
 }

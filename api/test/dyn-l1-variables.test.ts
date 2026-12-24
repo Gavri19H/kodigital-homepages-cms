@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
 import * as l1 from "../src/public/leadgen/dynamic/l1";
@@ -204,17 +204,18 @@ it("refuses a removal in component text, the section headline, compound rules an
   expect(await (await request("GET")).json()).toMatchObject({ settings: saved });
 });
 
-it("reports an in-use sample by its question label for a text span and a rule using its storage field", async () => {
+// R7-269 "Clearing a sample goes back to the default and saves": the text and the rule keep reading the visitor's answer.
+it("clears a sample that a text span and a rule use, and goes back to the default", async () => {
   await section("Schedule", { components: [dateQuestion()] });
   await section("Results", { components: [part("Start {{v:s1}}", "answer:start")],
     continue_visible_when: { when: "start_date", op: "eq", value: "2027-03-01" } });
+  const before = (await examples())["answer:start"];
   const saved = { ...empty, samples: { "answer:start": "2027-03-01" } };
   expect((await request("PUT", saved)).status).toBe(200);
-  const [message] = await rejection(empty);
-  expect(message).toContain("Start date is used in:");
-  expect(message).toContain("Results screen text");
-  expect(message).toContain("Results screen rule");
-  expect(await (await request("GET")).json()).toMatchObject({ settings: saved });
+  expect((await examples())["answer:start"]).not.toBe(before);
+  expect((await request("PUT", empty)).status).toBe(200);
+  expect((await (await request("GET")).json() as { settings: L1Settings }).settings).toEqual(empty);
+  expect((await examples())["answer:start"]).toBe(before);
 });
 
 it("finds the quote's saved routing, eligibility, page-slot and auction rules", async () => {
@@ -278,12 +279,13 @@ it("preserves the multi-choice sample type and uses its stored choice label", as
   expect(await (await request("GET")).json()).toMatchObject({ answers: [{ id: "answer:goals", multiChoice: true, example: "Run faster" }] });
 });
 
-it("protects a saved sample referenced by the question's storage-field alias in text and calculations", async () => {
+it("clears a saved sample whose storage-field alias is used in text and calculations", async () => {
   await section("Schedule", { components: [dateQuestion(), part("Starts {{v:s1}}", "answer:start_date")] });
   const calc = { id: "c1", label: "Start reminder", tree: { var: "answer:start_date" } };
   const saved = { ...empty, samples: { "answer:start": "2027-03-01" }, calcs: [calc] };
   expect((await request("PUT", saved)).status).toBe(200);
-  expect(await rejection({ ...saved, samples: {} })).toEqual(["Start date is used in: Schedule screen text, Start reminder calculation"]);
+  expect((await request("PUT", { ...saved, samples: {} })).status).toBe(200);
+  expect(await (await request("GET")).json()).toMatchObject({ settings: { calcs: [calc], samples: {} } });
 });
 
 it("keeps hidden-typing sample values out of the picker, tab and calculation previews", async () => {

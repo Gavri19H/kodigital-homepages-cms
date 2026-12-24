@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
-import admin from "../../src/admin/router";
+import admin from "./variables-tab-admin";
 import type { Env } from "../../src/env";
 import { buildEnv } from "./admin-test-kit";
 

@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerDynQuoteTab, type DynQuoteTab } from "../src/admin/leadgen/dynamic/slots";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
+import { beforeRuleLines } from "./helpers/old-rule-lines";
 import { createDb, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const quoteId = "lgq_00000000000000000000000041";
@@ -33,6 +35,10 @@ it("renders the pre-slot quote editor byte-for-byte with an empty registry", asy
   const golden = readFileSync(new URL("./fixtures/dyn-f-quote-golden.html", import.meta.url), "utf8");
   // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
   // L10-17 wording (refreshed by L10-INT3-1). Includes the L9b-10/L10-30/L10-39 build checklist.
+  // contract X86: a rule save names what its page had read, or the server refuses it. Only these lines of the rule script are
+  // new or changed; without them the record is the one before (sha256 of that record).
+  const before = beforeRuleLines(golden);
+  expect(createHash("sha256").update(before).digest("hex")).toBe("7e5f8e9842ed220c2f2162ebb50573910cecefdb8a73340482386c8bbf6b8dfb");
   expect(await page(sql, editorPath + "?inspector=1")).toBe(golden);
 });
 

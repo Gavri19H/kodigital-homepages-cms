@@ -19,8 +19,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, quote: Obj, screen = "", firstScreen = "";
   const asked: string[] = [];
   let ask: (path: string, init: RequestInit) => Promise<Response>;
-  const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
-    const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const send = async (method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Obj> => {
+    const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 300)}`);
     return JSON.parse(text) as Obj;
@@ -223,8 +223,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => said.innerText()).toBe(newer.body.error);
     expect.soft(await page.locator("[data-l1-timer-editor]").getByLabel("Timer name").inputValue(), "typed timer stays").toBe("Mine");
 
-    await send("PUT", `/dyn/l1/variables?quote_id=${quote.public_id}`, { v: 1, timers: [], samples: {}, calcs: [
-      { id: "c1", label: "Kilos", tree: { num: 4 } }, { id: "c2", label: "Weeks", tree: { op: "add", args: [{ var: "calc:c1" }, { num: 1 }] } }] });
+    const values = `/dyn/l1/variables?quote_id=${quote.public_id}`;
+    const revision = (await ask("/api/admin/leadgen" + values, {})).headers.get("X-L1-Revision")!; // a save names what it was made from
+    await send("PUT", values, { v: 1, timers: [], samples: {}, calcs: [
+      { id: "c1", label: "Kilos", tree: { num: 4 } }, { id: "c2", label: "Weeks", tree: { op: "add", args: [{ var: "calc:c1" }, { num: 1 }] } }] }, { "X-L1-Revision": revision });
     await quotePage("dyn-variables");
     await page.locator('[data-l1-row="calc:c1"]').getByRole("button", { name: "Delete" }).click();
     const used = await saveVariables();

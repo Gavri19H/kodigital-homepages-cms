@@ -60,6 +60,7 @@ import { deriveRuleCheckpoint, type RuleCheckpointFunnel } from "../src/leadgen/
 // --- router-driven harness (§13-D5 wiring-round tests only) ----------------
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
+import { withOpened } from "./helpers/rule-opened";
 
 // ---------------------------------------------------------------------------
 // Fixture data
@@ -797,7 +798,7 @@ describeDb("P3b §13-D5 wiring round — real router + D1", () => {
     // edit (PATCH)
     const edited = await admin.request(
       `${API}/variants/${variant.public_id}/rules/${createdBody.public_id}`,
-      jsonInit("PATCH", { rule_name: "US residents only (v2)", priority: 7 }),
+      jsonInit("PATCH", await withOpened(env.DB, "PATCH", `/variants/${variant.public_id}/rules/${createdBody.public_id}`, { rule_name: "US residents only (v2)", priority: 7 })),
       env,
     );
     expect(edited.status).toBe(200);
@@ -818,7 +819,7 @@ describeDb("P3b §13-D5 wiring round — real router + D1", () => {
     // enable/disable (PATCH status)
     const disabled = await admin.request(
       `${API}/variants/${variant.public_id}/rules/${createdBody.public_id}`,
-      jsonInit("PATCH", { status: "disabled" }),
+      jsonInit("PATCH", await withOpened(env.DB, "PATCH", `/variants/${variant.public_id}/rules/${createdBody.public_id}`, { status: "disabled" })),
       env,
     );
     const disabledBody = (await disabled.json()) as { status: string; enabled: boolean };

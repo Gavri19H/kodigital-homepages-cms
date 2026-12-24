@@ -538,8 +538,8 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
       } else return response.json().then(showIssues);
-    }).catch(function () {
-      status.textContent = 'Could not save the pop-up rules. Try again.';
+    }).catch(function (error) {
+      status.textContent = error.unanswered ? error.message : 'Could not save the pop-up rules. Try again.';
     }).then(function () { setBusy(false); });
   });
 

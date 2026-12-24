@@ -2,7 +2,7 @@
 // a NEIGHBOUR is old. The refusal's own text says which funnel, where its button is and, for a section other funnels
 // use too, that a copy works; every screen shows that text. Real admin router, in-memory database, made-up names.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";

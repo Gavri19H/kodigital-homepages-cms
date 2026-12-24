@@ -7,6 +7,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { withOpened } from "./helpers/rule-opened";
 
 // S0, REQUESTS 4054 (1), found by a press test (4047, B133): a question that a routing rule and a "Show when" rule still ask for is deleted.
 // The check before publishing names both rules; a draft waits, a live funnel only gets a warning.
@@ -20,7 +21,7 @@ let db: SqliteDb, env: Env, quote: Quote, variant: Id, activation: string, enabl
 
 async function json<T = Id>(method: string, path: string, body?: unknown, status = 200): Promise<T> {
   const res = await admin.request(path.startsWith("/api") ? path : api + path,
-    { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, env);
+    { method, headers: { "content-type": "application/json" }, body: JSON.stringify(await withOpened(env.DB, method, path, body)) }, env);
   const got = await res.text();
   expect(res.status, method + " " + path + " " + got.slice(0, 900)).toBe(status);
   return JSON.parse(got) as T;
