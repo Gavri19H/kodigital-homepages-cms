@@ -1012,8 +1012,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       press(field, picked === undefined || picked === binding.absentOption ? absent : picked);
     }
   }
+  // Order 220 (S0, REQUESTS row 3556): under a picture, the Pill and Band labels draw a stored Left in the middle, so Left
+  // is not offered there. A stored Left stays pressed and stored, and counts again with the Plain label.
+  function syncPictureLabelLeft() {
+    var id = 'part-picture-answers/style/answer-text', session = inputSessions[id];
+    var left = session && fields[id].querySelector('[data-insp-option="Left"]');
+    if (!left) return;
+    var record = session.owner.record || {}, label = readControl('part-picture-answers/style/label-style');
+    var middle = record.type === 'ImageCardAnswerGrid' && (label === 'Pill' || label === 'Band');
+    var note = fields[id].querySelector('[data-insp-left-reason]');
+    if (middle) left.setAttribute('disabled', '');
+    else if (note) left.removeAttribute('disabled');
+    if (middle && !note) {
+      note = document.createElement('span');
+      note.className = 'form-help';
+      note.setAttribute('data-insp-left-reason', '');
+      fields[id].appendChild(note);
+    } else if (!middle && note) fields[id].removeChild(note);
+    if (middle) note.textContent = 'With a Pill or Band label the text stays in the middle, so Left would change nothing.';
+  }
   function updateVisibility() {
     syncTextBackground();
+    syncPictureLabelLeft();
     Object.keys(inputSessions).forEach(function (id) {
       var binding = inputSessions[id].bindings[id];
       var condition = binding && binding.showIf;
