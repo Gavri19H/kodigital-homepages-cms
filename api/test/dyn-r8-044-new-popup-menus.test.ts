@@ -195,7 +195,7 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     const id = await madeAndLeft(), before = await rules();
     // Undo puts the link back; the press comes from the line as it stood.
     const held = await madeLine().getByRole("button", { name: "Remove it" }).elementHandle();
-    await editor.page.locator("#lg-studio-undo").evaluate((el: any) => el.click());
+    await editor.page.locator('[data-studio-act="undo"]').first().evaluate((el: any) => el.click());
     await editor.page.waitForFunction(sel => (globalThis as any).document.querySelector(sel)?.value === "popup_open", `${TAP} select`);
     await held!.evaluate((el: any) => el.click());
     await madeLine().getByText(/removed|stays|made/).waitFor();
