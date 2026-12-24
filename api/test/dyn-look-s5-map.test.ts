@@ -3,6 +3,7 @@
 // "planted: …" tests run it on a mutated copy / synthetic fixture to prove the checker catches the violation.
 // The look core (api/src/public/leadgen/look/) is built by S2; until then every real-data test is red on purpose.
 import { existsSync, readFileSync } from "node:fs";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -164,7 +165,8 @@ function parityProblems(entry: string, rows: unknown, expected: string[]): strin
     const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
     // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
-    if (!x20 && !owned && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
+    // S0: a proven own save is complete without a look; the proof is of this very row (its hash).
+    if (!x20 && !owned && !keepsOwnSave(r as unknown as Parameters<typeof keepsOwnSave>[0]) && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
     if (r.kind === "look") {
       if (!LOOK_KINDS.includes(r.look_kind ?? "")) problems.push(`${at}: look row look_kind "${String(r.look_kind)}" not in ${LOOK_KINDS.join("|")}`);
       if (typeof r.role !== "string" || r.role === "") problems.push(`${at}: look row has no role`);

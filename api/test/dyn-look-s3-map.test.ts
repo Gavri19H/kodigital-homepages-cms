@@ -3,6 +3,7 @@
 // look rows point at look-shape keys, old stored values are read through the row (no stored conversion, A11), and a
 // look row's save never writes an engine key (CONTRACT §6 rule 4). Interface: draw-api v1 (draft 2026-12-17).
 import { existsSync, readFileSync } from "node:fs";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -49,7 +50,8 @@ export function parityProblems(rows: Row[], universe: string[]): string[] {
     if (!universe.includes(r.control)) out.push(`row for a control not in the catalogue: ${r.control}`);
     // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
-    if (!owned && !["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
+    // S0: a proven own save is complete without a look; the proof is of this very row (its hash).
+    if (!owned && !keepsOwnSave(r as unknown as Parameters<typeof keepsOwnSave>[0]) && !["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look" && !["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
     if (r.kind === "look" && (!r.role || !r.look?.length)) out.push(`look row without role/look keys: ${r.control}`);
     if (r.kind !== "look" && r.kind && !r.why) out.push(`${r.kind} row without why: ${r.control}`);
