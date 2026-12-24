@@ -755,24 +755,34 @@ const DYN_QUOTE_TAB_ORDER = new Map([["variables", 0], ["popups", 1], ["connecto
 // each caller shows as it shows any failure (typed values stay, the button works again); `unanswered` marks it for a caller
 // with words of its own. A page in place of an answer, such as
 // a sign-in page with status 200, is no answer either: some callers took it for a success. The server's own JSON is untouched.
+// The change can be stored with only its answer lost, so the sentence never says that nothing was changed. A write whose
+// caller has no words for a failure at all (Save allocations, Delete) says it in the page's own error line.
 const QUOTE_REQUESTS_SCRIPT = `
 ;(function () {
   if (typeof window.fetch !== 'function') { return; }
   var send = window.fetch;
-  function silent() {
-    return Object.assign(new Error('The server did not answer. Nothing was changed as far as we know. Reload the page to check.'), { unanswered: true });
+  function silent(write) {
+    return Object.assign(new Error('The server did not answer. Reload to see what is stored.'), { unanswered: true, write: write });
   }
+  window.addEventListener('unhandledrejection', function (event) {
+    var place = event.reason && event.reason.unanswered && event.reason.write && document.getElementById('lg-quote-error');
+    if (!place) { return; }
+    event.preventDefault();
+    place.textContent = event.reason.message;
+    place.hidden = false;
+  });
   window.fetch = function (input, init) {
     var path = new URL(typeof input === 'string' ? input : input.url || String(input), window.location.href).pathname;
     if (path.indexOf('/api/admin/') !== 0) { return send.apply(window, arguments); }
+    var write = !/^(GET|HEAD)$/i.test((init && init.method) || (typeof input === 'object' && input.method) || 'GET');
     return send.apply(window, arguments).then(function (reply) {
       var type = reply.headers.get('content-type') || '';
-      if (/^text\\/html/i.test(type) || (reply.status >= 500 && !/json/i.test(type))) { throw silent(); }
+      if (/^text\\/html/i.test(type) || (reply.status >= 500 && !/json/i.test(type))) { throw silent(write); }
       var json = reply.json;
-      reply.json = function () { return json.call(reply).catch(function () { throw silent(); }); };
+      reply.json = function () { return json.call(reply).catch(function () { throw silent(write); }); };
       return reply;
     }, function (error) {
-      throw error && error.name === 'AbortError' ? error : silent();
+      throw error && error.name === 'AbortError' ? error : silent(write);
     });
   };
 }());
