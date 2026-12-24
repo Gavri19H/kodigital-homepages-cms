@@ -183,7 +183,8 @@ export const valueCanvasScript = String.raw`
     }
     function paintCanvas() {
       var state = inspector.studio && inspector.studio.state();
-      if (state && region) paintValues(frame, region, state.content, state.public_id, editorQuote());
+      // An edit that still waits in the panel is on the canvas already: the same draft is painted here.
+      if (state && region) paintValues(frame, region, (inspector.studio.canvasDraft ? inspector.studio.canvasDraft() : state).content, state.public_id, editorQuote());
     }
     function attach() {
       var doc = frame.contentDocument;

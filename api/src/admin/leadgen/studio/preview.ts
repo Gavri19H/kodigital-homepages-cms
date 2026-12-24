@@ -199,6 +199,8 @@ export const module = {
     }
     // "Stick to the bottom" on a Group, Card, note or timer: the visitor page's own script lays the bar out, once per drawing. It gets
     // no observers and no events, because the canvas is laid out again after every change anyway. Sliding in and hiding stay the page's.
+    /** The parts as the canvas draws them now, an edit that still waits in the panel included. */
+    function canvasParts() { return (studio.canvasDraft ? studio.canvasDraft() : studio.state()).content.components; }
     function stickParts(doc) {
       if (doc.lgLeaveStuck) doc.lgLeaveStuck();
       doc.lgLeaveStuck = null;
@@ -220,7 +222,7 @@ export const module = {
           }
           walk(node.children);
         });
-      })(studio.state().content.components);
+      })(canvasParts());
       if (!hooks || !section) return;
       hooks.screenEnter(0, { section_public_id: '' }, section);
       doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
@@ -289,7 +291,7 @@ export const module = {
           }
           walk(node.children);
         });
-      })(studio.state().content.components);
+      })(canvasParts());
     }
     function editImages(doc) {
       if (editor.hidden) return;

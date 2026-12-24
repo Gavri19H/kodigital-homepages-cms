@@ -6100,7 +6100,7 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
     if (preview && group.previewMarkup) {
       html = group.previewMarkup(value, node, html, ctx?.preview);
       const sheets = ctx?.preview?.sheets;
-      if (sheets) html = html.replace(/<style>([^<]*)<\/style>$/, (_all, rules: string) => { sheets.add(rules); return ""; });
+      if (sheets) html = html.replace(/<style(?: data-[\w-]+)?>([^<]*)<\/style>$/, (_all, rules: string) => { sheets.add(rules); return ""; });
     }
     if (!group.serverAttrs) continue;
     for (const [key, raw] of Object.entries(group.serverAttrs(value, node, classicStudio))) {

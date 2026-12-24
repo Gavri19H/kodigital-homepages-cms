@@ -102,9 +102,9 @@ export const fieldAppearanceP03: FieldAppearancePart = {
     if (style?.icon_colour) attrs["data-p03-ink"] = style.icon_colour;
     return attrs;
   },
-  previewMarkup(value, node, html) {
+  previewMarkup(value, node, html, preview) {
     const style = appearance(value, node, []);
-    return style ? questionPreview(node, html) + '<style data-p03-appearance>' + appearanceCss +
+    return style ? questionPreview(node, html, preview?.studio === true) + '<style data-p03-appearance>' + appearanceCss +
       (node.type === "NumberInputQuestion" ? numberAppearanceCss : "") + ownIconCss(style.icon_colour) + '</style>' : html;
   },
 };

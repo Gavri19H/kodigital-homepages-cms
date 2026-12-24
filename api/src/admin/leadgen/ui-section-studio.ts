@@ -5841,6 +5841,8 @@ ${ENGINE_WAY_SCRIPT}
     try { return inspectorApi.studio.draftSection(); }
     finally { drawingCanvasDraft = false; }
   }
+  // What the page's own scripts draw into the canvas reads the same draft as the canvas itself.
+  inspectorApi.studio.canvasDraft = canvasDraftSection;
   function canvasThemeId() {
     var sel = document.getElementById('lg-preview-theme');
     if (!sel) { return canvasStartTheme; }
