@@ -170,7 +170,8 @@ export const part: EntrySpecPart = {
     [axis + "label-every-month"]: chartWidget(axis + "label-every-month", "toggle",
       ["props.axis_ticks.every_month"], { path: "props.axis_ticks.every_month", fallback: true }),
     [entry + "/style/start-colour"]: authoredField("KR6-P10-17", "line_start_colour", {
-      colour: "theme-role", absentOption: "Theme: Brand",
+      // Nothing stored: a line of one colour is the theme's line colour, one that changes colour starts in its "bad" colour (line.ts).
+      colour: "theme-role", absentOption: "Theme",
     }),
     [entry + "/style/end-colour"]: authoredField("KR6-P10-18", "line_end_colour", {
       colour: "theme-role", absentOption: "Theme: Success",

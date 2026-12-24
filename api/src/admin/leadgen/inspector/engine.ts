@@ -773,7 +773,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function unmatchedPreset(record, id) {
     return !!record && Array.isArray(record.unmatched_presets) && record.unmatched_presets.indexOf(id) !== -1;
   }
+  // Release 1 stored a line's Start colour as the look of the whole line. A line of one colour is still drawn in it, so the setting shows it
+  // and Theme takes it back. A line that changes colour never reads it.
+  var LINE_START = 'part-line-chart/style/start-colour';
+  function lineLook(record) {
+    var props = record && record.props || {}, looks = record && record.look && record.look.chart_drawing;
+    if (props.kind !== 'line' || (props.line && props.line.gradient) || readPath(record, 'props.dyn.chart.line_start_colour') != null) return undefined;
+    return looks ? looks['box.border.colour'] : undefined;
+  }
   function dropUnmatchedLook(record, id) {
+    if (id === LINE_START && lineLook(record) !== undefined) {
+      delete record.look.chart_drawing['box.border.colour'];
+      if (!Object.keys(record.look.chart_drawing).length) delete record.look.chart_drawing;
+      if (!Object.keys(record.look).length) delete record.look;
+      return;
+    }
     if (!unmatchedPreset(record, id)) return;
     var roles = data.presetLooks[id + '@' + ((record.props || {}).role || 'heading')] || data.presetLooks[id] || {};
     Object.keys(roles).forEach(function (role) {
@@ -880,6 +894,26 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
             input.appendChild(option);
           }
         }
+      }
+    }
+    if (input && id === LINE_START) {
+      var before = input.querySelector('[data-insp-record-option]');
+      if (before && stored == null) before.parentNode.removeChild(before);
+      var drawnNow = lineLook(record), told = field.querySelector('[data-insp-taken]');
+      if (told) told.parentNode.removeChild(told);
+      if (drawnNow !== undefined) {
+        var role = Array.prototype.find.call(input.querySelectorAll('option'), function (option) { return option.value === drawnNow; });
+        var now = document.createElement('option');
+        now.value = 'look:' + drawnNow;
+        now.textContent = role ? role.textContent : String(drawnNow);
+        now.setAttribute('data-insp-record-option', '');
+        now.setAttribute('disabled', '');
+        input.appendChild(now);
+        value = now.value;
+        told = document.createElement('small');
+        told.setAttribute('data-insp-taken', '');
+        told.textContent = now.textContent + ' now, stored as the colour of the whole line. Choose Theme to take it back.';
+        field.appendChild(told);
       }
     }
     // The running value has no size of its own, but the chart's words have one ("Different here", a look): that is what the page draws.
@@ -1751,7 +1785,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     removeEmptyAnswerLook(result.record, result.paths);
     session.state.touched.forEach(function (id) {
       var binding = bindings[id];
-      if (!binding || binding.kind !== 'scalar' || !unmatchedPreset(result.record, id) || readControl(id) !== binding.absentOption) return;
+      if (!binding || binding.kind !== 'scalar' || readControl(id) !== binding.absentOption ||
+          !(unmatchedPreset(result.record, id) || (id === LINE_START && lineLook(result.record) !== undefined))) return;
       dropUnmatchedLook(result.record, id);
       result.dropped = (result.dropped || []).concat(id);
       result.changed = true;

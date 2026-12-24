@@ -46,7 +46,9 @@ const otherOf = (look: LookValues, found: { look: LookValues }[]) => {
   });
   return Object.fromEntries(others.length ? others : Object.entries(look).filter(([, v]) => typeof v === "number").map(([key, v]) => [key, (v as number) + 8])) as LookValues;
 };
-const CASES: Case[] = ASKED.flatMap(({ name, plain, found }) => found.length ? [{ name, plain, own: found[0]!.own, other: otherOf(found[0]!.look, found), found, cells: [] }] : []);
+/** A value the funnel can say otherwise first: "One under another" says for phones what "Side by side" says too. */
+const sayable = (found: Case["found"]) => { const can = (f: Case["found"][number]) => Object.keys(otherOf(f.look, found)).length ? 0 : 1; return [...found].sort((a, b) => can(a) - can(b)); };
+const CASES: Case[] = ASKED.map(a => ({ ...a, found: sayable(a.found) })).flatMap(({ name, plain, found }) => found.length ? [{ name, plain, own: found[0]!.own, other: otherOf(found[0]!.look, found), found, cells: [] }] : []);
 /** A look on another element AROUND or INSIDE the words, not on the words: whether it may win is a question of its own (S0). */
 const BESIDE: [RegExp, string[]][] = [
   [/^part-button\/style\/label-(size|weight)$/, ["button"]],
@@ -88,10 +90,10 @@ const NOT_SHOWN = [
   "part-tick-box/style/ticked-colour", "part-text/style/box-shape, heading", "part-text/style/box-shape, body", "part-text/style/box-shape, helper",
   "part-text/style/box-shape, category_label", "part-table/style/alignment", "part-trust/style/size", "part-trust/style/exact-size",
   "part-trust/style/weight", "part-trust/style/line-height", "part-trust/style/text-colour",
-  "part-card/style/more-placement/space-above-and-below-overrides-the-section-gap", "part-line-chart/style/running-value-size",
+  "part-card/style/more-placement/space-above-and-below-overrides-the-section-gap",
   "part-bars-chart/style/look", "part-bars-chart/style/segment-count", "part-bars-chart/style/segment-gap", "part-bars-chart/style/segment-corners",
   "part-scale/style/segment-count", "part-scale/style/segment-gap", "part-scale/style/segment-corners", "part-plan-cards/style/badge-colour",
-  "part-plan-cards/style/corners", "part-plan-cards/style/columns-on-desktop", "part-plan-cards/animation/plans-come-in",
+  "part-plan-cards/style/corners", "part-plan-cards/style/columns-on-desktop",
   "part-addon-offer/style/button-colour", "part-addon-offer/style/button-width", "part-addon-offer/style/button-height",
   "part-addon-offer/style/button-corners",
 ];
