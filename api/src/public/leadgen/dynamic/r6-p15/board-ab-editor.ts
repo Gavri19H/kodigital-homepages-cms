@@ -60,12 +60,14 @@ function writeHeader(record, paths) {
   if (!paths.length) return;
   if (paths.indexOf('activity') === -1) return patchHeader(record, paths);
   // A typed activity that is there already in another spelling: the one in use is stored, said, and shown once the save has ended.
-  return lgExistingActivity(record.activity).then(function(found) {
+  // The line from leaving the field stays: by now the name in it is the one in use.
+  var before = activitySaid && activitySaid.textContent;
+  if (activitySaid) activitySaid.textContent = 'Checking the name…';
+  return lgExistingActivity(record.activity, headerBefore.activity).then(function(found) {
     record.activity = found.name;
+    if (activitySaid) activitySaid.textContent = found.said || before;
     return patchHeader(record, paths).then(function() {
-      if (!found.said) return;
-      if (activitySaid) activitySaid.textContent = found.said;
-      setTimeout(function() { recordProvider('quote-area:p15-board', 'Funnel', readHeader, writeHeader); }, 0);
+      if (found.said) setTimeout(function() { recordProvider('quote-area:p15-board', 'Funnel', readHeader, writeHeader); }, 0);
     });
   });
 }
@@ -323,7 +325,7 @@ inspector.widget('r6-p15-2', {
       slot.other.addEventListener('input', function() { slot.said.textContent = ''; });
       slot.other.addEventListener('change', function() {
         var typed = slot.other.value;
-        lgExistingActivity(typed).then(function(found) {
+        lgExistingActivity(typed, headerBefore && headerBefore.activity).then(function(found) {
           if (!found.said) return;
           slot.said.textContent = found.said;
           if (slot.other.hidden || slot.other.value !== typed) return;

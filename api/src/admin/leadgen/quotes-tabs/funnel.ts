@@ -5727,8 +5727,10 @@ ${inspectorHost ? `      // A typed name that is there already in another spelli
       name.addEventListener('input', function () { note.textContent = ''; });
       function takeExisting() {
         var typed = name.value;
-        return lgExistingActivity(typed).then(function (found) {
-          if (name.value === typed && found.said) { name.value = found.name; note.textContent = found.said; }
+        return lgExistingActivity(typed, current).then(function (found) {
+          if (name.value !== typed) { return; }
+          note.textContent = found.said;
+          if (found.said) { name.value = found.name; }
         });
       }
       name.addEventListener('change', takeExisting);
@@ -5736,7 +5738,9 @@ ${inspectorHost ? `      // A typed name that is there already in another spelli
         if (save.disabled) { return; }
         if (select.value || !name.value.trim()) { saveActivity(); return; }
         setSaving(true);
-        takeExisting().then(function () { setSaving(false); if (editor.parentNode) { saveActivity(); } });
+        var before = note.textContent; // the line from leaving the field stays
+        note.textContent = 'Checking the name\\u2026';
+        takeExisting().then(function () { note.textContent = note.textContent || before; setSaving(false); if (editor.parentNode) { saveActivity(); } });
       }
 ` : ""}      function saveActivity() {
         if (save.disabled) { return; }

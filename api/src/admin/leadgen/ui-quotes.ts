@@ -634,9 +634,9 @@ ${inspectorV2 ? `    // A name that is there already in another spelling is take
     var takeExisting = function () {
       var typed = activityNew.value;
       return lgExistingActivity(typed).then(function (found) {
-        if (activityNew.value !== typed || !found.said) { return found.name; }
-        activityNew.value = found.name;
+        if (activityNew.value !== typed) { return found.name; }
         activityNote.textContent = found.said;
+        if (found.said) { activityNew.value = found.name; }
         return found.name;
       });
     };
@@ -679,7 +679,11 @@ ${inspectorV2 ? `    // A name that is there already in another spelling is take
     var payload = { quote_name: name, activity: activity, verticals: verticals };
     var btn = document.getElementById('lg-quote-new-save');
     if (btn) { btn.disabled = true; }
-${inspectorV2 ? `    (activitySel && activitySel.value === '__new__' && activity ? takeExisting() : Promise.resolve(activity)).then(function (known) {
+${inspectorV2 ? `    var checking = activitySel && activitySel.value === '__new__' && activity;
+    var before = activityNote.textContent; // the line from leaving the field stays
+    if (checking) { activityNote.textContent = 'Checking the name\\u2026'; }
+    (checking ? takeExisting() : Promise.resolve(activity)).then(function (known) {
+      activityNote.textContent = activityNote.textContent || before;
       payload.activity = known;
       return ` : "    "}fetch('/api/admin/leadgen/quotes', {
       method: 'POST', credentials: 'same-origin',
