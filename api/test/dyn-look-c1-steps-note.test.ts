@@ -37,6 +37,8 @@ it("says nothing where the funnel has progress sections or the part has names of
   expect((await open({}, { Walk: MAP })).says()).toEqual(both(undefined));
   expect((await open({ step_names: ["A", "B"] }, { Walk: [] })).says()).toEqual(both(undefined));
 });
-it("a section in two funnels names the one without progress sections", async () => {
-  expect((await open({}, { Walk: MAP, Fit: [] })).says()).toEqual(both("Not shown: Fit has no progress sections."));
+it("a section in several funnels names those without progress sections", async () => {
+  expect((await open({}, { Walk: MAP, Fit: [] })).says()).toEqual(both("Not shown in Fit: it has no progress sections."));
+  expect((await open({}, { Walk: [], Fit: [] })).says()).toEqual(both("Not shown in Walk and Fit: they have no progress sections."));
+  expect((await open({ size: "small" }, { Walk: [], Fit: [], Run: [] })).says()).toEqual(both("Its steps are the screens in Walk, Fit and Run: they have no progress sections."));
 });

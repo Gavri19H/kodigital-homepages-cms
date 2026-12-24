@@ -190,8 +190,11 @@ registerInspectorWidget({
           var map = row.data.settings && row.data.settings.sections && row.data.settings.sections.segments;
           return !(map && map.length);
         });
-        var where = rows && rows.length > 1 ? without.map(function (row) { return row.q.name; }).join(', ') + ' has' : 'this funnel has';
-        var text = !without.length ? '' : drawsScreens(draft) ? 'Its steps are the screens: ' + where + ' no progress sections.' : 'Not shown: ' + where + ' no progress sections.';
+        // One funnel is "this funnel"; of several, those without sections go by their names.
+        var names = rows && rows.length > 1 ? without.map(function (row) { return row.q.name; }) : null;
+        var list = names && (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]);
+        var why = names ? (names.length > 1 ? 'they have' : 'it has') : 'this funnel has';
+        var text = !without.length ? '' : (drawsScreens(draft) ? 'Its steps are the screens' : 'Not shown') + (names ? ' in ' + list : '') + ': ' + why + ' no progress sections.';
         ['content/current-step', 'animation/steps-down-the-page-appear'].forEach(function (name) {
           var field = panel.querySelector('[data-insp-control="part-in-page-progress/' + name + '"]'), note = field && field.querySelector('[data-p12-steps-note]');
           if (!field) return;
