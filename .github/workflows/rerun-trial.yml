@@ -1,0 +1,33 @@
+name: Rerun trial (no tests)
+# Throwaway branch ci/rerun-** only, never merged: which of two results of one name does the total read after one part is run again?
+on:
+  push:
+    branches: ['ci/rerun-**']
+permissions:
+  contents: read
+jobs:
+  shard:
+    name: part ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        n: [1, 2]
+    steps:
+      - run: mkdir r && echo "part ${{ matrix.n }} attempt ${{ github.run_attempt }}" > r/blob-${{ matrix.n }}.txt && sleep 45
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blob-${{ matrix.n }}
+          path: r/*
+          retention-days: 1
+  merge:
+    name: total
+    if: ${{ always() }}
+    needs: [shard]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: got
+          pattern: blob-*
+          merge-multiple: true
+      - run: head -n 5 got/*
