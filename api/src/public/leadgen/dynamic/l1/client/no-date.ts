@@ -25,9 +25,11 @@ const keyOf = ({ config }: LgDynEngineApi) => "lgd:nd:" + config.quote_id;
 const previewed = () => !!document.getElementById("lg-funnel-root")?.hasAttribute("data-lg-preview");
 
 export function noDateBoot(api: LgDynEngineApi): void {
-  engine = api;
   ticks = {};
-  if (previewed()) return;
+  engine = api;
+  // Only a page that has such a question reads or keeps anything.
+  if (!api.config?.sections?.some((_section, i) => dates(i).length)) engine = undefined;
+  if (!engine || previewed()) return;
   const now = Date.now();
   const kept = readEnv<Kept>(safeStorage("sessionStorage"), keyOf(api), now)
     ?? (daysOf(api) ? readEnv<Kept>(safeStorage("localStorage"), keyOf(api), now) : undefined);
