@@ -590,7 +590,7 @@ interface DomWindow {
     querySelector(selector: string): DomEl | null;
     createElement(tag: string): DomEl;
     elementFromPoint(x: number, y: number): DomEl | null;
-    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number } } | null }[];
+    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number; localTime?: number | string | null } } | null }[];
   };
   getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
   setTimeout(run: () => void, ms: number): unknown;
@@ -1191,7 +1191,7 @@ export function settleInPage(ms: number): Promise<void> {
   const running = w.document.getAnimations().filter(a => {
     const time = a.effect?.getComputedTiming();
     // One that starts only after the limit (the page's 10 s failsafe) can't change anything we measure: don't wait for it.
-    if (Number(time?.delay ?? 0) >= ms) return false;
+    if (Number(time?.delay ?? 0) - Number(time?.localTime ?? 0) >= ms) return false;
     return typeof time?.endTime === "number" && Number.isFinite(time.endTime);
   });
   return Promise.race([
