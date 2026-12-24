@@ -18,7 +18,7 @@ const withValue = (path: string, value: unknown): Obj => {
   keys.reduce((o, k) => (o[k] ??= {}), frame)[leaf] = value;
   return frame;
 };
-const valueOf = (row: (typeof ROWS)[number]) => row.binding.valueMap?.map(e => e.stored).find(v => Object.keys(row.options[String(v)] ?? { v }).length)
+const valueOf = (row: (typeof ROWS)[number]) => "true" in row.options ? /secure_badge/.test(clearedByNull(row)!) : row.binding.valueMap?.map(e => e.stored).find(v => Object.keys(row.options[String(v)] ?? { v }).length)
   ?? (/_px$/.test(clearedByNull(row)!) ? 72 : /font/.test(clearedByNull(row)!) ? "Inter" : "success");
 
 let db: SqliteDb, world: ReturnType<typeof env>;
