@@ -3366,15 +3366,17 @@ describeDb("payload builder — a lost response is verified, never called a fail
     expect(state["savedSchemaJson"]).not.toBe("STALE"); // the tree counts as saved
   });
 
-  it("the version did NOT move ⇒ an honest failure that keeps his edits and says to retry", async () => {
+  it("the version did NOT move ⇒ the save may still arrive: his edits stay, and he looks at the version first", async () => {
     const { html } = await richEditorPage();
     const { island, toasts, errors, state } = lostResponseIsland(html, 15);
     const ok = await new Promise<boolean>((resolve) => island.verifyAfterLostResponse(15, resolve));
     expect(ok).toBe(false);
     expect(errors[0]?.["code"]).toBe("save_timeout");
-    expect(String(errors[0]?.["message"])).toContain("nothing was written");
+    // Ordered 24 December: after 20 s the save still runs (it once took 30.4 s and was written).
+    expect(String(errors[0]?.["message"])).toContain("It may still arrive: reload and look at the version before you save again.");
+    expect(String(errors[0]?.["message"])).not.toContain("nothing was written");
     expect(String(errors[0]?.["message"])).toContain("still here");
-    expect(toasts.join(" ")).toContain("Not saved");
+    expect(toasts.join(" ")).toContain("may still arrive");
     expect(state["activeVersion"]).toBe(15); // untouched
     expect(state["savedSchemaJson"]).toBe("STALE"); // still dirty, so Save stays armed
   });

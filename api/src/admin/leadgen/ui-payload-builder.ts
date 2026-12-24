@@ -2150,7 +2150,7 @@ function payloadBuilderScript(builder: boolean) {
   // a person reads. Only a check that answers in code words gets the general sentence for its kind.
   function issueSays(entry) {
     var own = String(entry.message || '');
-    return /^[A-Z].*[.]$/.test(own) && !/[a-z]_[a-z]|JSON|schema/.test(own) || !errorHints[entry.code] ? own || String(entry.code || '') : errorHints[entry.code];
+    return /^[A-Z].*[.]$/.test(own) && !/[a-z]_[a-z]|JSON|schema/.test(own.replace(/"[^"]*"/g, '')) || !errorHints[entry.code] ? own || String(entry.code || '') : errorHints[entry.code];
   }
   function issueRow(entry, jumpHandler) {
     var row = el('div', 'lg-pb-issue');
@@ -4865,9 +4865,9 @@ function payloadBuilderScript(builder: boolean) {
         finish(true);
         return;
       }
-      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time. Checked: nothing was written. Your edits are still here; press Save again.' }];
+      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time. Your edits are still here. It may still arrive: reload and look at the version before you save again.' }];
       refreshValidation();
-      if (window.showToast) { window.showToast('Not saved \\u2014 the server did not respond in time', 'error'); }
+      if (window.showToast) { window.showToast('No answer yet \\u2014 the save may still arrive', 'error'); }
       finish(false);
     }).catch(function () {
       serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time, and it can\\u2019t be checked whether a version was written. Copy your changes, then reload this page before you save again.' }];

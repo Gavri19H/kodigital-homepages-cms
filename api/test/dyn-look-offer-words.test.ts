@@ -90,6 +90,7 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
   const node = (more: Obj) => ({ version: 1, root: { type: "object", children: [{ path: "one", name: "one", type: "string", source: "answer", ...more }] } });
   it.each([
     ["a value outside the list", node({ type: "enum", valid_values: ["A"], fallback: "C" }), "The value sent when the answer is not valid (\"C\") is not one of the allowed values."],
+    ["a value with an underscore outside the list", node({ type: "enum", valid_values: ["A"], fallback: "my_value" }), "(\"my_value\") is not one of the allowed values."],
     ["a longest text of 0", node({ free_text_max_length: 0 }), "Longest text accepted must be a whole number, 1 or more."],
     ["a pattern that is not typed", node({ free_text_pattern: "custom" }), "no pattern is typed"],
     ["a pattern with a mistake", node({ free_text_pattern: "custom", free_text_pattern_custom: "(" }), "This pattern has a mistake"],
@@ -132,14 +133,15 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
   }, WIDE);
 
   const issues = () => page.locator("#lg-pb-validation-list").innerText();
-  it.each([390, 1280])("a slow save says whether a version was written, on the row and after Jump, at %i", async width => {
+  it.each([390, 1280])("a save without an answer says it may still arrive; one that landed is known, at %i", async width => {
     const versions = () => (db.prepare("SELECT COUNT(*) AS n FROM leadgen_offer_payload_schemas").get() as Obj).n as number;
     const post = (url: URL) => url.pathname.endsWith("/payload-schemas");
     await open(width);
     const before = versions();
     await page.route(post, route => route.request().method() === "POST" ? route.abort() : route.fallback());
     await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
-    await expect.poll(issues, { timeout: 15_000 }).toContain("Checked: nothing was written. Your edits are still here; press Save again.");
+    await expect.poll(issues, { timeout: 15_000 }).toContain("Your edits are still here. It may still arrive: reload and look at the version before you save again.");
+    expect(await issues()).not.toMatch(/nothing was written/i);
     expect(versions()).toBe(before);
     // The answer gets lost, the version doesn't.
     await page.unroute(post);
