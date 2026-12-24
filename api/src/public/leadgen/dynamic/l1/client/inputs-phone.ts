@@ -2,6 +2,7 @@
 // so only funnels that store phone_country download this code.
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_DYN_VARS } from "../../shared/actions";
+import { phoneCountryCss } from "../phone-country-css";
 import { addPackStyles } from "./input-styles";
 import type { InputPart, PhoneCountry } from "./inputs";
 
@@ -9,14 +10,6 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
 const addInputStyles = (marker: string, rules: string) => addPackStyles("lg-dyn-l1-phone", marker, rules);
 let inputEngine: LgDynEngineApi;
-
-const phoneCountryCss = `
-.l1-phone-country{display:flex;align-items:stretch;min-width:0;max-width:100%}
-.l1-phone-country:has(input[hidden]){display:none}
-.l1-phone-country>select.lg-input{width:auto;max-width:48%;padding-inline:var(--lg-space-sm);border-start-end-radius:0;border-end-end-radius:0;cursor:pointer}
-.l1-phone-country>input,.l1-phone-country>.lg-field-box{flex:1;min-width:0}
-.l1-phone-country input.lg-input{border-start-start-radius:0;border-end-start-radius:0}
-`;
 
 function mountPhoneCountry(part: InputPart, input: HTMLInputElement, country: PhoneCountry): void {
   const offers = country.countries_offered;
@@ -28,6 +21,9 @@ function mountPhoneCountry(part: InputPart, input: HTMLInputElement, country: Ph
   for (const prop of ["width", "marginLeft", "marginRight"] as const) {
     if (box.style[prop]) { wrap.style[prop] = box.style[prop]; box.style[prop] = ""; }
   }
+  // A width stored as a look is written by the style sheet: with the field's tag the box takes it (look/roles/input.ts).
+  const look = box.getAttribute("data-lg-look");
+  if (look) wrap.setAttribute("data-lg-look", look);
   const focused = document.activeElement === input;
   box.before(wrap);
   const select = wrap.appendChild(document.createElement("select"));

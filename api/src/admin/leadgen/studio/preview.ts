@@ -1,6 +1,7 @@
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
+import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
@@ -15,6 +16,9 @@ const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{m
 const packSource = (name: "l3-place" | "l3-stick") => (LG_DYN_PACKS[name]?.js ?? "").replace(/<\/script/gi, "<\\/script");
 // The visitor's screen: a page is never shorter, so a bar stuck to the bottom stands at the end of the screen, not under the last part.
 const screenHeight = "body{min-height:844px}@media(min-width:768px){body{min-height:900px}}";
+
+// Around a picked field the editor puts its own frame. In the country picker's box it takes the field's place.
+const pickedPhoneCss = ".l1-phone-country>[data-selection-wrap]{flex:1;min-width:0}";
 
 export function previewThemeChoices(
   quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
@@ -288,7 +292,7 @@ export const module = {
       // The island replaces the render region on edit. Rules in the head
       // survive that repaint and let its own height measurement shrink too.
       style.setAttribute('id', 'studio-canvas-fit');
-      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight)} +
+      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight + phoneCountryCss + pickedPhoneCss)} +
         '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}' +
         // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
         '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}';

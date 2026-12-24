@@ -18,7 +18,7 @@ export const questionCanvasScript = `
     var previous = painted.get(input);
     if (previous && previous.signature === signature) return;
     if (previous) previous.clear();
-    var extras = [], original = new Map();
+    var extras = [], undo = [], original = new Map();
     function attr(name, value) {
       if (!original.has(name)) original.set(name,input.getAttribute(name));
       if (value === null) input.removeAttribute(name); else input.setAttribute(name,String(value));
@@ -36,6 +36,7 @@ export const questionCanvasScript = `
     }
     painted.set(input, {signature:signature,clear:function () {
       extras.forEach(function (node) { node.remove(); });
+      undo.forEach(function (back) { back(); });
       original.forEach(function (value,name) { if (value === null) input.removeAttribute(name); else input.setAttribute(name,value); });
     }});
 
@@ -65,7 +66,7 @@ export const questionCanvasScript = `
     var country = dyn.phone_country && dyn.phone_country.country;
     if (part.type === 'PhoneInputQuestion' && country && country.picker === 'flag_and_code' &&
         !region.querySelector('select[aria-label="Country"]')) {
-      var select = element('select','Country'); select.className = 'lg-input'; select.style.width = 'auto';
+      var select = element('select','Country'); select.className = 'lg-input';
       var list = country.countries_offered || [{iso:'US',pattern:'nanp'},{iso:'IL',pattern:'il'}];
       if (country.starts_in !== 'united_states') { var hint=element('option'); hint.value=''; hint.textContent='Country'; select.appendChild(hint); }
       list.forEach(function (offer) {
@@ -76,7 +77,17 @@ export const questionCanvasScript = `
         select.appendChild(option);
       });
       if (country.starts_in === 'united_states' && list.some(function (offer) { return offer.iso === 'US'; })) select.value='US';
-      beside(select,false);
+      // The page's own box (l1/client/inputs-phone.ts): it holds both, and the field's width is the box's.
+      var box = input.closest('.lg-field-box') || input, wrap = element('span'), look = box.getAttribute('data-lg-look'), kept = {};
+      wrap.className = 'l1-phone-country';
+      if (look) wrap.setAttribute('data-lg-look',look);
+      ['width','marginLeft','marginRight'].forEach(function (name) {
+        kept[name] = box.style[name];
+        if (kept[name]) { wrap.style[name] = kept[name]; box.style[name] = ''; }
+      });
+      box.parentNode.insertBefore(wrap,box);
+      wrap.appendChild(select); wrap.appendChild(box);
+      undo.push(function () { Object.assign(box.style,kept); wrap.parentNode.insertBefore(box,wrap); wrap.remove(); });
     }
     var units = dyn.units;
     if (part.type === 'NumberInputQuestion' && units && units.pair && units.switch_look !== 'hidden' && !region.querySelector('[aria-label="Unit"],[data-l2-units]')) {

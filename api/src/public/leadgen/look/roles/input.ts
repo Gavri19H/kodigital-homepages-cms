@@ -28,6 +28,8 @@ export const role: RoleDef = {
     { part: "part-date", selector: FIELD },
     { part: "part-free-text", selector: FIELD },
     { part: "part-phone", selector: FIELD },
+    // With a country picker the field shares this box, and the width is the box's.
+    { part: "part-phone", selector: ".l1-phone-country", only: ["size.width"] },
     { part: "part-name", selector: FIELD },
     { part: "part-address", selector: FIELD },
     { part: "part-zip", selector: FIELD },
