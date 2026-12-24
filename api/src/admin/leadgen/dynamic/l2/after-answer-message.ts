@@ -1,3 +1,4 @@
+import { ANSWER_LIST_NOTE } from "../answer-list-note";
 import { FORMAT_DEFS } from "../../../../public/leadgen/dynamic/l1/formats";
 import { MESSAGE_CHIPS_SCRIPT as inlineChipScript } from "./message-chips";
 
@@ -23,6 +24,7 @@ export const MESSAGE_CHIPS_SCRIPT = `
     preview.setAttribute('aria-live', 'polite');
     var controls = row.appendChild(document.createElement('div'));
     var items = Object.create(null);
+    var answersMissing = false;
 
     function render(buildControls) {
       if (buildControls) controls.textContent = '';
@@ -67,6 +69,11 @@ export const MESSAGE_CHIPS_SCRIPT = `
           used[key] = true;
         }
       });
+      if (buildControls && answersMissing && Object.keys(used).some(function (key) { return spans[key].var.indexOf('answer:') === 0; })) {
+        var note = controls.appendChild(document.createElement('p'));
+        note.className = 'form-help';
+        note.textContent = '${ANSWER_LIST_NOTE}';
+      }
     }
 
     function choose(event) {
@@ -84,6 +91,7 @@ export const MESSAGE_CHIPS_SCRIPT = `
     parts.l2SetItems = function (catalogue) {
       if (items === catalogue.items) return;
       items = catalogue.items;
+      answersMissing = catalogue.answersMissing;
       parts.l2SetNames(catalogue.labels);
       render(true);
     };
@@ -96,10 +104,10 @@ export const MESSAGE_CHIPS_SCRIPT = `
   }
 
   // The quote's answer list marks a multi-choice answer; the shared list does not.
-  // When it cannot load, the formats follow the shared value type alone.
+  // When it cannot load, the formats follow the shared value type alone and a note says so.
   function markMultiChoice(quote, items) {
     var answers = quote && Object.keys(items).some(function (id) { return id.indexOf('answer:') === 0; });
-    if (!answers) return Promise.resolve();
+    if (!answers) return Promise.resolve(false);
     return fetch('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote))
       .then(function (response) {
         if (!response.ok) throw new Error('Could not load the answer list.');
@@ -111,7 +119,8 @@ export const MESSAGE_CHIPS_SCRIPT = `
             if (item && answer.multiChoice === true) items[answer.id] = Object.assign({}, item, { multiChoice: true });
           });
         });
-      }).catch(function () {});
+        return false;
+      }).catch(function () { return true; });
   }
 
   function loadMessageNames(root, quote) {
@@ -127,12 +136,13 @@ export const MESSAGE_CHIPS_SCRIPT = `
         data.groups.forEach(function (group) {
           group.items.forEach(function (item) { labels[item.id] = item.label; items[item.id] = item; });
         });
-        return markMultiChoice(quote, items).then(function () { return { labels: labels, items: items }; });
+        return markMultiChoice(quote, items).then(function (missing) { return { labels: labels, items: items, answersMissing: missing }; });
       }) };
     }
     cached.load.then(function (catalogue) {
       if (root.l2MessageNames !== cached) return;
       root.querySelectorAll('.l2-message-parts').forEach(function (parts) { parts.l2SetItems(catalogue); });
+      if (catalogue.answersMissing) root.l2MessageNames = null;
     }, function () {
       if (root.l2MessageNames === cached) root.l2MessageNames = null;
     });

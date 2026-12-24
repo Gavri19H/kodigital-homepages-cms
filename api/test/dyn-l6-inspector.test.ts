@@ -336,3 +336,30 @@ it("keeps a full message after a pick exceeds the limit and accepts a replacemen
   expect(status.hidden || status.textContent.trim() === "").toBe(true);
   expect(validateVisualProps(ui.node.props)).toEqual([]);
 });
+
+// R7-216 "A note shows when the answer list cannot load": without it the list formats, or all formats, are missing.
+it.each(["the answer list", "every list"])("says so when %s can't load, and offers the list formats once it does", async failed => {
+  const ui = inspector();
+  ui.selectQuote("42");
+  const key = ui.root.querySelectorAll("[data-dyn-var-target]").map(el => el.getAttribute("data-dyn-var-target")!)
+    .find(id => !id.endsWith("-var"))!.replace("lg-l6-", "");
+  await ui.pick(key, goal.label);
+  const list = () => ui.root.querySelector(`#lg-l6-${key}-formats`)!;
+  const note = failed === "every list" ? "Could not load the format choices. Open this part again to retry."
+    : "Could not load the answer list, so the list formats are missing here. Open this part again to retry.";
+  expect(list().textContent).not.toContain("Could not load");
+  // The same part in a fresh editor, with the request refused.
+  const next = inspector(JSON.parse(JSON.stringify(ui.node.props)));
+  const saved = JSON.stringify(next.node.props);
+  const load = next.fetch.getMockImplementation()!;
+  next.fetch.mockImplementation(async url => failed === "every list" || url.includes("answer_refs=1") ? new Response(null, { status: 503 }) : load(url));
+  next.selectQuote("42");
+  const nextList = () => next.root.querySelector(`#lg-l6-${key}-formats`)!;
+  await vi.waitFor(() => expect(nextList().textContent).toContain(note));
+  next.fetch.mockImplementation(async url => url.includes("answer_refs=1")
+    ? Response.json({ groups: [{ group: "Answers", items: [{ ...goal, multiChoice: true }] }] }) : load(url));
+  next.select(next.node);
+  await vi.waitFor(() => expect(nextList().querySelectorAll("option").map(option => option.value)).toContain("list"));
+  expect(nextList().textContent).not.toContain("Could not load");
+  expect(JSON.stringify(next.node.props)).toBe(saved);
+});

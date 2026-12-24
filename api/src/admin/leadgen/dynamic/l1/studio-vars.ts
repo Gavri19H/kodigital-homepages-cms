@@ -1,3 +1,4 @@
+import { ANSWER_LIST_NOTE } from "../answer-list-note";
 import { FORMAT_DEFS, UNIT_LABEL_FORMAT } from "../../../../public/leadgen/dynamic/l1/formats";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { CATALOGUE } from "../../inspector/catalogue.generated";
@@ -527,7 +528,7 @@ ${v2 ? `  }
   }
 
   // The answer list names every saved answer ref and marks a multi-choice answer.
-  // It decides the list formats; when it cannot load, the row keeps the shared item.
+  // It decides the list formats; when it cannot load, the row keeps the shared item and says so.
   function answerItem(quote, ref, items) {
     var item = items.get(ref);
     if (!quote || !item || typeof ref !== 'string' || ref.indexOf('answer:') !== 0) return item;
@@ -535,7 +536,7 @@ ${v2 ? `  }
       var answer = answers.get(ref);
       return answer ? Object.assign({}, item, { multiChoice: item.multiChoice === true || answer.multiChoice === true,
         questionId: answer.questionId || item.questionId, units: answer.units || item.units || null }) : item;
-    }, function () { return item; });
+    }, function () { return Object.assign({}, item, { answersMissing: item.multiChoice !== true }); });
   }
 
   function catalogueAt(url) {
@@ -1073,7 +1074,13 @@ ${v2 ? `    paintBoxes();
       catalogue(quote, span.var).ready.then(function (items) {
         return answerItem(quote, span.var, items);
       }).then(function (item) {
-        if (row.parentNode === list) fillRow(row, span, item, quote);
+        if (row.parentNode !== list) return;
+        fillRow(row, span, item, quote);
+        if (!item || !item.answersMissing) return;
+        var missing = document.createElement('p');
+        missing.className = 'form-help';
+        missing.textContent = '${ANSWER_LIST_NOTE}';
+        row.appendChild(missing);
       }, function () {
         if (row.parentNode === list) fillRow(row, span, undefined, quote);
       });

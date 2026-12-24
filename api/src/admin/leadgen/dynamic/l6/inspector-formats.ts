@@ -1,3 +1,4 @@
+import { ANSWER_LIST_NOTE } from "../answer-list-note";
 import { FORMAT_DEFS } from "../../../../public/leadgen/dynamic/l1/formats";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { renderVarPickerButton } from "../var-picker";
@@ -68,7 +69,8 @@ var l6Formats = (function () {
           data.groups.forEach(function (group) {
             group.items.forEach(function (item) { items[item.id] = item; labels[item.id] = item.label; });
           });
-          return markMultiChoice(quote, items).then(function () {
+          return markMultiChoice(quote, items).then(function (missing) {
+            entry.answersMissing = missing;
             entry.labels = labels;
             entry.items = items;
             return entry;
@@ -78,10 +80,10 @@ var l6Formats = (function () {
     return catalogues[quote];
   }
   // The quote's answer list marks a multi-choice answer; the shared list does not.
-  // When it cannot load, the formats follow the shared value type alone.
+  // When it cannot load, the formats follow the shared value type alone and a note says so.
   function markMultiChoice(quote, items) {
     var answers = quote && Object.keys(items).some(function (id) { return id.indexOf('answer:') === 0; });
-    if (!answers) return Promise.resolve();
+    if (!answers) return Promise.resolve(false);
     return fetch('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote))
       .then(function (response) {
         if (!response.ok) throw new Error('Could not load the answer list.');
@@ -93,7 +95,8 @@ var l6Formats = (function () {
             if (item && answer.multiChoice === true) items[answer.id] = Object.assign({}, item, { multiChoice: true });
           });
         });
-      }).catch(function () {});
+        return false;
+      }).catch(function () { return true; });
   }
   function spansOf(input) {
     try { return JSON.parse(input.getAttribute('data-dyn-spans') || '{}') || {}; }
@@ -123,6 +126,15 @@ var l6Formats = (function () {
     option.textContent = label;
     return select.appendChild(option);
   }
+  function showNote(state, text) {
+    if (!state.note) {
+      state.note = document.createElement('p');
+      state.note.className = 'form-help';
+    }
+    state.note.textContent = text;
+    state.note.hidden = !text;
+    state.list.appendChild(state.note); // after the rows
+  }
   function render(input, state, notify) {
     var spans = spansOf(input);
     var keys = [];
@@ -136,7 +148,9 @@ var l6Formats = (function () {
       state.waiting = entry;
       entry.ready.then(function (loaded) {
         var group = input.closest('[data-dyn-group]');
-        if (loaded && state.waiting === loaded && (!group || group.l6Owner === state.owner)) render(input, state, true);
+        if (state.waiting !== entry || group && group.l6Owner !== state.owner) return;
+        if (loaded) render(input, state, true);
+        else showNote(state, 'Could not load the format choices. Open this part again to retry.');
       });
     }
     var picked = input.hasAttribute('data-dyn-pick-only');
@@ -236,6 +250,9 @@ var l6Formats = (function () {
       }
       if (view.select.value !== row.value) view.select.value = row.value;
     });
+    showNote(state, entry && entry.answersMissing && rows.some(function (row) {
+      return row.span.var.indexOf('answer:') === 0 && !row.list;
+    }) ? '${ANSWER_LIST_NOTE}' : '');
     if (changed && notify) input.dispatchEvent(new Event('input', { bubbles: true }));
   }
   function bind(input, quote) {
@@ -262,6 +279,8 @@ var l6Formats = (function () {
         render(input, state, false);
       });
     }
+    // A list that did not load is asked for again when the part opens.
+    if (catalogues[quote] && catalogues[quote].answersMissing) delete catalogues[quote];
     if (state.quote !== quote || state.owner !== owner) {
       state.quote = quote;
       state.owner = owner;

@@ -592,3 +592,26 @@ it("uses ready-made labels in the canvas and field preview without a selected qu
   expect(chipText(ui.preview(ui.field("label")))).toEqual(["Today · March"]);
   expect(ui.fetch.mock.calls.map(([url]) => url)).toEqual([endpoint]);
 });
+
+// R7-216 "A note shows when the answer list cannot load": without it only the list formats are missing.
+it("says so when the answer list can't load, and offers the list formats once it does", async () => {
+  const ui = studio();
+  ui.frame.value = "17";
+  const node = part({ label: "Goal {{v:s1}} {{v:s2}}", dyn: { vars: { spans: { s1: { var: goal.id }, s2: { var: today.id } } } } });
+  const load = ui.fetch.getMockImplementation()!;
+  ui.fetch.mockImplementation(async url => url.includes("answer_refs=1") ? new Response(null, { status: 503 }) : load(url));
+  ui.select(node);
+  await settle();
+  const row = (id: string) => ui.root("vars").querySelector(`[data-l1-span="${id}"]`)!;
+  const note = "Could not load the answer list, so the list formats are missing here. Open this part again to retry.";
+  expect(row("s1").textContent).toContain(note);
+  expect(row("s2").textContent).not.toContain(note);
+  ui.fetch.mockImplementation(async url => url.includes("answer_refs=1")
+    ? Response.json({ groups: [{ group: "Answers", items: [{ ...goal, multiChoice: true }] }] }) : load(url));
+  ui.select(null);
+  ui.select(node);
+  await settle();
+  expect(row("s1").textContent).not.toContain(note);
+  expect(ui.format("vars", "s1").querySelectorAll("option").map(option => option.value)).toContain("list");
+  expect(node.props.dyn).toEqual({ vars: { spans: { s1: { var: goal.id }, s2: { var: today.id } } } });
+});
