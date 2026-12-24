@@ -791,6 +791,11 @@ function renderProgressRegion(
     inner += `<style>${scope} .lg-progress-fill${marker}{background-color:${fill}!important}` +
       `${scope} .lg-step[data-active]{background:${fill};border-color:${fill};color:${ownColourInk(p.color_role)}}</style>`;
   }
+  // A phone position makes the page a flex column (styles.ts, mobile.progress_position), where a row centred with
+  // automatic margins shrinks to its content: the bar has none and vanished.
+  if (mobileFrameClasses(frame).includes(" lg-frame--m-progress-")) {
+    inner += `<style>@media (max-width: ${design.breakpoints.mobileMax}){#lg-funnel-root .lg-frame-progress{width:100%}}</style>`;
+  }
   // The script-drawn styles hide themselves (l6/client/progress.ts). As there, a showing Back beside the bar stays.
   if (hiddenOn.length && !registeredFrameProgressStyle(p.style)) {
     const row = `#lg-funnel-root:has(${shownScreens(hiddenOn)}) .lg-frame-progress`;
