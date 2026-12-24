@@ -56,7 +56,7 @@ export const messagesCss = `
     .studio-reason,.studio-confirm{font-family:"Inter",ui-sans-serif,system-ui,sans-serif}
     .studio-reason{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;border-radius:8px;background:#EAF0F6;color:#1A1F36;font-size:12px;line-height:1.45}
     .studio-reason>span{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
-    .studio-confirm{box-sizing:border-box;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
+    .studio-confirm{box-sizing:border-box;margin:auto;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
     .studio-confirm::backdrop{background:rgba(26,31,54,.35)}
     .studio-confirm>p{margin:6px 0 14px}.studio-confirm>button{margin-inline-end:8px}
     :is(.studio-reason,.studio-confirm)>.studio-message-button.studio-message-button{display:inline-block;min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;cursor:pointer}

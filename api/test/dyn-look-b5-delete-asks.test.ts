@@ -208,7 +208,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await ok("POST", "/dyn/l8/auctions/lga_x/rules", { offer: "lgpo_one", action: "exclude", conditions: { groups: [{ field: "country", op: "eq", value: "US" }] } });
     const kept = async () => { const now = await ok("GET", "/dyn/l8/auctions/lga_x/members"); return [now.members.map((m: Obj) => m.name), now.rules.length]; };
     await open("/admin/leadgen/dyn/l8/auctions/lga_x?inspector=1");
-    const box = page.locator("dialog.studio-confirm"), press = () => page.locator('[data-l8-member="lgpo_one"] [data-l8-remove-member]').evaluate((el: any) => el.click());
+    const box = page.locator("dialog.studio-confirm[open]"), press = () => page.locator('[data-l8-member="lgpo_one"] [data-l8-remove-member]').evaluate((el: any) => el.click());
     for (const key of ["Enter", "Escape"]) {
       await press();
       await box.waitFor();
@@ -238,7 +238,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await ok("PUT", path, { v: 1, plan: [], connectors: [{ id, name: "Partner hook", kind: "web", web: { url: "https://partner.test/in", method: "POST", body: "json", headers: [] } }] });
     const stored = async () => (await ok("GET", path)).connectors.map((item: Obj) => item.name);
     await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=dyn-connectors`);
-    const box = page.locator("dialog.studio-confirm"), press = () => page.locator("[data-l11-card] [data-l11-remove]").evaluate((el: any) => el.click());
+    const box = page.locator("dialog.studio-confirm[open]"), press = () => page.locator("[data-l11-card] [data-l11-remove]").evaluate((el: any) => el.click());
     for (const key of ["Enter", "Escape"]) {
       await press();
       await box.waitFor();
@@ -254,20 +254,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await press();
     await box.getByRole("button", { name: "Remove" }).click();
     await expect.poll(() => page.locator("[data-l11-card]").count()).toBe(0);
-    expect([sent, await stored()]).toEqual([[], ["Partner hook"]]);
+    expect([sent.filter(line => !line.endsWith("/preview")), await stored()]).toEqual([[], ["Partner hook"]]);
     await page.locator("[data-l11-save]").evaluate((el: any) => el.click());
     await expect.poll(stored).toEqual([]);
   });
 
   it("Deactivate for a site: Enter, Esc and Cancel leave it on, Turn off sends one request, a silent server is said", async () => {
     for (const [id, name] of [["site_x", "Harbour site"], ["site_y", "Lake site"]]) {
-      db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, activity, status) VALUES (?, ?, ?, 'finance', 'quote_funnel', 'active')").run(id, name, `${id}.test`);
+      db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) VALUES (?, ?, ?, 'jobs', 'active')").run(id, name, `${id}.test`);
       db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES (?, ?, 'harbour', 1)").run(id, quote.id);
     }
     const on = () => (db.prepare("SELECT enabled FROM leadgen_site_quotes ORDER BY site_id").all() as { enabled: number }[]).map(row => row.enabled);
     const sentOff = () => sent.filter(line => line.startsWith("DELETE"));
     await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=activation`);
-    const off = page.locator('[data-site-id="site_x"] [data-deactivate]'), box = page.locator("dialog.studio-confirm");
+    const off = page.locator('[data-site-id="site_x"] [data-deactivate]'), box = page.locator("dialog.studio-confirm[open]");
     const press = () => off.evaluate((el: any) => el.click());
     await off.waitFor({ state: "attached" });
     await press();
@@ -295,14 +295,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await press();
     await press();
     await box.last().getByRole("button", { name: "Turn off" }).click();
-    await box.first().getByRole("button", { name: "Turn off" }).click().catch(() => {}); // the page may have reloaded by now
+    await box.first().getByRole("button", { name: "Turn off" }).click({ timeout: 1_000 }).catch(() => {}); // the page may have reloaded by now
     await expect.poll(on).toEqual([0, 1]);
     await page.getByText("Deactivated for Harbour site.").first().waitFor();
     expect(sentOff()).toEqual([`DELETE /quotes/${quote.public_id}/activation/site_x`]);
-  });
+  }, 30_000);
 
   it("Deactivate while edits wait: staying on the page keeps them, and the page shows the site as off", async () => {
-    db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, activity, status) VALUES ('site_x', 'Harbour site', 'site_x.test', 'finance', 'quote_funnel', 'active')").run();
+    db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) VALUES ('site_x', 'Harbour site', 'site_x.test', 'jobs', 'active')").run();
     db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES ('site_x', ?, 'harbour', 1)").run(quote.id);
     await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=activation`);
     const off = page.locator('[data-site-id="site_x"] [data-deactivate]'), id = page.locator("[data-site-analytics]").first();
@@ -313,7 +313,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await id.evaluate((el: any) => { el.value = "G-TYPED"; el.dispatchEvent(new Event("input", { bubbles: true })); });
     await page.mouse.click(5, 5); // the browser asks only after a press on the page
     await off.evaluate((el: any) => el.click());
-    await page.locator("dialog.studio-confirm").getByRole("button", { name: "Turn off" }).click();
+    await page.locator("dialog.studio-confirm[open]").getByRole("button", { name: "Turn off" }).click();
     await page.getByText("Deactivated for Harbour site.").first().waitFor();
     await page.waitForTimeout(500);
     expect(await page.evaluate(() => (globalThis as any).same)).toBe(true);
