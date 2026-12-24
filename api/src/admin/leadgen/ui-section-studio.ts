@@ -109,6 +109,7 @@ import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { endSlot } from "./studio/end-slot";
+import { looseFoldParts } from "./studio/loose-fold-parts";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
 import { module as preview } from "./studio/preview";
@@ -134,6 +135,8 @@ import {
   LEADGEN_GRID_SIZINGS,
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
+  EMPTY_ANSWER,
+  EMPTY_OTHER_VALUE,
   LEADGEN_NODE_CORNERS,
   LEADGEN_PANEL_BACKGROUNDS,
   LEADGEN_PANEL_PADDINGS,
@@ -8535,7 +8538,15 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (meta.container && depth > MAX_DEPTH) {
         issues.push({ qid: node.question_id, message: label + ' exceeds the max container depth of ' + MAX_DEPTH });
       }
-      if (req.internal_field && trimStr(node.internal_field) === '') {
+${inspector ? `      if (meta.container && node.props && node.props.dyn && node.props.dyn.show_as && node.props.dyn.show_as.mode === 'collapsible') {
+        (${embedFn(looseFoldParts)})(node).forEach(function (loose) {
+          var words = trimStr(String(loose.props && (loose.props.text || loose.props.label) || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' '));
+          if (words.length > 28) { words = words.slice(0, 27) + '\\u2026'; }
+          issues.push({ qid: loose.question_id, open_in_fold: true, message: (words ? '"' + words + '"' : typeLabel(loose.type)) +
+            ' stays open in the Fold-out. To fold it, put a title and this part together in one group inside the Fold-out.' });
+        });
+      }
+` : ""}      if (req.internal_field && trimStr(node.internal_field) === '') {
         issues.push({ qid: node.question_id, message: label + ' needs an internal field' });
       }
       var f = trimStr(node.internal_field);
@@ -8633,7 +8644,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           dupKey = trimStr(choice.label).toLowerCase();
           if (dupKey !== '' && seenChoiceLabel[dupKey] === 1) { issues.push({ qid: node.question_id, message: label + ' has more than one choice labelled "' + trimStr(choice.label) + '"' }); }
           if (dupKey !== '') { seenChoiceLabel[dupKey] = (seenChoiceLabel[dupKey] || 0) + 1; }
-          if (trimStr(choice.label) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its label' }); }
+${inspector ? `          // Only added, nothing typed yet: one sentence, the server's own, so Checks shows it once.
+          if (trimStr(choice.label) === '' && (choice.value === undefined || choice.value === '') && trimStr(choice.analytics_id) === '') {
+            issues.push({ qid: node.question_id, choice: 'Choice ' + (ci + 1), field: '.choices[' + ci + '].label', message: ${JSON.stringify(EMPTY_ANSWER)} });
+            continue;
+          }
+` : ""}          if (trimStr(choice.label) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its label' }); }
           vt = typeof choice.value;
           if (vt !== 'string' && vt !== 'number' && vt !== 'boolean') { issues.push({ qid: node.question_id, message: label + ' has a choice with an invalid value' }); }
           if (trimStr(choice.analytics_id) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its analytics id' }); }
@@ -8671,7 +8687,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           for (oi = 0; oi < otherChoices.length; oi++) {
             oc = otherChoices[oi];
             if (!oc || typeof oc !== 'object') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value that is not valid' }); continue; }
-            if (trimStr(oc.label) === '') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value missing its label' }); }
+${inspector ? `            if (trimStr(oc.label) === '' && (oc.value === undefined || oc.value === '') && trimStr(oc.analytics_id) === '') {
+              issues.push({ qid: node.question_id, choice: 'Choice ' + (oi + 1), field: '.props.other.choices[' + oi + '].label', message: ${JSON.stringify(EMPTY_OTHER_VALUE)} });
+              continue;
+            }
+` : ""}            if (trimStr(oc.label) === '') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value missing its label' }); }
             ovt = typeof oc.value;
             if (ovt !== 'string' && ovt !== 'number' && ovt !== 'boolean') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value with an invalid value' }); }
             else if (otherBaseValues[String(oc.value)]) { issues.push({ qid: node.question_id, message: label + ' has an "Other" value that duplicates a base choice' }); }
@@ -8734,8 +8754,17 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function issueFocusHandler(qid) {
     return function () { if (qid) { selectComponent(qid); } };
   }
-  function renderIssues() {
-    var issues = computeIssues();
+${inspector ? `  // A part that just came to stand open in a Fold-out is said at once, however it got there; Checks keeps the line.
+  var openInFold = null;
+  function sayOpenInFold(issues) {
+    var open = issues.filter(function (issue) { return issue.open_in_fold; });
+    var fresh = openInFold && open.filter(function (issue) { return openInFold.indexOf(issue.qid) === -1; })[0];
+    openInFold = open.map(function (issue) { return issue.qid; });
+    if (fresh) { showRefusal(fresh.message); }
+  }
+` : ""}  function renderIssues() {
+    var issues = computeIssues();${inspector ? `
+    if (typeof sayOpenInFold !== 'undefined') { sayOpenInFold(issues); }` : ""}
     var chip = document.querySelector('[data-studio-validation-chip]');
     if (chip) {
       chip.setAttribute('data-issue-count', String(issues.length));
@@ -22109,8 +22138,28 @@ ${inspector ? "" : `
     }
     return node;
   }
-  function saveProblemFocusHandler(path) {
-    return function () {
+${inspector ? `  // Goes to the field a message is about: the part, its Content tab, the answer's row, and the cursor in the box.
+  function leadToField(qid, field) {
+    if (!qid) { return false; }
+    selectComponent(qid);
+    var at = String(field || '').match(/\\.(props\\.other\\.)?choices\\[(\\d+)\\](?:\\.(\\w+))?$/);
+    if (!at) { return false; }
+    inspectorApi.studio.openTab('content');
+    var entry = visibleInspectorEntry(), kind = at[1] ? 'other' : 'choice';
+    var row = entry && entry.querySelectorAll('[data-' + kind + '-row]')[Number(at[2])];
+    var box = row && (row.querySelector('[data-' + kind + '-field="' + (at[3] || 'label') + '"]') || row.querySelector('input'));
+    if (!box) { return false; }
+    for (var up = box; up; up = up.parentElement) { if (up.tagName === 'DETAILS') { up.open = true; } }
+    if (box.scrollIntoView) { box.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+    box.focus({ preventScroll: true });
+    return true;
+  }
+  inspectorApi.studio.leadToField = leadToField;
+` : ""}  function saveProblemFocusHandler(path) {
+    return function () {${inspector ? `
+      // A refused save names the fields as "content.components[…]…".
+      var part = componentByProblemPath(String(path).replace(/^content\\./, ''));
+      if (part && part.question_id && typeof leadToField !== 'undefined') { leadToField(part.question_id, path); return; }` : ""}
       var node = componentByProblemPath(path);
       if (node && node.question_id) { selectComponent(node.question_id); }
     };

@@ -559,6 +559,11 @@ export const LEADGEN_TEXT_BLOCK_ROLES = [
   "secure_badge",
 ] as const;
 export type LeadgenTextBlockRole = (typeof LEADGEN_TEXT_BLOCK_ROLES)[number];
+/** An answer that was only added, with nothing typed yet, gets one sentence, not one for each empty field. */
+export const EMPTY_ANSWER = "This answer has no name yet. Type one in Label.";
+export const EMPTY_OTHER_VALUE = "This Other value has no name yet. Type one in Label.";
+const isEmptyAnswer = (choice: Record<string, unknown>): boolean =>
+  !isNonEmptyString(choice["label"]) && (choice["value"] === undefined || choice["value"] === "") && !isNonEmptyString(choice["analytics_id"]);
 const TEXT_BLOCK_ROLE_SET: ReadonlySet<string> = new Set(LEADGEN_TEXT_BLOCK_ROLES);
 
 // §5.3 — the ImageBlock `source` enum (ImageBlock only): "media" is an
@@ -3761,10 +3766,13 @@ function validateOtherEditor(
       push("invalid_choice", cp, "Each Other value needs a label and a saved value. Fill them in.");
       continue;
     }
+    const empty = isEmptyAnswer(choice);
     if (!isNonEmptyString(choice["label"])) {
-      push("invalid_choice", `${cp}.label`, "'Label' is required — it is the text the visitor reads. Enter a label.");
+      push("invalid_choice", `${cp}.label`, empty ? EMPTY_OTHER_VALUE : "'Label' is required — it is the text the visitor reads. Enter a label.");
     }
-    if (!isChoicePrimitive(choice["value"])) {
+    if (empty) {
+      // said once, above
+    } else if (!isChoicePrimitive(choice["value"])) {
       push(
         "invalid_choice",
         `${cp}.value`,
@@ -3777,7 +3785,7 @@ function validateOtherEditor(
         `The Other value '${String(choice["value"])}' is already one of this question's answers — two answers can't share a saved value. Change one of them.`,
       );
     }
-    if (!isNonEmptyString(choice["analytics_id"])) {
+    if (!empty && !isNonEmptyString(choice["analytics_id"])) {
       push(
         "invalid_choice",
         `${cp}.analytics_id`,
@@ -4772,17 +4780,18 @@ export function validateSectionContent(
             push("invalid_choice", cp, "Each answer needs a label and a saved value. Fill them in.");
             continue;
           }
+          const empty = isEmptyAnswer(choice);
           if (!isNonEmptyString(choice["label"])) {
-            push("invalid_choice", `${cp}.label`, "'Label' is required — it is the text the visitor reads. Enter a label.");
+            push("invalid_choice", `${cp}.label`, empty ? EMPTY_ANSWER : "'Label' is required — it is the text the visitor reads. Enter a label.");
           }
-          if (!isChoicePrimitive(choice["value"])) {
+          if (!empty && !isChoicePrimitive(choice["value"])) {
             push(
         "invalid_choice",
         `${cp}.value`,
         "'Saved value' must be text, a number, or yes/no. Enter a value.",
       );
           }
-          if (!isNonEmptyString(choice["analytics_id"])) {
+          if (!empty && !isNonEmptyString(choice["analytics_id"])) {
             push(
         "invalid_choice",
         `${cp}.analytics_id`,
