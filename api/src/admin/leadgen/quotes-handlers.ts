@@ -2209,7 +2209,7 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
   ensureDynamicRegistered();
   const [funnels, sharedPages, settingsTable] = await Promise.all([
     readQuoteFunnels(c.env.DB, src.id),
-    copySections ? loadSharedPages(c.env.DB, src.id) : [],
+    loadSharedPages(c.env.DB, src.id),
     c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
       .bind("leadgen_dyn_quote_settings").first(),
   ]);
@@ -2289,9 +2289,9 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
       return prepareSectionDuplicate(c.env.DB, section, toSectionId);
     }));
     for (const copy of copies) statements.push(...copy.statements);
-    const shared = pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote");
-    counts.sections += shared.candidates;
   }
+  // R6B-27: both copies keep the shared first page. Without own screens the map is empty and the same sections stay on it.
+  counts.sections += pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote").candidates;
 
   // Rework M3/M4: source funnel id -> clone's new funnel public id (for the
   // routing-rule target_funnel_id remap + the default_funnel_id remap below).
