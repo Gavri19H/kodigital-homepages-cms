@@ -3168,6 +3168,12 @@ const SHARED_ACTIVITIES_SQL = `SELECT DISTINCT v FROM (
   UNION SELECT activity AS v FROM leadgen_quotes
 ) WHERE v IS NOT NULL AND v <> '' ORDER BY v ASC LIMIT 200`;
 
+// R8-179: a funnel's activity is picked from those that offers and sections use, not from what other quotes were called.
+const ACTIVITIES_IN_USE_SQL = `SELECT DISTINCT v FROM (
+  SELECT activity AS v FROM leadgen_offers
+  UNION SELECT activity AS v FROM leadgen_sections
+) WHERE v IS NOT NULL AND v <> '' ORDER BY v ASC LIMIT 200`;
+
 // §8.2 (E1, fix-contract v2.4 08): the OPTIONAL `?activity=` filter — each
 // UNION leg filters by ITS OWN activity column (quotes: scalar activity column
 // + json_each over the verticals array). Same fixed-literal discipline as the
@@ -3211,5 +3217,5 @@ export async function listVerticalsHandler(c: AdminContext): Promise<Response> {
 }
 
 export async function listActivitiesHandler(c: AdminContext): Promise<Response> {
-  return c.json({ items: await distinctSharedValues(c.env.DB, SHARED_ACTIVITIES_SQL) });
+  return c.json({ items: await distinctSharedValues(c.env.DB, c.req.query("in_use") === "1" ? ACTIVITIES_IN_USE_SQL : SHARED_ACTIVITIES_SQL) });
 }

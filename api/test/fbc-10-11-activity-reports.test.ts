@@ -91,10 +91,10 @@ describe("Activity in the funnel header", () => {
     const before = otherHeaderText();
     const libraryNames = () => ui.doc.querySelectorAll("[data-lib-card]").map(card => card.getAttribute("data-section-name"));
     expect(libraryNames()).toEqual([current + " eligibility"]);
-    expect(ui.fetch.mock.calls.some(([url]) => url === api + "/activities")).toBe(false);
+    expect(ui.fetch.mock.calls.some(([url]) => url.startsWith(api + "/activities"))).toBe(false);
 
     const picker = await ui.openPicker();
-    expect(ui.fetch.mock.calls.filter(([url, init]) => url === api + "/activities" && init?.method === "GET")).toHaveLength(1);
+    expect(ui.fetch.mock.calls.filter(([url, init]) => url === api + "/activities?in_use=1" && init?.method === "GET")).toHaveLength(1);
     expect(picker.select.querySelectorAll("option").map(o => o.textContent)).toEqual([existing, current, "+ New activity"]);
     expect(picker.select.value).toBe(current);
     expect(picker.name.classList.contains("lg-hidden")).toBe(true);
@@ -141,6 +141,20 @@ describe("Activity in the funnel header", () => {
     ui.doc.querySelector("[data-add-shared-section]")!.click();
     expect(ui.doc.querySelectorAll('[data-template-menu] [role="menuitem"]').map(el => el.textContent))
       .toEqual(["+ New section", ...expected]);
+  });
+
+  // R8-179 "Activity comes from those its offers and sections use": the name of another quote's activity was offered too.
+  it("offers no activity that only another quote carries, in the header and in the new-funnel form", async () => {
+    const ui = await bootEditor(db);
+    const other = await call(db, "POST", api + "/quotes", { quote_name: "Old trial", activity: "Old trial name", verticals: ["Health"] });
+    expect(other.status).toBe(201);
+    const picker = await ui.openPicker();
+    expect(picker.select.querySelectorAll("option").map(o => o.textContent)).toEqual([existing, current, "+ New activity"]);
+    const form = miniDocument(await page(db, "/admin/leadgen/quotes/new"));
+    const offered = form.querySelectorAll("#lg-q-activity option").map(o => o.getAttribute("value"));
+    expect(offered).toEqual(["", existing, current, "__new__"]);
+    const list = miniDocument(await page(db, "/admin/leadgen/quotes"));
+    expect(list.querySelectorAll('select[name="activity"] option').map(o => o.textContent)).toContain("Old trial name");
   });
 
   it("saves the current selection without a write and discards a cancelled or declined change", async () => {

@@ -5784,7 +5784,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         loading.textContent = current;
         error.textContent = 'Could not load activities. Reopen the picker to try again.';
       }
-      req('GET', API + '/activities').then(function (res) {
+      req('GET', API + '/activities?in_use=1').then(function (res) {
         if (!editor.parentNode) { return; }
         if (!res.ok || !res.body || !Array.isArray(res.body.items)) { loadFailed(); return; }
         select.removeChild(loading);
