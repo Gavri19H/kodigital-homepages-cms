@@ -1,6 +1,9 @@
 // SAVE-ROUTES-24, the server's half: a save from an older window is refused in plain words and nothing is stored;
 // the newest window saves twice in a row; a sender that says nothing about versions works as before.
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { savedThemeProviderScript } from "../src/admin/leadgen/inspector/screen-host";
+import { CHANGED_ONLY } from "../src/admin/leadgen/record-etag";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -124,4 +127,31 @@ it("Apple Pay file", async () => {
   expect((await send("GET", path)).json).toMatchObject({ body: "new", sites: [{ enabled: true }, { enabled: true }] });
   expect((await send("PUT", path, { body: "newer", site_ids: ["site-b"] }, first.tag)).status).toBe(200);
   expect((await send("PUT", path, { body: "old", site_ids: [] })).status).toBe(200);
+});
+
+it("saved theme: the settings panel keeps what another window changed in the same group", async () => {
+  let provider: { read(): Promise<Json>; write(record: Json, paths: string[]): Promise<void> } | undefined;
+  let stored: Json = { id: "t1", name: "Theme", controls: { corners: "rounded", button_size: "m" }, dyn: { motion: { speed: "slow", enter: "fade" } } };
+  const sent: Json[] = [];
+  runInNewContext(savedThemeProviderScript("t1"), {
+    window: { __LG_INSPECTOR__: { records: (_: string, p: typeof provider) => { provider = p; } } },
+    fetch: async (_: string, init: Json) => {
+      if (init.method === "PATCH") sent.push(JSON.parse(init.body));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ item: stored }) };
+    },
+  });
+  const record = structuredClone(await provider!.read());
+  stored = { ...stored, controls: { corners: "square", button_size: "m" }, dyn: { motion: { speed: "slow", enter: "none" } } };
+  record.controls.button_size = "l";
+  delete record.dyn.motion.speed;
+  await provider!.write(record, ["controls.button_size", "dyn.motion.speed"]);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.controls).toEqual({ corners: "square", button_size: "l" });
+  expect(sent[0]!.dyn.motion).toEqual({ enter: "none" });
+});
+
+it("a form sends only the settings changed in it; a new record sends all", () => {
+  const only = runInNewContext(`(${CHANGED_ONLY})`) as (now: Json, opened: Json | null) => Json;
+  expect({ ...only({ a: 1, b: { c: [1] }, d: null }, { a: 1, b: { c: [2] }, d: "x" }) }).toEqual({ b: { c: [1] }, d: null });
+  expect({ ...only({ a: 1, d: null }, null) }).toEqual({ a: 1, d: null });
 });

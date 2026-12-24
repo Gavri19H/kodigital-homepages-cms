@@ -32,7 +32,7 @@ async function save(page: Page): Promise<string> {
 
 it.each([1280, 390])("Templates at %i: the second window is told, keeps its draft, and its next Save keeps both changes", async width => {
   const a = editor.page, b = await a.context().newPage();
-  const [thick, align] = width === 1280 ? ["l", "right"] : ["s", "left"];
+  const [thick, align] = width === 1280 ? ["l", "right"] : ["s", "right"]; // 1280 leaves "left" behind
   await templates(a, width);
   await templates(b, width);
   await pick(a, "thickness", thick!);

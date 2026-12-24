@@ -167,7 +167,9 @@ it("saves only the edited site's Analytics ID through its original button and ro
   await vi.waitFor(() => expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for West"));
   const overrides = { ...original, ga4_measurement_id: "G-NEW" };
   expect(requests()).toEqual([{
-    method: "PUT", url: api + activation + "/west", body: { enabled: true, slug: "enrol", settings_overrides: overrides },
+    method: "PUT", url: api + activation + "/west",
+    // SAVE-ROUTES-24: the save also says what this window opened with (dyn-look-p01-save-routes checks it).
+    body: { enabled: true, slug: "enrol", settings_overrides: overrides, opened: expect.objectContaining({ enabled: true, slug: "enrol" }) },
   }]);
   expect(stored()).toEqual([{ ...before[0] as object, settings_overrides_json: JSON.stringify(overrides) }]);
   const mutations = sql.mock.calls.map(([statement]) => statement.trim()).filter(q => /^(insert|update|delete)\b/i.test(q));
