@@ -106,6 +106,9 @@ function studio(quoteId: number | null) {
       const looks = init?.method === "PUT" ? { "part-popup": JSON.parse(String(init.body)).look } : {};
       return Promise.resolve(Response.json({ funnels: [{ quote_id: 17, quote_public_id: "lgq_x", name: "Walk-fit", looks }] }));
     }
+    if (url === `${api}/dyn/r6-m02/popup-press?quote=17`) {
+      return Promise.resolve(Response.json({ funnels: [{ quote_id: 17, quote_public_id: "lgq_x", name: "Walk-fit", looks: {} }] }));
+    }
     // FULL-INT: other merged mechanisms read in the background on the same panel (M08 funnel links).
     if (/^\/api\/admin\/leadgen\/quotes\/\d+/.test(url)) return Promise.resolve(Response.json({ funnels: [] }));
     throw new Error("Unexpected request " + url);
@@ -287,6 +290,30 @@ it("FULL-FD: Look for the whole funnel stores this pop-up's look in part_looks (
   expect(JSON.parse(String(put[0]![1]!.body))).toEqual({ entry: "part-popup", look: { "dyn.popup_part.button_look": "outline" } });
   // The funnel look is never stored on the pop-up section.
   expect(JSON.stringify(ui.api.collectOwners())).not.toContain("funnel_look");
+});
+
+// U346: the Panel colour stands in the pop-up's rule, not on the pop-up, so the press said "Set this pop-up's look first".
+it("U346: the press takes the panel colour along, unsaved too, in one request with the rest, and says what stays", async () => {
+  for (const more of [false, true]) {
+    const ui = studio(17);
+    await ui.openPopup();
+    await vi.waitFor(() => expect(ui.field(control("style/panel-colour")).querySelector("select")).toBeTruthy(), wait);
+    const select = ui.field(control("style/panel-colour")).querySelector("select")!;
+    select.value = "button_primary_bg";
+    select.fire("change");
+    if (more) {
+      chip(ui.field(control("style/button-look")), "Outline").click();
+      chip(ui.field(control("style/shape")), "Sheet from bottom").click();
+    }
+    const look = ui.field(control("style/look-for-the-whole-funnel"));
+    await vi.waitFor(() => expect(look.textContent).toContain("Parts with their own look keep it."), wait);
+    look.querySelectorAll("button").find(b => b.textContent === "Use for whole funnel")!.click();
+    await vi.waitFor(() => expect(look.textContent).toContain("Saved as the funnel default"), wait);
+    const sent = ui.fetch.mock.calls.filter(([, init]) => init?.method === "POST" || init?.method === "PUT");
+    expect(sent.map(([url, init]) => [url, JSON.parse(String(init!.body))])).toEqual([["/api/admin/leadgen/dyn/r6-m02/popup-press?quote=17",
+      { colour: "button_primary_bg", look: more ? { "dyn.popup_part.button_look": "outline" } : {} }]]);
+    if (more) expect(look.textContent).toContain("The shape stays on this pop-up only.");
+  }
 });
 
 it("FULL-FD: Saved looks use the component-presets list (M01): Save posts the look, Apply lists only pop-up looks", async () => {

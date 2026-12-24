@@ -1,0 +1,126 @@
+// U015 and U346 (funnel-cms-plan rows): "Use for whole funnel" left the colour of an answer message and of a pop-up behind, without a
+// word. The colour becomes the funnel's own look for Pop-up, readable text with it, and the other values go where they went.
+// The visitor's page is measured by the own-save proof (test/helpers/p05-own/views.ts wholeFunnel).
+import { existsSync, readFileSync } from "node:fs";
+import { Script } from "node:vm";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { lookCss } from "../src/public/leadgen/look/css";
+import { miniDocument } from "./helpers/mini-dom";
+import { call, createDb, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+type Obj = Record<string, any>;
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+afterAll(() => vi.unstubAllGlobals());
+const GREEN = { "box.fill.colour": "#0A7B55", "text.colour": "auto" };
+
+it("a message takes the look through its own two variables, so its own colour counts; the pop-up box takes it directly", () => {
+  const css = lookCss("#lg-funnel-root", { popup: GREEN } as never, { desktopMin: "768px" } as never, {});
+  for (const place of ["inline", "top"]) expect(css).toContain(`[data-l2-toast=${place}]{--lg-dyn-toast-bg:#0A7B55;--lg-dyn-toast-fg:#fff}`);
+  expect(css).toContain(".lg-dyn-popup-host > [data-lg-section]{background-color:#0A7B55!important;color:#fff!important}");
+  expect(css.match(/toast[^{]*\{[^}]*important/), "nothing forced on a message").toBeNull();
+});
+
+describe("U015: the answer message", () => {
+  const client = new Script(inspectorClientScript());
+  /** The press on a message with `toast`; `reply` is what the funnel's theme answers. */
+  async function press(toast: Obj, reply: Obj, status = 200) {
+    const node = { type: "IconCardAnswerGrid", question_id: "q", internal_field: "f", choices: [{ label: "A", value: "a", analytics_id: "a" }],
+      props: { dyn: { after_answer: { then: "message_move", messages: { a: { text: "Well done." } } }, answer_toast: toast } } };
+    const document = miniDocument(renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: "lgs_x" }, { entries: ["part-answer-toast"] }));
+    const asked: string[] = [], sent: [string, Obj][] = [];
+    const window: Obj = { confirm: (text: string) => { asked.push(text); return true; } };
+    const fetch = async (url: string, init?: RequestInit) => {
+      if (init?.method !== "PUT") return Response.json(url.includes("looks=1") ? reply : { ...reply, looks: undefined }, { headers: { etag: '"1"' } });
+      sent.push([url, JSON.parse(String(init.body))]);
+      return status === 200 ? Response.json({}) : Response.json({ error: "Someone else saved." }, { status });
+    };
+    client.runInNewContext({ document, window, fetch, Response });
+    window.__LG_INSPECTOR__.funnelContext = async () => ({ public_id: "lgf_1", funnel_name: "Walk" });
+    window.__LG_INSPECTOR__.populate("part-answer-toast", node);
+    const row = document.querySelector('[data-insp-control="part-answer-toast/style/look-for-the-whole-funnel"]')!;
+    row.querySelectorAll("button").find(b => b.textContent === "Use for whole funnel")!.click();
+    const says = () => document.querySelector("[data-r6-toast-status]")!.textContent;
+    await vi.waitFor(() => expect(says()).toMatch(/Saved for|Only on|first\.|Someone/));
+    return { asked, sent, says: says() };
+  }
+
+  it("the colour alone goes along, beside the looks the funnel has", async () => {
+    const looks = { button: { "text.size": 18 }, popup: { "box.corners.all": 4, "box.fill.colour": "#ffffff" } };
+    const { sent, says, asked } = await press({ bar_colour: "own_0A7B55" }, { theme: {}, looks });
+    expect(sent.map(([, body]) => body.theme_json.looks)).toEqual([{ button: looks.button, popup: { "box.corners.all": 4, ...GREEN } }]);
+    expect(asked[0]).toContain("This also colours pop-ups and exit offers that have no colour of their own.");
+    expect(says).toBe("Saved for the whole funnel.");
+  });
+  it("colour and corners are one save, and what stays is named", async () => {
+    const { sent, says } = await press({ bar_colour: "accent", corners: "square", icon_colour: "accent", text_size_px: 20 }, { theme: { dyn: { toast: { style: "solid" } } } });
+    expect(sent.length).toBe(1);
+    expect(sent[0]![1].theme_json).toEqual({ dyn: { toast: { style: "solid", corner: "square" } }, looks: { popup: { "box.fill.colour": "accent", "text.colour": "auto" } } });
+    expect(says).toBe("Saved for the whole funnel. Only on this message: Icon colour, Text size.");
+  });
+  it("without a colour the save is the one it was", async () => {
+    const { sent, asked } = await press({ corners: "square" }, { theme: {}, looks: { popup: GREEN } });
+    expect(sent[0]![1]).toEqual({ theme_json: { dyn: { toast: { corner: "square" } } } });
+    expect(asked[0]).not.toContain("also colours");
+  });
+  it("only settings that stay: nothing is sent and they are named; a refusal is said", async () => {
+    const stays = await press({ icon_colour: "accent" }, { theme: {} });
+    expect([stays.sent, stays.says]).toEqual([[], "Pick a look, bar colour, corners, position or motion first. Only on this message: Icon colour."]);
+    expect((await press({ bar_colour: "accent" }, { theme: {} }, 412)).says).toBe("Someone else saved.");
+  });
+});
+
+const SNAP = new URL("./fixtures/prod-config-fixture/", import.meta.url);
+const haveSnapshot = existsSync(new URL("leadgen_sections.json", SNAP));
+describe.skipIf(!hasSqlite || !haveSnapshot)("U346: the pop-up's press, both stores or neither", () => {
+  const url = "/api/admin/leadgen/dyn/r6-m02/popup-press?quote=16", outline = { "dyn.popup_part.button_look": "outline" };
+  let db: SqliteDb;
+  const read = (name: string): Obj[] => JSON.parse(readFileSync(new URL(name, SNAP), "utf8"));
+  const insert = (table: string, rows: Obj[]) => {
+    const columns = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name));
+    for (const row of rows) {
+      const keys = Object.keys(row).filter(key => columns.has(key));
+      db.prepare(`INSERT INTO ${table} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`).run(...keys.map(key => row[key] as never));
+    }
+  };
+  beforeEach(() => {
+    ensureDynamicRegistered();
+    db = createDb();
+    db.prepare("PRAGMA foreign_keys = OFF").run();
+    for (const table of ["leadgen_quotes", "leadgen_funnels", "leadgen_funnel_variants", "leadgen_funnel_pages", "leadgen_funnel_page_slots", "leadgen_sections", "leadgen_funnel_variant_sections", "leadgen_dyn_quote_settings"]) insert(table, read(table + ".json"));
+  });
+  const themes = () => (db.prepare("SELECT public_id, quote_id, theme_json FROM leadgen_funnels ORDER BY id").all() as Obj[]);
+  const looks = () => (db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 16 AND area = 'part_looks'").get() as Obj | undefined)?.json;
+
+  it("every funnel of the quote takes the colour, the rest goes to its old place, other quotes stay", async () => {
+    const before = themes();
+    expect((await call(db, "POST", url, { look: outline, colour: "own_0A7B55" })).status).toBe(200);
+    for (const [i, row] of themes().entries()) {
+      if (row.quote_id !== 16) expect(row).toEqual(before[i]);
+      else expect(JSON.parse(row.theme_json).looks.popup).toEqual(GREEN);
+    }
+    expect(JSON.parse(looks())).toEqual({ "part-popup": outline });
+  });
+  it("the colour alone writes no old store", async () => {
+    expect((await call(db, "POST", url, { look: {}, colour: "accent" })).status).toBe(200);
+    expect(looks()).toBeUndefined();
+    expect(themes().filter(r => r.quote_id === 16).every(r => JSON.parse(r.theme_json).looks.popup["box.fill.colour"] === "accent")).toBe(true);
+  });
+  it("a refused value stores nothing in either place", async () => {
+    const before = JSON.stringify(themes());
+    for (const body of [{ look: { "dyn.popup_part.button_look": "none such" }, colour: "accent" }, { look: outline, colour: "red" }, { look: [], colour: "accent" }, { look: outline }]) {
+      expect((await call(db, "POST", url, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect([JSON.stringify(themes()), looks()]).toEqual([before, undefined]);
+  });
+  it("the second store fails: the first is put back, and the person is told", async () => {
+    const before = themes().map(r => r.theme_json && JSON.parse(r.theme_json).looks);
+    db.prepare("CREATE TRIGGER no_looks BEFORE INSERT ON leadgen_dyn_quote_settings WHEN NEW.area = 'part_looks' BEGIN SELECT RAISE(ABORT, 'no'); END").run();
+    const reply = await call(db, "POST", url, { look: outline, colour: "own_0A7B55" });
+    expect(reply.status).toBeGreaterThan(399);
+    expect(looks()).toBeUndefined();
+    expect(themes().map(r => r.theme_json && JSON.parse(r.theme_json).looks)).toEqual(before);
+    expect(String(reply.json.error)).toMatch(/again/);
+  });
+});
