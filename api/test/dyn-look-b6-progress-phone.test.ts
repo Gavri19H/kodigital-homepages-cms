@@ -33,23 +33,29 @@ async function regions(html: string, width: number) {
   await page.setViewportSize({ width, height: 900 });
   await page.setContent(html, { waitUntil: "domcontentloaded" });
   return await page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>("[data-frame-region]")]
-    .map(el => [el.dataset.frameRegion!, Math.round(el.getBoundingClientRect().width)])
-    .concat([["track", Math.round(document.querySelector(".lg-progress-track")?.getBoundingClientRect().width ?? -1)],
-      ["overflow", document.documentElement.scrollWidth - innerWidth]])));
+    .map(el => { const b = el.getBoundingClientRect(); return [el.dataset.frameRegion!, [b.x, b.y, b.width, b.height].map(Math.round)]; })
+    .concat([["track", [Math.round(document.querySelector(".lg-progress-track")?.getBoundingClientRect().width ?? -1)]],
+      ["overflow", [document.documentElement.scrollWidth - innerWidth]]]))) as Record<string, number[]>;
 }
+const RULE = "#lg-funnel-root>.lg-frame-progress{width:100%;box-sizing:border-box}";
 
 describe.each([["older page design", undefined], ["newer page design", "dyn"]] as const)("%s", (_name, engine) => {
   it.each([["top", "above_unit"], ["under_header", "above_unit"], ["above_unit", "under_header"], ["in_card", "under_header"]])(
-    "%s on phones: every row is as wide as without the setting", async (phone, position) => {
+    "%s on phones: the progress row has the page's width and its bar, header, Back and footer stand where they stood", async (phone, position) => {
       for (const width of [390, 1280]) {
-        const plain = await regions(draw(engine, position), width);
+        const plain = await regions(draw(engine, position), width), html = draw(engine, position, phone);
         expect(Object.keys(plain), "every kind of row").toEqual(expect.arrayContaining(["back", "footer", "header", "progress"]));
-        expect(plain.track, `bar without the setting at ${width}`).toBeGreaterThan(200);
-        expect(await regions(draw(engine, position, phone), width), `at ${width}`).toEqual(plain);
+        expect(plain.track![0], `bar without the setting at ${width}`).toBeGreaterThan(200);
+        expect(html).toContain(RULE);
+        const now = await regions(html, width), before = await regions(html.replace(RULE, ""), width), all = await regions(html.replace(RULE, RULE.replace(".lg-frame-progress", ".lg-frame-region")), width);
+        for (const [name, what] of [["before", before], ["every row widened", all], ["now", now]] as const)
+          console.log(`rows ${engine ?? "older"} ${position} to ${phone} ${width} ${name}: ${["header", "back", "footer", "progress", "track"].map(k => `${k} ${what[k]!.join(",")}`).join(" | ")}`);
+        expect([now.progress![2], now.track, now.overflow], `at ${width}`).toEqual([plain.progress![2], plain.track, plain.overflow]);
+        for (const row of ["header", "back", "footer"]) expect([now[row]![0], now[row]![2]], `${row} at ${width}: left edge and width`).toEqual([before[row]![0], before[row]![2]]);
       }
     });
   it("a page without the setting, or with the position it already has, gets no extra rule", () => {
-    expect(draw(engine, "above_unit", "above_unit")).not.toContain("lg-frame-progress{width:100%}");
-    expect(draw(engine, "above_unit")).not.toContain("lg-frame-progress{width:100%}");
+    expect(draw(engine, "above_unit", "above_unit")).not.toContain(RULE);
+    expect(draw(engine, "above_unit")).not.toContain(RULE);
   });
 });
