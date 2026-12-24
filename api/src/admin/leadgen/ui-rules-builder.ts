@@ -94,7 +94,7 @@
 
 import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
-import { CHANGED_ONLY, RULE_CLASH } from "./record-etag";
+import { CHANGED_ONLY, RULE_CLASH, RULE_STORED } from "./record-etag";
 import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
 
 // ---------------------------------------------------------------------------
@@ -3362,6 +3362,8 @@ ${v2 ? `  var openedBody = null;        // the open rule as the window showed it
   var openedRule = null; // the same rule as it was stored then
   ${CHANGED_ONLY}
   ${RULE_CLASH}
+  ${RULE_STORED}
+  var reads = 0; // only the list asked for last counts: an older answer never puts an old value back
 ` : ""}  var cardErr = null;           // { pub, msg }: a refused card action's reason
   var mountedConditions = null; // window.lgRulesBuilder mount handle
   var targetMode = 'offer';
@@ -3695,9 +3697,9 @@ ${v2 ? `  var openedBody = null;        // the open rule as the window showed it
 
   // ---- API ------------------------------------------------------------------
   function refetch(then) {
-    fetch(API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules', { headers: { 'accept': 'application/json' } })
+${v2 ? "    var read = ++reads;\n" : ""}    fetch(API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules', { headers: { 'accept': 'application/json' } })
       .then(function (r) { return r.json(); })
-      .then(function (body) { rules = (body && isArr(body.items)) ? body.items : []; renderList(); if (then) { then(); } }, function () {});
+      .then(function (body) { ${v2 ? "if (read !== reads) { return; } lgRuleRead(); " : ""}rules = (body && isArr(body.items)) ? body.items : []; renderList(); if (then) { then(); } }, function () {});
   }
 
   // ---- modal ----------------------------------------------------------------
@@ -3770,7 +3772,7 @@ ${v2 ? `  var openedBody = null;        // the open rule as the window showed it
       try { mountedConditions = window.lgRulesBuilder.mount(mount, raw, outEl, { fields: combinedFields(), match: currentMatchMode() }); } catch (e) { mountedConditions = null; }
     }
     updateLive();
-${v2 ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n    dialog = { saving: false };\n" : ""}    modal.hidden = false;
+${v2 ? "    openedBody = rule ? lgRuleShown(rule.public_id, collectBody()) : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n    dialog = { saving: false };\n" : ""}    modal.hidden = false;
   }
   function closeModal() { modal.hidden = true; editingPublicId = null;${v2 ? " dialog = null;" : ""} }
 
@@ -3863,18 +3865,20 @@ ${v2 ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? J
     var url = editingPublicId ? (API + '/routing-rules/' + encodeURIComponent(editingPublicId)) : (API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
 ${v2 ? `    if (!dialog || dialog.saving) { return; }
-    var mine = dialog;
+    var mine = dialog, pub = editingPublicId, asked = null;
     mine.saving = true;
+    function lost() { if (asked) { asked.lost = true; } if (mine === dialog && pub) { lgRuleShown(pub, openedBody); } refetch(); }
     function said(text, closed) { if (mine === dialog) { showErr(text); } else { showRailErr(closed || 'The rule was not saved. ' + text); } }
     (openedRule ? lgRuleClash(API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules', openedRule, body) : Promise.resolve(false)).then(function (clash) {
       if (clash) { said('Someone else changed this setting. Save again to use yours.', 'The rule was not saved: someone else changed this setting.'); return; }
+      if (pub) { asked = lgRuleAsked(pub, body); }
       return ` : "    "}fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
       .then(function (res) {
-        if (res.status === 404 && ${v2 ? "method === 'PATCH'" : "editingPublicId"}) { ${v2 ? "said" : "showErr"}(RULE_GONE_TEXT); refetch(); return; }
+        ${v2 ? "if (res.status >= 500) { lost(); } else if (asked) { lgRuleAnswered(pub, asked); }\n        " : ""}if (res.status === 404 && ${v2 ? "method === 'PATCH'" : "editingPublicId"}) { ${v2 ? "said" : "showErr"}(RULE_GONE_TEXT); refetch(); return; }
         if (!res.ok) { ${v2 ? "said" : "showErr"}(errorText(res.body) || ('Save failed (' + res.status + ').')); return; }
-        cardErr = null; showRailErr(''); ${v2 ? "if (mine === dialog) { closeModal(); }" : "closeModal();"} refetch();
-      }${v2 ? ");\n    }).then(null" : ""}, function () { ${v2 ? "said('Network error saving the rule.', 'The answer to the last rule save was lost. Reload to see what is stored.')" : "showErr('Network error saving the rule.')"}; })${v2 ? ".then(function () { mine.saving = false; })" : ""};
+        cardErr = null; showRailErr(''); ${v2 ? "rules = lgRuleStored(rules, res.body); renderList(); if (mine === dialog) { closeModal(); }" : "closeModal();"} refetch();
+      }${v2 ? ");\n    }).then(null" : ""}, function () { ${v2 ? "lost(); said('Network error saving the rule.', 'The answer to the last rule save was lost. Reload to see what is stored.')" : "showErr('Network error saving the rule.')"}; })${v2 ? ".then(function () { mine.saving = false; })" : ""};
   }
   // OWNER 2026-09-27 (Ido): the API answers {error:"Validation failed",
   // fields:{feed_name:"…"}} and this used to print only the bare "Validation
@@ -3908,7 +3912,7 @@ ${v2 ? `    if (!dialog || dialog.saving) { return; }
       .then(function (res) {
         if (res.status === 404) { showRailErr(RULE_GONE_TEXT); }
         else if (!res.ok) { showCardErr(pub, errorText(res.body) || ('Could not ' + verb + ' the rule (' + res.status + ').')); }
-        refetch();
+        ${v2 ? "if (res.ok) { rules = verb === 'delete' ? lgRuleGone(rules, pub) : lgRuleStored(rules, res.body); renderList(); }\n        " : ""}refetch();
       }, function () { showCardErr(pub, 'Network error \\u2014 could not ' + verb + ' the rule.'); });
   }
   function duplicateRule(pub) { cardAction(pub, API + '/routing-rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' }, 'duplicate'); }
@@ -4207,6 +4211,8 @@ ${allowFallback ? `  var openedBody = null; // the open rule as the window showe
   var openedRule = null; // the same rule as it was stored then
   ${CHANGED_ONLY}
   ${RULE_CLASH}
+  ${RULE_STORED}
+  var reads = 0; // only the list asked for last counts: an older answer never puts an old value back
 ` : ""}  var mountedConditions = null;
 
   var quoteSel = byId('lg-frr-quote');
@@ -4380,11 +4386,11 @@ ${allowFallback ? `  var openedBody = null; // the open rule as the window showe
 
   // ---- rules list + table -----------------------------------------------------
 
-  function refetchRules() {${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
+  function refetchRules() {${allowFallback ? "\n    var read = ++reads;" : ""}${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
     fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
       .then(function (r) { return r.json(); })
       .then(function (body) {
-        ${ignoreDepartedVersion}currentRules = (body && isArr(body.items)) ? body.items : [];
+        ${ignoreDepartedVersion}${allowFallback ? "if (read !== reads) { return; } lgRuleRead();\n        " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);
       }, function () { ${ignoreDepartedVersion}showTopError('Could not load this variant\\u2019s rules.'); });
@@ -4490,23 +4496,23 @@ ${allowFallback ? `  var openedBody = null; // the open rule as the window showe
   if (newBtn) { newBtn.addEventListener('click', function () { openModal(null); }); }
 
   function duplicateRule(pub) {
-    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' })
+${allowFallback ? "    var version = currentVariantPub;\n" : ""}    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error duplicating the rule.'); });
+      .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } ${allowFallback ? "if (version === currentVariantPub) { currentRules = lgRuleStored(currentRules, res.body); renderTable(); } " : ""}refetchRules(); }, function () { showTopError('Network error duplicating the rule.'); });
   }
   function deleteRule(pub) {
     if (!window.confirm('Delete this rule?')) { return; }
     fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(pub), { method: 'DELETE' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error deleting the rule.'); });
+      .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } ${allowFallback ? "currentRules = lgRuleGone(currentRules, pub); renderTable(); " : ""}refetchRules(); }, function () { showTopError('Network error deleting the rule.'); });
   }
   function toggleRule(rule) {
     var nextStatus = rule.status === 'disabled' ? 'active' : 'disabled';
-    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id), {
+${allowFallback ? "    var version = currentVariantPub;\n" : ""}    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id), {
       method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: nextStatus })
     })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error updating the rule.'); });
+      .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } ${allowFallback ? "if (version === currentVariantPub) { currentRules = lgRuleStored(currentRules, res.body); renderTable(); } " : ""}refetchRules(); }, function () { showTopError('Network error updating the rule.'); });
   }
 
   // ---- modal ------------------------------------------------------------------
@@ -4621,14 +4627,14 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
     condOut.value = raw;
     if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
     mountedConditions = null;
-${allowFallback ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n    dialog = { saving: false };\n" : ""}    modal.hidden = false;
+${allowFallback ? "    openedBody = rule ? lgRuleShown(rule.public_id, collectBody()) : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n    dialog = { saving: false };\n" : ""}    modal.hidden = false;
     var mountFor = currentVariantPub;
     loadVariantFields(mountFor, function (fields) {
       if (mountFor !== currentVariantPub || modal.hidden) { return; }
       if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
       if (window.lgRulesBuilder && condMount) {
         try { mountedConditions = window.lgRulesBuilder.mount(condMount, raw, condOut, { fields: fields, match: matchEl.value }); } catch (e) { mountedConditions = null; }
-${allowFallback ? "        if (openedBody) { openedBody.conditions_json = parseCondOut(); }\n" : ""}      }
+${allowFallback ? "        if (openedBody) { openedBody.conditions_json = parseCondOut(); lgRuleShown(rule.public_id, openedBody); }\n" : ""}      }
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });
   }
@@ -4687,25 +4693,27 @@ ${allowFallback ? "        if (openedBody) { openedBody.conditions_json = parseC
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
 ${allowFallback ? `    if (!dialog || dialog.saving) { return; }
-    var mine = dialog;
+    var mine = dialog, version = currentVariantPub, pub = editingPublicId, asked = null;
     mine.saving = true;
+    function lost() { if (asked) { asked.lost = true; } if (mine === dialog && pub) { lgRuleShown(pub, openedBody); } refetchRules(); }
     function said(text, closed) { if (mine === dialog) { showModalError(text); } else { showTopError(closed || 'The rule was not saved. ' + text); } }
     body = lgChangedOnly(body, openedBody);
     (openedRule ? lgRuleClash(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules', openedRule, body) : Promise.resolve(false)).then(function (clash) {
       if (clash) { said('Someone else changed this setting. Save again to use yours.', 'The rule was not saved: someone else changed this setting.'); return; }
+      if (pub) { asked = lgRuleAsked(pub, body); }
       return ` : "    "}fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, ${allowFallback ? "status: r.status, " : ""}body: j }; }); })
       .then(function (res) {
-        if (!res.ok) { ${allowFallback ? "said" : "showModalError"}(fieldsErrorText(res.body)); return; }
-        ${allowFallback ? "if (mine === dialog) { closeModal(); }" : "closeModal();"} refetchRules();
-      }${allowFallback ? ");\n    }).then(null" : ""}, function () { ${allowFallback ? "said('Network error saving the rule.', 'The answer to the last rule save was lost. Reload to see what is stored.')" : "showModalError('Network error saving the rule.')"}; })${allowFallback ? ".then(function () { mine.saving = false; })" : ""};
+        ${allowFallback ? "if (res.status >= 500) { lost(); } else if (asked) { lgRuleAnswered(pub, asked); }\n        " : ""}if (!res.ok) { ${allowFallback ? "said" : "showModalError"}(fieldsErrorText(res.body)); return; }
+        ${allowFallback ? "if (version === currentVariantPub) { currentRules = lgRuleStored(currentRules, res.body); renderTable(); } if (mine === dialog) { closeModal(); }" : "closeModal();"} refetchRules();
+      }${allowFallback ? ");\n    }).then(null" : ""}, function () { ${allowFallback ? "lost(); said('Network error saving the rule.', 'The answer to the last rule save was lost. Reload to see what is stored.')" : "showModalError('Network error saving the rule.')"}; })${allowFallback ? ".then(function () { mine.saving = false; })" : ""};
   }
   function deleteFromModal() {
     if (!editingPublicId) { closeModal(); return; }
     if (!window.confirm('Delete this rule?')) { return; }
-    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId), { method: 'DELETE' })
+${allowFallback ? "    var mine = dialog, pub = editingPublicId;\n" : ""}    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId), { method: 'DELETE' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) { if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; } closeModal(); refetchRules(); }, function () { showModalError('Network error deleting the rule.'); });
+      .then(function (res) { if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; } ${allowFallback ? "currentRules = lgRuleGone(currentRules, pub); renderTable(); if (mine === dialog) { closeModal(); }" : "closeModal();"} refetchRules(); }, function () { showModalError('Network error deleting the rule.'); });
   }
 
   var saveBtn = qs(modal, '[data-lg-frr-save]');

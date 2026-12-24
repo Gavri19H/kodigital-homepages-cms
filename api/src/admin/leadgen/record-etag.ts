@@ -67,6 +67,26 @@ export function staleOpened(c: AdminContext, opened: unknown, now: unknown): Res
   return opened === undefined || JSON.stringify(opened) === JSON.stringify(now ?? null) ? null : staleRecord(c);
 }
 
+// The page's list of rules after a write. The answer goes into it at once: until the list was read again, Edit showed the rule
+// as it was before, and choosing that old value once more was "no change" and never sent (CHANGED_ONLY).
+// While a save's answer is out or lost, nobody knows what is stored: a dialog opened then sends those settings in any case,
+// and the check before the save says when something else is stored.
+export const RULE_STORED = `var lgRuleUnsure = {};
+  function lgRuleAsked(pub, body) { return (lgRuleUnsure[pub] = { keys: Object.keys(body), lost: false }); }
+  function lgRuleAnswered(pub, asked) { if (lgRuleUnsure[pub] === asked) { delete lgRuleUnsure[pub]; } }
+  function lgRuleRead() { Object.keys(lgRuleUnsure).forEach(function (pub) { if (lgRuleUnsure[pub].lost) { delete lgRuleUnsure[pub]; } }); }
+  function lgRuleShown(pub, body) {
+    if (body && lgRuleUnsure[pub]) { lgRuleUnsure[pub].keys.forEach(function (key) { delete body[key]; }); }
+    return body;
+  }
+  function lgRuleStored(list, item) {
+    var known = false;
+    if (!item || !item.public_id) { return list; }
+    list = list.map(function (one) { if (one.public_id !== item.public_id) { return one; } known = true; return item; });
+    return known ? list : list.concat([item]);
+  }
+  function lgRuleGone(list, pub) { return list.filter(function (one) { return one.public_id !== pub; }); }`;
+
 export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
     var out = {};
     Object.keys(now).forEach(function (key) {
