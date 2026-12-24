@@ -408,6 +408,27 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       expect([answer.status, answer.body.error]).toEqual([409, "Can't delete this variant: a funnel must have at least one active variant."]);
       expect(versions(first)).toEqual([b]);
     });
+    it("a quote gets another name while it is archived: it stays archived", async () => {
+      const back = between(/^\s*UPDATE leadgen_quotes SET quote_name/, () => { db.prepare("UPDATE leadgen_quotes SET status = 'archived'").run(); });
+      expect((await call("PATCH", `/quotes/${quote.public_id}`, { quote_name: "Harbour quote two" })).status).toBe(200);
+      back();
+      expect(rows("SELECT quote_name AS n, status AS s FROM leadgen_quotes WHERE public_id = ?", quote.public_id)[0]).toEqual({ n: "Harbour quote two", s: "archived" });
+    });
+    it("a funnel without a version gets one from two windows at once: one is made, the other press is told", async () => {
+      db.prepare("UPDATE leadgen_funnel_variants SET status = 'archived' WHERE public_id = ?").run(await version(0));
+      const active = () => rows("SELECT v.public_id AS id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? AND v.status = 'active'", first.public_id).length;
+      const archived = first.variants[0].public_id, told = "This funnel already has an active variant. A second active variant is only allowed as an arm of a running A/B test — set one up from the A/B tab.";
+      // A copy of the old version, while the other window makes a new one.
+      inBetween = () => send("POST", `/funnels/${first.public_id}/variants`, {});
+      const copy = await call("POST", `/variants/${archived}/fork`);
+      expect([copy.status, copy.body.error, active()]).toEqual([409, "This funnel's versions changed in another window. Reload the page and look at its A/B test.", 1]);
+      // The other way round.
+      db.prepare("UPDATE leadgen_funnel_variants SET status = 'archived'").run();
+      const back = between(/^\s*INSERT INTO leadgen_funnel_variants/, () => { db.prepare("UPDATE leadgen_funnel_variants SET status = 'active' WHERE public_id = ?").run(archived); });
+      const made = await call("POST", `/funnels/${first.public_id}/variants`, {});
+      back();
+      expect([made.status, made.body.error, active()]).toEqual([409, told, 1]);
+    });
     it("a funnel is renamed while it is archived: it stays archived", async () => {
       const back = between(/^\s*UPDATE leadgen_funnels SET funnel_name/, () => { db.prepare("UPDATE leadgen_funnels SET status = 'archived' WHERE public_id = ?").run(first.public_id); });
       expect((await call("PATCH", `/funnels/${first.public_id}`, { funnel_name: "Harbour two" })).status).toBe(200);
