@@ -121,7 +121,9 @@ it("shows the selected site logo and measured height in each full-editor render 
     expect(html).toContain("height:252px");
     expect(html).not.toContain('data-placeholder="true"');
   }
-  expect(renderComponent(node, getFunnelDesign())).toContain('data-placeholder="true"');
+  // Without the site's logo the box is for the editor only (O28).
+  expect(renderComponent(node, getFunnelDesign())).toBe("");
+  expect(withPlainMediaUrls(() => renderComponent(node, getFunnelDesign()))).toContain('data-placeholder="true"');
   const movie = { ...image, props: { ...image.props, dyn: { media: { kind: "video", video: "walk.mp4" } } } };
   expect(withPlainMediaUrls(() => renderSectionComponents([movie], getFunnelDesign(), context))).toContain('src="/media/walk.mp4"');
 });
