@@ -71,6 +71,7 @@ async function send(method: string, path: string, body?: unknown): Promise<Obj> 
 
 async function start(width: number) {
   writes = []; hold = null;
+  ensureDynamicRegistered();
   db = createDb();
   addSite(db, "main", "Main", "finance");
   const { kv, store } = makeKvStub();
@@ -309,7 +310,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
 
   describe("the guard", () => {
     beforeEach(() => start(1280));
-    afterEach(async () => { await stop(); __resetDynamicRegistryForTests(); });
+    afterEach(stop);
+    afterAll(() => { __resetDynamicRegistryForTests(); }); // the last case adds a tab
     /** The tabs the page has, those with something to fill in, and those on the top Save's list. */
     async function tabs() {
       const html = await (await ask(`/admin/leadgen/quotes/${quote.public_id}/edit`, { method: "GET" })).text();
@@ -334,7 +336,6 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
     }, 120_000);
 
     it("a new tab with a field that nobody joined is named", async () => {
-      ensureDynamicRegistered();
       registerDynQuoteTab({ lane: "f", key: "notes" as "flow", label: "Notes", render: async () => '<label>Note <input name="note"></label><button type="button">Save notes</button>' });
       expect(missing(await tabs())).toEqual(["dyn-notes"]);
     }, 120_000);

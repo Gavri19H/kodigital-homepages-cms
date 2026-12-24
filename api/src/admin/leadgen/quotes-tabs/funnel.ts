@@ -5534,7 +5534,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       themeSaved: themeSaved, typedMeanwhile: function () { return edits !== sentEdits; } };
   }
   // --- the top Save and the tabs (dynamic/slots.ts joinTopSave) -------------
-  // Every tab with fields is on this list; test/quote-top-save.test.ts reads the tabs from the page and is red for one that
+  // Every tab with fields is on this list; test/dyn-quote-top-save.test.ts reads the tabs from the page and is red for one that
   // isn't. Templates, Themes and the board are saved by the top Save's own steps, so they have no Save of their own here.
   var topSave = window.__LG_TOP_SAVE__ = window.__LG_TOP_SAVE__ || { tabs: {} };
   topSave.runs = true;
