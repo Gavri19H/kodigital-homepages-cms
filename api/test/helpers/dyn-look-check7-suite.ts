@@ -21,7 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { planProposal } from "../../src/admin/leadgen/looks-copy/save-plan";
 import type { ProposalV1 } from "../../src/admin/leadgen/looks-copy/types";
 import { chromium, type Browser } from "playwright";
-import { afterAll, describe, expect, it, vi, type SerializedConfig } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { AFTER_KEY, WIDTHS, VIEWPORTS, checkLoad, phaseKeys, type LoadInput, type LoadResult, type Width } from "../../scripts/dyn-look/check7";
 import type { FixedEdge } from "../../scripts/dyn-look/visible-gap";
 import type { LeadgenComponentNode, LeadgenSectionContent } from "../../src/public/leadgen/components/content-schema";
@@ -52,8 +52,10 @@ function groupOf(id: string) {
 export function check7Suite(group: ReturnType<typeof groupOf>) {
   const filter = process.env.LOOKS_CHECK7_ROLES;
   if (filter && group !== "main") {
-    // Filtered callers use the main file alone. Allow an empty file if a glob also matched this one.
-    vi.setConfig({ passWithNoTests: true } as Partial<SerializedConfig>);
+    // Filtered callers use the main file. One case here says so: the gate refuses a file without cases.
+    it("with a role filter, this file's roles run in dyn-look-check7.test.ts", () => {
+      expect(readFileSync(new URL("../dyn-look-check7.test.ts", import.meta.url), "utf8")).toContain('check7Suite("main")');
+    });
     return;
   }
   const belongs = (role: RoleDef) => !!filter || groupOf(role.id) === group;
