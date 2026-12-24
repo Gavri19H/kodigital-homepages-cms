@@ -38,9 +38,40 @@ describe.skipIf(!hasSqlite)("a question linked to a field that is gone", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ rule: "partner_field_gone", level: "warning", qid: "q_beds", tab: "action" });
     expect(findings[0]!.message).toBe("“Your home”: the question “How many bedrooms?” fills “data.bedrooms” of Made-up partner, but the version of Made-up partner in use has no such field, " +
-      "so the partner doesn't get this answer. Under “Where the answer goes” pick the field again, or set it to “not mapped”.");
+      "so the partner doesn't get this answer. Under “Where the answer goes” pick another field, or set it to “not mapped”.");
     await version("data.bedrooms", "data.city");
     expect(await found()).toEqual([]);
+  });
+
+  it("a field that is still there but has a fixed value now: said in its own words", async () => {
+    await request("POST", `offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: [
+      { path: "data.bedrooms", name: "bedrooms", type: "string", source: "static", value: "3" }, { path: "data.city", name: "city", type: "string", source: "answer" }] } } }, 201);
+    expect((await found()).map(f => f.message)).toEqual(["“Your home”: the question “How many bedrooms?” fills “data.bedrooms” of Made-up partner, but the version of Made-up partner in use fills that field " +
+      "with a value of its own, so the partner doesn't get this answer. Under “Where the answer goes” pick another field, or set it to “not mapped”."]);
+  });
+
+  it.each([["archived", "status = 'archived'"], ["paused", "status = 'paused'"], ["moved to another vertical", "vertical = 'life'"], ["moved to another activity", "activity = 'other'"]])(
+    "an offer that is %s isn't listed under “Where the answer goes”: neither rule warns about it", async (_name, change) => {
+      await version("data.rooms");
+      // The older rule beside it: the question doesn't save under the link's name any more.
+      db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = 'old_name', offer_payload_field_path = 'data.rooms' WHERE internal_field = 'city'").run();
+      expect((await found()).map(f => f.rule).sort()).toEqual(["lost_partner_field", "partner_field_gone"]);
+      db.prepare(`UPDATE leadgen_offers SET ${change}`).run();
+      expect(await found()).toEqual([]);
+    });
+
+  it("the list of an offer's fields is read once, however many questions are linked to it", async () => {
+    await version("data.rooms");
+    const bindings = env(db), prepare = bindings.DB.prepare.bind(bindings.DB), lists: number[] = [];
+    bindings.DB.prepare = ((sql: string) => {
+      const statement = prepare(sql), bind = statement.bind.bind(statement);
+      if (!/schema_json/.test(sql)) return statement;
+      statement.bind = (...values: unknown[]) => { const bound = bind(...values), read = bound.all.bind(bound) as () => Promise<{ results: unknown[] }>;
+        bound.all = (async () => { const reply = await read(); lists.push(reply.results.length); return reply; }) as never; return bound; };
+      return statement;
+    }) as never;
+    expect((await runCheck(bindings.DB, { id: quote.id, public_id: quote.public_id, quote_name: "Home" })).filter(f => f.rule === "partner_field_gone")).toHaveLength(2);
+    expect(lists).toEqual([1]);
   });
 
   it("claims nothing when the list of fields can't be read or no version is in use", async () => {
