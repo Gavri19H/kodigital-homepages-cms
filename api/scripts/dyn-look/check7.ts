@@ -564,6 +564,7 @@ interface DomEl {
   matches(selector: string): boolean;
   closest(selector: string): DomEl | null;
   querySelector(selector: string): DomEl | null;
+  querySelectorAll(selector: string): ArrayLike<DomEl>;
   contains(other: DomEl): boolean;
   readonly textContent: string | null;
   readonly childNodes: ArrayLike<{ nodeType: number; textContent: string | null }>;
