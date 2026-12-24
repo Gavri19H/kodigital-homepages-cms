@@ -17897,6 +17897,15 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     if (name === '') { return; }
     var payload = buildPresetPayload(node);
     payload.name = name;
+    fetch('/api/admin/leadgen/component-presets', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
+      if (!r.ok) { throw new Error('list'); }
+      return r.json();
+    }).then(function (list) {
+      var taken = ((list && list.items) || []).some(function (item) { return item && item.name === name; });
+      if (!taken || window.confirm('A saved look named "' + name + '" already exists. Replace it?')) { writePreset(node, name, payload); }
+    }).catch(function () { showRefusal('Preset save failed: network error'); });
+  }
+  function writePreset(node, name, payload) {
     fetch('/api/admin/leadgen/component-presets', {
       method: 'POST',
       credentials: 'same-origin',

@@ -219,6 +219,17 @@ export function savedThemeProviderScript(themeId: string): string {
     if (loaded) return loaded;
     return request().then(function (body) { loaded = body && body.item ? body.item : null; return loaded; });
   }
+  // The theme as it is stored now, with only the settings edited here.
+  function edited(record, before, paths) {
+    var fresh = JSON.parse(JSON.stringify(before || {}));
+    paths.forEach(function (path) {
+      var keys = path.split('.'), from = record, to = fresh, i = 0;
+      while (i < keys.length - 1 && from && typeof from[keys[i]] === 'object' && from[keys[i]] && !Array.isArray(from[keys[i]])
+        && own(to, keys[i]) && to[keys[i]] && typeof to[keys[i]] === 'object') { from = from[keys[i]]; to = to[keys[i]]; i++; }
+      if (own(from, keys[i])) { to[keys[i]] = JSON.parse(JSON.stringify(from[keys[i]])); } else { delete to[keys[i]]; }
+    });
+    return fresh;
+  }
   function patchBody(record, before, paths) {
     var body = {};
     paths.forEach(function (path) {
@@ -236,8 +247,10 @@ export function savedThemeProviderScript(themeId: string): string {
     label: 'Theme', why: 'Loading the theme…', read: read,
     write: function (record, paths) {
       if (!paths.length) return;
-      return Promise.resolve(read()).then(function (before) {
-        return request({ method: 'PATCH', body: JSON.stringify(patchBody(record, before, paths)) });
+      // Read again: another window may have saved other settings of this theme since.
+      return request().then(function (body) {
+        var before = body && body.item ? body.item : null;
+        return request({ method: 'PATCH', body: JSON.stringify(patchBody(edited(record, before, paths), before, paths)) });
       }).then(function (body) { loaded = body && body.item ? body.item : loaded; });
     }
   });

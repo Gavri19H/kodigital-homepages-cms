@@ -21,6 +21,7 @@ import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
+import { CHANGED_ONLY } from "../record-etag";
 import { embedFn } from "../embed-fn";
 import { reasonLine } from "../studio/messages";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
@@ -734,6 +735,7 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
     // page's slots (funnels[].pages[].slots below) so the board island drives
     // the shared column through the SAME slotToPut/save machinery — powering the
     // shared-chip menu editors (A/B this slot, Slot rule) + honest chip kinds.
+    shared_tag: structure.shared_page?.pages_tag ?? boardPagesTag([]),
     shared_slots: (sharedPageSlots(structure.shared_page ?? null) ?? []).map((s) => ({
       slot_id: s.slot_id,
       kind: s.kind,
@@ -1651,6 +1653,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // ONLY when the operator touched them (additive contract; {} clears).
     if (overridesDirty) {
       payload.frame_overrides_json = isEmptyObject(workingOverrides) ? null : workingOverrides;
+      payload.opened_frame_overrides = openedOverrides;
     }
     return payload;
   }
@@ -1849,6 +1852,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // re-bump) an already-saved step. A skipped step resolves {ok, body: null};
   // its flag was already false and stays untouched.
   var saveBtn = byId('lg-variant-save');
+  ${CHANGED_ONLY}
+  var openedPayload = collectPayload();
+  var sent;
   if (saveBtn) {
     saveBtn.addEventListener('click', function () {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
@@ -1891,13 +1897,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
         if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
+        sent = deepClone(collectPayload());
         return (variantDirty || overridesDirty)
-          ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), collectPayload())
+          ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), lgChangedOnly(sent, openedPayload))
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
         saveBtn.disabled = false;
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
-        if (res3.body !== null) { variantDirty = false; overridesDirty = false; }
+        if (res3.body !== null) {
+          if (sent.frame_overrides_json !== undefined) { openedOverrides = sent.frame_overrides_json; }
+          delete sent.frame_overrides_json; delete sent.opened_frame_overrides;
+          openedPayload = sent;
+          variantDirty = false; overridesDirty = false;
+        }
         dirty = false;
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
@@ -2002,6 +2014,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var workingFrame = deepClone(frameState.frame_config || {});
   var workingTheme = deepClone(themeState.theme || {});${inspectorHost ? "\n  themeSeen()[funnelPublicId] = deepClone(themeState.theme || {});" : ""}
   var workingOverrides = deepClone(lgData.overrides || {});
+  // This version's own look as last read or saved here. Another window's newer one is never replaced.
+  var openedOverrides = lgData.overrides ? deepClone(lgData.overrides) : null;
   var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
   // over the Page frame response so a later Save keeps its width and margins.
@@ -5012,6 +5026,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     return label ? String(label.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   }
   var siteOverrides = lgData.site_overrides || Object.create(null);
+  // Each site as last read or saved here, so an older window never undoes a newer save.
+  var openedSites = {};
+  function siteOpened(enabled, slug, settings) { return { enabled: !!enabled, slug: slug || null, settings: settings === undefined ? null : settings }; }
   function siteAnalyticsId(overrides) {
     return overrides && typeof overrides.ga4_measurement_id === 'string' ? overrides.ga4_measurement_id : '';
   }
@@ -5053,6 +5070,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         activationList.appendChild(analyticsHelp);
       }
     }
+    Array.prototype.forEach.call(activationList.querySelectorAll('[data-site-id]'), function (row) {
+      var id = row.getAttribute('data-site-id'), box = row.querySelector('[data-site-enabled]'), slug = row.querySelector('[data-site-slug]');
+      openedSites[id] = siteOpened(box && box.hasAttribute('checked'), slug && slug.getAttribute('value'), siteOverrides[id]);
+    });
     ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
@@ -5086,6 +5107,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           // The PUT treats strings as raw JSON. Preserve a legacy JSON string on unrelated edits too.
           payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
         }
+        payload.opened = openedSites[siteId];
         ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}el.disabled = true;
         ${publish ? "return " : ""}fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
@@ -5098,6 +5120,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           if (res.ok) {
             var idChanged = analyticsChanged && nextId !== siteAnalyticsId(siteOverrides[siteId]);
             siteOverrides[siteId] = overrides;
+            openedSites[siteId] = siteOpened(res.body.enabled, res.body.slug, overrides);
             if (analyticsChanged) {
               if (analytics.value === draft) { analytics.value = nextId; }
               analytics.setAttribute('value', nextId);
@@ -6023,7 +6046,7 @@ ${ENGINE_WAY_SCRIPT}
   // board-level inline banner, unchanged.
   function saveSharedSlots(putSlots, nearEl, onError) {
     if (boardSaveBlocked(nearEl)) { return; }
-    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }).then(function (res) {
+    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }, BOARD.shared_tag).then(function (res) {
       if (!res.ok) {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
@@ -6197,8 +6220,9 @@ ${ENGINE_WAY_SCRIPT}
     var to = dir === 'left' ? idx - 1 : idx + 1;
     if (to < 0 || to >= fs.length) { return; }
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
+    var opened = order.slice();
     var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
-    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
+    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order, opened: opened }).then(function (res) {
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
@@ -8035,6 +8059,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
               }
               site.toggle.checked = false;
               siteOverrides[saved.site_id] = overrides;
+              openedSites[saved.site_id] = siteOpened(false, result.body.slug, overrides);
               acceptSiteActivation(saved.site_id, result.body);
               site.row.setAttribute('data-draft-saved', result.body.slug || '');
               if (result.body.activation_preflight) renderPreflight(result.body.activation_preflight);

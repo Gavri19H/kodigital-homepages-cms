@@ -209,6 +209,7 @@ export interface SharedPageBody {
   position: number;
   name: string | null;
   sections: SharedPageSection[];
+  pages_tag?: string;
 }
 
 

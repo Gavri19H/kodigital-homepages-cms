@@ -94,6 +94,7 @@
 
 import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
+import { CHANGED_ONLY } from "./record-etag";
 import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
 
 // ---------------------------------------------------------------------------
@@ -3354,6 +3355,8 @@ export const QUOTE_RULES_SCRIPT = `(function () {
   var listEl = document.getElementById('lg-qr-list');
   var cardsEl = qs(listEl, '[data-qr-cards]');
   var editingPublicId = null;   // null when creating
+  var openedBody = null;        // the open rule as the window showed it
+  ${CHANGED_ONLY}
   var cardErr = null;           // { pub, msg }: a refused card action's reason
   var mountedConditions = null; // window.lgRulesBuilder mount handle
   var targetMode = 'offer';
@@ -3762,6 +3765,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
       try { mountedConditions = window.lgRulesBuilder.mount(mount, raw, outEl, { fields: combinedFields(), match: currentMatchMode() }); } catch (e) { mountedConditions = null; }
     }
     updateLive();
+    openedBody = rule ? collectBody() : null;
     modal.hidden = false;
   }
   function closeModal() { modal.hidden = true; editingPublicId = null; }
@@ -3851,7 +3855,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     showErr('');
     var tagInput = qs(modal, '[data-qr-feed-name]');
     if (tagInput && actionOn('feed_name')) { tagInput.value = slugifyTag(tagInput.value); updateTagPreview(); }
-    var body = collectBody();
+    var body = lgChangedOnly(collectBody(), openedBody);
     var url = editingPublicId ? (API + '/routing-rules/' + encodeURIComponent(editingPublicId)) : (API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
     fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -4185,6 +4189,8 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
   var currentVariantPub = '';
   var currentRules = [];
   var editingPublicId = null; // null while creating
+  var openedBody = null; // the open rule as the window showed it
+  ${CHANGED_ONLY}
   var mountedConditions = null;
 
   var quoteSel = byId('lg-frr-quote');
@@ -4599,6 +4605,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
     condOut.value = raw;
     if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
     mountedConditions = null;
+    openedBody = rule ? collectBody() : null;
     modal.hidden = false;
     var mountFor = currentVariantPub;
     loadVariantFields(mountFor, function (fields) {
@@ -4606,6 +4613,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
       if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
       if (window.lgRulesBuilder && condMount) {
         try { mountedConditions = window.lgRulesBuilder.mount(condMount, raw, condOut, { fields: fields, match: matchEl.value }); } catch (e) { mountedConditions = null; }
+        if (openedBody) { openedBody.conditions_json = parseCondOut(); }
       }
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });
@@ -4664,6 +4672,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
+    body = lgChangedOnly(body, openedBody);
     fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
