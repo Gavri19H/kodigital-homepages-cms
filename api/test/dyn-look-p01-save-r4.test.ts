@@ -69,10 +69,12 @@ it("N1 · a failed write names rolled-back, failed and unsent settings, excludin
     const versions = await openVersions();
     if (fault === 412) versions[`part:${target}`] = '"stale"';
     const writes: string[] = [];
+    const frameWrites: { method?: string; body: unknown }[] = [];
     const result = await saveLooks(batch(), { ...options, versions, async fetch(url, init) {
       if (init.method === "GET") return send(url, init);
       const path = new URL(url).pathname;
       writes.push(path);
+      if (path === frame) frameWrites.push({ method: init.method, body: JSON.parse(String(init.body)) });
       if (path === section(target) && fault !== 412) {
         if (fault === "throw") throw new Error("connection lost");
         return new Response(null, { status: fault });
@@ -84,7 +86,11 @@ it("N1 · a failed write names rolled-back, failed and unsent settings, excludin
     } });
     const attempted = target === SEC.b ? [theme, section(SEC.b)] : [theme, section(SEC.b), section(SEC.c)];
     expect(writes.slice(0, attempted.length), label).toEqual(attempted);
-    expect(writes.slice(attempted.length).sort(), label).toEqual(attempted.slice(0, -1).sort());
+    // Clause A (m-2). The theme-only undo is one frame PUT, alongside any section undo.
+    const { frame_config_json, theme_json } = before.funnels[0]!;
+    const undo = target === SEC.b ? [frame] : [section(SEC.b), frame];
+    expect(writes.slice(attempted.length).sort(), label).toEqual(undo.sort());
+    expect(frameWrites, label).toEqual([{ method: "PUT", body: { restore: { frame_config_json, theme_json } } }]);
     if (fault === 412) expect(result.conflict).toMatchObject({ status: 412, restored: 2 });
     if (!retainedB) expect(storedState(db, { versions: false }), label).toEqual(before);
     expectUnsaved(result, label, retainedB);
