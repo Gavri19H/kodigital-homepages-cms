@@ -89,6 +89,7 @@ it.each(["Move to funnel layout", "Keep as-is"])("the offers arrive while â€œ%sâ
   await expect.poll(() => asked).toBe(true);
   await page.waitForTimeout(2500); // the first drawings are over
   const at = (await button.boundingBox())!, before = await page.evaluate(() => (globalThis as any).asked as number);
+  await button.evaluate((el: any) => { el.pressed = true; });
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await page.mouse.down();
   const came = page.waitForResponse(r => offers(new URL(r.url())));
@@ -99,6 +100,8 @@ it.each(["Move to funnel layout", "Keep as-is"])("the offers arrive while â€œ%sâ
   if (name === "Keep as-is") await expect.poll(() => canvas.locator(".studio-frame-badge").count()).toBe(0);
   else {
     await expect.poll(() => page.evaluate(() => (globalThis as any).asked as number)).toBe(before + 1);
+    // What waited for the release is done after it: the decoration made the button anew, once.
+    await expect.poll(() => button.evaluate((el: any) => !el.pressed)).toBe(true);
     expect(await canvas.locator(".studio-frame-badge").count()).toBe(1);
   }
   await page.unroute(offers);

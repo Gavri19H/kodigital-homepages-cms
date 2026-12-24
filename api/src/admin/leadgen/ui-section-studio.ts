@@ -9278,9 +9278,13 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     pendingPaint = null;
     if (p) { p.run(); }
   }
-  function canvasPressStart() {
+${inspector ? `  // The buttons the decoration itself puts on the canvas are made anew each time it runs, also when only the offers
+  // have loaded: a press on one of them holds that back too, or its click never comes.
+  var pressOnDecoration = false, decorationWaits = false;
+` : ""}  function canvasPressStart(${inspector ? "ev" : ""}) {
     canvasPressActive = true;
-    if (pressSafetyTimer) { clearTimeout(pressSafetyTimer); }
+${inspector ? `    pressOnDecoration = !!(ev && ev.target && ev.target.closest && ev.target.closest('.studio-frame-badge button, .studio-add-ghost-row, .studio-choice-x, .studio-container-chip'));
+` : ""}    if (pressSafetyTimer) { clearTimeout(pressSafetyTimer); }
     pressSafetyTimer = setTimeout(canvasPressEnd, 3000);
   }
   function canvasPressEnd() {
@@ -9288,7 +9292,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     canvasPressActive = false;
     if (pressSafetyTimer) { clearTimeout(pressSafetyTimer); pressSafetyTimer = null; }
     // after the click this release is about to dispatch
-    setTimeout(flushPendingPaint, 0);
+    setTimeout(flushPendingPaint, 0);${inspector ? `
+    pressOnDecoration = false;
+    if (decorationWaits) { setTimeout(function () { if (decorationWaits) { applyCanvasDecoration(); } }, 0); }` : ""}
   }
   function canvasCardMatchesPaint(qid, key) {
     if (typeof canvasIsCurrent === 'undefined' || canvasIsCurrent()) { return true; }
@@ -10422,7 +10428,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
 
   function applyCanvasDecoration() {
     var region = canvasRegion();
-    if (!region) { return; }${hasPartTiles ? "\n    bindDynCanvasTargets(region);" : ""}
+    if (!region) { return; }${inspector ? `
+    if (typeof pressOnDecoration !== 'undefined') {
+      decorationWaits = pressOnDecoration;
+      if (decorationWaits) { return; }
+    }` : ""}${hasPartTiles ? "\n    bindDynCanvasTargets(region);" : ""}
     // §8.8 linked-field chips + §5.4 frame badges REBUILD per pass (the region
     // is server HTML — every re-render wipes them, so decoration re-derives
     // from the model).
