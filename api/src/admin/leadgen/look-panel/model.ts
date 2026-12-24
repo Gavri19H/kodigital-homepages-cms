@@ -5,7 +5,7 @@
 // stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { indexedField, isRowMembership } from "../../../public/leadgen/look/binding-fields";
-import { MAP_ROWS, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
+import { MAP_ROWS, columnReadRow, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
 import { exclusivePartners, lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
 import {
@@ -169,7 +169,9 @@ function tabKeys(role: RoleId, group: LookGroup, scope: LookScope): string[] {
 function presetsOf(role: RoleId, rows: readonly MapRow[]): Map<LookGroup, LookPanelPreset[]> {
   const out = new Map<LookGroup, LookPanelPreset[]>();
   const seen = new Set<string>();
-  for (const row of rows) {
+  for (const stored of rows) {
+    // The Cards settings only read into the Column's look (columnReadRow); their steps are still the Column's chips.
+    const row = columnReadRow(stored) ?? stored;
     if (row.kind !== "look" || row.role !== role || row.look_kind !== "preset") continue;
     const desk = (values: LookValues) => row.desktop
       ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k.endsWith(DESKTOP) ? k : k + DESKTOP, v])) : { ...values };
