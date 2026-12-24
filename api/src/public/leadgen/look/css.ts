@@ -40,7 +40,7 @@ import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { rowsForKey } from "./map/index";
-import { effectiveLook, exclusivePartners } from "./project";
+import { effectiveLook, exclusivePartners, POPUP_COLOUR } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook, widthsUnder,
@@ -1311,7 +1311,12 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
       // A pop-up's fill is one colour with the text that reads on it: a closer one replaces all of the level below, its text, its second
       // colour and its values for phones and computers, or the theme's white text would stand on the funnel's pale colour.
       if (role === "popup" && isObj(inherited) && typeof values["box.fill.colour"] === "string" && !validateLook({ [role]: { "box.fill.colour": values["box.fill.colour"] } } as never, "funnel").length) {
-        for (const key of Object.keys(inherited)) if (/^(box\.fill\.|text\.colour)/.test(key)) delete inherited[key];
+        const gone = Object.keys(inherited).filter(key => POPUP_COLOUR.test(key)), fill = values["box.fill.colour"];
+        for (const key of gone) delete inherited[key];
+        // The text that went stood on the other colour. On a colour of its own black or white takes its place; a theme colour brings its own text (themeLookSheet).
+        if (gone.some(key => key.startsWith("text.")) && fill.startsWith("#") && typeof values["text.colour"] !== "string") {
+          inherited["text.colour"] = ownColourInk(fill.replace("#", "own_")) === "#fff" ? "#ffffff" : "#000000";
+        }
       }
       if (isObj(inherited)) {
         for (const key of Object.keys(values)) {

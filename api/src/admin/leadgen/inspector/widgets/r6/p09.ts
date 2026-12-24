@@ -887,8 +887,8 @@ const script = String.raw`
             return;
           }
           var label = target.name || ('Funnel ' + target.quote_id);
-          if (!window.confirm('Use this look for every pop-up in all funnels of ' + label + '? Pop-ups that set their own look keep it.'
-            + (colour ? ' This also colours their messages after an answer and exit offers that have no colour or look of their own.' : ''))) return;
+          if (!window.confirm('Use this look for every pop-up in all funnels of ' + label + '? Pop-ups with a Panel colour of their own keep it.'
+            + (colour ? ' A colour set by hand in one of these funnels is replaced. This also colours their messages after an answer and exit offers that have no colour or look of their own.' : ''))) return;
           note.textContent = 'Saving…';
           // The panel colour stands in the pop-up's rule: it is stored as the funnel's own look, in one save with the rest.
           p09Request('/dyn/r6-m02/' + (colour ? 'popup-press' : 'part-looks') + '?quote=' + encodeURIComponent(target.quote_id), {
@@ -904,11 +904,12 @@ const script = String.raw`
         }
         function backTo(target) {
           var label = target.name || ('Funnel ' + target.quote_id);
-          if (!window.confirm('Take the colour back in all funnels of ' + label + '? Pop-ups, exit offers and messages without a colour of their own show the theme again.')) return;
+          if (!window.confirm('Take the colour back in all funnels of ' + label + '? Pop-ups, exit offers and messages without a colour of their own show the theme again. A colour set by hand in one of these funnels goes too.')) return;
           note.textContent = 'Saving…';
           p09Request('/dyn/r6-m02/popup-press?quote=' + encodeURIComponent(target.quote_id), { method: 'POST',
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ look: {}, colour: null }) }).then(function (body) {
-            note.textContent = body && body.none ? 'No funnel of ' + label + ' has a colour for its pop-ups.' : 'Taken back in all funnels of ' + label + '.';
+            note.textContent = (body && body.none ? 'No funnel of ' + label + ' has a colour from this button.' : 'Taken back in all funnels of ' + label + '.')
+              + (body && body.panel ? ' A Panel colour in a funnel’s own theme stays.' : '');
           }).catch(function (error) { note.textContent = error.answered ? 'Could not take the colour back. ' + error.message
             : 'No answer came, so it may be saved or not. Reload the page before you press again.'; });
         }

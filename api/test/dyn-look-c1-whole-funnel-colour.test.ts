@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { lookCss, mergeThemeLooks } from "../src/public/leadgen/look/css";
+import { effectiveLook } from "../src/public/leadgen/look/project";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -31,6 +32,15 @@ it("a funnel's fill takes the place of the theme's whole colour, its text too; w
   const theme = { popup: { "box.fill.colour": "#112233", "text.colour": "#ffffff", "box.fill.type": "gradient", "box.fill.colour2": "#000000", "box.fill.colour@phone": "#223344", "text.colour@desktop": "#eeeeee", "box.corners.all": 4 }, button: { "text.colour": "#ffffff", "box.fill.colour": "#111111" } };
   expect(mergeThemeLooks(theme as never, { popup: { "box.fill.colour": "accent" }, button: { "box.fill.colour": "accent" } } as never))
     .toEqual({ popup: { "box.fill.colour": "accent", "box.corners.all": 4 }, button: { "text.colour": "#ffffff", "box.fill.colour": "accent" } });
+  // Set in the look panel, so without a text: on a colour of its own the dropped text gives way to the one that reads there.
+  for (const [fill, text] of [["#222222", "#ffffff"], ["#FFE08A", "#000000"]]) {
+    expect(mergeThemeLooks({ popup: { "box.fill.colour": "#111111", "text.colour": "#ffffff" } } as never, { popup: { "box.fill.colour": fill } } as never)).toEqual({ popup: { "box.fill.colour": fill, "text.colour": text } });
+  }
+  expect(mergeThemeLooks({ popup: { "box.fill.colour": "#111111" } } as never, { popup: { "box.fill.colour": "#222222" } } as never)).toEqual({ popup: { "box.fill.colour": "#222222" } });
+  expect(mergeThemeLooks(undefined, { popup: { "box.fill.colour": "accent" } } as never)).toEqual({ popup: { "box.fill.colour": "accent" } });
+  // The panel shows no value of the theme that the page has dropped.
+  expect(effectiveLook("popup", { rows: [], savedTheme: theme, funnelTheme: { popup: { "box.fill.colour": "accent" } } } as never)).toEqual({ "box.fill.colour": "accent", "box.corners.all": 4 });
+  expect(effectiveLook("popup", { rows: [], savedTheme: theme, funnelTheme: { popup: { "box.corners.all": 8 } } } as never)).toMatchObject({ "text.colour": "#ffffff", "box.fill.colour2": "#000000" });
   for (const own of [{ "box.corners.all": 8 }, { "box.fill.colour": "no colour" }]) expect(mergeThemeLooks(theme as never, { popup: own } as never).popup).toMatchObject({ "text.colour": "#ffffff", "box.fill.colour2": "#000000" });
 });
 
@@ -77,7 +87,8 @@ describe("U015: the answer message", () => {
     expect(back.sent.map(([, body]) => body)).toEqual([{ looks: { popup: { "box.fill.colour": null, "text.colour": null, "box.fill.colour@phone": null } } }]);
     expect(back.says).toBe("Taken back for the whole funnel.");
     const none = await press({ bar_colour: "accent" }, { theme: {}, looks: { popup: { "box.corners.all": 4 } } }, 200, "Take the colour back");
-    expect([none.sent, none.says]).toEqual([[], "This funnel has no colour for its messages."]);
+    expect([none.sent, none.says]).toEqual([[], "This funnel has no colour from this button."]);
+    expect((await press({}, { theme: { dyn: { popups: { panel_colour: "#112233" } } }, looks: {} }, 200, "Take the colour back")).says).toBe("This funnel has no colour from this button. The Panel colour in its theme stays.");
     expect((await press({}, { theme: {}, looks: { popup: GREEN } }, 0, "Take the colour back")).says).toMatch(/^No answer came/);
   });
   it("without a colour the save is the one it was", async () => {
@@ -141,6 +152,16 @@ describe.skipIf(!hasSqlite || !haveSnapshot)("U346: the pop-up's press, both sto
     expect(themes().filter(r => r.quote_id !== 16).map(r => r.theme_json && JSON.parse(r.theme_json))).toEqual(start.filter((_, i) => themes()[i]!.quote_id !== 16));
     expect((await call(db, "POST", url, { look: {}, colour: null })).json).toEqual({ none: true });
     expect((await call(db, "POST", url, { look: outline, colour: null })).status).toBe(400);
+  });
+  it("a second funnel of the quote with another colour set by hand: replaced by the press, gone with Take the colour back", async () => {
+    const first = db.prepare("SELECT * FROM leadgen_funnels WHERE quote_id = 16").get() as Obj;
+    insert("leadgen_funnels", [{ ...first, id: 9001, public_id: "lgf_01M99DB8M0ZESNZDQ0RWRCEPP5", theme_json: JSON.stringify({ looks: { popup: { "box.fill.colour": "#ff0000", "box.corners.all": 4 } } }) }]);
+    const colours = () => themes().filter(r => r.quote_id === 16).map(r => JSON.parse(r.theme_json ?? "{}").looks?.popup);
+    const pressed = await call(db, "POST", url, { look: {}, colour: "own_0A7B55" });
+    expect(pressed.status, JSON.stringify(pressed.json)).toBe(200);
+    expect(colours()).toEqual([GREEN, { ...GREEN, "box.corners.all": 4 }]);
+    expect((await call(db, "POST", url, { look: {}, colour: null })).status).toBe(200);
+    expect(colours()).toEqual([undefined, { "box.corners.all": 4 }]);
   });
   it("a refused value stores nothing in either place", async () => {
     const before = JSON.stringify(themes());

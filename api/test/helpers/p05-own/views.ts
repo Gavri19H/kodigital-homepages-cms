@@ -107,6 +107,10 @@ async function viewSave({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Promi
   return out;
 }
 
+const contrast = (a: string, b: string): number => {
+  const [x, y] = [a, b].map(rgb => { const [r, g, l] = rgb.match(/[\d.]+/g)!.slice(0, 3).map(v => { const c = Number(v) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * l!; }).sort((m, n) => n - m);
+  return (x! + 0.05) / (y! + 0.05);
+};
 /** "Use for whole funnel" with nothing but a colour (U015, U346): pressed in the editor, then the visitor's page with the same view without a
  *  colour of its own (it takes the funnel's), with the pressed one, and with another own colour (that one counts). */
 async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Promise<OwnSaveResult[]> {
@@ -145,8 +149,10 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
         // A theme colour of the funnel over a theme that has a white text: the text that reads on it is drawn, not the theme's old one.
         pale.theme.looks = { ...pale.theme.looks, popup: { "box.fill.colour": "#111111", "text.colour": "#ffffff", "text.colour@phone": "#ffffff" } };
         pale.funnelTheme.looks = { popup: { "box.fill.colour": "card_background" } };
+        const dark = structuredClone(pale);
+        dark.funnelTheme.looks = { popup: { "box.fill.colour": "#222222" } }; // set in the look panel, without a text
         for (const [name, own, fill, from] of [["none of its own", undefined, GREEN, after], ["the pressed one", "own_0A7B55", GREEN, after], ["another of its own", "own_7A1FA2", PURPLE, after],
-          ["its own beside a look of two colours", "own_7A1FA2", PURPLE, two], ["a pale theme colour over a theme with white text", undefined, null, pale]] as const) {
+          ["its own beside a look of two colours", "own_7A1FA2", PURPLE, two], ["a pale theme colour over a theme with white text", undefined, null, pale], ["a dark own colour without a text over it", undefined, null, dark]] as const) {
           const docs = await w.draw(row.entry, colour(from, own, position));
           for (const width of WIDTHS) {
             const view = await cam.open(docs.page, width, !toast);
@@ -154,7 +160,7 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
               if (toast) { await view.locator("button[data-lg-choice]").filter({ visible: true }).first().click({ timeout: 5_000 }); await cam.run(view, 1000); }
               const el = view.locator(toast ? "[data-l2-toast]" : `[data-lg-section-id="${id}"]`).filter({ visible: true }).first();
               const [seen, ink] = await el.evaluate(e => { const c = getComputedStyle(e); return [c.backgroundImage === "none" ? c.backgroundColor : /rgba?\([^)]*\)/.exec(c.backgroundImage)?.[0] ?? c.backgroundImage, c.color]; });
-              if (fill === null) { if (ink === WHITE) r.faults.push(`${name}, ${width}: ${seen} with ${ink}`); else r.effect.push(`${name} ${width}`); }
+              if (fill === null) { const ratio = contrast(seen!, ink!); if (ratio < 4.5) r.faults.push(`${name}, ${width}: ${seen} with ${ink}, ${ratio.toFixed(2)} : 1`); else r.effect.push(`${name} ${width}: ${ratio.toFixed(1)} : 1`); }
               else if (seen !== fill || ink !== WHITE) r.faults.push(`${name}, ${width}: ${seen} with ${ink}, not ${fill} with ${WHITE}`);
               else r.effect.push(`${name} ${width}`);
             } finally { await view.context().close(); }

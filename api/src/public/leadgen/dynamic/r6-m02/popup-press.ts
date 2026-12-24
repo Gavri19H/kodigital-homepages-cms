@@ -35,13 +35,15 @@ export const popupPressRoute: DynAdminRoute = {
     const changes = funnels.map(funnel => ({ scope: "funnel" as const, targetId: funnel.public_id, role: "popup" as const,
       changes: popupColourLook(colour, (parseJsonColumn(funnel.theme_json) as { looks?: { popup?: Record<string, unknown> } } | null)?.looks?.popup) }))
       .filter(change => Object.keys(change.changes).length > 0);
-    if (!changes.length) return c.json({ none: true });
+    // Older than the looks: a Panel colour in a funnel's own theme is no part of its look and stays.
+    const panel = colour === null && funnels.some(funnel => !!(parseJsonColumn(funnel.theme_json) as { dyn?: { popups?: { panel_colour?: unknown } } } | null)?.dyn?.popups?.panel_colour);
+    if (!changes.length) return c.json({ none: true, ...(panel && { panel }) });
     const done = await saveLooks(changes, {
       scope: "funnel", admin: "", clearOld: { quoteId: quote.quote_id, before, after },
       fetch: async (url, init) => leadgenApi.request(url, init, c.env, adminExecutionCtx(c)),
     });
     if (done.ok) {
-      return c.json({ funnels: [{ quote_id: quote.quote_id, quote_public_id: quote.quote_public_id, name: quote.name, looks: projectPartLooks(after) ?? {} }] });
+      return c.json({ funnels: [{ quote_id: quote.quote_id, quote_public_id: quote.quote_public_id, name: quote.name, looks: projectPartLooks(after) ?? {} }], ...(panel && { panel }) });
     }
     if (done.written.length) return c.json({ error: "Only a part of this look may be stored. Reload the page and look at your pop-ups before you press again." }, 500);
     if (done.conflict) return c.json({ error: "Someone else changed this funnel. Reload the page and try again." }, done.conflict.status);

@@ -652,13 +652,14 @@ registerInspectorWidget({
       var url = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme', version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
       return libraryCall(url + '?looks=1', { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
         var gone = popupColourLook(null, (reply.looks || {}).popup);
-        if (!Object.keys(gone).length) return 'This funnel has no colour for its messages.';
+        var popups = ((reply.theme || {}).dyn || {}).popups, stays = popups && popups.panel_colour ? ' The Panel colour in its theme stays.' : '';
+        if (!Object.keys(gone).length) return 'This funnel has no colour from this button.' + stays;
         sending = true;
         return libraryCall(url, { method: 'PUT', credentials: 'same-origin',
           headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
           body: JSON.stringify({ looks: { popup: gone } }) }).then(function () {
           if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
-          return 'Taken back for the whole funnel.';
+          return 'Taken back for the whole funnel.' + stays;
         });
       });
     }).then(function (text) { tSay(view, text); }, function (error) {
