@@ -86,6 +86,8 @@ export interface LookSource {
   control?: string;
 }
 
+/** The ends of a key that counts for one kind of screen alone. */
+const WIDTHS = ["@phone", "@desktop"];
 /** Highest precedence first. */
 const LEVELS: readonly LookScope[] = ["part", "funnel", "theme"];
 const NEW: Readonly<Record<LookScope, (s: StoredLooks) => Looks | undefined>> = {
@@ -340,7 +342,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       }
       value = { items };
     } else if (prior) return;
-    if (validateLook({ [role]: { [key]: value } }, level).length) return;
+    if (validateLook({ [role]: { [key]: value } }, level, true).length) return;
     // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
     for (const other of [...exclusivePartners(key), ...widthsUnder(role, key)]) if (!excluded.has(other)) excluded.set(other, level);
     if (excluded.has(key) && excluded.get(key) !== level) return;
@@ -371,7 +373,13 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       const record = old[field];
       if (record === undefined || record === null) continue;
       const result = project(row, record, role, level, join);
-      if (result) for (const [key, value] of result.out) offer(key, value, level, { from: "old", level, control: row.control });
+      if (!result) continue;
+      for (const [key, value] of result.out) offer(key, value, level, { from: "old", level, control: row.control });
+      if (row.replaces && (out.get(row.replaces)?.value === "own" || result.out.some(([key]) => out.get(key)?.source.control === row.control))) {
+        for (const key of [row.replaces, ...row.look.flatMap(name => WIDTHS.map(end => name + end)), ...WIDTHS.map(end => row.replaces + end)]) {
+          if (!excluded.has(key)) excluded.set(key, level);
+        }
+      }
     }
   }
   return out;

@@ -73,8 +73,8 @@ export const lookRoleExtras = (role: RoleId): readonly LookRoleExtra[] => [...re
 
 /** validateLook (draw-api v1 §4): shape.ts's check, then each sheet extra's own check of its key's text when the shape
  *  accepted that text at a theme or a funnel. Nothing registered → exactly shape.ts's answer. */
-export function validateLook(v: unknown, where: LookScope): DynIssue[] {
-  const issues = validateShape(v, where);
+export function validateLook(v: unknown, where: LookScope, apart?: boolean): DynIssue[] {
+  const issues = validateShape(v, where, apart);
   if (where === "part" || registry.sheet.size === 0 || v === null || typeof v !== "object" || Array.isArray(v)) return issues;
   const refused = new Set(issues.map(issue => issue.path));
   for (const extra of registry.sheet) {

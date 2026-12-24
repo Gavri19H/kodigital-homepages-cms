@@ -170,7 +170,7 @@ export function maskCode(html: string): { text: string; code: Map<string, string
   const text = normalise(html)
     // The page script's number moved from 23 to 24 with release 2; BASE's recorded drawings hold 23. Its bytes are pinned elsewhere
     // (leadgen-runtime-version-pin.test.ts).
-    .replaceAll("/lg/runtime/24.js", "/lg/runtime/23.js").replaceAll('data-lg-runtime-version="24"', 'data-lg-runtime-version="23"')
+    .replaceAll("/lg/runtime/24.js", "/lg/runtime/23.js").replace(/(data-lg-runtime-version=\\?")24(\\?")/g, (_all, open: string, close: string) => open + "23" + close)
     .replace(HASHED_FILE, (_all, dir: string, name: string, hash: string, ext: string) => {
       code.set(dir + name + ext, `${name}.${hash}${ext}`);
       return `${dir}${name}.__HASH__${ext}`;

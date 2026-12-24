@@ -72,7 +72,7 @@ const liveAssets = {
   "l3-compare.c416f229.js": "l3-compare.f77816ec.js",
   "l3-scratch.b44edb24.js": "l3-scratch.d0b2b14c.js",
   "story.94208c92.js": "story.8935c182.js",
-  "engine.be260538.js": "engine.bbd5ca1c.js",
+  "engine.921ca1d6.js": "engine.bbd5ca1c.js",
   "highlight.9f8691e8.js": "highlight.c2d56779.js",
   "l1.bbd57fa7.js": "l1.6caa1ef8.js",
   "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",

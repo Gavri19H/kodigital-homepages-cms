@@ -24,6 +24,8 @@ type Range = readonly [number, number];
 /** v2: "space_step" / "radius_step" = a step name of the theme's spacing / corner scale (drawn by lookCss only). */
 export type LookSpec = "colour" | "font" | "bool" | "curve" | "space_step" | "radius_step" | {
   enum?: readonly string[];
+  /** One more value beside `enum`, never offered or named: this level draws its own numbers, not a step. */
+  mark?: string;
   px?: Range;
   int?: Range;
   num?: Range;
@@ -110,6 +112,8 @@ const AFTER_SPEC = "place.above_after.<role>";
 const BOX_GROUPS = new Set<string>(["box", "text", "size", "place"]);
 const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 export const SPACE_STEPS: readonly string[] = ["xs", "sm", "md", "lg", "xl", "xxl"];
+/** The five numbers a shadow step stands for. */
+export const SHADOW_NUMBERS: readonly string[] = ["x", "y", "blur", "spread", "colour"].map(name => `box.shadow.${name}`);
 export const RADIUS_STEPS: readonly string[] = ["sm", "md", "lg", "xl", "full"];
 const NUMBER_TEXT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const ITEM_INDEX = /^(?:0|[1-9]\d*)$/;
@@ -165,7 +169,7 @@ interface Resolved { info: LookKeyInfo; spec: LookSpec; label: string }
 export function lookValidator(shape: LookShape): {
   resolve(key: unknown): Resolved | null;
   indexed(role: RoleId, key: LookKey, where: LookScope, path?: string): boolean;
-  validate(v: unknown, where: LookScope): DynIssue[];
+  validate(v: unknown, where: LookScope, apart?: boolean): DynIssue[];
 } {
   const roles: ReadonlySet<string> = new Set(shape.roles.map(r => r.id));
   const colours: ReadonlySet<string> = new Set(shape.colour_roles);
@@ -245,7 +249,7 @@ export function lookValidator(shape: LookShape): {
       if (spec === "radius_step") return typeof v === "string" && RADIUS_STEPS.includes(v);
       return false;
     }
-    if (spec.enum) return typeof v === "string" && spec.enum.includes(v);
+    if (spec.enum) return typeof v === "string" && (spec.enum.includes(v) || v === spec.mark);
     const ranged = (range: Range, unit: string, whole: boolean) => {
       const n = numberIn(v, stored, unit);
       return n !== undefined && (!whole || Number.isInteger(n)) && inRange(n, range) && onStep(n, range[0], spec.step);
@@ -328,7 +332,7 @@ export function lookValidator(shape: LookShape): {
       && indexedMarkup.some(d => d.scope === where && d.role === role && d.key === key && (path === undefined || d.path === path));
   }
 
-  function validate(v: unknown, where: LookScope): DynIssue[] {
+  function validate(v: unknown, where: LookScope, apart = false): DynIssue[] {
     const issues: DynIssue[] = [];
     const add = (path: string, message: string) => { issues.push({ path, code: "invalid_look", message }); };
     if (!isObj(v)) {
@@ -384,6 +388,10 @@ export function lookValidator(shape: LookShape): {
         const extra = where === "part" && (partForms.get(`${role}:${hit.info.base}`) ?? partForms.get(hit.info.base));
         const problem = valueProblem(extra ? { oneOf: [spec, extra] } : spec, value, hit.label);
         if (problem) add(path, problem);
+        else if (!apart && typeof spec === "object" && spec.mark !== undefined && value === spec.mark
+          && !SHADOW_NUMBERS.some(name => settings[name + key.slice(hit.info.base.length)] != null)) {
+          add(path, `${hit.label} has no shadow number beside it. Set a number too, or leave it out.`);
+        }
       }
     }
     return issues;
@@ -441,8 +449,9 @@ const LOOK_TWINS = [LOOK_SHAPE.desktop.suffix, LOOK_SHAPE.phone.suffix];
  *  the funnel's own (write-through.ts writeFrameEdits). A look saved in the Looks panel leaves the funnel's own where they are. */
 export const widthsUnder = (role: string, key: string): readonly LookKey[] => frameDrawn(role, key) ? LOOK_TWINS.map(suffix => key + suffix) : [];
 
-export function validateLook(v: unknown, where: LookScope): DynIssue[] {
-  return SHIPPED.validate(v, where);
+/** `apart`: the settings are checked one by one, or are only what a save changes: a mark's numbers may stand elsewhere. */
+export function validateLook(v: unknown, where: LookScope, apart?: boolean): DynIssue[] {
+  return SHIPPED.validate(v, where, apart);
 }
 
 /** `held`: nothing is wrong with this setting; it was held back because of another one, whose reason it carries. */
@@ -467,7 +476,7 @@ export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; re
     const entries = Object.entries(settings);
     if (!entries.length) kept[role] = {};
     for (const [key, value] of entries) {
-      const [issue] = validateLook({ [role]: { [key]: value } }, scope);
+      const [issue] = validateLook({ [role]: { [key]: value } }, scope, true);
       if (issue) refused.push({ role, key, reason: issue.message });
       else (kept[role] ??= {})[key] = value;
     }
