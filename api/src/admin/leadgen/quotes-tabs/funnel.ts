@@ -917,8 +917,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // flags live with the studio state below. beforeunload arms on ANY of them.
   var variantDirty = false;
   var allocDirty = false;
-  function markDirty() { dirty = true; }
-  function markVariantDirty() { variantDirty = true; dirty = true; }
+  var edits = 0;
+  function markDirty() { dirty = true; edits++; }
+  function markVariantDirty() { variantDirty = true; markDirty(); }
 
   var quotePublicId = root.getAttribute('data-quote-public-id') || '';
   var variantPublicId = root.getAttribute('data-variant-public-id') || '';
@@ -1746,7 +1747,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     return inlineThemeFromPreset(rec);
   }
-  function normalizedThemePut(funnelBase) {
+  function normalizedThemePut(funnelBase, pressed) {
+    // What the press took; without one, the page's edits as they are.
+    var own = pressed || workingTheme;
     // typeof: this function also runs cut out of the page.
     var send = typeof pageWrites === 'function' ? pageWrites().fetch : fetch;
     return send(funnelBase + '/theme', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
@@ -1778,7 +1781,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var merged = baseTheme || {};
         var edits = {};
         var k;
-        for (k in workingTheme) { if (Object.prototype.hasOwnProperty.call(workingTheme, k) && k !== 'theme_id') { edits[k] = workingTheme[k]; } }
+        for (k in own) { if (Object.prototype.hasOwnProperty.call(own, k) && k !== 'theme_id') { edits[k] = own[k]; } }
         deepMerge(merged, edits);
         return putJson(funnelBase + '/theme', { theme_json: merged });
       });
@@ -1874,52 +1877,60 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
       var warned = 0;
-      var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
+      var target = saveTargetFunnelPublicId();
+      var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(target);
+      function here() { return target === saveTargetFunnelPublicId(); }
+      // The press: what is on the page now is what this Save sends. A later edit stays unsaved.
+      var pressed = pressedEdits(target);
+      var saved = [];
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      var page = pageSave(funnelBase);
+      var page = pageSave(funnelBase, pressed, saved);
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}pageWrites().enqueue(function () {
         var step1 = ${inspectorHost ? `page.settings().then(function () {
-          return frameDirty
+          return pressed.frame
             ? page.frame()
             : { ok: true, body: null };
-        });` : `frameDirty
-          ? putFrame(funnelBase, putJson)
+        });` : `pressed.frame
+          ? putFrame(funnelBase, putJson, pressed)
           : Promise.resolve({ ok: true, body: null });`}
         return step1.then(function (res1) {
           if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
+          if (res1.body !== null) { saved.push('frame'); }
           var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
-          if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
+          if (here() && clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
             setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
           }
-          if (clearedPhoneFrame && getPath(workingFrame, 'mobile.logo_size') === null) { // taken back and saved
+          if (here() && clearedPhoneFrame && getPath(workingFrame, 'mobile.logo_size') === null) { // taken back and saved
             clearPath(workingFrame, 'mobile.logo_size');
             if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
           }
-          if (res1.body !== null) { frameDirty = false; frameDirtyPaths.clear(); }
-          if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
-            var target = saveTargetFunnelPublicId();
+          if (res1.body !== null && here()) { frameLanded(pressed.frame); }
+          if (res1.body && res1.body.effective_frame && here()) {
             acceptPageFrame(target, res1.body);
             if (root.refreshPageFrame) root.refreshPageFrame(target, res1.body.frame_config);
           }
           if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
-          return themeDirty
-            ? normalizedThemePut(funnelBase)
+          return pressed.theme
+            ? normalizedThemePut(funnelBase, pressed.theme.value)
             : Promise.resolve({ ok: true, body: null });
         }).then(function (res2) {
           if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-          if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true; }
+          if (res2.body !== null) {
+            saved.push('funnel-theme');
+            if (here()) { themeLanded(pressed.theme); renewFrame = true; }
+          }
           if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
-          return (variantDirty || overridesDirty)
-            ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), collectPayload())
+          return pressed.variant
+            ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), JSON.parse(pressed.variant))
             : Promise.resolve({ ok: true, body: null });
         }).then(function (res3) {
           saveBtn.disabled = false;
           if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
-          if (res3.body !== null) { variantDirty = false; overridesDirty = false; }
-          dirty = false;
+          if (res3.body !== null && JSON.stringify(collectPayload()) === pressed.variant) { variantDirty = false; overridesDirty = false; }
+          dirty = edits !== pressed.edits || frameDirty || themeDirty || variantDirty || overridesDirty;
           showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
           // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
           // preflight verdict — refresh the panel + the head publish chip. A
@@ -2044,24 +2055,53 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
   }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
   var renewFrame = false, unansweredFrame;
-  function putFrame(funnelBase, put) {
-    var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
+  // What one press of Save takes along, copied: the queued save sends exactly this to the funnel it was pressed for.
+  function pressedEdits(target) {
+    var saves = pageWrites();
+    return { funnel: target, edits: edits, turns: saves.finished ? saves.finished() : 0,
+      frame: frameDirty ? { paths: Array.from(frameDirtyPaths), value: deepClone(workingFrame), opened: frameState } : null,
+      theme: themeDirty ? { paths: Object.keys(themeDirtyPaths), value: deepClone(workingTheme) } : null,
+      variant: variantDirty || overridesDirty ? JSON.stringify(collectPayload()) : null };
+  }
+  // Stored: a field that still stands as it was pressed has nothing left to save.
+  function same(path, a, b) { return JSON.stringify(getPath(a, path)) === JSON.stringify(getPath(b, path)); }
+  function frameLanded(sent) {
+    sent.paths.forEach(function (path) { if (same(path, workingFrame, sent.value)) frameDirtyPaths.delete(path); });
+    frameDirty = frameDirtyPaths.size > 0;
+  }
+  function themeLanded(sent) {
+    sent.paths.forEach(function (path) { if (same(path, workingTheme, sent.value)) delete themeDirtyPaths[path]; });
+    themeDirty = Object.keys(themeDirtyPaths).length > 0;
+  }
+  function putFrame(funnelBase, put, pressed) {
+    var target = pressed.funnel, press = pressed.frame, draft = press.value;
+    function here() { return target === saveTargetFunnelPublicId(); }
+    // The page's own copy of the layout, unless it shows another funnel by now.
+    var url = funnelBase + '/frame', opened = here() ? frameState : press.opened;
     var waiting = root.pendingTheme && root.pendingTheme(target);
-    if (waiting) return waiting.then(function () {
-      if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
-      return putFrame(funnelBase, put);
-    });
+    if (waiting) return waiting.then(function () { return putFrame(funnelBase, put, pressed); });
+    if (press.moved || opened !== press.opened) {
+      // Another save of this page stored the layout since the press. The pressed fields go on top of that.
+      draft = deepClone(opened.frame_config);
+      press.paths.forEach(function (path) {
+        var value = getPath(press.value, path);
+        if (value === undefined) clearPath(draft, path); else setPath(draft, path, value);
+      });
+      if (draft.template === undefined && press.value.template !== undefined) draft.template = press.value.template;
+      if (press.value.version !== undefined) draft.version = press.value.version;
+    }
     // A theme write advances the pair tag. Never adopt a different frame.
-    if (renewFrame) return pageWrites().fetch(url, { credentials: 'same-origin' }).then(function (reply) {
+    if (renewFrame && here()) return pageWrites().fetch(url, { credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('Could not confirm the latest settings. Try again.');
       return reply.json();
     }).then(function (fresh) {
-      if (target !== saveTargetFunnelPublicId() || opened !== frameState) throw new Error('Review your changes and save again.');
+      if (!here()) return putFrame(funnelBase, put, pressed);
+      if (opened !== frameState) throw new Error('Review your changes and save again.');
       if (JSON.stringify(fresh.frame_config) === JSON.stringify(opened.frame_config)) opened.frame_version = fresh.frame_version;
       renewFrame = false;
-      return putFrame(funnelBase, put);
+      return putFrame(funnelBase, put, pressed);
     });
-    var sent = deepClone(workingFrame);
+    var sent = deepClone(draft);
     return put(url, { frame_config_json: sent }, {
       'Content-Type': 'application/json', Accept: 'application/json',
       'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
@@ -2072,29 +2112,38 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       return pageWrites().fetch(url, { credentials: 'same-origin' }).then(function (reply) {
         return reply.ok ? reply.json() : null;
       }).then(function (fresh) {
-        if (!fresh || opened !== frameState) return res;
+        if (!fresh || (here() && opened !== frameState)) return res;
         var overlap = false, recovered = false, reverted = [];
-        frameDirtyPaths.forEach(function (path) {
+        press.paths.forEach(function (path) {
           var current = JSON.stringify(getPath(fresh.frame_config, path));
           var before = JSON.stringify(getPath(opened.frame_config, path));
-          var draft = JSON.stringify(getPath(workingFrame, path));
-          if (current === before || current === draft) return;
+          var wanted = JSON.stringify(getPath(press.value, path));
+          if (current === before || current === wanted) return;
           if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
-          else if (draft === before) reverted.push(path);
+          else if (wanted === before) reverted.push(path);
           else overlap = true;
         });
         if (overlap) {
           throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
         }
-        reverted.forEach(function (path) { frameDirtyPaths.delete(path); });
-        acceptPageFrame(target, fresh);
-        if (reverted.length) populateAllControls();
-        if (JSON.stringify(workingFrame) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
-        if (recovered) return putFrame(funnelBase, put);
+        // A field changed again since the press keeps its later value.
+        reverted.forEach(function (path) { if (!here() || same(path, workingFrame, press.value)) frameDirtyPaths.delete(path); });
+        press.paths = press.paths.filter(function (path) { return reverted.indexOf(path) === -1; });
+        if (here()) {
+          acceptPageFrame(target, fresh);
+          if (reverted.length) populateAllControls();
+        } else { press.opened = fresh; press.moved = true; }
+        if (press.paths.every(function (path) { return same(path, fresh.frame_config, press.value); })) return { ok: true, body: fresh };
+        // Another save of this page came in between, or nobody can press again for this funnel: send the press once more.
+        var turns = pageWrites().finished ? pageWrites().finished() : 0;
+        if (recovered || ((!here() || turns !== pressed.turns) && !press.again)) {
+          press.again = true;
+          return putFrame(funnelBase, put, pressed);
+        }
         return res;
       }, function () { return res; });
     }, function (error) {
-      if (opened === frameState && !error.status) unansweredFrame = sent;
+      if (here() && opened === frameState && !error.status) unansweredFrame = sent;
       throw error;
     });
   }
@@ -5322,14 +5371,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
-  ${inspectorHost ? `function pageSave(funnelBase) {
+  ${inspectorHost ? `function pageSave(funnelBase, pressed, saved) {
     var inspector = window.__LG_INSPECTOR__;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
       'quote-area:check_preferences': 'Check before publishing' };
     var failed = [];
     var themeConflict = '';
-    var deferFrame = false;
     function pending() {
       return inspector && inspector.collectOwners ? inspector.collectOwners().filter(function (change) {
         return except.indexOf(change.owner) === -1;
@@ -5341,6 +5389,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         id = 'lg-quote-error';
       }
       if (id === 'lg-quote-error' && text !== pageWrites().unconfirmed) {
+        if (text === pageWrites().missed) {
+          text = pageWrites().partly(saved, [pressed.frame && saved.indexOf('frame') === -1 ? 'frame'
+            : pressed.theme && saved.indexOf('funnel-theme') === -1 ? 'funnel-theme' : 'variant']);
+        }
         var names = [];
         failed.concat(pending()).forEach(function (change) {
           var name = labels[change.owner] || 'Settings';
@@ -5353,15 +5405,25 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }
       showMsg(id, text);
     }
-    function checkTarget() {
-      if (funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
-        throw new Error('The selected funnel changed. Review your changes and save again.');
-      }
+    // The panels' fields are copied at the press as well (start lets them go out). When both panels change the layout,
+    // the Page frame's part follows the Templates layout.
+    var ready = !!inspector && !inspector.failed && !!inspector.saveOwners;
+    var waiting = ready ? pending() : [];
+    var deferFrame = !!pressed.frame && waiting.some(function (change) { return change.owner === 'frame'; });
+    function copyNow(skip) {
+      var copy = {};
+      var start = new Promise(function (resolve, reject) { copy.go = resolve; copy.stop = reject; });
+      copy.report = inspector.saveOwners({ except: skip, inTurn: true, start: start });
+      return copy;
     }
-    function saveOwners(skip) {
-      if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
-      return inspector.saveOwners({ except: skip, inTurn: true }).then(function (report) {
+    var settingsCopy = ready && copyNow(deferFrame ? except.concat('frame') : except);
+    var frameCopy = deferFrame && copyNow(except.concat(waiting.map(function (change) { return change.owner; })
+      .filter(function (owner) { return owner !== 'frame'; })));
+    function saveOwners(copy) {
+      copy.go();
+      return copy.report.then(function (report) {
         failed = failed.concat(report.failed);
+        saved.push.apply(saved, report.saved);
         // An external assignment blocks both theme writers, but the layout
         // and variant can still save. Other errors keep the usual retry order.
         var errors = report.failed.filter(function (failure) {
@@ -5374,8 +5436,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });
         if (errors.length) throw new Error(errors.map(function (failure) { return failure.message; }).join(' '));
         if (themeConflict || (report.saved || []).some(function (owner) { return owner === 'theme' || owner === 'funnel-theme'; })) renewFrame = true;
-        checkTarget();
       });
+    }
+    // This Save ends before the Page frame's part had its turn: it stays unsaved, on the page as in the panel.
+    function release(error) {
+      if (!frameCopy) return Promise.reject(error);
+      frameCopy.stop(error);
+      return frameCopy.report.then(function () { throw error; });
     }
     function settings() {
       if (!inspector && !root.querySelector('[data-insp-host]')) return Promise.resolve();
@@ -5383,11 +5450,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         failed = [{ owner: 'settings' }];
         return Promise.reject(new Error('Reload and try again.'));
       }
-      deferFrame = frameDirty && pending().some(function (change) { return change.owner === 'frame'; });
-      return saveOwners(deferFrame ? except.concat('frame') : except);
+      return saveOwners(settingsCopy).catch(release);
     }
     function put(url, body, headers) {
-      checkTarget();
       return pageWrites().fetch(url, { method: 'PUT', credentials: 'same-origin',
         headers: headers || { 'content-type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body)
       }).then(function (reply) {
@@ -5399,31 +5464,31 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
             error.status = reply.status;
             throw error;
           }
-          checkTarget();
           // A null body means the step was skipped. An empty 2xx still clears its draft.
           return { ok: true, body: saved || {} };
         });
       });
     }
     function frame() {
-      return putFrame(funnelBase, put).then(function (res) {
-        if (!res.ok) return res;
-        var target = saveTargetFunnelPublicId();
+      return putFrame(funnelBase, put, pressed).then(function (res) {
+        if (!res.ok) return frameCopy ? release(new Error(saveFailureText(res, 'Funnel-layout save'))) : res;
+        var target = pressed.funnel, here = target === saveTargetFunnelPublicId();
         if (!deferFrame) {
-          if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+          if (!res.body.effective_frame && here && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || workingFrame);
           return res;
         }
         // Both panels replace the frame. Retire Templates first, then have the
         // inspector replay just its pending paths over the acknowledged frame.
-        frameDirty = false;
-        frameDirtyPaths.clear();
-        root.acceptPageFrame(target, res.body);
-        root.refreshPageFrame(target, res.body.frame_config || workingFrame);
-        return saveOwners(except).then(function () {
+        if (here) {
+          frameLanded(pressed.frame);
+          root.acceptPageFrame(target, res.body);
+        }
+        root.refreshPageFrame(target, res.body.frame_config || pressed.frame.value);
+        return Promise.resolve().then(function () { return saveOwners(frameCopy); }).then(function () {
           // The host already applied the newer frame. Only pass the notes on.
           return { ok: true, body: { problems: res.body.problems } };
         });
-      });
+      }, release);
     }
     function theme() {
       if (themeConflict) return Promise.resolve({ ok: true, body: null });
@@ -5458,16 +5523,15 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           return deepMerge(askBeforePresetCopy(deepMerge(preset.item, own)), inline);
         });
       }).then(function (merged) {
-        checkTarget();
-        Object.keys(themeDirtyPaths).forEach(function (path) {
-          var value = getPath(workingTheme, path);
+        pressed.theme.paths.forEach(function (path) {
+          var value = getPath(pressed.theme.value, path);
           if (value === undefined) clearPath(merged, path);
           else setPath(merged, path, value);
         });
-        if (workingTheme.version) merged.version = workingTheme.version;
+        if (pressed.theme.value.version) merged.version = pressed.theme.value.version;
         return put(url, { theme_json: merged }).then(function (res) {
           if (inspector && inspector.acceptFunnelTheme) {
-            inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
+            inspector.acceptFunnelTheme(pressed.funnel, res.body.theme || merged);
           }
           return res;
         });
@@ -5615,7 +5679,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     ruledDialog = document.querySelector('[data-shared-ruled-dialog]');
     searchInput = document.querySelector('[data-lib-search]');
   }
+  // Counts the board's own writes: an order or a name read from a board drawn before the last one is out of date.
+  var boardSaved = 0, boardShown = 0;
   function refreshBoard() {
+    var saved = boardSaved;
     var panel = document.querySelector('[data-panel="builder"]');
     var scroller = document.querySelector('[data-board]');
     if (!panel || !panel.parentNode || typeof DOMParser === 'undefined') { window.location.reload(); return; }
@@ -5660,6 +5727,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (!fresh) { window.location.reload(); return; }
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
         rebindBoardRefs();
+        boardShown = saved;
         // T11: the head-bar publish chip and its reasons live OUTSIDE the
         // builder panel, so they kept the verdict this page was opened with
         // (a section dropped on the Shared first page still read "Blocked").
@@ -5713,10 +5781,28 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
     });
   }
+  // body: what to send, or a function that builds it in the save's own turn from the funnels as they are then.
   function boardWrite(method, url, body) {
     var saves = pageWrites();
-    return saves.enqueue(function () { return req(method, url, body, null, saves.fetch); }).catch(function (error) {
+    var waits = saves.busy && saves.busy();
+    return saves.enqueue(function () {
+      if (typeof body !== 'function') { return req(method, url, body, null, saves.fetch); }
+      return funnelsNow(waits || boardSaved !== boardShown, saves.fetch).then(function (funnels) {
+        var value = body(funnels);
+        return value ? req(method, url, value, null, saves.fetch) : { ok: true, unchanged: true };
+      });
+    }).then(function (res) { if (res.ok && !res.unchanged) { boardSaved++; } return res; }, function (error) {
       return { ok: false, body: { error: error.message } };
+    });
+  }
+  // The funnels in their order: the board's own, or read again when it doesn't show the last save yet.
+  function funnelsNow(read, send) {
+    if (!read) {
+      return Promise.resolve(orderedFunnels().map(function (f) { return { id: f.public_id, name: f.name }; }));
+    }
+    return req('GET', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', undefined, null, send).then(function (res) {
+      if (!res.ok || !res.body || !Array.isArray(res.body.items)) { throw new Error(firstFieldError(res.body)); }
+      return res.body.items.sort(boardOrder).map(function (f) { return { id: f.public_id, name: f.funnel_name }; });
     });
   }
   function firstFieldError(body) {
@@ -5869,9 +5955,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
   function orderedFunnels() {
     var fs = (BOARD.funnels || []).slice();
-    fs.sort(function (a, b) { return (a.display_order || a.id) - (b.display_order || b.id); });
+    fs.sort(boardOrder);
     return fs;
   }
+  function boardOrder(a, b) { return (a.display_order || a.id) - (b.display_order || b.id); }
   // P8 B5: the keyboard pick list's key for the shared first page (no funnel
   // public_id can collide with it — they are all lgf_-prefixed ULIDs).
   var SHARED_TARGET_KEY = '__shared__';
@@ -6184,7 +6271,7 @@ ${ENGINE_WAY_SCRIPT}
     // the key fixed, three adds still all sent 'New funnel 1'. Every other
     // regex in this island already writes the double backslash form (see the
     // \\s trims throughout); this one did not. Both causes are fixed here.
-    var existingFunnels = BOARD.funnels || [];
+    function named(existingFunnels) {
     var maxOrdinal = 0;
     var fi;
     for (fi = 0; fi < existingFunnels.length; fi++) {
@@ -6195,7 +6282,9 @@ ${ENGINE_WAY_SCRIPT}
       }
     }
     var ordinal = maxOrdinal + 1;
-    boardWrite('POST', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', { funnel_name: 'New funnel ' + ordinal }).then(function (res) {
+    return { funnel_name: 'New funnel ' + ordinal };
+    }
+    boardWrite('POST', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', named).then(function (res) {
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
@@ -6213,16 +6302,18 @@ ${ENGINE_WAY_SCRIPT}
     });
   }
   function moveFunnel(pub, dir) {
-    var fs = orderedFunnels(); var idx = -1; var i;
-    for (i = 0; i < fs.length; i++) { if (fs[i].public_id === pub) { idx = i; break; } }
-    if (idx < 0) { return; }
-    var to = dir === 'left' ? idx - 1 : idx + 1;
-    if (to < 0 || to >= fs.length) { return; }
-    var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
-    var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
-    boardWrite('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
+    // One step from where the funnel stands when this move has its turn.
+    function moved(fs) {
+      var order = fs.map(function (f) { return f.id; });
+      var idx = order.indexOf(pub);
+      var to = dir === 'left' ? idx - 1 : idx + 1;
+      if (idx < 0 || to < 0 || to >= order.length) { return null; }
+      var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
+      return { order: order };
+    }
+    boardWrite('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', moved).then(function (res) {
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
-      reloadPage();
+      if (!res.unchanged) { reloadPage(); }
     });
   }
   function renderGuard(blockers) {
@@ -6258,6 +6349,23 @@ ${ENGINE_WAY_SCRIPT}
   // path -- the field-present hardening collectPayload documents, dedicated path.
   var fsettingsEl = document.querySelector('[data-funnel-settings]');
   var fsettings = null;
+  // Funnel → what its box showed at a press of Save that isn't stored (yet).
+  var fsHeld = {};
+  var FS_INPUTS = ['lg-lander-enabled', 'lg-lander-popup', 'lg-lander-headline', 'lg-lander-sub', 'lg-lander-hero', 'lg-funnel-design',
+    'lg-auction-id', 'lg-funnel-meta-pixel', 'lg-funnel-bot-check', 'lg-show-prior-answers'];
+  function shownFunnelSettings() {
+    var shown = {};
+    FS_INPUTS.forEach(function (id) {
+      var input = fsById(id);
+      if (input) { shown[id] = input.type === 'checkbox' || input.getAttribute('type') === 'checkbox' ? input.checked : input.value; }
+    });
+    return shown;
+  }
+  function lockFunnelSettings(on) {
+    var body = fsettingsEl.querySelector('.lg-fsettings-body'), save = fsettingsEl.querySelector('[data-funnel-settings-save]');
+    if (body) { if (on) { body.setAttribute('inert', ''); } else { body.removeAttribute('inert'); } }
+    if (save) { save.disabled = on; }
+  }
   function fsById(id) { return document.getElementById(id); }
   function updateAuctionRulesLink(select) {
     var link = fsById('lg-auction-rules');
@@ -6271,7 +6379,7 @@ ${ENGINE_WAY_SCRIPT}
     if (ev.target && ev.target.id === 'lg-auction-id') { updateAuctionRulesLink(ev.target); }
   });
   function openFunnelSettings(pub) {
-    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }
+    if (!fsettingsEl || (fsettings && fsHeld[fsettings.funnel] && fsHeld[fsettings.funnel].writing)) { return; }
     var f = funnelByPublic(pub);
     var s = f ? f.settings : null;
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
@@ -6295,8 +6403,15 @@ ${ENGINE_WAY_SCRIPT}
     var bc = fsById('lg-funnel-bot-check'); if (bc) { bc.checked = !!s.bot_check; }
     var sp = fsById('lg-show-prior-answers'); if (sp) { sp.checked = s.show_prior_answers === true; }
     fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };
-    var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
-    if (save) { save.disabled = false; }${inspectorHost ? `
+    var held = fsHeld[pub];
+    if (held) {
+      Object.keys(held.shown).forEach(function (id) {
+        var input = fsById(id), value = held.shown[id];
+        if (input && typeof value === 'boolean') { input.checked = value; } else if (input) { input.value = value; }
+      });
+      if (auc) { updateAuctionRulesLink(auc); }
+    }
+    lockFunnelSettings(!!held && held.waiting);${inspectorHost ? `
     // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
     var fsTitle = fsById('lg-funnel-settings-title');
     if (fsTitle && fsettingsInline()) { fsTitle.textContent = 'Funnel settings · ' + (f.name || ''); }` : ""}
@@ -6313,7 +6428,10 @@ ${ENGINE_WAY_SCRIPT}
     if (pick) { openFunnelSettings(pick.public_id); }
   };` : ""}
   function closeFunnelSettings() {
-    if (fsettings && fsettings.writing) { return; }
+    var held = fsettings && fsHeld[fsettings.funnel];
+    if (held && held.writing) { return; }
+    // Cancel gives up what is not on its way. A save that waits is sent all the same.
+    if (held && !held.waiting) { delete fsHeld[fsettings.funnel]; }
     var px = fsById('lg-funnel-meta-pixel');
     if (fsettings && px) { px.value = fsettings.pixel; }${inspectorHost ? `
     // In place, Cancel puts back the saved values and the dialog stays open on the same funnel.
@@ -6321,6 +6439,7 @@ ${ENGINE_WAY_SCRIPT}
     fsettings = null;
     hide(fsettingsEl);${inspectorHost ? `
     if (inlinePub) { openFunnelSettings(inlinePub); }` : ""}
+    if (!fsettings && boardSaved !== boardShown) { reloadPage(); }
   }
   function collectFunnelSettings() {
     var payload = {};
@@ -6384,8 +6503,7 @@ ${ENGINE_WAY_SCRIPT}
   function saveFunnelSettings() {
     var opened = fsettings;
     if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
-    var dialog = fsettingsEl;
-    var btn = dialog.querySelector('[data-funnel-settings-save]');
+    var btn = fsettingsEl.querySelector('[data-funnel-settings-save]');
     if (btn.disabled) { return; }
     var px = fsById('lg-funnel-meta-pixel');
     var draft = px && px.value;
@@ -6400,53 +6518,67 @@ ${ENGINE_WAY_SCRIPT}
     var spEl = fsById('lg-show-prior-answers');
     var nextPrior = spEl ? spEl.checked : opened.prior;
     var priorChanged = nextPrior !== opened.prior;
-    var fsettingsFunnel = opened.funnel;
-    var body = dialog.querySelector('.lg-fsettings-body');
-    btn.disabled = true;
+    var pub = opened.funnel;
+    // The press: from here on the box is locked and the save works with these values, never with the box.
+    var fields = collectFunnelSettings(), changes = {};
+    Object.keys(fields).forEach(function (key) {
+      if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
+    });
+    var variantChanged = Object.keys(changes).length > 0;
+    var held = fsHeld[pub] = { shown: shownFunnelSettings(), waiting: true };
+    lockFunnelSettings(true);
+    // The box can be closed, opened again or drawn new while this save waits.
+    function here() { return !!fsettings && fsettings.funnel === pub; }
+    function stored(key, value) {
+      var funnel = funnelByPublic(pub);
+      opened.saved[key] = value;
+      if (funnel && funnel.settings) { funnel.settings[key] = value; }
+    }
     var saves = pageWrites();
     saves.enqueue(function () {
       var checked = pixelChanged ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
         return funnelPixelQuestion(connectors, opened.pixel, nextPixel);
       }).catch(function () { throw new Error('Conversions could not check Facebook tracking. Try again.'); }) : Promise.resolve(null);
       return checked.then(function (question) {
-        if (opened !== fsettings || dialog !== fsettingsEl) { return; }
-        if (px && px.value !== draft) { showInlineErr(px, 'The pixel changed during the check. Save again to check it.'); return; }
-        if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = false; }
-        var fields = collectFunnelSettings();
-        var changes = {};
-        Object.keys(fields).forEach(function (key) {
-          if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
-        });
-        var variantChanged = Object.keys(changes).length > 0;
-        if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
-        opened.writing = true;
-        body.setAttribute('inert', '');
+        if (question && !window.confirm(question)) {
+          pixelChanged = false;
+          held.shown['lg-funnel-meta-pixel'] = opened.pixel;
+          if (here() && fsById('lg-funnel-meta-pixel')) { fsById('lg-funnel-meta-pixel').value = opened.pixel; }
+        }
+        if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) {
+          delete fsHeld[pub];
+          if (here()) { closeFunnelSettings(); }
+          return;
+        }
+        held.writing = true;
         var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes, null, saves.fetch).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
-          Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
-          opened.fields = fields;
+          Object.keys(changes).forEach(function (key) { stored(key, changes[key]); });
         }) : Promise.resolve();
         return put.then(function () {
           if (!pixelChanged && !botChanged && !priorChanged) { return; }
           // Only what changed is sent (JSON drops the undefined ones).
-          return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }, null, saves.fetch).then(function (res) {
+          return req('PATCH', API + '/funnels/' + encodeURIComponent(pub), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }, null, saves.fetch).then(function (res) {
             if (!res.ok) { throw new Error(firstFieldError(res.body)); }
-            if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
-            if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
-            if (priorChanged) { opened.prior = nextPrior; opened.saved.show_prior_answers = nextPrior; }
+            if (pixelChanged) { stored('meta_pixel_id', nextPixel); }
+            if (botChanged) { stored('bot_check', nextBot); }
+            if (priorChanged) { stored('show_prior_answers', nextPrior); }
           });
         }).then(function () {
-          hide(dialog);
+          delete fsHeld[pub];
+          boardSaved++;
+          // The box of another funnel is open: drawing the board again now would throw away what is typed in it.
+          if (fsettings && !here()) { return; }
+          hide(fsettingsEl);
           reloadPage();
         });
       });
     }).catch(function (err) {
-      if (opened === fsettings && dialog === fsettingsEl) { showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.'); }
-    }).then(function () {
-      if (opened !== fsettings || dialog !== fsettingsEl) { return; }
-      opened.writing = false;
-      body.removeAttribute('inert');
-      btn.disabled = false;
+      held.waiting = held.writing = false;
+      var message = err.message || 'Could not save funnel settings. Try again.';
+      // Not saved: the box is there again with what was pressed, unless another funnel's box is open. Then it waits there.
+      if (!fsettings || here()) { openFunnelSettings(pub); }
+      showInlineErr(here() ? fsById('lg-funnel-meta-pixel') || btn : null, message);
     });
   }
 

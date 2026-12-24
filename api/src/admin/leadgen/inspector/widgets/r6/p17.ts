@@ -45,7 +45,8 @@ const shared = String.raw`
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     // A page without fetch (a script-only host) reports the failed read instead of throwing out of the widget mount.
     if (typeof fetch !== 'function') return Promise.reject(new Error('The request failed.'));
-    return fetch(url, init).then(function (res) {
+    var saves = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.lookSaves;
+    return (saves ? saves.fetch(url, init) : fetch(url, init)).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (json) {
         // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
         var reasons = !res.ok && json && json.fields ? Object.keys(json.fields).map(function (key) { return json.fields[key]; }).join(' ') : '';

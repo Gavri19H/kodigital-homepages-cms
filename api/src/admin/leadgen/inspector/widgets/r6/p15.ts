@@ -166,7 +166,8 @@ function inspectorScreenScript(): string {
   if (!panel || !issuePanel) return;
   var url = '/api/admin/leadgen/dyn/r6-p15/quotes/' + encodeURIComponent(editor.getAttribute('data-quote-public-id')) + '/check-preference';
   function request(options) {
-    return fetch(url, options).then(function (reply) {
+    // Its save runs in the page's one queue, so it must end there as well.
+    return (inspector.lookSaves ? inspector.lookSaves.fetch(url, options) : fetch(url, options)).then(function (reply) {
       if (!reply.ok) throw new Error('Could not ' + (options ? 'save' : 'load') + ' the fix preference.');
       return reply.json();
     });

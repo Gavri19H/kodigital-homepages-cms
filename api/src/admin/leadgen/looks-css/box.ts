@@ -88,13 +88,14 @@ function load() {
   }).catch(function (error) { loaded = false; status.textContent = error.message; });
 }
 details.addEventListener('toggle', function () { if (details.open && !loaded) load(); });
+function typed() { return String(area.value == null ? '' : area.value); }
 save.addEventListener('click', function () {
-  var text = String(area.value == null ? '' : area.value);
+  var text = typed();
   save.disabled = true;
   status.textContent = 'Saving…';
   plan({ customStyling: text.trim() === '' ? null : text })
     .then(function (reply) { return sendAll((reply && reply.requests) || []); })
-    .then(function () { save.disabled = false; status.textContent = 'Saved.'; })
+    .then(function () { save.disabled = false; status.textContent = typed() === text ? 'Saved.' : ''; })
     .catch(function (error) { save.disabled = false; status.textContent = error.message; });
 });`,
 };

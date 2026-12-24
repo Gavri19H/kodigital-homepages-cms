@@ -333,7 +333,8 @@ export function themeToApplySnippet(): string {
   var themeStep = null;
   // The page's saves; this code also runs without a page around it.
   function themeWrites() {
-    return typeof window !== 'undefined' && window.__LG_LOOK_SAVES__ || { enqueue: function (save) { return save(); }, fetch: fetch };
+    return typeof window !== 'undefined' && window.__LG_LOOK_SAVES__ ||
+      { enqueue: function (save) { return save(); }, fetch: function (url, init) { return fetch(url, init); } };
   }
   function readToApply(url, what) {
     return themeWrites().fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {

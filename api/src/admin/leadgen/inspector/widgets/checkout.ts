@@ -309,7 +309,8 @@ const script = String.raw`
     });
   }
   function request(path, options) {
-    return fetch(api + path, options).then(function (reply) {
+    var saves = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.lookSaves;
+    return (saves ? saves.fetch(api + path, options) : fetch(api + path, options)).then(function (reply) {
       if (reply.ok) return reply.json().then(function (body) {
         return { body: body, etag: reply.headers.get('ETag') };
       });

@@ -181,7 +181,7 @@ export function screenHostScript(inStudio: boolean): string {
       if (status) {
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) {
-              return saves && (failure.message === saves.unconfirmed || failure.message === saves.missed)
+              return saves && (failure.message === saves.unconfirmed || failure.message === saves.missed || failure.partly)
                 ? failure.message : 'Could not save: ' + failure.message;
             }).join(' ')
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';

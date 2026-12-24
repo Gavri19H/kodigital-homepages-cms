@@ -1273,6 +1273,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (session && session !== primary) flushSession(session);
     // A second panel may have just saved the same record. Show its changes
     // alongside local edits (e.g. Templates' card and Page frame's width).
+    if (saved && prior && prior.saving && name !== primaryOwner) {
+      // Its own save still waits. What it sends and what was typed since stand on the record as it is stored now.
+      var typed = cloneRecord(saved), sent;
+      prior.saves.forEach(function (slot) {
+        sent = cloneRecord(saved);
+        slot.sent.forEach(function (path) { writePath(sent, path, readPath(slot.record, path), saved); });
+        slot.snapshot = cloneRecord(saved);
+        slot.record = sent;
+      });
+      Array.from(changedPaths(prior, prior.record, prior.record, prior.paths).keys()).concat(prior.saving.sent).forEach(function (path) {
+        writePath(typed, path, readPath(prior.record, path), saved);
+      });
+      prior.snapshot = cloneRecord(sent);
+      prior.record = typed;
+    }
     if (saved && prior && prior.paths.size && !prior.saving && name !== primaryOwner) {
       var draft = cloneRecord(saved);
       changedPaths(prior, prior.record, prior.record, prior.paths).forEach(function (_, path) {
@@ -1770,7 +1785,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var changed = new Map();
     writes.forEach(function (write, initial) {
       var path = pathForRecord(record, write.path, write.bound);
-      if (path !== undefined && JSON.stringify(readPath(effective, path)) !== JSON.stringify(readPath(baseline.snapshot, initial))) {
+      if (path === undefined) return;
+      var value = JSON.stringify(readPath(effective, path));
+      // Put back while a save of it is still on its way: that is a change too, whichever way that save ends.
+      if (value !== JSON.stringify(readPath(baseline.snapshot, initial)) || (owner.saving && owner.saves.some(function (slot) {
+        return slot.sent.indexOf(path) !== -1 && value !== JSON.stringify(readPath(slot.record, path));
+      }))) {
         changed.set(path, write);
       }
     });
@@ -1848,8 +1868,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function overtake(name, path, value) {
     var owner = providers[name], session = sessions[name];
     if (!owner || !owner.record) return;
-    [owner, owner.saving].forEach(function (held) {
-      if (held) { held.paths.delete(path); writePath(held.snapshot, path, value); }
+    [owner].concat(owner.saves || []).forEach(function (held) {
+      held.paths.delete(path);
+      writePath(held.snapshot, path, value);
+      if (held !== owner) writePath(held.record, path, value);
     });
     writePath(owner.record, path, value);
     if (!session || session.owner !== owner) return;
@@ -1890,14 +1912,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!change) return;
     // New edits (including a revert) are relative to the submitted record.
     // Keep the old baseline until the provider acknowledges this write.
-    owner.saving = { snapshot: owner.snapshot, paths: owner.paths };
+    // Every press has its own place in owner.saves; a later one also carries what an earlier one hasn't stored yet.
+    var last = owner.saving;
+    var slot = { snapshot: last ? cloneRecord(last.snapshot) : owner.snapshot, paths: new Map(last ? last.paths : []),
+      record: cloneRecord(change.record), sent: change.paths };
+    owner.paths.forEach(function (write, path) { slot.paths.set(path, write); });
+    owner.saves = (owner.saves || []).concat(slot);
+    owner.saving = slot;
     owner.snapshot = cloneRecord(change.record);
     owner.record = cloneRecord(change.record);
     owner.paths = new Map();
     rebaseProvider(owner);
     return start.then(function () {
       var saves = window.__LG_INSPECTOR__.lookSaves;
-      if (saves && (halted() || saves.stopped())) throw new Error(saves.missed);
+      if (saves && (halted() || saves.stopped())) throw Object.assign(new Error(saves.partly(report.saved, [owner.name])), { partly: report.saved.length > 0 });
       var record = change.record;
       // A page-frame setting stored as a look: a missing field is no reset to the server, null is (write-through.ts takeCleared).
       if (owner.name === 'frame') change.paths.forEach(function (path) {
@@ -1907,11 +1935,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       });
       return owner.provider.write(record, change.paths);
     }).then(function () {
-      owner.saving = null;
       report.saved.push(owner.name);
+      owner.saves.splice(owner.saves.indexOf(slot), 1);
+      if (owner.saving !== slot) {
+        owner.saves.forEach(function (later) {
+          slot.sent.forEach(function (path) { writePath(later.snapshot, path, readPath(slot.record, path), slot.record); });
+        });
+        return;
+      }
+      owner.saving = null;
       var session = sessions[owner.name];
       if (session && session.owner === owner && !session.state.touched.size) showOwner(owner.name, startSession(owner));
     }, function (error) {
+      // A later save of the same record holds these edits as well.
+      if (owner.saving !== slot) { owner.saves.splice(owner.saves.indexOf(slot), 1); throw error; }
       var session = sessions[owner.name];
       if (session && session.owner !== owner) session = null;
       // What a half-stored write did store is the new baseline: a value put back since is a change again.
@@ -1927,6 +1964,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       pending.forEach(function (_, path) { writePath(restored, path, readPath(owner.record, path), owner.saving.snapshot); });
       owner.snapshot = owner.saving.snapshot;
       owner.saving = null;
+      owner.saves = [];
       owner.record = restored;
       owner.paths = pending;
       rebaseProvider(owner, session && session.state.touched);
@@ -1945,9 +1983,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         function failed(error) {
           if (saves && (timedOut || saves.stopped()) && report.failed.length) return;
           if (error.timedOut) timedOut = true;
-          report.failed.push({ owner: name, message: String(error && error.message || error) });
+          var failure = { owner: name, message: String(error && error.message || error) };
+          if (error && error.partly) failure.partly = true;
+          report.failed.push(failure);
         }
-        if (!saves || (options && options.inTurn)) {
+        if (!(options && options.start) && (!saves || (options && options.inTurn))) {
           next = next.then(function () { return saveOwner(providers[name], report, Promise.resolve(), halted); }).catch(failed);
         } else {
           // Snapshot the pressed fields now. Only the transport waits for its turn.
@@ -1957,6 +1997,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       });
       return next.then(function () { publishChanges(); return report; });
     }
+    // The caller has its own turn and pressed now: the fields are copied here, and start lets them go out.
+    if (options && options.start) return submit(options.start);
     if (!saves) return saveQueue = saveQueue.then(function () { return submit(Promise.resolve()); });
     if (options && options.inTurn) return submit(Promise.resolve());
     var begin;

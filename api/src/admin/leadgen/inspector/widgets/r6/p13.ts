@@ -30,7 +30,9 @@ const shared = String.raw`
   }
   function p13Clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
   function p13Json(url, init) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, init || {}))
+    var saves = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.lookSaves;
+    init = Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, init || {});
+    return (saves ? saves.fetch(url, init) : fetch(url, init))
       .then(function (reply) {
         if (!reply.ok) throw new Error('HTTP ' + reply.status);
         return reply.json().then(function (body) { return { body: body, etag: reply.headers && reply.headers.get ? reply.headers.get('ETag') : null }; });

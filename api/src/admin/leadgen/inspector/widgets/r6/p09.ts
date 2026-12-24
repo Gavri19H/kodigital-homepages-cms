@@ -106,7 +106,9 @@ const script = String.raw`
   function p09Request(path, options) {
     // A page without fetch reports a failed read (the row's own message), never a broken panel.
     return new Promise(function (resolve) {
-      resolve(fetch('/api/admin/leadgen' + path, Object.assign({ credentials: 'same-origin' }, options || {})));
+      var saves = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.lookSaves, url = '/api/admin/leadgen' + path;
+      var init = Object.assign({ credentials: 'same-origin' }, options || {});
+      resolve(saves ? saves.fetch(url, init) : fetch(url, init));
     }).then(function (reply) {
       return reply.text().then(function (text) {
         var body = null;

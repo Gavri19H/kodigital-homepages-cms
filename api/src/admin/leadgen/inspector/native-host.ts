@@ -89,7 +89,7 @@ function nativeOwnersScript(page: NativePage): string {
   function request(url, method, body) {
     var init = { method: method || 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
-    return fetch(url, init).then(function (res) {
+    return (inspector.lookSaves ? inspector.lookSaves.fetch(url, init) : fetch(url, init)).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (json) {
         if (!res.ok) throw new Error(json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').');
         return json;

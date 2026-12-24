@@ -77,6 +77,15 @@ export function pageSaves(inspector: any) {
     try { return await Promise.race([send(controller?.signal), limit]); }
     finally { if (typeof clearTimeout === "function") clearTimeout(timer!); }
   }
+  // One Save, several records: names the ones that are stored and the ones that are not.
+  function partly(saved: string[], left: string[]) {
+    const names: Record<string, string> = { section: "The section", frame: "The funnel layout", theme: "The shared theme", variant: "The funnel version" };
+    const settings = "The funnel settings";
+    const label = (owner: string) => names[owner] ?? settings;
+    const open = [...new Set(left.map(label))], done = [...new Set(saved.map(label))].filter(name => !open.includes(name));
+    return done.length ? done.map(name => name + (name === settings ? " are saved." : " is saved."))
+      .concat(open.map(name => name + (name === settings ? " were not saved." : " was not saved."))).join(" ") : missed;
+  }
   // Only compare the submitted keys of a merge. A null clears a stored key.
   function matches(record: any, patch: any): boolean {
     if (patch == null) return record == null;
@@ -90,17 +99,22 @@ export function pageSaves(inspector: any) {
       const response = await fetch(url, { ...init, signal });
       if (!response.text) return response;
       const text = await response.text();
-      return { ok: response.ok, status: response.status, statusText: response.statusText, headers: response.headers,
-        text: async () => text, json: async () => JSON.parse(text) };
+      const read = { ok: response.ok, status: response.status, statusText: response.statusText, headers: response.headers,
+        text: async () => text, json: async () => JSON.parse(text), clone: () => read };
+      return read;
     });
   }
   async function confirmWrite(url: string, init: RequestInit) {
     const sent = init.body ? JSON.parse(String(init.body)) : {};
+    // The server stores a name without outer spaces.
+    for (const key of ["name", "funnel_name", "quote_name"]) if (typeof sent[key] === "string") sent[key] = sent[key].trim();
+    const template = /^(.*\/frame-template-records)\/([^/]+)$/.exec(url);
     const move = url.includes("/dyn/looks-move/");
-    const duplicate = url.endsWith("/duplicate");
+    const duplicate = /\/funnels\/[^/]+\/duplicate$/.test(url);
     const board = duplicate && JSON.parse(document.getElementById("lg-board-data")!.textContent || "{}");
     const readUrl = duplicate ? "/api/admin/leadgen/quotes/" + encodeURIComponent(board.quote_public_id) + "/funnels"
       : sent.looks && url.endsWith("/theme") ? url + "?looks=1"
+      : template ? template[1]!
       : move ? url.replace("/dyn/looks-move/", "/funnels/") + "/engine"
       : url.replace(/\/apply-template$/, "").replace(/\/funnel-order$/, "/funnels");
     // The frame editor shows values from looks too. A plan clearing a field needs the stored frame.
@@ -111,6 +125,10 @@ export function pageSaves(inspector: any) {
     if (!reply.ok) throw new Error(unconfirmed);
     const data = await reply.json();
     if (!data || typeof data !== "object") throw new Error(unconfirmed);
+    if (template) {
+      const row = data.items.find((item: any) => item.public_id === decodeURIComponent(template[2]!));
+      return (init.method === "DELETE" ? !row : row && matches(row, sent)) ? { ok: true, json: async () => ({ item: row }) } : null;
+    }
     if (/\/themes\/[^/]+$/.test(url) && !data.item) throw new Error(unconfirmed);
     if (init.method === "DELETE") return null;
     if (move) return data.dyn_engine ? reply : null;
@@ -118,7 +136,8 @@ export function pageSaves(inspector: any) {
       const target = sent.variant_id ? data.variants.find((v: any) => v.public_id === sent.variant_id) : data;
       return target.frame_template_id === sent.template_id ? reply : null;
     }
-    if (sent.order) return matches(data.items.map((row: any) => row.public_id), sent.order) ? reply : null;
+    // The list comes by row number; the board shows display_order.
+    if (sent.order) return matches(data.items.sort((a: any, b: any) => (a.display_order || a.id) - (b.display_order || b.id)).map((row: any) => row.public_id), sent.order) ? reply : null;
     if (duplicate) {
       const source = data.items.find((item: any) => url.endsWith("/" + item.public_id + "/duplicate"));
       const copies = data.items.filter((item: any) => item.funnel_name === source.funnel_name + " (copy)" &&
@@ -151,7 +170,16 @@ export function pageSaves(inspector: any) {
       const stored = data.frame_record && JSON.parse(data.frame_record.frame_config_json);
       return [stored, data.frame_config].some(value => matches(value, frame) && matches(frame, value)) ? reply : null;
     }
-    return matches(data.item ?? data, sent) ? reply : null;
+    // A quiz answers with its template's public id and takes the row number as well.
+    if (typeof sent.default_template_id === "number") {
+      const records = await receive("/api/admin/leadgen/frame-template-records", { credentials: "same-origin", headers });
+      const row = (await records.json()).items.find((item: any) => item.id === sent.default_template_id);
+      if (row && data.default_template_id !== row.id) sent.default_template_id = row.public_id;
+    }
+    if (matches(data.item ?? data, sent)) return reply;
+    // Elsewhere the server may store a value in its own form: a difference is no proof that nothing arrived.
+    if (!/\/(funnels|quotes|variants|themes)\/[^/]+$|\/check-preference$/.test(url)) throw new Error(unconfirmed);
+    return null;
   }
   async function saveFetch(url: string, init: RequestInit = {}) {
     const write = init.method && init.method !== "GET" && !url.endsWith("/looks/plan") &&
@@ -173,7 +201,7 @@ export function pageSaves(inspector: any) {
     }
   }
   const saves = { enqueue, request, fetch: saveFetch, busy: () => !!tail, finished: () => finished, stopped: () => !!active?.stopped,
-    unconfirmed, missed, gone, matches };
+    unconfirmed, missed, partly, gone, matches };
   const page = typeof window === "undefined" ? inspector : window;
   page.__LG_LOOK_SAVES__ ??= inspector.lookSaves ?? saves;
   return (inspector.lookSaves = page.__LG_LOOK_SAVES__) as typeof saves;
@@ -182,7 +210,7 @@ export function pageSaves(inspector: any) {
 // Islands can also run on their own. Resolve at the press because the inspector boots last.
 export const SAVE_ACCESS = `
   function pageWrites() {
-    return window.__LG_LOOK_SAVES__ || { enqueue: function (save) { return save(); }, fetch: fetch };
+    return window.__LG_LOOK_SAVES__ || { enqueue: function (save) { return save(); }, fetch: function (url, init) { return fetch(url, init); } };
   }
 `;
 
@@ -300,16 +328,24 @@ export function lookPanelScript(): string {
   }
   var ctx = null;
   function plan(body) { return call('POST', api + '/looks/plan', Object.assign({ scope: ctx.scope, targetId: ctx.targetId }, body)); }
+  function ownerOf(r) { return r.url.endsWith('/frame') ? 'frame' : r.url.indexOf('/themes/') !== -1 ? 'theme' : 'funnel-theme'; }
   function sendAll(requests, role) {
+    var done = [];
     return requests.reduce(function (chain, r) {
       return chain.then(function () {
-        return call(r.method, r.url, r.body, r.headers).then(function () {}, function (error) {
+        var owner = ownerOf(r);
+        return call(r.method, r.url, r.body, r.headers).then(function () { done.push(owner); }, function (error) {
+          if (error.message === saves.missed) error.message = saves.partly(done, [owner]);
           if (!error.timedOut) throw error;
           return plan({ role: role, confirm: true }).then(function (current) {
             if (!current || !('stored' in current)) throw new Error(saves.unconfirmed);
             var sent = (r.body.looks || r.body.theme_json && r.body.theme_json.looks || {})[role];
-            if (r !== requests[requests.length - 1] || !saves.matches(current.stored, sent) ||
-              (r.body.theme_json && !saves.matches(sent, current.stored))) throw new Error(saves.missed);
+            if (!saves.matches(current.stored, sent) || (r.body.theme_json && !saves.matches(sent, current.stored))) {
+              throw new Error(saves.partly(done, [owner]));
+            }
+            // Stored, but nothing more goes out after a timeout: the rest of this save is still to be sent.
+            var next = requests[requests.indexOf(r) + 1];
+            if (next) throw new Error(saves.partly(done.concat(owner), [ownerOf(next)]));
             return current;
           }, function () { throw new Error(saves.unconfirmed); });
         });

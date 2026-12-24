@@ -5486,7 +5486,7 @@ ${ENGINE_WAY_SCRIPT}
       var body = collectSection();
       var submitted = JSON.stringify(body);
       options.body = submitted;
-      if (!savedSectionBody) { return fetch(url, options); }
+      if (!savedSectionBody) { return inspectorApi.lookSaves ? inspectorApi.lookSaves.fetch(url, options) : fetch(url, options); }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
       Object.keys(body).forEach(function (key) {
@@ -5508,7 +5508,7 @@ ${ENGINE_WAY_SCRIPT}
         }
       }
       options.body = JSON.stringify(body);
-      return fetch(url, options).then(function (reply) {
+      return (inspectorApi.lookSaves ? inspectorApi.lookSaves.fetch(url, options) : fetch(url, options)).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
@@ -18135,7 +18135,10 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       return;
     }
     var wasDirty = dirty;
-    fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+    // Read and written in one turn of the page's saves: another save of the same layout can't fall in between.
+    var saves = typeof window !== 'undefined' && window.__LG_LOOK_SAVES__ ||
+      { enqueue: function (job) { return job(); }, fetch: function (url, init) { return fetch(url, init); } };
+    saves.enqueue(function () { return saves.fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json' }
     }).then(function (r) {
@@ -18146,7 +18149,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         return null;
       }
       var merged = mergeFrameGroups(res.body ? res.body.frame_config : null, group);
-      return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+      return saves.fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
         method: 'PUT',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -18158,8 +18161,10 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
           showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
           return;
         }
-        finishMoveToFrame(qid, funnel, wasDirty);
+        return true;
       });
+    }); }).then(function (moved) {
+      if (moved) { finishMoveToFrame(qid, funnel, wasDirty); }
     }).catch(function () {
       showRefusal('Funnel-layout save failed — the element stays in this Section.');
     });
@@ -22326,11 +22331,11 @@ ${inspector ? "" : `
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
       var isNew = !state.public_id;
       var url = isNew ? '/api/admin/leadgen/sections' : '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
-      ${inspector ? "submitInspectorSection" : "submitClassicSection"}(url, {
+      ${inspector ? "var sent = {" : "submitClassicSection(url, {"}
         method: isNew ? 'POST' : 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
-      }).then(function (r) {
+      }${inspector ? ";\n      submitInspectorSection(url, sent" : ""}).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok,${inspector ? " status: r.status," : ""} body: j }; });
       }).then(function (res) {
         saveBtn.disabled = false;
@@ -22358,6 +22363,8 @@ ${inspector ? "" : `
         return Promise.resolve(ownerSave).then(function (complete) {
           saveBtn.disabled = false;
           res.ownersPending = complete === false;
+          // What was typed after the press is not in this save: the mark stays, and the page doesn't open again.
+          if (dirty || sectionLooksChanged(savedSectionBody || JSON.parse(sent.body))) { markDirty(); res.ownersPending = true; }
           return res;
         });
       }).then(function (res) {
@@ -22455,8 +22462,8 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   // Save stays off while nothing has changed, as the changes panel says. Some controls
   // (the headline strip) change the section without marking it dirty, so the served
   // fields and the section model are also compared with the section as opened.
-  function sectionLooksChanged() {
-    if (!savedSectionBody) { return true; }
+  function sectionLooksChanged(saved) {
+    if (!saved) { return true; }
     function value(id) { var el = document.getElementById(id); return el ? el.value : undefined; }
     var sub = value('lg-section-subheadline');
     var now = {
@@ -22467,7 +22474,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
       design_overrides: state.design_overrides || null
     };
     return Object.keys(now).some(function (key) {
-      return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
+      return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(saved[key]);
     });
   }
   var saveOffUnchanged = false;
@@ -22484,7 +22491,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
     saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
-      ownersChanged() || sectionLooksChanged());
+      ownersChanged() || sectionLooksChanged(savedSectionBody));
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');
   }
