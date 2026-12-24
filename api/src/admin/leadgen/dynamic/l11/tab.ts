@@ -95,6 +95,7 @@ export async function renderConnectorsPanel(
   <style>
     [data-l11-plan] .table-wrapper { max-height: 65vh; overflow: auto; }
     [data-l11-grid] thead th { position: sticky; top: 0; z-index: 1; background: var(--c-bg-alt); }
+    [data-l11-status] { white-space: pre-line; }
     [data-l11-variable] input[readonly][data-dyn-pick-only] { display: none; }
   </style>
   <div class="table-actions">
