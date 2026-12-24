@@ -316,11 +316,17 @@ export const putPopupSettingsRoute: DynAdminRoute = {
       const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: id, area: "popups", json }] });
       if (refused) return c.json(refused, 409);
       const write = await db.prepare(`
-        INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+        INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json)
+        SELECT ?, ?, ? WHERE NOT EXISTS (SELECT value FROM json_each(?) EXCEPT
+          SELECT public_id FROM leadgen_sections WHERE display_mode = 'popup' AND status = 'active')
         ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
         WHERE leadgen_dyn_quote_settings.json <> excluded.json
-      `).bind(id, "popups", json).run();
+      `).bind(id, "popups", json, JSON.stringify(rules.map(rule => rule.popup))).run();
       if (write.meta.changes) c.set("l7SavedQuoteId", id);
+      // Asked again inside the write: a pop-up archived since the check above would leave a rule that names nothing.
+      else if ((await storedPopupRow(db, id))?.json !== json) {
+        return c.json({ error: "A pop-up in this list was removed just now. Reload the page to see the rules." }, 409);
+      }
     }
     return c.json({ saved: true });
   },

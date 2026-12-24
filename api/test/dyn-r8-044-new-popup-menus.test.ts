@@ -214,8 +214,43 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     const part = editor.part("part-button");
     editor.setPart("part-button", { ...part, props: { ...part.props, dyn: { ...part.props.dyn, button_action: { do: "popup_open", popup: id } } } });
     await madeLine().getByRole("button", { name: "Remove it" }).click();
-    await madeLine().getByText(/“Scratch card” stays\. The section ".+" opens it\./).waitFor();
+    await madeLine().getByText(/“Scratch card” stays\. The section ".+" opens it\. Save this section first\./).waitFor();
     expect([await status(id), await rules()]).toEqual(["active", before]);
+  }, 90_000);
+
+  const REMOVE = "**/dyn/l7/new-popup/remove";
+  const active = () => (editor.db.prepare("SELECT public_id FROM leadgen_sections WHERE section_name LIKE 'Scratch card%' AND status = 'active'").all() as Obj[]).map(row => row.public_id);
+
+  it("removed, but the answer is lost: the same entry makes a new one and never links the one that is gone", async () => {
+    const id = await madeAndLeft();
+    let done = false;
+    await editor.page.route(REMOVE, async route => {
+      if (done) return route.fallback();
+      done = true;
+      expect((await editor.call("POST", "/dyn/l7/new-popup/remove", JSON.parse(route.request().postData()!))).status).toBe(200);
+      await route.abort();
+    });
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await madeLine().getByText("No answer from the server. Press again to remove Scratch card.").waitFor();
+    expect(await status(id)).toBe("archived");
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    await editor.save();
+    const linked = editor.part("part-button").props.dyn.button_action.popup;
+    expect([linked === id, active()]).toEqual([false, [linked]]);
+  }, 90_000);
+
+  it("the entry picked while the removal waits: the line ends on one pop-up that is there", async () => {
+    await madeAndLeft();
+    let go = () => {};
+    const waits = new Promise<void>(resolve => { void editor.page.route(REMOVE, route => { resolve(); return new Promise<void>(end => { go = () => { void route.fallback().then(end); }; }); }, { times: 1 }); });
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await waits;
+    await pick("Open scratch card");
+    go();
+    await madeLine().getByText("Scratch card made").waitFor();
+    await editor.save();
+    expect(active()).toEqual([editor.part("part-button").props.dyn.button_action.popup]);
   }, 90_000);
 
   it("a pop-up rule that opens it by itself keeps it", async () => {
@@ -223,7 +258,7 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     const list = (await rules()).map(rule => rule.popup === id ? { ...rule, trigger: { kind: "leave" } } : rule);
     expect((await editor.call("PUT", `/dyn/l7/settings?quote=${editor.ids.quote}`, { rules: list })).status).toBe(200);
     await madeLine().getByRole("button", { name: "Remove it" }).click();
-    await madeLine().getByText("“Scratch card” stays. A pop-up rule of this funnel opens it by itself.").waitFor();
+    await madeLine().getByText("“Scratch card” stays. A pop-up rule of this funnel opens it.").waitFor();
     expect([await status(id), await rules()]).toEqual(["active", list]);
   }, 90_000);
 });
@@ -282,6 +317,23 @@ describe.each([1280, 390])("no answer while a pop-up is made, at %i", width => {
     await pick("Open scratch card");
     await madeLine().getByText("Scratch card made").waitFor();
     expect(cards()).toEqual([{ public_id: (await rules()).at(-1)!.popup, status: "active" }]);
+  }, 90_000);
+
+  it("a colleague's pop-up of the same name, made in the same moment, is left alone", async () => {
+    await button(width);
+    let theirs = "";
+    await editor.page.route("**/api/admin/leadgen/sections", async route => {
+      if (route.request().method() !== "POST" || theirs) return route.fallback();
+      const body = JSON.parse(route.request().postData()!);
+      expect((await editor.call("POST", "/sections", body)).status).toBeLessThan(300);
+      body.content_json.components[0].question_id = "q_colleague";
+      theirs = JSON.parse((await editor.call("POST", "/sections", body)).text).public_id;
+      await route.abort();
+    });
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    expect((await rules()).at(-1)!.popup).not.toBe(theirs);
+    expect(cards().map(card => card.status)).toEqual(["active", "active"]);
   }, 90_000);
 
   it("the line stays dead after the rule was stored: nothing is taken back, the same pick goes on with it", async () => {

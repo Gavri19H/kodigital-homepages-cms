@@ -8,10 +8,10 @@ declare module "hono" {
 
 /** Sections and settings that name the pop-up ?1. Its own section and its funnel's own rule list (?2) don't count. */
 const NAMED = `
-  SELECT 'The section "' || section_name || '" opens it' AS place FROM leadgen_sections
+  SELECT 'The section "' || section_name || '" opens it' AS place, public_id AS section FROM leadgen_sections
     WHERE public_id <> ?1 AND (instr(content_json, ?1) > 0 OR instr(COALESCE(dyn_json, ''), ?1) > 0)
   UNION ALL
-  SELECT CASE WHEN s.quote_id = ?2 THEN 'This funnel''s settings name it' ELSE 'The funnel "' || q.quote_name || '" uses it' END
+  SELECT CASE WHEN s.quote_id = ?2 THEN 'This funnel''s settings name it' ELSE 'The funnel "' || q.quote_name || '" uses it' END, NULL
     FROM leadgen_dyn_quote_settings s JOIN leadgen_quotes q ON q.id = s.quote_id
     WHERE instr(s.json, ?1) > 0 AND NOT (s.quote_id = ?2 AND s.area = 'popups')`;
 
@@ -31,12 +31,17 @@ export const removeNewPopupRoute: DynAdminRoute = {
     if (!quote || !popup) return c.json({ error: "This pop-up was not found. Nothing was removed." }, 404);
 
     const refuse = (why: string) => c.json({ error: `“${popup.section_name}” stays. ${why}.` }, 409);
-    const { results: places } = await db.prepare(NAMED).bind(popup.public_id, quote.id).all<{ place: string }>();
-    if (places[0]) return refuse(places[0].place);
+    const { results: places } = await db.prepare(NAMED).bind(popup.public_id, quote.id).all<{ place: string; section: string | null }>();
+    // The section open in the editor may have dropped the link already, but not saved that.
+    if (places[0]) return refuse(places[0].place + (places[0].section !== null && places[0].section === body?.["section"] ? ". Save this section first" : ""));
     const stored = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'popups'").bind(quote.id).first<{ json: string }>();
     const saved = parseJsonColumn(stored?.json ?? null);
-    const { rules } = validatePopups(saved).length ? { rules: [] } : saved as PopupsSettings;
-    if (rules.some(rule => rule.popup === popup.public_id && rule.trigger.kind !== "manual")) return refuse("A pop-up rule of this funnel opens it by itself");
+    if (stored && validatePopups(saved).length) return refuse("The pop-up rules of this funnel can't be read, so nobody can tell whether one opens it");
+    const { rules } = stored ? saved as PopupsSettings : { rules: [] };
+    // The menus write "menu-…" rules that open nothing by themselves. Any other rule was made or changed by a person.
+    if (rules.some(rule => rule.popup === popup.public_id && !(rule.id.startsWith("menu-") && rule.trigger.kind === "manual"))) {
+      return refuse("A pop-up rule of this funnel opens it");
+    }
 
     const kept = rules.filter(rule => rule.popup !== popup.public_id);
     const drops = kept.length < rules.length;

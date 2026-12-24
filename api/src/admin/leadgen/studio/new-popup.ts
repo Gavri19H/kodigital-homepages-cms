@@ -16,6 +16,8 @@ export const newPopupScript = String.raw`
   var made = {}, byId = {}, busy = false;
   // Its rule had no answer and could not be read again: the next pick of the same entry goes on with it.
   var halfMade = {};
+  // Its removal is under way, or had no answer: never linked again before the server said what is true.
+  var leaving = {};
 
   function request(path, method, body) {
     return fetch(admin + path, { method: method || 'GET', credentials: 'same-origin',
@@ -114,9 +116,16 @@ export const newPopupScript = String.raw`
           if (!error.unsure) throw error;
           return request(settings(quote)).then(function (now) {
             var known = before.popups.map(function (row) { return row.section_public_id; });
-            var found = now.popups.filter(function (row) { return row.name === name && known.indexOf(row.section_public_id) === -1; })[0];
+            var rows = now.popups.filter(function (row) { return row.name === name && known.indexOf(row.section_public_id) === -1; });
+            // A colleague can make one of the same name in the same moment: ours holds the part made here, by its own id.
+            return Promise.all(rows.map(function (row) { return request('sections/' + encodeURIComponent(row.section_public_id)); }));
+          }).then(function (sections) {
+            var found = sections.filter(function (item) {
+              var first = ((item.content_json || {}).components || [])[0];
+              return first && first.question_id === components[0].question_id;
+            })[0];
             if (!found) throw new Error('No answer from the server. Nothing was made. Try again.');
-            return { public_id: found.section_public_id, section_name: found.name };
+            return found;
           });
         });
       });
@@ -152,7 +161,7 @@ export const newPopupScript = String.raw`
       });
     });
   }
-  function remove(popup) { return request('dyn/l7/new-popup/remove', 'POST', { quote: popup.quote, popup: popup.id }); }
+  function remove(popup) { return request('dyn/l7/new-popup/remove', 'POST', { quote: popup.quote, popup: popup.id, section: state.public_id }); }
 
   // host: the line under the menu. Resolves to { id, name }, or null when nothing was made (the line says why).
   inspectorApi.studio.newPopup = function (kind, partId, quote, host) {
@@ -161,12 +170,8 @@ export const newPopupScript = String.raw`
     if (made[key]) return Promise.resolve(made[key]);
     busy = true;
     say(host, 'Making the ' + kinds[kind].name.toLowerCase() + '…');
-    return (halfMade[key] ? Promise.resolve(halfMade[key]) : funnelOf(quote).then(function (id) { return create(kind, id, host); })).then(function (popup) {
-      halfMade[key] = popup;
-      return giveRule(kind, popup).then(function () { delete halfMade[key]; return popup; }, function (error) {
-        if (!error.unsure) delete halfMade[key];
-        throw error;
-      });
+    return Promise.resolve(leaving[key] && stillThere(key)).then(function (back) {
+      return back ? Promise.resolve(back) : make(kind, key, quote, host);
     }).then(function (popup) {
       made[key] = byId[popup.id] = popup;
       popup.key = key;
@@ -177,6 +182,24 @@ export const newPopupScript = String.raw`
       return null;
     }).then(function (popup) { busy = false; return popup; });
   };
+  // Asks once more to take it back. Gives null when it is gone, the pop-up when the server keeps it.
+  function stillThere(key) {
+    var popup = leaving[key];
+    return popup.removal.catch(function () { return remove(popup); }).then(function () { delete leaving[key]; return null; }, function (error) {
+      if (error.unsure) throw error;
+      delete leaving[key];
+      return popup;
+    });
+  }
+  function make(kind, key, quote, host) {
+    return (halfMade[key] ? Promise.resolve(halfMade[key]) : funnelOf(quote).then(function (id) { return create(kind, id, host); })).then(function (popup) {
+      halfMade[key] = popup;
+      return giveRule(kind, popup).then(function () { delete halfMade[key]; return popup; }, function (error) {
+        if (!error.unsure) delete halfMade[key];
+        throw error;
+      });
+    });
+  }
   // After the pick: where to fill it in. The open section keeps its unsaved edits, so it opens beside it.
   inspectorApi.studio.newPopupMade = function (popup, host) {
     say(host, popup.name + ' made. Save this section to keep the link. ');
@@ -198,13 +221,22 @@ export const newPopupScript = String.raw`
       // of everything that is stored, and refuses.
       if (inDraft(id)) { say(host, popup.name + ' stays. This section opens it.'); return; }
       press.disabled = true;
-      remove(popup).then(function () {
-        delete made[popup.key];
+      // From here on it can be gone, also when no answer comes: the same entry makes a new one, or asks first.
+      delete made[popup.key];
+      leaving[popup.key] = popup;
+      popup.removal = remove(popup);
+      popup.removal.then(function () {
+        if (leaving[popup.key] === popup) delete leaving[popup.key];
         delete byId[id];
-        say(host, popup.name + ' removed.');
-      }).catch(function (error) {
-        if (!error.unsure) { say(host, error.message); return; }
+        say(host, inDraft(id) ? popup.name + ' was removed before this section opened it again. Pick the action once more.' : popup.name + ' removed.');
+      }, function (error) {
+        if (!error.unsure) {
+          if (leaving[popup.key] === popup) { delete leaving[popup.key]; made[popup.key] = popup; }
+          say(host, error.message);
+          return;
+        }
         // Pressing again is safe: what is gone already is answered as removed.
+        if (press.parentNode !== host) return; // the same entry was picked meanwhile and has its own line
         press.disabled = false;
         host.firstChild.textContent = 'No answer from the server. Press again to remove ' + popup.name + '. ';
       });
