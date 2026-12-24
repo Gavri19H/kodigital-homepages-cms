@@ -869,6 +869,24 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
     }
+    // A picture's width counts once, on its box, which the picture fills; the box never gets wider than its place. As with a field, it
+    // stands in the middle unless a side was chosen: here at any level, by the box of its part, or in the older Alignment, which the page
+    // writes on the picture itself (r6-p05/picture-display.ts).
+    if (def.id === "picture" && el.sel === ".lg-image-block") {
+      decls = decls.flatMap(([p, v]): Decl[] => p === "margin-left" || p === "margin-right" ? [[`--lg-picture-${p.slice(7)}`, v], [p, v]] : [[p, v]]);
+      if (c.has("size.width")) {
+        if (!c.ownMaxWidth) decls = [...decls, ["max-width", "100%"]];
+        decls = [...decls, ...(["left", "right"] as const).filter(edge => !c.has(`place.${edge}`)).map((edge): Decl =>
+          [`margin-${edge}`, `var(--lg-picture-${edge},var(--lg-slot-${edge},var(--lg-older-${edge},auto)))`])];
+        // As the server writes it, and as a browser writes it back after a script changed the style.
+        for (const [edge, written, back] of [["left", "0 auto", "0px auto"], ["right", "auto 0", "auto 0px"]] as const) {
+          const older = `:has(:is([style*="margin-inline:${written}"],[style*="margin-inline: ${back}"]))`;
+          out.push(rule(forms(scope, { ...el, sel: el.sel + older }, partScope), [[`--lg-older-${edge}`, "0"]]));
+        }
+      }
+    } else if (def.id === "picture" && el.inner && c.has("size.width") && !/^(auto|fit)$/.test(String(c.get("size.width")))) {
+      decls = decls.map(([p, v]): Decl => [p, p === "width" ? "100%" : v]);
+    }
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
