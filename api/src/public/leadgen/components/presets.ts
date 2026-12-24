@@ -2617,6 +2617,7 @@ const VEHICLE_TEXT_PLACEHOLDER: Record<VehicleSourceConfig["asks"], string> = {
 // normal Continue (validation, then the next page). Any other Section: the box
 // alone.
 function vehicleTextInput(
+  node: LeadgenComponentNode,
   asks: VehicleSourceConfig["asks"],
   hidden: boolean,
   design: DefaultFunnelDesign,
@@ -2624,9 +2625,17 @@ function vehicleTextInput(
 ): string {
   const ph = esc(VEHICLE_TEXT_PLACEHOLDER[asks]);
   const h = hidden ? " hidden" : "";
+  // A dragged width isn't one of the named sizes the root is drawn with, so the box takes it itself, as the list does. A hidden
+  // box can't get a display of its own (that would show it), and auto margins do nothing without one: its side is counted out.
+  const dragged = !VEHICLE_CARD_TYPES.has(node.type) && typeof node.design_overrides?.size?.width === "object"
+    ? sizeStyleEntries(node, ctx).width : undefined;
+  const align = node.layout?.align;
+  const width = dragged === undefined ? "" : style({ width: dragged, ...(hidden
+    ? { "margin-left": align === "start" ? "0" : `max(0px,(100% - ${dragged})${align === "end" ? "" : "/2"})` }
+    : widthCenteringEntries(dragged, { block: true, align })) });
   return (
     `<input class="lg-input lg-vehicle-text" type="text" data-lg-input data-lg-vtext` +
-    ` maxlength="${VEHICLE_TYPED_ANSWER_MAX}" placeholder="${ph}" aria-label="${ph}" autocomplete="off"${h}>` +
+    ` maxlength="${VEHICLE_TYPED_ANSWER_MAX}" placeholder="${ph}" aria-label="${ph}" autocomplete="off"${width}${h}>` +
     (ctx?.continue_mode === "auto_advance"
       ? `<button type="button" class="lg-btn lg-continue" data-lg-vgo${buttonStyleAttrs(design, { fill: true })}${h}>` +
         `<span class="lg-btn-label">Continue</span></button>`
@@ -2720,7 +2729,7 @@ function renderVehicleQuestion(
   if (data === null) {
     return (
       labelLine(node) +
-      `<div class="lg-vehicle"${hydration(node)}${root}>${vehicleTextInput(cfg.asks, false, design, ctx)}${slot}</div>` +
+      `<div class="lg-vehicle"${hydration(node)}${root}>${vehicleTextInput(node, cfg.asks, false, design, ctx)}${slot}</div>` +
       fieldHelperLine(node)
     );
   }
@@ -2775,7 +2784,7 @@ function renderVehicleQuestion(
   // Year / Model: no choices in the page — the engine fills them from the
   // picked make's file. The Studio canvas / preview passes a sample make
   // (data.sample, Toyota) so the operator sees real choices, with a note.
-  const text = vehicleTextInput(cfg.asks, true, design, ctx);
+  const text = vehicleTextInput(node, cfg.asks, true, design, ctx);
   const sample = data.sample;
   const sampleName = vehicleSampleName(data);
   const note =
