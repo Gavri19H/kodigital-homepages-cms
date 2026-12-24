@@ -1,5 +1,6 @@
 // S0-0145: Google Analytics never gets personal data. What a field reads decides, not only what it is called.
 // The real events route and sender, with a fake collector in place of Google.
+import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -153,6 +154,7 @@ describe("S0-0177 a page address on its way to Google Analytics", () => {
     ["as a mail address under any name", "?ref=pat%40example.com&b=2", "?b=2"],
     ["as a mail address without a name", "?pat@example.com", ""],
     ["as a mail address in a campaign parameter", "?utm_term=pat%40example.com&utm_source=x", "?utm_source=x"],
+    ["in the path", "/for/pat%2540example.com?a=1", "/for?a=1"],
     ["in a link inside the link", "?next=https%3A%2F%2Fsite.example%2F%3Ffirst_name%3DPat&b=2", "?b=2"],
     ["beside a broken escape", "?a=100%&email=Pat&utm_source=x", "?a=100%&utm_source=x"],
   ])("leaves out personal data %s", async (_where, from, to) => {
@@ -208,5 +210,35 @@ describe("S0-0193 a page address on its way to any partner", () => {
     setting("flow", { v: 1, prefill: [{ param: "g", question: "answer:goal" }] });
     db.prepare("ALTER TABLE leadgen_funnel_variant_sections RENAME TO gone").run();
     expect(JSON.parse(await sent(partners[2]![1], "?g=walk&b=2"))).toMatchObject({ page: site + "?b=2", page_referrer: from + "?b=2" });
+  });
+});
+
+// S0-0210: a finished value with a mail address stays out of Google Analytics. Meta matches visitors by theirs, on purpose.
+describe("S0-0210 a mail address inside a finished value", () => {
+  const fields = [reads("goal", "answer:goal"), reads("term", "ready:ad_first_term"), reads("lang", "ready:language")];
+  const goal = (text: string) => received(fields, google, "purchase", {}, { "answer:goal": text });
+  it.each(["pat@example.com", "write to pat@example.com today", "pat%2540example.com", "Pat <pat@example.com>"])("doesn't send the plain answer %s", async text => {
+    expect(await goal(text)).toEqual({ lang: "en" });
+  });
+  it("doesn't send it as a campaign value, or in a list or an object", async () => {
+    expect(await received([...fields, reads("ecommerce", "ready:m_ecommerce")], google, "purchase", {}, { "ready:ad_first_term": "pat@example.com",
+      "ready:m_ecommerce": { items: [{ item_name: "pat@example.com" }] } })).toEqual({ goal: "walk more", lang: "en" });
+  });
+  it.each(["@home", "5 @ 10", "VW ID.3", "50% off"])("sends %s", async text => { expect(await goal(text)).toEqual({ goal: text, lang: "en" }); });
+  it.each([
+    ["/start?email=Pat&a=1", "/start?a=1"], ["https://site.example/for/pat@example.com", "https://site.example/for"], ["quotes://open?phone=555", "quotes://open"], ["and/or", "and/or"],
+  ])("sends the link %s as %s", async (from, to) => { expect(await goal(from)).toEqual({ goal: to, lang: "en" }); });
+  it("holds for a plain web address of Google's collector", async () => {
+    const plain: Connector = { id: crypto.randomUUID(), kind: "web", name: "Google", web: { method: "POST", url: "https://www.google-analytics.com/g/collect", headers: [], body: "json" } };
+    expect(JSON.parse(await received(fields, plain, "purchase", {}, { "answer:goal": "pat@example.com" }) as string)).toEqual({ event: "custom", lang: "en" });
+  });
+  it("Meta gets a clean address, and its matching fields and values as before", async () => {
+    const meta: Connector = { id: crypto.randomUUID(), kind: "web", name: "Meta", preset: "facebook_server", web: { ...PRESETS.facebook_server.defaults, url: "https://partner.example/in" } };
+    await vaultPut(bindings().DB, bindings(), { kind: "connector", id: meta.id }, "capi_token", "fixture-key");
+    const address = "https://site.example/for/pat@example.com?email=pat%40example.com&fbclid=x";
+    const body = JSON.parse(await received([reads("em", "ready:account_email", { group: "user_data" }), reads("fn", "ready:m_first_name", { group: "user_data", ...hashed }),
+      reads("note", "answer:goal", { group: "custom" })], meta, "purchase", {}, { "answer:goal": "write to pat@example.com" }, { url: address, referrer: "" }) as string);
+    expect(body.data[0]).toMatchObject({ event_source_url: "https://site.example/for?fbclid=x", custom_data: { note: "write to pat@example.com" } });
+    expect(body.data[0].user_data).toMatchObject({ em: "pat@example.com", fn: createHash("sha256").update("pat").digest("hex") });
   });
 });
