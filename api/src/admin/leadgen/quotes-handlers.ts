@@ -164,6 +164,7 @@ import {
   contrastRatioAA,
   editorThemeJson,
   followTheme,
+  type EffectiveTokens,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -188,6 +189,8 @@ import type {
 // public→admin import edge from serve.ts).
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { savedThemeOf } from "./dynamic/check/saved-theme";
+import { withPreviewProgress } from "./dynamic/l6/preview-progress";
+import { wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import {
   invalidateOnQuoteActivation,
@@ -6194,6 +6197,7 @@ export interface ComposedVariantPreview {
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
   pageMargin?: true;
+  composition?: { effectiveTokens: EffectiveTokens };
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6449,6 +6453,8 @@ export function renderComposedVariantPreview(
     );
   };
 
+  // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
+  const pageMargin = dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true as const };
   if (input.mode === "frame") {
     // Play already asks for this composition. Pass only its header settings, never
     // the rest of the quote (connectors, reporting rules, etc.) into that sandbox.
@@ -6476,8 +6482,7 @@ export function renderComposedVariantPreview(
       config,
       ...(composition ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
-      // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
-      ...(dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true }),
+      ...pageMargin,
     };
   }
 
@@ -6538,6 +6543,8 @@ export function renderComposedVariantPreview(
     html: renderBody(toggleVisibleSection(allSectionsHtml, input.sections, index), index + 1),
     section_count: input.sections.length,
     config,
+    ...pageMargin,
+    ...(composition && { composition }),
   };
 }
 
@@ -6807,7 +6814,8 @@ async function composedVariantPreviewResponse(
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
   // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
   // scripts followed the hidden second one, so an answer's message lost its own look.
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
+  const pages = dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length);
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages(pages).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
@@ -6894,6 +6902,17 @@ async function composedVariantPreviewResponse(
   // through the pinned legacy shell) — this guard is type narrowing only.
   if (preview === null) return c.json({ error: "preview render failed" }, 500);
   const { css } = preview;
+  const current = sections[visibleIndex], asPage = wantsLookVersion(c); // the Templates tab asks; other callers keep their bytes
+  if (asPage && mode === "section" && preview.html && current && visibleIndex < Math.max(1, sectionsFromPages(pages.slice(0, 1)).length)) {
+    // The first screen has no Back (engine.ts setBackVisible), and its row stays only for a progress shown there.
+    const flow = (quoteDyn?.quote as { flow?: L12PublicSettings } | undefined)?.flow;
+    preview.html = await withPreviewProgress(preview.html.replace(/(<button[^>]* data-lg-back)(?=[ >])/g, "$1 hidden"), {
+      db: c.env.DB, cache: c.env.CACHE, body: { match_live: true }, current: current.public_id,
+      frame: { quotePublicId: owner.quote.public_id, funnelPublicId: owner.funnel.public_id, variantPublicId: variant.public_id,
+        composition: preview.composition ?? null },
+      counterNumber: flow?.screens?.find(screen => screen.section === current.public_id)?.counter_number,
+    });
+  }
 
   const payload: Record<string, unknown> = {
     preview:
@@ -6925,6 +6944,7 @@ async function composedVariantPreviewResponse(
     payload.dyn_engine = preview.dynEngine === true;
     if (preview.pageMargin) payload.page_margin = true;
   }
+  if (asPage && preview.pageMargin) payload.page_margin = true;
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
   // label it without guessing from section_count.
