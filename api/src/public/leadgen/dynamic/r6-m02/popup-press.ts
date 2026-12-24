@@ -33,7 +33,7 @@ export const popupPressRoute: DynAdminRoute = {
     const { default: leadgenApi } = await import("../../../../admin/leadgen/router");
     const { adminExecutionCtx } = await import("../../../../admin/workflow-api");
     const changes = funnels.map(funnel => ({ scope: "funnel" as const, targetId: funnel.public_id, role: "popup" as const,
-      changes: popupColourLook(colour, (parseJsonColumn(funnel.theme_json) as { looks?: { popup?: Record<string, unknown> } } | null)?.looks?.popup) }))
+      changes: popupColourLook(colour as string | null, (parseJsonColumn(funnel.theme_json) as { looks?: { popup?: Record<string, unknown> } } | null)?.looks?.popup) }))
       .filter(change => Object.keys(change.changes).length > 0);
     // Older than the looks: a Panel colour in a funnel's own theme is no part of its look and stays.
     const panel = colour === null && funnels.some(funnel => !!(parseJsonColumn(funnel.theme_json) as { dyn?: { popups?: { panel_colour?: unknown } } } | null)?.dyn?.popups?.panel_colour);
