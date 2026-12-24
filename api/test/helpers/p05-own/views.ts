@@ -186,7 +186,7 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
           }
         }
       });
-    } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }
+    } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 1800)}`); }
   }
   return out;
 }

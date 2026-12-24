@@ -856,7 +856,16 @@ export async function openAsold() {
     await control.waitFor({ state: "attached" });
     await unfold();
     for (const tab of await page.locator("[data-insp-tab-btn]:visible").all()) { if (await control.isVisible()) break; await tab.click(); await unfold(); }
-    if (!await control.isVisible()) throw new Error(HIDDEN);
+    if (!await control.isVisible()) {
+      // What stands there instead, for a red line that names its cause; and whether a second look sees it.
+      const state = () => page.evaluate(`(() => { const e = document.querySelector('[data-insp-control="${row.control}"]'), up = []; for (let n = e; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n);
+        if (n.hidden || c.display === "none" || c.visibility === "hidden" || (n.tagName === "DETAILS" && !n.open)) up.push(n.tagName + "." + [...n.attributes].filter(a => a.name !== "style" && a.name !== "class").map(a => a.name + "=" + a.value.slice(0, 40)).join(",") + (n.hidden ? "[hidden]" : "[" + c.display + "]")); }
+        const seen = [...document.querySelectorAll("[data-insp-entry]")].filter(x => x.offsetParent).map(x => x.getAttribute("data-insp-entry")), tabs = [...document.querySelectorAll("[data-insp-tab-btn]")].filter(x => x.offsetParent).map(x => x.textContent.trim() + (x.getAttribute("aria-selected") === "true" ? "*" : ""));
+        return JSON.stringify({ hiddenBy: up, open: seen, tabs, count: document.querySelectorAll('[data-insp-control="${row.control}"]').length }); })()`);
+      const first = await state();
+      await page.waitForTimeout(3000);
+      throw new Error(`${HIDDEN}: ${row.control} at once ${first} | after 3 s ${await control.isVisible() ? "visible" : await state()}`);
+    }
     return page;
   }
   /** Drags the bottom edge of the selected part on the canvas (inspector/widgets/r6/m04.ts) until the part is `px` high. */
