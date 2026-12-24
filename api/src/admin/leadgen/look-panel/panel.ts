@@ -12,7 +12,7 @@
 // panel. registerLookPanelMount adds a script that runs once per page with (box, { scope, targetId, engine }).
 import { embedFn } from "../embed-fn";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { lookPanelKinds, type LookPanelRole } from "./model";
+import { lookPanelKinds, shadowEdit, type LookPanelRole } from "./model";
 import { kindsSource } from "./kinds/index";
 import { lookTabs } from "./shell";
 
@@ -264,6 +264,7 @@ export function lookPanelScript(): string {
   if (!section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
   var lookTabs = ${embedFn(lookTabs)};
   var refusals = ${embedFn(lookRefusals)};
+  var shadowEdit = ${embedFn(shadowEdit)};
   var lookKinds = ${kindsSource().replace(/<\/script/gi, "<\\/script")};
   var kinds = ${jsonForScriptTag(lookPanelKinds())};
   function moveFetch(url, init) {
@@ -360,7 +361,7 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, notes = {}, model, open = false, saving = false, typing = false, keepEditing, seen = {};
+    var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing, seen = {};
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
@@ -378,15 +379,20 @@ export function lookPanelScript(): string {
             if (pending[key] === null) delete target[key]; else target[key] = pending[key];
           });
         }
+        server = model.levels && Object.assign({}, model.levels.own);
+        if (server) model.levels.stored = Object.assign({}, server);
+        Object.keys(back).forEach(function (key) { if (!(key in pending)) delete back[key]; });
+        unsure = false;
         overlay(values);
         var said = Object.assign({}, notes);
         Object.keys(pending).forEach(function (key) { delete said[key]; });
         if (model.levels) overlay(model.levels.own);
-        if (keepEditing && keepEditing(values, !!Object.keys(pending).length)) return true;
-        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, scope: 'theme',
+        if (keepEditing && keepEditing(values, !!Object.keys(pending).length, model.levels)) return true;
+        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
           onTyping: function (active) { typing = active; ready(); },
-          onChange: function (key, value) {
+          onChange: function (key, value, takenBack) {
             pending[key] = value;
+            back[key] = !!takenBack && back[key] !== false; // a Cards setting taken away stays so until the next reading
             ready();
             status.textContent = '';
           }
@@ -404,10 +410,14 @@ export function lookPanelScript(): string {
       var changes = pending;
       if (saving || !Object.keys(changes).length) return;
       pending = {};
+      // What was taken back to the stored value is nothing to write, unless the last save failed in part or its answer got lost: then what is stored was not read again.
+      if (server && !unsure) changes = Object.fromEntries(Object.entries(changes).filter(function (e) { return !back[e[0]] || (e[1] === null ? undefined : e[1]) !== server[e[0]]; }));
+      if (!Object.keys(changes).length) { status.textContent = 'Saved.'; ready(); return; }
+      var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
       saving = save.disabled = true;
       status.textContent = 'Saving…';
       saves.enqueue(function () {
-        return plan({ role: k.role, changes: changes }).then(function (reply) {
+        return plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
           // The same setting saved elsewhere since this panel showed it: said once, and a second Save knowingly keeps this one.
           var now = reply.values || seen; // a refused plan reads nothing
           var clash = Object.keys(changes).some(function (key) {
@@ -427,16 +437,19 @@ export function lookPanelScript(): string {
             // The reset took a Cards setting away: its open row reads the funnel again.
             if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
             if (!refused && saves.stopped()) {
+              unsure = true; // not read again
               status.textContent = typing || Object.keys(pending).length ? '' : 'Saved.';
               return;
             }
             if (!refused) return load(confirmed).then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
             pending = Object.assign(refused.pending, pending);
+            unsure = true;
             status.textContent = refused.message;
           });
         });
       }).catch(function (error) {
         pending = Object.assign(changes, pending);
+        unsure = true;
         status.textContent = whyRefused(error);
       }).finally(function () { saving = false; ready(); });
     });

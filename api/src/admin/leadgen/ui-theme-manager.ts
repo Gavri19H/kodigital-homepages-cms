@@ -539,7 +539,7 @@ interface CanvasPreviewBody {
 }
 
 const CANVAS_PREVIEW_PATH = "/api/admin/leadgen/sections/preview";
-const CANVAS_DOC_HEAD = '<!doctype html><html><head><meta charset="utf-8"><style>';
+const CANVAS_DOC_HEAD = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}';
 const CANVAS_DOC_BODY = "</style></head><body>";
 const CANVAS_DOC_END = "</body></html>";
 

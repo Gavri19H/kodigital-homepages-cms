@@ -7,7 +7,9 @@ import type { MapBinding, MapRow } from "../src/public/leadgen/look/map/index";
 import { PLACES, type Place } from "./helpers/dyn-look-check7-pages";
 
 const omit = vi.hoisted(() => ({ slot: false }));
+// The real card-shadow row stays: the panel reads its steps while it loads. No sample here uses its role or keys.
 vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
+  const real = await original();
   function row(role: string, key: string, binding: MapBinding, options: MapRow["options"] = {}): MapRow {
     return { role, control: role + "/" + key, entry: binding.owner === "part" ? "part-choice" : "theme-progress",
       kind: "look", look_kind: Object.keys(options).length ? "preset" : "value", binding, look: [key],
@@ -30,7 +32,8 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
     ] }, { mark: { "state.picked.marker": "tick" }, wash: { "state.picked.marker": "fill" },
       outline: { "state.picked.marker": "outline" } }),
     row("slot", "place.row", { owner: "part", path: "", valueMap: [] }),
-  ]; return { ...await original(), get MAP_ROWS() { return omit.slot ? rows.slice(1) : rows; } };
+    ...real.MAP_ROWS.filter(r => r.control === "part-card/style/shadow"),
+  ]; return { ...real, get MAP_ROWS() { return omit.slot ? rows.slice(1) : rows; } };
 });
 
 // Only the DOM relationships used by the observations. The picked paint and badge exist only during state entry.

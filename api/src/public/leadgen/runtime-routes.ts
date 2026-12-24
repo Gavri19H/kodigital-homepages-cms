@@ -75,7 +75,7 @@ import { genSessionId, readCookie, sessionCookie } from "../listicle/experiment-
 // P2a ctx echo.
 import { readCfSignals, geoFromCf, parseClientUa, computeTrafficQuality } from "../../analytics/listicle-quality";
 import { buildLeadgenRuntimeContext } from "../../leadgen/runtime-context";
-import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
+import { LEADGEN_PREVIOUS_TEMPLATE_VERSION, LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { LEADGEN_RUNTIME_JS } from "./runtime/engine-bundle.generated";
 import { ensureDynamicRegistered } from "./dynamic";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "./dynamic/client/dyn-engine.generated";
@@ -1170,8 +1170,16 @@ function runtimeScript(js: string | undefined): Response {
   });
 }
 
-leadgenPublicRouter.get("/lg/runtime/:version_js", c =>
-  runtimeScript(c.req.param("version_js") === `${LEADGEN_TEMPLATE_VERSION}.js` ? LEADGEN_RUNTIME_JS : undefined));
+// The page script by number. A page of the previous release keeps the script it was made with: the same bytes but for the number it
+// reports (leadgen-runtime-version-pin.test.ts holds the digest of what that release served; once the script itself changes, that turns red).
+export const RUNTIME_FILES: Readonly<Record<string, string>> = {
+  [`${LEADGEN_TEMPLATE_VERSION}.js`]: LEADGEN_RUNTIME_JS,
+  [`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`]: LEADGEN_RUNTIME_JS.replace(`="${LEADGEN_TEMPLATE_VERSION}",`, `="${LEADGEN_PREVIOUS_TEMPLATE_VERSION}",`),
+};
+leadgenPublicRouter.get("/lg/runtime/:version_js", c => {
+  const file = c.req.param("version_js");
+  return runtimeScript(Object.hasOwn(RUNTIME_FILES, file) ? RUNTIME_FILES[file] : undefined);
+});
 leadgenPublicRouter.get("/lg/runtime/dyn/:file", c => {
   const file = c.req.param("file");
   // Current manifest first; otherwise the previous release's engine/packs at

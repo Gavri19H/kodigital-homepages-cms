@@ -550,7 +550,7 @@ async function asNewTheme(cache: KVNamespace, saved: Record<string, unknown> | n
   for (const [role, values] of Object.entries(funnelLooksOf(saved) ?? {})) {
     if (!isRecord(values)) { own[role] = values; continue; }
     const kept = Object.entries(values).filter(([key, value]) => {
-      const looks = { [role]: { [key]: value } }, [issue] = validateLook(looks, "theme"), row: Record<string, string> = {};
+      const looks = { [role]: { [key]: value } }, [issue] = validateLook(looks, "theme", true), row: Record<string, string> = {};
       refuseRowJoin(looks, undefined, row); // the new theme would refuse it
       const reason = issue?.message ?? Object.values(row)[0];
       if (reason) left.add(reason);

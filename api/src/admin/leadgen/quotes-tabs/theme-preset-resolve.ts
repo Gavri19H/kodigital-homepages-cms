@@ -367,7 +367,7 @@ export function themePresetResolveSnippet(): string {
 
 /** ES5 source for both Apply buttons. themeToApply gives the theme_json that puts a funnel on another theme, and asks
  *  before a value of the funnel goes: its values beside a saved theme by name (keep them, or not), a whole theme of its
- *  own as one. null = closed. `chosen` = the theme when the caller picked it itself and has asked about a whole own one;
+ *  own as one. null = closed. `chosen` = the theme when the caller picked it itself;
  *  without a saved theme in it (Base design) there is nothing the values could stand beside, so they go or nothing does.
  *  themeOnVersion gives the save that puts one version on a theme: read again, everything else the version holds stays.
  *  Both leave the way back in themeStep; offerUndo puts it as a button into the message that says it is applied. */
@@ -437,7 +437,7 @@ export function themeToApplySnippet(): string {
     return readToApply(themeUrl, 'the theme of this funnel').then(function (data) {
       themeStep = { read: themeUrl, url: themeUrl, body: { theme_json: Object.assign({}, data.theme, data.own) }, note: '' };
       var theme = chosen || { theme_id: themeId };
-      var whole = !chosen && data.theme && !data.theme.theme_id && Object.keys(data.theme).some(function (key) { return key !== 'version'; });
+      var whole = data.theme && !data.theme.theme_id && Object.keys(data.theme).some(function (key) { return key !== 'version'; });
       if (!(data.own || whole) || (themeId && data.theme && data.theme.theme_id === themeId)) return theme;
       return new Promise(function (resolve) {
         var box = document.createElement('dialog'), text = document.createElement('p');

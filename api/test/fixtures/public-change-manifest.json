@@ -223,11 +223,11 @@
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4435)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4525)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4443)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4533)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
@@ -294,6 +294,10 @@
     "effect": "purges",
     "proof": "edge-purge-leadgen-content.test.ts"
   },
+  "PUT /api/admin/leadgen/funnels/:id/traffic": {
+    "effect": "purges",
+    "proof": "edge-purge-leadgen-quotes.test.ts"
+  },
   "POST /api/admin/leadgen/funnels/:id/variants": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-quotes.test.ts"
@@ -334,7 +338,7 @@
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas": {
     "effect": "none",
-    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3086, src/public/leadgen/config-dto.ts:944)."
+    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3086, src/public/leadgen/config-dto.ts:950)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": {
     "effect": "none",
@@ -426,36 +430,36 @@
   },
   "POST /api/admin/leadgen/sections": {
     "effect": "none",
-    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:1083)."
+    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:1135)."
   },
   "DELETE /api/admin/leadgen/sections/:id": {
     "effect": "none",
-    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1884)."
+    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1960)."
   },
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2281, src/public/leadgen/config-dto.ts:944)."
+    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2281, src/public/leadgen/config-dto.ts:950)."
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1812)."
+    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1888)."
   },
   "POST /api/admin/leadgen/sections/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2165)."
+    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2241)."
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3987)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4077)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1119)."
+    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1171)."
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2840)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2916)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
@@ -483,7 +487,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5935)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5937)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",
@@ -707,11 +711,11 @@
   },
   "POST /lg/auction": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1188)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1196)."
   },
   "POST /lg/ck": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1187)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1195)."
   },
   "ALL /lg/dyn/*": {
     "effect": "none",
@@ -719,11 +723,11 @@
   },
   "POST /lg/pb/:provider": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1192)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1200)."
   },
   "POST /lg/track": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1189)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1197)."
   },
   "QUEUE worker.queue": {
     "effect": "none",

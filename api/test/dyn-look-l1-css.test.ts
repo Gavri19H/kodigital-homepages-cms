@@ -322,7 +322,8 @@ describe("lookCss (L1)", () => {
 
   it("every one of the 107 shape keys has a writer that changes the sheet", () => {
     // The table covers exactly the shape's value, state and motion lists.
-    expect(LOOK_CSS_TABLE.values.flatMap(e => e.keys).sort()).toEqual(Object.keys(RAW.values).sort());
+    // text.balance is v2's (c890cd907: balanced lines), not in shape.v1.json.
+    expect(LOOK_CSS_TABLE.values.flatMap(e => e.keys).sort()).toEqual([...Object.keys(RAW.values), "text.balance"].sort());
     // text_weight is v2's (506e21763: the picked and the coming progress step), not in shape.v1.json.
     expect(Object.keys(LOOK_CSS_TABLE.states).sort()).toEqual([...Object.keys(RAW.states.values), "text_weight"].sort());
     expect(Object.keys(LOOK_CSS_TABLE.motion).sort()).toEqual(Object.keys(RAW.motion.values).sort());

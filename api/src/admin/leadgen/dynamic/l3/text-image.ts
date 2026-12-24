@@ -132,26 +132,8 @@ const countUp: DynInspectorGroup = {
     });`,
 };
 
-const media: DynInspectorGroup = {
-  lane: "l3", key: "media", target: { kind: "component", forTypes: L3_IMAGE_TYPES },
-  tab: "content", title: "Media",
-  html: () => `
-    <div role="radiogroup" aria-label="Media" class="studio-toolbar">
-      <label class="lg-check"><input type="radio" name="lg-l3-media" value="picture" checked> Picture</label>
-      <label class="lg-check"><input type="radio" name="lg-l3-media" value="video"> Video</label>
-      <label class="lg-check"><input type="radio" name="lg-l3-media" value="moving"> Moving picture</label>
-    </div>
-    <div data-video-settings hidden>
-      <div class="form-group lg-inspector-field">
-        <label class="form-label" for="lg-l3-video-file">Video file</label>
-        <div class="lg-choice-image-row">
-          <input class="form-input" id="lg-l3-video-file" type="text" readonly>
-          <button class="btn btn-sm btn-outline" type="button">Choose video</button>
-        </div>
-      </div>
-      <label class="lg-check lg-inspector-field"><input type="checkbox" checked> Play in a loop</label>
-    </div>`,
-  script: `
+// X5: v2 = the full editor, whose library window shows videos only; the classic Studio keeps its bytes (slots.ts v2Script).
+const mediaScript = (v2: boolean) => `
     function bindMediaRows(root) {
       var covered = root.mediaCovered;
       if (!covered || root.mediaRows) { return; }
@@ -225,7 +207,8 @@ const media: DynInspectorGroup = {
         var file = populateVideoFields(root, saved);
         root.querySelector('button').onclick = function () {
           openMediaPicker({
-            input: file,
+            input: file,${v2 ? `
+            kind: 'video',` : ""}
             onpick: function () { file.dispatchEvent(new Event('change', { bubbles: true })); }
           });
         };
@@ -256,7 +239,29 @@ const media: DynInspectorGroup = {
         node.props.dyn = dyn || {};
         node.props.dyn.media = next;
       }
-    });`,
+    });`;
+
+const media: DynInspectorGroup = {
+  lane: "l3", key: "media", target: { kind: "component", forTypes: L3_IMAGE_TYPES },
+  tab: "content", title: "Media",
+  html: () => `
+    <div role="radiogroup" aria-label="Media" class="studio-toolbar">
+      <label class="lg-check"><input type="radio" name="lg-l3-media" value="picture" checked> Picture</label>
+      <label class="lg-check"><input type="radio" name="lg-l3-media" value="video"> Video</label>
+      <label class="lg-check"><input type="radio" name="lg-l3-media" value="moving"> Moving picture</label>
+    </div>
+    <div data-video-settings hidden>
+      <div class="form-group lg-inspector-field">
+        <label class="form-label" for="lg-l3-video-file">Video file</label>
+        <div class="lg-choice-image-row">
+          <input class="form-input" id="lg-l3-video-file" type="text" readonly>
+          <button class="btn btn-sm btn-outline" type="button">Choose video</button>
+        </div>
+      </div>
+      <label class="lg-check lg-inspector-field"><input type="checkbox" checked> Play in a loop</label>
+    </div>`,
+  script: mediaScript(false),
+  v2Script: mediaScript(true),
 };
 
 const compareLabels = {

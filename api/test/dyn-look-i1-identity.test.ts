@@ -300,11 +300,11 @@ if (!CORPUS) {
     it("an expected-diff file naming an item that does not differ is reported", async () => {
       const dir = mkdtempSync(join(tmpdir(), "dyn-look-i1-expected-"));
       try {
-        const listed = subset()[0]!;
+        const listed = [...items.values()].find(item => !differs(item.id_sha256, drawn))!;
         writeFileSync(join(dir, "planted.json"), JSON.stringify({ contract_item: "planted", items: [listed.id_sha256] }));
         const expected = readExpected(dir);
         expect(expected.problems).toEqual([]);
-        expect(listedButSame(expected.ids, await drawAll(corpus!, today, subset())))
+        expect(listedButSame(expected.ids, await drawAll(corpus!, today, [listed])))
           .toEqual([`${listed.id_sha256.slice(0, 12)} is listed in planted.json (planted) but does not differ`]);
       } finally { rmSync(dir, { recursive: true, force: true }); }
     }, 600_000);

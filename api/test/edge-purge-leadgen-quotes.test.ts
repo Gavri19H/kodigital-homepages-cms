@@ -270,6 +270,17 @@ describe("funnel and variant writes", () => {
     expectSharedQuote();
   });
 
+  it("changing the shares of a funnel's versions purges only its quote's enabled sites, and an unchanged share purges nothing", async () => {
+    const { public_id: version } = db.prepare("SELECT public_id FROM leadgen_funnel_variants WHERE id = ?").get(quote.variantId) as { public_id: string };
+    const share = (bp: number) => write("PUT", `funnels/${quote.funnelPublicId}/traffic`, { shares: { [version]: bp } });
+    const stored = () => db.prepare("SELECT traffic_allocation_bp AS bp FROM leadgen_funnel_variants WHERE id = ?").get(quote.variantId);
+    await expectStatus(await share(10000), 200);
+    expect([stored(), vi.mocked(onPublicChange).mock.calls.length]).toEqual([{ bp: 10000 }, 0]);
+    await expectStatus(await share(4000), 200);
+    expect(stored()).toEqual({ bp: 4000 });
+    expectSharedQuote();
+  });
+
   it("deleting a variant resolves its quote through the surviving funnel on enabled sites", async () => {
     db.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label) VALUES (?, ?, 'B')")
       .run(mintPublicId("funnel_variant"), quote.funnelId);

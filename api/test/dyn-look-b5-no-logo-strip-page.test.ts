@@ -14,19 +14,20 @@ const read = (_: null) => {
 };
 
 describe("the header without a logo, beside the visitor's page", () => {
-  let both: Both;
+  let both: Both, theme: string;
   const header = (more: Obj) => both.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?")
     .run(JSON.stringify({ version: 1, template: "centered", header: { enabled: true, logo_source: "site", background_role: "surface_wash", ...more } }), FUNNEL);
   beforeAll(async () => {
     both = await startBoth();
-    const theme = await both.theme(fixture().theme as Obj); // only a funnel with a theme draws nothing there
-    both.db.prepare("UPDATE leadgen_funnels SET theme_json = json_set(theme_json, '$.theme_id', ?) WHERE public_id = ?").run(theme, FUNNEL);
+    theme = await both.theme(fixture().theme as Obj);
     await both.show([text("q_words", "Words on the screen"), next()]);
   }, 120_000);
   afterAll(async () => { await both?.stop(); });
-  for (const [name, more] of [["nothing in it", { brand_name_mode: "none" }], ["the brand name in it", { brand_name_mode: "show", brand_name: "Coverage desk" }]] as const) {
-    for (const width of WIDTHS) it(`${name}, ${width}: as high and in the same colour as on the page`, async () => {
+  // S0, REQUESTS 4046: no visitor page draws the hint, with or without a theme.
+  for (const themed of [true, false]) for (const [name, more] of [["nothing in it", { brand_name_mode: "none" }], ["the brand name in it", { brand_name_mode: "show", brand_name: "Coverage desk" }]] as const) {
+    for (const width of WIDTHS) it(`${themed ? "a theme" : "no theme"}, ${name}, ${width}: as high and in the same colour as on the page`, async () => {
       header(more);
+      both.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(themed ? JSON.stringify({ theme_id: theme }) : null, FUNNEL);
       const page = await both.measure("page", width, read, null), canvas = await both.measure("canvas", width, read, null);
       console.log("B5 header page", name, width, JSON.stringify({ page, canvas }));
       expect([page.hint, canvas.hint], "the hint is in the editor only").toEqual([0, 1]);

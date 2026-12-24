@@ -106,6 +106,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   var pixelPresets = ${jsonForScriptTag(PIXEL_PRESETS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
   var endingLabels = new Map(JSON.parse(find('[data-l11-loops-endings]').textContent));
+  var unmatchedEndings = new Map(JSON.parse(find('[data-l11-loops-unmatched]').textContent));
   var list = find('[data-l11-list]');
   var picker = find('[data-l11-picker]');
   var editor = find('[data-l11-editor]');
@@ -621,6 +622,13 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       var help = element(endings.parentNode, 'p', 'form-help', 'Separate endings with commas, for example @walk.invalid, @example.com.');
       help.setAttribute('id', endings.id + '-help');
       endings.setAttribute('aria-describedby', help.id);
+      if (unmatchedEndings.has(pattern)) {
+        var unmatched = element(endings.parentNode, 'p', 'form-help',
+          'These never match an email address: ' + unmatchedEndings.get(pattern) + '. Replace them with plain endings, for example @example.com.');
+        unmatched.setAttribute('id', endings.id + '-unmatched');
+        endings.setAttribute('aria-describedby', help.id + ' ' + unmatched.id);
+        endings.addEventListener('input', function () { unmatched.hidden = endings.value !== initialEndings; });
+      }
       readers.push(function () {
         if (only.checked || web.test_addresses_only !== undefined) web.test_addresses_only = only.checked;
         if (endings.value === initialEndings) return;

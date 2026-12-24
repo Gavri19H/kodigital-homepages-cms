@@ -33,7 +33,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
-import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
+import { LEADGEN_PREVIOUS_TEMPLATE_VERSION, LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
+import { RUNTIME_FILES } from "../src/public/leadgen/runtime-routes";
 
 // engine.ts is a BROWSER module (DOM globals, compiled under
 // tsconfig.runtime.json). Importing it here would drag it into the main tsc
@@ -80,8 +81,11 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // v23 (2026-12-06) moves with the shell's inline redirect script ("Stay here"
 // never empties the results box). The engine's version string is its only change
 // from v21 (0ce719aa…); 22 is skipped (closed perf/p5-at, PR #254).
-const RUNTIME_BUNDLE_SHA256 = "902a37f6c23e221bc53aa1b68a1a0efdd0fbb1930265c2392021fc70548903fc";
-const RUNTIME_BUNDLE_VERSION = 23;
+// v24 (2026-12-24, looks release 2): shell markup and sheets change; the engine's version string is its only change from v23.
+const RUNTIME_BUNDLE_SHA256 = "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f";
+const RUNTIME_BUNDLE_VERSION = 24;
+// What the release before serves under its own number (release 1, adc461aa). Its open and stored pages still ask for it.
+const PREVIOUS_BUNDLE_SHA256 = "902a37f6c23e221bc53aa1b68a1a0efdd0fbb1930265c2392021fc70548903fc";
 
 describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("engine bytes unchanged, or the version moved with them", () => {
@@ -109,6 +113,13 @@ describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("the pin's version is the version actually served", () => {
     // Catches the half-update: digest refreshed, version left behind.
     expect(LEADGEN_TEMPLATE_VERSION).toBe(RUNTIME_BUNDLE_VERSION);
+  });
+
+  it("the release before keeps its own script under its own number, byte for byte; any older number is gone", async () => {
+    const digest = (js: string) => createHash("sha256").update(js, "utf8").digest("hex");
+    expect(Object.keys(RUNTIME_FILES).sort()).toEqual([`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`, `${LEADGEN_TEMPLATE_VERSION}.js`]);
+    expect(digest(RUNTIME_FILES[`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`]!)).toBe(PREVIOUS_BUNDLE_SHA256);
+    expect(RUNTIME_FILES[`${LEADGEN_TEMPLATE_VERSION}.js`]).toBe(LEADGEN_RUNTIME_JS);
   });
 
   it("LG_ENGINE_VERSION tracks LEADGEN_TEMPLATE_VERSION", () => {

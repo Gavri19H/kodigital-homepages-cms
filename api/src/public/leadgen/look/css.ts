@@ -191,7 +191,7 @@ export const LOOK_CSS_TABLE: {
     {
       // One box-shadow; a missing part is 0 (offsets, blur, spread) or currentColor (colour).
       keys: SHADOW,
-      write: c => c.has("box.shadow.step") ? [] :
+      write: c => c.has("box.shadow.step") && c.get("box.shadow.step") !== "own" ? [] :
         [["box-shadow", `${SHADOW.slice(0, 4).map(k => px(c.get(k))).join(" ")} ${colour(c.get("box.shadow.colour"))}`]],
     },
     one("box.pad.top", "padding-top", px),
@@ -976,10 +976,10 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   });
   if (motion.length) out.push(rule(els.flatMap(el => forms(scope, el, partScope)), motion));
   if (c.has("motion.loop.repeat")) {
-    // Only the active loop repeats. Shine runs on its pseudo-element (l5/theme-motion.ts).
+    // Only the active loop repeats: not the Continue button's turn-on effect after it in the list, nor a pinned bar's arrival and exit. Shine runs on its pseudo-element (l5/theme-motion.ts).
     const loops = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
-      .flatMap(s => [`${s}[data-lg-loop]:not([data-lg-loop=shine])`, `${s}[data-lg-loop=shine]::after`]);
-    if (loops.length) out.push(rule(loops, [["animation-iteration-count", c.get("motion.loop.repeat") === "once" ? "1" : "infinite"]]));
+      .flatMap(s => [`${s}[data-lg-loop]:not([data-lg-loop=shine],[data-lg-stick-motion],[data-lg-stick-arriving])`, `${s}[data-lg-loop=shine]::after`]);
+    if (loops.length) out.push(rule(loops, [["animation-iteration-count", c.get("motion.loop.repeat") === "once" ? "1" : "infinite,1"]]));
   }
 }
 

@@ -51,7 +51,8 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       if (by === "another part") await editor.page.locator("[data-outline-qid] [data-outline-row]:visible").first().click();
       if (by !== "Save") expect(await shows(SIZE)).toEqual(["23", false]);
       await editor.save();
-      expect(editor.part(E).look.headline).toEqual({ "text.size": 23, "text.size@desktop": 31, "motion.count.from": 9 });
+      expect(editor.part(E).look.headline).toEqual({ "text.size": 23, "text.size@desktop": 31 });
+      expect(editor.part(E).props.dyn.count_up.from).toBe(9); // how it counts stays in its own field (S0-0075)
       await editor.open(E, 1280);
       expect(await shows(SIZE)).toEqual(["23", false]);
     });
@@ -76,7 +77,8 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       await type(OTHER, "9");
       await leave();
       await editor.save();
-      expect(editor.part(E).look.headline).toEqual({ "motion.count.from": 9 });
+      expect(editor.part(E).look).toBeUndefined();
+      expect(editor.part(E).props.dyn.count_up.from).toBe(9);
     });
   });
 
@@ -135,13 +137,13 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       await page.locator(`[data-insp-entry="${E}"] [data-insp-tab-btn="Style"]`).click();
       await panel.locator('[data-look-tab-toggle="text"]').click();
       const was = await box.inputValue();
-      expect(await panel.locator("[data-look-save]").isEnabled()).toBe(false);
+      expect(await page.locator("#lg-section-save").isEnabled()).toBe(false);
       await box.click({ clickCount: 3 });
       await page.keyboard.type(keys);
       expect(await box.evaluate((el: any) => el.validity.badInput)).toBe(true);
       await leave();
       expect(await box.evaluate((el: any) => [el.value, el.validity.badInput])).toEqual([was, false]);
-      expect([await panel.locator("[data-look-save]").isEnabled(), await page.locator("#lg-section-save").isEnabled()]).toEqual([false, false]);
+      expect([await panel.locator("[data-look-save]").count() > 0, await page.locator("#lg-section-save").isEnabled()]).toEqual([false, false]);
       expect(editor.part(E).look).toBe(undefined);
     });
   });

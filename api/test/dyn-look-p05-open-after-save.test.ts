@@ -267,7 +267,7 @@ describe.skipIf(!hasSqlite)("the section editor stays open after a save with a w
     } finally { editor.setPart("part-text", whole); }
   }));
 
-  it("Different here saved from its own panel, then the main Save", { timeout: TIMEOUT }, () => warned("part-text", async () => {
+  it("a colour in Different here and a setting above it, one Save", { timeout: TIMEOUT }, () => warned("part-text", async () => {
     const { page } = editor;
     await editor.open("part-text", 1280);
     await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').first().evaluate(el => (el as any).click());
@@ -276,17 +276,10 @@ describe.skipIf(!hasSqlite)("the section editor stays open after a save with a w
     const field = panel.locator('[data-look-key="text.colour"] input').first();
     await field.fill("#7A2E9B");
     await field.blur();
-    await panel.locator("[data-look-save]").click();
-    await panel.locator("[data-look-status]").filter({ hasText: /^Saved\./ }).waitFor();
-    const once = editor.part("part-text");
-    expect(look(once)).toMatchObject({ "text.colour": "#7A2E9B" });
     await press(T + "alignment", "Right");
-    const sent = page.waitForResponse(res => res.request().method() === "PATCH");
-    await page.locator("#lg-section-save").click();
-    // The panel has saved the section itself, so the main Save is refused with a sentence and nothing is lost.
-    expect((await sent).status()).toBe(412);
-    await page.getByText("This section was saved after you opened it.").first().waitFor();
-    expect(look(editor.part("part-text")), "the colour of the panel is never lost").toMatchObject({ "text.colour": "#7A2E9B" });
+    // One draft, one Save: the colour from the panel and the alignment above it are stored together.
+    await save();
+    expect(look(editor.part("part-text")), "the colour of the panel is never lost").toMatchObject({ "text.colour": "#7A2E9B", "text.align": "right" });
   }));
 
   it("the colour of a single bar of a chart", { timeout: TIMEOUT }, () => warned("part-bars-chart", async () => {

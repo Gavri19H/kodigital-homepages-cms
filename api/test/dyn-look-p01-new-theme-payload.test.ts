@@ -4,7 +4,8 @@ import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
 
 // Recorded from the served THEME_MGR_SCRIPT at b68b101dc before B1d moves the controls. Since bb5ee91bd the script also marks an answer
 // the server refused (three lines, 149 characters), and "Save as new theme" takes the funnel's looks along (six lines, 230 characters, compared
-// line by line): length, bytes and hash below are taken again from there; the payload is unchanged.
+// line by line). Since 0d0bd0076 its preview has the page's own margin of 0 (14 characters): length, bytes and hash below are taken again
+// from there; the payload is unchanged.
 const BASE_PAYLOAD = `{
         name: 'New theme',
         roles: {
@@ -14,9 +15,9 @@ const BASE_PAYLOAD = `{
         typography: { headline_font: 'Newsreader', body_font: 'Inter', base_px: 16 },
         controls: { field_height: 'medium', button_size: 'm', corners: 'rounded' }
       }`;
-const BASE_LENGTH = 65_499;
-const BASE_BYTES = 65_507;
-const BASE_SHA256 = "ac60a46b9d0d4bd41b705d633b98fe3e2fd2b1b46880a2b40d2169a6c9643a8c";
+const BASE_LENGTH = 65_513;
+const BASE_BYTES = 65_521;
+const BASE_SHA256 = "af0bd6196f944c5eb2f6eae0dfd546f3338681cd456c5af16300d06291b95a55";
 
 test("wireNewTheme keeps the complete new-theme payload byte-identical", () => {
   const payload = THEME_MGR_SCRIPT.match(

@@ -128,16 +128,21 @@ export async function finishAlertPosts(db: D1Database, ids: number[], leaseUntil
   `).bind(MAX_ALERT_ATTEMPTS, posted ? 0 : now + MINUTE_MS, leaseUntil, JSON.stringify(ids)).run();
 }
 
-export async function pruneDelivery(db: D1Database, now: number): Promise<void> {
+// Neither clean-up stops the other. The next hourly run tries a failed one again.
+export async function pruneDelivery(db: D1Database, now: number, onFailure: (cleanUp: string) => void = () => {}): Promise<void> {
   const deadCutoff = now - 14 * DAY_MS;
-  await db.batch([
-    db.prepare("DELETE FROM leadgen_dyn_event_seen WHERE created_at < ?").bind(now - 2 * DAY_MS),
-    db.prepare(`DELETE FROM leadgen_dyn_event_retries WHERE status = 'dead' AND created_at < ?
-      AND (next_at <= ? OR ${ALERT_ATTEMPTS} IS NULL)`).bind(deadCutoff, deadCutoff),
-  ]);
+  try {
+    await db.batch([
+      db.prepare("DELETE FROM leadgen_dyn_event_seen WHERE created_at < ?").bind(now - 2 * DAY_MS),
+      db.prepare(`DELETE FROM leadgen_dyn_event_retries WHERE status = 'dead' AND created_at < ?
+        AND (next_at <= ? OR ${ALERT_ATTEMPTS} IS NULL)`).bind(deadCutoff, deadCutoff),
+    ]);
+  } catch {
+    onFailure("delivery records");
+  }
   try {
     await pruneSendLog(db);
   } catch {
-    // The connection log never stops delivery pruning; the next hourly run tries again.
+    onFailure("connection log");
   }
 }

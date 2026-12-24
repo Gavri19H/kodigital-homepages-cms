@@ -62,7 +62,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import { followTheme, resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
+import { resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
 import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
 import { readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/designs/theme-display";
 import {
@@ -122,7 +122,7 @@ import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
-import { partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
+import { partCountsInField, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -975,6 +975,56 @@ function pausedOfferWarning(path: string): Problem {
   };
 }
 
+interface Destination { path: string; key: string; id: string; says: string }
+
+/** Every place in a part that leads to a screen or pop-up. The settings keep it in the same few names, at any depth
+ *  (dynamic/check/popups.ts reads the pop-ups the same way): answers, buttons, scratch cards, linked words. */
+function destinationsOf(components: unknown): Destination[] {
+  const found: Destination[] = [];
+  const parts = (nodes: unknown, base: string) => {
+    if (!Array.isArray(nodes)) return;
+    nodes.forEach((node, i) => {
+      if (!isRecord(node)) return;
+      const at = `${base}[${i}]`, dyn = isRecord(node.props) ? node.props.dyn : undefined;
+      const settings = (value: unknown, path: string, key: string) => {
+        if (typeof value !== "object" || value === null) return;
+        const list = Array.isArray(value), answers = key.endsWith(".go_to");
+        for (const [name, entry] of Object.entries(value)) {
+          const here = list ? `${path}[${name}]` : `${path}.${name}`;
+          // The answers of a question and the entries of a list share a key: a renamed or moved one is still the stored one.
+          const same = list || answers ? key : `${key}.${name}`;
+          if (typeof entry !== "string") { settings(entry, here, same); continue; }
+          const popup = name === "popup" || name === "then_popup";
+          if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
+          const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
+          found.push({ path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
+            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
+        }
+      };
+      settings(dyn, `${at}.props.dyn`, "");
+      parts(node.children, `${at}.children`);
+    });
+  };
+  parts(components, "components");
+  return found;
+}
+
+/** Destinations that were deleted: a visitor would get stuck there. A new one is refused. One the part already had is
+ *  only named after the save, so that it doesn't stop every other edit of the section. */
+async function missingDestinations(db: D1Database, content: LeadgenSectionContent, before?: unknown): Promise<{ refused: FieldErrors; kept: Problem[] }> {
+  const uses = destinationsOf(content.components);
+  if (!uses.length) return { refused: {}, kept: [] };
+  const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
+  const there = new Set(found.results.map(row => row.public_id));
+  const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
+  const missing = uses.filter(use => !there.has(use.id));
+  return {
+    refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
+    kept: missing.filter(use => stored.has(use.key)).map(use => ({ path: use.path, scope: "component", severity: "warning", message: use.says })),
+  };
+}
+
 // Both create and PATCH validate the whole submitted graph before any writes.
 async function prepareSave(
   c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
@@ -1066,6 +1116,8 @@ async function prepareSectionCreate(c: AdminContext) {
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  const { refused } = await missingDestinations(c.env.DB, prepared.value.content);
+  if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
   return prepared;
 }
 
@@ -1601,6 +1653,12 @@ async function prepareSectionPatch(c: AdminContext) {
   }
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
+  // A save that leaves the content alone (a new name, the status) isn't stopped by a destination deleted since.
+  if (provided.some(field => field === "content" || field === "content_json")) {
+    const { refused, kept } = await missingDestinations(c.env.DB, prepared.value.content, parseJsonColumn(existing.content_json));
+    if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
+    prepared.problems.push(...kept);
+  }
   return { existing, body, stored, merged, prepared, guardParts };
 }
 
@@ -1622,9 +1680,27 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   const before = parseJsonColumn(existing.content_json);
   const edits = partLookEdits(before, after, undefined, resets);
   const kept = partWithoutEchoes(before, after);
-  if ((!edits.length && kept === after) || !(await sectionOnNewerEngine(c, existing))) return;
-  const next = writePartEdits(kept, edits);
+  if ((!edits.length && kept === after && partCountsInField(before, after) === after) || !(await sectionOnNewerEngine(c, existing))) return;
+  const next = partCountsInField(before, writePartEdits(kept, edits));
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+}
+
+/** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
+export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow, content: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { content_json: content };
+  await writeLooksThrough(c, section, merged, true);
+  return merged["content_json"] as Record<string, unknown>;
+}
+
+/** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
+ *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
+function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean): Record<string, unknown> {
+  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath }) => {
+    let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
+    for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }
+    return isRecord(node?.["look"]);
+  });
+  return writePartEdits(partWithoutEchoes(stored, draft), edits);
 }
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
@@ -2830,7 +2906,7 @@ async function previewRuntimeScripts(
   return scripts;
 }
 
-// The page of a funnel with a theme draws nothing where the logo is missing. The editor's hint and its link lie over the picture
+// The visitor page draws nothing where the logo is missing. The editor's hint and its link lie over the picture
 // there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
 const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
 export const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
@@ -2939,6 +3015,18 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // The V2 canvas and Play can render a draft with no ImageBlock at all.
   const studioRequest = body.studio_preview === true || body.studio_canvas === true || body.studio_play === true;
   const inspector = studioRequest || body.picture_editor === true || body.match_live === true || isRecord(body.theme_from);
+  // The editor's view holds the old field beside the look it is stored as (partReadBack), so its panel can show it. Drawn like that the
+  // two compete: the shown width ran past a phone's edge, and a new pick stayed unseen until it was saved. Draw what a save stores.
+  // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
+  const drawnId = inspector && JSON.stringify(content.components).includes('"look":{') && body["section_public_id"];
+  const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
+  if (drawnRow) {
+    const draft = content as unknown as Record<string, unknown>;
+    let own = draft;
+    // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
+    try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
+    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) content = own as unknown as LeadgenSectionContent;
+  }
   const sectionCtx: LeadgenSectionRenderCtx = {
     classic_studio: !inspector,
     headline_text: typeof ctxHeadlineRaw === "string" ? ctxHeadlineRaw : "",
@@ -2979,6 +3067,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
+    if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
       header = await loadPreviewHeader(c.env.DB, frame.headerSource.dyn, frame.headerSource.sections.map(row => row.section));
       // The canvas sends the edited id even when it omits display_mode.
@@ -3338,7 +3428,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (inspector && frame.composition !== null && followTheme(themeTokens ?? frame.composition.effectiveTokens) ? logoHintCss : ""),
+        (inspector && frame.composition !== null ? logoHintCss : ""),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,
@@ -3488,7 +3578,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
     const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, drawn?.components, pickedThemeRecord?.dyn,
-      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
+      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn, levels.funnel), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")

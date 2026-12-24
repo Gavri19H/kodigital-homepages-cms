@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -162,7 +163,7 @@ it("matches a1019481 for unconfigured frames, every built-in template and every 
       const baseline = originalFrame(config);
       expect(current, name).toStrictEqual(baseline);
       const html = renderQuoteFrame({ ...page, frame: current.frame, effectiveTokens: resolveTokens(design, theme) });
-      expect(html, name).toBe(originalRender({ ...page, frame: baseline.frame, effectiveTokens: originalTokens(originalDesign, theme) }));
+      expect(html, name).toBe(withoutLogoChip(originalRender({ ...page, frame: baseline.frame, effectiveTokens: originalTokens(originalDesign, theme) })));
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });

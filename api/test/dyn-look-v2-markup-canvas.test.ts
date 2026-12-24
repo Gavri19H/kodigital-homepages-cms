@@ -22,14 +22,15 @@ const samples = vi.hoisted(() => [
     value: "tick", stored: "mark", other: "fill", alternate: "wash",
     field: (selected_marker: string) => ({ props: { selected_marker } }), stamp: 'class="lg-check-badge"' },
 ]);
-vi.mock(import("../src/public/leadgen/look/map/index"), async original => ({
-  ...await original(),
-  MAP_ROWS: samples.map(({ key, role, path, value, stored, other, alternate }): MapRow => ({
+// The real card-shadow row stays: the panel reads its steps while it loads. No sample here uses its role or keys.
+vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
+  const real = await original();
+  return { ...real, MAP_ROWS: [...samples.map(({ key, role, path, value, stored, other, alternate }): MapRow => ({
     control: `part-choice/${key}`, entry: "part-choice", kind: "look", role, look_kind: "preset", look: [key],
     binding: { owner: "part", path, valueMap: [{ option: value, stored }, { option: other, stored: alternate }] },
     options: { [stored]: { [key]: value }, [alternate]: { [key]: other } }, desktop: false, why: "", owner: "S2",
-  })),
-}));
+  })), ...real.MAP_ROWS.filter(r => r.control === "part-card/style/shadow")] };
+});
 
 const design = getFunnelDesign(null);
 const newer = { marker: true, framePacks: 0 };

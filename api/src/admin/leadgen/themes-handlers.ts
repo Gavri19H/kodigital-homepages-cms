@@ -245,7 +245,7 @@ export function mergeLooks(
     if (values === null) continue;
     set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
   }
-  for (const issue of validateLook(set, where)) {
+  for (const issue of validateLook(set, where, true)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   const merged: Record<string, unknown> = { ...stored };
@@ -263,6 +263,10 @@ export function mergeLooks(
       if (Object.keys(kept).length > 0) merged[role] = kept;
       else delete merged[role];
     }
+  }
+  // The mark of a shadow's own numbers needs one of them in the record this save leaves.
+  for (const role of Object.keys(patch)) for (const issue of validateLook({ [role]: merged[role] ?? {} }, where)) {
+    if (/\.box\.shadow\.step(@\w+)?$/.test(issue.path)) errors[`looks.${issue.path}`] = issue.message;
   }
   return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
 }

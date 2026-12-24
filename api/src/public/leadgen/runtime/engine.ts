@@ -67,7 +67,7 @@ import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*
   var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
 } /*END_LG_DYN*/
 
-export const LG_ENGINE_VERSION = "23"; // tracks LEADGEN_TEMPLATE_VERSION (cache-keys.ts)
+export const LG_ENGINE_VERSION = "24"; // tracks LEADGEN_TEMPLATE_VERSION (cache-keys.ts)
 
 const LG_ATTEMPT_URL = "/lg/attempt";
 const SESSION_COOKIE = "ko_sid";

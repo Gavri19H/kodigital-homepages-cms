@@ -92,7 +92,7 @@ describe("Custom (drag the edge) on Headline, Subheadline, Text, Picture, Slider
     const widget = inspectorWidgets().find(def => def.id === "r6-m05")!;
     const script = widget.source.kind === "script" ? widget.source.script : "";
     expect(script).toContain("decorateFieldSelection = function (el, qid, node)");
-    expect(script).toContain("decorateSimpleSelection = function (el, kind)");
+    expect(script).toContain("decorateSimpleSelection = function (el, kind, node)");
     for (const type of CANVAS_DRAG_TYPES) expect(script).toContain(`"${type}":1`);
     for (const type of CANVAS_DRAG_TYPES) expect(SECTION_STUDIO_SCRIPT).not.toMatch(new RegExp(`var SIZE_CONSUMING_TYPES = \\{[^}]*${type}`));
   });

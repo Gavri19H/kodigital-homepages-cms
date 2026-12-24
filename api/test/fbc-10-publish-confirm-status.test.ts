@@ -385,3 +385,30 @@ it("shows the live-change findings from the publish check alongside the destinat
   ]);
   expect(ui.mutations()).toEqual([]);
 });
+
+// S0, REQUESTS 4120 (1) b: after a check that couldn't run, a press asks the server again; no page reload.
+it("asks the server again when the only errors are checks that couldn't run, then goes on with the same press", async () => {
+  const ui = await openEditor();
+  const gone = { path: "activation.check.unavailable", scope: "section", severity: "error", message: "The check couldn't run. Try again.", fix_url: "" };
+  const render = (ui.ctx.window as unknown as { __lgRenderPreflight(p: unknown): void }).__lgRenderPreflight;
+  const reads = () => ui.fetch.mock.calls.filter(([url, init]) => url === path + "/activation" && (!init?.method || init.method === "GET")).length;
+  ui.east.toggle.checked = true;
+  render({ ok: true, blocks: [], problems: [gone] });
+  expect(ui.check.querySelector("output")!.textContent).toBe("Blocked · 1 error");
+  const before = reads();
+  ui.fetch.mockResolvedValueOnce(new Response("", { status: 500 }));
+  ui.east.save.click();
+  await vi.waitFor(() => expect(ui.get("lg-quote-error").textContent).toBe("The check couldn't run. Try again."));
+  expect(ui.card.hidden).toBe(true);
+  ui.east.save.click();
+  ui.east.save.click();
+  await vi.waitFor(() => expect(ui.card.hidden).toBe(false));
+  expect(reads()).toBe(before + 2);
+  expect(ui.mutations()).toEqual([]);
+  ui.cancel();
+  render({ ok: true, blocks: [], problems: [gone, { ...gone, path: "activation.check.dead_end.x" }] });
+  ui.east.save.click();
+  await settle();
+  expect(reads(), "another error stands: the panel says it, nothing is asked").toBe(before + 2);
+  expect(ui.card.hidden).toBe(true);
+});

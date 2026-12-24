@@ -33,7 +33,9 @@ async function opensOn(part: { type: string; props: object }) {
     return { ok: true, status: 200, json: async () => data };
   };
   const root = fakeDocument().createElement("div"), events: Record<string, Function> = {};
-  const studio = { selected: () => node, state: () => ({ public_id: section.public_id, content }), on: (name: string, fn: Function) => { events[name] = fn; } };
+  // As the editor's own (ui-section-studio.ts inspectorApi.studio): a copy of the open section each time, and nothing typed that still waits.
+  const studio = { selected: () => node, state: () => ({ public_id: section.public_id, content }), draftSection: () => structuredClone({ content }),
+    waiting: () => [], nameOf: (n: { type: string }) => n.type, on: (name: string, fn: Function) => { events[name] = fn; } };
   runInNewContext(differentHereModule.script, { window: { fetch, __LG_INSPECTOR__: {
     module: (_name: string, impl: any) => impl.mount(root, studio), funnelContext: async () => ({ public_id: "fun-example" }) } } });
   events.select!();

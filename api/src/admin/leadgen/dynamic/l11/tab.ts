@@ -2,6 +2,7 @@ import { leadgenComponentName } from "../../../../public/leadgen/components/cont
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
 import { dynPartId } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
+import { unmatchedLoopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/test-endings";
 import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
 import { dynLibraryTiles } from "../slots";
@@ -37,11 +38,14 @@ export async function renderConnectorsPanel(
   });
   // The form shows email endings. The editable area keeps the exact stored pattern for Save.
   const endingLabels = new Map<string, string>();
+  const unmatchedEndings = new Map<string, string>();
   for (const { preset, web } of area.connectors) {
     const pattern = web?.test_address_pattern;
     if (preset !== "loops" || pattern === undefined) continue;
     const label = loopsTestEndings(pattern).join(", ");
     if (label !== pattern) endingLabels.set(pattern, label);
+    const unmatched = unmatchedLoopsTestEndings(pattern).join(", ");
+    if (unmatched) unmatchedEndings.set(pattern, unmatched);
   }
   const tileLabels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
   const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
@@ -85,6 +89,7 @@ export async function renderConnectorsPanel(
   <div data-l11-test-link>${extras.testLinkHtml ?? ""}</div>
   <script type="application/json" data-l11-area>${jsonForScriptTag(area)}</script>
   <script type="application/json" data-l11-loops-endings>${jsonForScriptTag([...endingLabels])}</script>
+  <script type="application/json" data-l11-loops-unmatched>${jsonForScriptTag([...unmatchedEndings])}</script>
   <script type="application/json" data-l11-sections>${jsonForScriptTag(popups.length ? { sections, popups } : { sections })}</script>
   <script type="application/json" data-l11-pixel-ids>${jsonForScriptTag(pixels.results.map(row => row.meta_pixel_id))}</script>
 </section>`;
