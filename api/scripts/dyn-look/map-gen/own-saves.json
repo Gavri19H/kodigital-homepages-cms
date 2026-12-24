@@ -289,6 +289,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-columns/style/more-placement/space-above-and-below-overrides-the-section-gap": {
+  "hash": "d497dc9ae7e10b1a57cec41e5ddf3dc66c5fa10972f4094c8ed80becde057bcd",
+  "run": "github-51582558837",
+  "why": "it also clears the margins of the parts around it, which a look of one element does not"
+ },
  "part-columns/style/more-placement/width-in-its-row": {
   "hash": "c64ab71d3004b884a6a4766546afb7b25ae59f90b635d3d014eb6591c66cad68",
   "run": "github-51579539181",
@@ -624,6 +629,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-grid/style/more-placement/space-above-and-below-overrides-the-section-gap": {
+  "hash": "965ce690c81e46168c731b4d9e3ecf3603854e97bfcd416bcb895d4c733389b2",
+  "run": "github-51582558837",
+  "why": "it also clears the margins of the parts around it, which a look of one element does not"
+ },
  "part-grid/style/more-placement/width-in-its-row": {
   "hash": "e4bd340541cef61cd1cbc4cb73cd709c095f23e75e406acccd6c4435024c9aae",
   "run": "github-51579539181",
@@ -643,6 +653,11 @@
   "hash": "ffc208d54a259eb2a61be697a4e5932d7fa03579c06abf2ec560015b1510910e",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-group/style/more-placement/space-above-and-below-overrides-the-section-gap": {
+  "hash": "0f80abe2e53ece9efd6cc6126e7c615f2cca98c23d72a25882fed2b3de404049",
+  "run": "github-51582558837",
+  "why": "it also clears the margins of the parts around it, which a look of one element does not"
  },
  "part-group/style/more-placement/width-in-its-row": {
   "hash": "26b599e137b2f223f241883e5b000e5eeedf339ab0e679464df023d686b2a4dc",
