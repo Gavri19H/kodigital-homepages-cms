@@ -223,11 +223,11 @@
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4525)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4534)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4533)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4542)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
@@ -434,7 +434,7 @@
   },
   "DELETE /api/admin/leadgen/sections/:id": {
     "effect": "none",
-    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1960)."
+    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1967)."
   },
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
@@ -443,15 +443,15 @@
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1888)."
+    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1895)."
   },
   "POST /api/admin/leadgen/sections/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2241)."
+    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2248)."
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4077)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4086)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
@@ -459,7 +459,7 @@
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2916)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2923)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
