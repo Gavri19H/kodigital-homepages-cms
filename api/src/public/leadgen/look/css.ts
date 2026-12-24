@@ -232,7 +232,14 @@ export const LOOK_CSS_TABLE: {
         ? [["-webkit-font-smoothing", "antialiased"], ["-moz-osx-font-smoothing", "grayscale"]]
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
-    one("size.width", "width", pick({ fill: "100%", fit: "fit-content" })),
+    {
+      // A field's own width never makes it wider than its place; the same cap as for the older setting (l2/answer-cards.ts).
+      keys: ["size.width"],
+      write: c => {
+        const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width"));
+        return [["width", width], ...(c.role === "input" && width.endsWith("px") ? [["max-width", "100%"] as const] : [])];
+      },
+    },
     {
       // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
       // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
