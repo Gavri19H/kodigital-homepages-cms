@@ -200,6 +200,24 @@ export const unfinishedParts: CheckRule = model => {
   return findings;
 };
 
+/** The same test as the page's (presets.ts renderImageBlockMedia), which draws an empty box with the word "Image"; a chosen video fills the box. */
+const emptyPictures: CheckRule = model => {
+  const findings: CheckFinding[] = [];
+  for (const [section, screen] of new Map(model.screens.map(screen => [screen.section, screen]))) {
+    let ordinal = 0;
+    walkNodes(screen.nodes, node => {
+      ordinal++;
+      if (node.type !== "ImageBlock" || node.props?.source === "auto_logo") return;
+      const ref = node.props?.logoMediaId, dyn = node.props?.dyn, media = isRecord(dyn) && isRecord(dyn.media) ? dyn.media : {};
+      if (typeof ref === "string" && !isPendingMediaRef(ref) && mediaUrl(ref) !== null) return;
+      if (media.kind === "video" && typeof media.video === "string" && mediaUrl(media.video) !== null) return;
+      findings.push({ rule: "empty_picture", key: `empty_picture.${section}.${node.question_id || `#${ordinal}`}`, level: "warning",
+        message: "This picture has no image yet; visitors see an empty box", section, qid: node.question_id, tab: "content" });
+    });
+  }
+  return findings;
+};
+
 type PictureUse = { ref: string; slot: string; box: PictureBox };
 const answerMedia = mediaGroups.find(group => group.key === L2_KEYS.media)!;
 // Width presets from presets.ts:2971; the full-width image request uses the design column at :5527.
@@ -315,7 +333,7 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting, unfinishedParts,
-  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
+  ...READABLE_RULES, emptyPictures, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
 ];
 
 /** An older schema has nothing to check; any other error is a check that didn't answer. */

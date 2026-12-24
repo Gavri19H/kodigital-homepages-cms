@@ -251,3 +251,21 @@ it("a live funnel stays live when the check and the read 'is it live' both fail"
   } }) };
   await json("PUT", enable, { ...turnOn, slug: "new-address" });
 });
+
+// S0, 24 December (row 3872): visitors see an empty box where a picture part has no picture, and Checks said nothing.
+it("names every picture without an image, as a warning, and nothing else", async () => {
+  const picture = (question_id: string, props: Record<string, unknown>) => ({ type: "ImageBlock", question_id, props: { alt: "", ...props } });
+  const broken = await section("Pictures", [
+    picture("pending", { logoMediaId: "__pending__" }), picture("chosen", { logoMediaId: "2026/12/cover.webp" }),
+    picture("logo", { source: "auto_logo", logoMediaId: "__pending__" }),
+    { type: "Stack", question_id: "group", children: [picture("inside", { logoMediaId: "__pending__" })], props: {} },
+    picture("film", { logoMediaId: "__pending__", dyn: { media: { kind: "video", video: "2026/12/film.mp4" } } }), next]);
+  await place(broken);
+  const verdict = await check(), found = row(verdict.problems, "empty_picture");
+  expect(found.map(p => [p.path.split(".").pop(), p.severity, p.message])).toEqual(["pending", "inside"].map(id =>
+    [id, "warning", "This picture has no image yet; visitors see an empty box"]));
+  const { findings } = await json<{ findings: { rule: string; qid?: string }[] }>("GET", "/dyn/check/section/" + broken.public_id);
+  expect(findings.filter(f => f.rule === "empty_picture").map(f => f.qid)).toEqual(["pending", "inside"]);
+  await json("PUT", enable, turnOn);
+  expect(await isOn()).toBe(true);
+});
