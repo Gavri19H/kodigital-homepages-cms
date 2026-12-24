@@ -4,6 +4,7 @@ import { chromium } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
 import admin from "../src/admin/router";
 import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
+import { saveSection } from "./helpers/dyn-look-section-save";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
@@ -197,7 +198,7 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     expect(await stored()).toEqual(expected);
     expect(message).toBe("Saved." + (part ? refresh : ""));
   }
-  return { edit, partial, refusedOnly, succeed };
+  return { edit, partial, refusedOnly, succeed, page, status, stored, writes };
 }
 
 it.each(widths)("B6 · %i px · Button saves the fill, explains the border refusal and retries only the corrected width", async width => {
@@ -206,11 +207,17 @@ it.each(widths)("B6 · %i px · Button saves the fill, explains the border refus
   await panel.succeed(border, { ...fill, ...border });
 }, 60_000);
 
-it.each(widths)("B6 · %i px · Different here keeps the headline size for correction after saving its colour", async width => {
+it.each(widths)("B6 · %i px · Different here keeps the headline size for correction, and Save says why it stops", async width => {
   const panel = await openPanel("part", width);
   const colour = { "text.colour": "#7A2E9B" };
-  await panel.partial(colour, { "text.size": 999 });
-  await panel.succeed({ "text.size": 28 }, { ...colour, "text.size": 28 });
+  await panel.edit({ ...colour, "text.size": 999 });
+  await panel.status.filter({ hasText: /size/i }).waitFor({ state: "visible" });
+  await panel.page.locator("#lg-section-save").click();
+  await panel.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor({ state: "visible" });
+  expect([await panel.stored(), panel.writes]).toEqual([undefined, []]);
+  await panel.edit({ "text.size": 28 });
+  await saveSection(panel.page);
+  expect(await panel.stored()).toEqual({ ...colour, "text.size": 28 });
 }, 60_000);
 
 it.each(widths)("B6 · %i px · Button shows both reasons in reply order and an unchanged retry sends both refused settings only", async width => {

@@ -59,6 +59,29 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     expect(stored()).toBe(33);
   }, 90_000);
 
+  it("a number typed and taken back leaves nothing to save", async () => {
+    await open();
+    const was = await box().inputValue();
+    await type("33", false);
+    await expect.poll(saveOn).toBe(true);
+    await type(was);
+    await expect.poll(saveOn).toBe(false);
+    expect([stored(), patches()]).toEqual([undefined, []]);
+  }, 90_000);
+
+  it("words changed above and a value here, typed as a person does: both stored", async () => {
+    await open();
+    await editor.tab("Content");
+    const words = editor.page.locator(`[data-insp-entry="${PART}"]:visible`).locator("textarea:visible, input[type=text]:visible").first();
+    await words.fill("Other words");
+    await words.blur();
+    await editor.tab("Style");
+    await ready();
+    await type("29");
+    await editor.save();
+    expect([stored(), JSON.stringify(editor.part(PART)).includes("Other words"), patches().length]).toEqual([29, true, 1]);
+  }, 90_000);
+
   it("a setting of the panel above and a value here, one Save: both stored", async () => {
     await open();
     const row = editor.page.locator(`[data-insp-control="${PART}/style/alignment"]:visible`);

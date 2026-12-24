@@ -53,7 +53,8 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
   expect(await panel.locator("[data-here-role]").inputValue()).toBe("headline");
   const row = (key: string) => panel.locator('[data-look-key="' + key + '"]');
   const field = (key: string) => row(key).locator("input");
-  const save = panel.locator("[data-look-save]");
+  const save = page.locator("#lg-section-save");
+  const said = page.locator("#lg-section-error");
   const status = panel.locator("[data-look-status]");
   const names = new Map<string, string>();
   for (const [key, value] of Object.entries(bad)) {
@@ -76,11 +77,14 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
     observer.observe(node, { childList: true, characterData: true, subtree: true });
     return () => { observer.disconnect(); return messages; };
   });
-  for (const attempt of [1, 2]) {
+  // Each edit is tried as it is made, together with the one refused before it. Save then asks nothing new.
+  await expect.poll(() => plans.length).toBe(2);
+  await expect.poll(() => save.isEnabled()).toBe(true);
+  for (const _attempt of [1, 2]) {
     await save.click();
-    await status.filter({ hasText: /^(?!Saving…|Loading…|Save before switching)\S/ }).waitFor({ state: "visible" });
-    expect(plans).toHaveLength(attempt);
-    const plan = plans[attempt - 1]!;
+    await said.filter({ hasText: /^Different here: / }).waitFor({ state: "visible" });
+    expect(plans).toHaveLength(2);
+    const plan = plans[1]!;
     expect(plan.sent).toMatchObject({
       scope: "part", targetId: SEC.a, role: "headline", part: { partType: "QuestionHeadline", partIndex: 1 },
     });
@@ -95,6 +99,7 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
       return reason.toLowerCase().includes(name.toLowerCase()) ? reason : name + ": " + reason;
     });
     expect.soft(await status.innerText()).toBe(reasons.join(" "));
+    expect.soft(await said.innerText()).toBe("Different here: " + reasons.join(" "));
     expect(writes).toEqual([]);
     expect(stored()).toEqual(before);
     for (const [key, value] of Object.entries(bad)) {

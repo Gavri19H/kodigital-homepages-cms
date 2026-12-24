@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { openCatalogue } from "./helpers/catalogue-store";
+import { saveSection } from "./helpers/dyn-look-section-save";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 // Typing over what the panel fills in when leaving the previous field. Read the focused
@@ -67,8 +68,7 @@ async function save(expected: Record<string, string | number>, { desktop = false
   for (const [key, value] of Object.entries(expected)) expect(await box(key).inputValue(), key).toBe(String(value));
   // Leave the field first; pressing Save straight after a number has its own cases below.
   if (!straight) for (const key of Object.keys(expected)) await box(key).blur();
-  await panel().locator("[data-look-save]").click();
-  await expect.poll(() => panel().locator("[data-look-status]").innerText(), { timeout: straight ? 3000 : 10000 }).toMatch(/^Saved/);
+  await saveSection(ui.page);
   const record = db.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
     .get(db.section.public_id) as { content_json: string };
   const saved = JSON.parse(record.content_json).components[0].look.answer_card;

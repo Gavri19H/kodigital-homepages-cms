@@ -135,13 +135,13 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       await page.locator(`[data-insp-entry="${E}"] [data-insp-tab-btn="Style"]`).click();
       await panel.locator('[data-look-tab-toggle="text"]').click();
       const was = await box.inputValue();
-      expect(await panel.locator("[data-look-save]").isEnabled()).toBe(false);
+      expect(await page.locator("#lg-section-save").isEnabled()).toBe(false);
       await box.click({ clickCount: 3 });
       await page.keyboard.type(keys);
       expect(await box.evaluate((el: any) => el.validity.badInput)).toBe(true);
       await leave();
       expect(await box.evaluate((el: any) => [el.value, el.validity.badInput])).toEqual([was, false]);
-      expect([await panel.locator("[data-look-save]").isEnabled(), await page.locator("#lg-section-save").isEnabled()]).toEqual([false, false]);
+      expect([await panel.locator("[data-look-save]").count(), await page.locator("#lg-section-save").isEnabled()]).toEqual([0, false]);
       expect(editor.part(E).look).toBe(undefined);
     });
   });
