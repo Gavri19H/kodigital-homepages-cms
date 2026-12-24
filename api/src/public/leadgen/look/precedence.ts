@@ -24,7 +24,8 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
   let out = own;
   const competes = (role: string, key: string) => {
-    const keys = [key, ...exclusivePartners(key), ...replacedBy(key)];
+    // Only the frame holds a number that a width look replaces. A part's two widths live side by side.
+    const keys = [key, ...exclusivePartners(key), ...(level === "funnel" ? replacedBy(key) : [])];
     return !keys.some(k => stores(own, role, k) && !validateLook({ [role]: { [k]: own![role]![k] } }, level).length)
       && others.some(o => keys.some(k => stores(o, role, k)));
   };

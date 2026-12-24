@@ -222,3 +222,16 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
     expect(stored).toBe(JSON.stringify(through.frame));
   });
 });
+
+// Review of 6c5fef12: a width look takes the place of the frame's number only. A part's exact width and its "at most"
+// width live side by side, whatever another level stores.
+it("a part keeps its own old width beside another level's other width", () => {
+  const card = (props: Obj, look?: LookValues) => ({ type: "CardPanel", props, ...(look && { look: { info_card: look } }) });
+  const saved = (values: LookValues) => ({ saved: { info_card: values } as Looks });
+  const exact = { dyn: { card_detail: { width_px: 280 } } };
+  const old = [card(exact)], small = [card({ width: "s" })];
+  expect(nodesWithOldLooks(old, saved({ "size.max_width": 500 }))).toBe(old);
+  expect(nodesWithOldLooks([card(exact, { "size.max_width": 320 })], saved({ "size.width": 400 })))
+    .toEqual([card(exact, { "size.max_width": 320, "size.width": "280px" })]);
+  expect(nodesWithOldLooks(small, saved({ "size.width": 400 }))).toBe(small);
+});
