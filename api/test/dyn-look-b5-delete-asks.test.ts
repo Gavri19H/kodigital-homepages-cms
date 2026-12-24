@@ -198,7 +198,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     yes = true;
     await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
     await expect.poll(deletes).toHaveLength(1);
-    expect(await key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
+    // "Not set" stands there once the server answered the removal and the page read the keys again.
+    await expect.poll(() => key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
   });
 
   it("an offer of a split: Enter and Esc keep it, Remove sends one request, a silent server is said", async () => {

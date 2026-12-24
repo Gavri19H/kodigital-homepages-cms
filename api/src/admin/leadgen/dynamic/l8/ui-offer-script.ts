@@ -345,7 +345,12 @@ function offerEditorScript(searchIds: boolean): string {
     fields.disabled = true;
     message.textContent = save ? 'Saving key...' : 'Removing key...';
     var failure = save ? 'Could not save the key. Try again.' : 'Could not remove the key. Try again.';
-    fetch(ownerUrl + '/' + encodeURIComponent(name), options).then(function (response) {
+    if (window.AbortSignal) options.signal = window.AbortSignal.timeout(15000);
+    fetch(ownerUrl + '/' + encodeURIComponent(name), options).catch(function (error) {
+      // It may be stored all the same.
+      failure = 'No answer from the server. Reload the offer to see whether the key is ' + (save ? 'saved.' : 'still there.');
+      throw error;
+    }).then(function (response) {
       if (!response.ok) throw new Error();
       resetIdReads();
       input.value = '';
