@@ -1302,7 +1302,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (!on) continue;
     answerEdge(near);
     zero(levels.map(k => `*:has(${path(k, edge, block)})${k === 1 ? visible : ""}`), [`padding-${near}`]);
-    zero(levels.map(k => `*${open}:has(${path(k, edge, block)})`), [`margin-${near}`]);
+    // A field's box right after its label (a dropdown) keeps the gap to that label: the space stands above the label.
+    const labelled = question && near === "top" ? `:not(${LABEL} + ${BOXED},${LABEL} + style + ${BOXED})` : "";
+    zero(levels.map(k => `*${open}${labelled}:has(${path(k, edge, block)})`), [`margin-${near}`]);
     zero(levels.flatMap(k => near === "top" ? previous(`*${open} ${path(k, edge, block)}`)
       : next(`*${open}:has(${path(k, edge, block)})`)), [`margin-${far}`]);
     if (!draws) gapPadding(me, near);
