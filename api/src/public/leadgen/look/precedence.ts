@@ -11,7 +11,7 @@ import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { columnReadRow, MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, replacedBy, rowRoles, type StoredLooks } from "./project";
 import type { LookClear } from "./save";
-import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
+import { validateLook, widthsUnder, type Looks, type LookScope, type LookValues } from "./shape";
 import { funnelLooksOf, mergeThemeLooks } from "./css";
 import { looklessChoice, partLookRows, shownField } from "./write-through";
 
@@ -28,7 +28,7 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
     // Only the frame holds a number that a width look replaces. A part's two widths live side by side.
     const keys = [key, ...exclusivePartners(key), ...(level === "funnel" ? replacedBy(key) : [])];
     return !keys.some(k => stores(own, role, k) && !validateLook({ [role]: { [k]: own![role]![k] } }, level).length)
-      && others.some(o => keys.some(k => stores(o, role, k)));
+      && others.some(o => [...keys, ...widthsUnder(role, key)].some(k => stores(o, role, k)));
   };
   // Exact size stays in text_look on save. Only lift it for the role renderTextBlock draws
   // when a shared size would override the inline style. Other TextBlock entries have their own bindings.

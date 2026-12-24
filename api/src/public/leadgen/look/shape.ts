@@ -435,7 +435,10 @@ export const frameDrawn = (role: string, key: string, values?: object): boolean 
   Object.hasOwn(FRAME_DRAWN, role) && FRAME_DRAWN[role]!.includes(key) &&
   // The frame knows one value for every width: with a twin the sheet draws them all.
   !(values && LOOK_TWINS.some(suffix => Object.hasOwn(values, key + suffix)));
-export const LOOK_TWINS = [LOOK_SHAPE.desktop.suffix, LOOK_SHAPE.phone.suffix];
+const LOOK_TWINS = [LOOK_SHAPE.desktop.suffix, LOOK_SHAPE.phone.suffix];
+/** The frame's own setting knows one value for every width: whoever sets it (the nearer level, a pick) also takes away these values
+ *  for one width. The one place that says so, for the page (css.ts mergeThemeLooks), the panel (project.ts walk) and the save. */
+export const widthsUnder = (role: string, key: string): readonly LookKey[] => frameDrawn(role, key) ? LOOK_TWINS.map(suffix => key + suffix) : [];
 
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);
