@@ -185,6 +185,7 @@ import type {
 // does — both read through theme-store.ts (the public KV module; avoids a
 // public→admin import edge from serve.ts).
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
+import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import {
   invalidateOnQuoteActivation,
@@ -7312,7 +7313,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
       // section placed on the Shared first page still read "The shared first
       // page needs at least one section." while the real gate said nothing.
       // Cheap (two read waves, never throws: it returns [] on any DB error).
-      const freshQuoteChecks = computeReworkActivationProblems(c.env.DB, quote);
+      const freshQuoteChecks = computeReworkActivationProblems(c.env.DB, quote, c.env.CACHE);
       const kv = (c.env as { CACHE?: { get?: (k: string) => Promise<string | null> } }).CACHE;
       const raw = typeof kv?.get === "function" ? await kv.get(preflightKvKey(variantHint)) : null;
       if (raw !== null && raw !== undefined) {
@@ -7323,7 +7324,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
       // fall through to the real computation
     }
   }
-  const activation_preflight = await computeQuoteActivationPreflight(c.env.DB, quote);
+  const activation_preflight = await computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { cache: c.env.CACHE });
   return c.json({ quote_id: quote.public_id, sites, activation_preflight });
 }
 
@@ -7917,7 +7918,8 @@ export async function computeQuoteActivationPreflight(
   // PUT /quotes/:id/activation/:site_id leg threads it so the §14.1
   // site-logo-unresolvable warning can resolve THAT site's branding. The
   // site-agnostic surfaces (GET activation panel, variant-save store) omit it.
-  opts?: { site_id?: string | null },
+  // `cache` holds the saved themes: the contrast checks read the colours the visitor sees.
+  opts?: { site_id?: string | null; cache?: KVNamespace },
 ): Promise<QuoteActivationPreflight> {
   const funnels = await readQuoteFunnels(db, quote.id);
   let firstFunnelId = "";
@@ -7969,7 +7971,7 @@ export async function computeQuoteActivationPreflight(
             variants.map(async (variant) => {
               const [variantBlocks, variantProblems, pathProblems] = await Promise.all([
                 computeVariantPreflightBlocks(db, variant, hasDynamicField),
-                computeVariantV25Problems(db, quote, funnel, funnelState, variant),
+                computeVariantV25Problems(db, quote, funnel, funnelState, variant, opts?.cache),
                 auctionPathProblems(db, quote, funnel, variant, sharedPagesPromise, variants.length),
               ]);
               return { variant, variantBlocks, variantProblems: [...variantProblems, ...pathProblems] };
@@ -7985,7 +7987,7 @@ export async function computeQuoteActivationPreflight(
     // existing §14.1 error problems). A legacy quote (no shared page / no
     // default funnel) REPORTS the missing pieces here rather than 500ing
     // (L-192 seam). Independent of the per-funnel work above, so it overlaps it.
-    computeReworkActivationProblems(db, quote),
+    computeReworkActivationProblems(db, quote, opts?.cache),
   ]);
 
   for (const entry of perFunnel) {
@@ -8024,7 +8026,7 @@ export async function computeQuoteActivationPreflight(
 // gate). Defensively wrapped: on ANY DB error (e.g. a pre-rework schema without
 // the M2/M3/M4 columns) it returns [] so the preflight never 500s (L-192) — the
 // rework checks simply do not apply to a non-rework schema.
-async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuoteRow): Promise<Problem[]> {
+async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuoteRow, cache?: KVNamespace): Promise<Problem[]> {
   const out: Problem[] = [];
   const fix = QUOTE_BUILDER_LINK(quote.public_id);
   const mk = (path: string, message: string): Problem => ({ path, scope: "section", severity: "error", message, fix_url: fix });
@@ -8033,14 +8035,18 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
   // Start the checker here so its reads overlap the existing preflight reads.
   const checkRows = (async (): Promise<Problem[]> => {
     try {
-      const { checkQuoteProblems } = await import("./dynamic/check/index");
-      const rows = await checkQuoteProblems(db, quote);
-      // Missing checkout keys are the only new finding that blocks activation.
+      const [{ checkQuoteProblems }, { isLiveQuote }] = await Promise.all([import("./dynamic/check/index"), import("./dynamic/check/live")]);
+      const [rows, live] = await Promise.all([checkQuoteProblems(db, quote, undefined, cache), isLiveQuote(db, quote.id)]);
+      // "Publish is off while the check has a block" (catalogue/specs/50-funnel.js, Status). A funnel that is already live
+      // keeps its findings as warnings; only missing checkout keys block it too.
       return rows.map(row => ({
-        ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : "warning",
+        ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : live ? "warning" : row.severity,
       }));
-    } catch {
-      return []; // A checker failure must preserve the existing publish verdict.
+    } catch (error) {
+      // An older schema has nothing to check. Else the check couldn't run: a draft waits, a live funnel keeps the existing verdict.
+      if (/no such (table|column)/.test(String(error))) return [];
+      const live = await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
+      return live ? [] : [mk("activation.check.unavailable", "The check couldn't run. Try again.")];
     }
   })();
   try {
@@ -8769,6 +8775,7 @@ async function computeVariantV25Problems(
   funnel: LeadgenFunnelRow,
   state: FunnelV25State,
   variant: LeadgenFunnelVariantRow,
+  cache?: KVNamespace,
 ): Promise<Problem[]> {
   const problems: Problem[] = [];
   // F18: the Vehicle database link / order checks run beside the Maps
@@ -8837,9 +8844,10 @@ async function computeVariantV25Problems(
   // --- contrast lint (row 11, warning — 09 §9.3 role pairs, resolved through
   // the REAL resolveTokens pipeline for THIS variant's base design). Gated on
   // v2.5 theme data existing (funnel theme or variant palette overrides).
-  if (state.theme !== null || overridesTheme !== null) {
+  const savedTheme = await savedThemeOf(cache, parseJsonColumn(funnel.theme_json), parseJsonColumn(overridesRaw));
+  if (state.theme !== null || overridesTheme !== null || savedTheme !== null) {
     const design = getFunnelDesign(variant.funnel_design_id);
-    const tokens = resolveTokens(design, state.theme, overridesTheme);
+    const tokens = resolveTokens(design, state.theme, overridesTheme, savedTheme);
     const pairs: Array<[fg: FunnelTokenRole, bg: FunnelTokenRole, label: string]> = [
       ["button_primary_text", "button_primary_bg", "Button text on the button background"],
       ["text_primary", "page_background", "Text on the page background"],
@@ -9048,7 +9056,7 @@ async function storeVariantPreflight(
     });
     const [funnelProblems, variantProblems, pathProblems] = await Promise.all([
       computeFunnelV25Problems(c.env.DB, quote, funnel, funnelState, null),
-      computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant),
+      computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant, c.env.CACHE),
       readActiveFunnelVariants(c.env.DB, funnel.id)
         .then((active) => auctionPathProblems(c.env.DB, quote, funnel, variant, sharedPagesPromise, active.length))
         .catch((err: unknown) => {
@@ -9067,7 +9075,7 @@ async function storeVariantPreflight(
   // pass" while the quote was still hard-blocked by one of these checks —
   // the activation PUT would then 409 with no reason the operator had just
   // seen surfaced. Quote-level, so unconditional (not gated on `funnel`).
-  problems = [...problems, ...(await computeReworkActivationProblems(c.env.DB, quote))];
+  problems = [...problems, ...(await computeReworkActivationProblems(c.env.DB, quote, c.env.CACHE))];
   const preflight: QuoteActivationPreflight = {
     ok: blocks.length === 0,
     quote_id: quote.public_id,
@@ -9144,7 +9152,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     (existingForQuote.slug ?? null) === slug && (existingForQuote.settings_overrides_json ?? null) === overrides;
   if (unchangedLink && existingForQuote !== null) {
     const [preflight, domainRow] = await Promise.all([
-      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId }),
+      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId, cache: c.env.CACHE }),
       c.env.DB.prepare("SELECT domain FROM sites WHERE id = ? LIMIT 1").bind(siteId)
         .first<{ domain: string | null }>().catch(() => null),
     ]);
@@ -9182,6 +9190,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // branding.
   const preflight = await computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), {
     site_id: siteId,
+    cache: c.env.CACHE,
   });
   const hasBlockingProblems = preflight.problems.some((p) => p.severity === "error");
   if (enabled && (!preflight.ok || hasBlockingProblems)) {

@@ -32,7 +32,7 @@ async function request<T = Record<string, unknown>>(
 function section(name: string, vertical = "finance") {
   return request<Entity>("POST", "sections", {
     section_name: name, headline_text: name, activity: "quote_funnel", vertical,
-    content_json: { components: [{ type: "QuestionHeadline", question_id: "heading", bind: "section_headline" }] },
+    content_json: { components: [{ type: "QuestionHeadline", question_id: "heading", bind: "section_headline" }, { type: "ContinueButton", question_id: "continue" }] },
   }, 201);
 }
 
