@@ -1,5 +1,6 @@
 [
 "test/ci-known-red.test.ts",
+"test/ci-pieces.test.ts",
 "test/dyn-f-build.test.ts",
 "test/dyn-l10-co02a.test.ts",
 "test/dyn-l9-inspector.test.ts",

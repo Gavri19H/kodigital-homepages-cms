@@ -116,8 +116,8 @@ it("cancels wrapping when a responsive layout chooses a single row or stack", ()
 it.each(["once", "forever", "until_touch"])("limits %s to the active loop, including shine", repeat => {
   const css = draw({ "motion.loop.repeat": repeat });
   expect(css).toContain(`.root p.lg-subheadline{--lg-look-motion-loop-repeat:${repeat}!important}`);
-  expect(css).toContain(".root p.lg-subheadline[data-lg-loop]:not([data-lg-loop=shine])," +
-    `.root p.lg-subheadline[data-lg-loop=shine]::after{animation-iteration-count:${repeat === "once" ? 1 : "infinite"}!important}`);
+  expect(css).toContain(".root p.lg-subheadline[data-lg-loop]:not([data-lg-loop=shine],[data-lg-stick-motion],[data-lg-stick-arriving])," +
+    `.root p.lg-subheadline[data-lg-loop=shine]::after{animation-iteration-count:${repeat === "once" ? 1 : "infinite,1" /* the button's turn-on effect after the loop plays once */}!important}`);
   expect(draw({ "motion.in.type": "grow" })).not.toContain("iteration-count");
 });
 

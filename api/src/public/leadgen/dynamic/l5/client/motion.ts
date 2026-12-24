@@ -34,18 +34,22 @@ type EntryLook = {
   delayMs?: number;
   staggerMs?: number;
   curve?: string;
-  loop?: "none" | "pulse" | "shine" | "float";
+  loop?: "none" | (typeof LOOPS)[number];
+  loopMs?: number;
+  untilTouch?: boolean;
 };
+const LOOPS = ["pulse", "shine", "float", "zoom", "wiggle", "marquee"] as const;
 
 // Part Fade changes only opacity. Follow theme inherits the theme's transform.
 const enterFrom = {
-  fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none",
+  fade: "none", slide: "translateX(24px)", pop: "scale(.92)", grow: "scale(.5)", none: "none",
   fade_down: "translateY(-16px)",
   fade_up: "translateY(16px)", // Same starting transform as theme-motion.ts:22.
 };
 const stateAttribute = "data-lg-motion";
 const screenAttribute = "data-lg-screen-in";
 const loopAttribute = "data-lg-loop";
+const loopTimeAttribute = "data-lg-loop-ms";
 const turnAttribute = "data-lg-turn-on";
 const turnBaseProperty = "--lg-dyn-turn-base";
 const fromProperty = "--lg-dyn-motion-from";
@@ -89,13 +93,17 @@ function entryLook(el: HTMLElement, part: Part): EntryLook | undefined {
   const trigger = read("start");
   const start = trigger === "show" || trigger === "delay" || trigger === "after_prev" || trigger === "scroll" ? trigger : undefined;
   const effect = style.getPropertyValue("--lg-look-motion-loop-effect").trim();
-  const loop = effect === "none" || effect === "pulse" || effect === "shine" || effect === "float" ? effect : undefined;
+  const loop = effect === "none" ? effect : LOOPS.find(name => name === effect);
+  const loopMs = milliseconds(style.getPropertyValue("--lg-look-motion-loop-duration_ms").trim());
+  const untilTouch = style.getPropertyValue("--lg-look-motion-loop-repeat").trim() === "until_touch";
   // A v1 slide has a signed vertical distance. The older part Slide is horizontal.
   const enter = type === "slide" ? "fade_up" : type === "scale" ? "pop" :
-    type === "fade" || type === "fade_up" || type === "fade_down" || type === "pop" || type === "none" ? type : undefined;
+    type === "fade" || type === "fade_up" || type === "fade_down" || type === "pop" || type === "grow" || type === "none" ? type : undefined;
   if (!enter && !start && !distance && durationMs === undefined && delayMs === undefined &&
-      staggerMs === undefined && !curve && !loop) return;
-  return { enter, start, distance, curve, durationMs, delayMs, staggerMs, loop };
+      staggerMs === undefined && !curve && (!loop || loop === "none") &&
+      // "None", or a loop's time or end alone, is no movement: it goes with the loop the part has already.
+      !((loop || loopMs !== undefined || untilTouch) && (part.dyn?.motion?.loop ?? "none") !== "none")) return;
+  return { enter, start, distance, curve, durationMs, delayMs, staggerMs, loop, loopMs, untilTouch };
 }
 
 // Feed the existing lg-dyn-enter keyframes for this visit only. A later visit can
@@ -219,6 +227,46 @@ function installPictureZoomStyle(): void {
   ${box} :is(img,video){animation:lg-dyn-picture-zoom 12s linear forwards}
 }`;
   document.head.appendChild(style);
+}
+
+// The looks' own loops. Each moves by a property no stored nudge uses (css-v2/placement.ts writes translate). Marquee takes the element
+// through its own box: the cut follows the move, and the page (or its pop-up) keeps the part outside the box from widening it.
+// For visitors who ask for less motion theme-motion.ts switches every [data-lg-loop] off.
+// A pinned bar first slides in (l3/client/stick.ts), then loops. :where keeps these rules as light as its arrival and lighter than its exit.
+function installLoopStyle(): void {
+  if (document.getElementById("lg-dyn-look-loops")) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-dyn-look-loops");
+  const on = `[${loopAttribute}`, timed = `[${loopTimeAttribute}]`, there = ":where(:not([data-lg-stick-arriving]))";
+  style.textContent = `@keyframes lg-dyn-zoom{50%{scale:1.08}}
+@keyframes lg-dyn-wiggle{0%,60%,100%{rotate:0deg}10%,30%,50%{rotate:-3deg}20%,40%{rotate:3deg}}
+@keyframes lg-dyn-marquee{from{transform:translateX(100%);clip-path:inset(0 100% 0 0)}50%{transform:none;clip-path:inset(0)}to{transform:translateX(-100%);clip-path:inset(0 0 0 100%)}}
+${on}=zoom]${there}{animation:lg-dyn-zoom 4s ease-in-out infinite}
+${on}=wiggle]${there}{animation:lg-dyn-wiggle 2s ease-in-out infinite}
+${on}=marquee]${there}{animation:lg-dyn-marquee 12s linear infinite}
+:root:has(${on}=marquee]),:root:has(${on}=marquee]) body,.lg-dyn-popup-host :has(>${on}=marquee]){overflow-x:clip}
+${on}]${timed}:not(${on}=shine],[data-lg-stick-motion],[data-lg-stick-arriving]),${on}=shine]${timed}::after{animation-duration:var(--lg-loop-ms),var(--lg-dyn-motion-ms,300ms)!important}`;
+  document.head.appendChild(style);
+}
+
+/** Starts the look's loop on the element; the result takes everything of it away again. */
+function startLoop(el: HTMLElement, look: EntryLook): () => void {
+  installLoopStyle();
+  if (look.loopMs) {
+    el.setAttribute(loopTimeAttribute, "");
+    el.style.setProperty("--lg-loop-ms", look.loopMs + "ms");
+  }
+  const touched = () => {
+    el.removeAttribute(loopAttribute);
+    release();
+  };
+  const release = () => {
+    for (const type of ["pointerdown", "keydown"]) el.removeEventListener(type, touched);
+    el.removeAttribute(loopTimeAttribute);
+    el.style.removeProperty("--lg-loop-ms");
+  };
+  if (look.untilTouch) for (const type of ["pointerdown", "keydown"]) el.addEventListener(type, touched);
+  return release;
 }
 
 function installTurnStyle(): void {
@@ -392,7 +440,7 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
       cleanup.push(() => {
         el.removeAttribute(stateAttribute);
         el.removeAttribute("data-lg-motion-armed");
-        if (look.loop) el.removeAttribute(loopAttribute);
+        el.removeAttribute(loopAttribute);
       });
     } else if (look.start) {
       arm(el, part, look.start);
@@ -543,7 +591,10 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
         releaseItems?.();
         el.setAttribute(stateAttribute, "done");
         const loop = reduceLooks && look?.loop ? undefined : look?.loop ?? motion?.loop;
-        if (loop && loop !== "none") el.setAttribute(loopAttribute, loop);
+        if (loop && loop !== "none") {
+          el.setAttribute(loopAttribute, loop);
+          if (look) cleanup.push(startLoop(el, look));
+        }
         if (loop === "pulse" && motion?.pulse_s) {
           const prior = el.style.animationDuration;
           el.style.animationDuration = motion.pulse_s + "s";

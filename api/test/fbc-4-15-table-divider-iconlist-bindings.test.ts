@@ -326,15 +326,13 @@ it("edits a legacy icon list's phone columns as a number and retains the origina
       changed: true, paths: ["props.dyn.icon_list.columns_phones"], record: expected,
     });
     pick(ui.field("style/columns-on-phones"), option);
-    // X9 (conductor ruling, catalogue-defaults.ts ABSENT_IS_DEFAULT): 2 columns is what the visitor runtime draws when
-    // the key is absent, so picking 2 on an absent key writes nothing; 1 writes its key.
-    if (count === 2) expect(ui.api.collect(node)).toEqual({ changed: false, record: node });
-    else expect(ui.api.collect(node)).toEqual({ changed: true, record: expected });
+    // X9 took 2 columns for what an absent key draws; seen on filled lists it isn't (5e3361e2c, ABSENT_IS_DEFAULT): both picks are stored.
+    expect(ui.api.collect(node)).toEqual({ changed: true, record: expected });
     valid(expected);
   }
-  // Back to the default 2 in the same open gives the original record bytes.
+  // Back to 2 in the same open stores 2, and nothing else of the record moves.
   pick(ui.field("style/columns-on-phones"), "2");
-  expect(JSON.stringify(ui.api.collect(node).record)).toBe(JSON.stringify(node));
+  expect(ui.api.collect(node).record).toEqual({ ...node, props: { ...node.props, dyn: { icon_list: { colour: "accent", columns_phones: 2 } } } });
 });
 
 it("changes the line draw direction and clears only that motion setting", () => {

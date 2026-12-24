@@ -117,7 +117,8 @@ it("Play draws the same choices in the runtime document publishing the same fiel
     layout: { row: "pair" }, props: { selected_marker: "mark", dyn: { answer_style: { look: "tall_cards" } } },
   });
   vi.spyOn(reader, "markupRecord").mockImplementation(record => record);
-  const old = (await draw("play", false, { content_json: twin })).events_html!;
+  // Without its id the twin is drawn as sent; with it the preview moves an old field into the look the part already has, as a save does.
+  const old = (await draw("play", false, { content_json: twin, section_public_id: undefined })).events_html!.replaceAll("lgs_preview", SEC.a);
   const packs = (html: string) => Array.from(html.matchAll(/<script data-lg-dyn-pack="([^"]+)"/g), m => m[1]);
   expect(packs(play.events_html!)).toEqual(packs(old));
   expect(JSON.parse(config).sections).toEqual(JSON.parse(/id="lg-config">([^<]+)<\/script>/.exec(old)![1]!).sections);

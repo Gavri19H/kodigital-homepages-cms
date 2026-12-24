@@ -288,7 +288,7 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
     await vi.waitFor(() => expect(view.drawn()).toContain('id="lg-funnel-root"'));
     const expectedBody = previewRequestBody({ content: question.content_json, viewport: "mobile",
       funnelPublicId: funnel.public_id, variantPublicId: variant.public_id });
-    expect(view.bodies()).toEqual([{ ...expectedBody, headline: question.headline_text, subheadline: question.subheadline_text,
+    expect(view.bodies()).toEqual([{ ...expectedBody, look_read_back: true, headline: question.headline_text, subheadline: question.subheadline_text,
       section_public_id: question.public_id, continue_mode: question.continue_mode, design_overrides: question.design_overrides_json }]);
     const drawn = view.loadCanvas();
     const root = drawn.getElementById("lg-funnel-root")!;

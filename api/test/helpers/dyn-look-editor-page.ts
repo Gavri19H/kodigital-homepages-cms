@@ -100,9 +100,10 @@ export async function startBoth({ cars = false } = {}) {
       const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as { content_json: string };
       db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ ...JSON.parse(row.content_json), components: parts }), SEC.a);
     },
-    /** `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it.
+    /** `site`: the "Site branding" picked for Preview and Play; the page is always the visitor site's.
+     *  `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it.
      *  `open`: the screen the editor has open, the first one when not given. */
-    async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false, open: string = SEC.a): Promise<T> {
+    async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false, open: string = SEC.a, site?: string): Promise<T> {
       if (where === "page") {
         await page.setViewportSize({ width, height: HEIGHT });
         // Each reading is a new visit: a visit with a page plan goes on where the last one stopped.
@@ -119,6 +120,11 @@ export async function startBoth({ cars = false } = {}) {
       if (res?.status() !== 200) throw new Error("editor: " + res?.status());
       await editor.locator("#lg-studio-canvas-frame").waitFor();
       await editor.locator(`[data-canvas-viewport="${width < 1000 ? "mobile" : "desktop"}"]`).first().evaluate((el: any) => el.click());
+      if (site) {
+        const pick = editor.locator("[data-preview-site]");
+        await pick.locator(`option[value="${site}"]`).waitFor({ state: "attached" });
+        await pick.evaluate((el: any, id) => { el.value = id; el.dispatchEvent(new (globalThis as any).Event("change", { bubbles: true })); }, site);
+      }
       let frame: Frame;
       if (where === "canvas") frame = asShown ? (await (await editor.waitForSelector("#lg-studio-canvas-frame")).contentFrame())! : await wide("#lg-studio-canvas-frame", width);
       else if (where === "preview") {

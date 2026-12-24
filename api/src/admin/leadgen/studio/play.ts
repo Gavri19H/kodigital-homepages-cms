@@ -739,6 +739,7 @@ export const module: StudioModule = {
       else if (theme && theme.value) body.theme_id = theme.value;
       if (design && design.value) body.design_id = design.value;
       if (id) body.section_public_id = id;
+      if (id === studio.state().public_id) body.look_read_back = true;
       body.headline = model.headline_text;
       body.subheadline = model.subheadline_text;
       body.continue_mode = model.continue_mode;

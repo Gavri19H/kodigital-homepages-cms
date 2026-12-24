@@ -1379,8 +1379,8 @@ describeDb("Activation tab problems[] surfacing (14 §14.2, C2 LIVE)", () => {
     expect(html).toContain('data-problem-severity="warning"');
     expect(html).toContain("Legacy override is ON");
     expect(html).toContain(`href="/admin/leadgen/sections/${chromePublicId}/edit"`);
-    // no error-severity rows anywhere
-    expect(html).not.toContain('data-problem-severity="error"');
+    // no error-severity rows anywhere (the page's own script looks for such rows, so it names them)
+    expect(html.replace(/<script\b[\s\S]*?<\/script>/g, "")).not.toContain('data-problem-severity="error"');
     expect(html).toMatch(/data-publish-verdict="ok"[^>]*>Ready \(\d+ warnings?\)/);
   });
 

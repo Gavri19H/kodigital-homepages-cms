@@ -158,6 +158,11 @@ function boundMillis(iso: string): number {
   return Date.parse(iso) + (/[1-9]/.test(fraction.slice(3)) ? 1 : 0);
 }
 
+/** A sale past its end is not offered any more. */
+export function saleIsOver(endsAt: string | null | undefined, nowMs: number): boolean {
+  return endsAt != null && !(nowMs < boundMillis(endsAt));
+}
+
 function foldCode(code: string): string {
   // The catalog's SQLite NOCASE constraint only folds ASCII letters.
   return code.replace(/[A-Z]/g, letter => letter.toLowerCase());
@@ -183,7 +188,7 @@ function publicOffer(
     if (list.kind === "extra") return granted.has(list.key!);
     if (list.kind === "code") return code?.list !== undefined && code.list === list.key;
     return (list.starts_at === undefined || nowMs >= boundMillis(list.starts_at))
-      && (list.ends_at === undefined || nowMs < boundMillis(list.ends_at));
+      && !saleIsOver(list.ends_at, nowMs);
   });
   const applied: { sale?: string; code?: OfferCode; coupon_id?: string } = {};
   const sale = visibleLists.find(list => list.kind === "sale");

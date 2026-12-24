@@ -62,7 +62,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import { followTheme, resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
+import { resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
 import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
 import { readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/designs/theme-display";
 import {
@@ -122,7 +122,7 @@ import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
-import { partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
+import { partCountsInField, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -1622,9 +1622,20 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   const before = parseJsonColumn(existing.content_json);
   const edits = partLookEdits(before, after, undefined, resets);
   const kept = partWithoutEchoes(before, after);
-  if ((!edits.length && kept === after) || !(await sectionOnNewerEngine(c, existing))) return;
-  const next = writePartEdits(kept, edits);
+  if ((!edits.length && kept === after && partCountsInField(before, after) === after) || !(await sectionOnNewerEngine(c, existing))) return;
+  const next = partCountsInField(before, writePartEdits(kept, edits));
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+}
+
+/** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
+ *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
+function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean): Record<string, unknown> {
+  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath }) => {
+    let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
+    for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }
+    return isRecord(node?.["look"]);
+  });
+  return writePartEdits(partWithoutEchoes(stored, draft), edits);
 }
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
@@ -2830,7 +2841,7 @@ async function previewRuntimeScripts(
   return scripts;
 }
 
-// The page of a funnel with a theme draws nothing where the logo is missing. The editor's hint and its link lie over the picture
+// The visitor page draws nothing where the logo is missing. The editor's hint and its link lie over the picture
 // there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
 const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
 export const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
@@ -2939,6 +2950,18 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // The V2 canvas and Play can render a draft with no ImageBlock at all.
   const studioRequest = body.studio_preview === true || body.studio_canvas === true || body.studio_play === true;
   const inspector = studioRequest || body.picture_editor === true || body.match_live === true || isRecord(body.theme_from);
+  // The editor's view holds the old field beside the look it is stored as (partReadBack), so its panel can show it. Drawn like that the
+  // two compete: the shown width ran past a phone's edge, and a new pick stayed unseen until it was saved. Draw what a save stores.
+  // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
+  const drawnId = inspector && JSON.stringify(content.components).includes('"look":{') && body["section_public_id"];
+  const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
+  if (drawnRow) {
+    const draft = content as unknown as Record<string, unknown>;
+    let own = draft;
+    // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
+    try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
+    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) content = own as unknown as LeadgenSectionContent;
+  }
   const sectionCtx: LeadgenSectionRenderCtx = {
     classic_studio: !inspector,
     headline_text: typeof ctxHeadlineRaw === "string" ? ctxHeadlineRaw : "",
@@ -3341,7 +3364,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (inspector && frame.composition !== null && followTheme(themeTokens ?? frame.composition.effectiveTokens) ? logoHintCss : ""),
+        (inspector && frame.composition !== null ? logoHintCss : ""),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,
@@ -3491,7 +3514,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
     const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, drawn?.components, pickedThemeRecord?.dyn,
-      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
+      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn, levels.funnel), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")

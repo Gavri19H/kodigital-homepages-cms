@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -189,7 +190,7 @@ describe("pre-L8a-40 bytes", () => {
     "matches the complete visitor HTML and dynamic stylesheet for $id", async fixture => {
       // Contract O28: a picture nobody chose is no longer drawn for a visitor. Everything else keeps its bytes.
       const chosen = parts.filter(part => part.question_id !== "placeholder");
-      const before = await shell(originalShell, fixture, null, chosen);
+      const before = withoutLogoChip(await shell(originalShell, fixture, null, chosen));
       const after = await shell(serveFunnelShell, fixture, null, chosen);
       expect(await shell(serveFunnelShell, fixture)).not.toContain("lg-image-block-placeholder\"");
       expect(after).toContain("/lg/runtime/23.js");

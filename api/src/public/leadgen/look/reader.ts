@@ -2,13 +2,15 @@ import { isPartSpacing, isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
 import { frameDrawn, validateLook, type Looks } from "./shape";
-import { controls, holdsField, inverseField, same, shownField } from "./write-through";
+import { controls, countValue, holdsField, inverseField, same, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 
 function isMarkup(role: string, key: string, values?: object): boolean {
   if (frameDrawn(role, key, values)) return true;
+  // The counting players read the part's own count_up (highlight/client/pack.ts, l3/client/count-up.ts), no style value.
+  if (key.startsWith("motion.count.")) return true;
   const spec = lookSpecOf(key);
   return typeof spec === "object" && spec.reader === "markup";
 }
@@ -43,6 +45,13 @@ export function withoutReplaced<T>(record: T, looks: Looks | undefined, rows: re
   return (copy ?? record) as T;
 }
 
+/** A counting look writes into a part that counts already: on a headline that does not, the look must not start it. */
+function counting(record: Obj, path: string, stored: unknown): { stored: unknown } | undefined {
+  if (!path.startsWith("props.dyn.count_up.")) return { stored };
+  const props = record.props, dyn = isObj(props) ? props.dyn : undefined;
+  if (!isObj(dyn) || !isObj(dyn.count_up)) return;
+  return { stored: countValue(path, stored) };
+}
 /** Release 1 stored and drew "Space above and below" of these parts as margins of the part itself. The old setting also
  *  closed the neighbour's gap; that waits until the page script leaves a neighbour's own typed edge alone. */
 export const MARGIN_SPACING = new Set(["address", "amount", "button", "car", "card", "checkout", "contact", "date", "dropdown", "email",
@@ -95,7 +104,9 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     // give the same inverse only the type needed to select the binding's path.
     const field = shownField(row, { type: record.type }, looks);
     if (!field || !Object.keys(field.look).some(key => isMarkup(row.role, key, looks[row.role])) || validateLook({ [row.role]: field.look }, "part").length) continue;
-    const { path, stored } = field;
+    const { path } = field, kept = counting(record, path, field.stored);
+    if (!kept) continue;
+    const { stored } = kept;
     // A header the funnel switched off stays off, whatever a look says.
     if (row.role === "header_row" && stored === true && oldFieldOf(row, record)?.stored === false) continue;
     const { valueMap } = row.binding;

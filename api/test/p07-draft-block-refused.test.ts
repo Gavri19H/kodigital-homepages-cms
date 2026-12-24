@@ -162,22 +162,92 @@ it("a paused funnel counts as a draft again", async () => {
   expect(await isOn()).toBe(false);
 });
 
-// A Copy button and a comparison fill their text from their own list of values, which the check doesn't read yet (S0, REQUESTS 3950 (3)).
+// These texts are filled from their own list of values, never from the part's (S0, REQUESTS 3950 (3)).
+const ownList = (ref: string) => ({ mine: { var: ref } });
 it.each([
-  ["Copy button", { button_action: { copy: { text: "{{v:mine}}", spans: { mine: { var: "ready:account_email" } } } } }],
-  ["comparison", { compare: { left_caption: "{{v:mine}}", spans: { mine: { var: "ready:account_email" } } } }],
-])("only warns about a code in the text of a %s", async (_name, dyn) => {
+  ["Copy button", (ref: string) => ({ button_action: { copy: { text: "{{v:mine}}", spans: ownList(ref) } } })],
+  ["comparison", (ref: string) => ({ compare: { left_caption: "{{v:mine}}", spans: ownList(ref) } })],
+  ["message after an answer", (ref: string) => ({ after_answer: { messages: { any: { text: "{{v:mine}}", spans: ownList(ref) } } } })],
+])("a code in the text of a %s: fine with a value in its own list, a block without", async (_name, dyn) => {
   const made = await section("Own list");
-  const stored = { components: [{ ...next, props: { dyn } }] };
-  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(stored), made.public_id);
   await place(made);
-  expect(row((await check()).problems, "raw_code").map(p => p.severity)).toEqual(["warning"]);
+  for (const [ref, want] of [["ready:account_email", []], ["ready:gone", ["error"]]] as const) {
+    // The part's own list holds the other answer, so reading the wrong list shows.
+    const vars = { spans: ownList(ref === "ready:gone" ? "ready:account_email" : "ready:gone") };
+    db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
+      .run(JSON.stringify({ components: [{ ...next, props: { dyn: { ...dyn(ref), vars } } }] }), made.public_id);
+    expect(row((await check()).problems, "raw_code").map(p => p.severity), ref).toEqual(want);
+  }
 });
 
-it.each([["rules", "leadgen_quote_routing_rules"], ["shared page", "leadgen_funnel_pages"]])("keeps its block when an older check couldn't read (%s)", async (_name, text) => {
+// Each fails one read of the older checks only; the newer check still answers, and its own block must still stand.
+it.each([["rules", "SELECT * FROM leadgen_quote_routing_rules"], ["shared page", "SELECT id, public_id, position, name FROM leadgen_funnel_pages"]])("keeps its block when an older check couldn't read (%s)", async (_name, text) => {
   await place(await section("Broken", noWayForward));
   const failed = failReads(text);
-  await json("PUT", enable, turnOn, 409);
+  const refused = await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409);
   expect(failed()).toBeGreaterThan(0);
+  expect(row(refused.problems, "dead_end").map(p => p.severity)).toEqual(["error"]);
   expect(await isOn()).toBe(false);
+});
+
+// S0, REQUESTS 4010 (3): a draft goes on only when EVERY check has answered. The reads are taken from the publish itself, so a read
+// that is added later is covered too. One after the other fails once; the draft has no other fault.
+it("a draft never goes on when any one read before it failed", { timeout: 120_000 }, async () => {
+  await place(await section("Fine"));
+  const real = env, reads: string[] = [];
+  let failAt = -1, writing = false;
+  env = { ...real, DB: new Proxy(real.DB, { get(target, key) {
+    if (key === "prepare") return (sql: string) => {
+      if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) writing = true;
+      else if (!writing && reads.push(sql) - 1 === failAt) throw new Error("D1_ERROR: away");
+      return target.prepare(sql);
+    };
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } }) };
+  const put = async (at: number) => {
+    reads.length = 0; failAt = at; writing = false;
+    return (await request("PUT", api + enable, turnOn)).status;
+  };
+  expect(await put(-1), "the draft itself is fine").toBe(200);
+  const all = [...reads];
+  expect(all.length).toBeGreaterThan(20);
+  const wentOn: string[] = [], noSentence: string[] = [];
+  for (const [i, sql] of all.entries()) {
+    db.prepare("DELETE FROM leadgen_site_quotes").run();
+    const status = await put(i);
+    if (status !== 409 && status !== 200) noSentence.push(status + " " + sql.replace(/\s+/g, " ").slice(0, 110));
+    if (await isOn()) wentOn.push(sql.replace(/\s+/g, " ").slice(0, 110));
+  }
+  expect(wentOn).toEqual([]);
+  // Two reads come before any check: which quote this is, and its links to the site.
+  expect(noSentence.map(line => line.split(" WHERE")[0])).toEqual(["500 SELECT * FROM leadgen_quotes", "500 SELECT * FROM leadgen_site_quotes"]);
+});
+
+it("names the one check that couldn't run, and a live funnel saves as before", async () => {
+  const words = "The check “deleted questions” couldn't run. Try again.";
+  await place(await section("Fine"));
+  const working = env;
+  failReads("SELECT public_id, rule_name, conditions_json");
+  const refused = await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409);
+  expect(refused.problems.map(p => [p.severity, p.message])).toEqual([["error", words]]);
+  env = working;
+  await json("PUT", enable, turnOn);
+  failReads("SELECT public_id, rule_name, conditions_json");
+  await json("PUT", enable, { ...turnOn, slug: "new-address" });
+});
+
+// Reader's finding, REQUESTS 4015 (1): the publish has already read that this funnel is on; a second read that fails must not make it a draft.
+it("a live funnel stays live when the check and the read 'is it live' both fail", async () => {
+  await place(await section("Fine"));
+  await json("PUT", enable, turnOn);
+  const real = env;
+  failReads(LIVE_READ);
+  const withoutLive = env;
+  env = { ...real, DB: new Proxy(withoutLive.DB, { get(target, key) {
+    if (key === "prepare") return (sql: string) => { if (sql.includes(CHECK_READ)) throw new Error("D1_ERROR: away"); return target.prepare(sql); };
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } }) };
+  await json("PUT", enable, { ...turnOn, slug: "new-address" });
 });
