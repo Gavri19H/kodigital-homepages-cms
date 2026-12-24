@@ -18113,7 +18113,27 @@ ${inspector ? `    fetch('/api/admin/leadgen/component-presets', { credentials: 
       showMoveNote('Moved into the funnel layout of “' + funnel.name + '”. Save the Section to persist the removal.');
       return;
     }
-    fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+${inspector ? `    var sent = JSON.stringify(inspectorApi.studio.draftSection().content);
+    // The answer got lost: read what is stored. Our own content there means the save counted.
+    function lost(tries) {
+      return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+        credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+      }).then(function (r) {
+        if (!r.ok) { throw new Error('read'); }
+        var tag = r.headers && r.headers.get('ETag');
+        return r.json().then(function (j) {
+          var stored = typeof j.content_json === 'string' ? j.content_json : JSON.stringify(j.content_json);
+          if (stored !== sent) { return refused('The section could not be saved.'); }
+          if (tag) { state.revision = lgContentTag(state.revision, tag); }
+          if (!wasDirty) { dirty = false; }
+          showMoveNote('Moved into the funnel layout of “' + funnel.name + '” — the Section was saved without the element.');
+        });
+      }).catch(function () {
+        if (tries > 1) { return new Promise(function (again) { window.setTimeout(again, 1500); }).then(function () { return lost(tries - 1); }); }
+        showRefusal('No connection, so the move may or may not be saved. Reload to see what is stored.');
+      });
+    }
+` : ""}    fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
       method: 'PATCH',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json'${inspector ? ", 'If-Match': state.revision || '*'" : ""} },
@@ -18123,7 +18143,7 @@ ${inspector ? `    fetch('/api/admin/leadgen/component-presets', { credentials: 
       // main Save. confirmSaveMigrationLoss already gated doMoveToFrame
       // before any write began, so by here the operator has consented if the
       // tree contains a retired LogoStrip anywhere.
-      body: JSON.stringify({ content_json: ${inspector ? "JSON.stringify(inspectorApi.studio.draftSection().content)" : "collectSection().content_json"} })
+      body: JSON.stringify({ content_json: ${inspector ? "sent" : "collectSection().content_json"} })
     }).then(function (r) {
 ${inspector ? `      // Only the content was compared and saved, so only its part of the version moves on.
       if (r.ok && r.headers && r.headers.get('ETag')) { state.revision = lgContentTag(state.revision, r.headers.get('ETag')); }
@@ -18145,7 +18165,7 @@ ${inspector ? `      // Only the content was compared and saved, so only its par
       if (!wasDirty) { dirty = false; }
       showMoveNote('Moved into the funnel layout of “' + funnel.name + '” — the Section was saved without the element.');
     }).catch(function () {
-      showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');
+      ${inspector ? "return lost(3);" : "showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');"}
     });
   }
   function doMoveToFrame(qid, funnel) {

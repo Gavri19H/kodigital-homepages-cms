@@ -54,6 +54,11 @@ it.each([1280, 390])("Templates at %i: the second window is told, keeps its draf
   await b.close();
 }, 90_000);
 
+// What a server between the editor and ours may do to every version tag.
+const WEAK_TAGS = `(function () { var real = window.fetch; window.fetch = function () { return real.apply(this, arguments).then(function (reply) {
+  var tag = reply.headers.get('ETag'); if (!tag || tag.indexOf('W/') === 0) return reply;
+  var headers = new Headers(reply.headers); headers.set('ETag', 'W/' + tag);
+  return reply.text().then(function (text) { return new Response(text, { status: reply.status, headers: headers }); }); }); }; }())`;
 // The section half of the same move: its version moves on for the content alone, and a refusal undoes the layout.
 async function studio() {
   const { page } = editor;
@@ -64,6 +69,7 @@ async function studio() {
   const id = JSON.parse(made.text).public_id as string;
   editor.db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) SELECT v.id, s.id, (SELECT COALESCE(MAX(position), 0) + 1 FROM leadgen_funnel_variant_sections) FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id, leadgen_sections s WHERE f.public_id = ? AND s.public_id = ? LIMIT 1").run(editor.ids.funnel, id);
   await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto("about:blank").catch(() => {}); // the Studio reloads itself after a good save
   await page.goto(`${ORIGIN}/sections/${id}/edit`);
   const find = async () => { for (const f of page.frames()) if (await f.locator("[data-frame-move]").count()) return f.locator("[data-frame-move]").first(); return null; };
   await expect.poll(async () => !!(await find())).toBe(true);
@@ -138,6 +144,40 @@ it("the section refused after the layout was written: both are as before, and th
   await w.page.unroute(path);
   expect(await w.headline("After the refusal")).toBe(200);
   expect((await w.section()).content_json.components.map((c: { type: string }) => c.type)).toEqual(["ProgressBar", "TextBlock"]);
+}, 90_000);
+
+it.each(["after", "before"])("the move's last answer gets lost %s the server saved: no refusal by one's own save", async when => {
+  await setStyle("bar");
+  const w = await studio();
+  const before = frameRecord(), path = `**/sections/${w.id}`;
+  let lost = 0;
+  await w.page.route(path, async route => {
+    if (route.request().method() !== "PATCH" || lost++) return route.fallback();
+    if (when === "after") await w.patch(JSON.parse(route.request().postData()!));
+    await route.abort();
+  });
+  await w.move();
+  if (when === "after") {
+    await expect.poll(() => w.page.locator("[data-studio-pending-note]").innerText()).toContain("was saved without the element");
+    expect(frameRecord()).not.toEqual(before);
+  } else {
+    await expect.poll(w.note).toContain("The element stays in this Section.");
+    expect(frameRecord()).toEqual(before);
+  }
+  await w.page.unroute(path);
+  expect(await w.headline("My headline")).toBe(200);
+  const now = await w.section();
+  expect(now.headline_text).toBe("My headline");
+  expect(now.content_json.components.length).toBe(when === "after" ? 1 : 2);
+}, 90_000);
+
+it("a version tag marked weak on the way is the same version: the move and the next save count", async () => {
+  await setStyle("bar");
+  const w = await studio();
+  await w.page.evaluate(WEAK_TAGS);
+  await w.move();
+  await expect.poll(async () => (await w.section()).content_json.components.length).toBe(1);
+  expect(await w.headline("My headline")).toBe(200);
 }, 90_000);
 
 it("a section part moved to the funnel layout never wipes a layout change saved at the same moment", async () => {
