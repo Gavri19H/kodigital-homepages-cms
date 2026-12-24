@@ -44,7 +44,7 @@ function halfFilled(ui: ReturnType<typeof open>, control: string) {
   return () => { Object.defineProperty(slot, "m04Value", { configurable: true, writable: true, value }); };
 }
 
-it("Highlight: both rows still take a pick while a neighbour is half filled in, and Save writes the last one", () => {
+it("Highlight: both rows still take a pick while a neighbour is half filled in, and Save writes the last one", async () => {
   const ui = open("part-highlight", { type: "BigNumber", question_id: "q_number", props: { value: "12" }, layout: { width: "m" } });
   const done = halfFilled(ui, "style/more-placement/height");
   ui.pick(width, "Small");
@@ -53,6 +53,9 @@ it("Highlight: both rows still take a pick while a neighbour is half filled in, 
   ui.pick(inRow, "Small");
   expect(ui.pressed(inRow)).toEqual(["Small"]);
   done();
+  ui.pick("style/more-placement/height", "Large");
+  await new Promise(resolve => setTimeout(resolve)); // a widget tells of its edit when its own handlers are through
+  expect(ui.pressed(width), "the neighbour is finished: the other row shows the value too").toEqual(["Small"]);
   expect(ui.collect().record.layout).toEqual({ width: "s" });
   ui.pick(width, "Large");
   expect(ui.pressed(inRow)).toEqual(["Large"]);
@@ -78,4 +81,21 @@ it("Legal text: Links and Link colour are one value, also beside a half-filled s
   choose("error");
   expect(own()).toBe("error");
   expect(ui.pressed(links)).toEqual([]);
+});
+
+it("Scale: its Title and the words for screen readers are one value, also beside a half-filled setting", async () => {
+  const title = "content/title", described = "content/accessibility/described-for-screen-readers-as";
+  const ui = open("part-scale", { type: "Visual", question_id: "q_scale", props: { kind: "scale", title: "Your result" } });
+  const box = (control: string) => ui.field(control).querySelector("[data-insp-input]")!, type = (control: string, text: string) => { box(control).value = text; box(control).fire("input"); box(control).fire("change"); };
+  expect([box(title).value, box(described).value]).toEqual(["Your result", "Your result"]);
+  type(title, "First");
+  expect(box(described).value).toBe("First");
+  const done = halfFilled(ui, "style/more-placement/height");
+  type(described, "Second");
+  type(title, "Third");
+  done();
+  ui.pick("style/more-placement/height", "Large");
+  await new Promise(resolve => setTimeout(resolve)); // a widget tells of its edit when its own handlers are through
+  expect(box(described).value).toBe("Third");
+  expect(ui.collect().record.props.title).toBe("Third");
 });
