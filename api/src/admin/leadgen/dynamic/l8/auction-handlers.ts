@@ -297,7 +297,9 @@ export async function tryVisitor(c: AdminContext): Promise<Response> {
   const winner = result.status === 200 ? result.body.offer : null;
   // Checkout reads the auction separately. A concurrent edit must not pair its new winner
   // with exclusions or a share decision from the older snapshot.
-  const expected = pickBySplit(participating.map(id => ({ id })), shares, visitor);
+  // With every stored share at 0, checkout takes the first offer the rules leave in (l8/resolve.ts).
+  const expected = auction.members.some(m => m.share > 0)
+    ? pickBySplit(participating.map(id => ({ id })), shares, visitor) : participating.length ? { id: participating[0]! } : null;
   if (expected?.id !== winner?.id || (result.status === 200 && (result.body.arm === "only_one") !== (participating.length === 1))) {
     return c.json({ error: "The auction changed during this check. Try the visitor again." }, 409);
   }

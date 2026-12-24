@@ -129,10 +129,11 @@ async function chooseAuctionOffer(
        ) ORDER BY r.id)
        FROM leadgen_dyn_auction_member_rules r
        JOIN leadgen_dyn_product_offers o ON o.id = r.product_offer_id
-       WHERE r.auction_id = a.id AND r.enabled = 1) AS rules
+       WHERE r.auction_id = a.id AND r.enabled = 1) AS rules,
+      EXISTS (SELECT 1 FROM leadgen_dyn_auction_members m WHERE m.auction_id = a.id AND m.share > 0) AS has_share
     FROM leadgen_auctions a
     WHERE a.public_id = ? AND a.status = 'active'
-  `).bind(auction).first<{ members: string; rules: string }>();
+  `).bind(auction).first<{ members: string; rules: string; has_share: number }>();
   if (!row) return null;
   const members = JSON.parse(row.members) as { id: string; share: number }[];
   if (!members.length) return null;
@@ -143,6 +144,8 @@ async function chooseAuctionOffer(
   const rules = parseRules(row.rules);
   const { participating } = evaluateOfferRules(rules, { context, candidate_offer_ids: [...shares.keys()] });
   if (!participating.length) return null;
+  // Every stored share is 0 (the editor refuses that now): the first offer the rules leave in comes.
+  if (!row.has_share) return { id: participating[0]!, arm: participating.length === 1 ? "only_one" : "split" };
   if (participating.length === 1) {
     const id = participating[0]!;
     return (shares.get(id) ?? 0) > 0 ? { id, arm: "only_one" } : null;
