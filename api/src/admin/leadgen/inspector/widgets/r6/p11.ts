@@ -565,7 +565,9 @@ registerInspectorWidget({
     picker.click();
   }
   function libraryCall(path, init, seen) {
-    return fetch('/api/admin/leadgen/' + path, init).then(function (response) {
+    var saves = path.indexOf('funnels/') === 0 && window.__LG_INSPECTOR__.lookSaves;
+    var url = '/api/admin/leadgen/' + path;
+    return (saves ? saves.fetch(url, init) : fetch(url, init)).then(function (response) {
       if (seen) seen.tag = response.headers.get('ETag');
       return response.json().catch(function () { return null; }).then(function (body) {
         if (!response.ok) throw new Error([(body && (body.error || body.message)) || ('HTTP ' + response.status)]
@@ -655,28 +657,31 @@ registerInspectorWidget({
     // and 1397): beside its saved theme, never in it.
     var context = window.__LG_INSPECTOR__.funnelContext;
     tSay(view, 'Finding the funnel…');
-    (context ? context() : Promise.resolve(null)).then(function (funnel) {
-      if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
-      var name = funnel.funnel_name || funnel.public_id;
-      if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
-      tSay(view, 'Saving…');
-      var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
-      // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
-      var version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
-      return libraryCall(themeUrl, { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
-        var id = reply.theme && reply.theme.theme_id;
-        // Only a deleted saved theme (404) counts as none: any other failure must not drop the funnel's theme.
-        var saved = id ? fetch('/api/admin/leadgen/themes/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (response) {
-          if (response.status === 404) return null;
-          if (!response.ok) throw new Error('The saved theme could not be read. HTTP ' + response.status);
-          return response.json().then(function (body) { return body.item; });
-        }) : Promise.resolve(null);
-        return saved.then(function (record) {
-          return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
-            headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
-            body: JSON.stringify(funnelOwnBody(reply, record, { dyn: { toast: values } })) });
-        });
-      }).then(function () { return name; });
+    var saves = window.__LG_INSPECTOR__.lookSaves;
+    saves.enqueue(function () {
+      return (context ? context() : Promise.resolve(null)).then(function (funnel) {
+        if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
+        var name = funnel.funnel_name || funnel.public_id;
+        if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
+        tSay(view, 'Saving…');
+        var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
+        // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
+        var version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
+        return libraryCall(themeUrl, { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
+          var id = reply.theme && reply.theme.theme_id;
+          // Only a deleted saved theme (404) counts as none: any other failure must not drop the funnel's theme.
+          var saved = id ? saves.fetch('/api/admin/leadgen/themes/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (response) {
+            if (response.status === 404) return null;
+            if (!response.ok) throw new Error('The saved theme could not be read. HTTP ' + response.status);
+            return response.json().then(function (body) { return body.item; });
+          }) : Promise.resolve(null);
+          return saved.then(function (record) {
+            return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
+              headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
+              body: JSON.stringify(funnelOwnBody(reply, record, { dyn: { toast: values } })) });
+          });
+        }).then(function () { return name; });
+      });
     }).then(function (name) {
       if (!name) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();

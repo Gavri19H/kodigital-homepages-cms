@@ -71,6 +71,7 @@
 import { builderDevices, builderDeviceScript } from "../builder-design";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
 import { settingName } from "../../../public/leadgen/look/write-through";
+import { SAVE_ACCESS } from "../look-panel/panel";
 import { escapeHtml } from "../../templates/layout";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { dynFrameProgressStyles, type DynFrameProgressStyle } from "../dynamic/slots";
@@ -1519,6 +1520,7 @@ function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: 
   return `
 (function () {
   'use strict';
+  ${SAVE_ACCESS}
   var LG_API = '/api/admin/leadgen';
   // R2 P7 D1 — the plain-words replacement for a logo image the browser could
   // not load (see watchCanvasLogo below). Interpolated from the ONE server
@@ -1653,8 +1655,9 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   }
   function deepClone(v) { return v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)); }
 
-  function fetchJson(url, opts) {
-    return fetch(url, opts).then(function (r) {
+  function fetchJson(url, opts, saves) {
+    var reply = saves ? saves.fetch(url, opts) : fetch(url, opts);
+    return reply.then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
     });
   }
@@ -2974,7 +2977,8 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       body.variant_id = targetVariantPublicId(true);
       if (!body.variant_id) { showError('lg-tpl-apply-error', 'Choose a version that belongs to this funnel.'); return; }
     }
-    var choice = { funnel: targetFunnel, body: body, ready: false };
+    var saves = pageWrites();
+    var choice = { funnel: targetFunnel, body: body, ready: false, saves: saves.finished && saves.finished() };
     applyChosenTemplate = choice;
     fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
       method: 'POST', credentials: 'same-origin',
@@ -2989,6 +2993,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       choice.ready = true;
       choice.revision = res.body.revision;
       choice.undo = res.body.undo_after;
+      choice.confirmations = JSON.stringify(res.body.confirmations);
       hideError('lg-tpl-apply-error');
       paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));
       applyDialogShowState('confirm');
@@ -3144,11 +3149,12 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         return;
       }
       btn.disabled = true;
-      fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
+      var saves = pageWrites();
+      saves.enqueue(function () { return fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ undo: saved.undo })
-      }).then(function (res) {
+      }, saves); }).then(function (res) {
         if (!res.ok) { btn.disabled = false; showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Undo failed.'); return; }
         window.location.reload();
       }).catch(function () {
@@ -3208,24 +3214,43 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
           return;
         }
         confirmBtn.disabled = true;
-        var headers = { 'content-type': 'application/json', Accept: 'application/json' };
-        if (choice.revision) { headers['If-Match'] = choice.revision; }
-        var parked = parkedApplyUndo();
-        parkApplyUndo(targetFunnel, choice.undo, true);
+        var saves = pageWrites(), parked;
+        function post(body, headers) {
+          return fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
+            method: 'POST', credentials: 'same-origin', body: JSON.stringify(body),
+            headers: Object.assign({ 'content-type': 'application/json', Accept: 'application/json' }, headers)
+          }, saves);
+        }
+        // A save of this page since the preview moved the revision on. Its own way back is read again, and what the
+        // person agreed to still has to be what the server would do.
+        function renewed() {
+          if (!saves.finished || saves.finished() === choice.saves) { return Promise.resolve(); }
+          return post(Object.assign({ dry_run: true }, choice.body), { 'X-Look-Version': '1' }).then(function (res) {
+            if (!res.ok || !res.body || JSON.stringify(res.body.confirmations) !== choice.confirmations) { return; }
+            choice.revision = res.body.revision;
+            choice.undo = res.body.undo_after;
+          });
+        }
         function unsure() {
           confirmBtn.disabled = false;
           showError('lg-tpl-apply-error', 'The answer did not arrive, so the template may or may not be applied. Reload to see.' + (choice.undo ? ' Undo is there after the reload.' : ''));
         }
-        fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
-          method: 'POST', credentials: 'same-origin', headers: headers,
-          body: JSON.stringify(choice.body)
-        }).then(function (res) {
+        saves.enqueue(function () { return renewed().then(function () {
+          parked = parkedApplyUndo();
+          parkApplyUndo(targetFunnel, choice.undo, true);
+          return post(choice.body, choice.revision ? { 'If-Match': choice.revision } : {});
+        }); }).then(function (res) {
           if (res.status >= 500 || (res.ok && !res.body)) { unsure(); return; }
           confirmBtn.disabled = false;
           if (!res.ok) { putBackApplyUndo(parked); showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
           parkApplyUndo(targetFunnel, res.body && res.body.undo);
           window.location.reload();
-        }).catch(unsure);
+        }).catch(function (error) {
+          if (error.message !== saves.missed) { unsure(); return; }
+          confirmBtn.disabled = false;
+          putBackApplyUndo(parked);
+          showError('lg-tpl-apply-error', error.message);
+        });
       });
     }
   }

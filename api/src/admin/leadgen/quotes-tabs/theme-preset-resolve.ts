@@ -331,8 +331,12 @@ export function themePresetResolveSnippet(): string {
 export function themeToApplySnippet(): string {
   return `
   var themeStep = null;
+  // The page's saves; this code also runs without a page around it.
+  function themeWrites() {
+    return typeof window !== 'undefined' && window.__LG_LOOK_SAVES__ || { enqueue: function (save) { return save(); }, fetch: fetch };
+  }
   function readToApply(url, what) {
-    return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
+    return themeWrites().fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
       return reply.json().then(function (data) {
         if (reply.ok) return data;
         throw notApplied(data.error || 'Could not read ' + what + '. Nothing was changed.');
@@ -372,14 +376,14 @@ export function themeToApplySnippet(): string {
     el.setAttribute('data-lg-theme-undo', ''); el.setAttribute('style', 'margin-left:.75rem');
     el.addEventListener('click', function () {
       el.disabled = true;
-      return Promise.all([seen, storedNow(step)]).then(function (both) {
+      return themeWrites().enqueue(function () { return Promise.all([seen, storedNow(step)]).then(function (both) {
         if (both[0] !== both[1]) throw notApplied('The theme was changed since then. Nothing was undone.');
-        return fetch(step.url, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        return themeWrites().fetch(step.url, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify(step.body) });
-      }).then(function (reply) {
+      }); }).then(function (reply) {
         return reply.json().then(function (data) { if (!reply.ok) throw notApplied(data.error || 'Could not undo.'); });
       }).then(done).catch(function (error) {
-        place.textContent = error && error.refused ? error.message : 'Network error while undoing. Reload to see the theme as it is stored.';
+        place.textContent = error && (error.refused || error.message === themeWrites().unconfirmed) ? error.message : 'Network error while undoing. Reload to see the theme as it is stored.';
       });
     });
     place.appendChild(el);

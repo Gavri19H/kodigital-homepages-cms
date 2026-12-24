@@ -167,20 +167,34 @@ export function screenHostScript(inStudio: boolean): string {
   });
   var save = document.querySelector('[data-insp-host-save]');
   var status = document.querySelector('[data-insp-host-status]');
-  function paintSave() { if (save) save.disabled = !(inspector.canSave && inspector.canSave()); }
+  var saving = null;
+  function paintSave() { if (save) save.disabled = !!saving || !(inspector.canSave && inspector.canSave()); }
   if (inspector.on) inspector.on('changes', paintSave);
   inspector.hostSave = function () {
-    if (status) status.hidden = true;
-    return inspector.saveOwners().then(function (report) {
+    if (saving) return saving;
+    var saves = inspector.lookSaves;
+    if (status) {
+      status.hidden = !saves;
+      if (saves) status.textContent = 'Saving…';
+    }
+    var result = inspector.saveOwners().then(function (report) {
       if (status) {
         status.textContent = report.failed.length
-          ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
+          ? report.failed.map(function (failure) {
+              return saves && (failure.message === saves.unconfirmed || failure.message === saves.missed)
+                ? failure.message : 'Could not save: ' + failure.message;
+            }).join(' ')
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
-        status.hidden = false;
+        status.hidden = !!(saves && !report.failed.length && inspector.canSave());
+        if (status.hidden) status.textContent = '';
       }
-      paintSave();
       return report;
+    }).finally(function () {
+      saving = null;
+      paintSave();
     });
+    if (saves) { saving = result; paintSave(); }
+    return result;
   };
   if (save) save.addEventListener('click', function () { inspector.hostSave(); });
   var requested = window.location && window.location.search && typeof URLSearchParams !== 'undefined'
@@ -203,17 +217,18 @@ export function savedThemeProviderScript(themeId: string): string {
   var loaded = null;
   function own(object, key) { return object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key); }
   function request(options) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, options || {}))
-      .then(function (reply) {
-        return reply.text().then(function (text) {
-          var body = null;
-          try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-          // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
-          var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
-          if (!reply.ok) throw new Error(reasons || (body && body.error) || ('HTTP ' + reply.status));
-          return body;
-        });
+    var init = Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, options || {});
+    var saves = inspector.lookSaves;
+    return (saves ? saves.fetch(url, init) : fetch(url, init)).then(function (reply) {
+      return reply.text().then(function (text) {
+        var body = null;
+        try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+        // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
+        var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
+        if (!reply.ok) throw new Error(reasons || (body && body.error) || ('HTTP ' + reply.status));
+        return body;
       });
+    });
   }
   function read() {
     if (loaded) return loaded;

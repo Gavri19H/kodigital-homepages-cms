@@ -62,6 +62,7 @@
 // canvas this file now owns directly is a REAL section through the REAL
 // renderer, chosen from the REAL section library, not a swatch strip.
 
+import { SAVE_ACCESS } from "../look-panel/panel";
 import { escapeHtml } from "../../templates/layout";
 import {
   FUNNEL_TOKEN_ROLE_LABELS,
@@ -564,8 +565,9 @@ const libraryFonts = Object.fromEntries(THEME_FONT_IDS.map(id => [
 const libraryCorners = Object.fromEntries(Object.entries(THEME_RECORD_CORNERS_TO_RADIUS_SCALE).map(([key, value]) => [value, key]));
 
 export const THEME_LIBRARY_ACTIONS = `
+  ${SAVE_ACCESS}
   function libraryRequest(path, init) {
-    return fetch(path, init).then(function (response) {
+    return pageWrites().fetch(path, init).then(function (response) {
       return response.json().then(function (data) {
         if (!response.ok) {
           var fields = data.fields || {};
@@ -1467,7 +1469,7 @@ const THEMES_TAB_SCRIPT = `
 
   // Read the preset once so the warning and the inline copy use the same record.
   function presetRecordOrAbort(themeId) {
-    return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
+    return pageWrites().fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
       credentials: 'same-origin', headers: { 'Accept': 'application/json' }
     }).then(function (rp) {
       if (!rp.ok) { throw presetLoadError(); }
@@ -1569,9 +1571,12 @@ const THEMES_TAB_SCRIPT = `
       if (ownsThemeCopy) { ownsThemeCopy = false; themeCopyBusy = false; }
     }
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
-    var previousDraft = railDraftTheme;
+    var previousDraft;
+    var saves = pageWrites();
     setStatus('Applying\\u2026');
-    fetch(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    saves.enqueue(function () {
+      previousDraft = railDraftTheme;
+      return saves.fetch(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
       })
@@ -1617,7 +1622,7 @@ const THEMES_TAB_SCRIPT = `
           railDraftTheme = merged;
           refreshCanvas();
         }
-        return fetch(base, {
+        return saves.fetch(base, {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ theme_json: merged })
@@ -1636,7 +1641,7 @@ const THEMES_TAB_SCRIPT = `
           setNotice(saveRejectionText(res.body));
           return;
         }
-        setStatus('');
+        setStatus(saves.stopped && saves.stopped() ? 'Saved.' : '');
         // P8-1 F6 — ONE operator edit, ONE write. quotes-tabs/funnel.ts also
         // records every [data-theme-key]/palette edit (its own delegated
         // listeners cover this rail) and its one-Save chain re-sent them: a
@@ -1652,23 +1657,24 @@ const THEMES_TAB_SCRIPT = `
           doneEvt.initCustomEvent('lg:theme-autosaved', true, false, { funnel_public_id: targetFunnel, paths: landed });
           document.dispatchEvent(doneEvt);
         } catch (e) { /* engines without createEvent: the chain simply re-sends the same value */ }
-      })
-      .catch(function (err) {
-        releaseThemeCopy();
-        // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
-        if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
-        // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
-        // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
-        // untouched, so say exactly that instead of the generic network line.
-        var msg = (err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.';
-        setNotice(msg);
-        // P8-1 J1 (F-1/F-7): a REFUSED edit is page-level news. The rail's
-        // status line lives at the top of the canvas column, which was
-        // measured off-screen while the operator worked the rail below it, so
-        // the refusal also goes to the page's own banner (the SAME element
-        // showPageError already owns — no new surface).
-        showPageError(msg);
       });
+    }).catch(function (err) {
+      releaseThemeCopy();
+      // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
+      if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
+      // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
+      // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
+      // untouched, so say exactly that instead of the generic network line.
+      var msg = err && (err.lgOperatorMessage || ((err.timedOut || err.message === saves.unconfirmed || err.message === saves.missed) && err.message))
+        || 'Network error applying the change.';
+      setNotice(msg);
+      // P8-1 J1 (F-1/F-7): a REFUSED edit is page-level news. The rail's
+      // status line lives at the top of the canvas column, which was
+      // measured off-screen while the operator worked the rail below it, so
+      // the refusal also goes to the page's own banner (the SAME element
+      // showPageError already owns — no new surface).
+      showPageError(msg);
+    });
   }
 
   function queueThemeEdit(path, value) {
@@ -1879,7 +1885,8 @@ const THEMES_TAB_SCRIPT = `
     var funnelId = targetFunnelPublicId();
     if (!funnelId || saveNew.disabled) return;
     saveNew.disabled = true;
-    saveFunnelTheme(funnelId, targetFunnelName()).then(function (item) {
+    var name = targetFunnelName();
+    pageWrites().enqueue(function () { return saveFunnelTheme(funnelId, name); }).then(function (item) {
       if (!item) return;
       var select = byId('lg-theme-preset-select');
       if (select) {

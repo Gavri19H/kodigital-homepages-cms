@@ -3,6 +3,7 @@ import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/l
 import { INLINE_THEME_LABELS, inlineThemeRefusal } from "../../../public/leadgen/designs/theme-display";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { SAVE_ACCESS } from "../look-panel/panel";
 import { embedFn } from "../embed-fn";
 import { LOOK_VERSION } from "../record-etag";
 import { funnelOwnBody } from "../../../public/leadgen/dynamic/r6-m02/funnel-look";
@@ -119,6 +120,7 @@ export function studioRecordsScript(): string {
   var inspector = window.__LG_INSPECTOR__;
   if (!inspector) return;
 
+  ${SAVE_ACCESS}
   var olderNames = {
     HeaderBar: 'Header bar', FooterBar: 'Footer bar', TrustBar: 'Trust bar', LogoStrip: 'Logo strip',
     StepIndicator: 'Step counter', ProgressBar: 'Progress bar', HeaderLogo: 'Header logo',
@@ -439,7 +441,7 @@ export function studioRecordsScript(): string {
 
   function request(path, options) {
     var init = !options && path.endsWith('/frame') ? { headers: { 'X-Look-Version': '1' } } : options;
-    return fetch('/api/admin/leadgen' + path, init).then(function (reply) {
+    return pageWrites().fetch('/api/admin/leadgen' + path, init).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
@@ -907,7 +909,7 @@ export function studioRecordsScript(): string {
         var labels = ${jsonForScriptTag(INLINE_THEME_LABELS)};
         if (!window.confirm('Remove these settings from this funnel now?\n' + paths.map(function (path) { return labels[path]; }).join('\n'))) return;
         button.disabled = true;
-        savedThemeRecord.write({}, paths).then(function () {
+        pageWrites().enqueue(function () { return savedThemeRecord.write({}, paths); }).then(function () {
           paths.forEach(function (path) { inspector.overtake('theme', path, undefined); });
           inspector.refreshChanges(true);
         }, function (error) {
@@ -983,7 +985,9 @@ export function studioRecordsScript(): string {
     inspector.saveOwners = function (options) {
       var retry = pageFrame.needsRetry() && (!options || !options.except || options.except.indexOf('frame') === -1);
       var saving = saveAll(options);
-      return retry ? saving.then(pageFrame.finishRetry) : saving;
+      return !retry ? saving : saving.then(function (report) {
+        return options && options.inTurn ? pageFrame.finishRetry(report) : pageWrites().enqueue(function () { return pageFrame.finishRetry(report); });
+      });
     };
     if (canSave) inspector.canSave = function () { return canSave() || pageFrame.needsRetry(); };
   }
@@ -1102,10 +1106,12 @@ export function studioRecordsScript(): string {
         var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
         if (!kept.length || !shared.length) return write(record, paths);
         return Promise.resolve(write(record, shared)).then(function () {
+          var saves = inspector.lookSaves;
+          function half(error) { error.stored = { record: record, paths: shared }; return error; }
+          if (saves && saves.stopped()) throw half(new Error('The shared theme is saved. The funnel settings were not saved.'));
           return Promise.resolve(write(record, kept)).catch(function (error) {
-            var half = new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
-            half.stored = { record: record, paths: shared };
-            throw half;
+            if (error.timedOut || (saves && error.message === saves.unconfirmed)) throw half(error);
+            throw half(new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message));
           });
         });
       });
@@ -1247,7 +1253,6 @@ export function studioRecordsScript(): string {
   });
   if (typeof inspector.action === 'function') {
     var looks = ${jsonForScriptTag(looks)};
-    var promotions = Promise.resolve();
     var funnelOwnBody = ${embedFn(funnelOwnBody)};
     Array.prototype.forEach.call(root.querySelectorAll('[data-insp-entry]'), function (panel) {
       var id = panel.getAttribute('data-insp-entry');
@@ -1392,15 +1397,17 @@ export function studioRecordsScript(): string {
         (values.card_defaults && values.card_defaults.radius !== undefined ? 'This also replaces an exact card corner set for this funnel. ' : '') +
         'Parts that set their own look keep it.')) return;
       // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
-      promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
-        if (!record) throw new Error(funnelTheme.why);
-        // S0 row 896: on a saved theme the default stands beside theme_id as this funnel's own; the saved theme, which
-        // other funnels share, is never written. A saved theme deleted since is no saved theme.
-        if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
-        var next = JSON.parse(JSON.stringify(record));
-        var paths = putDefaults(next, look, values);
-        return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
-          if (paths.length) inspector.records('funnel-theme', funnelTheme);
+      pageWrites().enqueue(function () {
+        return Promise.resolve(funnelTheme.read()).then(function (record) {
+          if (!record) throw new Error(funnelTheme.why);
+          // S0 row 896: on a saved theme the default stands beside theme_id as this funnel's own; the saved theme, which
+          // other funnels share, is never written. A saved theme deleted since is no saved theme.
+          if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
+          var next = JSON.parse(JSON.stringify(record));
+          var paths = putDefaults(next, look, values);
+          return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
+            if (paths.length) inspector.records('funnel-theme', funnelTheme);
+          });
         });
       }).then(function () {
         lookMessage('Saved as the funnel default.');

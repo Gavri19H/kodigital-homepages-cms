@@ -1258,15 +1258,18 @@ function themeLibraryClientScript(): string {
       button.addEventListener('click', run); parent.appendChild(button);
     }
     // identity: what the press belongs to, when the page behind it could not be read again.
-    function safe(page, run, identity) {
+    function safe(page, run, write, identity) {
       if (page.themeScreenBusy) return;
       page.themeScreenBusy = true;
       var generation = epoch;
-      return Promise.resolve(pendingRead).then(function () {
-        if (page.hidden || generation !== epoch) return;
-        if ((identity || boundTarget) !== JSON.stringify(target())) return loadPage(page, false);
-        return run();
-      }).catch(function (error) {
+      function ready() {
+        return Promise.resolve(pendingRead).then(function () {
+          if (page.hidden || generation !== epoch) return;
+          if ((identity || boundTarget) !== JSON.stringify(target())) return loadPage(page, false);
+          return run();
+        });
+      }
+      return (write ? pageWrites().enqueue(ready) : ready()).catch(function (error) {
         if (generation === epoch) {
           status(page, error.message || 'Could not complete the change.');
           if (page === templatesPage) paintTemplates(); else paintLibrary();
@@ -1351,7 +1354,7 @@ function themeLibraryClientScript(): string {
             if (JSON.stringify(target()) !== identity) return;
             if (text) status(templatesPage, text);
             if (undo) addButton(templatesPage.querySelector('[data-theme-screen-status]'), 'Undo', function () {
-              safe(templatesPage, function () { return request(path, 'POST', { undo: undo }).then(function () { park(null); return refresh(); }); }, identity);
+              safe(templatesPage, function () { return request(path, 'POST', { undo: undo }).then(function () { park(null); return refresh(); }); }, true, identity);
             });
           });
         }
@@ -1609,13 +1612,17 @@ function themeLibraryClientScript(): string {
     }
     function refresh() {
       var page = templatesPage && !templatesPage.hidden ? templatesPage : libraryPage;
+      if (page && inspector.lookSaves && inspector.lookSaves.stopped()) {
+        status(page, 'Saved.');
+        return Promise.resolve();
+      }
       return page && loadPage(page, true);
     }
     function changed(id, page, fn) {
       var input = select(id);
       input.addEventListener('change', function () {
         var value = input.value;
-        if (!input.disabled) safe(page, function () { return fn(value); });
+        if (!input.disabled) safe(page, function () { return fn(value); }, fn !== choosePreview);
       });
     }
     if (templatesPage) {
@@ -1644,7 +1651,7 @@ function themeLibraryClientScript(): string {
         if (!value && themeScope === 'All versions' && funnel && funnel.theme_json && !funnel.theme_json.theme_id) return;
         return assignTheme(value);
       }
-      inspector.action('assign-saved-theme', function (ctx) { return safe(libraryPage, function () { return assignSavedTheme(ctx); }); });
+      inspector.action('assign-saved-theme', function (ctx) { return safe(libraryPage, function () { return assignSavedTheme(ctx); }, true); });
       changed(assignment + 'theme', libraryPage, function (value) { return assignSavedTheme({ value: value }); });
       changed(preview + 'preview-this-funnel-in', libraryPage, choosePreview);
       inspector.action('theme-assignment-scope', function (ctx) { themeScope = ctx.caption; paintLibrary(); });
@@ -1660,7 +1667,7 @@ function themeLibraryClientScript(): string {
           });
         }
         return assignTheme(theme && theme.theme_id || '', theme);
-      }); });
+      }, true); });
       inspector.action('funnel-theme-library', function (ctx) {
         safe(libraryPage, function () {
           if (!funnel) throw new Error('Choose a funnel first.');
@@ -1673,14 +1680,16 @@ function themeLibraryClientScript(): string {
           addButton(modal, 'Test', function () { if (picker.value) safe(libraryPage, function () { nativeDialog(libraryPage, 'themes', '#lg-theme-ab-this', picker.value); }); });
           addButton(modal, 'Cancel', closeDialog);
           if (modal.showModal) modal.showModal(); else modal.setAttribute('open', '');
-        });
+        }, ctx.caption === 'Save as a new theme');
       });
       inspector.action('edit-theme-library', function (ctx) {
+        var button = ctx.caption === 'New theme' && document.getElementById('tm-new-theme');
+        if (button) { button.click(); return; }
+        var selected = selectedTheme;
+        var entered = ctx.caption === 'Rename' && field(nameId).querySelector('input').value;
         safe(libraryPage, function () {
-          var id = selectedTheme, record = byId(themes, id), path = '/themes/' + encodeURIComponent(id);
+          var id = selected, record = byId(themes, id), path = '/themes/' + encodeURIComponent(id);
           if (ctx.caption === 'New theme') {
-            var button = document.getElementById('tm-new-theme');
-            if (button) { button.click(); return; }
             var blank = { name: 'New theme', roles: { brand_primary: '#1B3A5C', accent: '#2E6BB0', page_bg: '#FFFFFF',
               card: '#FFFFFF', text: '#1A1F36', success: '#0E7C3A', error: '#B23A2C' },
               typography: { headline_font: 'Newsreader', body_font: 'Inter', base_px: 16 },
@@ -1689,7 +1698,7 @@ function themeLibraryClientScript(): string {
           }
           if (!record) throw new Error('Choose a saved theme first.');
           if (ctx.caption === 'Rename') {
-            var name = field(nameId).querySelector('input').value;
+            var name = entered;
             if (name === record.name) { field(nameId).querySelector('input').focus(); return; }
             return request(path, 'PATCH', { name: name }).then(refresh);
           }
@@ -1699,10 +1708,11 @@ function themeLibraryClientScript(): string {
             return name && createLibraryTheme(Object.assign({}, source, { name: name }));
           }).then(function (item) { if (item) return refresh().then(function () { openRecord(item.id); }); });
           if (window.confirm('Delete ' + record.name + '?')) return request(path, 'DELETE').then(function () {
+            if (inspector.lookSaves && inspector.lookSaves.themeDeleted) inspector.lookSaves.themeDeleted(id);
             selectedTheme = '';
             return refresh().then(function () { inspector.populate('theme-library', themes[0] || {}, { owner: 'theme' }); });
           });
-        });
+        }, true);
       });
       inspector.on('populate', function () {
         if (libraryPage.hidden) return;
