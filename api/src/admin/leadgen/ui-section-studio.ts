@@ -5118,6 +5118,9 @@ ${ENGINE_WAY_SCRIPT}
           method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
         }).then(function (reply) {
           return reply.json().then(function (saved) {
+            if (reply.ok && notStored.length) {
+              throw new Error('The copy for this funnel was made, but this is not stored in it: ' + notStored.join(', ') + '. Set it again and press Save.');
+            }
             if (reply.ok) { return openCopy(); }
             throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
               (saved.error || 'Save failed').replace(/\\.$/, '') + '. Save again to keep them in the copy.');
@@ -5492,11 +5495,11 @@ ${ENGINE_WAY_SCRIPT}
       if (selectedNode()) { inspectorApi.select(selectedNode()); }
     });
   }
-  // The names of what the last save sent, or the panel showed, and the answer does not hold.
+  // What the last save sent and the answer does not hold, by name and value.
   var notStored = [];
   var valuesNotStored = ${embedFn(valuesNotStored)};
   var sentNames = { section_name: 'Section name', headline_text: 'Headline', subheadline_text: 'Subheadline', activity: 'Activity', vertical: 'Vertical', continue_mode: 'Continue' };
-  function noteNotStored(body, openedJson, shown, saved) {
+  function noteNotStored(body, openedJson, saved) {
     notStored = [];
     if (!inspectorApi.fieldName || !saved) { return; }
     Object.keys(sentNames).forEach(function (key) {
@@ -5506,16 +5509,6 @@ ${ENGINE_WAY_SCRIPT}
     if (!stored) { return; }
     if (body.content_json) {
       notStored = notStored.concat(valuesNotStored(JSON.parse(body.content_json), openedJson ? JSON.parse(openedJson) : null, stored, inspectorApi.fieldName));
-    }
-    if (shown) {
-      (function visit(nodes) {
-        (nodes || []).forEach(function (node) {
-          if (node.question_id === shown.part) {
-            inspectorApi.shownNotStored(shown, node).forEach(function (name) { if (notStored.indexOf(name) === -1) { notStored.push(name); } });
-          }
-          visit(node.children);
-        });
-      }(stored.components));
     }
   }
   var saveInFlight = false;
@@ -5534,7 +5527,7 @@ ${ENGINE_WAY_SCRIPT}
       if (!savedSectionBody) { return fetch(url, options); }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
-      var openedJson = savedSectionBody.content_json, shown = inspectorApi.shownNow && inspectorApi.shownNow();
+      var openedJson = savedSectionBody.content_json;
       notStored = [];
       Object.keys(body).forEach(function (key) {
         if ((mapPath(key) && !mapsEdited) ||
@@ -5547,10 +5540,7 @@ ${ENGINE_WAY_SCRIPT}
         // differ from the section as opened. An untouched column could overwrite another
         // operator's newer edit, and the opened revision makes the server refuse a save made
         // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
-        if (!Object.keys(body).length) {
-          noteNotStored(body, openedJson, shown, savedSectionBody);
-          return Promise.resolve(unchangedSectionReply());
-        }
+        if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
         if (body.content_json !== undefined) {
@@ -5560,7 +5550,7 @@ ${ENGINE_WAY_SCRIPT}
       options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
         if (!reply.ok || !reply.clone) { return reply; }
-        return reply.clone().json().then(function (saved) { noteNotStored(body, openedJson, shown, saved); }, function () {}).then(function () { return reply; });
+        return reply.clone().json().then(function (saved) { noteNotStored(body, openedJson, saved); }).catch(function () { /* a check that fails never makes a good save a failed one */ }).then(function () { return reply; });
       }).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
@@ -22455,8 +22445,13 @@ ${inspector ? "" : `
         var problems = (res.body && res.body.problems) ? res.body.problems : [];${inspector ? `
         // The page stays open and says what is missing: loading again would show the old value without a word.
         if (notStored.length) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = 'Not stored: ' + notStored.join(', ') + '. Everything else is saved. Set it again and press Save.'; }
-          if (problems.length) { renderSaveProblems(problems); }
+          if (errEl) {
+            var beside = errEl.hidden ? '' : errEl.textContent + ' ';
+            errEl.hidden = false;
+            errEl.textContent = beside + 'Not stored: ' + notStored.join(', ') + '.' + (res.ownersPending ? '' : ' Everything else is saved.') + ' Set it again and press Save.';
+          }
+          if (problems.length || isNew) { renderSaveProblems(problems); }
+          if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;
         }` : ""}
         if (problems.length > 0) {
