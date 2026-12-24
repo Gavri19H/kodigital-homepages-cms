@@ -336,7 +336,8 @@ function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
 // ---- the camera --------------------------------------------------------------------------------------------------------------
 
 /** A question carries its id in data-question-id, a part of the dynamic registry (Table, Timer, a chart) in data-lg-dyn-id. */
-export const rootOf = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`;
+// A date typed in boxes keeps its answer in a hidden field: the boxes around it are what a person sees.
+export const rootOf = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"],.lg-field-boxed:has(>.l1-date-box [data-question-id="${id}"])`;
 interface Seen { shown: boolean; rect: number[] | null; css: string[]; around: string[]; motion: string[] }
 /** In the page: per root the strip of the page it stands in, a digest of every computed longhand of each of its elements
  *  and of the boxes around it, and its animations. */
@@ -397,7 +398,7 @@ const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2
   // Page time runs faster than frames are drawn: an entrance can begin and end between two of them. The product starts them by many marks, so after every change of the page it is looked at at once.
   new MutationObserver(window.__p05look).observe(document, { subtree: true, childList: true, attributes: true }); }`;
 
-interface Shot { page: Page; seen: Seen[]; png: Buffer }
+export interface Shot { page: Page; seen: Seen[]; png: Buffer }
 /** The browser's own words when it returns no picture at all (GitHub run 51472869433; the cause is not known). */
 const NO_PICTURE = /Unable to capture screenshot/, TRIES = 3;
 class NoPicture extends Error {}
@@ -479,7 +480,7 @@ async function camera() {
 }
 
 /** Pixels that differ inside each side's own strip. */
-async function pixelsApart(a: Shot, b: Shot, root: number): Promise<number> {
+export async function pixelsApart(a: Shot, b: Shot, root: number): Promise<number> {
   const cut = async (s: Shot) => {
     const img = sharp(s.png), { width = 1, height = 1 } = await img.metadata(), [x, y, w, h] = s.seen[root]!.rect!;
     const left = Math.min(Math.max(0, Math.floor(x!)), width - 1), top = Math.min(Math.max(0, Math.floor(y!)), height - 1);
