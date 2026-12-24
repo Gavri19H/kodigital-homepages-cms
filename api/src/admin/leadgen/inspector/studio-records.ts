@@ -812,6 +812,15 @@ export function studioRecordsScript(): string {
   function pathValue(object, keys) {
     return keys.reduce(function (node, key) { return isObject(node) && own(node, key) ? node[key] : undefined; }, object);
   }
+  function checkInlineTheme(record, paths) {
+    if (paths.some(function (path) {
+      var keys = path.split('.');
+      return (keys[0] === 'controls' || keys[0] === 'roles' ||
+        ['typography.headline_weight', 'typography.base_px', 'typography.headline_px',
+          'typography.line_height', 'typography.small_labels', 'typography.font_media'].includes(path)) &&
+        pathValue(record, keys) !== undefined;
+    })) throw new Error(ownStyleOnly);
+  }
   function inlineThemeBody(theme, record, paths) {
     paths.forEach(function (path) { copyPath(theme, record, path.split('.'), 0); });
     return { theme_json: theme };
@@ -895,7 +904,10 @@ export function studioRecordsScript(): string {
         // The dyn-only edit below still uses the server's group merge.
         if (current && !themeId(current.theme) && paths.some(function (path) {
           return !isName(path) && path.split('.')[0] !== 'dyn';
-        })) return inlineThemeBody(current.theme || {}, record, paths);
+        })) {
+          checkInlineTheme(record, paths);
+          return inlineThemeBody(current.theme || {}, record, paths);
+        }
         if (funnelValues(row, paths)) {
           if (current.theme.theme_id !== record.id) throw new Error(assignmentChanged);
           // Only the edited groups: the server keeps the others and removes a group sent as null.
