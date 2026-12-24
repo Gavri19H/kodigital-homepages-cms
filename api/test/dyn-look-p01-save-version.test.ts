@@ -206,6 +206,34 @@ it("Studio save on a funnel with a saved theme", async () => {
   expect(await getThemeRecord(kv, saved.id)).toEqual(saved);
 });
 
+it("theme setting in two windows, both orders: the warning comes again after a good save", async () => {
+  type Provider = { read(): Promise<typeof saved>; write(record: typeof saved, paths: string[]): Promise<void> };
+  const path = "roles.brand_primary", CLASH = "Someone else changed this setting. Save again to use yours.";
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: saved.id }), FUNNEL);
+  async function open() {
+    const providers = new Map<string, Provider>();
+    runInNewContext(studioRecordsScript(), {
+      window: { __LG_INSPECTOR__: { records: (name: string, provider: Provider) => providers.set(name, provider) } },
+      document: miniDocument(`<div id="lg-quote-editor" data-funnel-public-id="${FUNNEL}"><div data-insp-root data-insp-quote-id="61"></div></div>`),
+      fetch: async (url: string, init?: RequestInit) => admin.request(url, init, { ...env(db), CACHE: kv }), URLSearchParams,
+    });
+    const provider = providers.get("theme")!, record = structuredClone(await provider.read());
+    return (value: string) => { record.roles.brand_primary = value; return provider.write(structuredClone(record), [path]).then(() => "", (error: Error) => error.message); };
+  }
+  const now = () => funnelRecord("theme_json").roles.brand_primary;
+  const a = await open(), b = await open();
+  expect(await a("#111111")).toBe("");
+  expect(await b("#222222")).toBe(CLASH);
+  expect(now()).toBe("#111111");
+  expect(await b("#222222")).toBe("");
+  expect(await b("#232323")).toBe(""); // twice in a row
+  expect(await a("#333333")).toBe(CLASH);
+  expect(await a("#333333")).toBe("");
+  expect(await a("#111111")).toBe(""); // the value b was once told about
+  expect(await b("#444444")).toBe(CLASH);
+  expect(now()).toBe("#111111");
+});
+
 const framePath = `${api}/funnels/${FUNNEL}/frame`;
 const upcoming = "state.upcoming.text_colour";
 const progressEdit = {

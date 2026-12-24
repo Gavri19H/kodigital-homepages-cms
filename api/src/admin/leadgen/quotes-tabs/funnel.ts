@@ -22,6 +22,7 @@ import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
+import { CHANGED_ONLY } from "../record-etag";
 import { embedFn } from "../embed-fn";
 import { reasonLine } from "../studio/messages";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
@@ -48,7 +49,7 @@ import { clearedByNull } from "../../../public/leadgen/look/write-through";
 // this island's own one-Save theme path (normalizedThemePut) resolves a
 // preset into inline values too, instead of the older theme_id-drop-only
 // shape. See that module's header for why this is a source-text export.
-import { themePresetResolveSnippet, themeToApplySnippet } from "./theme-preset-resolve";
+import { themePresetResolveSnippet, themeSeenSnippet, themeToApplySnippet } from "./theme-preset-resolve";
 import {
   // P3b S3b.1 follow-up: the funnel-tab RIGHT rail is S3b.2's (§8.2 RIGHT,
   // MOUNT CONTRACT documented at renderQuoteRulesRail's own doc comment). The
@@ -750,6 +751,7 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
     // page's slots (funnels[].pages[].slots below) so the board island drives
     // the shared column through the SAME slotToPut/save machinery — powering the
     // shared-chip menu editors (A/B this slot, Slot rule) + honest chip kinds.
+    ...(builder && { shared_tag: structure.shared_page?.pages_tag ?? boardPagesTag([]) }),
     shared_slots: (sharedPageSlots(structure.shared_page ?? null) ?? []).map((s) => ({
       slot_id: s.slot_id,
       kind: s.kind,
@@ -1709,7 +1711,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // ONLY when the operator touched them (additive contract; {} clears).
     if (overridesDirty) {
       payload.frame_overrides_json = isEmptyObject(workingOverrides) ? null : workingOverrides;
-    }
+${inspectorHost ? `      payload.opened_frame_overrides = openedOverrides;
+` : ""}    }
     return payload;
   }
 
@@ -1738,7 +1741,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // hasAnyKey, inlineThemeFromPreset — the SAME resolve algorithm quotes-
   // tabs/themes.ts's THEMES_TAB_SCRIPT uses (MINOR-1), via the shared
   // theme-preset-resolve snippet (see that module's header).
-  ${themePresetResolveSnippet()}
+  ${themePresetResolveSnippet()}${inspectorHost ? themeSeenSnippet() : ""}
   ${themeToApplySnippet()}
 
   // R2 P2 tail (item 2) — closes the R7 residual quotes-tabs/themes.ts's own
@@ -1912,7 +1915,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // re-bump) an already-saved step. A skipped step resolves {ok, body: null};
   // its flag was already false and stays untouched.
   var saveBtn = byId('lg-variant-save');
-  if (saveBtn) {
+${inspectorHost ? `  ${CHANGED_ONLY}
+  var openedPayload = collectPayload();
+  // Only what changed here since the page read or saved the version, and the look it was changed from.
+  function changedVersion(sent) {
+    if (sent.frame_overrides_json !== undefined) { sent.opened_frame_overrides = openedOverrides; }
+    return lgChangedOnly(sent, openedPayload);
+  }
+  function versionStored(sent) {
+    if (sent.frame_overrides_json !== undefined) { openedOverrides = sent.frame_overrides_json; }
+    delete sent.frame_overrides_json; delete sent.opened_frame_overrides;
+    openedPayload = sent;
+  }
+` : ""}  if (saveBtn) {
     saveBtn.addEventListener('click', function () {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
@@ -1964,11 +1979,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           }
           if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
           return pressed.variant
-            ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), JSON.parse(pressed.variant))
+            ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "changedVersion(pressed.variant)" : "pressed.variant"})
             : Promise.resolve({ ok: true, body: null });
         }).then(function (res3) {
           ${inspectorHost ? "" : "saveBtn.disabled = false;\n          "}if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
-          if (res3.body !== null && JSON.stringify(collectPayload()) === pressed.variant) { variantDirty = false; overridesDirty = false; }
+          if (res3.body !== null) {
+            // Before the opened state moves on: a value typed since the press is not stored and stays unsaved.
+            if (JSON.stringify(collectPayload()) === JSON.stringify(pressed.variant)) { variantDirty = false; overridesDirty = false; }
+${inspectorHost ? "            versionStored(pressed.variant);\n" : ""}          }
           dirty = edits !== pressed.edits || frameDirty || themeDirty || variantDirty || overridesDirty;
           showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
           // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
@@ -2071,9 +2089,29 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
 
   var workingFrame = deepClone(frameState.frame_config || {});
-  var workingTheme = deepClone(themeState.theme || {});
+  var workingTheme = deepClone(themeState.theme || {});${inspectorHost ? "\n  themeSeen()[funnelPublicId] = deepClone(themeState.theme || {});" : ""}
   var workingOverrides = deepClone(lgData.overrides || {});
-  var frameDirty = false;
+${inspectorHost ? `  // This version's own look as last read or saved here. Another window's newer one is never replaced.
+  var openedOverrides = lgData.overrides ? deepClone(lgData.overrides) : null;
+  var pressedVersion = null; // what the last press of Save took of this version
+  // This person picked a theme for the version on the Themes screen: the next save here keeps it and is not refused.
+  // When somebody else changed the version before that, the opened state stays and the save says so.
+  document.addEventListener('lg:version-themed', function (event) {
+    var now = event.detail;
+    if (now.version !== variantPublicId || JSON.stringify(openedOverrides) !== JSON.stringify(now.before)) { return; }
+    openedOverrides = now.after;
+    function themed(look) {
+      if (now.after && now.after.theme_id) { look.theme_id = now.after.theme_id; } else { delete look.theme_id; }
+      return look;
+    }
+    themed(workingOverrides);
+    // A Save that was pressed before and still waits keeps that theme too.
+    if (pressedVersion && pressedVersion.frame_overrides_json !== undefined) {
+      var look = themed(pressedVersion.frame_overrides_json || {});
+      pressedVersion.frame_overrides_json = isEmptyObject(look) ? null : look;
+    }
+  });
+` : ""}  var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
   // over the Page frame response so a later Save keeps its width and margins.
   var frameDirtyPaths = new Set();
@@ -2099,7 +2137,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     return { funnel: target, edits: edits, turns: saves.finished ? saves.finished() : 0,
       frame: frameDirty ? { paths: Array.from(frameDirtyPaths), value: deepClone(workingFrame), opened: frameState } : null,
       theme: themeDirty ? { paths: Object.keys(themeDirtyPaths), value: deepClone(workingTheme) } : null,
-      variant: variantDirty || overridesDirty ? JSON.stringify(collectPayload()) : null };
+      variant: ${inspectorHost ? "pressedVersion = " : ""}variantDirty || overridesDirty ? deepClone(collectPayload()) : null };
   }
   // Stored: a field that still stands as it was pressed has nothing left to save.
   function same(path, a, b) {
@@ -3146,7 +3184,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       populateAllControls();
       return;
     }
-    unreadableThemeFunnel = '';
+    unreadableThemeFunnel = '';${inspectorHost ? "\n    themeSeen()[detail.funnel_public_id] = deepClone(detail.theme || {});" : ""}
     // A baseline for a DIFFERENT funnel than the one this session's theme
     // edits were made against: drop those edits, exactly as the frame seam
     // above drops the layout ones. workingTheme boots as the editor funnel's
@@ -5016,7 +5054,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     return label ? String(label.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   }
   var siteOverrides = lgData.site_overrides || Object.create(null);
-  function siteAnalyticsId(overrides) {
+${inspectorHost ? `  // Each site as last read or saved here, so an older window never undoes a newer save.
+  var openedSites = {};
+  function siteOpened(enabled, slug, settings) { return { enabled: !!enabled, slug: slug || null, settings: settings === undefined ? null : settings }; }
+` : ""}  function siteAnalyticsId(overrides) {
     return overrides && typeof overrides.ga4_measurement_id === 'string' ? overrides.ga4_measurement_id : '';
   }
   function siteAnalyticsEdited(input) {
@@ -5057,7 +5098,11 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         activationList.appendChild(analyticsHelp);
       }
     }
-    ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
+${inspectorHost ? `    Array.prototype.forEach.call(activationList.querySelectorAll('[data-site-id]'), function (row) {
+      var id = row.getAttribute('data-site-id'), box = row.querySelector('[data-site-enabled]'), slug = row.querySelector('[data-site-slug]');
+      openedSites[id] = siteOpened(box && box.hasAttribute('checked'), slug && slug.getAttribute('value'), siteOverrides[id]);
+    });
+` : ""}    ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
       var row = el;
@@ -5090,7 +5135,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           // The PUT treats strings as raw JSON. Preserve a legacy JSON string on unrelated edits too.
           payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
         }
-        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}el.disabled = true;
+${inspectorHost ? "        payload.opened = openedSites[siteId];\n" : ""}        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}el.disabled = true;
         ${publish ? "return " : ""}fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
@@ -5102,7 +5147,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           if (res.ok) {
             var idChanged = analyticsChanged && nextId !== siteAnalyticsId(siteOverrides[siteId]);
             siteOverrides[siteId] = overrides;
-            if (analyticsChanged) {
+${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled, res.body.slug, overrides);\n" : ""}            if (analyticsChanged) {
               if (analytics.value === draft) { analytics.value = nextId; }
               analytics.setAttribute('value', nextId);
             }
@@ -5159,7 +5204,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     });
   }
 
-  ${publish ? PUBLISH_CONTROLS_SCRIPT + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
+  ${publish ? (inspectorHost ? PUBLISH_CONTROLS_SCRIPT.replace(SITE_SETTINGS_KEPT, SITE_SETTINGS_KEPT + SITE_TURNED_OFF) : PUBLISH_CONTROLS_SCRIPT) + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
   var analyticsLoaded = false;
   function fmtPct(v) { var n = Number(v); if (!isFinite(n)) { return '\\u2014'; } return (n * 100).toFixed(2) + '%'; }
   function orDash(v) { if (v === null || v === undefined) { return '\\u2014'; } var n = Number(v); return isFinite(n) ? String(n) : '\\u2014'; }
@@ -5473,7 +5518,11 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       if (themeConflict) return Promise.resolve({ ok: true, body: null });
       // The opening theme can predate a host save. Apply only outstanding
       // paths (including resets) to the same funnel's latest theme.
-      var url = funnelBase + '/theme';
+      var url = funnelBase + '/theme', target = pressed.funnel, values = {};
+      pressed.theme.paths.forEach(function (path) {
+        var value = getPath(pressed.theme.value, path);
+        values[path] = value === undefined ? null : value;
+      });
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
       return pageWrites().fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
         if (!reply.ok) throw new Error(unreadable);
@@ -5481,6 +5530,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }).then(function (body) {
         if (!body || body.theme === undefined) throw new Error(unreadable);
         var current = body.theme || {};
+        return themeClash(target, current, values).then(function () { return { theme: current, own: body.own }; });
+      }).then(function (body) {
+        var current = body.theme;
         if (!current.theme_id) return current;
         return pageWrites().fetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
           credentials: 'same-origin', headers: { Accept: 'application/json' }
@@ -5509,6 +5561,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });
         if (pressed.theme.value.version) merged.version = pressed.theme.value.version;
         return put(url, { theme_json: merged }).then(function (res) {
+          themeWritten(target, merged, values);
           if (inspector && inspector.acceptFunnelTheme) {
             inspector.acceptFunnelTheme(pressed.funnel, res.body.theme || merged);
           }
@@ -5630,9 +5683,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', markBoardLoaded); } else { markBoardLoaded(); }
   // True (and the unsaved edit is dropped) while the board has not loaded yet.
-  function boardSaveBlocked(nearEl) {
+${inspectorHost ? "  var boardSaving = false; // a save of the first page or the order is on its way, or its new board is\n  function boardSettled() { boardSaving = false; }\n" : ""}  function boardSaveBlocked(nearEl) {
     if (!boardLoaded && document.readyState !== 'loading') { markBoardLoaded(); }
-    if (boardLoaded) { return false; }
+    if (boardLoaded${inspectorHost ? " && !boardSaving" : ""}) { return false; }
     // Every board edit changes the in-memory plan before it saves; back to the
     // plan the server rendered, so nothing half-loaded is ever sent later.
     BOARD = readBoardBlob(dataEl);
@@ -6154,16 +6207,15 @@ ${ENGINE_WAY_SCRIPT}
   // board-level inline banner, unchanged.
   function saveSharedSlots(putSlots, nearEl, onError) {
     if (boardSaveBlocked(nearEl)) { return; }
-    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }).then(function (res) {
+${inspectorHost ? "    boardSaving = true;\n" : ""}    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }${inspectorHost ? ", BOARD.shared_tag" : ""}).then(function (res) {
       if (!res.ok) {
-        // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
+${inspectorHost ? "        boardSettled();\n" : ""}        // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
         suppressNextLibClick = false;
         if (onError) { onError(firstFieldError(res.body), res.body); return; }
         showInlineErr(nearEl, firstFieldError(res.body), res.body); return;
       }
-      reloadPage();
-    });
+      ${inspectorHost ? "Promise.resolve(refreshBoard()).then(boardSettled, boardSettled);\n    }, boardSettled" : "reloadPage();\n    }"});
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.
@@ -6327,11 +6379,11 @@ ${ENGINE_WAY_SCRIPT}
     // One step from where the funnel stands when this move has its turn.
     function moved(fs) {
       var order = fs.map(function (f) { return f.id; });
-      var idx = order.indexOf(pub);
+${inspectorHost ? "      var opened = order.slice();\n" : ""}      var idx = order.indexOf(pub);
       var to = dir === 'left' ? idx - 1 : idx + 1;
       if (idx < 0 || to < 0 || to >= order.length) { return null; }
       var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
-      return { order: order };
+      return { order: order${inspectorHost ? ", opened: opened" : ""} };
     }
     boardWrite('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', moved).then(function (res) {
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
@@ -7993,6 +8045,8 @@ ${inspectorHost ? `    if (action === 'funnel-settings') {
 `;
 }
 
+const SITE_SETTINGS_KEPT = "              siteOverrides[saved.site_id] = overrides;\n";
+const SITE_TURNED_OFF = "              openedSites[saved.site_id] = siteOpened(false, result.body.slug, overrides);\n";
 const PUBLISH_CONTROLS_SCRIPT = String.raw`
   var publishSites, publishBusy, pendingPublish, originalOverrides;
 

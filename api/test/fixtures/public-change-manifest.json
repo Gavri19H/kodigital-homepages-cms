@@ -153,7 +153,7 @@
   },
   "ALL /api/admin/leadgen/*": {
     "effect": "none",
-    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:189)."
+    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:190)."
   },
   "POST /api/admin/leadgen/analytics/rebuild-range": {
     "effect": "none",
@@ -232,7 +232,7 @@
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
     "proof": "dyn-f-mount.test.ts",
-    "reason": "Successful dynamic routes that declare a public change purge each site where the affected quote is enabled (src/admin/leadgen/router.ts:235)."
+    "reason": "Successful dynamic routes that declare a public change purge each site where the affected quote is enabled (src/admin/leadgen/router.ts:236)."
   },
   "POST /api/admin/leadgen/experiments/:id/start": {
     "effect": "purges",
@@ -244,7 +244,7 @@
   },
   "POST /api/admin/leadgen/frame-template-records": {
     "effect": "none",
-    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1058)."
+    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1062)."
   },
   "DELETE /api/admin/leadgen/frame-template-records/:id": {
     "effect": "purges",
@@ -256,11 +256,11 @@
   },
   "PUT /api/admin/leadgen/frame-template-records/:id/default": {
     "effect": "none",
-    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1131)."
+    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1135)."
   },
   "POST /api/admin/leadgen/frame-template-records/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1103)."
+    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1107)."
   },
   "DELETE /api/admin/leadgen/funnels/:id": {
     "effect": "purges",
@@ -483,7 +483,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5861)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5932)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",
@@ -767,6 +767,6 @@
   },
   "POST /api/admin/leadgen/looks/plan": {
     "effect": "none",
-    "reason": "Returns the look panel's reads and save plans; writes nothing (src/admin/leadgen/router.ts:306)."
+    "reason": "Returns the look panel's reads and save plans; writes nothing (src/admin/leadgen/router.ts:307)."
   }
 }

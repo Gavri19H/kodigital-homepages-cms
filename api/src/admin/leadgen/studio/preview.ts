@@ -560,7 +560,7 @@ export const module = {
       funnels = Object.create(null);
       catalogue.quotes.forEach(function (quote) {
         (catalogue.groups[quote.public_id] || []).forEach(function (row) {
-          funnels[row.public_id] = { quote: quote.public_id, variants: row.variants };
+          funnels[row.public_id] = { quote: quote.public_id, quoteId: quote.id, variants: row.variants };
         });
       });
       var options = themeChoices(catalogue.quotes, catalogue.groups).map(function (choice) {
@@ -576,7 +576,7 @@ export const module = {
         // Placements supply the original default version, and permit a partial
         // preview (with Retry) if the saved funnel catalogue is unavailable.
         if (!funnel && catalogue.incomplete) {
-          funnel = funnels[id] = { quote: row.quote_public_id, variants: [], partial: true };
+          funnel = funnels[id] = { quote: row.quote_public_id, quoteId: row.quote_id, variants: [], partial: true };
           options.push({ value: id, label: [row.quote_name, row.funnel_name].filter(Boolean).join(' · ') || id });
         }
         if (!funnel) return;
@@ -680,6 +680,7 @@ export const module = {
         return { value: v.public_id, label: v.variant_label || v.public_id };
       }), preferredVersion && preferredVersion.public_id, versions.length ? '' : 'No version');
       if (!waitingForPick) pick.variant = variant.value;
+      if (studio.ruleFunnel) studio.ruleFunnel(funnel && funnel.quoteId ? { id: funnel.quoteId } : null);
       if (studio.previewContextChanged) studio.previewContextChanged();
       setChoices(site, [], '', 'No site branding');
       setChoices(screen, [], '', 'Section being edited');

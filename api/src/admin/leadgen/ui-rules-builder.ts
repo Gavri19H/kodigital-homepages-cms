@@ -94,6 +94,7 @@
 
 import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
+import { CHANGED_ONLY, RULE_CLASH } from "./record-etag";
 import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
 
 // ---------------------------------------------------------------------------
@@ -3316,7 +3317,8 @@ export function renderQuoteRulesRail(data: QuoteRulesRailData, builder = false):
 // SCRIPT); the checkpoint mirror below is deriveRuleCheckpoint (rule-
 // checkpoint.ts) re-expressed 1:1 (drift pinned by the P3b rules-ui test).
 // ---------------------------------------------------------------------------
-export const QUOTE_RULES_SCRIPT = `(function () {
+// v2: the full editor's window sends only what was changed in it; ?inspector=1 keeps its bytes.
+export const quoteRulesScript = (v2: boolean): string => `(function () {
   'use strict';
 
   // Pure checkpoint API (a 1:1 mirror of rule-checkpoint.ts deriveRuleCheckpoint)
@@ -3354,7 +3356,13 @@ export const QUOTE_RULES_SCRIPT = `(function () {
   var listEl = document.getElementById('lg-qr-list');
   var cardsEl = qs(listEl, '[data-qr-cards]');
   var editingPublicId = null;   // null when creating
-  var cardErr = null;           // { pub, msg }: a refused card action's reason
+${v2 ? `  var openedBody = null;        // the open rule as the window showed it
+  var saving = false;           // a second press never makes a second rule
+  function saved() { saving = false; }
+  var openedRule = null; // the same rule as it was stored then
+  ${CHANGED_ONLY}
+  ${RULE_CLASH}
+` : ""}  var cardErr = null;           // { pub, msg }: a refused card action's reason
   var mountedConditions = null; // window.lgRulesBuilder mount handle
   var targetMode = 'offer';
 
@@ -3762,7 +3770,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
       try { mountedConditions = window.lgRulesBuilder.mount(mount, raw, outEl, { fields: combinedFields(), match: currentMatchMode() }); } catch (e) { mountedConditions = null; }
     }
     updateLive();
-    modal.hidden = false;
+${v2 ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n" : ""}    modal.hidden = false;
   }
   function closeModal() { modal.hidden = true; editingPublicId = null; }
 
@@ -3851,16 +3859,20 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     showErr('');
     var tagInput = qs(modal, '[data-qr-feed-name]');
     if (tagInput && actionOn('feed_name')) { tagInput.value = slugifyTag(tagInput.value); updateTagPreview(); }
-    var body = collectBody();
+    var body = ${v2 ? "lgChangedOnly(collectBody(), openedBody)" : "collectBody()"};
     var url = editingPublicId ? (API + '/routing-rules/' + encodeURIComponent(editingPublicId)) : (API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
-    fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+${v2 ? `    if (saving) { return; }
+    saving = true;
+    (openedRule ? lgRuleClash(API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules', openedRule, body) : Promise.resolve(false)).then(function (clash) {
+      if (clash) { showErr('Someone else changed this setting. Save again to use yours.'); return; }
+      return ` : "    "}fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
       .then(function (res) {
         if (res.status === 404 && editingPublicId) { showErr(RULE_GONE_TEXT); refetch(); return; }
         if (!res.ok) { showErr(errorText(res.body) || ('Save failed (' + res.status + ').')); return; }
         cardErr = null; showRailErr(''); closeModal(); refetch();
-      }, function () { showErr('Network error saving the rule.'); });
+      }${v2 ? ");\n    }).then(null" : ""}, function () { showErr('Network error saving the rule.'); })${v2 ? ".then(saved, saved)" : ""};
   }
   // OWNER 2026-09-27 (Ido): the API answers {error:"Validation failed",
   // fields:{feed_name:"…"}} and this used to print only the bare "Validation
@@ -3955,6 +3967,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
   renderList();
 })();
 `;
+export const QUOTE_RULES_SCRIPT = quoteRulesScript(false);
 
 // ===========================================================================
 // §13-D5 WIRING ROUND — the relocated four-type editor bound to REAL data.
@@ -4185,7 +4198,13 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
   var currentVariantPub = '';
   var currentRules = [];
   var editingPublicId = null; // null while creating
-  var mountedConditions = null;
+${allowFallback ? `  var openedBody = null; // the open rule as the window showed it
+  var saving = false; // a second press never makes a second rule
+  function saved() { saving = false; }
+  var openedRule = null; // the same rule as it was stored then
+  ${CHANGED_ONLY}
+  ${RULE_CLASH}
+` : ""}  var mountedConditions = null;
 
   var quoteSel = byId('lg-frr-quote');
   var funnelSel = byId('lg-frr-funnel');
@@ -4599,14 +4618,14 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
     condOut.value = raw;
     if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
     mountedConditions = null;
-    modal.hidden = false;
+${allowFallback ? "    openedBody = rule ? collectBody() : null;\n    openedRule = rule ? JSON.parse(JSON.stringify(rule)) : null;\n" : ""}    modal.hidden = false;
     var mountFor = currentVariantPub;
     loadVariantFields(mountFor, function (fields) {
       if (mountFor !== currentVariantPub || modal.hidden) { return; }
       if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
       if (window.lgRulesBuilder && condMount) {
         try { mountedConditions = window.lgRulesBuilder.mount(condMount, raw, condOut, { fields: fields, match: matchEl.value }); } catch (e) { mountedConditions = null; }
-      }
+${allowFallback ? "        if (openedBody) { openedBody.conditions_json = parseCondOut(); }\n" : ""}      }
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });
   }
@@ -4664,12 +4683,17 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
-    fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+${allowFallback ? `    if (saving) { return; }
+    saving = true;
+    body = lgChangedOnly(body, openedBody);
+    (openedRule ? lgRuleClash(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules', openedRule, body) : Promise.resolve(false)).then(function (clash) {
+      if (clash) { showModalError('Someone else changed this setting. Save again to use yours.'); return; }
+      return ` : "    "}fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; }
         closeModal(); refetchRules();
-      }, function () { showModalError('Network error saving the rule.'); });
+      }${allowFallback ? ");\n    }).then(null" : ""}, function () { showModalError('Network error saving the rule.'); })${allowFallback ? ".then(saved, saved)" : ""};
   }
   function deleteFromModal() {
     if (!editingPublicId) { closeModal(); return; }

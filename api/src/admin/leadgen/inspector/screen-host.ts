@@ -214,8 +214,9 @@ export function savedThemeProviderScript(themeId: string): string {
   var inspector = window.__LG_INSPECTOR__;
   if (!inspector || !inspector.records) return;
   var url = '/api/admin/leadgen/themes/' + encodeURIComponent(${JSON.stringify(themeId).replace(/</g, "\\u003c")});
-  var loaded = null;
+  var loaded = null, seen = null, turn = Promise.resolve();
   function own(object, key) { return object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key); }
+  function at(theme, path) { return path.split('.').reduce(function (node, key) { return own(node, key) ? node[key] : undefined; }, theme); }
   function request(options) {
     var init = Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, options || {});
     var saves = inspector.lookSaves;
@@ -230,9 +231,25 @@ export function savedThemeProviderScript(themeId: string): string {
       });
     });
   }
+  // seen: the theme as this page last read or saved it.
+  function keep(body, otherwise) {
+    loaded = body && body.item ? body.item : otherwise;
+    seen = JSON.stringify(loaded);
+  }
   function read() {
     if (loaded) return loaded;
-    return request().then(function (body) { loaded = body && body.item ? body.item : null; return loaded; });
+    return request().then(function (body) { keep(body, null); return loaded; });
+  }
+  // The theme as it is stored now, with only the settings edited here.
+  function edited(record, before, paths) {
+    var fresh = JSON.parse(JSON.stringify(before || {}));
+    paths.forEach(function (path) {
+      var keys = path.split('.'), from = record, to = fresh, i = 0;
+      while (i < keys.length - 1 && from && typeof from[keys[i]] === 'object' && from[keys[i]] && !Array.isArray(from[keys[i]])
+        && own(to, keys[i]) && to[keys[i]] && typeof to[keys[i]] === 'object') { from = from[keys[i]]; to = to[keys[i]]; i++; }
+      if (own(from, keys[i])) { to[keys[i]] = JSON.parse(JSON.stringify(from[keys[i]])); } else { delete to[keys[i]]; }
+    });
+    return fresh;
   }
   function patchBody(record, before, paths) {
     var body = {};
@@ -251,9 +268,20 @@ export function savedThemeProviderScript(themeId: string): string {
     label: 'Theme', why: 'Loading the theme…', read: read,
     write: function (record, paths) {
       if (!paths.length) return;
-      return Promise.resolve(read()).then(function (before) {
-        return request({ method: 'PATCH', body: JSON.stringify(patchBody(record, before, paths)) });
-      }).then(function (body) { loaded = body && body.item ? body.item : loaded; });
+      record = JSON.parse(JSON.stringify(record));
+      // One save at a time, each on the theme as it is stored now: another window may have saved other settings since.
+      turn = turn.catch(function () {}).then(function () { return request(); }).then(function (body) {
+        var before = body && body.item ? body.item : null, opened = JSON.parse(seen);
+        // The same setting changed elsewhere: said once. A second Save knowingly keeps the value of this window.
+        var clash = paths.some(function (path) {
+          var now = JSON.stringify(at(before, path));
+          return now !== JSON.stringify(at(opened, path)) && now !== JSON.stringify(at(record, path));
+        });
+        if (before) seen = JSON.stringify(before);
+        if (clash) throw new Error('Someone else changed this setting. Save again to use yours.');
+        return request({ method: 'PATCH', body: JSON.stringify(patchBody(edited(record, before, paths), before, paths)) });
+      }).then(function (body) { keep(body, loaded); });
+      return turn;
     }
   });
 }());`;

@@ -360,7 +360,7 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
+    var pending = {}, notes = {}, model, open = false, saving = false, typing = false, keepEditing, seen = {};
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
@@ -372,6 +372,7 @@ export function lookPanelScript(): string {
         model = reply.model;
         notes = reply.notes || {};
         var values = reply.values || {};
+        seen = Object.assign({}, values);
         function overlay(target) {
           Object.keys(pending).forEach(function (key) {
             if (pending[key] === null) delete target[key]; else target[key] = pending[key];
@@ -407,8 +408,22 @@ export function lookPanelScript(): string {
       status.textContent = 'Saving…';
       saves.enqueue(function () {
         return plan({ role: k.role, changes: changes }).then(function (reply) {
+          // The same setting saved elsewhere since this panel showed it: said once, and a second Save knowingly keeps this one.
+          var now = reply.values || seen; // a refused plan reads nothing
+          var clash = Object.keys(changes).some(function (key) {
+            var stored = JSON.stringify(now[key]);
+            return stored !== JSON.stringify(seen[key]) && stored !== JSON.stringify(changes[key] === null ? undefined : changes[key]);
+          });
+          seen = Object.assign({}, now);
+          if (clash) throw new Error('Someone else changed this setting. Save again to use yours.');
           var refused = refusals(model, reply, changes);
           return sendAll(reply.requests || [], k.role).then(function (confirmed) {
+            // Stored by this panel: its next save never takes that for somebody else's change.
+            if (confirmed && confirmed.values) seen = Object.assign({}, confirmed.values);
+            else Object.keys(changes).forEach(function (key) {
+              if (refused && Object.prototype.hasOwnProperty.call(refused.pending, key)) return;
+              if (changes[key] === null) delete seen[key]; else seen[key] = changes[key];
+            });
             // The reset took a Cards setting away: its open row reads the funnel again.
             if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
             if (!refused && saves.stopped()) {

@@ -1409,6 +1409,12 @@ function themeLibraryClientScript(): string {
       var overrides = themeScope === 'This version only' && version && version.frame_overrides_json;
       return overrides && overrides.theme_id || (funnel && funnel.theme_json && funnel.theme_json.theme_id) || '';
     }
+    // The quote editor beside this screen holds the same version's own settings: tell it what they are now.
+    var themed;
+    function versionThemed(vid, before, after) {
+      themed = { version: vid, before: before, after: after };
+      if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:version-themed', { detail: themed }));
+    }
     // The press keeps the funnel, the version and the scope. The job it gives puts a theme on exactly those.
     function themeAssignment() {
       if (!funnel) return;
@@ -1432,7 +1438,7 @@ function themeLibraryClientScript(): string {
           written = true;
           return request('/variants/' + encodeURIComponent(vid), 'PUT', {
             frame_overrides_json: overrides
-          });
+          }).then(function () { versionThemed(vid, v.frame_overrides_json || null, overrides); });
         }
         var theme = id ? { theme_id: id } : (inline || {});
         if (JSON.stringify(f.theme_json || {}) === JSON.stringify(theme)) return;
@@ -1449,6 +1455,7 @@ function themeLibraryClientScript(): string {
         var step = themeStep;
         status(libraryPage, 'Theme applied.' + step.note);
         offerUndo(libraryPage.querySelector('[data-theme-screen-status]'), step, function () {
+          if (isVersion) versionThemed(vid, themed.after, themed.before);
           return Promise.resolve(!isVersion && inspector.acceptFunnelTheme && inspector.acceptFunnelTheme(fid, step.body.theme_json))
             .then(refresh).then(function () { status(libraryPage, 'Undone.'); });
         });

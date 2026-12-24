@@ -14,7 +14,7 @@
 
 import { Hono, type Context } from "hono";
 import { routePath } from "hono/route";
-import { auctionRuleFieldsHandler, variantRuleFieldsHandler } from "./rule-fields";
+import { auctionRuleFieldsHandler, quoteShowWhenFieldsHandler, variantRuleFieldsHandler } from "./rule-fields";
 import { bodyLimit } from "hono/body-limit";
 import type { Env } from "../../env";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
@@ -405,6 +405,7 @@ routes.post("/variants/:id/preview", previewVariantHandler);
 // param name (distinct from the outer `:id` on ITS route) — unaffected.
 routes.get("/variants/:id/rules", listVariantRulesHandler);
 routes.get("/variants/:id/rule-fields", variantRuleFieldsHandler);
+routes.get("/quotes/:id/show-when-fields", quoteShowWhenFieldsHandler);
 routes.post("/variants/:id/rules", createVariantRuleHandler);
 routes.patch("/variants/:id/rules/:rule_id", updateVariantRuleHandler);
 routes.delete("/variants/:id/rules/:rule_id", deleteVariantRuleHandler);

@@ -90,6 +90,7 @@ import {
   // (quotes-tabs/funnel.ts renderBuilderPanel) — and, FULL-FM, by the Studio's
   // rail fragment (leadgenQuoteRoutingRailFragment).
   QUOTE_RULES_SCRIPT,
+  quoteRulesScript,
   renderQuoteRulesRail,
   type QuoteRulesRailAnswerField,
   type QuoteRulesRailData,
@@ -152,7 +153,7 @@ export type { RulesBuilderData } from "./quotes-tabs/shared";
 export { mappingDotStatus, MAPPING_DOT_TITLES } from "./quotes-tabs/funnel";
 export { problemFixLabel } from "./quotes-tabs/activation";
 
-const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
+const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(quoteRulesScript(true));
 
 // Resolve a slot's raw-integer section_id (rules_json / ab_allocations_json)
 // to the candidate's public_id + name. The loader returns a slot's candidate
@@ -980,7 +981,7 @@ function quoteEditorHtml(
     // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
     { sectionPublicId: null, quoteId: q.id, live: q.status === "active", ...(lookKinds.length > 0 && { storedLookKinds: lookKinds }) }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
   ) : "")}
-  ${renderThemesTabPanel(selectedIsControl, sites)}
+  ${renderThemesTabPanel(selectedIsControl, sites, inspectorV2)}
   ${renderAbPanel(structure, selected, inspectorV2)}
   ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
