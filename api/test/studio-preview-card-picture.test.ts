@@ -76,7 +76,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
       await context.route("**/*", route => route.abort());
       const page = await context.newPage();
       await page.setContent(html);
-      const at = async (selector: string) => { const b = await page.locator(selector).first().boundingBox(); return b && [b.x, b.y, b.width, b.height].map(Math.round); };
+      const at = async (selector: string) => { if (!await page.locator(selector).count()) return null; const b = await page.locator(selector).first().boundingBox(); return b && [b.x, b.y, b.width, b.height].map(Math.round); };
       return { places: { slot: await at('[data-frame-region="section_slot"]'), card: await at(`[data-lg-section-id="${SEC.a}"] .lg-question-card`), headline: await at(headline) },
         png: (await page.screenshot({ animations: "disabled" })).toString("base64") };
     } finally { await context.close(); }
@@ -90,10 +90,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
       canvas.drawImage(image, 0, 0);
       return canvas.getImageData(0, 0, image.width, image.height).data;
     }));
-    if (a.length !== b.length) return -1;
-    let count = 0;
-    for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some(c => Math.abs(a[i + c] - b[i + c]) > 2)) count++;
-    return count;
+    if (a.length !== b.length) return "another size";
+    const width = pngs.length && (await w.createImageBitmap(await (await w.fetch("data:image/png;base64," + pngs[0])).blob())).width, at: number[] = [];
+    for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some(c => Math.abs(a[i + c] - b[i + c]) > 2)) at.push(i);
+    if (!at.length) return "the same";
+    const xs = at.map(i => i / 4 % width), ys = at.map(i => Math.floor(i / 4 / width)), first = at[0]!;
+    const least = (all: number[]) => all.reduce((m, v) => Math.min(m, v)), most = (all: number[]) => all.reduce((m, v) => Math.max(m, v));
+    return `${at.length} points, x ${least(xs)} to ${most(xs)}, y ${least(ys)} to ${most(ys)}, first: ${a.slice(first, first + 3).join()} against ${b.slice(first, first + 3).join()}`;
   }, [one, two]);
 
   it.each(kinds)("%s", async kind => {
@@ -118,11 +121,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
       const preview = await picture(await shown.locator("html").evaluate(drawnHtml), size);
       expect(page.places.card, label + ": the question is drawn").toBeTruthy();
       expect.soft(preview.places, label + ": the same places").toEqual(page.places);
-      expect.soft(await different(blank, page.png, preview.png), label + ": points that differ").toBe(0);
+      expect.soft(await different(blank, page.png, preview.png), label + ": points that differ").toBe("the same");
       if (key === "phone" && kind === "own frame, Card") {
         // Planted: a card a person would see on one side only is found.
         const html = (await visitor.locator("html").evaluate(drawnHtml)).replace("</body>", "<style>.lg-question-card{border:2px solid #c00!important}</style></body>");
-        expect(await different(blank, page.png, (await picture(html, size)).png), "planted border").toBeGreaterThan(100);
+        expect(await different(blank, page.png, (await picture(html, size)).png), "planted border").toMatch(/^\d{3,} points/);
       }
       await visitor.close();
     }
