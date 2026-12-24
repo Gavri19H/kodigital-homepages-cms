@@ -47,4 +47,22 @@ describe("the names on Card, Group and Columns in the editor", () => {
       }
     }, 120_000);
   }
+
+  // A name at the END of the box must not count as its last part: the space a person set below the real last part stays drawn.
+  it.each(WIDTHS)("canvas, %s: the space below the last part of a Card is the page's", async width => {
+    const rest = (space?: number) => both.show([holds("CardPanel", "q_card", [text("q_first", "First"),
+      { ...text("q_last", "Last"), ...(space !== undefined && { look: { body_text: { "place.below": space } } }) }], { padding: "m" }), next()]);
+    const below = () => {
+      const of = (id: string) => ([...(globalThis as any).document.querySelectorAll(`[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`)] as any[]).find(e => e.getClientRects().length)?.getBoundingClientRect();
+      const card = of("q_card"), first = of("q_first"), last = of("q_last"), after = of("q_next");
+      return card && first && last && after ? { height: Math.round(card.height), between: Math.round(last.top - first.bottom), below: Math.round(card.bottom - last.bottom), toNext: Math.round(after.top - card.bottom) } : null;
+    };
+    await rest();
+    const bare = await both.measure("page", width, below, undefined);
+    await rest(40);
+    const page = await both.measure("page", width, below, undefined), canvas = await both.measure("canvas", width, below, undefined);
+    console.log("B3 last", width, JSON.stringify({ bare, page, canvas }));
+    expect(page.below, "the page draws the space, or this case says nothing").not.toBe(bare.below);
+    for (const [what, px] of Object.entries(page)) expect.soft(Math.abs(canvas[what as keyof typeof page] - px), `${what}: page ${px}, canvas ${canvas[what as keyof typeof page]}`).toBeLessThanOrEqual(2);
+  }, 120_000);
 });
