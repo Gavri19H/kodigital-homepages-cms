@@ -34,6 +34,8 @@ describe("L11 delivery retries", () => {
   let alert: ReturnType<typeof vi.fn<typeof postDynAlert>>;
 
   beforeEach(() => {
+    // A claim ends two minutes after the real clock, and minute 7 of an hour prunes old rows: hold the clock still.
+    vi.useFakeTimers({ toFake: ["Date"], now: firstFailedAt });
     sqlite = createDb("0092");
     bindings = { ...env(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "test-retry-vault-encryption" };
     alerts = [];
@@ -43,7 +45,10 @@ describe("L11 delivery retries", () => {
     });
   });
 
-  afterEach(() => sqlite.close());
+  afterEach(() => {
+    vi.useRealTimers();
+    sqlite.close();
+  });
 
   function queue(req: BuiltRequest = request, createdAt = firstFailedAt, test = true) {
     return recordFailure(bindings.DB, {
