@@ -78,11 +78,12 @@ async function page(path: string): Promise<string> {
 // contract theme-templates#A1, L8b-16. Restoring the prior caption and removing its usage style reproduces the old digest (d1474fc1…).
 describe("empty admin registries", () => {
   it.each([
+    // Window rule (725b5c98): offers and both auction pages gain LG_WINDOW_FOCUS_SCRIPT once; removing it reproduces 775c403d…, 44bff37f…, b5d96125….
     // CMS helper loader (PR #270): offers and both auction pages gain one <script src="/agent/widget.js" defer> before </body>; removing it reproduces b131eda8…, dab1614d…, fdd9dbd9….
     // contract scr-offers-list#A1, L9b-18
     // With empty registries the unified list includes the seeded traffic split.
     // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
-    ["offers", "775c403dd38f261aafe4e5b4acada6f7e0c93b62d357fe92448777a06cfeff13"],
+    ["offers", "d17040c11271336631eaadec604543f5568f88e9b63a708dab9c4e3ebc3c01d0"],
     // #11 (C7): both auction pages share LG_AUCTIONS_STYLES, whose price-column rule changed
     // (shown for every offer) and whose manual-card rules went (156f2461…, 2f56ca1c… before).
     // The editor also lost the moved Settings fields, Type and the manual card mode, gained
@@ -90,10 +91,10 @@ describe("empty admin registries", () => {
     // #11 review: the shared styles keep unit words on one line (.lg-inline .form-help: white-space:nowrap);
     // The rule form says "Order" and "On", and rule rows "order N", as the mock does. 2bba678a… and f2f7f7b5… before.
     // Merged with ticket-13 B1/B3 (the Bucket conditions list gains the Bot score field; de615ed2… on the base; removing that one entry reproduces 32bb0f77…).
-    ["auction", "44bff37fbe9618a4bf1789a4c35d1ef4ee43bba5c803548b0d0e897b1d23639e"],
+    ["auction", "a64d81386d496f7885c15242f5034b0082063a76d08331eb1e3eecfad52b7b86"],
     // #11 re-review 5: this page's Buckets fail to load (empty registries), so it draws no rule list or rule form;
     // 093ab98f… before.
-    [auctionPath, "b5d961251907291d350d9a0e2d91399762175832fa9f6a68cee64c5489cf84c3"],
+    [auctionPath, "e36fb48f6fee622cae25907379775a2d59468d903d7ec16ae4f1d84aa7e7ee4b"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });

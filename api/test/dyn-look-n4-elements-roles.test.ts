@@ -19,7 +19,7 @@ it("targets only the saved card panel, leaving sibling content free to grow", ()
     { role: "info_card", selector: ".lg-card-panel" },
   ]);
   expect(partLookSheet("", [compact, other], bp)).toContain(
-    `.lg-card-panel[data-lg-look="${tag}"],[data-lg-look="${tag}"] .lg-card-panel{background-color:#E3FAEF!important;height:96px!important}`);
+    `.lg-card-panel[data-lg-look="${tag}"],:where(.lg-el)[data-lg-look="${tag}"] > .lg-card-panel{background-color:#E3FAEF!important;height:96px!important}`);
   expect(renderComponent(other, design)).not.toContain("data-lg-look");
 });
 
