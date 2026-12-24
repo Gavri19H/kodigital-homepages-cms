@@ -77,11 +77,11 @@ describe("motion custom properties", () => {
     });
   }
 
-  it("draws exactly the 19 legal phase/value pairs, leaving invalid and unset keys silent", () => {
+  it("draws exactly the 28 legal phase/value pairs, leaving invalid and unset keys silent", () => {
     const samples: Record<string, [LookValue, string]> = {
       type: ["fade_up", "fade_up"], distance: [-21, "-21px"], delay_ms: [30000, "30000ms"],
       curve: [[0.2, 0, 0.3, 1], "cubic-bezier(0.2,0,0.3,1)"],
-      repeat: ["once", "once"],
+      repeat: ["once", "once"], direction: ["up_left", "up_left"], scale_from: [0.8, "0.8"], bounce: [0.04, "0.04"], carry_on: [true, "true"],
     };
     for (const [, field, value, , unit] of additions) samples[field] = [value, `${value}${unit}`];
     const draw = (values: LookValues) => lookCss(LOOK_SCOPE, { headline: values }, BP);
@@ -95,7 +95,7 @@ describe("motion custom properties", () => {
     for (const phase of phases) {
       for (const [field, spec] of Object.entries(values)) {
         const key = `motion.${phase}.${field}`;
-        const [value, css] = samples[field]!;
+        const [value, css] = key === "motion.out.start" ? ["after", "after"] as const : samples[field]!;
         if (typeof spec === "object" && spec.only_on_phase && !spec.only_on_phase.includes(phase)) {
           expect(parseLookKey(key), key).toBeNull();
           expect(draw({ [key]: value }), key).toBe("");
@@ -108,7 +108,7 @@ describe("motion custom properties", () => {
         declarations.push(decl);
       }
     }
-    expect(declarations).toHaveLength(19);
+    expect(declarations).toHaveLength(28);
     expect(draw(legal)).toBe(`${target}{${declarations.join(";")}}` + repeatRule);
     expect(draw({})).toBe("");
     expect(draw({ after_answer: 300, "motion.out.after_answer": 300 })).toBe("");

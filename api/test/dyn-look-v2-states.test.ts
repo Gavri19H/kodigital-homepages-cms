@@ -103,7 +103,7 @@ describe("declared look states", () => {
     for (const name of STATE_NAMES) {
       for (const field of ["above", "min_height", "pad_y", "visible"]) {
         const key = `state.${name}.${field}`;
-        expect(lookKeyOffered("progress_row", key), key).toBe(name === (field === "visible" ? "no_step" : "stuck"));
+        expect(lookKeyOffered("progress_row", key), key).toBe((field === "visible" ? ["no_step", "done"] : ["stuck"]).includes(name));
       }
       for (const [field, value] of Object.entries(sample)) {
         const key = `state.${name}.${field}`;

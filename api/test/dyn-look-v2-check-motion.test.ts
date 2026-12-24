@@ -15,18 +15,27 @@ const readings: Record<string, [LookValue, string]> = {
   "motion.in.curve": [[0.25, -1, 0.8, 2], "cubic-bezier(0.25,-1,0.8,2)"],
   "motion.in.start": ["after_prev", "after_prev"],
   "motion.in.stagger_ms": [65, "65ms"],
+  "motion.in.direction": ["down_left", "down_left"],
+  "motion.in.scale_from": [0, "0"],
+  "motion.in.bounce": [0.3, "0.3"],
   "motion.out.type": ["pop", "pop"],
   "motion.out.distance": [0, "0px"],
   "motion.out.duration_ms": [0, "0ms"],
   "motion.out.delay_ms": [30000, "30000ms"],
   "motion.out.curve": ["ease-in-out", "ease-in-out"],
+  "motion.out.start": ["leave", "leave"],
+  "motion.out.direction": ["right", "right"],
+  "motion.out.scale_from": [1.5, "1.5"],
+  "motion.out.bounce": [0, "0"],
   "motion.loop.duration_ms": [1250, "1250ms"],
   "motion.loop.effect": ["float", "float"],
   "motion.loop.repeat": ["until_touch", "until_touch"],
+  "motion.loop.in_turn": [true, "true"],
   "motion.count.duration_ms": [10000, "10000ms"],
   "motion.count.curve": ["linear", "linear"],
   "motion.count.from": [0, "0"],
   "motion.count.in_turn": [false, "false"],
+  "motion.count.carry_on": [true, "true"],
 };
 const keys = Object.keys(readings);
 // RQ-P04-31: motion.<phase>.<value> is written as --lg-look-play-<phase>-<value>.
@@ -44,10 +53,15 @@ const states = {
   stuck: "&.lg-frame-progress--sticky",
   upcoming: "&:not([data-lg-step-on])",
   no_step: "&[data-lg-no-step]",
+  open: "&[data-open]",
+  focus: "&[data-focus]",
+  valid: "&[data-valid]",
+  done: "&[data-done]",
+  busy: "&[data-busy]",
 };
 const names = Object.keys(states) as StateName[];
 const opacity = (name: StateName) => `state.${name}.opacity`;
-const stateSamples = Object.fromEntries(names.map((name, i) => [opacity(name), [(i + 1) / 10]]));
+const stateSamples = Object.fromEntries(names.map((name, i) => [opacity(name), [(i + 1) / 20]]));
 
 function attributes() {
   const attrs = new Map<string, string>();
@@ -80,6 +94,11 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
     stuck: target.classes.has("lg-frame-progress--sticky"),
     upcoming: !target.attrs.has("data-lg-step-on"),
     no_step: target.attrs.has("data-lg-no-step"),
+    open: target.attrs.has("data-open"),
+    focus: target.attrs.has("data-focus"),
+    valid: target.attrs.has("data-valid"),
+    done: target.attrs.has("data-done"),
+    busy: target.attrs.has("data-busy"),
   })[name];
   const el = {
     ...target, parentElement: field, previousElementSibling: null, style: {},
@@ -132,8 +151,8 @@ async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<s
 }
 
 describe("check 7 motion and state measurements", () => {
-  it("has a distinct property and legal samples for each of the 7 + 5 + 3 + 4 phase pairs", () => {
-    expect(LOOK_SHAPE.motion.phases.map(p => keys.filter(k => k.startsWith(`motion.${p}.`)).length)).toEqual([7, 5, 3, 4]);
+  it("has a distinct property and legal samples for each of the 10 + 9 + 4 + 5 phase pairs", () => {
+    expect(LOOK_SHAPE.motion.phases.map(p => keys.filter(k => k.startsWith(`motion.${p}.`)).length)).toEqual([10, 9, 4, 5]);
     const defaults = new Set<string>();
     for (const key of keys) {
       const check = checkOf(key);
@@ -144,7 +163,7 @@ describe("check 7 motion and state measurements", () => {
       }
       defaults.add(`${key.split(".")[2]} ${JSON.stringify(check!.samples[0])}`);
     }
-    expect(defaults.size).toBe(19);
+    expect(defaults.size).toBe(28);
   });
 
   it("rejects every illegal product, unknown phase and unknown value", () => {
@@ -152,7 +171,7 @@ describe("check 7 motion and state measurements", () => {
     expect(offered.sort()).toEqual([...keys].sort());
     const illegal = LOOK_SHAPE.motion.phases.flatMap(p => Object.keys(LOOK_SHAPE.motion.values).map(v => `motion.${p}.${v}`))
       .filter(k => !keys.includes(k));
-    expect(illegal).toHaveLength(25);
+    expect(illegal).toHaveLength(32);
     for (const key of [...illegal, "motion.other.type", "motion.in.other", "motion.duration_ms", "motion.in.type.more"]) {
       expect(checkOf(key), key).toBeUndefined();
     }
