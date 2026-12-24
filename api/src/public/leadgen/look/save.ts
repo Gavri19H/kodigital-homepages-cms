@@ -28,10 +28,13 @@ import { isFunnelColour } from "../designs/colour";
 import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
 import { lookResetKeeps } from "../dynamic/r6-m02/look-units";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, nestedPaths, placementRun, ROW, rowDestinations, siblingsAt, withDestinations } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import {
+  bindingHomes, companionTargets, drawnTargets, effectiveLook, exclusivePartners, itemMembers, legacyValues, lookSpecOf, oldToLook, rowLookKey, rowRoles, secondIn,
+  withTargets, type LookTarget, type OldFieldSource,
+} from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -60,7 +63,9 @@ export interface LookSavePlan {
 export type LookSaveInput = { scope: LookScope; targetId: string; current: unknown; rows: readonly MapRow[]
   /** Settings with their own save behind a value shown here (precedence.ts cardsBehind): resetting the value clears them. */
   behind?: Readonly<Record<LookKey, readonly LookClear[]>> } &
-  ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown; path?: string; row?: number } }
+  ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown; path?: string; row?: number;
+    /** Only for a row with a second setting (MapRow.with): the control's value before, and the record as the editor shows it. */
+    was?: unknown; shown?: unknown } }
   /** CR-S9-10(1): the theme's or funnel's custom styling, null removes it; never on a part. */
   | { customStyling: string | null });
 
@@ -111,7 +116,7 @@ function held(row: MapRow, scope: LookScope, value?: unknown, path?: string): bo
   if (!b || !Object.hasOwn(OWNERS[scope], b.owner)) return false;
   if (scope !== "funnel" || b.owner !== "theme") return true;
   if (path !== undefined && !path.startsWith("dyn.")) return false;
-  if (b.fields) return bindingFields(row).some(s => s.path.startsWith("dyn."));
+  if (b.fields?.length) return bindingFields(row).some(s => s.path.startsWith("dyn."));
   // An edit targets its own option. A reset or a clear can cover every path held here.
   if (value != null) {
     const option = b.valueMap.find(e => e.path && JSON.stringify(e.stored) === JSON.stringify(value));
@@ -267,8 +272,39 @@ const valuesOf = (row: MapRow, source: Source, raw: unknown) =>
 const fieldConstants = (row: MapRow, scope: LookScope) => companionTargets(row, scope).filter(t =>
   !row.binding.fields?.some(f => f.role === t.role && rowLookKey(row, f.key) === t.key));
 
+/** What a second setting adds to a save of this control. A value that stands only because the second setting stores nothing
+ *  is written, or taken back by a reset, only over the control's own earlier value: any other look there was set by itself. */
+function addWith(looks: ChangesByRole, row: MapRow, value: unknown, was: unknown, own: (v: unknown) => readonly LookTarget[],
+  stored: Obj, second: (path: string) => unknown, shown: (path: string) => unknown, source?: Source): ChangesByRole {
+  const out: ChangesByRole = { ...looks };
+  const lookAt = (t: LookTarget) => isObj(stored[t.role]) ? (stored[t.role] as Obj)[t.key] : undefined;
+  const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const others = source ? row.binding.fields!.filter(f => f.path !== source.path).map(f => ({ role: f.role, key: rowLookKey(row, f.key) })) : [];
+  const mine = (list: readonly LookTarget[]) => list.filter(t => !others.some(o => o.role === t.role && o.key === t.key));
+  const before = was == null ? [] : mine(withTargets(row, was, own(was), second, shown)).filter(t => t.absent);
+  const earlier = (t: LookTarget) => before.some(b => b.role === t.role && b.key === t.key && equal(b.value, lookAt(t)));
+  if (value == null) {
+    for (const t of before) if (earlier(t)) out[t.role] = { ...out[t.role], [t.key]: null };
+    return out;
+  }
+  const primary = own(value);
+  for (const t of mine(withTargets(row, value, primary, second, shown))) {
+    const added = !primary.some(p => p.role === t.role && p.key === t.key);
+    if (added && t.absent && lookAt(t) !== undefined && !earlier(t)) continue;
+    out[t.role] = { ...out[t.role], [t.key]: t.value as LookValue };
+  }
+  // An option that takes the second setting's own value has none when nothing is stored there.
+  for (const [role, changes] of Object.entries(out)) for (const [key, v] of Object.entries(changes)) if (v as unknown === "$with") {
+    const { [key]: _none, ...rest } = changes;
+    out[role] = rest;
+  }
+  return Object.fromEntries(Object.entries(out).filter(([, changes]) => Object.keys(changes).length));
+}
+
 /** A reset removes the selected leaf's destinations, or the whole control for X64 rows. */
 function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: Source): ChangesByRole {
+  // With an empty list of fields every value comes from the second setting (addWith).
+  if (row.binding.fields && !row.binding.fields.length) return {};
   if (source) {
     const targets = value == null ? source.fields.map(f => ({ ...f, value: null })) : valuesOf(row, source, value);
     const looks: ChangesByRole = Object.create(null);
@@ -282,7 +318,10 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
   const key = optionKey(value);
   const option = row.options && Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   if (value === null || value === undefined || (option && Object.keys(option).length === 0)) {
-    return Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries(rowKeys(row, role).map(k => [k, null]))]));
+    const kept = new Set(withDestinations(row).map(t => `${t.role} ${t.key}`));
+    for (const t of [...row.look, ...Object.values(row.options ?? {}).flatMap(o => Object.keys(o))]) kept.delete(`${row.role} ${rowLookKey(row, t)}`);
+    return Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries(rowKeys(row, role)
+      .filter(k => !kept.has(`${role} ${k}`)).map(k => [k, null]))] as const).filter(([, keys]) => Object.keys(keys).length));
   }
   if (!option && row.look_kind === "preset") throw new Error(`"${key}" is not one of the choices of this control (${row.control}).`);
   const primary: [LookKey, LookValue][] = option ? Object.entries(option)
@@ -305,13 +344,22 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     if (row.binding.fields?.some(f => indexed(f.path) && !itemPaths.has(f.path) && touched({ role: f.role, key: rowLookKey(row, f.key) }))) {
       throw new Error("Indexed edits are not supported.");
     }
-    if (!destinations.some(touched)) continue;
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
+    // What a second setting supplies counts only while it stands.
+    const beside = new Set(withDestinations(row).map(t => `${t.role} ${t.key}`));
+    const drawn = beside.size > 0 && drawnTargets(row, record, scope, [record, ...Object.values(oldSource(records))])
+      .some(t => beside.has(`${t.role} ${t.key}`) && touched(t));
+    if (!drawn && !destinations.some(t => !beside.has(`${t.role} ${t.key}`) && touched(t))) continue;
     let leaves: string[] | undefined;
-    if (row.binding.fields && !isRowMembership(row.binding)) {
-      const constant = fieldConstants(row, scope).some(touched);
+    if (row.binding.fields?.length && !isRowMembership(row.binding)) {
+      const constant = drawn || fieldConstants(row, scope).some(touched);
       leaves = bindingFields(row, record).filter(source => {
+        // The other stored form of the same value goes too, but never a group that holds something else.
+        if (row === edited && selected && source.path !== selected.path && nestedPaths(source.path, selected.path)) {
+          const value = parentsOf(record, source.path.split("."))[0]?.[source.path.split(".").at(-1)!];
+          return !isObj(value) || Object.keys(value).every(k => `${source.path}.${k}` === selected.path);
+        }
         if (row === edited) return source.path === selected?.path;
         if (!held(row, scope, undefined, source.path)) return false;
         if (indexed(source.path)) return source.fields.some(touched);
@@ -400,7 +448,7 @@ export function lookSavePlanner(deps: {
       const index = input.control.row;
       if (list ? !b?.fields || index === undefined || !Number.isSafeInteger(index) || index < 0 || Object.is(index, -0) : index !== undefined)
         throw new Error("Indexed edits require an item and a declared list field.");
-      if (b?.fields) {
+      if (b?.fields?.length) {
         const sources = bindingFields(row, records.node).filter(s => path === undefined || path === s.path);
         if (sources.length !== 1) throw new Error("Select one declared source path for this control.");
         selected = sources[0]!;
@@ -413,6 +461,12 @@ export function lookSavePlanner(deps: {
         throw new Error(`This control's setting is kept on the ${PLACE[owner] ?? (owner || "nowhere")}, not on the ${scope}; save it there.`);
       }
       looks = controlChanges(row, value, scope, selected);
+      if (row.with) {
+        const edited = row, record = records[OWNERS[scope][b.owner]!], source = selected;
+        const own = (v: unknown) => source ? valuesOf(edited, source, v) : b.fields ? [] : legacyValues(edited, v);
+        looks = addWith(looks, row, value, input.control.was, own, storedLooksAt(scope, records),
+          secondIn([record, ...Object.values(oldSource(records))]), secondIn([input.control.shown]), source);
+      }
       if (list && value != null) {
         const field = selected!.fields[0]!, change = looks[field.role];
         if (field.key === "box.bar_colour" && !isFunnelColour(value)) throw new Error("Choose a bar colour.");

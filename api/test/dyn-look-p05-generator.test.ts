@@ -14,9 +14,8 @@
 // values in place of the control's own field (the second field stays, as after a press). A form the generator ignores
 // draws something else. Needs Chromium; without it those cases skip, as in the other look tests.
 //
-// HELD, REQUESTS.csv line 1584: the product cannot read `with` until P05-BUILD's field on MapRow and the P01 steward's
-// reader are both in. Until then such a rule is listed, never mapped (one case below), and the drawn `with` cases skip.
-// P05_RUN_HELD=1 runs them. The listed-not-mapped case fails on the build that starts mapping them: release them then.
+// REQUESTS.csv line 1584: look/project.ts withTargets reads `with`, so its drawn cases run, and such a rule is mapped like any
+// other: with a passing proof, never without.
 import { spawnSync } from "node:child_process";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +42,6 @@ const API = fileURLToPath(new URL("..", import.meta.url));
 const GEN = "scripts/dyn-look/map-gen", MAP = "src/public/leadgen/look/map";
 const CARRY = "p05-carry.json";
 const TIMEOUT = 300_000;
-const HELD = process.env.P05_RUN_HELD !== "1";
 
 const re = (control: string) => `^${control.replace(/[/]/g, "\\/")}$`;
 const spec = (...rules: Rule[]) => ({ plan: "P05", family: "ta1", version: 1, rules });
@@ -108,7 +106,8 @@ const twoRoles = (more: Obj = {}): Rule => ({
     large: { "size.min_height": 96, "answer_text:text.weight": 900 }, ...more }, desktop: false,
 });
 
-async function specModule(): Promise<{ validateFamilySpec(specs: unknown[]): readonly string[]; rowHash(row: MapRow): string }> {
+async function specModule(): Promise<{ validateFamilySpec(specs: unknown[]): readonly string[]; rowHash(row: MapRow): string;
+  compile(rule: unknown, control: unknown, base: unknown): { row: MapRow } }> {
   const file = join(API, GEN, "spec.ts");
   if (!existsSync(file)) throw new Error(`W17 is not built: ${GEN}/spec.ts is missing`);
   return import(/* @vite-ignore */ file);
@@ -384,21 +383,26 @@ describe("generate.ts is the one writer of the map files (§2.4)", () => {
     ok("generate", "--check");
   }, TIMEOUT);
 
-  it.skipIf(!HELD)("a rule with `with` is listed, never mapped, while the product cannot read it; a row that is mapped already stays as it is", () => {
+  it("a rule with `with` is mapped by a passing proof only; a row that is mapped already stays as it is until then", async () => {
+    const { rowHash } = await specModule();
     const mapped = rowOf(THICKNESS);
     expect(mapped.kind, "mapped before the rule (PLAN-P05 §2.4: a mapped row is never un-mapped)").toBe("look");
     family(cornersWithFill, slide, fillList, pull(), onlyWith);
-    for (const flags of [["--candidates"], []]) {
-      ok("generate", ...flags);
-      for (const control of [CORNERS, FILL, PULL]) {
-        expect(rowOf(control), `${control} ${flags.join()}`).toMatchObject({ kind: "", look: [], options: {} });
-        expect(rowOf(control).why.trim(), "says why it is not mapped").not.toBe("");
-      }
-      expect(rowOf(THICKNESS), `${THICKNESS} ${flags.join()}`).toEqual(mapped);
+    ok("generate");
+    for (const control of [CORNERS, FILL, PULL]) {
+      expect(rowOf(control), control).toMatchObject({ kind: "", look: [], options: {} });
+      expect(rowOf(control).why.trim(), "says why it is not mapped").not.toBe("");
     }
-    expect(ok("generate", "--report").split("\n").filter(l => l.includes(THICKNESS)).join("\n"), "--report says that its rule waits").toMatch(/^held /m);
+    expect(rowOf(THICKNESS)).toEqual(mapped);
     ok("generate", "--candidates");
-    expect(rowOf(SLIDE).kind, "a rule beside it is not held").toBe("look");
+    const row = rowOf(CORNERS);
+    expect(row).toMatchObject({ kind: "look", with: [cornersWithFill.with] });
+    expect(rowOf(SLIDE).kind, "a rule beside it").toBe("look");
+    expect(rowOf(PULL).kind, "its total can leave the key's range: still listed").toBe("");
+    land({ [CORNERS]: rowHash(row) });
+    ok("generate");
+    expect(rowOf(CORNERS)).toEqual(row);
+    expect(rowOf(FILL).kind, "no proof").toBe("");
   }, TIMEOUT);
 
   it("--report names a sum that can leave the key's range, with the total", () => {
@@ -577,7 +581,7 @@ describe("forms that need no new reader (§3.2)", () => {
   }, TIMEOUT);
 });
 
-describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what the old fields drew", () => {
+describe("line 1584 · each accepted form of with draws what the old fields drew", () => {
   const cases: [string, Rule, string, Obj, string, string][] = [
     ["any: a second field that is stored with a value the rule does not list", cornersWithFill, CORNERS, dropdown("rounded", true), "design_overrides.corners", SELECT],
     ["for_options: the other options keep their own value", cornersWithFill, CORNERS, dropdown("pill", true), "design_overrides.corners", SELECT],
@@ -628,11 +632,15 @@ describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what t
     return effectiveLook("popup", { old: { part: { node: section, section } }, rows }) as Obj;
   };
 
-  it("sum: a nudge and a pull up give the old total, whichever row comes first; one alone gives its own value", () => {
-    built();
-    family(pull(), nudge);
-    ok("generate", "--candidates");
-    const rows = [rowOf(NUDGE), rowOf(PULL)];
+  // The generator lists both rules (their total can leave the key's range, the --report case above), so the reader gets the rows themselves.
+  const sumRows = async () => {
+    const { compile } = await specModule();
+    return ([[NUDGE, nudge], [PULL, pull()]] as const).map(([control, rule]) =>
+      compile(rule, mapUniverse().find(u => u.control === control), { kind: "", owner: "" }).row);
+  };
+
+  it("sum: a nudge and a pull up give the old total, whichever row comes first; one alone gives its own value", async () => {
+    const rows = await sumRows();
     expect(oldPlace({ nudge: { x: 0, y: 4 }, pull_up: "sm" }).y).toBe(-4);
     const parts: PopupPart[] = [{ nudge: { x: 0, y: 4 }, pull_up: "sm" }, { nudge: { x: 6, y: -10 }, pull_up: "lg" }, { nudge: { x: 0, y: 40 }, pull_up: "md" },
       { nudge: { x: 0, y: 4 } }, { pull_up: "sm" }, { nudge: { x: 6, y: 0 }, pull_up: "md" }];
@@ -642,12 +650,10 @@ describe.skipIf(HELD)("HELD line 1584 · each accepted form of with draws what t
     }
   }, TIMEOUT);
 
-  it("sum: a total outside the key's range gives no look value, and is never cut to fit", () => {
-    built();
-    family(pull(), nudge);
-    ok("generate", "--candidates");
+  it("sum: a total outside the key's range gives no look value, and is never cut to fit", async () => {
+    const rows = await sumRows();
     const part: PopupPart = { nudge: { x: 0, y: -48 }, pull_up: "lg" };
     expect(oldPlace(part).y).toBe(-80);
-    for (const rows of [[rowOf(NUDGE), rowOf(PULL)], [rowOf(PULL), rowOf(NUDGE)]]) expect(newPlace(rows, part)).not.toHaveProperty(["place.offset_y"]);
+    for (const order of [rows, [...rows].reverse()]) expect(newPlace(order, part)).not.toHaveProperty(["place.offset_y"]);
   }, TIMEOUT);
 });

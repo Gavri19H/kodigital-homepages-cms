@@ -20,9 +20,14 @@
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
-import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import {
+  bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, nestedPaths, placementRun, ROW, rowDestinations, siblingsAt, withDestination,
+} from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
+import {
+  drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, legacyValues, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles, secondIn, withTargets,
+  type LookTarget,
+} from "./project";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
@@ -47,7 +52,7 @@ function setPath(record: Obj, path: string, value: unknown): Obj {
 }
 
 /** One control a save changed: its row, the node's index path (part scope) and its stored value. */
-export interface LookEdit { row: MapRow; value: unknown; nodePath?: number[]; selector?: Selector; editedRun?: number[];
+export interface LookEdit { row: MapRow; value: unknown; was?: unknown; nodePath?: number[]; selector?: Selector; editedRun?: number[];
   prune?: Parameters<typeof mergedLooks>[1] }
 type Selector = { path?: string; row?: number };
 type Source = ReturnType<typeof bindingFields>[number] & { row?: number };
@@ -55,7 +60,7 @@ type Source = ReturnType<typeof bindingFields>[number] & { row?: number };
 export function controls(rows: readonly MapRow[], record: Obj) {
   const out: { row: MapRow; source?: Source }[] = [];
   for (const row of rows) {
-    if (!row.binding.fields) { out.push({ row }); continue; }
+    if (!row.binding.fields?.length) { out.push({ row }); continue; }
     const sources = bindingFields(row, record);
     // Replay the mode change or reset before checking its dependent items, regardless of declaration order.
     for (const source of sources) if (!source.path.includes(".$row.")) out.push({ row, source });
@@ -111,13 +116,34 @@ export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: 
   return inverseField(row, record, looks, selector, false);
 }
 
-export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean) {
+/** Each set of values a trial can mean on a row with a second setting: as it is stored in `record`, else every state its
+ *  entries list. In a sum the second number is not known, so only a direct number is shown for the total, never an option. */
+function* withStates(row: MapRow, record: Obj, stored: unknown, own: readonly LookTarget[], looks: unknown): Generator<LookTarget[]> {
+  const known = secondIn([record]), entries = (row.with ?? []).filter(w => !w.for_options || w.for_options.includes(optionKey(stored)));
+  if (row.look_kind === "preset" && entries.some(w => w.sum && typeof w.path === "string" && known(w.path) === undefined)) return;
+  // "$with" stands for a plain stored value; a look made of several parts never comes from it.
+  const plain = own.filter(t => t.value === "$with").map(t => roleLooks(looks, t.role)?.[t.key]).filter(v => typeof v === "string" || typeof v === "number");
+  const open = new Map<string, unknown[]>();
+  for (const w of entries) if (typeof w.path === "string" && !w.sum && known(w.path) === undefined) {
+    open.set(w.path, [undefined, ...Object.keys(w.values ?? {}), ...(w.any ? ["\u0000", ...plain] : [])]);
+  }
+  const paths = [...open.keys()];
+  function* choose(at: number, chosen: Map<string, unknown>): Generator<LookTarget[]> {
+    if (at === paths.length) { yield withTargets(row, stored, own, path => known(path) ?? chosen.get(path)); return; }
+    for (const value of open.get(paths[at]!)!) yield* choose(at + 1, new Map(chosen).set(paths[at]!, value));
+  }
+  yield* choose(0, new Map());
+}
+
+export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean): { path: string; stored: unknown; look: LookValues } | undefined {
   if (isRowMembership(row.binding)) return;
   const b = row.binding;
   const groups = bindingFields(row, record);
   const source = selector?.path !== undefined ? groups.find(s => s.path === selector.path)
     : groups.length === 1 ? groups[0] : undefined;
-  if (b.fields && !source) return;
+  if (b.fields?.length && !source) return;
+  // A name and an exact number for the same value: the name is shown when one fits.
+  if (source && groups.some(s => source.path.startsWith(s.path + ".") && inverseField(row, record, looks, { path: s.path }, markup))) return;
   const list = source && source.path.includes(".$row.");
   const member = list && [...itemMembers(record, source.path)].find(m => Object.is(m.index, selector?.row));
   if (list ? !member : selector?.row !== undefined) return;
@@ -166,14 +192,35 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) trial(`own_${v.slice(1)}`);
   if (typeof v === "number") numberTrial(v);
   else if (v !== undefined) trial(v);
+  let best: { field: { path: string; stored: unknown; look: LookValues }; places: number } | undefined;
   for (const t of tries) {
     const segs = t.path.split(".");
     if (member ? firstField?.key === "box.bar_colour" && !isFunnelColour(t.stored)
       : segs.includes("$row") || (!markup && at(record, segs) != null)) continue;
-    let expected: Record<string, Obj>;
+    let expected: Record<string, Obj>, places = 0;
+    if (row.with) {
+      const own = source ? source.values(t.stored, key => oldToLook(t.stored, lookSpecOf(key), row.factor)) ?? [] : b.fields ? [] : legacyValues(row, t.stored);
+      if (!own.length && (source || !b.fields)) continue;
+      // Only the control's own values say which one is chosen: the person may have changed what it draws beside them.
+      const mine = (x: LookTarget) => b.fields?.length === 0 || own.some(o => o.role === x.role && o.key === x.key);
+      for (const state of withStates(row, record, t.stored, own, looks)) {
+        const needed = state.filter(mine), look: Record<string, Obj> = Object.create(null);
+        if (!needed.length || !needed.every(x => same(roleLooks(looks, x.role)?.[x.key], x.value))) continue;
+        for (const x of state) if (same(roleLooks(looks, x.role)?.[x.key], x.value)) (look[x.role] ??= {})[x.key] = x.value;
+        if (validateLook(look, scope).length) continue;
+        const constants = companionTargets(row, scope).filter(c => !row.with!.some(w => [w.absent, w.any, ...Object.values(w.values ?? {})]
+          .some(v => Object.keys(v ?? {}).some(name => same(withDestination(row, name), { role: c.role, key: c.key })))) && !own.some(o => o.role === c.role && o.key === c.key));
+        if (!constants.every(c => same(roleLooks(looks, c.role)?.[c.key], c.value))) continue;
+        return { ...t, look: (look[firstField?.role ?? row.role] ?? {}) as LookValues };
+      }
+      continue;
+    }
     if (source) {
       const targets = source.values(t.stored, key => oldToLook(t.stored, lookSpecOf(key), row.factor));
-      if (!targets || targets.length !== source.fields.length) continue;
+      // A listed option may write fewer places than its control has. One that writes none is no choice, and any other value needs them all.
+      if (!targets?.length || (targets.length !== source.fields.length
+        && !source.fields.some(f => f.options && Object.hasOwn(f.options, optionKey(t.stored))))) continue;
+      places = targets.length;
       expected = Object.create(null);
       // As in projection, primary values win collisions with constants.
       for (const { role, key, value } of [...companionTargets(row, scope), ...targets]) (expected[role] ??= {})[key] = value;
@@ -193,10 +240,15 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
       const stored = roleLooks(looks, role);
       return stored && Object.entries(keys).every(([k, x]) => Object.hasOwn(stored, k)
         && same(member && role === firstField?.role && k === firstField.key ? v : stored[k], x));
-    })) return member ? { path: member.path, stored: t.stored, look: { [firstField!.key]: { items: { [member.index]: v } } } }
-      : { ...t, look: expected[firstField?.role ?? row.role] as LookValues };
+    })) {
+      if (member) return { path: member.path, stored: t.stored, look: { [firstField!.key]: { items: { [member.index]: v } } } };
+      const field = { ...t, look: expected[firstField?.role ?? row.role] as LookValues };
+      if (!source || places === source.fields.length) return field;
+      // Of two options that fit, the one that explains more of what is stored.
+      if (!best || places > best.places) best = { field, places };
+    }
   }
-  return undefined;
+  return best?.field;
 }
 
 /** A setting the page draws in its own markup (Content / Full) is out of force while the scope's looks hold a value that
@@ -280,7 +332,7 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
   for (const { row, source } of controls(rows, stored)) {
     if (restoresSpacing(row, now, looks)) continue;
     const f = shownField(row, stored, looks, source);
-    if (!f || !(source ? holdsField(out, f) : same(oldFieldOf(row, out)?.look, f.look))) continue;
+    if (!f || !(source || row.with ? holdsField(out, f) : same(oldFieldOf(row, out)?.look, f.look))) continue;
     if (out === now) out = structuredClone(now);
     const segs = f.path.split("."), leaf = segs.at(-1)!, home = at(stored, segs.slice(0, -1));
     // A leaf the stored record keeps (e.g. null) goes back as stored; else it and its new empty containers go.
@@ -307,24 +359,35 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
     const index = source.row;
     const selector = { path: source.path, ...(index !== undefined && { row: index }) };
     const segs = source.path.replace("$row", String(index)).split(".");
-    const own = at(stored, segs), next = at(now, segs);
+    const own = at(stored, segs);
+    let next = at(now, segs);
+    // Two stored forms of one value: a group at the outer place is the exact form, anything else there is the named one.
+    const forms = bindingFields(row, now).map(s => s.path).filter(p => nestedPaths(p, source.path));
+    if (isObj(next) && forms.some(p => p.startsWith(source.path + "."))) {
+      if (forms.some(p => at(now, p.split(".")) != null)) return null;
+      next = undefined;
+    }
+    else if (forms.some(p => { const outer = at(now, p.split(".")); return outer != null && !isObj(outer); })) return null;
     const was = own ?? (stored && shownField(row, stored, looks, selector)?.stored);
-    if (next != null) return same(next, was) ? null : { value: next, selector };
+    const before = row.with && { was };
+    if (next != null) return same(next, was) ? null : { value: next, selector, ...before };
     if (!resets || was == null || own != null) return null;
     const kept = [...source.fields, ...companionTargets(row)].every(({ role, key }) =>
       same(roleLooks(looks, role)?.[key], roleLooks(nowLooks, role)?.[key]));
-    return kept ? { value: null, selector } : null;
+    return kept ? { value: null, selector, ...before } : null;
   }
   const off = outOfForce(row, looks);
   const own = stored && !off && oldFieldOf(row, stored);
   const was = own || (stored && !off && shownField(row, stored, looks)) || undefined;
   const next = oldFieldOf(row, now);
   if (next && !resets && restoresSpacing(row, now, looks)) return null;
-  if (next) return same(next.look, was?.look) ? null : { value: next.stored };
+  const before = row.with && { was: was?.stored };
+  // A second setting changes what this one draws: compare its own value.
+  if (next) return (row.with ? same(next.stored, was?.stored) : same(next.look, was?.look)) ? null : { value: next.stored, ...before };
   if (!resets || !was || own) return null;
   const kept = rowRoles(row).every(role => rowKeys(row, role).every(k =>
     same(roleLooks(looks, role)?.[k], roleLooks(nowLooks, role)?.[k])));
-  return kept ? { value: null } : null;
+  return kept ? { value: null, ...before } : null;
 }
 
 const byQuestion = (content: unknown) => {
@@ -476,8 +539,8 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       else delete node.look;
       continue;
     }
-    const control = { id: row.control, value, ...selector };
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
+    const control = { id: row.control, value, ...selector, ...(row.with && { was: edit.was, shown: node && readBack(node, partLookRows(node, rows), node.look) }) };
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
       { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
@@ -586,7 +649,7 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       if (!out.theme.looks) delete out.theme.looks;
       continue;
     }
-    const control = { id: row.control, value, ...selector };
+    const control = { id: row.control, value, ...selector, ...(row.with && { was: edit.was, shown: frameReadBack(current.frame, current.theme.looks, rows) }) };
     const requests = planned({ scope: "funnel", targetId: funnelId, role: row.role, changes: {}, control }, current, rows);
     if (!requests && selector?.row !== undefined) throw new Error("Choose a valid setting for an existing frame item.");
     const body = requests?.[0]?.body as Obj | undefined;
