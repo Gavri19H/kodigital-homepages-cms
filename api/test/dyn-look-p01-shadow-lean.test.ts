@@ -272,3 +272,56 @@ describe.each(["themes", "editor"] as const)("%s shadow", page => {
     });
   });
 });
+// Once the last of its four sizes is reset, the computer has no shadow of its own: the colour written with it goes too.
+const deskBases: [string, LookValues][] = [["five", five], ["nothing", {}], ["Small", { [step]: "sm" }], ["Large", { [step]: "lg" }]];
+const typed = { one: [blur], four: [x, y, blur, spread] } as const;
+const between = ["nothing", step, "None", blur, colour, "reset"] as const;
+const deskKeys = (own: LookValues) => Object.keys(own).filter(k => k.endsWith(desk));
+describe.each(["themes", "editor"] as const)("%s: Reset of the computer's own line", page => {
+  describe.each(deskBases)("over %s", (_, base) => {
+    describe.each(Object.keys(typed) as (keyof typeof typed)[])("%s typed", count => {
+      describe.each(between)("then on the shared line: %s", act => {
+        it.each([false, true])("visits between = %s", async visit => {
+          const f = await setup(page, base, {});
+          let p = await f.openKind();
+          const next = async () => { if (visit) { const own = await p.save(); p = await f.openKind(); return own; } };
+          for (const name of typed[count]) edit(p.card, name, false, true);
+          await next();
+          if (act === "reset") { edit(p.card, step); await next(); edit(p.card, step, true); }
+          else if (act !== "nothing") edit(p.card, act);
+          const whole = await next();
+          if (whole) expect(drawn(f.below, whole).desktop?.[blur], "typed blur").toBe(picks[blur]);
+          // every size number at the computer is reset, the colour isn't touched: the whole goes
+          for (const name of [x, y, blur, spread]) {
+            const row = one(p.card, "data-look-key", name), twin = one(row, "data-look-desktop");
+            twin.fire("click");
+            const button = one(row, "data-look-reset");
+            if (!button.hidden) button.fire("click");
+            twin.fire("click");
+          }
+          const own = await p.save(), picture = drawn(f.below, own);
+          check(own, picture);
+          expect({ left: deskKeys(own), desktop: picture.desktop }).toEqual({ left: [], desktop: picture.phone });
+        });
+      });
+    });
+  });
+  it("drive: computer blur 30, shared Small, Reset shared blur, the 30 stays", async () => {
+    for (const base of [{}, five]) {
+      const f = await setup(page, base, {});
+      let p = await f.openKind();
+      edit(p.card, blur, false, true);
+      const start = drawn(f.below, await p.save()).desktop;
+      p = await f.openKind();
+      const input = walk(one(p.card, "data-look-key", step)).find(n => n.tagName === "SELECT")!;
+      input.value = "sm"; input.fire("change");
+      expect(drawn(f.below, await p.save()).desktop).toEqual(start);
+      p = await f.openKind();
+      const button = one(one(p.card, "data-look-key", blur), "data-look-reset");
+      if (!button.hidden) button.fire("click");
+      const again = one(one(p.card, "data-look-key", step), "data-look-reset");
+      if (!again.hidden) again.fire("click");
+      expect(drawn(f.below, await p.save()).desktop).toEqual(start);
+    }
+  });
+});
