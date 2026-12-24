@@ -1,0 +1,119 @@
+// The editor's Preview draws the "Card around the questions" like the visitor's page: one picture of each, at 390 and 1280,
+// for a funnel with a frame of its own, with a saved template and with a theme only. Both pictures are taken of the drawn
+// document in the same window without scripts, so nothing but the drawing itself is compared.
+import { existsSync } from "node:fs";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import admin from "../src/admin/router";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
+import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { addSite, call, env } from "./helpers/x06-a2-sqlite";
+
+const funnel = "/api/admin/leadgen/funnels/" + FUNNEL, VISITOR = "https://visitor.example/lg";
+const sizes = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } } as const;
+const kinds = ["own frame, Card", "own frame, None", "saved template Centered card", "theme only"] as const;
+
+describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Preview and on the page", { timeout: 120_000 }, () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await chromium.launch(); });
+  afterAll(async () => { await browser?.close(); });
+
+  async function open(kind: (typeof kinds)[number]): Promise<BrowserContext> {
+    const db = seed();
+    onTestFinished(() => db.close());
+    await markNewerEngine(db, FUNNEL);
+    const put = async (path: string, body: object, method = "PUT", status = 200) => {
+      const answer = await call(db, method, path, body);
+      expect(answer.status, JSON.stringify(answer.json)).toBe(status);
+    };
+    if (kind.startsWith("own frame")) await put(funnel + "/frame", { frame_config_json: { version: 1, template: "centered",
+      section_slot: { card: kind.endsWith("Card") ? "card" : "bare" } } });
+    if (kind.startsWith("saved")) {
+      await put("/api/admin/leadgen/frame-template-records", { name: "Own template", frame_json: { version: 1, template: "centered", section_slot: { card: "card" } } }, "POST", 201);
+      db.prepare("UPDATE leadgen_funnels SET frame_template_id = (SELECT MAX(id) FROM leadgen_frame_templates) WHERE public_id = ?").run(FUNNEL);
+    }
+    if (kind === "theme only") await put(funnel + "/theme", { looks: { headline: { "text.weight": 500 } } });
+    addSite(db, "visitor", "Example", "finance");
+    db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
+    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
+    const bindings = env(db), visitor = { ...bindings, CACHE: makeKvStub().kv, EDGE_INNER: "1" };
+    const context = await browser.newContext({ viewport: sizes.desktop });
+    onTestFinished(() => context.close());
+    context.setDefaultTimeout(20_000);
+    await context.route("**/*", async route => {
+      const req = route.request(), url = new URL(req.url());
+      const editor = url.origin === "https://editor.invalid" && url.pathname.includes("/admin/leadgen/");
+      const live = url.origin === "https://visitor.example" && (url.pathname === "/lg" || url.pathname.startsWith("/lg/runtime/"));
+      if (!editor && !live) return route.abort();
+      const { ctx, promises } = ctxCapture();
+      Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
+      const response = editor
+        ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, bindings, ctx)
+        : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, visitor, ctx);
+      await Promise.all(promises);
+      await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain", body: Buffer.from(await response.arrayBuffer()) });
+    });
+    return context;
+  }
+  const headline = `[data-lg-section-id="${SEC.a}"] .lg-headline`;
+  /** The document as it is drawn now, without its scripts. */
+  const drawnHtml = (root: any) => {
+    const copy = root.cloneNode(true);
+    copy.querySelectorAll("script").forEach((s: any) => s.remove());
+    return "<!doctype html>" + copy.outerHTML;
+  };
+  async function picture(html: string, size: { width: number; height: number }) {
+    const context = await browser.newContext({ viewport: size, javaScriptEnabled: false });
+    try {
+      await context.route("**/*", route => route.abort());
+      const page = await context.newPage();
+      await page.setContent(html);
+      const at = async (selector: string) => { const b = await page.locator(selector).first().boundingBox(); return b && [b.x, b.y, b.width, b.height].map(Math.round); };
+      return { places: { slot: await at('[data-frame-region="section_slot"]'), card: await at(`[data-lg-section-id="${SEC.a}"] .lg-question-card`), headline: await at(headline) },
+        png: (await page.screenshot({ animations: "disabled" })).toString("base64") };
+    } finally { await context.close(); }
+  }
+  /** How many points of two pictures differ in colour by more than 2 of 255. */
+  const different = (page: Page, one: string, two: string) => page.evaluate(async pngs => {
+    const w = globalThis as any;
+    const [a, b] = await Promise.all(pngs.map(async png => {
+      const image = await w.createImageBitmap(await (await w.fetch("data:image/png;base64," + png)).blob());
+      const canvas = new w.OffscreenCanvas(image.width, image.height).getContext("2d");
+      canvas.drawImage(image, 0, 0);
+      return canvas.getImageData(0, 0, image.width, image.height).data;
+    }));
+    if (a.length !== b.length) return -1;
+    let count = 0;
+    for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some(c => Math.abs(a[i + c] - b[i + c]) > 2)) count++;
+    return count;
+  }, [one, two]);
+
+  it.each(kinds)("%s", async kind => {
+    const context = await open(kind);
+    const editor = await context.newPage(), blank = await context.newPage();
+    expect((await editor.goto(`https://editor.invalid/admin/leadgen/sections/${SEC.a}/edit?quote_id=61&funnel=${FUNNEL}`))?.status()).toBe(200);
+    await editor.locator("[data-preview-show]").click();
+    for (const key of ["phone", "desktop"] as const) {
+      const size = sizes[key], label = `${kind} at ${size.width}`;
+      const shown = editor.frameLocator(`[data-overlay-page="${key}"] iframe:visible`);
+      await shown.locator(headline).first().waitFor({ state: "visible" });
+      const visitor = await context.newPage();
+      await visitor.setViewportSize(size);
+      expect((await visitor.goto(VISITOR))?.status()).toBe(200);
+      await visitor.locator(headline).first().waitFor({ state: "visible" });
+      const page = await picture(await visitor.locator("html").evaluate(drawnHtml), size);
+      const preview = await picture(await shown.locator("html").evaluate(drawnHtml), size);
+      expect(page.places.card, label + ": the question is drawn").toBeTruthy();
+      expect.soft(preview.places, label + ": the same places").toEqual(page.places);
+      expect.soft(await different(blank, page.png, preview.png), label + ": points that differ").toBe(0);
+      if (key === "phone" && kind === "own frame, Card") {
+        // Planted: a card a person would see on one side only is found.
+        const html = (await visitor.locator("html").evaluate(drawnHtml)).replace("</body>", "<style>.lg-question-card{border:2px solid #c00!important}</style></body>");
+        expect(await different(blank, page.png, (await picture(html, size)).png), "planted border").toBeGreaterThan(100);
+      }
+      await visitor.close();
+    }
+  });
+});
