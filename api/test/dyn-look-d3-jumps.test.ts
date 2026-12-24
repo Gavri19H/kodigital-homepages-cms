@@ -98,3 +98,36 @@ it("says nothing when the button or its screen is shown by the same answer", asy
   await t.flow({ screens: [only(lose, "lose"), only(pick, "lose")] });
   expect(await t.rows("jump_to_skipped")).toEqual([]);
 });
+
+// R7-281, second look: a warning only for an answer the rule wants. Rule: "Gain" goes to the other funnel.
+const must = { ...goal, required: true };
+const when = (value: string, op = "eq") => ({ conditional: { when: "goal", op, value } });
+const after = (go_to: Record<string, string>, more = {}) => ({ ...must, props: { dyn: { after_answer: { then: "go_to", go_to } } }, ...more });
+type Parts = (last: string, id: Id) => unknown[];
+it.each<[string, string[], Parts]>([
+  ["the answer Lose jumps", [], last => [after({ lose: last }), next]],
+  ["the button shows only for Lose", [], (_, id) => [must, next, jump(id, when("lose"))]],
+  ["the button shows for everything but Gain", [], (_, id) => [must, next, jump(id, when("gain", "neq"))]],
+  ["the button's group shows only for Lose", [], (_, id) => [must, next, { type: "Stack", question_id: "group", ...when("lose"), children: [jump(id)] }]],
+  ["the button is there for whoever Gain left behind", ["goal"], (last, id) => [after({ gain: last }), next, jump(id)]],
+  ["the answer Gain jumps", ["goal"], last => [after({ gain: last }), next]],
+  ["any answer but Lose jumps", ["goal"], last => [after({ lose: last, "*": last }), next]],
+  ["the button shows only for Gain", ["jump"], (_, id) => [must, next, jump(id, when("gain"))]],
+  ["the button is always there", ["jump"], (_, id) => [must, next, jump(id)]],
+  ["the button waits for a typed answer nobody can know", [], (_, id) => [must, next,
+    { type: "FreeTextQuestion", question_id: "note", internal_field: "note" }, jump(id, { conditional: { when: "note", op: "eq", value: "x" } })]],
+])("a jump and the rule for Gain: %s", async (_, parts, components) => {
+  const last = await t.section("Last");
+  const ask = await t.section("Goal", components(last.public_id, last));
+  await t.place([ask, last]);
+  await route();
+  expect((await t.rows("jump_past_routing")).map(row => row.path.split(".").pop())).toEqual(parts);
+});
+
+it("does not guess about a rule on a typed answer", async () => {
+  const last = await t.section("Last");
+  const age = { type: "NumberInputQuestion", question_id: "age", internal_field: "age", answer_type: "number" };
+  await t.place([await t.section("Age", [age, next, jump(last)]), last]);
+  await route("age", undefined, { conditions_json: { groups: [{ field: "age", op: "gte", value: 30 }] } });
+  expect(await t.rows("jump_past_routing")).toEqual([]);
+});
