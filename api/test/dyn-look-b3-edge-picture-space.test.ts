@@ -1,19 +1,27 @@
 // Card 009 (3) (REQUESTS records 3010 and 3012): what is stored around a picture (space above and below, left and right, a move)
 // counts once, whatever box the picture stands in. Page and editor, 390 and 1280.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { ROOT, closePages, measure, part, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
+// The test's own site has no logo, and without one the part draws words instead of a picture.
+vi.mock("../src/leadgen/branding", async actual => {
+  const real = await actual<typeof import("../src/leadgen/branding")>(), logo = { logo_url: "/media/logo.webp" };
+  return { ...real,
+    resolveSiteBranding: async (...a: Parameters<typeof real.resolveSiteBranding>) => ({ ...await real.resolveSiteBranding(...a), ...logo }),
+    siteBrandingFromSettings: async (...a: Parameters<typeof real.siteBrandingFromSettings>) => ({ ...await real.siteBrandingFromSettings(...a), ...logo }) };
+});
 /** Where the drawn image stands (not its box): from the top of the question card, from the left, and how far the next part stands below it.
  *  Not from the top of the screen, a centred card moves up by half of what its content grows; only a picture at the very top
  *  has no card edge above it (its space moves the card along), so there it is the screen, the last number. */
 function placeInPage({ roots }: { roots: string[]; props: string[] }): (Drawing | null)[] {
   const w = globalThis as any, [own, next] = roots.map(root => w.document.querySelector(root));
   const box = own?.closest(".lg-image-block") ?? own?.querySelector(".lg-image-block") ?? own, card = own?.closest(".lg-question-card");
-  if (!box || !card || !next) return roots.map(() => null);
-  const { top, bottom, left } = (box.querySelector("img,video") ?? box).getBoundingClientRect();
+  const image = box?.querySelector("img,video");
+  if (!image || !card || !next) return roots.map(() => null); // no picture drawn: never measured as if it were one
+  const { top, bottom, left } = image.getBoundingClientRect();
   const at = [top - card.getBoundingClientRect().top, left, next.getBoundingClientRect().top - bottom, top, left - box.getBoundingClientRect().left].map(n => String(Math.round(n * 10) / 10));
   return roots.map(() => ({ at: [at] }));
 }
@@ -28,7 +36,7 @@ const BOXES: Record<string, Obj> = {
   "cropped": { dyn: { picture: { crop: { w: 4, h: 3 } } } },
   "rounded": { dyn: { picture_radius_px: 20 } },
   "before and after": { dyn: { compare: { right: "right.webp", height_px: 240 } } }, // three elements of the role, one inside the other
-  "with the site's logo": { source: "auto_logo", logoUrl: "logo.webp", siteName: "Test site" },
+  "with the site's logo": { source: "auto_logo", logoUrl: "/media/logo.webp" }, // the visitor page of the test asks no site
 };
 const picture = (box: string, look: Obj): Obj[] => {
   const node = structuredClone(part(box === "before and after" ? "part-beforeafter" : "part-picture", 1)) as Obj;
