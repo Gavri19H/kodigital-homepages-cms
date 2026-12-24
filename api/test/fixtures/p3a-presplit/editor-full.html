@@ -14382,6 +14382,7 @@ if (!document.getElementById('toast-animations')) {
     var groupLabels = { question: 'Funnel questions', visitor: 'Visitor info' };
     for (i = 0; i < state.fields.length; i++) {
       // a share of traffic another row already uses is not offered twice
+      if (state.fields[i].hidden && state.fields[i].internal_field !== row.field) { continue; }
       if (shareInputOf(state.fields[i]) && fieldTakenByOther(state, state.fields[i].internal_field, row)) { continue; }
       var opt = el('option');
       opt.value = state.fields[i].internal_field;
@@ -14411,7 +14412,7 @@ if (!document.getElementById('toast-animations')) {
     customOpt.value = '__lgcustom__';
     customOpt.textContent = 'Custom field\u2026';
     if (row.field === '') { customOpt.selected = true; }
-    fieldSel.appendChild(customOpt);
+    if (!state.listedFieldsOnly) { fieldSel.appendChild(customOpt); }
 
     var customInput = el('input', 'form-input lg-rb-field-custom');
     customInput.type = 'text';
@@ -14494,7 +14495,7 @@ if (!document.getElementById('toast-animations')) {
       writeOut(state);
     });
     wrap.appendChild(fieldSel);
-    wrap.appendChild(customInput);
+    if (!state.listedFieldsOnly) { wrap.appendChild(customInput); }
 
     // a share of traffic has no operator choice (it is one percentage)
     if (!shareRow) {
@@ -14619,7 +14620,7 @@ if (!document.getElementById('toast-animations')) {
     var i, f;
     for (i = 0; i < state.rows.length; i++) { used['k' + state.rows[i].field] = true; }
     for (i = 0; i < state.fields.length; i++) {
-      if (shareInputOf(state.fields[i])) { continue; }
+      if (shareInputOf(state.fields[i]) || state.fields[i].hidden) { continue; }
       f = state.fields[i].internal_field;
       if (firstField === '') { firstField = f; }
       if (!isAnswerQuestion(state.fields[i])) { continue; }
@@ -14846,6 +14847,8 @@ if (!document.getElementById('toast-animations')) {
       labelOf: makeLabelOf(fields),
       valueOf: makeValueOf(fields),
       fields: fields,
+      // the caller's evaluator knows only these fields: no typed name
+      listedFieldsOnly: opts.listedFieldsOnly === true,
       card: container,
       zone: zone,
       sentenceEl: sentence,
