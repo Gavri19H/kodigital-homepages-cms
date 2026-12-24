@@ -47,7 +47,9 @@ const shared = String.raw`
     if (typeof fetch !== 'function') return Promise.reject(new Error('The request failed.'));
     return fetch(url, init).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (json) {
-        if (!res.ok) throw new Error(json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').');
+        // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
+        var reasons = !res.ok && json && json.fields ? Object.keys(json.fields).map(function (key) { return json.fields[key]; }).join(' ') : '';
+        if (!res.ok) throw new Error(reasons || (json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').'));
         return json;
       });
     });

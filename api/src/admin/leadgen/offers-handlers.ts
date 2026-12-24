@@ -1817,6 +1817,13 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
       }
     }
   }
+  // An active fixed-price Offer without a price competes at 0. A save may not leave it so; one that already was so
+  // (a new Offer starts active, before its price is typed) saves on.
+  const pricelessNow = (field: <K extends keyof LeadgenOfferRow>(key: K) => LeadgenOfferRow[K]) =>
+    field("status") === "active" && field("bid_source") === "static" && !((field("static_bid_value") ?? 0) > 0);
+  if (pricelessNow((key) => mergedField(existing, updates, key)) && !pricelessNow((key) => existing[key]) && errors["static_bid_value"] === undefined) {
+    errors["static_bid_value"] = "This offer needs a price. Type a number, or change how it gets its price.";
+  }
   // 0064 (owner 2026-10-08, R2): the click event is available on EVERY Offer
   // — the 0058 "Static — no provider request only" rule is gone. ON needs
   // somewhere to send to.
