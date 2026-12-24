@@ -791,11 +791,12 @@ function renderProgressRegion(
     inner += `<style>${scope} .lg-progress-fill${marker}{background-color:${fill}!important}` +
       `${scope} .lg-step[data-active]{background:${fill};border-color:${fill};color:${ownColourInk(p.color_role)}}</style>`;
   }
-  // A phone position makes the page a flex column (styles.ts, mobile.progress_position), where a row centred with
-  // automatic margins shrinks to its content: the bar has none and vanished. Only this row is widened: the header, Back and
-  // the footer of such a page stay where they stand today.
+  // A phone position makes the page a flex column (styles.ts, mobile.progress_position), where a row with automatic margins (the
+  // centred one, and one aligned left or right) shrinks to its content: the bar has none and vanished. Without them this row fills
+  // the page as it does elsewhere, less a side space of its own: that is a look, and :where leaves it the last word. The header,
+  // Back and the footer of such a page stay where they stand today.
   if (mobileFrameClasses(frame).includes(" lg-frame--m-progress-")) {
-    inner += `<style>@media (max-width: ${design.breakpoints.mobileMax}){#lg-funnel-root>.lg-frame-progress{width:100%;box-sizing:border-box}}</style>`;
+    inner += `<style>@media (max-width: ${design.breakpoints.mobileMax}){:where(#lg-funnel-root)>.lg-frame-progress{margin-inline:0!important}}</style>`;
   }
   // The script-drawn styles hide themselves (l6/client/progress.ts). As there, a showing Back beside the bar stays.
   if (hiddenOn.length && !registeredFrameProgressStyle(p.style)) {
