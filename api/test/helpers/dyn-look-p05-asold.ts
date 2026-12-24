@@ -42,6 +42,7 @@ import { layout } from "./p05-own/layout";
 import { animation } from "./p05-own/animation";
 import { charts } from "./p05-own/charts";
 import { answers } from "./p05-own/answers";
+import { car } from "./p05-own/car";
 
 export type Obj = Record<string, any>;
 type Row = Record<string, string | number | null>;
@@ -397,7 +398,7 @@ const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2
   // Page time runs faster than frames are drawn: an entrance can begin and end between two of them. The product starts them by many marks, so after every change of the page it is looked at at once.
   new MutationObserver(window.__p05look).observe(document, { subtree: true, childList: true, attributes: true }); }`;
 
-interface Shot { page: Page; seen: Seen[]; png: Buffer }
+export interface Shot { page: Page; seen: Seen[]; png: Buffer }
 /** The browser's own words when it returns no picture at all (GitHub run 51472869433; the cause is not known). */
 const NO_PICTURE = /Unable to capture screenshot/, TRIES = 3;
 class NoPicture extends Error {}
@@ -479,7 +480,7 @@ async function camera() {
 }
 
 /** Pixels that differ inside each side's own strip. */
-async function pixelsApart(a: Shot, b: Shot, root: number): Promise<number> {
+export async function pixelsApart(a: Shot, b: Shot, root: number): Promise<number> {
   const cut = async (s: Shot) => {
     const img = sharp(s.png), { width = 1, height = 1 } = await img.metadata(), [x, y, w, h] = s.seen[root]!.rect!;
     const left = Math.min(Math.max(0, Math.floor(x!)), width - 1), top = Math.min(Math.max(0, Math.floor(y!)), height - 1);
@@ -567,7 +568,7 @@ export interface OwnFamily {
   /** Controls that are not pressed the common way. */
   saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
 }
-const OWN_FAMILIES: OwnFamily[] = [layout, animation, charts, answers];
+const OWN_FAMILIES: OwnFamily[] = [car, layout, animation, charts, answers];
 /** "On phones" of the car question holds three settings: the field of each value, and what it holds. */
 const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as above": ["look-phone-cols", ""], "1 per row": ["look-phone-cols", "1"], "2 per row": ["look-phone-cols", "2"],
   "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],

@@ -13,7 +13,6 @@ export const answers: OwnFamily = {
     [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "It is noted" } } } }],
   ],
   forms: {
-    "part-car/style/look": [{ type: "ButtonAnswerGroup", props: VEHICLE }],
     "part-car/style/on-phones": [{ type: "ButtonAnswerGroup", props: { ...VEHICLE, label: "Your car" } }],
     "part-car/style/more-style/icon-colour": [{ type: "IconCardAnswerGrid", props: VEHICLE }],
     "part-car/style/more-style/answer-text-colour": [{ type: "ButtonAnswerGroup", props: VEHICLE }, { type: "DropdownQuestion", props: { choice_source: "vehicle", vehicle_asks: "make" } }],
