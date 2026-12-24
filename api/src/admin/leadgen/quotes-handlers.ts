@@ -162,6 +162,7 @@ import { carriedThemeProblems, readThemeForDisplay } from "../../public/leadgen/
 import {
   contrastRatioAA,
   editorThemeJson,
+  followTheme,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -6130,6 +6131,7 @@ export interface ComposedVariantPreview {
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
+  pageMargin?: true;
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6392,7 +6394,7 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    // Without them Play draws no header, progress row, Back or footer (studio/play.ts, headerPreview), so a page on the newer engine
+    // Play sets the header and its progress up from them (studio/play.ts), so a page on the newer engine
     // always sends them. The list is the older engine's, whose preview stays as it was.
     const customHeader = frame && (dynamicPage || hasHeaderParts || framePacks.length || playProgress ||
       frame.header.brand_name_mode || frame.header.row_height_px ||
@@ -6412,6 +6414,8 @@ export function renderComposedVariantPreview(
       config,
       ...(composition ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
+      // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
+      ...(dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true }),
     };
   }
 
@@ -6853,6 +6857,7 @@ async function composedVariantPreviewResponse(
     if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
+    if (preview.pageMargin) payload.page_margin = true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
