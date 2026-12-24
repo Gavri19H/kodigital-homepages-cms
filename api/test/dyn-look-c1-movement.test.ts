@@ -134,7 +134,8 @@ describe.each(WIDTHS)("at %i", width => {
     fade: (a, z) => { expect(Math.abs(a.y - z.y) + Math.abs(a.x - z.x)).toBeLessThan(1); expect(a.opacity).toBeLessThan(0.4); },
     fade_up: (a, z) => { expect(a.y - z.y).toBeGreaterThan(4); expect(a.opacity).toBeLessThan(0.4); },
     fade_down: (a, z) => { expect(z.y - a.y).toBeGreaterThan(4); expect(a.opacity).toBeLessThan(0.4); },
-    slide: (a, z) => expect(Math.abs(a.x - z.x)).toBeGreaterThan(4),
+    // As a look of a part Slide comes from below (motion.ts entryLook); the old part setting of that name comes from the side.
+    slide: (a, z) => { expect(a.y - z.y).toBeGreaterThan(4); expect(Math.abs(a.x - z.x)).toBeLessThan(1); },
     pop: (a, z) => expect(a.w / z.w).toBeLessThan(0.97),
     scale: (a, z) => expect(a.w / z.w).toBeLessThan(0.97),
     grow: (a, z) => expect(a.w / z.w).toBeLessThan(0.8),
@@ -165,16 +166,23 @@ describe.each(WIDTHS)("at %i", width => {
       await page("q_move", [{ ...part, look: { ...part.look, ...slot } }], width, async p => { y = (await frames(p, "q_move", 300))[0]!.y; });
       return y;
     };
-    expect(await at({ headline: { ...look, "place.offset_y": 20 } }) - await at({})).toBeCloseTo(20, 0);
+    expect(await at({ headline: { ...look, "place.offset_y": 20 } }) - await at({})).toBeCloseTo(width === 390 ? 0 : 20, 0); // fine-tune is for computers
   }, TIMEOUT);
 
-  it("the theme's own speed and entrance play on a part that has none", async () => {
-    const plain = { ...node("part-button", "q_move", "button", {}), look: undefined };
+  it("the theme's own speed and entrance play on a part that follows the theme", async () => {
+    const plain = { ...node("part-button", "q_move", "button", {}, { dyn: { motion: { start: "after_prev" } } }), look: undefined };
     await page("q_move", [plain], width, async p => {
       const list = await frames(p, "q_move", 3000, true), first = begun(list), end = list.at(-1)!;
       expect(first.w / end.w).toBeLessThan(0.97);
       const there = list.find(f => f.at > first.at + 100 && Math.abs(f.w - end.w) < 0.1)!;
       expect(there.at - first.at).toBeGreaterThan(800);
+    }, { looks: { page: { "motion.in.type": "pop", "motion.in.duration_ms": 1500 } } });
+  }, TIMEOUT);
+
+  it("a part without any movement stays without one under a theme that has them", async () => {
+    const plain = { ...node("part-button", "q_move", "button", {}), look: undefined };
+    await page("q_move", [plain], width, async p => {
+      expect(await p.evaluate(root => (globalThis as any).document.querySelector(root).hasAttribute("data-lg-motion"), ROOT("q_move"))).toBe(false);
     }, { looks: { page: { "motion.in.type": "pop", "motion.in.duration_ms": 1500 } } });
   }, TIMEOUT);
 
