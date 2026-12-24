@@ -196,7 +196,7 @@ describe.skipIf(!hasSqlite)("a field stands where its old setting put it", () =>
       const node = { ...nodeOf(name, serial), ...(Object.keys(look).length && { look }) } as Obj;
       const plan = planLookSave({ scope: "part", targetId: "s_1", current: inSection(node), rows: MAP_ROWS, control: { id: `part-${name}/style/width`, value: "s" } } as never);
       const written = Object.entries(plan.looks as Obj).flatMap(([role, keys]) => Object.keys(keys).map(key => `${role} ${key}`));
-      if (written.some(key => !/^input size\.(max_)?width$/.test(key))) off.push(`${name}: Width also saved ${written}`);
+      if (written.some(key => !/^input size\.(max_)?width$/.test(key) && !(look.answer_list && key === "answer_list size.width"))) off.push(`${name}: Width also saved ${written}`);
       return { ...node, look: mergedLooks(node.look, plan.looks) };
     };
     type Case = { name: string; want: Side | "whole"; what: string; node: Obj };
@@ -235,10 +235,21 @@ describe.skipIf(!hasSqlite)("a field stands where its old setting put it", () =>
     expect(off).toEqual([]);
   }, 600_000);
 
+  // REQUESTS record 3789 (S0): the car's Width is the list's own, and one press takes along what release 1 saved on the answers.
+  it.each(["DropdownQuestion", "ButtonAnswerGroup"])("a car's Width as %s: 140, 200, 280, and nothing of it left on the answers", type => {
+    for (const [value, px] of [["s", "140px"], ["m", "200px"], ["l", "280px"], ["full", "fill"]] as const) {
+      const node = { ...field("car", 2), type, look: { answer_list: { "size.width": "300px", "place.gap": 12 } } } as Obj;
+      put(node, "design_overrides.size.width", "l");
+      const plan = planLookSave({ scope: "part", targetId: "s_1", current: inSection(node), rows: MAP_ROWS, control: { id: "part-car/style/width", value } } as never);
+      expect(mergedLooks(node.look, plan.looks)).toEqual({ answer_list: { "place.gap": 12 }, input: { "size.width": px, "size.max_width": "100%" } });
+      expect(plan.clear.map(c => c.path)).toEqual(["design_overrides.size.width"]);
+    }
+  });
+
   it("a field a look hides stays hidden when it gets a width, and a car's field still takes the other settings", () => {
     const sheet = (entry: string, input: Obj) => partLookSheet("#lg-funnel-root", [{ ...part(entry, 2) as Obj, look: { input } }], { desktopMin: "768px", mobileMax: "480px" } as never);
     expect(sheet("part-email", { "box.visible": false, "size.width@phone": "300px" })).toContain("--lg-field-display:none");
-    expect(sheet("part-email", { "box.visible": false, "size.width": "300px" })).not.toContain("--lg-field-display,block");
+    expect(sheet("part-email", { "box.visible": false, "size.width": "300px" })).toContain("--lg-field-display:none");
     expect(sheet("part-car", { "box.corners.all": 20 })).toMatch(/\.lg-input[^{}]*\{[^{}]*radius/);
   });
 });

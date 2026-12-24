@@ -102,7 +102,7 @@ const sideMargin = (v: LookValue) => v === "auto" ? v : px(v);
 const middle = (c: LookCssContext, edge: "left" | "right") => c.has("size.width") && !c.has("size.max_width") ? `var(--lg-slot-${edge},auto)` : "auto";
 /** Automatic side space needs a line of its own; a field a look hides at any level stays hidden (--lg-field-display, css-v2/box.ts). */
 const OWN_LINE: Decl = ["display", "var(--lg-field-display,block)"];
-const fieldSides = (c: LookCssContext): Decl[] => c.role !== "input" ? [] : [...(c.get("box.visible") === false ? [] : [OWN_LINE]),
+const fieldSides = (c: LookCssContext): Decl[] => c.role !== "input" ? [] : [OWN_LINE,
   ...(["left", "right"] as const).filter(edge => !c.has(`place.${edge}`)).map(edge => [`margin-${edge}`, `var(--lg-field-${edge},${middle(c, edge)})`] as const)];
 const placeSide = (edge: "left" | "right"): Entry => ({
   keys: [`place.${edge}`],
