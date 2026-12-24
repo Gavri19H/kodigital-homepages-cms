@@ -2550,9 +2550,8 @@ function headerProgressClientScript(): string {
       function remember(event) {
         var row = event.target.closest('[data-insp-control]');
         edited.add(row);
-        // A switch with such a line ("Shown on computers, ...") says it only while it stands as it was shown.
-        var line = row && row.getAttribute('data-insp-type') === 'toggle' && row.querySelector('[data-insp-in-force]');
-        if (line) line.hidden = !line.textContent || !row.querySelector('[data-insp-input]').checked;
+        // A pressed switch counts everywhere, so its line ("Shown on computers, ...") is over with the first press.
+        if (row && event.type !== 'click' && row.getAttribute('data-insp-type') === 'toggle') note(row, '');
         if (!row || event.type !== 'click' || !event.target.closest('[data-insp-option]')) return;
         note(row, '');
         // Content, Full and the number for the computer are one setting: the pick empties the number typed before it.

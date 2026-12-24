@@ -2,12 +2,17 @@
 // everywhere, also over a value stored for the computer or the phone. Planted fault: take the twins' removal out of
 // writeFrameEdits, and the first four cases turn red.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import admin from "../src/admin/router";
+import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { funnelLooksWithOldFields } from "../src/public/leadgen/look/precedence";
 import { effectiveLook } from "../src/public/leadgen/look/project";
 import type { Looks } from "../src/public/leadgen/look/shape";
 import { ADMIN, FUNNEL, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
+import { savedThemeSample } from "../src/admin/leadgen/inspector/conformance";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { env } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
 const V = "box.visible", A = "place.content_align", URL = `${ADMIN}/api/admin/leadgen/funnels/${FUNNEL}/frame`;
@@ -108,7 +113,7 @@ describe("the switch beside a value the funnel itself has for computers or phone
   const record = () => { const row = db.prepare("SELECT theme_json t, frame_config_json f FROM leadgen_funnels WHERE public_id=?").get(FUNNEL) as Obj; return { looks: JSON.parse(row.t).looks, header: JSON.parse(row.f).header }; };
   /** As the editor does: the funnel's own word, else what is in force. */
   const stands = (shown: Obj) => shown.frame_config.header?.enabled ?? shown.effective_frame.header.enabled;
-  const COMPUTERS = "Shown on computers, hidden on phones.", PHONES = "Shown on phones, hidden on computers.";
+  const COMPUTERS = "Shown on computers, hidden on phones. Off, then On shows it everywhere.", PHONES = "Shown on phones, hidden on computers. Off, then On shows it everywhere.";
   const MIXED: [string, Obj, string][] = [["off, on for computers", { [V]: false, [D]: true }, COMPUTERS], ["off, on for phones", { [V]: false, [P]: true }, PHONES],
     ["on, off for phones", { [V]: true, [P]: false }, COMPUTERS], ["on, off for computers", { [V]: true, [D]: false }, PHONES], ["only off for phones", { [P]: false }, COMPUTERS], ["only off for computers", { [D]: false }, PHONES]];
   it.each(MIXED)("%s: the switch is on with a line that says where; Off stores Off and nothing else", async (_name, look, line) => {
@@ -139,4 +144,32 @@ describe("the switch beside a value the funnel itself has for computers or phone
       await send(shown.frame_config);
       expect(record()).toEqual(before);
     });
+
+  // The page draws the theme's looks under the funnel's own, in the page template's frame: the switch speaks for all three.
+  const under = async (theme: Obj, look: Obj | undefined, frame: Obj = {}) => {
+    const { kv } = makeKvStub(), url = URL.slice(ADMIN.length);
+    await kv.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ t: { ...structuredClone(savedThemeSample), id: "t", looks: { header_row: theme } } }));
+    db.prepare("UPDATE leadgen_funnels SET frame_config_json=?, theme_json=? WHERE public_id=?").run(JSON.stringify({ version: 1, template: "header-footer", ...frame }),
+      JSON.stringify({ engine: "dyn", theme_id: "t", ...(look && { looks: { header_row: look } }) }), FUNNEL);
+    const world = { ...env(db), CACHE: kv }, shown = await (await admin.request(url, {}, world)).json() as Obj, before = record();
+    const res = await admin.request(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ frame_config_json: shown.frame_config }) }, world);
+    expect([res.status, record()], "a save that changes nothing").toEqual([200, before]);
+    return [stands(shown), shown.unmatched_notes?.[SWITCH]];
+  };
+  it.each([
+    ["the funnel off for phones, the theme off for computers", { [D]: false }, { [P]: false }, false, undefined],
+    ["the funnel only on for computers, the theme off", { [V]: false }, { [D]: true }, true, COMPUTERS],
+    ["the theme off, the funnel silent", { [V]: false }, undefined, false, undefined],
+    ["the theme off for computers, the funnel silent", { [D]: false }, undefined, true, PHONES],
+    ["the funnel's on over a theme that is off for computers", { [D]: false }, { [V]: true }, true, undefined],
+    ["the theme off for phones, the funnel mixed the other way", { [P]: false }, { [V]: true, [D]: false }, true, PHONES],
+  ] as [string, Obj, Obj | undefined, boolean, string | undefined][])("%s", async (_name, theme, look, on, line) => {
+    expect(await under(theme, look)).toEqual([on, line]);
+  });
+  it("a header that the frame itself has off is off, whatever a width says", async () => {
+    expect(await under({ [D]: true }, { [P]: false }, { header: { enabled: false } })).toEqual([false, undefined]);
+    put({ [P]: false }, { enabled: false });
+    const shown = await read();
+    expect([stands(shown), shown.unmatched_notes?.[SWITCH]]).toEqual([false, undefined]);
+  });
 });

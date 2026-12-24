@@ -65,7 +65,7 @@ import { bindingHomes } from "../../public/leadgen/look/project";
 import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownAt, shownField, takeCleared, writeFrameEdits,
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownAt, shownLine, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
@@ -422,14 +422,18 @@ async function showFrameLooks(
     else if (row.look_kind === "value" && withoutReplaced(before, saved, [row]) !== before
       && withoutReplaced(before, own, [row]) === before) themeWidth.add(row.control);
   }
-  for (const row of unmatched.size ? otherFrameRows : []) {
-    const at = shownAt(row, stored, looks);
-    if (at) setField(effective, bindingHomes(row)[0]!, at.computers || at.phones);
+  // The header's switch says what the page draws, the theme's word included: on where the header is shown anywhere, with a line that says where.
+  const lines = new Map<string, string | undefined>();
+  for (const row of otherFrameRows) {
+    const at = shownAt(row, before, drawn);
+    if (!at) continue;
+    setField(effective, bindingHomes(row)[0]!, at.computers || at.phones);
+    lines.set(row.control, shownLine(at));
   }
   projection["effective_frame"] = effective;
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
   const notes = otherFrameRows.flatMap(row => {
-    const note = unmatched.size ? inForce(row, stored ?? {}, looks) : undefined;
+    const note = lines.get(row.control) ?? (unmatched.size ? inForce(row, stored ?? {}, looks) : undefined);
     return note ? [[row.control, note]] : themeWidth.has(row.control) ? [[row.control, "The theme's width applies."]] : [];
   });
   if (notes.length) projection["unmatched_notes"] = Object.fromEntries(notes);

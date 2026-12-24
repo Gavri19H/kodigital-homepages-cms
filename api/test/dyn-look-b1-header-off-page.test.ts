@@ -59,7 +59,7 @@ async function save() {
 }
 
 describe.each(WIDTHS)("in the editor at %i", width => {
-  it.each([["computers", "@desktop", 1280, "Shown on computers, hidden on phones."], ["phones", "@phone", 390, "Shown on phones, hidden on computers."]] as const)(
+  it.each([["computers", "@desktop", 1280, "Shown on computers, hidden on phones. Off, then On shows it everywhere."], ["phones", "@phone", 390, "Shown on phones, hidden on computers. Off, then On shows it everywhere."]] as const)(
     "off with a value of the funnel's own for %s: the switch says where it is shown; pressed off twice, saved and loaded, it is off everywhere", async (_name, at, there, line) => {
       const mixed = { header_row: { "box.visible": false, ["box.visible" + at]: true } };
       const says = async () => { const note = box("show-the-header").locator("[data-insp-in-force]"); return await note.count() && await note.isVisible() ? await note.textContent() : ""; };
@@ -70,12 +70,18 @@ describe.each(WIDTHS)("in the editor at %i", width => {
       await open(width);
       expect([await shows(), await says()]).toEqual([true, line]);
       expect(looks(), "opening stores nothing").toEqual(mixed);
-      // Off and on again before a save: as it was, and the line is back.
+      // Off, then On, as the line says: shown everywhere, and the line is over with the first press.
       await turn(false);
       expect(await says()).toBe("");
       await turn(true);
-      expect(await says()).toBe(line);
+      expect(await says()).toBe("");
+      await save();
+      expect(looks()).toEqual({ header_row: { "box.visible": true } });
+      const everywhere = await seen();
+      expect([everywhere[390] !== null, everywhere[1280] !== null]).toEqual([true, true]);
       // Another setting alone.
+      store("nothing", {}, mixed);
+      await open(width);
       await box("alignment").locator('[data-insp-option="Right"]').first().evaluate((e: any) => e.click());
       await save();
       expect(looks()).toEqual({ header_row: { ...mixed.header_row, "place.content_align": "right" } });
