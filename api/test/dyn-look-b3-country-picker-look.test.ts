@@ -63,3 +63,61 @@ describe("a country picker whose width is a look", () => {
     }, 120_000);
   });
 });
+
+// Asked by the same builder: an icon puts the field in a box of its own inside the picker's box; and S0 (row 3555): a colour on a phone field without a label.
+/** Where the picker's box, the list, the field and the icon stand, and the two colours. */
+const edges = (ids: string[]) => {
+  const w = globalThis as any, d = w.document, shown = (e: any) => e.getClientRects().length > 0, out: Record<string, { box: number[]; list: number[] | null; field: number[]; icon: number[] | null; colours: (string | null)[] }> = {};
+  for (const id of ids) {
+    const input = ([...d.querySelectorAll(`[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`)] as any[]).filter(shown).flatMap(p => p.matches("input") ? [p] : [...p.querySelectorAll("input")]).find(shown);
+    if (!input) return null;
+    const at = (e: any) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }, fill = (e: any) => w.getComputedStyle(e).backgroundColor as string;
+    const box = input.closest(".l1-phone-country"), list = box?.querySelector("select"), icon = input.closest(".lg-field-box")?.querySelector(".lg-field-icon");
+    out[id] = { box: at(box ?? input), list: list ? at(list) : null, field: at(input), icon: icon ? at(icon) : null, colours: [list ? fill(list) : null, fill(input)] };
+  }
+  return out;
+};
+const DRAWN: readonly Where[] = ["page", "canvas"];
+describe("a country picker, more of its looks", () => {
+  let both: Both, id: string;
+  const ICON = ["q_icon", "q_icon_labelled"], COLOUR = ["q_colour", "q_colour_labelled"], FILL = { input: { "box.fill.colour": "#FEDCBA" } };
+  const icon = (part: Obj): Obj => ({ ...part, props: { ...part.props, icon: "phone" } });
+  beforeAll(async () => {
+    both = await startBoth();
+    id = await both.theme(THEME);
+    both.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ engine: "dyn", theme_id: id }), FUNNEL);
+  }, 120_000);
+  afterAll(async () => { await both?.stop(); });
+
+  describe.each(["the field", "the saved theme"])("with an icon, width stored on %s", name => {
+    beforeAll(async () => {
+      const own = name === "the field" ? { look: LOOK } : {};
+      await both.theme({ looks: { input: { "size.width": name === "the saved theme" ? PX + "px" : null } } }, id);
+      await both.show([icon(phone("q_icon", false, own)), icon(phone("q_icon_labelled", true, own)), next()]);
+    }, 60_000);
+    for (const width of WIDTHS) it.each(DRAWN)(`%s, ${width}: the field ends where the picker's box ends`, async place => {
+      const seen = await both.measure(place, width, edges, ICON);
+      console.log("B3 picker icon", name, place, width, JSON.stringify(seen));
+      for (const part of ICON) {
+        const { box, list, field, icon: sign } = seen[part]!;
+        expect(sign, `${part}: the icon is drawn, or this case says nothing`).not.toBeNull();
+        expect.soft(Math.abs(field[1]! - box[1]!), `${part}: field ends at ${field[1]}, the box at ${box[1]}`).toBeLessThanOrEqual(1);
+        expect.soft(Math.abs(box[1]! - box[0]! - PX), `${part}: picker and field ${box[1]! - box[0]!}, wanted ${PX}`).toBeLessThanOrEqual(1);
+        expect.soft(list && [Math.abs(list[0]! - box[0]!) <= 1, Math.abs(field[0]! - list[1]!) <= 1], `${part}: the list starts the box and the field follows it, ${JSON.stringify(seen[part])}`).toEqual([true, true]);
+        expect.soft(sign![0]! >= field[0]! && sign![1]! <= field[1]!, `${part}: the icon stands in the field`).toBe(true);
+      }
+    }, 120_000);
+  });
+
+  describe("a colour stored on the field", () => {
+    beforeAll(async () => {
+      await both.theme({ looks: { input: { "size.width": null } } }, id);
+      await both.show([phone("q_colour", false, { look: FILL }), phone("q_colour_labelled", true, { look: FILL }), next()]);
+    }, 60_000);
+    for (const width of WIDTHS) it.each(DRAWN)(`%s, ${width}: the country list shows it too, without a label as with one`, async place => {
+      const seen = await both.measure(place, width, edges, COLOUR);
+      console.log("B3 picker colour", place, width, JSON.stringify(seen));
+      for (const part of COLOUR) expect.soft(seen[part]!.colours, `${part}: list, field`).toEqual(["rgb(254, 220, 186)", "rgb(254, 220, 186)"]);
+    }, 120_000);
+  });
+});
