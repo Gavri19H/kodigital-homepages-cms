@@ -7,5 +7,7 @@ export function badgeColours(look?: { badge_colour?: FunnelColour; badge_text_co
   return [
     ["--lg-dyn-checkout-badge", fill && funnelColourCss(fill)],
     ["--lg-dyn-ink-checkout-badge", text ? funnelColourCss(text) : fill && (ownColourInk(fill) ?? "initial")],
+    // Read where a look fills the badge: its rule stands on the badge itself, nearer than the colour above.
+    ["--lg-dyn-own-badge-ink", text && funnelColourCss(text)],
   ];
 }

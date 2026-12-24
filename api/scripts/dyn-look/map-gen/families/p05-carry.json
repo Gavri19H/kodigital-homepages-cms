@@ -157,7 +157,6 @@
 {"match": {"control": "^part-legal\\/style\\/size$"}, "role": "legal_text", "look_kind": "preset", "look": ["text.size"], "options": {"small": {"text.size": 14}, "extra_small": {"text.size": 12}}, "desktop": false},
 {"match": {"control": "^part-legal\\/style\\/alignment$"}, "role": "legal_text", "look_kind": "value", "look": ["text.align"], "options": {}, "desktop": false},
 {"match": {"control": "^part-legal\\/style\\/text-colour$"}, "role": "legal_text", "look_kind": "value", "look": ["text.colour"], "options": {}, "desktop": false},
-{"match": {"control": "^part-line-chart\\/style\\/start-colour$"}, "role": "chart_drawing", "look_kind": "value", "look": ["box.border.colour"], "options": {}, "desktop": false},
 {"match": {"control": "^part-loading-steps\\/style\\/more-style\\/label-size$"}, "role": "chart_label", "look_kind": "preset", "look": ["text.size"], "options": {"small": {"text.size": 13}, "medium": {}}, "desktop": false},
 {"match": {"control": "^part-multi-select\\/style\\/answer-height$"}, "role": "answer_card", "look_kind": "preset", "look": ["size.min_height"], "options": {"small": {"size.min_height": 52}, "medium": {"size.min_height": 68}, "large": {"size.min_height": 96}}, "desktop": false},
 {"match": {"control": "^part-multi-select\\/style\\/card-colour$"}, "role": "answer_card", "look_kind": "value", "look": ["box.fill.colour"], "options": {}, "desktop": false},
