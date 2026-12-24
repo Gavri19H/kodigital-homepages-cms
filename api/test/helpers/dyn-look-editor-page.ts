@@ -91,7 +91,7 @@ export async function startBoth() {
       let frame: Frame;
       if (where === "canvas") frame = asShown ? (await (await editor.waitForSelector("#lg-studio-canvas-frame")).contentFrame())! : await wide("#lg-studio-canvas-frame", width);
       else if (where === "preview") {
-        await editor.locator("[data-preview-show]").first().evaluate((el: any) => el.click());
+        await editor.locator("[data-preview-show]").first().click();
         frame = await wide(`[data-overlay-page="${width === 390 ? "phone" : "desktop"}"] iframe`, width);
       } else {
         await editor.waitForFunction(id => [...(globalThis as any).document.querySelectorAll("[data-preview-screen] option, select option")].some((o: any) => o.value === id), SEC.a);
