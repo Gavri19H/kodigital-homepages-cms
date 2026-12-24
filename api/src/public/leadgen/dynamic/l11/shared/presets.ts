@@ -1,3 +1,4 @@
+import { originalName } from "../../../../../leadgen/copy-name";
 import type { DynMoment } from "../../shared/moments";
 import { SCREEN_REPORT_NAME } from "../../l12/client/back";
 import type { EventContext, PresetDef } from "../server/build";
@@ -292,8 +293,8 @@ const personName = /^(?:(?:user|contact|customer|buyer|billing|shipping|account|
 const personObject = /^(?:users?|contacts?|customers?|buyers?|people|person|profile|billing|shipping|accounts?|leads?)(?:[_-]?(?:data|address))?$/i;
 function gaValue(value: unknown, path: string, digestPaths: Set<string>): unknown {
   const parts = path.split(/[.[\]]+/).filter(Boolean);
-  const key = parts.pop() ?? "";
-  const personal = key.toLowerCase() === "name" && parts.length ? parts.some(p => personObject.test(p)) : personName.test(key);
+  const key = originalName(parts.pop() ?? "");
+  const personal = key.toLowerCase() === "name" && parts.length ? parts.some(p => personObject.test(originalName(p))) : personName.test(key);
   if (personal) {
     return digestPaths.has(path) && typeof value === "string" && /^[a-f0-9]{64}$/i.test(value) ? value : undefined;
   }

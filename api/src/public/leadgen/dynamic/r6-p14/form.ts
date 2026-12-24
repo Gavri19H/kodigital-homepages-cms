@@ -10,6 +10,14 @@ export interface AccountPart {
   children?: AccountPart[];
 }
 
+// build-p14-es5 carries local __ helpers into the standalone Studio function, but drops imports.
+const __originalName = function (name: string): string {
+  // Ordinary names such as city_current can look like copies. Prefer protecting a possible contact.
+  var COPY_SUFFIX = /_c[0-9a-z]{6}(?:_[1-9][0-9]*)?$/;
+  return name.replace(COPY_SUFFIX, "") || name;
+};
+export { __originalName as originalName };
+
 export function registrationParts(parts: readonly AccountPart[]) {
   const nodes: AccountPart[] = [];
   function visit(branch: readonly AccountPart[]) {
@@ -29,9 +37,11 @@ export function registrationParts(parts: readonly AccountPart[]) {
     (reference === n.question_key || reference === "q_" + n.question_id || reference === n.internal_field)));
   if (!password) return;
   const email = only(nodes.filter(n => n.type === "EmailInputQuestion"));
-  // A copied question has the original's save name with an ending (admin/leadgen/section-copy-identity.ts).
-  const fullName = only(nodes.filter(n => n.type === "NameFieldsGroup" ||
-    (n.type === "FreeTextQuestion" && /^(?:full_?name|first_?name|name)(?:_c[0-9a-z]{6})?$/i.test(n.internal_field ?? ""))));
+  // A possible copy of "name" (e.g. name_company) must not displace an explicit full-name box.
+  const names = nodes.filter(n => n.type === "NameFieldsGroup" ||
+    (n.type === "FreeTextQuestion" && /^(?:full|first)_?name$/i.test(__originalName(n.internal_field ?? ""))));
+  const fullName = only(names.length ? names : nodes.filter(n =>
+    n.type === "FreeTextQuestion" && /^name$/i.test(__originalName(n.internal_field ?? ""))));
   const terms = only(nodes.filter(n => n.type === "TwoButtonYesNo" && dyn(n)?.tick_box));
   const submit = only(nodes.filter(n => n.type === "ContinueButton" &&
     (!dyn(n)?.button_action || dyn(n)?.button_action.do === "continue")));

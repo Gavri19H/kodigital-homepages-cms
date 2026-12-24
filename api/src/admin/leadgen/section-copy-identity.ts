@@ -2,6 +2,7 @@ import {
   isDualRangeSlider, type LeadgenComponentNode, type LeadgenSectionContent,
 } from "../../public/leadgen/components/content-schema";
 import { answerRefNames } from "../../public/leadgen/dynamic/l1/answer-key";
+import { originalName } from "../../leadgen/copy-name";
 import { readVehicleSource, vehicleSnapshotFieldOf } from "../../leadgen/vehicles/props";
 import { isRecord, walkContent } from "./dynamic/check/traps";
 
@@ -9,9 +10,8 @@ import { isRecord, walkContent } from "./dynamic/check/traps";
 // with the original's, the two share one answer and partners receive the wrong one.
 
 /** One copy action. All sections of a duplicated page carry the same one, so they can name each other's questions. */
-export const isCopyId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-z]{6}$/.test(value);
-const COPY_SUFFIX = /_c[0-9a-z]{6}$/;
-// References are limited to 64 characters (l2/units.ts, l2/hidden-typing.ts): 44 + a counter + the suffix + "_street2".
+export { isCopyId } from "../../leadgen/copy-name";
+// References are limited to 64 characters (l2/units.ts, l2/hidden-typing.ts), including derived endings.
 const MAX_BASE = 44;
 
 // Not offers-handlers' parseJsonColumn: importing that file from here changes the order the editor's own files load in.
@@ -69,23 +69,37 @@ export function questionNames(nodes: readonly unknown[]): Set<string> {
 export interface CopyNames { names: ReadonlyMap<string, string>; refs: ReadonlyMap<string, string> }
 
 export function copyNames(contents: readonly string[], copyId: string): CopyNames {
-  const names = new Map<string, string>(), refs = new Map<string, string>(), used = new Set<string>();
+  const names = new Map<string, string>(), refs = new Map<string, string>();
   const questions = contents.flatMap(content => questionsOf(partsOf(content)));
-  for (const name of questions.flatMap(identityOf)) {
-    if (names.has(name)) continue;
-    const base = name.replace(COPY_SUFFIX, "").slice(0, MAX_BASE);
+  const originals = new Set(questions.flatMap(identityOf));
+  const used = new Set(originals);
+  const derived = new Map<string, string[]>();
+  for (const question of questions) {
+    const own = text(question.internal_field) ?? text(question.question_id);
+    const endings = derivedEndings(question);
+    if (!own || !endings.length) continue;
+    derived.set(own, endings);
+    for (const ending of endings) used.add(own + ending);
+  }
+  for (const name of originals) {
+    const base = originalName(name).slice(0, MAX_BASE);
+    const endings = derived.get(name) ?? [];
+    const limit = 64 - Math.max(0, ...endings.map(ending => ending.length));
     let next = `${base}_c${copyId}`;
-    for (let n = 2; used.has(next); n++) next = `${base}${n}_c${copyId}`;
+    for (let n = 2; used.has(next) || endings.some(ending => used.has(next + ending)); n++) {
+      const suffix = `_c${copyId}_${n}`;
+      next = base.slice(0, limit - suffix.length) + suffix;
+    }
     used.add(next);
     names.set(name, next);
   }
   for (const question of questions) {
-    const id = text(question.question_id), own = text(question.internal_field) ?? id;
+    const id = text(question.question_id);
     if (id) refs.set(answerRefNames({ question_id: id })[0]!, answerRefNames({ question_id: names.get(id)! })[0]!);
-    if (own) {
-      for (const ending of derivedEndings(question)) {
-        if (!names.has(own + ending)) names.set(own + ending, names.get(own)! + ending);
-      }
+  }
+  for (const [own, endings] of derived) {
+    for (const ending of endings) {
+      if (!names.has(own + ending)) names.set(own + ending, names.get(own)! + ending);
     }
   }
   return { names, refs };
