@@ -158,7 +158,7 @@ describe("newer engine", () => {
 // S0, 24 Dec: the same rule for the row's width. The theme's value stands under another key, so the two exclude each other.
 describe("a width chosen on the funnel takes the saved theme's fixed row width away", () => {
   const theme = { theme_id: THEME, engine: "dyn" };
-  for (const fixed of [{ "size.width": "430px" }, { "size.max_width": 430 }]) for (const width of ["full", "content"]) {
+  for (const fixed of [{ "size.width": "430px" }, { "size.max_width": 430 }, { "size.width@desktop": "430px" }]) for (const width of ["full", "content"]) {
     it(`${JSON.stringify(fixed)}, ${width}`, async () => {
       await savedTheme();
       store(frameOf({ width }), theme);
@@ -178,6 +178,22 @@ describe("a width chosen on the funnel takes the saved theme's fixed row width a
       expect.soft(await page() === plain, "saved again").toBe(true);
     });
   }
+
+  it.each(["full", "content"])("a fixed width among the funnel's own looks: replaced by the pick %s, kept by every other save", async width => {
+    const own = { ...theme, looks: { progress_row: { "size.width@desktop": "430px", "box.pad.top": 17 } } };
+    await savedTheme();
+    store(frameOf({ width }), { ...theme, looks: { progress_row: { "box.pad.top": 17 } } });
+    const plain = await page();
+    store(frameOf({ width }), own);
+    const today = await page();
+    expect(today, "stored today, both: draws as today").toContain("width:430px");
+    await save(frameOf({ width, thickness: "l" }));
+    expect.soft(stored().looks?.progress_row["size.width@desktop"], "another setting was changed").toBe("430px");
+    store(frameOf(), own);
+    await save(frameOf({ width }));
+    expect.soft(stored().looks?.progress_row).toEqual({ "box.pad.top": 17, "size.row_width": width });
+    expect.soft(await page() === plain, "the pick is drawn").toBe(true);
+  });
 
   it("another value of the theme's row stays", async () => {
     await savedTheme({ progress_row: { "size.width": "430px", "box.pad.top": 17 } });
