@@ -924,6 +924,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
   }
+  function unfinished(input) {
+    return !!input && !!input.validity && input.validity.badInput;
+  }
   function readControl(id) {
     var field = fields[id];
     if (!field) return undefined;
@@ -934,6 +937,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     var input = field.querySelector('[data-insp-input]');
     if (id === '${screenControlIds.name}' && input) return input.value.trim();
+    // "-" or "1e" is no number yet: it changes nothing. Its value reads like an emptied box.
+    if (type === 'num' && unfinished(input)) return undefined;
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
   }
   // Reassurance and Secure badge draw their role's badge by default. Only those roles need
