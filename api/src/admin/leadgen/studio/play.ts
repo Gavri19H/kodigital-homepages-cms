@@ -296,6 +296,34 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
   });
 }
 
+/** One screen shown alone (Preview): its place among the funnel's screens decides the progress row and Back, as for a visitor who walked there. */
+export function placeAloneScreen(before: number, after: number): void {
+  // The played document runs this source: its global object is the window.
+  type Row = Element & { hidden: boolean; style: { width: string } };
+  const { document } = globalThis as unknown as { document: { querySelectorAll(q: string): ArrayLike<Row> } };
+  const runtime = (globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void } }).__LG_DYN__;
+  if (!runtime) return;
+  const now = before + 1, total = now + after, words = "Step " + now + " of " + total, share = Math.round(now / total * 100) + "%";
+  runtime.register("play-alone", {
+    // The engine writes Back and then the progress rows after every change; it calls this for each row it wrote.
+    progress(_index: number, _total: number, el: Row) {
+      if (before) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
+      el.setAttribute("aria-valuemax", String(total));
+      el.setAttribute("aria-valuenow", String(now));
+      el.setAttribute("data-lg-progress-current", String(now));
+      el.setAttribute("data-lg-progress-total", String(total));
+      if (el.hasAttribute("aria-valuetext")) el.setAttribute("aria-valuetext", words);
+      const bar = el.querySelector("[data-lg-progress-bar]") as Row | null, label = el.querySelector("[data-lg-progress-label]");
+      const text = el.getAttribute("data-mode") === "percent" ? share : words;
+      if (bar) bar.style.width = share;
+      el.querySelectorAll(".lg-step").forEach((dot, i) => { if (i === before) dot.setAttribute("data-active", "true"); else dot.removeAttribute("data-active"); });
+      if (label) label.textContent = text;
+      else if (!bar) el.textContent = text;
+      return true;
+    },
+  });
+}
+
 export function installPlayOffers(offers: Record<string, unknown>): void {
   // This function is serialized into Play's sandbox, never installed on the admin page.
   globalThis.fetch = async (resource, options) => {
@@ -750,7 +778,7 @@ export const module: StudioModule = {
     });
     // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
     // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
-    function assemble(units, quote, openPopup, answers, others, before, headerPreview, dyn_engine) {
+    function assemble(units, quote, openPopup, answers, others, before, headerPreview, dyn_engine, after) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
       doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:0;overflow-wrap:anywhere}';
@@ -868,6 +896,13 @@ export const module: StudioModule = {
           samples.textContent = '(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
             JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
           doc.body.appendChild(samples);
+        }
+        if (after) {
+          first.config.preview_progress_after = after;
+          // Also before the packs: a header counter with numbers of its own writes over it.
+          var place = doc.createElement('script');
+          place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + before.length + ',' + after.length + ');';
+          doc.body.appendChild(place);
         }
         packs.forEach(function (tag) { doc.body.appendChild(tag); });
       }
@@ -1062,9 +1097,10 @@ export const module: StudioModule = {
           var ids = sections.filter(function (s) {
             return (s.section_public_id === editedId ? draft.display_mode : s.display_mode) !== 'popup';
           }).map(function (s) { return s.section_public_id; });
-          var before = [];
+          var before = [], after;
           if (!fromStart) {
             var at = ids.indexOf(editedId);
+            if (at >= 0 && options.alone) after = ids.slice(at + 1);
             if (at > 0) before = ids.slice(0, at);
             ids = at < 0 || options.alone ? [editedId] : ids.slice(at);
           }
@@ -1146,7 +1182,7 @@ export const module: StudioModule = {
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
-                  reply.play_header && reply.preview, reply.dyn_engine);
+                  reply.play_header && reply.preview, reply.dyn_engine, after);
               });
             });
           });
