@@ -250,11 +250,11 @@ const ROOT = {
   contentVersion: 1,
 };
 
-interface FunnelRow { id: number; public_id: string; frame_config_json: string | null; frame_template_id: number | null }
+interface FunnelRow { id: number; public_id: string; frame_config_json: string | null; theme_json: string | null; frame_template_id: number | null }
 interface VariantRow { id: number; public_id: string; frame_overrides_json: string | null; frame_template_id: number | null }
 
 function readFunnel(h: Harness, publicId: string): FunnelRow {
-  return h.sdb.prepare("SELECT id, public_id, frame_config_json, frame_template_id FROM leadgen_funnels WHERE public_id = ?").get(publicId) as FunnelRow;
+  return h.sdb.prepare("SELECT id, public_id, frame_config_json, theme_json, frame_template_id FROM leadgen_funnels WHERE public_id = ?").get(publicId) as FunnelRow;
 }
 
 function readVariant(h: Harness, publicId: string): VariantRow {
@@ -270,6 +270,16 @@ function readVariant(h: Harness, publicId: string): VariantRow {
 // base ⊕ funnel frame_config_json ⊕ this arm's frame_overrides_json). Both
 // sides are the REAL rows the real admin routes wrote — nothing hand-built
 // (E10/E11).
+// A funnel on the newer engine stores the header's alignment as a look, which is drawn over every frame (its drawing on the
+// visitor's page: dyn-look-b5-apply-undo). An older funnel has no looks: the frame as it is.
+const ENGINES = ["older", "newer"] as const;
+type Engine = (typeof ENGINES)[number];
+const ownLooks = (funnel: { theme_json?: string | null }): unknown => (JSON.parse(funnel.theme_json ?? "{}") as { looks?: unknown }).looks;
+function withOwnAlign(frame: EffectiveFrameConfig, funnel: { theme_json?: string | null }): EffectiveFrameConfig {
+  const align = (ownLooks(funnel) as { header_row?: Record<string, string> } | undefined)?.header_row?.["place.content_align"];
+  return align === undefined ? frame : { ...frame, header: { ...frame.header, logo_align: align as EffectiveFrameConfig["header"]["logo_align"] } };
+}
+
 async function armFrame(h: Harness, funnelPublic: string, variantPublic: string, quotePublic: string): Promise<EffectiveFrameConfig> {
   const funnel = readFunnel(h, funnelPublic);
   const variant = readVariant(h, variantPublic);
@@ -285,7 +295,7 @@ async function armFrame(h: Harness, funnelPublic: string, variantPublic: string,
     saved_template_defaults: savedDefaults,
   });
   if (frame === null) throw new Error(`no frame resolved for arm ${variantPublic}`);
-  return frame;
+  return withOwnAlign(frame, funnel);
 }
 
 // The SAME layers serve/resolver compose (frames.ts effectiveFrame with the
@@ -299,7 +309,7 @@ function servedFrame(h: Harness, publicId: string): EffectiveFrameConfig {
     savedDefaults = row === undefined ? null : parseSavedFrameTemplateDefaults(row.frame_json);
   }
   const stored = funnel.frame_config_json === null ? null : (JSON.parse(funnel.frame_config_json) as StoredFrameConfig);
-  return effectiveFrame(stored, null, null, savedDefaults).frame;
+  return withOwnAlign(effectiveFrame(stored, null, null, savedDefaults).frame, funnel);
 }
 
 function renderFrame(frame: EffectiveFrameConfig, sectionCount = 3, branding: SiteBranding | null = null): string {
@@ -455,10 +465,10 @@ async function operatorSaves(
 //     subject — one that PAINTS, as `<img class="lg-frame-bg-img"
 //     src="/media/…">` (frame.ts renderBackgroundRegion :696, the <img> at
 //     :701).
-async function newSavedFunnel(h: Harness): Promise<{ funnelPublic: string; saved: EffectiveFrameConfig }> {
+async function newSavedFunnel(h: Harness, engine: Engine): Promise<{ funnelPublic: string; saved: EffectiveFrameConfig }> {
   const quote = await req(h, "POST", "/quotes", { quote_name: "Q", activity: "quote_funnel", verticals: ["life"] });
   const funnelPublic = quote.json.funnels[0].public_id as string;
-  await markOlderEngine(h.sdb, funnelPublic); // on a new funnel the header settings are looks: a template names and replaces them with B3-1 F2, whose cases come with that repair
+  if (engine === "older") await markOlderEngine(h.sdb, funnelPublic); // a new funnel is born on the newer engine
   // The operator's own customisations, made in the builder before any template
   // is applied — these are the leaves that must not vanish silently. Each is
   // one control's `writeConfigValue` call, on a key that control really offers
@@ -475,11 +485,13 @@ async function newSavedFunnel(h: Harness): Promise<{ funnelPublic: string; saved
   // stamped id is the one the j12 log records ("centered"). If this ever drifts
   // the fixture has stopped being what its comment above says it is.
   expect(JSON.parse(row.frame_config_json ?? "{}")).toStrictEqual({
-    header: { logo_align: "right" },
+    header: engine === "older" ? { logo_align: "right" } : {},
     background: { image_media_id: OPERATOR_BG_MEDIA_ID },
     template: "centered",
     version: 1,
   });
+  // On the newer engine the alignment is a look of the funnel, and stands nowhere else.
+  expect(ownLooks(row)).toEqual(engine === "older" ? undefined : { header_row: { "place.content_align": "right" } });
   return { funnelPublic, saved: put.json.effective_frame as EffectiveFrameConfig };
 }
 
@@ -583,9 +595,9 @@ d("P8 S4.1 — M3/R2-1: applying a template changes what the page paints", () =>
   // one setting of theirs it is about to overrule. Those are pinned by name in
   // "the confirm dialog's promises…" + the F4 F-1 block, the F9 F-B block
   // (prune/preservation), and the F4 F-2 block (cross-arm leak).
-  it("CHARACTERISATION: the bare pointer-only write (pre-M3, reproduced verbatim) already shadows ONLY the operator's own two edits on a realistic column", async () => {
+  it.each(ENGINES)("CHARACTERISATION: the bare pointer-only write (pre-M3, reproduced verbatim) already shadows ONLY the operator's own two edits on a realistic column (%s funnel)", async engine => {
     const h = harness();
-    const { funnelPublic } = await newSavedFunnel(h);
+    const { funnelPublic } = await newSavedFunnel(h, engine);
     const tpl = await newSavedTemplate(h);
 
     const before = servedFrame(h, funnelPublic);
@@ -673,9 +685,9 @@ d("P8 S4.1 — M3/R2-1: applying a template changes what the page paints", () =>
     console.log("[S4.1 CHARACTERISATION] render", sha(renderBefore), "→", sha(renderAfter), "· moved leaves", moved.length, "· shadowed", JSON.stringify(shadowedPaths.sort()));
   });
 
-  it("PASS-AFTER: the REAL apply-template route moves the page across every element group", async () => {
+  it.each(ENGINES)("PASS-AFTER: the REAL apply-template route moves the page across every element group (%s funnel)", async engine => {
     const h = harness();
-    const { funnelPublic } = await newSavedFunnel(h);
+    const { funnelPublic } = await newSavedFunnel(h, engine);
     const tpl = await newSavedTemplate(h);
 
     const before = servedFrame(h, funnelPublic);
@@ -783,9 +795,9 @@ d("P8 S4.1 — M3/R2-1: applying a template changes what the page paints", () =>
     expect(projection.json.effective_frame.background.image_media_id).toBe(OPERATOR_BG_MEDIA_ID);
   });
 
-  it("the confirm dialog's promises are computed from the real diff — each one is true in the rendered page", async () => {
+  it.each(ENGINES)("the confirm dialog's promises are computed from the real diff — each one is true in the rendered page (%s funnel)", async engine => {
     const h = harness();
-    const { funnelPublic } = await newSavedFunnel(h);
+    const { funnelPublic } = await newSavedFunnel(h, engine);
     const tpl = await newSavedTemplate(h);
 
     // dry_run answers the dialog BEFORE anything is written.
@@ -831,6 +843,7 @@ d("P8 S4.1 — M3/R2-1: applying a template changes what the page paints", () =>
     expect(replaced).toEqual(["header.logo_align"]);
     expect(confirmations).toContain("1 setting you had customised is replaced by this template.");
     expect(confirmations.join(" ")).not.toContain("settings you had customised");
+    if (engine === "newer") expect(confirmations, "a look is named by name").toContain("It replaces looks you set: Header alignment. Undo brings them back.");
     // No internal clause markers or raw enum tokens in operator copy (R5).
     for (const line of confirmations) {
       expect(line).not.toContain("(§");
@@ -867,9 +880,9 @@ d("P8 S4.1 — M3/R2-1: applying a template changes what the page paints", () =>
     }
   });
 
-  it("re-applying the same template is a no-op: 0 changes, byte-identical page (I6)", async () => {
+  it.each(ENGINES)("re-applying the same template is a no-op: 0 changes, byte-identical page (I6) (%s funnel)", async engine => {
     const h = harness();
-    const { funnelPublic } = await newSavedFunnel(h);
+    const { funnelPublic } = await newSavedFunnel(h, engine);
     const tpl = await newSavedTemplate(h);
     await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: tpl.publicId });
     const renderOnce = renderOf(h, funnelPublic);
@@ -884,10 +897,10 @@ d("P8 S4.1 — M3/R2-1: applying a template changes what the page paints", () =>
     expect(renderOf(h, funnelPublic)).toBe(renderOnce);
   });
 
-  it("a funnel nobody applied a template to renders byte-identically through the whole journey (I6)", async () => {
+  it.each(ENGINES)("a funnel nobody applied a template to renders byte-identically through the whole journey (I6) (%s funnel)", async engine => {
     const h = harness();
-    const untouched = await newSavedFunnel(h);
-    const target = await newSavedFunnel(h);
+    const untouched = await newSavedFunnel(h, engine);
+    const target = await newSavedFunnel(h, engine);
     const tpl = await newSavedTemplate(h);
 
     const renderBefore = renderOf(h, untouched.funnelPublic);
@@ -987,9 +1000,9 @@ d("P8 F4 — F-1: the customisation warning counts the OPERATOR's edits, never a
     expect(servedFrame(h, funnelPublic).progress.style).toBe("dots");
   });
 
-  it("an operator edit made BEFORE any template is applied is still warned about", async () => {
+  it.each(ENGINES)("an operator edit made BEFORE any template is applied is still warned about (%s funnel)", async engine => {
     const h = harness();
-    const { funnelPublic } = await newSavedFunnel(h); // authors header.logo_align + background.image_media_id
+    const { funnelPublic } = await newSavedFunnel(h, engine); // authors header.logo_align + background.image_media_id
     const tpl = await newSavedTemplate(h, "ROASTC F1 Saved");
     const dry = await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: tpl.publicId, dry_run: true });
     const replaced = dry.json.replaced_customisations as string[];
@@ -1051,10 +1064,10 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     return raw === null ? {} : (JSON.parse(raw) as Record<string, unknown>);
   };
 
-  it("the j12 scenario, step for step: the leaf the operator chose survives the apply that agrees with it, and is NAMED by the apply that overrules it", async () => {
+  it.each(ENGINES)("the j12 scenario, step for step: the leaf the operator chose survives the apply that agrees with it, and is NAMED by the apply that overrules it (%s funnel)", async engine => {
     const h = harness();
     const { funnelPublic } = await newPristineFunnel(h);
-    await markOlderEngine(h.sdb, funnelPublic); // B3-1 F2, as in newSavedFunnel
+    if (engine === "older") await markOlderEngine(h.sdb, funnelPublic);
     const agrees = await newSavedTemplate(h, "ROASTC F9 Agrees"); // header.logo_align = "left"
     const overrules = await newSavedTemplateB(h, "ROASTC F9 Overrules"); // header.logo_align = "right"
     expect(agrees.frameJson.header.logo_align, "the fixture really agrees with the operator").toBe("left");
@@ -1066,7 +1079,9 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     // F14: now byte-for-byte the column the j12 log in this block's header
     // records at its step 2 — `template` included. Before F14 this assertion
     // demanded a column with no `template` key, contradicting that log.
-    expect(column(h, funnelPublic)).toStrictEqual({ version: 1, template: "centered", header: { logo_align: "left" } });
+    expect(column(h, funnelPublic)).toStrictEqual({ version: 1, template: "centered", header: engine === "older" ? { logo_align: "left" } : {} });
+    const left = engine === "older" ? undefined : { header_row: { "place.content_align": "left" } }; // the newer engine's one place
+    expect(ownLooks(readFunnel(h, funnelPublic))).toEqual(left);
 
     // step 3/4 — apply the template whose base ALSO says left. The served page
     // does not move, so there is nothing to warn about…
@@ -1079,7 +1094,8 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     const afterAgrees = column(h, funnelPublic);
     // eslint-disable-next-line no-console
     console.log("[F9 F-B] column after the agreeing apply", JSON.stringify(afterAgrees));
-    expect((afterAgrees["header"] as Record<string, unknown> | undefined)?.["logo_align"], "the operator's leaf is PRESERVED").toBe("left");
+    expect((afterAgrees["header"] as Record<string, unknown> | undefined)?.["logo_align"], "the operator's leaf is PRESERVED").toBe(engine === "older" ? "left" : undefined);
+    expect(ownLooks(readFunnel(h, funnelPublic)), "…on the newer engine as the look it is").toEqual(left);
     expect(servedFrame(h, funnelPublic).header.logo_align).toBe("left");
 
     // step 5 — the template that overrules it MUST say so, by name and in the
@@ -1090,6 +1106,7 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     console.log("[F9 F-B] overruling apply · replaced", JSON.stringify(replaced), "· confirmations", JSON.stringify(dryOverrules.json.confirmations));
     expect(replaced, "the operator's own leaf is counted as a customisation").toContain("header.logo_align");
     expect((dryOverrules.json.confirmations as string[]).join(" "), "…and the dialog says so").toContain("you had customised");
+    if (engine === "newer") expect(dryOverrules.json.confirmations, "a look is named by name").toContain("It replaces looks you set: Header alignment. Undo brings them back.");
     expect((dryOverrules.json.changes as Array<{ path: string }>).map((c) => c.path)).toContain("header.logo_align");
 
     // step 6 — the template really does win, which is why step 5 had to warn.
@@ -1225,10 +1242,10 @@ d("P8 F4 — F-2: a variant's own template wins for that arm, so A/B templates p
     expect(htmlB).toContain("lg-frame-slot--card");
   });
 
-  it("the funnel's OWN authored leaves still win over an arm's template — an apply is not a licence to overwrite the operator", async () => {
+  it.each(ENGINES)("the funnel's OWN authored leaves still win over an arm's template — an apply is not a licence to overwrite the operator (%s funnel)", async engine => {
     const h = harness();
     const { quotePublic, funnelPublic, variantPublic } = await newPristineFunnel(h);
-    await markOlderEngine(h.sdb, funnelPublic); // armFrame reads the frame alone; on a new funnel the choice is a look, drawn over every arm (dyn-look-b1-kept-choice)
+    if (engine === "older") await markOlderEngine(h.sdb, funnelPublic);
     const t1 = await newSavedTemplate(h, "ROASTC Arm Base 2");
     const t2 = await newSavedTemplateB(h, "ROASTC Arm Other 2");
     await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: t1.publicId });
