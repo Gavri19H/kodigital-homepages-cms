@@ -36,6 +36,7 @@ export const newPopupScript = String.raw`
         var issue = (reply.issues || [])[0];
         var refused = new Error((issue && issue.message) || reply.error || 'It could not be saved. Try again.');
         refused.status = response.status;
+        refused.changed = reply.changed;
         throw refused;
       });
     });
@@ -157,25 +158,27 @@ export const newPopupScript = String.raw`
   }
   function hasRule(popup) {
     return request(settings(popup.quote)).then(function (now) {
-      return { rules: now.rules, tag: now.tag, stored: now.rules.some(function (rule) { return rule.popup === popup.id; }) };
+      return { rules: now.rules, tag: now.tag, active: now.popups.some(function (row) { return row.section_public_id === popup.id; }), stored: now.rules.some(function (rule) { return rule.popup === popup.id; }) };
     });
   }
-  function giveRule(kind, popup) {
-    // Read again: the rules are saved as one list, and a colleague may have changed it meanwhile. When that happens
-    // between this read and the write, the server refuses (412) and it is read once more.
-    function store(tries) { return hasRule(popup).then(function (now) {
+  // Read again: the rules are saved as one list, and a colleague may have changed it meanwhile. When that happens
+  // between this read and the write, the server refuses (412) and it is read once more.
+  function storeRule(kind, popup, tries) {
+    return hasRule(popup).then(function (now) {
       if (now.stored) return;
       var rule = { id: 'menu-' + Date.now().toString(36), popup: popup.id, trigger: { kind: 'manual' }, where: [], once: false };
       if (kinds[kind].shape) rule.shape = kinds[kind].shape;
       return request(settings(popup.quote), 'PUT', { rules: now.rules.concat(rule) }, now.tag).catch(function (error) {
-        if (error.status === 412 && tries) return store(tries - 1);
+        if (error.status === 412 && tries) return storeRule(kind, popup, tries - 1);
         if (!error.unsure) throw error;
         return hasRule(popup).then(function (after) {
           if (!after.stored) throw new Error('No answer from the server. Nothing was made. Try again.');
         });
       });
-    }); }
-    return store(3).then(function () { return popup; }, function (error) {
+    });
+  }
+  function giveRule(kind, popup) {
+    return storeRule(kind, popup, 3).then(function () { return popup; }, function (error) {
       // Rule and pop-up go together or stay together, so a rule never names a pop-up that is gone. A rule that still
       // arrives after this is refused by the server.
       return remove(popup).then(function () {
@@ -189,10 +192,12 @@ export const newPopupScript = String.raw`
   function removal(popup) { return { quote: popup.quote, popup: popup.id, section: state.public_id }; }
   function remove(popup) { return request('dyn/l7/new-popup/remove', 'POST', removal(popup)); }
   // Gives true when it is gone, false when the server keeps it (409). Any other answer says nothing about the pop-up.
-  function takeBack(popup) {
-    return remove(popup).then(function () { return true; }, function (error) {
+  // sure: the person was asked. Otherwise the server keeps what somebody changed since it was made.
+  function takeBack(popup, sure) {
+    popup.changed = false;
+    return request('dyn/l7/new-popup/remove', 'POST', Object.assign(removal(popup), { untouched: !sure })).then(function () { return true; }, function (error) {
       if (error.status === 404) return true;
-      if (error.status === 409) { popup.kept = error.message; return false; }
+      if (error.status === 409) { popup.kept = error.message; popup.changed = error.changed; return false; }
       throw error;
     }).then(function (away) {
       if (leaving[popup.key] === popup) delete leaving[popup.key];
@@ -214,10 +219,9 @@ export const newPopupScript = String.raw`
       if (running.key !== key) say(host, 'Another pop-up is being made. Try again in a moment.');
       return Promise.resolve(null);
     }
-    if (made[key]) return Promise.resolve(made[key]);
     var run = running = { key: key, part: partId, host: host };
     say(host, 'Making the ' + kinds[kind].name.toLowerCase() + '…');
-    run.done = Promise.resolve(leaving[key] && stillThere(key)).then(function (back) {
+    run.done = Promise.resolve(made[key] ? again(kind, made[key]) : leaving[key] && stillThere(key)).then(function (back) {
       return back || make(kind, key, quote, run);
     }).then(function (popup) {
       made[key] = byId[popup.id] = popup;
@@ -236,6 +240,16 @@ export const newPopupScript = String.raw`
     });
     return run.done;
   };
+  // Picked before in this visit. Another window can have archived it since, or removed its rule.
+  function again(kind, popup) {
+    return hasRule(popup).then(function (now) {
+      if (now.active) return now.stored ? popup : storeRule(kind, popup, 3).then(function () { return popup; });
+      delete made[popup.key];
+      delete byId[popup.id];
+      gone[popup.id] = popup;
+      return null;
+    });
+  }
   // Asks once more to take it back. Gives null when it is gone, the pop-up when the server keeps it.
   function stillThere(key) {
     var popup = leaving[key];
@@ -270,20 +284,22 @@ export const newPopupScript = String.raw`
     var press = add(host, 'button', 'Remove it');
     press.setAttribute('type', 'button');
     press.className = 'btn btn-sm btn-outline';
-    press.addEventListener('click', function () {
+    press.addEventListener('click', function () { takeAway(false); });
+    function takeAway(sure) {
       // Asked at the press: since this line was drawn a part of the draft can point to it again. The server asks the same
       // of everything that is stored, and refuses.
       if (inDraft(id)) { say(host, popup.name + ' stays. This section opens it.'); return; }
       // The save under way may carry the link this draft no longer has.
-      if (studioSaveButton && saveBusy()) { host.firstChild.textContent = popup.name + ' stays while this section is being saved. Press again after that. '; return; }
+      if (studioSaveButton && saveBusy()) { press.disabled = false; host.firstChild.textContent = popup.name + ' stays while this section is being saved. Press again after that. '; return; }
       press.disabled = true;
       // From here on it can be gone, also when no answer comes: the same entry makes a new one, or asks first.
       delete made[popup.key];
       leaving[popup.key] = popup;
-      popup.removal = takeBack(popup);
+      popup.removal = takeBack(popup, sure);
       function ours() { return press.parentNode === host; } // or the line says something else by now
       popup.removal.then(function (away) {
         if (!ours()) return;
+        if (!away && popup.changed) return ask();
         if (away && inDraft(id)) sayGone(popup, host);
         else say(host, away ? popup.name + ' removed.' : popup.kept);
       }, function (error) {
@@ -292,7 +308,18 @@ export const newPopupScript = String.raw`
         press.disabled = false;
         host.firstChild.textContent = (error.unsure ? 'No answer from the server.' : error.message) + ' Press again to remove ' + popup.name + '. ';
       });
-    });
+    }
+    // Somebody filled it in: what they wrote goes only after a yes.
+    function ask() {
+      return window.__studio.messages.confirmStep({
+        title: 'Remove “' + popup.name + '”?',
+        body: 'Somebody changed it since it was made. It goes to the archived sections, and no button can open it any more.',
+        confirm: 'Remove', cancel: 'Keep it'
+      }).then(function (yes) {
+        if (yes) takeAway(true);
+        else say(host, popup.name + ' stays.');
+      });
+    }
   };
   function sayGone(popup, host) {
     say(host, popup.name + ' was removed. This section opens it again: pick the action once more. ');
@@ -329,7 +356,7 @@ export const newPopupScript = String.raw`
     return parts;
   }
   // Undo can bring back the link to a pop-up that is gone, also of a part that isn't shown now. Only a link that isn't
-  // stored yet stops the save: one that is stored stops no other edit (sections-handlers.ts missingDestinations).
+  // stored yet stops the save: one that is stored stops no other edit. The server does not check the link.
   inspectorApi.studio.on('before-save', function (save) {
     var stored = (savedSectionBody && savedSectionBody.content_json) || null, draft = inspectorApi.studio.draftSection().content;
     if (typeof stored === 'string') stored = JSON.parse(stored);

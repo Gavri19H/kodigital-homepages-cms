@@ -3,8 +3,10 @@
 // dyn-r8-044-new-popup-menus.test.ts.
 import { afterEach, beforeEach, expect, it } from "vitest";
 import admin from "../src/admin/router";
+import { confirmEs5 } from "../src/admin/leadgen/studio/messages";
 import { newPopupScript } from "../src/admin/leadgen/studio/new-popup";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { dialogs } from "./helpers/answer-dialog";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -41,7 +43,8 @@ function studio() {
   } };
   const walk = (nodes: Obj[], depth: number, visit: (node: Obj) => void) => { for (const node of nodes) { visit(node); walk(node.children ?? [], depth + 1, visit); } };
   let reloads = 0;
-  const window = { addEventListener: (type: string, fn: () => void) => { (onWindow[type] ??= []).push(fn); }, location: { reload: () => { reloads++; } } };
+  const questions = dialogs(doc);
+  const window = { __studio: { messages: { confirmStep: new Function("document", "return " + confirmEs5)(doc) } }, addEventListener: (type: string, fn: () => void) => { (onWindow[type] ??= []).push(fn); }, location: { reload: () => { reloads++; } } };
   const fetchHere = async (path: string, init: Obj) => {
     sent.push({ path: path.replace("/api/admin/leadgen/", ""), method: init.method ?? "GET", body: init.body ? JSON.parse(init.body) : {}, keepalive: !!init.keepalive });
     const take = () => server(path, init as RequestInit);
@@ -52,7 +55,7 @@ function studio() {
   const line = () => { const host = doc.createElement("p"); return Object.assign(host, { isConnected: true }) as MiniNode & { isConnected: boolean }; };
   const host = line();
   return {
-    host, line, state, stored, api: api.studio, reloads: () => reloads,
+    host, line, state, questions, stored, api: api.studio, reloads: () => reloads,
     pick: (kind: string, part = "b1", at = host) => api.studio.newPopup(kind, part, quote, at) as Promise<Obj | null>,
     /** The menu's own next step: the part opens the pop-up. */
     link: (popup: Obj | null, part = "b1") => { state.content = { components: state.content.components.map((node: Obj) => node.question_id === part ? link(popup && popup.id, part) : node) }; },
@@ -178,6 +181,73 @@ it("leaving keeps what is stored, what somebody filled in, what was opened to fi
   expect.soft(await keeps((_s, popup) => db.prepare("UPDATE leadgen_sections SET updated_at = updated_at + 60 WHERE public_id = ?").run(popup.id)), "filled in").toEqual(kept);
   expect.soft(await keeps(s => s.host.querySelector("a")!.fire("click")), "opened").toEqual(kept);
   expect.soft(await keeps(s => s.saving(true)), "a save runs").toEqual(kept);
+});
+
+it("“Remove it” on a pop-up somebody filled in asks first: “Keep it” leaves it as it is", async () => {
+  const s = studio(), popup = await made(s);
+  s.link(null);
+  await s.select("b1");
+  db.prepare("UPDATE leadgen_sections SET headline_text = 'Ours', updated_at = created_at + 5 WHERE public_id = ?").run(popup.id);
+  button(s.host, "Remove it").click();
+  await settle();
+  expect([s.questions.open.length, popups(), rules().length]).toEqual([1, ["Scratch card active"], 1]);
+  expect(await s.questions.answer(false)).toEqual(["Remove “Scratch card”?", "Somebody changed it since it was made. It goes to the archived sections, and no button can open it any more."]);
+  await settle();
+  expect([s.host.textContent, popups(), rules().length]).toEqual(["Scratch card stays.", ["Scratch card active"], 1]);
+  // It is there, so the same entry gives it again.
+  expect((await s.pick("scratch"))!.id).toBe(popup.id);
+  await s.select("b1");
+  button(s.host, "Remove it").click();
+  await settle();
+  await s.questions.answer(true);
+  await settle();
+  expect([s.host.textContent, popups(), rules()]).toEqual(["Scratch card removed.", ["Scratch card archived"], []]);
+});
+
+it("a part links it again while the question waits: the answer “Remove” takes nothing away", async () => {
+  const s = studio(), popup = await made(s);
+  s.link(null);
+  await s.select("b1");
+  db.prepare("UPDATE leadgen_sections SET updated_at = created_at + 5 WHERE public_id = ?").run(popup.id);
+  button(s.host, "Remove it").click();
+  await settle();
+  s.link(popup, "b2");
+  await s.questions.answer(true);
+  await settle();
+  expect([popups(), rules().length]).toEqual([["Scratch card active"], 1]);
+  expect(s.save()).toEqual([]);
+});
+
+it("a second pick asks the server: a pop-up archived in another window is made anew, a lost rule is given back", async () => {
+  const s = studio(), popup = await made(s);
+  db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
+  expect((await s.pick("scratch"))!.id).toBe(popup.id);
+  expect(rules()).toMatchObject([{ popup: popup.id, trigger: { kind: "manual" } }]);
+  db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
+  db.prepare("UPDATE leadgen_sections SET status = 'archived' WHERE public_id = ?").run(popup.id);
+  const next = (await s.pick("scratch"))!;
+  expect(next.id).not.toBe(popup.id);
+  expect(rules()).toMatchObject([{ popup: next.id }]);
+  expect(popups()).toEqual(["Scratch card archived", "Scratch card active"]);
+  // The part still names the old one until the menu links the new one.
+  expect(s.save()[0]).toContain("which was removed");
+  s.link(next);
+  expect(s.save()).toEqual([]);
+});
+
+it("a second pick without an answer links nothing and takes nothing away", async () => {
+  const s = studio(), popup = await made(s);
+  instead = path => path.includes("l7/settings") ? Promise.reject(new TypeError("Failed to fetch")) : null;
+  expect(await s.pick("scratch")).toBeNull();
+  expect(s.host.textContent).toBe("No answer from the server. Pick it again when you are back online.");
+  instead = null;
+  // Its rule is gone and cannot be given back: a pop-up that was there before the pick stays.
+  db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
+  instead = (path, method) => method === "PUT" ? Promise.resolve(new Response('{"error":"Sign in again."}', { status: 401 })) : null;
+  expect(await s.pick("scratch")).toBeNull();
+  expect([s.host.textContent, popups()]).toEqual(["Sign in again.", ["Scratch card active"]]);
+  instead = null;
+  expect((await s.pick("scratch"))!.id).toBe(popup.id);
 });
 
 it("Remove it, pressed while a save runs, waits: that save may store the link", async () => {

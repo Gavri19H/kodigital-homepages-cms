@@ -18,7 +18,7 @@ const NAMED = `
 /**
  * Takes back a pop-up that an action menu made (studio/new-popup.ts): its rule and the pop-up go in one write, or neither.
  * A pop-up that anything stored still opens is refused, whatever the editor's unsaved draft says.
- * "untouched": the editor was left without saving, so nobody was asked. A pop-up that somebody filled in stays.
+ * "untouched": nobody was asked. A pop-up that somebody filled in stays, and the answer says so ("changed").
  */
 export const removeNewPopupRoute: DynAdminRoute = {
   lane: "l7", method: "POST", path: "l7/new-popup/remove",
@@ -54,7 +54,10 @@ export const removeNewPopupRoute: DynAdminRoute = {
     }
     if (!drops && popup.status === "archived") return c.json({ removed: true });
     const untouched = body?.["untouched"] === true;
-    if (untouched && popup.updated_at !== popup.created_at) return refuse("Somebody changed it since it was made");
+    if (untouched && popup.updated_at !== popup.created_at) {
+      // "changed": the page can ask the person and send it again without "untouched".
+      return c.json({ error: `“${popup.section_name}” stays. Somebody changed it since it was made.`, changed: true }, 409);
+    }
     // The same questions once more inside the write: json() fails on the text and nothing is written.
     try {
       await db.batch([
