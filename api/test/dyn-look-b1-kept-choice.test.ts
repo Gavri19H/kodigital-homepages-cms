@@ -10,6 +10,7 @@ import { FOLLOW_TEMPLATE, renderControl } from "../src/admin/leadgen/inspector/r
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import admin from "../src/admin/router";
 import { funnelRunsDynEngine } from "../src/admin/leadgen/sections-handlers";
+import { mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import { ADMIN, FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
@@ -113,6 +114,12 @@ for (const engine of ["newer", "older"] as const) for (const on of ["leadgen_fun
       expect(await funnelRunsDynEngine(world.DB, world.CACHE, FUNNEL)).toBe(engine === "newer");
     });
   });
+
+it("a cleared value takes only its own key away: the setting that excludes it stays, a real value drops it", () => {
+  const theme = { progress_track: { "size.min_height": "20px" } }, funnel = (height: string | null) => ({ progress_track: { "size.height": height } }) as never;
+  expect(mergeThemeLooks(theme, funnel(null))).toEqual(theme);
+  expect(mergeThemeLooks(theme, funnel("9px"))).toEqual({ progress_track: { "size.height": "9px" } });
+});
 
 describe("newer engine", () => {
   it.each(CASES)("$control: a pick that equals what lies below stores nothing", async ({ key, empty, look }) => {

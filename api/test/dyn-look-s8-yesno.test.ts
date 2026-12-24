@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { afterAll, expect, it, vi } from "vitest";
 import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { THEME_BUTTON_LAYOUTS } from "../src/public/leadgen/designs/theme";
@@ -31,7 +32,7 @@ it("explicit side_by_side draws two columns under a card theme; absent look unch
 
 // Every theme answer layout (grid, list, card), phone and desktop: drawn in a real browser.
 it.skipIf(!existsSync(chromium.executablePath()))("explicit side_by_side draws side by side in every theme layout", async () => {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage();
     await page.route("**/*", route => route.abort());
