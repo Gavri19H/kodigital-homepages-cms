@@ -71,7 +71,7 @@ export function nodesWithOldLooks<T>(nodes: readonly T[], levels: { saved?: Look
     const children = Array.isArray(node.children) ? nodesWithOldLooks(node.children, levels) : node.children;
     const own = isObj(node.look) ? node.look as Looks : undefined;
     const look = liftOldFields(own, "part", [levels.saved, levels.funnel],
-      { savedTheme: levels.saved, funnelTheme: levels.funnel, node: own, old: { part: { node } } }, partLookRows(node));
+      { savedTheme: levels.saved, funnelTheme: levels.funnel, node: own, old: { part: { node } } }, partLookRows(node, undefined, false)); // an older dragged height is drawn as it was
     if (look === own && children === node.children) return node;
     changed = true;
     return { ...node, ...(look !== own && { look }), ...(children !== node.children && { children }) } as T;
