@@ -107,4 +107,42 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       expect([await shows(id), await shows(`${entry}/style/segment-corners`)]).toEqual([[was, false], ["9", false]]);
     } finally { editor.setPart(entry, kept); }
   });
+
+  // REQUESTS 3759: such a box shows a default while nothing is stored. A box left as it was is no edit.
+  it.each(["show-at-most", "show-at-least-fills-with-the-first-hidden-bars"].flatMap(box => ["1e", "-"].map(keys => [box, keys] as const)))(
+    "%s shows a default, then %s: Save has nothing to save", { timeout: TIMEOUT }, async (box, keys) => {
+      const entry = "part-bars-chart", id = `${entry}/content/${box}`, kept = editor.part(entry);
+      expect(JSON.stringify(kept)).not.toMatch(/bar_max|bar_min/);
+      try {
+        await editor.open(entry, 1280);
+        const [was] = await shows(id), save = editor.page.locator("#lg-section-save");
+        expect(Number(was)).toBeGreaterThan(0);
+        expect(await save.isEnabled()).toBe(false);
+        await half(id, keys);
+        await leave();
+        expect([await shows(id), await save.isEnabled()]).toEqual([[was, false], false]);
+        // The next real edit stores itself and nothing else.
+        await type(`${entry}/style/segment-corners`, "9");
+        await leave();
+        await editor.save();
+        expect(JSON.stringify(editor.part(entry))).not.toMatch(/bar_max|bar_min/);
+      } finally { editor.setPart(entry, kept); }
+    });
+
+  it.each(["1e", "-"])("a box of the look panel, nothing stored, then %s: its Save has nothing to save", { timeout: TIMEOUT }, async keys => {
+    await headline(undefined, async () => {
+      const { page } = editor, panel = page.locator('[data-studio-module="different-here"]'), box = panel.locator('[data-look-key="text.size"] input').first();
+      await page.locator(`[data-insp-entry="${E}"] [data-insp-tab-btn="Style"]`).click();
+      await panel.locator('[data-look-tab-toggle="text"]').click();
+      const was = await box.inputValue();
+      expect(await panel.locator("[data-look-save]").isEnabled()).toBe(false);
+      await box.click({ clickCount: 3 });
+      await page.keyboard.type(keys);
+      expect(await box.evaluate((el: any) => el.validity.badInput)).toBe(true);
+      await leave();
+      expect(await box.evaluate((el: any) => [el.value, el.validity.badInput])).toEqual([was, false]);
+      expect([await panel.locator("[data-look-save]").isEnabled(), await page.locator("#lg-section-save").isEnabled()]).toEqual([false, false]);
+      expect(editor.part(E).look).toBe(undefined);
+    });
+  });
 });
