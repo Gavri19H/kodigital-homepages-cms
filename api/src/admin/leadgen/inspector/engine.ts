@@ -1502,7 +1502,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     lastCollected = null;
   }
-  // A named choice and an exact number that are one stored value (Size and Exact size): the one given last wins. Stored
+  // A named choice and an exact number or colour that are one stored value (Size and Exact size): the one given last wins. Stored
   // as a look both show it, and the save would take a number typed back to the opened one for no change and the name for
   // the change. So the number alone carries the value there, and the name goes back as it was opened.
   function pairStored(pair, record) {
@@ -1517,12 +1517,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
     var box = fields[pair.exact].querySelector('[data-insp-input]');
     var binding = session.bindings[pair.name], opened = session.owner.snapshot;
-    var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value;
+    // A colour list has its own word for no colour ("Theme"); a number box takes it as empty.
+    var none = (session.bindings[pair.exact] || {}).absentOption || '';
+    var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value === none ? '' : box.value;
     delete session.paired[pair.name];
     // Without a number to carry the value the name marked counts again.
     if (id === pair.exact && unfinished(box)) return;
     if (id === pair.name) {
-      box.value = stored && number !== undefined ? String(number) : '';
+      box.value = stored && number !== undefined ? String(number) : none;
       touch(session.state, pair.exact);
     }
     if (number === undefined || number === '') {
@@ -1912,6 +1914,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }, function (error) {
       var session = sessions[owner.name];
       if (session && session.owner !== owner) session = null;
+      // What a half-stored write did store is the new baseline: a value put back since is a change again.
+      if (error && error.stored) {
+        var stored = cloneRecord(owner.saving.snapshot);
+        error.stored.paths.forEach(function (path) { writePath(stored, path, readPath(error.stored.record, path), owner.saving.snapshot); });
+        owner.saving.snapshot = stored;
+      }
       // Fold writes made on intervening panels back into the loaded record.
       // The active panel keeps its inputs and retries them with this baseline.
       var pending = changedPaths(owner, owner.record, owner.record, session ? session.selectionWrites : owner.paths);
@@ -2381,15 +2389,15 @@ function presetLooks(): Record<string, Record<string, string[]>> {
   return out;
 }
 
-/** The named choices of a part whose options are one number each, with the exact number beside them: one stored value. */
-function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number> }[] {
+/** The named choices of a part whose options are one number or one colour each, with the exact field beside them: one stored value. */
+function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number | string> }[] {
   const part = MAP_ROWS.filter(row => row.kind === "look" && row.binding?.owner === "part" && row.binding.kind === "scalar" && row.look.length === 1);
   return part.filter(row => row.look_kind === "value" && row.factor === undefined).flatMap(exact => part.flatMap(name => {
-    const key = name.look[0]!, px: Record<string, number> = {};
+    const key = name.look[0]!, px: Record<string, number | string> = {};
     if (name.look_kind !== "preset" || name.entry !== exact.entry || name.role !== exact.role || key !== exact.look[0]) return [];
     for (const { option, stored } of name.binding.valueMap) {
       const value = name.options[String(stored)]?.[key];
-      if (typeof value !== "number") return [];
+      if (typeof value !== "number" && !(typeof value === "string" && /colour$/.test(key))) return [];
       px[option] = value;
     }
     return [{ name: name.control, exact: exact.control, role: name.role, key, px }];

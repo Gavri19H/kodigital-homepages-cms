@@ -79,6 +79,7 @@ it("strips client context and builds byte-identical home HTML in one D1 round in
   const sql = createDb();
   const env = sqliteEnv(sql);
   env.PERFSTAGE = "true";
+  env.EDGE_HEDGE_MS = "0"; // no second build beside a slow one: this counts the reads of one
   const { ctx, promises } = ctxCapture();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 10, 24));

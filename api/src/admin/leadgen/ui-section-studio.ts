@@ -4817,6 +4817,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         if (typeof canvasDraftSection === 'function') {
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
+          previewBody.look_read_back = true;
           previewBody.design_overrides = draft.design_overrides || null;
           previewBody.headline = draft.headline_text || '';
           previewBody.subheadline = draft.subheadline_text || '';
@@ -5793,7 +5794,7 @@ ${ENGINE_WAY_SCRIPT}
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
           var reason = failure.message.replace(/[.]$/, '');
-          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + '. Save again to retry.';
+          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (reason.indexOf('Reload the page') === -1 ? '. Save again to retry.' : '.');
         }).join(' ');
         error.hidden = false;
       }

@@ -176,8 +176,9 @@ it("keeps both saves and restores the first drawing after resetting the second",
   for (const [id, setting, match, old, question] of cards) {
     for (const [kind, column] of Object.entries(boxes)) {
       for (const box of levels) for (const card of levels) for (const first of ["box", "card"]) {
-        const nearer = box === "theme" && card === "funnel" && match === kind;
-        const expected: Values = nearer ? { ...(kind === "shadow" ? {} : column), ...old } : column;
+        // A theme's Column shadow stays before the funnel's Cards shadow, as release 1 draws it.
+        const nearer = box === "theme" && card === "funnel" && match === kind && kind !== "shadow";
+        const expected: Values = nearer ? { ...column, ...old } : column;
         const sources = Object.fromEntries(Object.keys(expected).map(k => [k, nearer && k in old
           ? { from: "old", level: "funnel", control: "part-defaults/cards/" + id } : { from: box }]));
         const saveBox = () => f.box(box, column);

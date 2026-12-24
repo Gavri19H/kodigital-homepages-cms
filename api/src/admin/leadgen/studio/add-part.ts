@@ -223,10 +223,10 @@ function searchRows(): SearchRow[] {
   return parts.map(entry => {
     const seed = ADD_PART_TYPES[entry.id];
     // A shared type's other views have their own names (e.g. Bar chart).
+    const aliases = [...(otherNames[entry.id] ?? [])];
     const tile = tiles.find(item => item.defaultType === seed?.type &&
       (entry.id === "part-line-chart" || entry.id === "part-checkout" ||
-        normalizeSearch(entry.name).startsWith(normalizeSearch(item.label))));
-    const aliases = [...(otherNames[entry.id] ?? [])];
+        [entry.name, ...aliases].some(name => normalizeSearch(name).startsWith(normalizeSearch(item.label)))));
     if (tile) aliases.push(tile.label, tile.dataName);
     return {
       entryId: entry.id, name: normalizeSearch(entry.name), aliases: aliases.map(normalizeSearch),

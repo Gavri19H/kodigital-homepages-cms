@@ -200,6 +200,8 @@ const columnCount = (css: Css) => {
 };
 const one = (prop: string, samples: readonly LookValue[], want: Check["want"]): Check => ({ props: [prop], samples, want });
 const pxOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => px(v));
+const TICK_SVG = (el?: Measured) => el?.sel === ".lg-text-list > .lg-text-li > svg";
+const iconSize = (css: Css, el?: Measured) => (TICK_SVG(el) ? css["width"] : css["font-size"]) ?? "";
 const msOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => `${v}ms`);
 const motionCurve = (v: LookValue) => Array.isArray(v) ? `cubic-bezier(${v.join(",")})` : String(v);
 const baseline = (el: Measured, c: Context) => c.base?.get(`${el.n}${el.pseudo}`);
@@ -209,7 +211,7 @@ const pixels = (value: string | undefined) => value && /^-?\d+(?:\.\d+)?px$/.tes
 const spacing = (edge: FixedEdge, prop: string, samples: number[]) => one(prop, samples, (v, el, c) => {
   if (el.inset?.edge === edge) return px(Math.max(Number(v), el.inset.safeArea));
   if (edge === "top" && c.afterRole !== null && el.after.includes(c.afterRole)) return undefined;
-  return el.inset ? baseline(el, c)?.[prop] ?? "unchanged flow margin" : px(v);
+  return el.inset ? baseline(el, c)?.[prop] ?? "unchanged flow margin" : px(typeof v === "string" ? ({ xs: 4, sm: 8, md: 16, lg: 24, xl: 32 } as Record<string, number>)[v] ?? v : v);
 });
 
 // A side selection needs a visible border even on an unbordered element. These are inputs to that save only.
@@ -359,14 +361,15 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "box.pad.bottom": pxOf("--x29-pad-bottom", [9, 12]),
   "box.pad.left": pxOf("--x29-pad-left", [11, 3]),
   "text.font": { props: ["font-family"], samples: ["Fraunces", "Roboto Mono", "Lexend"], drawn: firstFamily, want: v => String(v) },
-  "text.size": pxOf("font-size", [19.5, 27]),
-  "text.scale": one("font-size", [1.25, 0.8], (v, el, c) => {
+  "text.size": { props: ["font-size", "width"], samples: [19.5, 27], drawn: iconSize, want: v => px(v) },
+  "text.scale": { props: ["font-size", "width"], samples: [1.25, 0.8], drawn: iconSize, want: (v, el, c) => {
     const size = pixels(baseline(el, c)?.["font-size"]);
     return size === undefined ? undefined : px(Number((size * Number(v)).toPrecision(6)));
-  }),
+  } },
   "text.weight": one("font-weight", [300, 500], v => String(v)),
   // The one key saved as a theme colour role (expected: the role's colour as the page defines it).
-  "text.colour": one("color", ["accent", "brand_secondary", "success", "error"], (v, el) => colourRgb(v, el)),
+  "text.colour": { props: ["color", "stroke"], samples: ["accent", "brand_secondary", "success", "error"],
+    drawn: (css, el) => (TICK_SVG(el) ? css["stroke"] : css["color"]) ?? "", want: (v, el) => colourRgb(v, el) },
   "text.letter_spacing": pxOf("letter-spacing", [1.3, 2.7]),
   // Samples in px only: Chrome reports a unitless line height in px of the font size.
   "text.line_height": one("line-height", ["29px", "33px"], v => String(v)),
@@ -382,7 +385,10 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "text.balance": one("text-wrap-style", [true, false], v => v === true ? "balance" : "auto"),
   // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
   "size.width": one("width", ["96px", "88px"], v => String(v)),
-  "size.height": one("height", ["97px", "83px"], v => String(v)),
+  "size.height": { props: ["height", "min-height"], samples: ["97px", "83px"],
+    drawn: (css, el) => (/^\.lg-stack\[(?!data-lg-stick)|^\.lg-qgrid\[|^\[data-lg-fold-body/.test(el?.sel ?? "") ? css["min-height"] : css["height"]) ?? "",
+    want: (v, el, c) => el.visible && el.sel === "div.lg-dyn-visual--ring" && c.look["size.min_height"] === undefined
+      ? px(Math.max(parseFloat(String(v)), pixels(baseline(el, c)?.["min-height"]) ?? 0)) : String(v) },
   "size.min_height": pxOf("min-height", [47, 53]),
   "size.aspect_ratio": one("aspect-ratio", ["4:3", "16:9"], v => String(v).split(":").join(" / ")),
   "size.max_width": pxOf("max-width", [613, 587]),
@@ -584,7 +590,7 @@ interface DomWindow {
     querySelector(selector: string): DomEl | null;
     createElement(tag: string): DomEl;
     elementFromPoint(x: number, y: number): DomEl | null;
-    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number } } | null }[];
+    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number; localTime?: number | string | null } } | null }[];
   };
   getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
   setTimeout(run: () => void, ms: number): unknown;
@@ -1185,7 +1191,7 @@ export function settleInPage(ms: number): Promise<void> {
   const running = w.document.getAnimations().filter(a => {
     const time = a.effect?.getComputedTiming();
     // One that starts only after the limit (the page's 10 s failsafe) can't change anything we measure: don't wait for it.
-    if (Number(time?.delay ?? 0) >= ms) return false;
+    if (Number(time?.delay ?? 0) - Number(time?.localTime ?? 0) >= ms) return false;
     return typeof time?.endTime === "number" && Number.isFinite(time.endTime);
   });
   return Promise.race([
@@ -1559,7 +1565,7 @@ export function compare(role: string, key: string, check: Check, v: LookValue, e
   before: readonly Measured[], partLooks: LoadInput["partLooks"]): KeyResult {
   const saved = `${key} = ${show(v)}`;
   const what = check.props.join(" / ");
-  if (!key.startsWith("state.") && (what === "color" || what.startsWith("background")) && roleById(role)?.colourMarksPicked) {
+  if (!key.startsWith("state.") && (check.props[0] === "color" || what.startsWith("background")) && roleById(role)?.colourMarksPicked) {
     const picked = els.filter(el => el.picked);
     if (picked.length && picked.length === els.length)
       return { ok: false, message: `saved ${saved}, but all ${role} elements are picked` };
@@ -1780,6 +1786,8 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     ["box.backdrop_blur"],
     // A row, margins and borders can shrink a nested width (including a generated grid child).
     ["size.width"],
+    ...(["group_box", "info_card", "info_card_text", "chart_label"].includes(role.id) ? [["size.min_height"]] : []),
+    ...(role.id === "list_icon" ? [["text.scale"]] : []),
     ["place.bleed"],
     ["state.stuck.above", "state.stuck.min_height", "state.stuck.pad_y", "state.stuck.left", "state.stuck.right",
       "state.stuck.below", "state.stuck.max_width"],
@@ -1791,7 +1799,7 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     ...keys.filter(key => checkOf(key)?.needs).map(key => [key]),
   ];
   const roundOf = (k: string): number => {
-    const extra = separate.findIndex(round => round.includes(k));
+    const extra = separate.map(round => round.includes(k)).lastIndexOf(true);
     if (extra >= 0) return 6 + extra;
     return k === "place.above" && separateAbove ? 4 : k === "place.above" || k === AFTER_KEY ? 1
       : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3

@@ -373,8 +373,8 @@ export function studioRecordsScript(): string {
     ? 'No funnel uses this theme yet. Apply it to a funnel to set its header, progress and page frame.'
     : 'No funnel uses this section yet. Add it to a funnel to change this.';
   var quoteEditor = document.getElementById('lg-quote-editor');
-  var assignmentChanged = 'The theme changed in another tab or by someone else. Review the assigned theme before saving.';
-  var couldNotLoad = 'Could not load these settings. Try again.';
+  var assignmentChanged = 'The assigned theme changed. Reload the page to review it.';
+  var couldNotLoad = 'These settings could not be loaded. Reload the page to try again.';
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
   // them and says so once at the top of each of those groups (never a disabled row per control).
@@ -803,7 +803,7 @@ export function studioRecordsScript(): string {
     }
     // Reads again on next use (after another owner changed what this record points at).
     function forget() { if (!pending || cached !== undefined) { pending = null; cached = undefined; } }
-    var provider = { label: def.label, read: read, write: write, forget: forget, get why() {
+    var provider = { label: def.label, read: read, write: def.write ? def.write.bind(def, write, read) : write, forget: forget, get why() {
       var studio = cached === null && (flow || progress) && inspector.studio;
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
@@ -918,8 +918,8 @@ export function studioRecordsScript(): string {
       panel.appendChild(button);
     });
   }
-  // Save normally rebases each owner before sending its changes. Refuse these edits
-  // before that happens so every other pending field stays in the same draft.
+  // What needs a saved theme stays pending and says why; everything else in the same Save is stored.
+  var inlineStored = [];
   function showInlineRefusals(changes) {
     var messages = [];
     var previous = root.querySelectorAll('[data-insp-inline-refusal]');
@@ -950,11 +950,30 @@ export function studioRecordsScript(): string {
     inspector.on('changes', showInlineRefusals);
     var saveOwners = inspector.saveOwners;
     inspector.saveOwners = function (options) {
-      if (editingInline && (!options || !options.except || options.except.indexOf('theme') === -1)) {
-        var messages = showInlineRefusals(inspector.changes());
-        if (messages.length) return Promise.resolve({ saved: [], failed: [{ owner: 'theme', message: messages.join(' ') }] });
-      }
-      return saveOwners(options);
+      if (!editingInline || (options && options.except && options.except.indexOf('theme') !== -1)) return saveOwners(options);
+      var before = inspector.changes();
+      var refusals = showInlineRefusals(before);
+      if (!refusals.length) return saveOwners(options);
+      inlineStored = [];
+      return saveOwners(options).then(function (report) {
+        inspector.refreshChanges(true);
+        var left = inspector.changes();
+        function names(list) {
+          return list.map(function (change) { return change.label; }).filter(function (label, i, all) { return all.indexOf(label) === i; }).join(', ');
+        }
+        function isLeft(change) {
+          return inlineStored.indexOf(change.path) === -1 &&
+            left.some(function (item) { return item.control === change.control && item.path === change.path && item.part === change.part; });
+        }
+        // Of what was there at the press: a value typed since is a new change, not a refused one.
+        var stored = names(before.filter(function (change) { return !isLeft(change); })), kept = names(before.filter(isLeft));
+        // The quote editor's Save knows a changed assignment by its exact words.
+        var first = report.failed.find(function (failure) { return failure.message !== assignmentChanged; });
+        if (first && kept && before.length > refusals.length) {
+          first.message = (stored ? 'Saved: ' + stored + '. Not saved: ' + kept + '. ' : 'Nothing was saved. ') + first.message;
+        }
+        return report;
+      });
     };
   }
   // Every page with a Page frame panel, the Themes page too: a value put back after a refusal is no change any more,
@@ -1058,7 +1077,41 @@ export function studioRecordsScript(): string {
       else parent[place[place.length - 1]] = JSON.parse(JSON.stringify(shown));
       if (place.length === 2 && !Object.keys(parent).length) delete values[place[0]];
     }
+    // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme. The
+    // shared half goes first, with its question: a No then saves nothing. A later failure says which half is saved.
+    // Part of the record itself: the theme pages register a copy of it (screens-theme.ts), so a later change is not seen.
+    function writeParts(write, read, record, paths) {
+      if (!paths.length) return;
+      // Read first: which half a setting belongs to depends on the funnel's own values.
+      return Promise.resolve(read()).then(function (loaded) {
+        if (editingInline) {
+          var blocked = paths.filter(function (path) { return setsInlineValue(record, path); });
+          if (blocked.length) {
+            var refusal = new Error(blocked.map(function (path) { return inlineSettings[path]; }).join(' '));
+            var allowed = paths.filter(function (path) { return blocked.indexOf(path) === -1; });
+            if (!allowed.length) throw refusal;
+            var rest = JSON.parse(JSON.stringify(record));
+            blocked.forEach(function (path) { copyPath(rest, loaded || {}, path.split('.'), 0); });
+            return Promise.resolve(write(rest, allowed)).then(function () {
+              inlineStored = allowed;
+              refusal.stored = { record: rest, paths: allowed };
+              throw refusal;
+            });
+          }
+        }
+        var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
+        if (!kept.length || !shared.length) return write(record, paths);
+        return Promise.resolve(write(record, shared)).then(function () {
+          return Promise.resolve(write(record, kept)).catch(function (error) {
+            var half = new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
+            half.stored = { record: record, paths: shared };
+            throw half;
+          });
+        });
+      });
+    }
     savedThemeRecord = register('theme', {
+      write: writeParts,
       label: 'Saved theme',
       method: function (row, paths) { return funnelOwnTheme(row) || funnelValues(row, paths) ? 'PUT' : 'PATCH'; },
       url: function (row) { return funnelOwnTheme(row) ? funnelUrl(row, 'theme') : savedThemeUrl(row); },
@@ -1152,26 +1205,6 @@ export function studioRecordsScript(): string {
         checkEngine(row);
       }
     });
-    // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme. The
-    // shared half goes first, with its question: a No then saves nothing. A later failure says which half is saved.
-    var write = savedThemeRecord.write;
-    savedThemeRecord.write = function (record, paths) {
-      if (!paths.length) return;
-      // Read first: which half a setting belongs to depends on the funnel's own values.
-      return Promise.resolve(savedThemeRecord.read()).then(function () {
-        if (editingInline) {
-          var blocked = paths.filter(function (path) { return setsInlineValue(record, path); });
-          if (blocked.length) return Promise.reject(new Error(blocked.map(function (path) { return inlineSettings[path]; }).join(' ')));
-        }
-        var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
-        if (!kept.length || !shared.length) return write(record, paths);
-        return Promise.resolve(write(record, shared)).then(function () {
-          return Promise.resolve(write(record, kept)).catch(function (error) {
-            throw new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
-          });
-        });
-      });
-    };
   }
   // X3 (ruling 3b): a saved theme used by other funnels changes for all of them; ask once per page, as the
   // whole-funnel look does before it changes every part of a kind.

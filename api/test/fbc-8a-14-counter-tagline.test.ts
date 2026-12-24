@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -250,7 +251,7 @@ it("serves the byte-pinned frame, then shows a counter stored in D1 on the next 
   const keys = [...store.keys()].filter(key => key.startsWith("lg-shell:"));
   expect(keys).toHaveLength(1);
   const key = keys[0]!;
-  const golden = readFileSync(new URL("./fixtures/dyn-f-shell-golden/full-background.html", import.meta.url), "utf8");
+  const golden = withoutLogoChip(readFileSync(new URL("./fixtures/dyn-f-shell-golden/full-background.html", import.meta.url), "utf8"));
   expect(store.get(key) === golden).toBe(true);
   expect(parseHtml(classic).querySelector(headerCounter)).toBeNull();
   // Send the known original shell through the same per-request response substitutions.

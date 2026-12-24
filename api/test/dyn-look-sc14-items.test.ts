@@ -117,7 +117,9 @@ it("uses the resulting bar mode and refuses alpha and untyped inspector colours"
   const before = { components: [{ ...c.record(list, look), props: { kind: "bars", bars: { items: list }, dyn: {} } }] };
   const after = { components: [c.record([c.item("a", c.edit)], look)] };
   const disabled = { components: [c.record([c.item("a", c.edit)], look, "one")] };
-  expect(() => writePartEdits(disabled, partLookEdits(before, disabled, rows, true), rows)).toThrow();
+  // A direct save (above) still refuses it. A section save keeps the colour beside the mode (S0, REQUESTS 4119 (4)): nothing is lost.
+  const kept = writePartEdits(partWithoutEchoes(before, disabled, rows), partLookEdits(before, disabled, rows, true), rows) as { components: Obj[] };
+  expect(kept.components[0]!.look).toEqual({ [c.role]: direct(c.value, "one").changes });
   const result = writePartEdits(partWithoutEchoes(before, after, rows), partLookEdits(before, after, rows, true), rows);
   expect(result).toEqual({ components: [{ ...before.components[0], look: { [c.role]: direct(c.value, "per_bar").changes } }] });
   expect(c.save(list, direct(c.value, "per_bar"), undefined, "one")[0]).toMatchObject({

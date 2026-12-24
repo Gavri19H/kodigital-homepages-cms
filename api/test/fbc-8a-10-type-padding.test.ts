@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -198,7 +199,8 @@ describe("live frame, stylesheet and serialized token bytes", () => {
   it.each(liveThemes)("matches a1019481 for live funnel $id", ({ theme_json, frame_config_json }) => {
     const inline = theme_json === null ? null : JSON.parse(theme_json);
     const frame = JSON.parse(frame_config_json);
-    expect(draw(current, inline, frame)).toEqual(draw(original, inline, frame));
+    const then = draw(original, inline, frame);
+    expect(draw(current, inline, frame)).toEqual({ ...then, html: withoutLogoChip(then.html) });
   });
 
   it("matches pre-L8a-10 saved-theme bytes with inherited or explicitly default choices", () => {

@@ -13,6 +13,7 @@ import * as engine from "../src/admin/leadgen/inspector/engine";
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { highlightCss } from "../src/public/leadgen/dynamic/highlight/client/css";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -23,6 +24,12 @@ type Node = Record<string, unknown>;
 const samples = (JSON.parse(readFileSync(new URL("./fixtures/x1-default-samples.json", import.meta.url), "utf8")) as {
   types: Record<string, { node: Node }[]>;
 }).types;
+// These two draw something of their own only when filled: a bare or plain-text sample compares nothing with nothing.
+const FILLED: Record<string, Node[]> = {
+  BigNumber: [{ type: "BigNumber", question_id: "q_x1_big", props: { number: { num: 500 }, label: "Saved", tiles_under_number: [{ value: "1", label: "One" }, { value: "2", label: "Two" }] } }],
+  TextBlock: [undefined, "tick_list", "tiles", "cards", "lines"].map((look, i) => ({ type: "TextBlock", question_id: "q_x1_list" + i,
+    props: { role: "body", text: "One\nTwo", dyn: { icon_list: { items: [{ title: "One" }, { title: "Two" }] }, ...look && { icon_list_style: { look } } } } })),
+};
 const typeMap = (JSON.parse(engine.inspectorBootstrapJson().replace(/\\u003c/g, "<")) as { typeMap: Record<string, string> }).typeMap;
 const typesOf = new Map<string, Set<string>>();
 for (const [key, entry] of Object.entries(typeMap)) {
@@ -67,7 +74,8 @@ export function verdicts() {
     for (const type of types) {
       const path = binding.typePaths?.[type] ?? binding.path;
       if (path.includes("$row")) continue;
-      const nodes = samples[type]?.map(sample => sample.node) ?? [{ type, question_id: "q_x1_" + type.toLowerCase(), props: {} }];
+      const nodes = [...samples[type]?.map(sample => sample.node) ?? [{ type, question_id: "q_x1_" + type.toLowerCase(), props: {} }],
+        ...candidate.entry === "part-highlight" || candidate.entry === "part-iconlist" ? FILLED[type] ?? [] : []];
       for (const live of nodes) {
         const absent = structuredClone(live);
         setPath(absent, path, undefined);
@@ -89,6 +97,8 @@ export function verdicts() {
         }
       }
     }
+    // Three tiles per row write a mark of their own, and the style sheet gives an unmarked row three as well (highlight/client/css.ts).
+    if (candidate.id === "part-highlight/style/tiles-per-row" && highlightCss().includes("repeat(3, minmax(0, 1fr))")) same = true;
     (compared === 0 ? unverifiable : same ? equal : different).push(candidate.id);
     if (compared && !same && htmlSame) htmlOnly.push(candidate.id);
   }
@@ -110,8 +120,6 @@ const PART_DATA_ROWS: PartDataRow[] = [
   ["part-picture-answers/style/answer-text-size", "equal", "components/presets.ts", 'if (el.size === "s" || el.size === "l")'],
   ["part-multi-select/style/answer-text-size", "equal", "components/presets.ts", 'if (el.size === "s" || el.size === "l")'],
   ["part-car/style/answer-text-size", "equal", "components/presets.ts", 'if (el.size === "s" || el.size === "l")'],
-  // Number look: only "stepper" mounts the stepper; absent = Big number.
-  ["part-number/style/look", "equal", "dynamic/l1/client/inputs-stepper.ts", 'number_look?.look === "stepper"'],
   // When the answer is valid: only "tick_appears" draws ticks; absent = None (conductor: equal, applied).
   ["part-name/animation/when-the-answer-is-valid", "equal", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
   ["part-free-text/animation/when-the-answer-is-valid", "equal", "dynamic/l2/client/choice-look.ts", 'if (motion.valid === "tick_appears")'],
@@ -138,6 +146,8 @@ const PART_DATA_ROWS: PartDataRow[] = [
   ["part-get-app/content/buttons-shown", "equal", "dynamic/get-app/client/pack.ts", 'part.props.buttons_shown === "visitor_store"'],
 
   // Absent takes another branch than the default value:
+  // Big number is drawn big only when it is stored (or the theme says so): absent is a plain box.
+  ["part-number/style/look", "differs", "dynamic/l2/client/units.ts", '?.look === "big" || (!comp.dyn?.field_appearance?.look && themeBig(input))'],
   // Absent falls back to the section gap (design_overrides.gapDefault) before the design's 0.5rem.
   ["part-picture-answers/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx, design) ?? design.iconCardGrid.gap'],
   ["part-multi-select/style/gap-between-answers", "differs", "components/presets.ts", 'ov(node, "gridGap") ?? sectionGapDefault(ctx, design) ?? design.iconCardGrid.gap'],

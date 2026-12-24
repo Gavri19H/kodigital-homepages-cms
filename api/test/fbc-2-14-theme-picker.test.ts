@@ -189,7 +189,7 @@ describe.skipIf(!hasSqlite)("L2-14 saved-funnel previews", () => {
     // sheet (its values hold no "<", so the visitor's "\3c " escape leaves the text equal). A classic page has none.
     const dynSheet = livePage.getElementById("lg-dyn-theme")?.textContent ?? "";
     expect(dynSheet === "").toBe(theme.name !== "Midnight");
-    expect(preview.css).toBe(frameSheets[0]!.textContent + dynSheet + (dynSheet === "" ? "" : logoHintCss)); // the editor's own "No logo" hint
+    expect(preview.css).toBe(frameSheets[0]!.textContent + dynSheet + logoHintCss); // the editor's own "No logo" hint
     expect(preview.css).toContain("--lg-role-page_background:" + target.background);
     expect(preview.css).toContain("--lg-role-brand_primary:" + target.brand);
 

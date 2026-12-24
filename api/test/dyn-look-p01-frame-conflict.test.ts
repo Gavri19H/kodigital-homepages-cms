@@ -77,7 +77,7 @@ async function editor(script: string, key: string, value: string) {
     async save() {
       const button = document.getElementById("lg-variant-save")!;
       button.click();
-      for (let n = 0; button.disabled && n < 100; n++) await settle();
+      for (const end = performance.now() + 5000; button.disabled && performance.now() < end;) await settle();
       expect(button.disabled).toBe(false);
       const error = document.getElementById("lg-quote-error")!;
       return error.hidden ? document.getElementById("lg-quote-ok")!.textContent : error.textContent;
@@ -412,7 +412,7 @@ async function tab(between?: () => Promise<void>) {
   async function press() {
     const button = field("#lg-variant-save");
     button.click();
-    for (let n = 0; button.disabled && n < 100; n++) await settle();
+    for (const end = performance.now() + 5000; button.disabled && performance.now() < end;) await settle();
     expect(button.disabled).toBe(false);
     return field("#lg-quote-error").hidden ? field("#lg-quote-ok").textContent : field("#lg-quote-error").textContent;
   }
@@ -436,7 +436,7 @@ async function tab(between?: () => Promise<void>) {
       input.value = String(radius);
       input.fire("change");
       kind.querySelector("[data-look-save]")!.click();
-      for (let n = 0; n < 100 && kind.querySelector("[data-look-status]")!.textContent === "Saving…"; n++) await settle();
+      for (const end = performance.now() + 5000; performance.now() < end && kind.querySelector("[data-look-status]")!.textContent === "Saving…";) await settle();
       expect(kind.querySelector("[data-look-status]")!.textContent).toBe("Saved.");
     },
   };

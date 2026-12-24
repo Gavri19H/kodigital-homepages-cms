@@ -1412,8 +1412,6 @@ function themeLibraryClientScript(): string {
         }
         var theme = id ? { theme_id: id } : (inline || {});
         if (JSON.stringify(f.theme_json || {}) === JSON.stringify(theme)) return;
-        if (f.theme_json && !f.theme_json.theme_id &&
-          !window.confirm('Replace the inline theme of ' + f.funnel_name + '?')) return;
         return themeToApply('/api/admin/leadgen/funnels/' + encodeURIComponent(fid) + '/theme', id, theme).then(function (chosen) {
           if (!chosen) return;
           written = true;
