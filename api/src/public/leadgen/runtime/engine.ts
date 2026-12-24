@@ -987,7 +987,13 @@ export class LgEngine {
       for (const key of staleKeys) storage.remove(key);
     } else {
       state.back_stack = [];
-      /*LG_DYN*/ if (__LG_DYN__) store.notes = undefined; /*END_LG_DYN*/
+      /*LG_DYN*/ if (__LG_DYN__) {
+        // As with the answers below: what came from the stored record goes, what this visitor just did stays.
+        const stored = hit?.snapshot.notes as Record<string, Record<string, unknown>> | undefined;
+        for (const [name, own] of Object.entries(store.notes ?? {}) as [string, Record<string, unknown>][]) {
+          for (const key of Object.keys(own)) if (stored?.[name]?.[key] === own[key]) delete own[key];
+        }
+      } /*END_LG_DYN*/
       // Drop the saved choices painted before the failure. enterPage below
       // repaints the fallback page with this visit's edits and defaults.
       if (hit) render.applySelectionClasses(root, []);

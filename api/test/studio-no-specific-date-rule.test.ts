@@ -68,7 +68,7 @@ async function visit(screens: Obj[][], { hideFirst = false } = {}) {
   const sandboxNotes = () => JSON.parse(JSON.stringify(engine.notes())) as Obj;
   const section = (i: number) => document.querySelector(`[data-lg-section-id="s${i}"]`)!;
   return {
-    notes: () => sandboxNotes(),
+    notes: () => sandboxNotes(), register: (name: string, hooks: Obj) => window.__LG_DYN__.register(name, hooks),
     rule: (id = FIELD) => window.__LG_DYN__.c("ruleValue", id) as unknown,
     answers: () => window.__LG_ENGINE__!.getAnswers(), at: () => window.__LG_ENGINE__!.getState().section_index,
     next(i: number) { section(i).querySelector("[data-lg-continue]")!.click(); }, back(i: number) { section(i).querySelector("[data-lg-back]")!.click(); },
@@ -164,6 +164,19 @@ describe("on the page", () => {
     expect([page.at(), page.rule()], "back: it was answered").toEqual([0, "no"]);
     page.tick(true);
     expect(page.rule()).toBe("yes");
+  });
+
+  it("Continue pressed and held back: the date is as open as before; let through: No", async () => {
+    const page = await visit([[date(), next("n0")], [words("end")]]);
+    let held = true;
+    page.register("holds", { beforeNext() { if (held) return false; } });
+    page.next(0);
+    await tick();
+    expect([page.at(), page.rule(), page.notes()]).toEqual([0, undefined, { no_date: {} }]);
+    held = false;
+    page.next(0);
+    await tick();
+    expect([page.at(), page.rule()]).toEqual([1, "no"]);
   });
 
   it("two date questions on one screen each have their own", async () => {

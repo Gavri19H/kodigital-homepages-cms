@@ -18582,7 +18582,8 @@ ${inspector ? `      if (gridAt === list.length) {
       addFromLibrary(btn.getAttribute('data-add-component'), libraryChildTypesOf(btn), libraryPropsOf(btn));
     });
 ${inspector ? `    // The next part is on its way: the canvas no longer scrolls to the one before it under the mouse.
-    if (document.addEventListener) { document.addEventListener('dragstart', function () { showAddedQid = null; }, true); }
+    // (Touch and pen in the outline drag by pointer: they capture it.)
+    if (document.addEventListener) { ['dragstart', 'gotpointercapture'].forEach(function (name) { document.addEventListener(name, function () { showAddedQid = null; }, true); }); }
 ` : ""}    libraryEl.addEventListener('dragstart', function (ev) {
       var btn = ev.target && ev.target.closest ? ev.target.closest('[data-add-component]') : null;
       if (!btn || !ev.dataTransfer) { return; }

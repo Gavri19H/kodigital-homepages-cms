@@ -20,7 +20,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
   beforeAll(async () => { browser = await chromium.launch(); });
   afterAll(async () => { await browser?.close(); });
 
-  async function funnel() {
+  async function funnel(first: Obj[] = [date(true)], attempt?: () => Promise<number>) {
     vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
     ensureDynamicRegistered();
     const db: SqliteDb = createDb();
@@ -42,7 +42,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
     };
     const section = async (name: string, components: Obj[]) => send("POST", "/sections", { section_name: name, activity: "quote_funnel", vertical: "finance", headline_text: name,
       status: "active", continue_mode: "button", content_json: { components } });
-    const when = await section("When", [date(true), next("n0")]), only = await section("Only without a date", [words("only"), next("n1"), { type: "BackButton", question_id: "b1", props: { label: "Back" } }]);
+    const when = await section("When", [...first, next("n0")]), only = await section("Only without a date", [words("only"), next("n1"), { type: "BackButton", question_id: "b1", props: { label: "Back" } }]);
     const end = await section("End", [words("end"), next("n2"), { type: "BackButton", question_id: "b2", props: { label: "Back" } }]);
     const quote = await send("POST", "/quotes", { quote_name: "Q", funnel_name: "F", activity: "quote_funnel", verticals: ["finance"], status: "active" });
     await send("PUT", `/variants/${quote.funnels[0].variants[0].id}`, { sections: [when, only, end].map(s => ({ section_id: s.id })) });
@@ -59,6 +59,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
         return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
       }
       if (url.origin !== "https://visitor.example") return route.abort();
+      if (url.pathname === "/lg/attempt" && attempt) return route.fulfill({ status: await attempt(), contentType: "application/json", body: "{}" });
       if (url.pathname === "/lg/attempt") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ funnel_attempt_id: "visit-" + ++visits }) });
       if (url.pathname === "/lg/auction") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ filled: false, banners_html: "", impressions: [], auction_result_id: "a", banner_render_id: "b" }) });
       if (url.pathname !== "/lg" && !url.pathname.startsWith("/lg/runtime/")) return route.fulfill({ status: 204, body: "" });
@@ -152,6 +153,35 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
     await page.goto(`${VISITOR}?lg_screen=${end.public_id}`);
     await visit(page).sees(end);
     expect(await reads(page)).toBeNull();
+  });
+
+  it("a box that must be ticked holds Continue back: neither Yes nor No while the screen is open", async () => {
+    const agree: Obj = { type: "TwoButtonYesNo", question_id: "q_agree", internal_field: "agree", props: { label: "Terms", yesLabel: "I agree", dyn: { tick_box: { must_tick: true } } } };
+    const { context, when, only } = await funnel([{ ...date(true), required: false }, agree]);
+    const page = await context.newPage(), v = visit(page);
+    await page.goto(VISITOR);
+    await v.go(when);
+    expect(await v.at(when).isVisible(), "held back").toBe(true);
+    expect(await reads(page)).toBeNull();
+    await v.at(when).locator("[data-l2-tick]").check();
+    if (await v.at(when).isVisible()) await v.go(when);
+    await v.sees(only);
+    expect(await reads(page), "left").toBe("no");
+  });
+
+  it("the visit's start fails after the tick: box and rule still say the same", async () => {
+    let fail = () => {};
+    const { context, when, only } = await funnel(undefined, () => new Promise<number>(done => { fail = () => done(500); }));
+    const page = await context.newPage(), v = visit(page);
+    await page.goto(VISITOR);
+    await v.box(when).check();
+    expect(await reads(page)).toBe("yes");
+    const answered = page.waitForResponse(r => r.url().includes("/lg/attempt"));
+    fail(); await answered;
+    await page.waitForTimeout(500);
+    expect([await v.box(when).isChecked(), await reads(page)]).toEqual([true, "yes"]);
+    await v.go(when); await v.sees(only);
+    expect(await reads(page)).toBe("yes");
   });
 
   it("Remember progress: the tick lasts as long as the answers, and every visit renews both", async () => {

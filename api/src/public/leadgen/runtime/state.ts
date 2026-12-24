@@ -441,7 +441,7 @@ export class LgStateStore {
     this.state.section_index = snapshot.section_index;
     this.state.back_stack = [...snapshot.back_stack];
     this.state.answers = { ...snapshot.answers };
-    /*LG_DYN*/ this.notes = snapshot.notes; /*END_LG_DYN*/
+    /*LG_DYN*/ this.notes = snapshot.notes && JSON.parse(JSON.stringify(snapshot.notes)) as Record<string, unknown>; /*END_LG_DYN*/
   }
 }
 

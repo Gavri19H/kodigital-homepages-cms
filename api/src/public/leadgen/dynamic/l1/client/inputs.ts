@@ -340,6 +340,7 @@ const noDateCss = `
 .l1-date-with-option>label>input{flex:none;accent-color:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)))}
 `;
 
+const noDateBoxes: Array<() => void> = [];
 function mountNoSpecificDate(input: HTMLInputElement, label: string, field: string | undefined): void {
   const control = input.closest(".lg-field-box") ?? input;
   if (!control.parentNode || input.closest(".l1-date-with-option")) return;
@@ -369,6 +370,8 @@ function mountNoSpecificDate(input: HTMLInputElement, label: string, field: stri
   }
   // Back on this screen after a reload: the tick stands as it was left, unless a date was given since.
   if (wasNoDate(field)) sync(true);
+  // The visit's record may have been dropped since (its start failed): the box shows what is kept.
+  noDateBoxes.push(() => { if (checkbox.checked && !wasNoDate(field)) sync(false); });
   let clearing = false;
   checkbox.addEventListener("change", () => {
     sync(checkbox.checked);
@@ -864,6 +867,7 @@ export const hooks: Partial<LgDynHooks> = {
   ruleValue: noDateValue,
   screenEnter(_index, section) {
     for (const part of section.components) inputRefresh.get(part)?.();
+    noDateBoxes.forEach(draw => draw());
   },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.

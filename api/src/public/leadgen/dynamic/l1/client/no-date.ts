@@ -69,13 +69,23 @@ const dates = (index: number) => (engine?.config.sections[index]?.components as 
 /** The date question was put to the visitor and left without the tick: from now on it is "No". */
 export function noDateAsked(left?: number): void {
   if (!engine || starting) return;
-  const asked = ticks();
+  const asked = ticks(), pressed: Array<[string, number]> = [];
   engine.config.sections.forEach((_section, i) => {
     // Going on leaves every screen shown together.
     if (left === undefined ? engine!.sectionEl(i)?.hidden !== false : i !== left) return;
     for (const part of dates(i)) {
-      if (asked[part.internal_field!] === undefined && shown(part)) asked[part.internal_field!] = false;
+      if (asked[part.internal_field!] === undefined && shown(part)) {
+        asked[part.internal_field!] = false;
+        if (left === undefined) pressed.push([part.internal_field!, i]);
+      }
     }
+  });
+  // Going on may still be held back (a box that must be ticked, a slide, a pop-up, a payment): a screen that is open after the press
+  // was not left, and its date is as open as before. screenLeave says the final word.
+  if (pressed.length) void Promise.resolve().then(() => {
+    const open = pressed.filter(([field, i]) => ticks()[field] === false && !dated(field) && engine!.sectionEl(i)?.hidden === false);
+    for (const [field] of open) delete ticks()[field];
+    if (open.length) noDateChanged();
   });
 }
 
