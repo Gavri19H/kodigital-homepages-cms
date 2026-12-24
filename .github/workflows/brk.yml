@@ -1,0 +1,57 @@
+name: P01 small lane
+
+# Throwaway branches ci/brk-** only, never merged.
+on:
+  push:
+    branches: ['ci/brk-**']
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: part ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { n: 1, name: b1u-b, files: 'test/dyn-look-l1-css.test.ts test/dyn-look-p01-part-height.test.ts test/dyn-look-p01-join-shadow-cursor.test.ts test/dyn-look-p01-save-where-edited.test.ts test/p07-look-one-row.test.ts test/dyn-look-p01-save-cleared.test.ts', only: '' }
+          - { n: 2, name: b1u-f, files: 'test/dyn-look-shadow-old-numbers.test.ts test/dyn-look-shadow-step-none.test.ts test/dyn-look-shadow-one-choice.test.ts test/dyn-look-p01-shadow-group.test.ts test/dyn-look-p01-exclusive-levels.test.ts test/dyn-look-l1-map.test.ts test/dyn-look-panel.test.ts test/dyn-look-sc14-inverse.test.ts test/dyn-look-p05-theme-first.test.ts test/dyn-look-b5-emptied-group.test.ts test/dyn-look-p01-nested-layout.test.ts test/dyn-look-p01-layout-look.test.ts test/dyn-look-place-page.test.ts test/dyn-r7-live-render.test.ts', only: '' }
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Tests
+        env:
+          ONLY: ${{ matrix.part.only }}
+        run: |
+          report=.vitest-reports/blob-${{ matrix.part.n }}-1
+          mkdir -p .vitest-reports
+          set --
+          if [ -n "$ONLY" ]; then set -- -t "$ONLY"; fi
+          code=0
+          npx vitest run ${{ matrix.part.files }} "$@" --reporter=default --reporter=blob --outputFile.blob="$report.json" || code=$?
+          echo "Vitest exit code $code"
+          echo "$code" > "$report.exit"
+          test -s "$report.json"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-${{ matrix.part.n }}
+          path: api/.vitest-reports/*
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
