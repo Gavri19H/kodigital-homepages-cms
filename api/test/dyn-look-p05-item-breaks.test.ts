@@ -287,7 +287,7 @@ describe.skipIf(HELD)("W06, W07 HELD 1408: a row put back to not mapped → the 
 // cell: check 7. -------------------------------------------------------------------------------------------------------------
 
 /** In the copy, look/css.ts forgets the "<role> <key>" pairs in P05_DROP: nothing else about the drawing changes. */
-const DROP = "function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean },\n  write: typeof roleRules, extras = false, levels?: LookLevels): string {\n";
+const DROP = "function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean; chartBox?: boolean },\n  write: typeof roleRules, extras = false, levels?: LookLevels): string {\n";
 const forget = (css: string) => {
   expect(css.split(DROP).length - 1, "Expected the drawLooks signature exactly once in look/css.ts").toBe(1);
   return css.replace(DROP, `${DROP}  { const gone = ((globalThis as any).process?.env?.P05_DROP ?? "").split(",").filter(Boolean).map((p: string) => p.split(" "));
