@@ -64,7 +64,6 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // the store — this handler only reads it, never writes).
 import {
   resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
-  followTheme,
 } from "../../public/leadgen/designs/theme";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
@@ -2824,7 +2823,7 @@ async function previewRuntimeScripts(
   return scripts;
 }
 
-// The page of a funnel with a theme draws nothing where the logo is missing. The editor's hint and its link lie over the picture
+// The visitor page draws nothing where the logo is missing. The editor's hint and its link lie over the picture
 // there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
 const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
 export const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
@@ -3332,7 +3331,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (inspector && frame.composition !== null && followTheme(themeTokens ?? frame.composition.effectiveTokens) ? logoHintCss : ""),
+        (inspector && frame.composition !== null ? logoHintCss : ""),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,
