@@ -20,8 +20,8 @@ it("a message takes the look through its own two variables, so its own colour co
   for (const place of ["inline", "top"]) expect(css).toContain(`[data-l2-toast=${place}]{--lg-dyn-toast-bg:#0A7B55;--lg-dyn-toast-fg:#ffffff}`);
   const named = lookCss("#lg-funnel-root", { popup: { "box.fill.colour": "accent" } } as never, { desktopMin: "768px" } as never, {});
   expect(named).toMatch(/\[data-l2-toast=top\]\{--lg-dyn-toast-bg:var\(--lg-dyn-role-accent\);--lg-dyn-toast-fg:var\(--lg-dyn-ink-on-accent,/);
-  expect(named).toMatch(/> \[data-lg-section\]\{background-color:var\(--lg-dyn-role-accent\)!important;color:var\(--lg-dyn-ink-on-accent,/);
-  expect(css).toContain(".lg-dyn-popup-host > [data-lg-section]{background-color:#0A7B55!important;color:#ffffff!important}");
+  expect(named).toMatch(/> \[data-lg-section\]:where\(:not\(\[data-lg-dyn-panel\]\)\)\{background-color:var\(--lg-dyn-role-accent\)!important;color:var\(--lg-dyn-ink-on-accent,/);
+  expect(css).toContain(".lg-dyn-popup-host > [data-lg-section]:where(:not([data-lg-dyn-panel])){background-color:#0A7B55!important;color:#ffffff!important}");
   expect(css.match(/toast[^{]*\{[^}]*important/), "nothing forced on a message").toBeNull();
 });
 

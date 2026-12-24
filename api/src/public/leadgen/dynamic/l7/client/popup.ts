@@ -401,8 +401,6 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     if (panel) {
       el.setAttribute("data-lg-dyn-panel", panel);
       el.style.color = isFunnelTokenRole(panel) ? funnelColourCss(POPUP_PANEL_TEXT[panel]) : ownColourInk(panel) ?? el.style.color;
-      // The pop-up's own colour counts before a look of the funnel or the theme (look/css.ts writes those with !important).
-      for (const name of ["background-color", "color"]) el.style.setProperty(name, el.style.getPropertyValue(name), "important");
     }
   }
   el.hidden = false;

@@ -447,7 +447,7 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
-  only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair"; asVars?: Readonly<Record<string, string>>;
+  only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair"; asVars?: Readonly<Record<string, string>>; ownColour?: string;
   outOfFlowBefore?: string;
   listItem?: string;
   layoutBox?: "root" | "slot";
@@ -896,6 +896,12 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       // :where, so a set colour keeps the weight every other value has.
       const others = `:where(:not(${def.states.picked.replaceAll("&", "")}))`;
       if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
+      decls = decls.filter(d => !isColour(d));
+    }
+    if (el.ownColour) {
+      const isColour = ([p]: Decl) => p === "color" || p.startsWith("background"), colours = decls.filter(isColour);
+      // :where, so a set colour keeps the weight every other value has.
+      if (colours.length) out.push(rule(forms(scope, { ...el, sel: `${el.sel}:where(:not([${el.ownColour}]))` }, partScope), colours));
       decls = decls.filter(d => !isColour(d));
     }
     if (el.asVars) {

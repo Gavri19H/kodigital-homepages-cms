@@ -18,7 +18,8 @@ const message = { "background-color": "--lg-dyn-toast-bg", color: "--lg-dyn-toas
 export const role: RoleDef = {
   id: "popup", label: "Pop-up", owner: "S5",
   elements: [
-    { part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]" },
+    // The mark the pop-up's script sets when its rule has a Panel colour (l7/client/popup.ts): that colour counts before a look.
+    { part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]", ownColour: "data-lg-dyn-panel" },
     { part: "page", selector: ".lg-dyn-popup-host > .lg-dyn-popup-backdrop", only: ["box.backdrop_blur"] },
     { part: "page", selector: "[data-l2-toast=bottom]:not(:has(> .lg-dyn-popup--sheet[data-lg-dyn-popup-open]) > *)", fixedEdge: "bottom", asVars: message },
     { part: "page", selector: "[data-l2-toast=top]", fixedEdge: "top", asVars: message },
