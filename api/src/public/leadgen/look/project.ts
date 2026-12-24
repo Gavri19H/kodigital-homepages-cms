@@ -20,7 +20,7 @@
 // Pure: no I/O; runs in the Worker, the editor and tests.
 import { isFunnelColour, ownColourHex } from "../designs/colour";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
+import { bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey, withDestination } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import {
   LOOK_SHAPE, parseLookKey, validateLook,
@@ -247,10 +247,10 @@ export function rowFor(row: MapRow, node: unknown): MapRow {
 
 /** Each role a row can supply, once, even when several constants share a destination. */
 export function rowRoles(row: MapRow): RoleId[] {
-  return row.binding?.fields || row.companions ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
+  return row.binding?.fields || row.companions || row.with ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
 }
 
-function legacyValues(row: MapRow, stored: unknown) {
+export function legacyValues(row: MapRow, stored: unknown): LookTarget[] {
   const key = optionKey(stored);
   const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   const pairs: [LookKey, unknown][] = option ? Object.entries(option)
@@ -258,9 +258,57 @@ function legacyValues(row: MapRow, stored: unknown) {
   return pairs.map(([k, value]) => ({ role: row.role, key: rowLookKey(row, k), value }));
 }
 
+export interface LookTarget { role: RoleId; key: LookKey; value: unknown;
+  /** It stands only because the second setting stores nothing. */
+  absent?: boolean }
+
+/** `value` with "same" and "$with" replaced, also inside a value; undefined when a part of it has no value. */
+function filledIn(value: unknown, by: Readonly<Record<string, unknown>>): unknown {
+  if (typeof value === "string" && Object.hasOwn(by, value)) return by[value];
+  if (!isObj(value)) return value;
+  const entries = Object.entries(value).map(([k, v]) => [k, filledIn(v, by)] as const);
+  return entries.some(([, v]) => v === undefined) ? undefined : Object.fromEntries(entries);
+}
+
+/** The one reader of MapRow.with (S0 line 1584; PLAN-P05 §3.2): `own` = what the control's stored value supplies by itself,
+ *  `second` = the old value at another path, `shown` = what the editor shows there when no old value is left. An entry
+ *  that applies wins over the control's own value for the same key; with `sum` its number is added to it. */
+export function withTargets(row: MapRow, stored: unknown, own: readonly LookTarget[], second: (path: string) => unknown,
+  shown: (path: string) => unknown = () => undefined): LookTarget[] {
+  if (!row.with || stored == null) return [...own];
+  const option = optionKey(stored);
+  const entries = row.with.filter(w => !w.for_options || w.for_options.includes(option));
+  const direct = (raw: unknown, key: LookKey) => raw === undefined ? undefined : oldToLook(raw, lookSpecOf(key), row.factor);
+  const source = entries.map(w => typeof w.path === "string" ? second(w.path) ?? shown(w.path) : undefined).find(raw => raw !== undefined);
+  // In an option only "$with" stands for another value: "same" would be the option's own name.
+  const out: LookTarget[] = own.map(t => ({ ...t, value: filledIn(t.value, { $with: direct(source, t.key) }) }));
+  for (const w of entries) {
+    const paths = typeof w.path === "string" ? [w.path] : w.path;
+    const raw = paths.map(second).find(v => v !== undefined);
+    const other = raw ?? (typeof w.path === "string" ? shown(w.path) : undefined);
+    const state = other === undefined ? undefined : w.values && Object.hasOwn(w.values, optionKey(other)) ? w.values[optionKey(other)] : w.any;
+    const absent = raw === undefined && state === undefined;
+    for (const [name, given] of Object.entries((absent ? w.absent : state) ?? {})) {
+      const { role, key } = withDestination(row, name);
+      const at = out.findIndex(t => t.role === role && t.key === key), before = out[at]?.value;
+      let value = filledIn(given, { same: direct(stored, key), $with: direct(other, key) });
+      if (value === undefined) continue;
+      if (w.sum && typeof value === "number" && typeof before === "number") value += before;
+      const target = { role, key, value, ...(absent && { absent }) };
+      if (at < 0) out.push(target);
+      else out[at] = target;
+    }
+  }
+  return out.filter(t => t.value !== undefined);
+}
+
+/** The first old value at `path` in the records of one level, the control's own record first. */
+export const secondIn = (records: readonly unknown[]) => (path: string): unknown =>
+  records.map(record => readPath(record, path)).find(value => value !== undefined);
+
 /** Read every independent leaf before adding constants so a primary always wins a collision. */
 function project(row: MapRow, record: unknown, role = row.role, level: LookScope = row.binding?.owner === "frame" ? "funnel" : "part",
-  join?: ReturnType<typeof legacyJoin>) {
+  join?: ReturnType<typeof legacyJoin>, records: readonly unknown[] = [record]) {
   const dynOnly = level === "funnel" && row.binding?.owner === "theme";
   const membership = isRowMembership(row.binding);
   const read = (path: string) => {
@@ -268,8 +316,8 @@ function project(row: MapRow, record: unknown, role = row.role, level: LookScope
     return dynOnly && !path.startsWith("dyn.") ? undefined : readPath(record, path);
   };
   let stored: unknown;
-  const primary: { role: RoleId; key: LookKey; value: unknown }[] = [];
-  if (row.binding?.fields) {
+  let primary: LookTarget[] = [];
+  if (row.binding?.fields?.length) {
     for (const source of bindingFields(row, record)) {
       const convert = (raw: unknown) => source.values(raw, key => oldToLook(raw, lookSpecOf(key), row.factor));
       if (source.path.includes(".$row.")) {
@@ -295,9 +343,11 @@ function project(row: MapRow, record: unknown, role = row.role, level: LookScope
     }
   } else {
     stored = storedValue(row, record, read);
-    if (stored !== undefined) primary.push(...legacyValues(row, stored));
+    // With an empty list of fields every value comes from the second setting.
+    if (stored !== undefined && !row.binding?.fields) primary.push(...legacyValues(row, stored));
   }
   if (stored === undefined) return;
+  primary = withTargets(row, stored, primary, secondIn(records));
   // Take-out is a write shortcut. Only a mapping that supplies the actual join can be its source.
   if (membership && !primary.some(t => t.role === "slot" && t.key === "place.row" && t.value === join)) return;
   const out = primary.filter(t => t.role === role).map(t => [t.key, t.value] as const);
@@ -306,7 +356,12 @@ function project(row: MapRow, record: unknown, role = row.role, level: LookScope
       if (target.role === role && !out.some(([k]) => k === target.key)) out.push([target.key, target.value]);
     }
   }
-  return { stored, out };
+  return { stored, out, primary };
+}
+
+/** What the old field of `row` draws now, its second setting included, on every role. */
+export function drawnTargets(row: MapRow, record: unknown, level: LookScope, records: readonly unknown[]): readonly LookTarget[] {
+  return project(row, record, row.role, level, undefined, records)?.primary ?? [];
 }
 
 /** S2-B3/B4: `row`'s old field in `record` as this file reads it: the stored value (a valueMap entry's `stored` when it
@@ -372,7 +427,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       if (!field) continue;
       const record = old[field];
       if (record === undefined || record === null) continue;
-      const result = project(row, record, role, level, join);
+      const result = project(row, record, role, level, join, [record, ...Object.values(old)]);
       if (!result) continue;
       for (const [key, value] of result.out) offer(key, value, level, { from: "old", level, control: row.control });
       if (row.replaces && (out.get(row.replaces)?.value === "own" || result.out.some(([key]) => out.get(key)?.source.control === row.control))) {
