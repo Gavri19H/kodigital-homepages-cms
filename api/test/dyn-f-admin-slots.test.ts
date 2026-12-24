@@ -95,7 +95,9 @@ describe("empty admin registries", () => {
     // #11 re-review 5: this page's Buckets fail to load (empty registries), so it draws no rule list or rule form;
     // 093ab98f… before.
     [auctionPath, "e36fb48f6fee622cae25907379775a2d59468d903d7ec16ae4f1d84aa7e7ee4b"],
-    ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
+    // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
+    // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
+    ["templates", "d02173c1e56d3dd19370e4dd0e20b6002f71d75cd96b78da470cbb4ab591ac39"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
