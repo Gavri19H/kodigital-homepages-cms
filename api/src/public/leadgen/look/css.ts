@@ -80,7 +80,10 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground">;
+type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground"> & {
+  /** The border style stored for this width, here or on a level below. None: a typed border width draws a plain line. */
+  borderStyle?: LookValue;
+};
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -698,9 +701,17 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
         };
+        const suffix = mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "";
+        const below = levels && (level => level[role] as Record<string, LookValue> | undefined)(mergeThemeLooks(levels.saved, levels.funnel));
+        const belowAll = below?.["box.border.style"], belowHere = (suffix && below?.["box.border.style" + suffix]) || belowAll;
+        c.borderStyle = c.get("box.border.style") ?? belowHere;
         write(out, scope, def, registry, opts.partScope, els, c);
+        // Many elements have no border of their own: a stored width alone would draw nothing. A style stored below for this width
+        // alone comes back over the plain line of the base rule.
+        const plain = extras && c.get("box.border.style") === undefined && Number(c.get("box.border.width")) > 0
+          ? belowHere === undefined ? c.has("box.border.width") && "solid" : belowAll === undefined && belowHere : false;
+        if (plain) out.push(rule(els.flatMap(el => forms(scope, el, opts.partScope)), [["border-style", String(plain)]]));
         if (levels && c.has("size.height") !== c.has("size.min_height")) {
-          const suffix = mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "";
           const own = c.has("size.height") ? "size.height" : "size.min_height";
           const [partner] = exclusivePartners(own);
           if (partner && allows(partner) && hasHeightPartner(levels, role, own, partner, suffix)) {
@@ -917,6 +928,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       const key = `state.${name}.${value}`;
       return c.has(key) ? write(c.get(key)!) : [];
     });
+    if (Number(c.get(`state.${name}.border_width`)) > 0 && c.has(`state.${name}.border_width`) && c.borderStyle === undefined) decls.push(["border-style", "solid"]);
     decls.push(...writeStates(c, name));
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
