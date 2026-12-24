@@ -478,4 +478,63 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(w.row().theme.engine).toBe("dyn");
     expect((await w.ok("GET", `/funnels/${w.funnel}/engine`)).dyn_engine).toBe(true);
   }, 180_000);
+  it("a new funnel, header and progress set by the person in the panel: Apply template names all three, replaces them, one Undo brings them back", async () => {
+    // A funnel as "New quote" makes it, without a helper: born on the newer engine.
+    const quote = await w.ok("POST", "/quotes", { quote_name: "New one", funnel_name: "Fresh", activity: "quote_funnel", verticals: ["finance"], status: "active" });
+    const id = quote.funnels[0].public_id as string, version = quote.funnels[0].variants[0].public_id as string;
+    const screen = (w.db.prepare("SELECT id FROM leadgen_sections ORDER BY id LIMIT 1").get() as Obj).id;
+    await w.ok("PUT", `/variants/${quote.funnels[0].variants[0].id}`, { sections: [{ section_id: screen }] });
+    const row = () => { const r = w.db.prepare("SELECT frame_template_id, frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(id) as Obj;
+      return { template: r.frame_template_id, frame: JSON.parse(r.frame_config_json ?? "null"), theme: JSON.parse(r.theme_json ?? "null") } as Obj; };
+    expect(row().theme.engine, "born on the newer engine").toBe("dyn");
+    const house = structuredClone(effectiveFrame("centered").frame) as Obj;
+    Object.assign(house.header, { enabled: true, logo_align: "left", logo_size: "s" }); house.progress.thickness = "s";
+    const template = await w.ok("POST", "/frame-template-records", { name: "House style", frame_json: house });
+    const picture = async (name: string) => { const dir = process.env.B5_PICTURES; if (dir) await page.screenshot({ path: `${dir}/${width}-new-${name}.png`, fullPage: true }); };
+    const at = async (query: string) => { page = await context.newPage(); await page.goto(`${ORIGIN}/admin/leadgen/quotes/${quote.public_id}/edit${query}#tab=templates`); await page.waitForTimeout(1_500); };
+    const control = (name: string) => page.locator(`[data-insp-control="${name}"]`);
+    const pressed = (name: string) => control(name).locator('[aria-pressed="true"]').allInnerTexts();
+    const picks: [screen: string, tab: string, control: string, option: string][] = [
+      ["theme-header", "Header", "theme-header/header/alignment", "Right"], ["theme-header", "Header", "theme-header/header/logo-size", "Large"],
+      ["theme-progress", "Look", "theme-progress/look/thickness", "Thick"]];
+    const openTab = async (name: string, tab: string) => { const button = page.locator(`[data-insp-entry="${name}"] [data-insp-tab-btn="${tab}"]`); if (await button.count()) await button.click(); };
+    for (const name of ["theme-header", "theme-progress"]) {
+      await at(`?screen=${name}`);
+      for (const [entry, tab, key, option] of picks.filter(pick => pick[0] === name)) {
+        await openTab(entry, tab);
+        await control(key).locator(`[data-insp-option="${option}"]`).click();
+      }
+      await page.locator("#lg-variant-save").click();
+      await page.waitForTimeout(1_500);
+      await picture(`1-${name}`);
+    }
+    const drawn = async () => { const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" }); return (preview.html + preview.css as string).replace(/ data-content-version="\d+"/g, ""); };
+    const shows = async () => { const out: string[] = []; for (const [entry, tab, key] of picks) { await at(`?screen=${entry}`); await openTab(entry, tab); out.push((await pressed(key)).join("+")); } return out; };
+    expect(await shows(), "saved and loaded again").toEqual(["Right", "Large", "Thick"]);
+    const own = row(), ownPage = await drawn();
+    console.info("NEWDRIVE stored", width, JSON.stringify(own));
+    await at("");
+    await page.locator("#lg-tpl-apply-btn").click();
+    await page.locator("label:has(#lg-tpl-apply-all)").click();
+    await page.locator(`[data-apply-choice="${template.public_id}"]`).click();
+    const list = page.locator("#lg-tpl-apply-confirm-list");
+    await list.filter({ hasText: "becomes this funnel" }).waitFor();
+    await picture("2-question");
+    const said = await list.innerText();
+    console.info("NEWDRIVE said", width, said.replace(/\n+/g, " / "));
+    for (const name of ["Header logo size", "Progress thickness"]) expect.soft(said, "named").toContain(name);
+    expect.soft(said, "the header's alignment is named").toMatch(/Header[^,.]*align/i);
+    await page.locator("#lg-tpl-apply-confirm-btn").click();
+    const undo = page.locator("#lg-tpl-apply-undo-btn");
+    await undo.waitFor({ state: "visible" });
+    await picture("3-applied");
+    console.info("NEWDRIVE applied", width, JSON.stringify(row()));
+    expect.soft(await drawn(), "the page follows the template").not.toBe(ownPage);
+    expect.soft(await shows(), "and the panel, loaded again").toEqual(["Left", "Small", "Thin+Follow the template"]); // no value of its own: the template's, and that it follows it
+    await undo.click(); // still in the page that applied it
+    await expect.poll(row, { timeout: 8_000 }).toEqual(own);
+    expect(await drawn(), "the page as before").toBe(ownPage);
+    expect(await shows(), "and the panel, loaded again").toEqual(["Right", "Large", "Thick"]);
+    await picture("4-undone");
+  }, 240_000);
 });
