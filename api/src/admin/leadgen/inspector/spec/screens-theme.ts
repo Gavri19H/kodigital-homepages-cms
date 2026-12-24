@@ -1877,6 +1877,11 @@ function pageFrameClientScript(): string {
     keep(actionId, [actionButtons, preview]);
 
     function effective() { var state = slot(imageId).frameState; return state && state.effective || {}; }
+    // The theme's own colour, not stored: "Theme: Page", not "Page".
+    function themeOption(input, path, value) {
+      var state = slot(imageId).frameState, option = input.querySelector('[data-insp-absent]');
+      return option && option.getAttribute('data-insp-colour') === value && read(state && state.record, path) === undefined && option;
+    }
     function paintDefaults(reset) {
       var frame = effective();
       var base = defaults[frame.template] || defaults[${jsonForScriptTag(DEFAULT_FRAME_TEMPLATE_ID)}];
@@ -1897,8 +1902,9 @@ function pageFrameClientScript(): string {
           });
         } else {
           var input = row.querySelector('[data-insp-input]');
+          var themed = themeOption(input, path, value);
           if (input.getAttribute('type') === 'checkbox') input.checked = value === true;
-          else input.value = String(value);
+          else input.value = themed ? themed.value : String(value);
         }
       });
     }
@@ -1936,7 +1942,9 @@ function pageFrameClientScript(): string {
           if (choice) draft[key] = choice.stored;
         } else {
           var input = row.querySelector('[data-insp-input]');
-          draft[key] = input.getAttribute('type') === 'checkbox' ? input.checked : input.value;
+          var absent = input.querySelector('[data-insp-absent]');
+          draft[key] = input.getAttribute('type') === 'checkbox' ? input.checked
+            : absent && input.value === absent.value ? absent.getAttribute('data-insp-colour') : input.value;
         }
       });
       Object.keys(areas).forEach(function (label) {
@@ -2488,13 +2496,19 @@ function headerProgressClientScript(): string {
           if (value == null) return;
           if (binding.valueMap) {
             var choice = binding.valueMap.find(function (item) { return item.stored === value; });
+            var ownLook = state.unmatched.indexOf(row.getAttribute('data-insp-control')) !== -1; // none of the options
             if (choice) Array.prototype.forEach.call(row.querySelectorAll('[data-insp-option]'), function (button) {
-              // Both are pressed: the template's value, and that the setting follows it.
-              button.setAttribute('aria-pressed', String([choice.option, 'Follow the template'].indexOf(button.getAttribute('data-insp-option')) !== -1));
+              // Without a value of its own the setting shows the template's value, and that it follows the template.
+              var option = button.getAttribute('data-insp-option');
+              button.setAttribute('aria-pressed', String(!ownLook && (option === choice.option ||
+                (option === 'Follow the template' && read(state.record, binding.path) === undefined))));
             });
           } else {
             var input = row.querySelector('[data-insp-input]');
+            var absent = input.querySelector('[data-insp-absent]');
             if (row.getAttribute('data-insp-type') === 'toggle') input.checked = value === true;
+            // The theme's own colour, not stored: "Theme: Page", not "Page".
+            else if (absent && absent.getAttribute('data-insp-colour') === value && read(state.record, binding.path) === undefined) input.value = absent.value;
             else input.value = String(value);
           }
         });

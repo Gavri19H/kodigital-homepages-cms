@@ -38,6 +38,7 @@ import type {
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { clearedByNull } from "../../../public/leadgen/look/write-through";
 import { rowRoles } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
@@ -1819,7 +1820,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     owner.paths = new Map();
     rebaseProvider(owner);
     return Promise.resolve().then(function () {
-      return owner.provider.write(change.record, change.paths);
+      var record = change.record;
+      // A page-frame setting stored as a look: a missing field is no reset to the server, null is (write-through.ts takeCleared).
+      if (owner.name === 'frame') change.paths.forEach(function (path) {
+        if (data.frameLooks.indexOf(path) === -1 || readPath(record, path) !== undefined) return;
+        if (record === change.record) record = cloneRecord(record);
+        writePath(record, path, null);
+      });
+      return owner.provider.write(record, change.paths);
     }).then(function () {
       owner.saving = null;
       report.saved.push(owner.name);
@@ -2275,7 +2283,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
-    presetLooks: presetLooks() });
+    presetLooks: presetLooks(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
 }
 
 export function entryForNode(

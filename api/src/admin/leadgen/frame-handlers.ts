@@ -60,7 +60,7 @@ import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, looklessChoice, shownField, takeFollows, writeFrameEdits,
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
@@ -169,7 +169,7 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
 
   const savedDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
   const projection = frameProjection(view, savedDefaults);
-  projection["frame_config"] = await frameLooksShown(c, funnel, stored, view);
+  await showFrameLooks(projection, c, funnel, stored, view);
   // Additive §3.6: a stored config's validation rows (e.g. the §4.4 manual-
   // logo warning, or drift errors the preflight also reports) surface on load
   // so the builder opens with the truth. NULL column = legacy → no rows.
@@ -231,13 +231,6 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     );
   }
 
-  // A cleared scalar control in the quote editor sends null. "Same" removes
-  // this optional phone override, keeping any other mobile settings.
-  if (isRecord(raw.mobile) && raw.mobile.progress_position === null) {
-    delete raw.mobile.progress_position;
-    if (Object.keys(raw.mobile).length === 0) delete raw.mobile;
-  }
-
   const themeJson = await frameLooksThrough(c, funnel, raw);
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
@@ -255,7 +248,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   const serialized = JSON.stringify(raw);
   if (funnel.frame_config_json === serialized && themeJson === undefined) {
     const projection = frameProjection(view, savedDefaults);
-    projection["frame_config"] = await frameLooksShown(c, funnel, raw, view);
+    await showFrameLooks(projection, c, funnel, raw, view);
     projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
     projection["bumped_variants"] = 0;
     return recordJson(c, serialized, projection, funnel.theme_json);
@@ -275,7 +268,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
 
   const projection = frameProjection(view, savedDefaults);
   const savedTheme = themeJson ?? funnel.theme_json;
-  projection["frame_config"] = await frameLooksShown(c, { ...funnel, theme_json: savedTheme }, raw, view);
+  await showFrameLooks(projection, c, { ...funnel, theme_json: savedTheme }, raw, view);
   // A versioned batch needs the accepted write-through for later edits and undo.
   if (themeJson !== undefined && wantsLookVersion(c)) projection["theme"] = parsedJsonRecord(themeJson);
   projection["problems"] = [...validation.problems, ...(projection["problems"] as Problem[])];
@@ -311,8 +304,9 @@ async function contradictedChoices(c: AdminContext, funnel: LeadgenFunnelRow, ra
 export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
   const stored = parsedJsonRecord(funnel.frame_config_json);
-  const follows = takeFollows(raw);
-  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(follows);
+  // A cleared control sends null ("Theme: Page", "Same", "Follow the template"): taken out here on either engine.
+  const cleared = takeCleared(raw);
+  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(cleared);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
   if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
   const through = edits.length
@@ -329,14 +323,17 @@ export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRo
 const otherFrameRows = MAP_ROWS.filter(row => row.binding?.owner === "frame" && !row.binding.owns?.includes("brand_logos.layout"));
 const frameLookRows = MAP_ROWS.filter(row => row.kind === "look" && row.role !== "" && row.binding?.owner === "frame");
 
-async function frameLooksShown(
-  c: AdminContext, funnel: LeadgenFunnelRow,
+// `unmatched_presets`: the controls whose own look is none of their options; it stays outside the frame config.
+async function showFrameLooks(
+  projection: Record<string, unknown>, c: AdminContext, funnel: LeadgenFunnelRow,
   stored: Record<string, unknown> | null,
   view: Record<string, unknown> | null,
-): Promise<Record<string, unknown> | null> {
-  const base = stored ?? {};
-  const shown = frameReadBack(view ?? base, parsedJsonRecord(funnel.theme_json)?.["looks"], otherFrameRows);
-  return shown === base || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true ? stored : shown;
+): Promise<void> {
+  const base = stored ?? {}, unmatched = new Set<string>();
+  const shown = frameReadBack(view ?? base, parsedJsonRecord(funnel.theme_json)?.["looks"], otherFrameRows, unmatched);
+  const shows = (shown !== base || unmatched.size > 0) && (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) === true;
+  projection["frame_config"] = shows && shown !== base ? shown : stored;
+  if (shows && unmatched.size) projection["unmatched_presets"] = [...unmatched];
 }
 
 // An applied template: `merged` was computed from `shown` (the frame with the funnel's looks read back). A look the
@@ -358,16 +355,7 @@ function templateLooksThrough(funnel: LeadgenFunnelRow, stored: Record<string, u
   return { frame: frameWithoutEchoes(stored, through?.frame ?? merged, nextTheme["looks"]),
     themeJson: through && JSON.stringify(nextTheme),
     // A choice without a look value ("Medium") is stored in the frame, but it is a look the person set all the same.
-    replaced: frameLookRows.filter(row => inFrame.includes(row) || (through && edits.some(edit => edit.row === row))).map(row => lookName(row.control)) };
-}
-
-/** A control's id in the words of its panel: "theme-progress/look/thickness" is "Progress thickness". */
-function lookName(control: string): string {
-  const [entry = "", ...path] = control.split("/");
-  const area = entry === "theme-frame" ? path[0]! : entry.replace("theme-", "");
-  const words = path.at(-1)!.replace(/-e-g-.*$/, "").replace(/-/g, " ");
-  const name = words.startsWith(area) ? words : `${area} ${words}`;
-  return name.charAt(0).toUpperCase() + name.slice(1);
+    replaced: frameLookRows.filter(row => inFrame.includes(row) || (through && edits.some(edit => edit.row === row))).map(row => settingName(row.control)) };
 }
 
 // {undo}: what an apply that replaced looks answered with. It puts the frame, the looks and the template back in one
