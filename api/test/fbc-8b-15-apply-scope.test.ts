@@ -314,7 +314,7 @@ describe.skipIf(!DatabaseSync)("saved page template scope", () => {
     ui.pickTemplate();
     await settle();
     expect(ui.field("#lg-tpl-apply-confirm-list").textContent)
-      .toContain("It replaces looks you set: Progress thickness. Undo brings them back.");
+      .toContain("It replaces looks you set: Header alignment, Progress thickness. Undo brings them back.");
     expect(stored()).toEqual(before);
     ui.field("#lg-tpl-apply-confirm-btn").click();
     await vi.waitFor(() => expect(ui.reload, ui.root.querySelector("#lg-tpl-apply-error")?.textContent).toHaveBeenCalledOnce());
