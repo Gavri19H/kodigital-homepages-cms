@@ -9,7 +9,7 @@ import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite
 type Obj = Record<string, any>;
 const SEND_ONLY = '{"display":"send_only","accept":{"kind":"any_ok"}}';
 const NEEDS = (name: string) => `"${name}" needs a price above 0 here. Type its price for this split, or give the offer a price.`;
-const NO_RATE = "There is no exchange rate for EUR yet, so this price would count as 0. Choose USD, or a currency with a rate.";
+const NO_RATE = "There is no exchange rate for EUR yet, so this price would count as 0. Choose USD, or ask for the rate to be added.";
 
 describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
   let db: SqliteDb, split: string;

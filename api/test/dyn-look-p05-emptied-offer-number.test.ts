@@ -187,6 +187,41 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       expect(await press()).toBe("Saved.");
       expect(row("leadgen_offers", offer)).toMatchObject({ bid_source: "response", cap_amount: 55 });
     });
+
+    it("a price in a currency without a rate: the sentence says what to do", { timeout: TIMEOUT }, async () => {
+      set({ static_bid_currency: "EUR", bid_source: "response" });
+      await open();
+      await how(1);
+      expect(await press()).toBe("Could not save: There is no exchange rate for EUR yet, so this price would count as 0. Choose USD, or ask for the rate to be added.");
+      expect(now().bid_source).toBe("response");
+      set({ static_bid_currency: "USD" });
+    });
+
+    it.each(["alone", "with the price"])("'What it sends' changed as raw text, its save refused, %s: Saved only when both are", { timeout: TIMEOUT }, async kind => {
+      await open();
+      const { page } = editor, save = page.locator("[data-insp-host-save]:visible").first();
+      expect(await save.isEnabled()).toBe(false);
+      await page.evaluate(name => {
+        const d = (globalThis as any).document, raw = d.getElementById("lg-schema-raw");
+        d.getElementById("lg-schema-advanced").open = true;
+        raw.value = JSON.stringify({ version: 1, root: { type: "object", children: [{ name, path: name, type: "string", source: "answer", internal_field: "zip" }] } });
+        d.getElementById("lg-schema-raw-apply").click();
+      }, kind === "alone" ? "zip" : "zip_code");
+      await expect.poll(() => save.isEnabled()).toBe(true);
+      expect(await page.locator("[data-insp-changes]").first().textContent()).toContain("What it sends");
+      if (kind !== "alone") await type(PRICE_BOX, "9");
+      const no = (route: any) => route.request().method() === "POST" ? route.fulfill({ status: 400, json: { error: "Not like this." } }) : route.fallback();
+      await page.route("**/payload-schemas", no);
+      try {
+        expect(await press()).toBe("Could not save: What it sends. The offer itself is saved; the reason is in the What it sends tab.");
+        expect(await save.isEnabled(), "still to be saved").toBe(true);
+      } finally { await page.unroute("**/payload-schemas", no); }
+      const sent = page.waitForResponse(reply => /payload-schemas$/.test(reply.url()) && reply.request().method() === "POST");
+      await save.click();
+      expect(await (await sent).text()).toContain('"version":');
+      await expect.poll(() => page.locator("[data-insp-host-status]:visible").first().innerText().catch(() => "")).toBe("Saved.");
+      if (kind !== "alone") expect(now().static_bid_value).toBe(9);
+    });
   });
 
   // The split's card look and the product offer send their older form the same way.

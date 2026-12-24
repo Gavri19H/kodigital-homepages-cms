@@ -3320,15 +3320,18 @@ const LG_EDITOR_SCRIPT = `
           var pb = window.lgPayloadBuilder;
           if (pb && pb.dirty()) {
             setStatus('Saving payload schema\\u2026');
-            pb.save(function (ok) {
-              if (!ok) {
-                setStatus('Offer saved \\u2014 payload schema NOT saved (see the What it sends tab)');
-                return;
-              }
-              setStatus('Saved');
-              window.setTimeout(function () { window.location.reload(); }, 600);
+            return new Promise(function (done) {
+              pb.save(function (ok) {
+                if (!ok) {
+                  setStatus('Offer saved \\u2014 payload schema NOT saved (see the What it sends tab)');
+                  done('What it sends. The offer itself is saved; the reason is in the What it sends tab.');
+                  return;
+                }
+                setStatus('Saved');
+                window.setTimeout(function () { window.location.reload(); }, 600);
+                done('');
+              });
             });
-            return '';
           }
           window.setTimeout(function () { window.location.reload(); }, 600);
           return '';

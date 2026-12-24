@@ -965,7 +965,7 @@ export const competesAtFixedPrice = (offer: Pick<FixedPrice, "status" | "bid_sou
 /** The auction counts a price in a currency without a rate as 0 (leadgen/fx.ts, onMissingRate "zero"). */
 async function unratedCurrency(db: D1Database, offer: FixedPrice): Promise<string | null> {
   if (!competesAtFixedPrice(offer) || (await normalizeToUsd(db, 1, offer.static_bid_currency)).usd !== null) return null;
-  return `There is no exchange rate for ${offer.static_bid_currency} yet, so this price would count as 0. Choose USD, or a currency with a rate.`;
+  return `There is no exchange rate for ${offer.static_bid_currency} yet, so this price would count as 0. Choose USD, or ask for the rate to be added.`;
 }
 
 // ---------------------------------------------------------------------------

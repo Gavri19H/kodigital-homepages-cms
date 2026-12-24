@@ -495,10 +495,12 @@ function nativeAfterHostScript(page: NativePage): string {
     var values = legacyFields().map(function (field) { return field.text; });
     return values.length + '|' + values.join('\u0001');
   }
+  // The lead offer's "What it sends" has its own store, and the older form's Save sends it too.
+  function treeChanged() { return !!(window.lgPayloadBuilder && window.lgPayloadBuilder.dirty()); }
   var legacyOpened = null, legacyOpenedFields = [];
   function legacyCheck() {
     if (legacyOpened === null) return;
-    var dirty = legacyState() !== legacyOpened;
+    var dirty = legacyState() !== legacyOpened || treeChanged();
     if (dirty === legacyDirty && !dirty) return;
     legacyDirty = dirty;
     if (inspector.refreshChanges) inspector.refreshChanges(true);
@@ -520,6 +522,7 @@ function nativeAfterHostScript(page: NativePage): string {
       var label = name(field.el) || 'A page setting';
       if (names.indexOf(label) === -1) names.push(label);
     });
+    if (treeChanged()) names.push('What it sends');
     return names.length ? names : ['A page setting'];
   }
   var summary = document.querySelector('[data-insp-changes]');
@@ -570,7 +573,7 @@ function nativeAfterHostScript(page: NativePage): string {
       if (refusal) throw new Error(refusal);
       legacyOpened = state;
       legacyOpenedFields = fields;
-      legacyDirty = legacyState() !== state;
+      legacyDirty = legacyState() !== state || treeChanged();
       if (inspector.refreshChanges) inspector.refreshChanges(true);
     });
   }
