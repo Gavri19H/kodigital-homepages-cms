@@ -72,6 +72,8 @@ export interface LookCssContext {
   phone?: true;
   /** The part has a maximum width of its own, also on an element that draws only the width. */
   ownMaxWidth?: boolean;
+  /** A level below sets the card's colour: a part's gradient without a start colour shows it through. */
+  cardFill?: boolean;
   /** A row or stack must cancel wrapping set by the base layout. */
   baseWrap?: boolean;
   /** The key is stored in this pass (base keys, or the @desktop / @phone twins without their suffix). */
@@ -117,6 +119,10 @@ const colour = (v: LookValue | undefined, missing = "currentColor", base = "tran
     : typeof v !== "string" ? missing : isFunnelColour(v) ? funnelColourCss(v) : v;
 // The card and its border use the same backing colour as cardTint in dynamic/l3/options.ts.
 const CARD_BASE = "var(--lg-dyn-role-card_background,#fff)";
+// A card gradient with only an end colour starts as the old card does (r6-p08/containers.ts cardDetails): with the theme's card
+// colour. A card with a colour of its own (l3/options.ts card_colour names its text box colours) shows that one through.
+const CARD_START = "var(--lg-dyn-role-card_background,var(--lg-card))";
+const OWN_CARD_COLOUR = ':where([style*="--lg-text-box-base"])';
 const curve = (v: LookValue) => Array.isArray(v) ? `cubic-bezier(${v.join(",")})` : String(v);
 const font = (v: LookValue) => isThemeRecordFontName(v) ? THEME_RECORD_FONT_STACKS[v] : "inherit";
 const one = (key: string, property: string, css: (v: LookValue) => string): Entry =>
@@ -151,11 +157,13 @@ export const LOOK_CSS_TABLE: {
         const out: Decl[] = [];
         if (c.has("box.fill.colour")) {
           const fill = colour(c.get("box.fill.colour"), "transparent", CARD_BASE);
-          out.push(["background-color", fill], ...visual(c, "chart_drawing", "--lg-dyn-visuals-fill", fill));
+          // A chart draws its area in this colour; the box around the drawing keeps its own background.
+          out.push(c.role === "chart_drawing" ? ["--lg-dyn-visuals-fill", fill] : ["background-color", fill]);
         }
         if (c.get("box.fill.type") === "gradient") {
+          const start = c.role === "info_card" && c.get("box.fill.colour2") !== undefined && !c.cardFill ? CARD_START : "transparent";
           out.push(["background-image", `linear-gradient(${Number(c.get("box.fill.angle") ?? 180)}deg, `
-            + `${colour(c.get("box.fill.colour"), "transparent", CARD_BASE)}, ${colour(c.get("box.fill.colour2"), "transparent", CARD_BASE)})`]);
+            + `${colour(c.get("box.fill.colour"), start, CARD_BASE)}, ${colour(c.get("box.fill.colour2"), "transparent", CARD_BASE)})`]);
         }
         return out;
       },
@@ -719,6 +727,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           hasCardBackground: opts.hasCardBackground,
+          cardFill: [levels?.saved, levels?.funnel].some(l => l?.info_card?.["box.fill.colour"] !== undefined),
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k, stored) && stored.has(k),
@@ -857,6 +866,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
     if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
     if (def.id === "list_icon" && el.sel.endsWith("> svg")) decls = tickDrawing(decls);
+    // The box around a chart only hands the label colour to the drawing: other words in it keep their own colour.
+    if (def.id === "chart_label" && /^div\.lg-dyn-visual--\w+$/.test(el.sel)) decls = decls.filter(([p]) => p !== "color");
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
@@ -898,7 +909,12 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       out.push(rule(forms(scope, row, partScope), [["--lg-progress-marker", marker]]));
     }
     const above = el.list === undefined ? undefined : decls.find(([p]) => p === "margin-top");
-    if (!above) { out.push(rule(forms(scope, el, partScope), decls)); continue; }
+    if (!above) {
+      out.push(rule(forms(scope, el, partScope), decls));
+      const image = def.id === "info_card" && decls.find(([p, v]) => p === "background-image" && v.includes(CARD_START));
+      if (image) out.push(rule(forms(scope, { ...el, sel: el.sel + OWN_CARD_COLOUR }, partScope), [[image[0], image[1].replace(CARD_START, "transparent")]]));
+      continue;
+    }
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
     // rows); the item keeps none, so an after value drawn on the container replaces it instead of adding to it.
     out.push(rule(forms(scope, el, partScope), decls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
