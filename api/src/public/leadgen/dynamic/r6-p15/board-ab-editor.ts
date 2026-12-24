@@ -253,7 +253,8 @@ function selectedFunnel() {
     return funnel;
   });
 }
-function addVersion(slot) {
+// say(words): they stay when the button goes.
+function addVersion(slot, say) {
   var status = element(slot, 'p'); status.setAttribute('role', 'status');
   status.textContent = 'Add version B to choose the look visitors assigned to it see.';
   var add = button(slot, 'Add a version', function() {
@@ -262,13 +263,16 @@ function addVersion(slot) {
     // One request makes the version, the shares and the running test, or none of them. Whatever it answers, also nothing, the
     // funnel is read again: what is there now decides.
     selectedFunnel().then(function(funnel) {
-      var arms = funnel.variants.filter(function(v) { return v.status === 'active'; }), problem = null;
+      var arms = funnel.variants.filter(function(v) { return v.status === 'active'; }), problem = null, mine = null;
       if (!arms.length) throw new Error('The funnel has no active version to copy.');
       var made = arms.length > 1 ? Promise.resolve() : request(api + 'variants/' + encodeURIComponent(arms[0].public_id) + '/fork', 'POST',
-        { arm: { share_bp: 5000, start: true } }).catch(function(error) { problem = error; });
+        { arm: { share_bp: 5000, start: true } }).then(function(made) { mine = made.public_id; }, function(error) { problem = error; });
       return made.then(function() { return request(abUrl); }).then(function(ab) {
         // A broken connection, or a reply that is no reply, has no words for a person.
         if (!ab.arm && problem) throw problem.name === 'Error' ? problem : new Error('Version B was not added. Try again.');
+        // Whose version is it? Without an answer nobody can tell; one that this press did not make is another window's.
+        say(!ab.arm || ab.arm === mine ? '' : problem && problem.name !== 'Error' ? 'Version B is here now. The server’s answer was lost, so another window may have added it.'
+          : 'Version B was already added in another window.');
         return ab;
       });
     }).then(function(ab) {
@@ -317,7 +321,7 @@ inspector.widget('r6-p15-2', {
         }).catch(function(error) { slot.status.textContent = error.message; });
       });
       slot.status = element(slot, 'p'); slot.status.setAttribute('role', 'status');
-      slot.addVersion = element(slot, 'div'); addVersion(slot.addVersion);
+      slot.addVersion = element(slot, 'div'); addVersion(slot.addVersion, function(words) { slot.status.textContent = words; });
     } else if (path !== 'verticals_json') {
       slot.input = element(slot, 'select', path === 'theme_id' ? 'Version B uses theme' : 'Version B uses page frame');
       slot.input.className = 'form-select';

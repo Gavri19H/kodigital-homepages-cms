@@ -4786,6 +4786,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       if (!res.ok) { showMsg('lg-quote-error', sharesError(res.body, 'Allocation save failed')); return false; }
       // Shares typed while the save was on its way are not stored: the page still asks before they are lost.
       allocDirty = JSON.stringify(typedShares()) !== JSON.stringify(shares);
+      // What a field was sent as is what it goes back to: its value attribute, which typing never changes.
+      var inputs = allocInputs(), i;
+      for (i = 0; i < inputs.length; i++) { inputs[i].setAttribute('value', String(shares[inputs[i].getAttribute('data-variant-id')] / 100)); }
       var status = root.querySelector('[data-ab-status="running"]');
       if (status && res.body.running_revision) { status.textContent = 'Running · rev ' + res.body.running_revision; }
       showMsg('lg-quote-ok', allocDirty ? 'Allocations saved. What you typed since then is not saved yet.' : 'Allocations saved.');
