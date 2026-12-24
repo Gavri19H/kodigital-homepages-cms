@@ -226,6 +226,7 @@ const media: DynInspectorGroup = {
         root.querySelector('button').onclick = function () {
           openMediaPicker({
             input: file,
+            kind: 'video',
             onpick: function () { file.dispatchEvent(new Event('change', { bubbles: true })); }
           });
         };

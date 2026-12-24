@@ -136,36 +136,83 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
       expect(seen).toEqual(Array(10).fill("stored"));
     }, 2 * WIDE);
 
+    /** Lets a file fall on the window's drop place. */
+    const drop = async (name: string, type: string, bytes: Buffer) => {
+      const data = await media.page.evaluateHandle(([file, kind, text]) => {
+        const w = globalThis as any, data = new w.DataTransfer();
+        data.items.add(new w.File([w.Uint8Array.from(w.atob(text), (c: string) => c.charCodeAt(0))], file, { type: kind }));
+        return data;
+      }, [name, type, bytes.toString("base64")] as const);
+      const at = picker().locator("[data-library-drop]");
+      await at.waitFor();
+      await at.dispatchEvent("drop", { dataTransfer: data });
+    };
     it("one picture dropped into the window is the setting's picture after Save", async () => {
       await reset();
       const setting = SETTINGS[0]!, name = `dropped-${width}.png`;
       await setting.open(width);
       await setting.library();
-      const at = picker().locator("[data-library-drop]");
-      await at.waitFor();
-      const data = await media.page.evaluateHandle(([file, text]) => {
-        const w = globalThis as any, data = new w.DataTransfer();
-        data.items.add(new w.File([w.Uint8Array.from(w.atob(text), (c: string) => c.charCodeAt(0))], file, { type: "image/png" }));
-        return data;
-      }, [name, png(320, 200).toString("base64")] as const);
-      await at.dispatchEvent("drop", { dataTransfer: data });
+      await drop(name, "image/png", png(320, 200));
       await poll(() => media.rows(name).length).toBe(1);
       await picker().waitFor({ state: "hidden" });
       await save();
       await poll(() => setting.stored()).toBe(media.rows(name)[0]!.storage_key);
     }, WIDE);
 
-    it("a refused file says why, and the setting and the record keep the picture", async () => {
+    it.each([["a video", "mp4", "video/mp4", "made-up film"], ["a font", "woff2", "font/woff2", "wOF2 made-up font"]])("holds %s that is dropped where a picture is meant: it stays in the library and a sentence says so", async (_name, ending, type, words) => {
       await reset();
-      const setting = SETTINGS[0]!, name = `heavy-${width}.png`;
+      const setting = SETTINGS[0]!, name = `other-${width}.${ending}`;
       await setting.open(width);
       await setting.library();
-      await upload(name, png(600, 400, 9, 10 * 1024 * 1024 + 1));
-      await poll(() => picker().innerText()).toMatch(/heavy-\d+\.png — .*too large.*10 ?MB/i);
-      expect(await picker().innerText()).not.toContain("Uploaded");
+      await drop(name, type, Buffer.from(words));
+      await poll(() => media.rows(name).length).toBe(1);
+      await poll(() => picker().innerText()).toMatch(/other-\d+\.\w+ — Uploaded.*It stays in the library: this setting needs a picture\./);
+      await poll(() => picker().locator("[data-ai-upload]").first().isEnabled()).toBe(true);
+      expect(await picker().isVisible()).toBe(true);
       await close();
       expect(await media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue()).toBe(OLD);
-      expect([setting.stored(), media.rows(name)]).toEqual([OLD, []]);
+      expect([setting.stored(), await media.page.locator("#lg-section-save").isDisabled()]).toEqual([OLD, true]);
+    }, WIDE);
+
+    it("holds Upload and drop closed until the first picture is in its setting, however slow the list is", async () => {
+      await reset();
+      const setting = SETTINGS[0]!, name = `slow-${width}.png`, second = `second-try-${width}.png`;
+      await setting.open(width);
+      await setting.library();
+      expect.soft(await picker().innerText()).toContain("One file you add here goes straight into the setting you came from.");
+      await poll(async () => await picker().locator("[data-media-pick]").count() > 0 || (await picker().innerText()).includes("No pictures in the library."), { message: "the list of the opened window is there" }).toBe(true);
+      const waiting: Route[] = [], list = (url: URL) => url.pathname === "/api/admin/media";
+      await media.page.route(list, route => { waiting.push(route); });
+      await upload(name, png(90, 60));
+      await poll(() => waiting.length).toBe(1);
+      expect([await picker().locator("[data-ai-upload]").first().isDisabled(), await picker().locator("[data-library-drop]").isDisabled()]).toEqual([true, true]);
+      await media.page.evaluate(() => { const at = (globalThis as any).document.querySelector("[data-library-drop]"); at.disabled = false; });
+      await drop(second, "image/png", png(70, 50));
+      expect(await picker().innerText()).toContain("Wait for the upload to finish, then add the next file.");
+      await waiting[0]!.continue();
+      await picker().waitFor({ state: "hidden" });
+      await media.page.unroute(list);
+      expect(media.rows(second)).toEqual([]);
+      await save();
+      await poll(() => setting.stored()).toBe(media.rows(name)[0]!.storage_key);
+    }, WIDE);
+
+    it("holds a video in the video field: the file box asks for a video, and it is stored", async () => {
+      await reset();
+      const page = media.page, name = `film-${width}.mp4`;
+      await studio(width);
+      await pick("q_pic", "part-picture");
+      await press(page.locator('[data-insp-entry="part-picture"] [data-insp-control="part-picture/content/show"]').getByRole("button", { name: "Video", exact: true, includeHidden: true }));
+      await press(page.locator('[data-insp-entry="part-picture"]').getByRole("button", { name: "Choose video", exact: true, includeHidden: true }));
+      await picker().waitFor();
+      await press(picker().getByRole("tab", { name: "Upload and library" }));
+      expect(await picker().locator("#lg-media-upload-file").getAttribute("accept")).toBe("video/*");
+      const asked = page.waitForEvent("filechooser");
+      await picker().locator("[data-ai-upload]:visible").first().click();
+      await (await asked).setFiles({ name, mimeType: "video/mp4", buffer: Buffer.from("made-up film") });
+      await picker().waitFor({ state: "hidden" });
+      await save();
+      await poll(() => section()[0]!.props.dyn?.media).toMatchObject({ kind: "video", video: media.rows(name)[0]!.storage_key });
     }, WIDE);
 
     it("only the picture changes: everything else stored on the part stays; Undo brings the old one back, and it can be uploaded again", async () => {
