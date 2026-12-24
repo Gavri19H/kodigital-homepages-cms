@@ -157,6 +157,7 @@ import {
   type EffectiveFrameConfig, type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
+import { carriedThemeProblems, readThemeForDisplay } from "../../public/leadgen/designs/theme-display";
 import {
   contrastRatioAA,
   editorThemeJson,
@@ -2192,6 +2193,14 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
   return retryCloneIdConflict(c, () => copyQuote(c, src, name, copySections));
 }
 
+// Duplication inserts the source theme_json verbatim. Check every copy before starting the batch.
+function checkCopiedTheme(c: AdminContext, funnel: LeadgenFunnelRow): Response | undefined {
+  if (funnel.theme_json == null) return;
+  const problems = carriedThemeProblems(parseJsonColumn(funnel.theme_json));
+  // Both duplicate actions display error without reading problems.
+  if (problems.length) return c.json({ error: problems.map(p => p.message).join(" "), problems }, 400);
+}
+
 async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, copySections: boolean): Promise<Response> {
   ensureDynamicRegistered();
   const [funnels, sharedPages, settingsTable] = await Promise.all([
@@ -2200,6 +2209,10 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
     c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
       .bind("leadgen_dyn_quote_settings").first(),
   ]);
+  for (const funnel of funnels) {
+    const refusal = checkCopiedTheme(c, funnel);
+    if (refusal) return refusal;
+  }
   const sources = await Promise.all(funnels.map(async funnel => {
     const rows = await readActiveFunnelVariants(c.env.DB, funnel.id);
     const variants = await Promise.all(rows.map(async variant => ({
@@ -2674,6 +2687,8 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
 export async function duplicateFunnelHandler(c: AdminContext): Promise<Response> {
   const src = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (src === null) return c.json({ error: "Not Found" }, 404);
+  const refusal = checkCopiedTheme(c, src);
+  if (refusal) return refusal;
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["funnel_name"]) ?? `${src.funnel_name} (copy)`;
 
@@ -6547,7 +6562,7 @@ async function composedVariantPreviewResponse(
     } else if (!isRecord(raw)) {
       fields["draft_theme"] = "draft_theme must be a JSON object or null";
     } else {
-      const v = validateTheme(raw);
+      const v = readThemeForDisplay(raw);
       problems.push(...v.problems);
       if (v.theme !== null) draftTheme = raw;
     }

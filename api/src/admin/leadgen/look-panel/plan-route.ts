@@ -27,6 +27,9 @@ import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/preced
 import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, dropEmptiedGroups, removeLeaf, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
+import type { LeadgenFunnelRow } from "../db-types";
+import { frameVersion, prepareFunnelTheme } from "../frame-handlers";
+import { frameThemeTag, LOOK_VERSION } from "../record-etag";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
@@ -49,7 +52,7 @@ export const CARDS_NOTE = "From this funnel's Cards setting. Reset removes it th
 export const NO_FUNNEL_REFUSAL = "No funnel uses this section yet, so the looks of its parts can't be changed here.";
 
 /** A funnel's stored looks as the funnel scope reads them; null when the funnel is not found. */
-async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: number; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks; shadow: Shadows } | null> {
+async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: LeadgenFunnelRow; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks; shadow: Shadows } | null> {
   const funnel = await resolveFunnelRow(c.env.DB, idParam);
   if (funnel === null) return null;
   const id = funnel.public_id;
@@ -72,7 +75,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: nu
   }
   const under = withFunnelOwnValues(record, rest);
   return {
-    rowId: funnel.id, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
+    row: funnel, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     shadow: resolveTokens(getFunnelDesign(null), theme as ThemeJson, null, saved).design.shadow,
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
@@ -128,6 +131,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   // The stored records of the scope, read here (never from the browser).
   let engine: Engine | null = null;
   let current: unknown;
+  let opened: LeadgenFunnelRow | undefined;
   let src: StoredLooks;
   /** Part scope: the part's own level alone (values) and every level but the part's (grey). */
   let own: StoredLooks | undefined, grey: StoredLooks | undefined;
@@ -152,7 +156,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   } else if (scope === "funnel") {
     const funnel = await readFunnel(c, id);
     if (funnel === null) return c.json({ error: "Not Found" }, 404);
-    ({ id, engine, current, src, shadow } = funnel);
+    ({ id, engine, current, src, shadow, row: opened } = funnel);
     levels = {
       own: { funnelTheme: src.funnelTheme, old: { funnel: src.old?.funnel }, rows: MAP_ROWS },
       below: funnel.below,
@@ -184,7 +188,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (funnelRef !== null && funnel === null) {
       return c.json({ error: funnelId === undefined ? "The funnel that uses this section could not be read." : "Not Found" }, 404);
     }
-    if (funnel !== null && !placing.includes(funnel.rowId)) {
+    if (funnel !== null && !placing.includes(funnel.row.id)) {
       return bad("funnelId", "This funnel does not use this section: name a funnel the section is placed in (funnelId).");
     }
     // The section save writes a part's look only when at least one funnel uses the section and every one of them runs
@@ -226,6 +230,16 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);
+      }
+      // The panel sends the two requests in order. Keep the opened frame bytes
+      // and advance only the theme that our first, conditional PUT will store.
+      const [theme, frame] = requests;
+      if (opened && theme && frame && isObj(theme.body)) {
+        const prepared = await prepareFunnelTheme(c, opened, theme.body);
+        if (prepared instanceof Response) return prepared;
+        const version = frameVersion(opened.frame_config_json, opened.theme_json);
+        theme.headers = { ...LOOK_VERSION, "If-Match": frameThemeTag(version)! };
+        frame.headers = { ...LOOK_VERSION, "If-Match": frameVersion(opened.frame_config_json, prepared.serialized) };
       }
       reply["requests"] = requests;
       if (refused.length) reply["refused"] = refused;

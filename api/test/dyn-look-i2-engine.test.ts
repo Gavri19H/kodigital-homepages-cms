@@ -1238,8 +1238,7 @@ describe("save paths", () => {
     }],
   );
 
-  // Slice 3.1f (S0 X26): the saved template DELETE, for a template used only as its quote's default (the in-use refusal
-  // counts only funnels' and versions' own templates); and the A/B test start / stop, left unguarded.
+  // S0 X26: the engine refusal comes before the quote-default in-use refusal.
   // Each active version's engine, read as the engine route reads the served one: the section preview framed by that
   // version (resolveSectionPreviewFrame: its live config, saved theme, template and the marker), whose newer-engine page
   // gets the touch-safe answer hover. Outside a running test only the first version is served, so its page is the only one.
@@ -1274,21 +1273,29 @@ describe("save paths", () => {
       return refusedDefault(older, "newer", () => adminCall("DELETE", "/frame-template-records/" + template));
     }],
   );
+  // S0 24 Dec: the old "deleted as today" expectation passed only because the test database had foreign keys off.
+  it("frame template DELETE (quote default with built-in progress) -> in use, nothing stored, no engine changes", async () => {
+    plant.guardOff = false;
+    freshDb();
+    drawnWithQuoteDefault(older);
+    const template = templateCopy();
+    storeQuoteDefault(older, template);
+    const before = await engines();
+    const rows = storedRows();
+    const defaults = quoteDefaults();
+    const quote = quoteOf(older);
+    const reply = await adminCall("DELETE", "/frame-template-records/" + template);
+    expect(reply.status).toBe(409);
+    expect(reply.json).toMatchObject({
+      error: expect.stringContaining("in use"),
+      in_use: { quotes: [{ public_id: quote.public_id, name: quote.quote_name }] },
+    });
+    expect(storedRows()).toBe(rows);
+    expect(quoteDefaults()).toBe(defaults);
+    expect(await engines()).toEqual(before);
+  }, 120_000);
+
   ordinary.push(
-    ["frame template DELETE (its quote's default template, with a built-in progress style, deleted as today)", async () => {
-      drawnWithQuoteDefault(older);
-      const template = templateCopy();
-      storeQuoteDefault(older, template);
-      const problems: string[] = [];
-      problems.push(...await accepted(async () => {
-        const reply = await adminCall("DELETE", "/frame-template-records/" + template);
-        if (JSON.stringify(reply.json) !== JSON.stringify({ ok: true, id: template, public_id: "lgft_" + "I2DEFAULTCOPY".padEnd(26, "0"),
-          deleted: true })) problems.push(`answered ${JSON.stringify(reply.json)}`);
-        return reply;
-      }));
-      if (db.prepare("SELECT id FROM leadgen_frame_templates WHERE id = ?").get(template)) problems.push("template still stored");
-      return problems;
-    }],
     // S0 X26: unguarded. Start / stop choose between stored versions; no version's own engine inputs change.
     ["A/B test start and stop (unguarded) on a funnel whose two active versions draw with different engines", async () => {
       const problems: string[] = [];
@@ -1447,6 +1454,15 @@ describe("save paths", () => {
       it(`${route} without its guard call: the ${direction} case catches the switch`, async () => {
         freshDb();
         plant.guardOff = true;
+        if (route === "frame template DELETE") {
+          // The second guard still blocks deletion. The very same X26 assertion must reject its 409.
+          const quote = quoteOf(older);
+          await expect(run()).rejects.toMatchObject({
+            expected: { error: "This save would switch the funnel's engine" },
+            actual: { error: expect.stringContaining("in use. Choose another default template first in these quotes: " + quote.quote_name) },
+          });
+          return;
+        }
         const problems = await run();
         expect(problems.some(problem => problem.startsWith("answered 2"))).toBe(true);
         expect(problems.some(problem => / -> /.test(problem))).toBe(true);

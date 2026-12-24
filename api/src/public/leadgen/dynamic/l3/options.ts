@@ -362,7 +362,7 @@ const compareSettings = optionGroup<CompareOptions>(
       report("", "Choose a picture as the image source before using Compare.");
       return undefined;
     }
-    if (!isMediaKey(fields.right)) {
+    if (!isMediaKey(fields.right) || !/\.(?:jpe?g|png|webp|svg|gif|avif)$/i.test(fields.right)) {
       report("right", "Choose the right picture for Compare.");
       return undefined;
     }
