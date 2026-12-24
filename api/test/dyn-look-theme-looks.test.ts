@@ -188,7 +188,7 @@ describe("saved theme looks (themes PATCH / POST)", () => {
     const id = themeIds[0]!;
     const kept = store.get(THEMES_KEY);
     const cases: [unknown, string, RegExp][] = [
-      [{ headline: { "box.border.width": 99 } }, "looks.headline.box.border.width", /from 0 to 20/],
+      [{ headline: { "box.border.width": 99 } }, "looks.headline.box.border.width", /from 0 to 24/],
       [{ nowhere: { "box.fill.colour": "#112233" } }, "looks.nowhere", /not a known page element/],
       [{ headline: { "box.wobble": 1 } }, "looks.headline.box.wobble", /not a known look setting/],
       ["red", "looks", /set of page elements/],
@@ -288,7 +288,7 @@ describe("the funnel's own looks (PUT /funnels/:id/theme {looks})", () => {
       const before = row(f);
       const reply = await putTheme(f, { looks: { headline: { "box.border.width": 99 } } });
       expect(reply.status).toBe(400);
-      expect((reply.json.fields as Obj)["looks.headline.box.border.width"]).toMatch(/from 0 to 20/);
+      expect((reply.json.fields as Obj)["looks.headline.box.border.width"]).toMatch(/from 0 to 24/);
       const full = await putTheme(f, { theme_json: { ...(parse(before) as Obj ?? {}), looks: { nowhere: {} } } });
       expect(full.status).toBe(400);
       expect((full.json.fields as Obj)["looks.nowhere"]).toMatch(/not a known page element/);

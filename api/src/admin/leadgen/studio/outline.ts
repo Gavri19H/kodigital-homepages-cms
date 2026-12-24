@@ -1,5 +1,6 @@
 import { OUTLINE_NAME_MAX_LENGTH } from "../../../public/leadgen/dynamic/keys/2";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { tapLabels } from "../dynamic/l4/button-inspector";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 import { TYPE_MAPS } from "../inspector/spec";
@@ -9,14 +10,9 @@ import { ANSWER_TOAST_TYPES } from "./add-part";
 import { messagesCss, messagesScript } from "./messages";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
-// The approved prototype's plain part names, by catalogue name. A name the catalogue already gives is used as it is.
-const PLAIN_NAMES: Record<string, string> = {
-  "Headline": "Title", "Subheadline": "Subtitle", "Picture answers": "Picture cards", "Slides (carousel)": "Slides",
-  "Fold-out (FAQ)": "Fold-out list", "Sticky area": "Sticky bar", "Group (stack)": "Group", "Rating": "Stars",
-  "Legal line": "Fine print", "Bars chart": "Bar chart", "Plan cards": "Checkout", "Divider / spacer": "Spacer",
-  "Icon list / benefits list": "Icon list", "Trust badges and logo strip": "Trust badges", "Highlight / big stat": "Highlight",
-  "Tick box (consent)": "Tick box",
-};
+// The approved prototype's plain part names stand in the catalogue. Plan cards keeps its own name there, because Add part
+// offers it beside Checkout; in Layers both are the prototype's one Checkout.
+const PLAIN_NAMES: Record<string, string> = { "Plan cards": "Checkout" };
 
 // Project the inspector's type map into the labels needed by the rail, with the
 // rules of resolveEntry (inspector/engine.ts): equality before presence, then the
@@ -254,8 +250,13 @@ export const module: StudioModule = {
       return name;
     }
     // The panel's title says the same name as the row.
+    window.__studio.partTitle = function (node) {
+      var name = plainName(node, entryName(node)), words = wordsText(rowWords(node, name)).replace(valueToken, 'Value');
+      return words ? name + ' · ' + words : name;
+    };
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
+      if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');
       var input = document.getElementById(bind === 'section_subheadline' ? 'lg-section-subheadline' : 'lg-section-headline');
       return input ? input.value : studio.state()[bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text'];
     }
@@ -278,10 +279,16 @@ export const module: StudioModule = {
     }
     // The grey words after the name: the operator's own name, a short fact, or the first words. Each piece keeps
     // its node: a value's name is found through it.
+    var buttonActs = ${jsonForScriptTag(tapLabels)};
     function rowWords(node, name) {
       var props = node.props || {}, dyn = dynOf(node), kids = Array.isArray(node.children) ? node.children.length : 0;
       function fact(text) { return [{ text: String(text), node: node }]; }
       if (outlineName(node)) return fact(outlineName(node));
+      // A button is told apart by what it says and, unless that is the next screen, by what it does.
+      if (node.type === 'ContinueButton') {
+        var says = (ownText(node)[0] || {}).text || 'Continue', act = dyn.button_action && dyn.button_action.do;
+        return fact(act && act !== 'continue' && own(buttonActs, act) ? says + ' · ' + buttonActs[act] : says);
+      }
       if (name === 'Stars') return props.stars ? fact(props.stars) : [];
       if (name === 'Slides' && dyn.show_as && dyn.show_as.autoplay_s) return fact(kids + ' · every ' + dyn.show_as.autoplay_s + ' s');
       if (name === 'Sticky bar') return fact((dyn.stick && dyn.stick.to) || '');
@@ -1164,7 +1171,13 @@ export const module: StudioModule = {
     function duplicatePage(page) {
       // The same section can occur in several slots, cases and allocations.
       // The duplicate route returns both identities of its source (sections-handlers.ts:1921).
-      if (!retryCopy || retryCopy.pageId !== page.page_id) retryCopy = { pageId: page.page_id, refs: Object.create(null), names: [] };
+      if (!retryCopy || retryCopy.pageId !== page.page_id) retryCopy = {
+        pageId: page.page_id, refs: Object.create(null), names: [],
+        // One id and the whole list: the copies name each other's new questions (section-copy-identity.ts).
+        sent: { copy_id: (Math.random().toString(36) + '0000000').slice(2, 8), with: page.slots.flatMap(function (slot) {
+          return slot.candidates.map(function (candidate) { return candidate.section_id; });
+        }) }
+      };
       var copies = retryCopy;
       var chain = Promise.resolve();
       page.slots.forEach(function (slot) {
@@ -1173,7 +1186,7 @@ export const module: StudioModule = {
           chain = chain.then(function () {
             if (own(copies.refs, id)) return;
             return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(id) + '/duplicate', {
-              method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}'
+              method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(copies.sent)
             }).then(readScreenWrite).then(function (copy) {
               if (!copy.public_id || copy.public_id === id || !copy.duplicated_from || copy.duplicated_from.public_id !== id) {
                 throw new Error('Could not identify the copied section.');
@@ -1830,6 +1843,8 @@ export const module: StudioModule = {
     function refusalIssues(body, content) {
       var fields = body.fields || {};
       var keys = Object.keys(fields);
+      // The sentence and its button stand under Save; the list of checks only names the reason and leads there.
+      if (body.fix_url) return [{ level: 'block', field: '', qid: null, message: 'Not saved: a funnel still runs the older engine.', fix_url: body.fix_url }];
       if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
       return keys.map(function (field) {
         var part = partForField(content, field);
@@ -1869,7 +1884,7 @@ export const module: StudioModule = {
         var rows = rowsByPath[issue.path];
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
         var text = issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
-        if (!rows) { messages.push(text); return; }
+        if (!rows) { if (!issue.fix_url) messages.push(text); return; }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
           mark.setAttribute('data-outline-issue', '');
@@ -1928,6 +1943,16 @@ export const module: StudioModule = {
       Promise.resolve().then(syncHistory);
     }
     studio.on('change', change);
+    // A title typed in a panel waits there for Save; its row follows every key. The box for a part's name stands
+    // in this list and is no title: drawing the list anew would take the box away under the first letter.
+    function titlesNow() { return [boundText('section_headline'), boundText('section_subheadline')].join('\n\n'); }
+    var drawnTitles = titlesNow();
+    document.addEventListener('input', function (event) {
+      if (studio.titleText && !event.target.closest('[data-outline-name-editor]')) Promise.resolve().then(function () {
+        var titles = titlesNow();
+        if (titles !== drawnTitles) { drawnTitles = titles; refreshParts(studio.state()); }
+      });
+    });
     var saveButton = document.getElementById('lg-section-save');
     if (saveButton) {
       saveButton.addEventListener('click', function (event) {

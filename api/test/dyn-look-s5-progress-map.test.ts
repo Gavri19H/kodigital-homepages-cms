@@ -6,13 +6,13 @@ import { lookKeyOffered, validateLook } from "../src/public/leadgen/look/shape";
 
 const rows = rowsFor("theme-progress");
 
-it("classifies all 25 progress controls and requires a mapping for every unblocked visual", () => {
+it("classifies all 26 progress controls and requires a mapping for every unblocked visual", () => {
   const content = ["style/step-names-named-steps", "style/marker-icon-on-track", "style/marker-image"];
   const behaviour = [
     "style/style", "style/fills-by", "style/count-the-current-screen-as-done",
     "look/track-same-colour-as-chart-colours-track", "look/stays-on-top-while-scrolling",
   ];
-  expect(rows).toHaveLength(25);
+  expect(rows).toHaveLength(26);
   const unresolved = [
     {
       control: "theme-progress/style/step-look", role: "progress_row", kind: "", look: [], look_kind: "",
@@ -30,15 +30,11 @@ it("classifies all 25 progress controls and requires a mapping for every unblock
       control: "theme-progress/style/step-labels", role: "progress_label", kind: "", look: [], look_kind: "",
       why: "X20: progress.ts:96 creates one centred label above the segments (v1 key absent: place.variant)",
     },
-    {
-      control: "theme-progress/look/width", role: "progress_row", kind: "", look: [], look_kind: "",
-      why: "X20: old Full width = max-width 100%; the shape has no percentage cap",
-    },
   ];
   const unresolvedControls = new Set(unresolved.map(row => row.control));
   expect(rows.filter(row => unresolvedControls.has(row.control))).toMatchObject(unresolved);
   const width = rows.find(row => row.control === "theme-progress/look/width");
-  expect(width?.options).toEqual({});
+  expect(width).toMatchObject({ role: "progress_row", kind: "look", look: ["size.row_width"], look_kind: "value", options: {} });
   expect(width).not.toHaveProperty("companions");
   for (const row of rows) {
     const id = row.control.slice("theme-progress/".length);
@@ -88,7 +84,7 @@ it("projects pinned and label states while the script owns weight and the chart 
   const label = effectiveLook("progress_label", src);
   expect(row).toEqual({
     "place.region": "in_card", "place.region@phone": "top",
-    "place.left": "auto", "place.right": 0, "text.align": "right",
+    "place.left": "auto", "place.right": 0, "text.align": "right", "size.row_width": "full",
     "state.stuck.min_height": 48, "state.stuck.above": 0, "state.stuck.pad_y": 6,
   });
   expect(label).toEqual({
@@ -98,7 +94,8 @@ it("projects pinned and label states while the script owns weight and the chart 
   expect(lookKeyOffered("progress_label", "text.weight")).toBe(false);
   expect(effectiveLook("progress_label", { rows })).toEqual({});
   expect(markupRecord({ progress: { style: frame.progress.style } }, { progress_row: row, progress_label: label }, rows)).toEqual({
-    progress: { style: "dyn_sections", position: "in_card", show_label: false }, mobile: frame.mobile,
+    // The Full width takes the place of a number the page template may hold (header piece, S0 rows 3052 and 3053).
+    progress: { style: "dyn_sections", position: "in_card", show_label: false, width: "full", width_desktop_px: null }, mobile: frame.mobile,
   });
   expect(effectiveLook("progress_fill", src)).toEqual({ "box.fill.colour": "#345678" });
   expect(rows.find(r => r.binding.path === "dyn.visuals.track")).toMatchObject({

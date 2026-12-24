@@ -5,11 +5,12 @@
 // included) and frame_config_json with its saved theme (scope "funnel", D9/B3: the funnel's own looks beside theme_id);
 // or (scope "part", CR-S6-11) the section (targetId) and its part `part: { partType, partIndex }` (the partIndex-th
 // node of that type, document order), with the funnel it is edited in (funnelId; absent = the one funnel placing the
-// section) — and answers { scope, targetId, engine, part?, funnelId?, role?, model?, values?, grey?, sources?, requests? }.
+// section) — and answers { scope, targetId, engine, part?, funnelId?, role?, model?, values?, grey?, sources?, notes?, requests? }.
 // engine = the funnel's page engine (null for a saved theme or a section no funnel places); with `role`: the panel model,
 // values = effectiveLook at that scope (part: the part's own keys and old fields only), grey (part only) = what the part
 // draws without its own values (funnel's own > saved theme), sources = lookSources over every level; with `changes`:
-// requests from saveLooks and any refused settings. The browser sends them in order (a part save carries the revision
+// requests from saveLooks and any refused settings. notes = a sentence per value the funnel's Cards settings supply.
+// The browser sends them in order (a part save carries the revision
 // as If-Match). An older-engine funnel's looks are not edited: changes there are refused (409).
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
 import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
@@ -21,13 +22,19 @@ import {
 } from "../../../public/leadgen/look/index";
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
+import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/precedence";
+import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
+import { partReadBack } from "../../../public/leadgen/look/write-through";
+import type { LeadgenFunnelRow } from "../db-types";
+import { frameVersion, prepareFunnelTheme } from "../frame-handlers";
+import { frameThemeTag, LOOK_VERSION } from "../record-etag";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
-import { funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
-import { lookPanelRole } from "./model";
+import { draftAsStored, funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
+import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from "./model";
 
 type Obj = Record<string, unknown>;
 type Engine = "dyn" | "classic";
@@ -38,11 +45,13 @@ const TARGET: Readonly<Record<LookScope, string>> = { theme: "saved theme", funn
 
 /** Plain-English refusal of an edit on an older-engine funnel (the panel shows the same words, panel.ts). */
 export const OLDER_ENGINE_REFUSAL = "This funnel runs on the older page engine, which does not draw looks, so its looks can't be changed here.";
+/** Beside a Column value that a Cards setting of the funnel supplies: what Reset does, said before the press. */
+export const CARDS_NOTE = "From this funnel's Cards setting. Reset removes it there too.";
 /** Part scope: no funnel uses the section, so the section save writes no part look (sectionOnNewerEngine). */
 export const NO_FUNNEL_REFUSAL = "No funnel uses this section yet, so the looks of its parts can't be changed here.";
 
 /** A funnel's stored looks as the funnel scope reads them; null when the funnel is not found. */
-async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: number; id: string; engine: Engine; current: Obj; src: StoredLooks } | null> {
+async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: LeadgenFunnelRow; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks } | null> {
   const funnel = await resolveFunnelRow(c.env.DB, idParam);
   if (funnel === null) return null;
   const id = funnel.public_id;
@@ -56,19 +65,24 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: nu
   // D9/B3: the saved theme with the funnel's own values beside theme_id on top (what this funnel draws).
   const saved = withFunnelOwnValues(savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId), theme);
   return {
-    rowId: funnel.id, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
+    row: funnel, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
-      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: MAP_ROWS,
+      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks, MAP_ROWS, looksOf(theme), theme),
     },
+    below: { savedTheme: looksOf(saved), ...(saved && { old: { theme: { theme: saved } } }), rows: MAP_ROWS },
   };
 }
+
+export const UNSAVED_PART = "This part is new, or has moved, since the last save. Press Save at the top of the page, then it can look different here.";
 
 export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const bad = (field: string, message: string) => c.json({ error: message, fields: { [field]: message } }, 400);
-  const { scope, targetId, role, changes, part, funnelId, customStyling } = body;
+  const { scope, targetId, role, changes, part, funnelId, customStyling, draft } = body;
+  /** Shadow settings the panel takes back to what is stored: their null never clears the Cards setting behind them. */
+  const takenBack: unknown[] = Array.isArray(body["takenBack"]) ? body["takenBack"] : [];
   if (scope !== "theme" && scope !== "funnel" && scope !== "part") {
     return bad("scope", 'scope must be "theme" (a saved theme), "funnel" (a funnel\'s own looks) or "part" (one part of a section).');
   }
@@ -86,6 +100,10 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (funnelId !== undefined && (typeof funnelId !== "string" || funnelId.trim() === "")) {
       return bad("funnelId", "funnelId must name the funnel the section is edited in.");
     }
+  }
+  // "Different here" in the open editor: the section as it stands there, not as it was last saved (S0 row 3995).
+  if (draft !== undefined && (scope !== "part" || !isObj(draft) || !Array.isArray(draft["components"]))) {
+    return bad("draft", "draft must be the open section's content, with its list of components.");
   }
   if (role !== undefined && (typeof role !== "string" || !LOOK_ROLES.includes(role))) {
     return bad("role", `"${String(role)}" is not a page element that has a look.`);
@@ -108,12 +126,19 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   // The stored records of the scope, read here (never from the browser).
   let engine: Engine | null = null;
   let current: unknown;
+  let opened: LeadgenFunnelRow | undefined;
   let src: StoredLooks;
   /** Part scope: the part's own level alone (values) and every level but the part's (grey). */
   let own: StoredLooks | undefined, grey: StoredLooks | undefined;
   /** Part scope: the chips and drawings of this part alone. */
   let partRows: readonly MapRow[] = MAP_ROWS;
+  /** Every row, each on the element this part draws. */
+  let rows: readonly MapRow[] = MAP_ROWS;
+  /** Funnel scope: the Cards settings behind the shown values. */
+  let behind: ReturnType<typeof cardsBehind> = {};
   let id = targetId.trim();
+  /** Funnel scope: the funnel's own level, and the levels under it. */
+  let levels: { own: StoredLooks; below: StoredLooks } | undefined;
   const reply: Obj = {};
   if (scope === "theme") {
     const record = await getThemeRecord(c.env.CACHE, id);
@@ -123,13 +148,28 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   } else if (scope === "funnel") {
     const funnel = await readFunnel(c, id);
     if (funnel === null) return c.json({ error: "Not Found" }, 404);
-    ({ id, engine, current, src } = funnel);
+    ({ id, engine, current, src, row: opened } = funnel);
+    levels = {
+      own: { funnelTheme: src.funnelTheme, old: { funnel: src.old?.funnel }, rows: MAP_ROWS },
+      below: funnel.below,
+    };
+    if (typeof role === "string") behind = cardsBehind(role, src);
   } else {
     const row = await resolveSectionRow(c.env.DB, id);
     if (row === null) return c.json({ error: "There is no section with this id (targetId)." }, 404);
     id = row.public_id;
     const section = sectionRowToApi(row);
+    if (draft !== undefined) {
+      // A value typed halfway on another part can't be filed yet (the canvas has the same way round it): the draft as it stands.
+      section["content_json"] = await draftAsStored(c, row, draft as Obj).catch(() => draft);
+    }
     const at = locatePart(section, partType, partIndex);
+    // The editor counts the parts it shows. One that is not saved yet, or stands elsewhere since the last save, is another
+    // part here, or none: say what to do before its values or its save reach the wrong part.
+    const shown = (part as { questionId?: unknown }).questionId, saved = at?.node.question_id;
+    if (typeof shown === "string" && (!at || (typeof saved === "string" && saved !== shown))) {
+      return c.json({ error: UNSAVED_PART }, 409);
+    }
     if (!at) {
       return c.json({ error: `This section has no "${partType}" part number ${partIndex} (parts of one type are counted from 0, in page order).` }, 404);
     }
@@ -144,7 +184,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (funnelRef !== null && funnel === null) {
       return c.json({ error: funnelId === undefined ? "The funnel that uses this section could not be read." : "Not Found" }, 404);
     }
-    if (funnel !== null && !placing.includes(funnel.rowId)) {
+    if (funnel !== null && !placing.includes(funnel.row.id)) {
       return bad("funnelId", "This funnel does not use this section: name a funnel the section is placed in (funnelId).");
     }
     // The section save writes a part's look only when at least one funnel uses the section and every one of them runs
@@ -157,7 +197,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     grey = funnel?.src ?? { rows: MAP_ROWS };
     const partOld = { node: at.node, section };
     const entry = lookEntryOf(PART_ENTRIES, at.node);
-    if (entry) partRows = rowsFor(entry);
+    rows = MAP_ROWS.map(r => rowFor(r, at.node));
+    if (entry) partRows = rowsFor(entry).map(r => rowFor(r, at.node));
     const nodeLooks = isObj(at.node.look) ? at.node.look as Looks : undefined;
     own = { node: nodeLooks, old: { part: partOld }, rows: MAP_ROWS };
     src = { ...grey, node: nodeLooks, old: { ...grey.old, part: partOld } };
@@ -167,25 +208,47 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   }
 
   Object.assign(reply, { scope, targetId: id, engine });
+  let shadow: ShadowLevels | undefined;
   if (typeof role === "string") {
+    if (levels) {
+      // What the Cards shadow gives, also where the funnel's own numbers cover it now.
+      const without = { ...src, funnelTheme: undefined }, values = effectiveLook(role, without);
+      const cards = Object.keys(cardsBehind(role, without)).filter(key => key.startsWith("box.shadow.")).map(key => [key, values[key]!] as const);
+      shadow = { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below), steps: SHADOW_STEPS,
+        ...(cards.length && { cards: Object.fromEntries(cards) }) };
+    }
     Object.assign(reply, {
-      role, model: lookPanelRole(role, partRows, scope), values: effectiveLook(role, own ?? src),
+      role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
+      ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
     });
   }
   if (changes !== undefined) {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
     try {
       const { requests, refused } = saveLooks([{
-        scope, targetId: id, role: role as string, changes: changes as LookChanges,
+        scope, targetId: id, role: role as string, changes: shadow ? shadowChanges(changes as LookChanges, shadow, takenBack as string[]) : changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
-      }], { scope, current, dryRun: true });
+      }], { scope, current, rows, dryRun: true, behind: Object.fromEntries(Object.entries(behind).filter(([key]) => !takenBack.includes(key))) });
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);
       }
+      // The panel sends the two requests in order. Keep the opened frame bytes
+      // and advance only the theme that our first, conditional PUT will store.
+      const [theme, frame] = requests;
+      if (opened && theme && frame && isObj(theme.body)) {
+        const prepared = await prepareFunnelTheme(c, opened, theme.body);
+        if (prepared instanceof Response) return prepared;
+        const version = frameVersion(opened.frame_config_json, opened.theme_json);
+        theme.headers = { ...LOOK_VERSION, "If-Match": frameThemeTag(version)! };
+        frame.headers = { ...LOOK_VERSION, "If-Match": frameVersion(opened.frame_config_json, prepared.serialized) };
+      }
       reply["requests"] = requests;
       if (refused.length) reply["refused"] = refused;
+      // The part with the changes in it, as the editor is shown a part. The editor puts it into its draft and saves it itself.
+      const changed = draft === undefined ? undefined : (requests[0]?.body as Obj | undefined)?.["content_json"];
+      if (changed) reply["node"] = locatePart({ content_json: partReadBack(changed) }, partType, partIndex)?.node;
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
     }

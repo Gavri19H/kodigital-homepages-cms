@@ -93,14 +93,14 @@ const offerFields = {
   [facebook("Facebook dataset (pixel) ID")]: offerColumn("clickout_meta_dataset_id", { seed: { value: "1234567890" } }),
   // The actual picker supplies the closed event list and the offer-type default (ui-offers.ts:1933).
   ...block("#lg-edit-clickout-meta-event", ["clickout_meta_event_name"], facebook("Facebook event")),
-  [facebook("Value multiplier")]: offerColumn("clickout_meta_value_multiplier", { number: { min: 0.01, max: 100, step: 0.01 } }),
-  [facebook("Fixed value per click")]: offerColumn("clickout_meta_value", { number: { min: 0.01, step: 0.01 } }),
+  [facebook("Value multiplier")]: offerColumn("clickout_meta_value_multiplier", { absentOption: "", number: { min: 0.01, max: 100, step: 0.01 } }),
+  [facebook("Fixed value per click")]: offerColumn("clickout_meta_value", { absentOption: "", number: { min: 0.01, step: 0.01 } }),
   [facebook("Facebook test event code")]: offerColumn("clickout_meta_test_event_code"),
   // Static bid value, Static bid currency, Static order, Banner URL template, Static fallback banner URL (db-types.ts:208–212).
-  [card("Fixed price (bid)")]: offerColumn("static_bid_value", { number: { min: 0.01, step: 0.01 } }),
+  [card("Fixed price (bid)")]: offerColumn("static_bid_value", { absentOption: "", number: { min: 0.01, step: 0.01 } }),
   // The four currency choices are in a catalogue note. Use the existing BID_CURRENCIES picker.
   ...block("#lg-edit-bid-currency", ["static_bid_currency"], card("Price currency")),
-  [card("Order among fixed-price offers")]: offerColumn("static_order", { number: { step: 1 } }),
+  [card("Order among fixed-price offers")]: offerColumn("static_order", { absentOption: "", number: { step: 1 } }),
   [card("Click link")]: offerColumn("banner_url_template"),
   [card("Backup click link")]: offerColumn("static_fallback_banner_url", urlSample),
   // Banner creative: Brand name, Headline, Subheadline, Disclaimer (db-types.ts:248,250–252).
@@ -128,7 +128,7 @@ const offerFields = {
   [request("Header or link name")]: offerColumn("api_token_param_name"),
   // db-types.ts:228–231. The GET/PATCH projection of cap_enabled is boolean (db-types.ts:297).
   [who("Daily cap")]: offerColumn("cap_enabled"),
-  [who("Cap")]: offerColumn("cap_amount", { number: { min: 1, step: 1 } }),
+  [who("Cap")]: offerColumn("cap_amount", { absentOption: "", number: { min: 1, step: 1 } }),
   [who("Count")]: offerColumn("cap_count_by", { valueMap: [
     { option: "Clicks", stored: "clicks" }, { option: "Conversions", stored: "conversions" },
   ] }),

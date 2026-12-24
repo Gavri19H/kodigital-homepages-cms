@@ -32,6 +32,7 @@
 //   LEADGEN_PIN_UPDATE=1 npx vitest run test/leadgen-section-preview-frame.test.ts
 // (an update run fails on purpose; rerun without the flag to verify).
 
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -61,6 +62,7 @@ import {
   renderSectionComponentsVisible,
 } from "../src/public/leadgen/components/presets";
 import type { LeadgenSectionRenderCtx } from "../src/public/leadgen/components/presets";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import type { ResolvedFunnelSection } from "../src/public/leadgen/resolver";
 import type {
@@ -1568,8 +1570,11 @@ describeDb("POST /sections/preview — frame_context (13 §13.4 unit-in-frame)",
     const expectedBodyLive = servedRoot.replace(servedSectionsHtml, soloSectionHtml);
     expect(expectedBodyLive).not.toContain("lg-frame-logo-fallback-link"); // calibration: the live shell truly never carries it
     const expectedBody = expectedBodyLive.replace('<div class="lg-frame-header-extras">', siteSettingsLink + '<div class="lg-frame-header-extras">');
-    expect(body.preview.desktop).toBe(expectedBody);
-    expect(body.preview.mobile).toBe(expectedBody); // composed body is viewport-invariant
+    // S0, REQUESTS 4046: the chip itself is for the editor only too.
+    expect(expectedBodyLive).not.toContain("lg-frame-logo-fallback");
+    expect(body.preview.desktop).toContain("lg-frame-logo-fallback");
+    expect(withoutLogoChip(body.preview.desktop)).toBe(expectedBody);
+    expect(withoutLogoChip(body.preview.mobile)).toBe(expectedBody); // composed body is viewport-invariant
 
     // Frame regions + unit are BOTH present.
     expect(body.preview.desktop).toContain('data-frame-template="header-footer"');
@@ -1856,6 +1861,7 @@ describeDb("POST /sections/preview — frame_context (13 §13.4 unit-in-frame)",
 
   it("a funnel with NULL frame composes via the byte-pinned legacy shell (the §13.1 fail-safe fork)", async () => {
     const fx = await seedFixture({ withFrame: false });
+    await markOlderEngine(fx.d1, fx.funnel.public_id); // the legacy shell is the older engine's; a new funnel is born on the newer one
     const section = fx.sections[0]!;
     const res = await admin.request(
       `${API}/sections/preview`,

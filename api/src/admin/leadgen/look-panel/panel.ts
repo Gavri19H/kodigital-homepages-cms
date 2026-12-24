@@ -12,7 +12,7 @@
 // panel. registerLookPanelMount adds a script that runs once per page with (box, { scope, targetId, engine }).
 import { embedFn } from "../embed-fn";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { lookPanelKinds, type LookPanelRole } from "./model";
+import { lookPanelKinds, shadowEdit, type LookPanelRole } from "./model";
 import { kindsSource } from "./kinds/index";
 import { lookTabs } from "./shell";
 
@@ -37,10 +37,10 @@ export function registerLookPanelMount(mount: LookPanelMount): void {
 
 /** The sentence an older-engine funnel shows instead of the panel. */
 export const LOOK_PANEL_OLDER_ENGINE_TEXT =
-  "Looks are drawn only by the newer page engine. This funnel still runs on the older engine, so there is nothing to change here.";
+  "Looks are drawn only by the newer page engine. A version of this funnel still runs on the older engine, so there is nothing to change here.";
 
 /** Both panels use the labels from the model the person edited, even on a 400 without a model. */
-export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: string; reason: string }[]; requests?: unknown[] },
+export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: string; reason: string; held?: boolean }[]; requests?: unknown[] },
   changes: Record<string, unknown>) {
   if (!reply.refused || !reply.refused.length) return null;
   var names: Record<string, string> = {};
@@ -51,8 +51,9 @@ export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: str
     });
   });
   var pending: Record<string, unknown> = {};
-  var reasons = reply.refused.map(function (issue) {
-    pending[issue.key] = changes[issue.key];
+  // A setting held back because of another one stays to be saved, and has no reason of its own.
+  reply.refused.forEach(function (issue) { pending[issue.key] = changes[issue.key]; });
+  var reasons = reply.refused.filter(function (issue) { return !issue.held; }).map(function (issue) {
     var name = names[issue.key];
     return name && issue.reason.toLowerCase().indexOf(name.toLowerCase()) < 0 ? name + ": " + issue.reason : issue.reason;
   }).join(" ");
@@ -71,6 +72,7 @@ export function lookPanelScript(): string {
   if (!inspector || !section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
   var lookTabs = ${embedFn(lookTabs)};
   var refusals = ${embedFn(lookRefusals)};
+  var shadowEdit = ${embedFn(shadowEdit)};
   var lookKinds = ${kindsSource().replace(/<\/script/gi, "<\\/script")};
   var kinds = ${jsonForScriptTag(lookPanelKinds())};
   var mounts = [${mountCode.join(", ")}];
@@ -134,6 +136,7 @@ export function lookPanelScript(): string {
       });
     }, Promise.resolve());
   }
+  var reloads = [];
   function kind(k) {
     var item = el('div', { 'data-look-kind': k.role });
     var head = el('button', { type: 'button', 'data-look-kind-toggle': k.role, 'aria-expanded': 'false' }, k.label);
@@ -141,24 +144,44 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, model, open = false;
+    var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
     item.appendChild(head);
     item.appendChild(body);
+    function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }
     function load() {
       return plan({ role: k.role }).then(function (reply) {
-        pending = {};
-        save.disabled = true;
         model = reply.model;
-        lookTabs(tabs, { role: k.role, model: model, values: reply.values || {}, kinds: lookKinds, scope: 'theme', onChange: function (key, value) {
-          pending[key] = value;
-          save.disabled = false;
-          status.textContent = '';
-        } });
+        notes = reply.notes || {};
+        var values = reply.values || {};
+        function overlay(target) {
+          Object.keys(pending).forEach(function (key) {
+            if (pending[key] === null) delete target[key]; else target[key] = pending[key];
+          });
+        }
+        server = model.levels && Object.assign({}, model.levels.own);
+        if (server) model.levels.stored = Object.assign({}, server);
+        Object.keys(back).forEach(function (key) { if (!(key in pending)) delete back[key]; });
+        unsure = false;
+        overlay(values);
+        var said = Object.assign({}, notes);
+        Object.keys(pending).forEach(function (key) { delete said[key]; });
+        if (model.levels) overlay(model.levels.own);
+        if (keepEditing && keepEditing(values, !!Object.keys(pending).length, model.levels)) return true;
+        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
+          onTyping: function (active) { typing = active; ready(); },
+          onChange: function (key, value, takenBack) {
+            pending[key] = value;
+            back[key] = !!takenBack && back[key] !== false; // a Cards setting taken away stays so until the next reading
+            ready();
+            status.textContent = '';
+          }
+        });
       });
     }
+    reloads.push(function () { if (model) load().catch(function (error) { status.textContent = error.message; }); });
     head.addEventListener('click', function () {
       open = !open;
       body.hidden = !open;
@@ -167,18 +190,29 @@ export function lookPanelScript(): string {
     });
     save.addEventListener('click', function () {
       var changes = pending;
-      if (!Object.keys(changes).length) return;
-      save.disabled = true;
+      if (saving || !Object.keys(changes).length) return;
+      pending = {};
+      // What was taken back to the stored value is nothing to write, unless the last save failed in part or its answer got lost: then what is stored was not read again.
+      if (server && !unsure) changes = Object.fromEntries(Object.entries(changes).filter(function (e) { return !back[e[0]] || (e[1] === null ? undefined : e[1]) !== server[e[0]]; }));
+      if (!Object.keys(changes).length) { status.textContent = 'Saved.'; ready(); return; }
+      var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
+      saving = save.disabled = true;
       status.textContent = 'Saving…';
-      plan({ role: k.role, changes: changes }).then(function (reply) {
+      plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
         var refused = refusals(model, reply, changes);
         return sendAll(reply.requests || []).then(function () {
-          if (!refused) return load().then(function () { status.textContent = 'Saved.'; });
-          pending = refused.pending;
-          save.disabled = false;
+          // The reset took a Cards setting away: its open row reads the funnel again.
+          if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
+          if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
+          pending = Object.assign(refused.pending, pending);
+          unsure = true;
           status.textContent = refused.message;
         });
-      }).catch(function (error) { save.disabled = false; status.textContent = whyRefused(error); });
+      }).catch(function (error) {
+        pending = Object.assign(changes, pending);
+        unsure = true;
+        status.textContent = whyRefused(error);
+      }).finally(function () { saving = false; ready(); });
     });
     return item;
   }
@@ -213,6 +247,16 @@ export function lookPanelScript(): string {
       else say('Open a funnel to change its looks.');
     }).catch(function (error) { say(error.message); });
   }
+  // The other way round: a value saved in the Cards panel shows in the open rows here.
+  var saveOwners = inspector.saveOwners;
+  if (typeof saveOwners === 'function') inspector.saveOwners = function () {
+    return saveOwners.apply(inspector, arguments).then(function (report) {
+      if (ctx && ctx.scope === 'funnel' && report.saved.some(function (name) { return name === 'theme' || name === 'funnel-theme'; })) {
+        reloads.forEach(function (reload) { reload(); });
+      }
+      return report;
+    });
+  };
   ['populate', 'openView'].forEach(function (method) {
     var open = inspector[method];
     if (typeof open !== 'function') return;

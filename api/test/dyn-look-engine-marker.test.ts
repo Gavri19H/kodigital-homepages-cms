@@ -1,3 +1,5 @@
+import { withLogoChip } from "./helpers/no-logo-chip";
+import { withNumber23 } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
@@ -136,7 +138,7 @@ it("preserves the served bytes when only the frame progress style selects the dy
   expect(scripts).toEqual(files("l1", "l6-text", "l6-progress"));
   expect(html).not.toContain(dynamicControlCss);
   const normalized = html.replace(/(\/lg\/runtime\/dyn\/[a-z0-9-]+)\.[a-f0-9]{8}\.js\b/g, "$1.js");
-  expect(digest(normalized)).toBe("7f4d6bcd12874a2f88ad2f8d2622f8e7e854f319cf7c2cc790719a40ef0354a2");
+  expect(digest(withLogoChip(normalized))).toBe("7f4d6bcd12874a2f88ad2f8d2622f8e7e854f319cf7c2cc790719a40ef0354a2");
 });
 
 it("preserves the served bytes of a classic funnel", async () => {
@@ -144,5 +146,5 @@ it("preserves the served bytes of a classic funnel", async () => {
   const { html, scripts } = await page();
   expect(scripts).toEqual([]);
   expect(html).not.toContain("/lg/runtime/dyn/");
-  expect(digest(html)).toBe("02ef50f5bacc80956dd701f15291dd754c542746173a27a140ed6522ebfcc2bf");
+  expect(digest(withNumber23(html))).toBe("02ef50f5bacc80956dd701f15291dd754c542746173a27a140ed6522ebfcc2bf");
 });

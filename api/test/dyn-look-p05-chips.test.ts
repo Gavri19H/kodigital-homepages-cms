@@ -17,7 +17,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 const rowOf = (control: string) => MAP_ROWS.find(r => r.control === control)!;
 const entryOf = (control: string) => control.split("/")[0]!;
 /** ST-174: the two chips of the night of 2026-12-22 (s0-night-rulings-2026-12-22.md: "round_pop / caps_spaced = chips"). */
-const NIGHT = [["part-picture-answers/style/picture-shape", "Round, rising above"], ["part-button/style/letters", "CAPITALS, spaced"]] as const;
+const NIGHT = [["part-picture-answers/style/picture-shape", "Raised"], ["part-button/style/letters", "CAPITALS, spaced"]] as const;
 const MAPPED = OPTION_CONTROLS.filter(c => rowOf(c).kind === "look" && rowOf(c).look_kind === "preset");
 const TIMEOUT = 900_000;
 /** The old side is drawn by the BASE commit, which GitHub does not have. The gate and the lanes do. */
@@ -56,9 +56,7 @@ describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
     store(entry, original);
     await panel(entry, role);
     await press(`${PANEL} [data-look-preset="${control}"] [data-look-chip="${label}"]`);
-    await press(`${PANEL} [data-look-save]`);
-    await editor.page.locator(`${PANEL} [data-look-status]`).filter({ hasText: /\w/ }).filter({ hasNotText: /^(Saving|Loading|Save before)/ }).waitFor();
-    expect(await editor.page.locator(`${PANEL} [data-look-status]`).innerText(), `${label}: the save`).toMatch(/^Saved/);
+    await editor.save();
     await panel(entry, role);
     expect((await chipsOf(control)).filter(c => c.picked).map(c => c.label), `${label}: picked after a reload`).toEqual([label]);
     return content(entry).components[1]!;

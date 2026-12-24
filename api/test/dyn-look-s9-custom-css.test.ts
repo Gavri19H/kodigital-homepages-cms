@@ -12,6 +12,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import type { LeadgenPublicConfig, PublicSectionComponent } from "../src/public/leadgen/config-dto";
 import type { FunnelId, FunnelVariantId, QuoteId } from "../src/leadgen/funnel";
 import admin from "../src/admin/router";
+import { logoHintCss } from "../src/admin/leadgen/sections-handlers";
 import { studioCanvasFrameSrcdoc } from "../src/admin/leadgen/ui-section-studio";
 import type { Looks } from "../src/public/leadgen/look/shape";
 import { shellTags } from "../scripts/dyn-guard/normalise";
@@ -376,7 +377,13 @@ describe("S9 §5 custom styling case 6 · theme looks unset → page bytes ident
       const [drawToday, drawBase] = engine === "dyn" ? [drawDyn, drawDynBase] : [drawOlderFourPlaces, drawOlderAtBase];
       for (const width of WIDTHS) {
         const drawn = await drawToday(fixture, width);
-        for (const place of PLACES) expect(X34(maskCode(drawn[place]).text), `${engine} ${place} @${width}`).toBe(X34(await drawBase(fixture, place, width)));
+        for (const place of PLACES) {
+          // The editor's own "No logo" hint, in the canvas and the Preview only.
+          const today = place === "canvas" || place === "preview" ? drawn[place].replace(logoHintCss, "") : drawn[place];
+          // Play carries the page's built scripts in the document; their letters change with every build. All other scripts stay compared.
+          const noCode = (html: string) => place === "play" ? html.replace(/(<script[^>]*>)\s*"use strict";\(\(\)=>\{[\s\S]*?<\/script>/g, "$1built</script>") : html;
+          expect(noCode(X34(maskCode(today).text)), `${engine} ${place} @${width}`).toBe(noCode(X34(await drawBase(fixture, place, width))));
+        }
       }
     }
   });

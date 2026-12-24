@@ -21,13 +21,14 @@ import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/scr
 import { LOOK_SHAPE, ROLES, lookKeyOffered } from "../src/public/leadgen/look/index";
 import type { Env } from "../src/env";
 import { createDb, env as sqliteEnv, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { adminCall, b3Setup } from "./helpers/dyn-look-b3";
 import { computedStyle, parseDom, specIfMatches, type Rule } from "./helpers/leadgen-visible-paint";
 import { resolveTokens } from "../src/public/leadgen/designs/theme";
+import { readThemeRecords, writeThemeRecords } from "../src/public/leadgen/designs/theme-store";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
@@ -131,6 +132,7 @@ async function setup(o: { newer: boolean; funnelLooks?: unknown; themeLooks?: un
   }), env), "create theme");
   await json(await admin.request(`${API}/funnels/${funnel}/theme`, req("PUT", { theme_json: { theme_id: theme.item.id } }), env), "apply theme");
   if (o.newer) await markNewerEngine(sdb, funnel);
+  else await markOlderEngine(sdb, funnel); // a new funnel is born on the newer engine; these cases are about an older one
   if (o.themeLooks) await json(await admin.request(`${API}/themes/${theme.item.id}`, req("PATCH", { looks: o.themeLooks }), env), "theme looks");
   if (o.funnelLooks) await json(await admin.request(`${API}/funnels/${funnel}/theme`, req("PUT", { looks: o.funnelLooks }), env), "funnel looks");
   return { sdb, env, funnel, themeId: theme.item.id };
@@ -208,6 +210,210 @@ const held = (root: Node, key: string) => walk(one(root, "data-look-key", key))
 const GROUPS = { box: "Box", text: "Text", size: "Size", place: "Placement", state: "States", motion: "Motion" };
 const press = (root: Node, group: string) => one(root, "data-look-tab-toggle", group).fire("click");
 
+describe("typing while the previous look field is redrawn", () => {
+  const x = "box.shadow.x", y = "box.shadow.y", blur = "box.shadow.blur", colour = "box.shadow.colour";
+  const large = { [x]: 0, [y]: 8, [blur]: 24, "box.shadow.spread": 0, [colour]: "#1B3A5C14" };
+  const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+  // Give the page stand-in document releases, row lookup and focus loss on removal.
+  function open(step = true) {
+    const events = new Node("DOCUMENT", null);
+    class Element extends Node {
+      selected = false;
+      select() { this.selected = true; }
+      contains(field: Node) { return walk(this).includes(field); }
+      closest() {
+        let at: Node | null = this;
+        while (at && !at.hasAttribute("data-look-key")) at = at.parentNode;
+        return at;
+      }
+      querySelectorAll(tags: string) { return walk(this).filter(n => tags.split(",").includes(n.tagName.toLowerCase())); }
+      override removeChild(child: Node) {
+        if (doc.activeElement && walk(child).includes(doc.activeElement)) doc.activeElement = null;
+        return super.removeChild(child);
+      }
+    }
+    const doc = {
+      activeElement: null as Node | null,
+      createElement: (tag: string): Element => new Element(tag.toUpperCase(), doc),
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener(name: string, fn: unknown) {
+        events.listeners[name] = events.listeners[name]!.filter(f => f !== fn);
+      },
+    };
+    const host = doc.createElement("div") as Element & { onkeydown(): void; onpointerdown(): void };
+    const changes: [string, unknown][] = [];
+    const mount = (values = {}) => lookTabs(host, {
+      role: "answer_card", values, grey: step ? { "box.shadow.step": "lg" } : {},
+      model: { ...lookPanelRole("answer_card", []), drawn: { "box.shadow.step": { lg: large } } },
+      onChange: (key, value) => changes.push([key, value]),
+    });
+    mount();
+    const field = (key: string) => numberInput(host, key) as Element;
+    function edit(key: string, text: string) {
+      const input = field(key);
+      input.focus();
+      input.value = text;
+      input.fire("input");
+    }
+    function leave(key: string, change = true) {
+      const input = field(key);
+      if (change) input.fire("change");
+      doc.activeElement = null;
+      input.fire("blur");
+    }
+    function move(from: string, to: string, mouse = false) {
+      if (mouse) host.onpointerdown(); else host.onkeydown();
+      leave(from);
+      field(to).focus();
+    }
+    function release(mouse = false) {
+      events.fire(mouse ? "pointerup" : "keyup");
+      return tick();
+    }
+    return { doc, host, field, edit, leave, move, release, mount, changes };
+  }
+
+  it.each(["", "@desktop"])("Tab through all five shadow settings%s sends each correction once", async end => {
+    const p = open();
+    const edits: [string, number | string][] = [[x, 5], [y, 6], [blur, 7], ["box.shadow.spread", 3], [colour, "#123456"]];
+    if (end) for (const [key] of edits) one(one(p.host, "data-look-key", key), "data-look-desktop").click();
+    let previous = "";
+    for (const [key, value] of edits) {
+      if (previous) {
+        p.move(previous, key);
+        await p.release();
+        expect(p.doc.activeElement).toBe(p.field(key));
+        expect(p.field(key).selected).toBe(true);
+      }
+      p.edit(key, String(value));
+      previous = key;
+    }
+    p.leave(previous);
+    for (const [key, value] of edits) expect(p.field(key).value).toBe(String(value));
+    expect(p.changes).toEqual(edits.map(([key, value]) => [key + end, value]));
+  });
+
+  it.each([["box.corners.tl", "box.corners.tr"], ["box.pad.top", "box.pad.right"]] as const)(
+    "a filled neighbour of %s is selected only on replacement", async (first, next) => {
+      const p = open();
+      p.edit(next, "12");
+      p.leave(next);
+      p.host.onpointerdown();
+      p.field(next).focus();
+      await p.release(true);
+      expect(p.field(next).selected).toBe(false);
+      p.edit(first, "5");
+      p.move(first, next, true);
+      await p.release(true);
+      expect(p.field(next).selected).toBe(true);
+      p.edit(next, "6");
+      p.leave(next);
+      expect(p.changes).toEqual([[next, 12], [first, 5], [next, 6]]);
+    });
+
+  it.each(["6", "247", "-6"])("keeps %s typed before Tab is up until leaving the panel, then draws once", async text => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    const next = p.field(y);
+    p.host.onkeydown();
+    // A lone minus reads as the empty string in a number input.
+    p.edit(y, text === "-6" ? "" : text);
+    await p.release();
+    expect(p.field(y)).toBe(next);
+    if (text === "-6") p.edit(y, text);
+    p.leave(y);
+    expect(p.field(y).value).toBe(text);
+    expect(p.field(blur).value).toBe("");
+    const drawn = p.field(y);
+    p.host.onpointerdown();
+    drawn.focus();
+    await p.release(true);
+    expect(p.field(y)).toBe(drawn);
+    expect(drawn.selected).toBe(false);
+    expect(p.changes.filter(([key]) => key === y)).toEqual([[y, Number(text)]]);
+  });
+
+  it.each([true, false])("waits through undo with no change, then redraws on leaving (outside = %s)", async outside => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    p.edit(y, "6");
+    await p.release();
+    p.host.onkeydown();
+    p.edit(y, "");
+    await p.release();
+    expect(p.field(y).value).toBe("");
+    if (!outside) p.host.onkeydown();
+    p.leave(y, false);
+    if (!outside) { p.field(blur).focus(); await p.release(); }
+    expect(p.field(y).value).toBe("");
+    expect(p.changes.filter(([key]) => key === y)).toEqual([]);
+    expect(p.doc.activeElement).toBe(outside ? null : p.field(blur));
+  });
+
+  it("commits Enter and arrow changes in place once per key and keeps focus", async () => {
+    const p = open(false);
+    for (const text of ["5", "6", "5"]) {
+      p.host.onkeydown();
+      p.edit(x, text);
+      const before = p.field(x);
+      before.fire("change");
+      await p.release();
+      expect(p.field(x)).not.toBe(before);
+      expect(p.doc.activeElement).toBe(p.field(x));
+      expect(p.field(x).value).toBe(text);
+      expect(p.field(y).value).toBe("");
+    }
+    expect(p.changes.filter(([key]) => key === x)).toEqual([[x, 5], [x, 6], [x, 5]]);
+  });
+
+  it.each(["reset", "desktop"])("keeps the %s click after typing, even with a key release outstanding", async action => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    await p.release();
+    const button = one(one(p.host, "data-look-key", y), "data-look-" + action);
+    const before = p.field(y);
+    p.host.onkeydown();
+    p.edit(y, "6");
+    const keyUp = p.release();
+    p.host.onpointerdown();
+    p.leave(y);
+    button.focus();
+    await keyUp;
+    expect(p.field(y).value).toBe("6");
+    expect(p.field(y)).toBe(before);
+    button.click();
+    await p.release(true);
+    expect(p.field(y).value).toBe("");
+    if (action === "desktop") button.click();
+    expect(p.field(y).value).toBe(action === "reset" ? "" : "6");
+    expect(p.changes.filter(([key, value]) => key === y && value === 6)).toHaveLength(1);
+  });
+
+  it("an old release cannot redraw the box mounted after Save", async () => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    const keyUp = p.release();
+    p.mount({ [y]: 14 });
+    const next = p.field(y);
+    next.focus();
+    const created = vi.spyOn(p.doc, "createElement");
+    await keyUp;
+    expect(created).not.toHaveBeenCalled();
+    expect(p.doc.activeElement).toBe(next);
+    expect(next.value).toBe("14");
+    expect(next.selected).toBe(false);
+  });
+});
+
+/** Movements offered per element: entrance 6 and loop 3 on every part that is one element of its own; the rest has a drawing part around it. */
+const MOTION_KEYS: Record<string, number> = { page: 2, popup: 10, pinned_bar: 15, headline: 12, answer_list: 10, group_box: 10, info_card: 10,
+  sub_line: 9, body_text: 9, legal_text: 9, chip: 9, button: 9, input: 9, picture: 9, divider: 9 };
+
 describe("look panel model", () => {
   it("lists the roles that have elements, in shape order; reserved roles are not listed", () => {
     expect(lookPanelKinds().map(k => k.role)).toEqual(KINDS);
@@ -238,7 +444,8 @@ describe("look panel model", () => {
       expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
       expect(tab("state")).toHaveLength(declared.flatMap(n => Object.keys(LOOK_SHAPE.states.values).map(v => `state.${n}.${v}`))
         .filter(k => panelKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on); markup-only keys need a drawing row (W3-M1)
-      expect(tab("motion")).toHaveLength(19); // v2: in 7, out 5, loop 3, count 4 (only_on_phase)
+      // Only what plays there is offered (look/motion-played.ts; every one is played in dyn-look-c1-movement.test.ts).
+      expect(tab("motion"), role).toHaveLength(MOTION_KEYS[role] ?? 0);
     }
     expect(lookPanelRole("slot", undefined, "theme").tabs.flatMap(t => t.keys.map(k => k.key))).not.toContain("place.row");
     // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
@@ -341,6 +548,334 @@ describe.skipIf(!hasSqlite)("look panel in the editor pages", () => {
     input.fire("change");
     await save(p, card);
     expect((await savedTheme(f))["looks"]).toEqual({ answer_card: { "box.corners.all@desktop": 16 } });
+  });
+});
+
+// REQUESTS 2319 and row S0-0004: one choice in two forms (exclusive_pairs). A person clicks several times, then saves once.
+describe("several picks, one save: only the last one is kept", () => {
+  const SHADOW = "theme-popups/pop-up-frame/shadow";
+  const NONE = { "box.shadow.x": 0, "box.shadow.y": 0, "box.shadow.blur": 0, "box.shadow.spread": 0 };
+  const chip = (kind: Node, control: string, name: string) => one(one(kind, "data-look-preset", control), "data-look-chip", name);
+  const type = (kind: Node, key: string, value: string) => {
+    const input = numberInput(kind, key);
+    input.value = value;
+    input.fire("change");
+  };
+  const looks = async (f: Fixture, role: string) => ((await savedTheme(f))["looks"] as Record<string, unknown> | undefined)?.[role];
+
+  const SOFT = { ...NONE, "box.shadow.y": 4, "box.shadow.blur": 8, "box.shadow.colour": "#1B3A5C0F" };
+  const STRONG = { ...NONE, "box.shadow.y": 16, "box.shadow.blur": 48, "box.shadow.colour": "#1B3A5C1A" };
+  // As release 1 stores them: a chip writes its numbers; None has no colour of its own, so the last one stays, undrawn.
+  it.each([[["Strong", "None"], { ...STRONG, ...NONE }], [["None", "Strong"], STRONG], [["Strong", "None", "Soft"], SOFT]])(
+    "pop-up shadow %j, Save", async (names, stored) => {
+      const f = await setup({ newer: true });
+      const p = await bootPanel(f, "themes"), popup = await openKind(p, "popup");
+      for (const name of names) chip(popup, SHADOW, name).fire("click");
+      const pressed = having(one(popup, "data-look-preset", SHADOW), "data-look-chip").filter(c => c.getAttribute("aria-pressed") === "true");
+      expect(pressed.map(c => c.getAttribute("data-look-chip"))).toEqual([names.at(-1)]);
+      await save(p, popup);
+      expect(one(popup, "data-look-status").textContent).toBe("Saved.");
+      expect(await looks(f, "popup")).toEqual(stored);
+    });
+
+  it("a stored step, then None in a later visit: the zeros join the step, as in release 1", async () => {
+    const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "xl" } } });
+    const p = await bootPanel(f, "themes"), popup = await openKind(p, "popup");
+    chip(popup, SHADOW, "None").fire("click");
+    await save(p, popup);
+    expect(await looks(f, "popup")).toEqual({ "box.shadow.step": "xl", ...NONE });
+  });
+
+  it("the size step and the exact size, typed one after the other, both ways", async () => {
+    for (const [first, last, stored] of [
+      [["text.scale", "1.1"], ["text.size", "27"], { "text.size": 27 }], [["text.size", "27"], ["text.scale", "1.1"], { "text.scale": 1.1 }],
+    ] as const) {
+      const f = await setup({ newer: true });
+      const p = await bootPanel(f, "themes"), text = await openKind(p, "answer_text");
+      type(text, first[0], first[1]);
+      type(text, last[0], last[1]);
+      await save(p, text);
+      expect(await looks(f, "answer_text")).toEqual(stored);
+    }
+  });
+
+  it("the desktop value has its own pick", async () => {
+    const f = await setup({ newer: true, themeLooks: { answer_text: { "text.scale": 1.1 } } });
+    const p = await bootPanel(f, "themes"), text = await openKind(p, "answer_text");
+    one(one(text, "data-look-key", "text.size"), "data-look-desktop").fire("click");
+    type(text, "text.size", "27");
+    await save(p, text);
+    expect(await looks(f, "answer_text")).toEqual({ "text.scale": 1.1, "text.size@desktop": 27 });
+  });
+
+  // S0-0013: a pick now stores the step; saves made before it hold five numbers (a pick's own, or typed ones).
+  it.each([
+    ["themes", "a pick's own", { "box.shadow.x": 0, "box.shadow.y": 16, "box.shadow.blur": 48, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C1A" }],
+    ["themes", "typed", { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+    ["editor", "a pick's own", { "box.shadow.x": 0, "box.shadow.y": 16, "box.shadow.blur": 48, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C1A" }],
+    ["editor", "typed", { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+  ] as const)("%s: a shadow stored before as five numbers (%s) is shown as numbers and kept by a save", async (page, _, numbers) => {
+    const f = await setup({ newer: true, ...(page === "themes" ? { themeLooks: { popup: numbers } } : { themeLooks: { popup: { "box.shadow.step": "sm" } }, funnelLooks: { popup: numbers } }) });
+    const own = async () => page === "themes" ? looks(f, "popup") : storedFunnelTheme(f).looks.popup;
+    const p = await bootPanel(f, page), popup = await openKind(p, "popup");
+    for (const [key, value] of Object.entries(numbers)) {
+      const inputs = one(popup, "data-look-key", key).children.flatMap(function all(n: Node): Node[] { return [n, ...n.children.flatMap(all)]; }).filter(n => n.tagName.toUpperCase() === "INPUT");
+      expect(inputs.map(n => n.value.toUpperCase()), key).toContain(String(value).toUpperCase());
+    }
+    const pressed = having(one(popup, "data-look-preset", SHADOW), "data-look-chip").filter(c => c.getAttribute("aria-pressed") === "true");
+    expect(pressed.map(c => c.getAttribute("data-look-chip"))).not.toContain("None");
+    type(popup, "box.border.width", "3");
+    await save(p, popup);
+    expect(await own()).toEqual({ ...numbers, "box.border.width": 3 });
+  });
+  it("the funnel's own numbers and old choice over a theme with its own old choice: Reset takes the number out, as in release 1", async () => {
+    const f = await setup({ newer: true });
+    const records = await readThemeRecords(f.env.CACHE);
+    await writeThemeRecords(f.env.CACHE, { ...records, [f.themeId]: { ...records[f.themeId]!, dyn: { popups: { shadow: "soft" } } } as never });
+    f.sdb.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...storedFunnelTheme(f),
+      dyn: { popups: { shadow: "strong" } }, looks: { popup: { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" } } }), f.funnel);
+    const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.spread": 2, "box.shadow.colour": "#112233" });
+    expect(storedFunnelTheme(f).dyn?.popups?.shadow).toBeUndefined();
+  });
+  // The two forms the other way round, and a control that holds more than the shadow. Both stay as the look says.
+  it.each([
+    ["the button look Soft beside its own numbers", "button", { button_style: { fill: "soft" } },
+      { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+    ["the old None beside its own step", "popup", { dyn: { popups: { shadow: "none" } } }, { "box.shadow.step": "lg" }],
+  ])("Themes page, %s: another shadow is never stored by a save of the corners", async (_, role, old, own) => {
+    const f = await setup({ newer: true });
+    const records = await readThemeRecords(f.env.CACHE);
+    await writeThemeRecords(f.env.CACHE, { ...records, [f.themeId]: { ...records[f.themeId]!, ...old, looks: { [role]: own } } as never });
+    const p = await bootPanel(f, "themes"), kind = await openKind(p, role);
+    type(kind, "box.corners.all", "4");
+    await save(p, kind);
+    const stored = (await looks(f, role)) as Record<string, unknown>;
+    expect(stored["box.corners.all"]).toBe(4);
+    expect(Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith("box.shadow.")))).toEqual(own);
+  });
+  // S0-0015: one level can hold its own five numbers AND an old Shadow choice. The page draws the numbers; so the panel
+  // shows them alone, a save keeps them, and neither a change nor a Reset brings the old choice back.
+  describe.each(["themes", "editor"] as const)("%s: an old Shadow choice beside the level's own numbers", page => {
+    const OWN = { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" };
+    const both = async (choice: string, end = "") => {
+      const own = Object.fromEntries(Object.entries(OWN).map(([key, value]) => [key + end, value]));
+      const f = await setup({ newer: true });
+      if (page === "themes") {
+        const records = await readThemeRecords(f.env.CACHE);
+        await writeThemeRecords(f.env.CACHE, { ...records, [f.themeId]: { ...records[f.themeId]!, dyn: { popups: { shadow: choice } }, looks: { popup: own } } as never });
+      } else {
+        f.sdb.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
+          .run(JSON.stringify({ ...storedFunnelTheme(f), dyn: { popups: { shadow: choice } }, looks: { popup: own } }), f.funnel);
+      }
+      const now = async () => (page === "themes" ? await savedTheme(f) : storedFunnelTheme(f)) as { looks?: { popup?: object }; dyn?: { popups?: { shadow?: string } } };
+      expect((await now()).dyn?.popups?.shadow).toBe(choice);
+      const p = await bootPanel(f, page);
+      return { p, popup: await openKind(p, "popup"), now, own };
+    };
+    const pressed = (kind: Node) => having(one(kind, "data-look-preset", SHADOW), "data-look-chip")
+      .filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.getAttribute("data-look-chip"));
+
+    it.each(["none", "soft", "strong"])("%s: no chip is pressed, and one changed number keeps the other four", async choice => {
+      const { p, popup, now } = await both(choice);
+      expect(pressed(popup)).toEqual([]);
+      type(popup, "box.shadow.blur", "40");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual({ ...OWN, "box.shadow.blur": 40 });
+      expect((await now()).dyn?.popups?.shadow).toBeUndefined();
+    });
+    it.each(["none", "soft", "strong"])("%s: Reset of a number takes that one away and never stores the old choice", async choice => {
+      const { p, popup, now } = await both(choice);
+      one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+      await save(p, popup);
+      const { "box.shadow.blur": _, ...rest } = OWN;
+      expect((await now()).looks?.popup).toEqual(rest);
+      expect((await now()).dyn?.popups?.shadow).toBeUndefined();
+    });
+    it.each(["none", "soft", "strong"])("%s: a new chip replaces both", async choice => {
+      const { p, popup, now } = await both(choice);
+      chip(popup, SHADOW, choice === "strong" ? "Soft" : "Strong").fire("click");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual(choice === "strong" ? SOFT : STRONG);
+      expect((await now()).dyn?.popups?.shadow).toBeUndefined();
+    });
+    it("strong: a save of another setting keeps the numbers", async () => {
+      const { p, popup, now } = await both("strong");
+      type(popup, "box.border.width", "3");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual({ ...OWN, "box.border.width": 3 });
+    });
+    it("strong, with numbers for phone alone: a changed phone number keeps the other four, and the old choice stays for desktop", async () => {
+      const { p, popup, now, own } = await both("strong", "@phone");
+      expect(pressed(popup)).toEqual(["Strong"]);
+      type(popup, "box.border.width", "3");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual({ ...own, "box.border.width": 3 });
+      expect((await now()).dyn?.popups?.shadow).toBe("strong");
+    });
+  });
+
+  // The theme's own shadow, as a step or as five numbers; the funnel stored one change over it, and takes it back later.
+  it.each([
+    ["a step", { "box.shadow.step": "lg" }],
+    ["five numbers", { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+  ])("Reset after a save, over the theme's %s: the funnel stores nothing of its own", async (_, own) => {
+    const f = await setup({ newer: true, themeLooks: { popup: own } });
+    let p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+    type(popup, "box.shadow.blur", "40");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks.popup["box.shadow.blur"]).toBe(40);
+    p = await bootPanel(f, "editor");
+    popup = await openKind(p, "popup");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks?.popup ?? {}).toEqual({});
+  });
+  it("the funnel's own step replaced and Reset in one visit: the funnel's step is back, not the theme's", async () => {
+    const f = await setup({ newer: true, themeLooks: { popup: { "box.shadow.step": "lg" } }, funnelLooks: { popup: { "box.shadow.step": "xl" } } });
+    const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+    type(popup, "box.shadow.blur", "40");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    await save(p, popup);
+    expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.step": "xl" });
+  });
+  it.each([
+    ["a step", { "box.shadow.step@desktop": "xl" }],
+    ["five numbers", { "box.shadow.x@desktop": 1, "box.shadow.y@desktop": 6, "box.shadow.blur@desktop": 20, "box.shadow.spread@desktop": 2, "box.shadow.colour@desktop": "#112233" }],
+  ])("Reset in a later visit on desktop, over the theme's own desktop %s: the funnel stores nothing", async (_, desktop) => {
+    const f = await setup({ newer: true, themeLooks: { info_card: { "box.shadow.step": "lg", ...desktop } } });
+    const open = async () => {
+      const p = await bootPanel(f, "editor"), card = await openKind(p, "info_card"), row = one(card, "data-look-key", "box.shadow.blur");
+      one(row, "data-look-desktop").fire("click");
+      return { p, card, row };
+    };
+    let at = await open();
+    type(at.card, "box.shadow.blur", "40");
+    await save(at.p, at.card);
+    expect(storedFunnelTheme(f).looks.info_card["box.shadow.blur@desktop"]).toBe(40);
+    at = await open();
+    one(at.row, "data-look-reset").fire("click");
+    await save(at.p, at.card);
+    expect(storedFunnelTheme(f).looks?.info_card ?? {}).toEqual({});
+  });
+
+  // GitHub run 51459092985, dyn-look-p01-b6-panels: a number that Save refuses brought a colour along, which was then stored.
+  // What a refused number must never do: change the stored shadow, or let a later edit build on it.
+  describe.each(["themes", "editor"] as const)("%s: a shadow number that Save refuses", page => {
+    const LG = { "box.shadow.step": "lg" }, FILL = { "box.fill.colour": "accent" };
+    const FIVE = { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" };
+    /** The funnel page: the theme's looks lie below. `own` is the edited level's. */
+    async function open(own: Record<string, unknown>, themeLooks: Record<string, unknown> = {}) {
+      const f = await setup({ newer: true, themeLooks: { info_card: page === "themes" ? { ...FILL, ...own } : { ...FILL, ...themeLooks } },
+        ...(page === "editor" && { funnelLooks: { info_card: { "text.weight": 600, ...own } } }) });
+      const p = await bootPanel(f, page), card = await openKind(p, "info_card"), row = (name: string) => one(card, "data-look-key", `box.shadow.${name}`);
+      const kept = page === "themes" ? FILL : { "text.weight": 600 };
+      return {
+        type: (name: string, value: string, desktop = false) => {
+          if (desktop) one(row(name), "data-look-desktop").fire("click");
+          type(card, `box.shadow.${name}`, value);
+          if (desktop) one(row(name), "data-look-desktop").fire("click");
+        },
+        reset: (name: string) => one(row(name), "data-look-reset").fire("click"),
+chip: (label: string) => chip(card, "part-card/style/shadow", label).fire("click"),
+        save: async () => { await save(p, card); return String(one(card, "data-look-status").textContent); },
+        sent: () => (planBodies(p).filter(b => (b as { changes?: object }).changes).at(-1) as { changes: Record<string, unknown> }).changes,
+        shadow: async () => {
+          const all = (page === "themes" ? await looks(f, "info_card") : storedFunnelTheme(f).looks.info_card) as Record<string, unknown>;
+          expect(all).toMatchObject(kept);
+          return Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith("box.shadow.")));
+        },
+      };
+    }
+
+    it.each([["999", {}], ["12.5", {}], ["999", LG], ["12.5", LG], ["999", FIVE]])("%s alone over %j: it alone is sent, nothing changes", async (value, own) => {
+      for (const desktop of [false, true]) {
+        const at = await open(own);
+        at.type("blur", value, desktop);
+        expect(await at.save()).toMatch(/blur/i);
+        expect(at.sent()).toEqual({ [`box.shadow.blur${desktop ? "@desktop" : ""}`]: Number(value) });
+        expect(await at.shadow()).toEqual(own);
+      }
+    });
+    it("corrected after the refusal: the whole shadow, as if typed right at once", async () => {
+      for (const own of [{}, LG]) for (const desktop of [false, true]) {
+        const wrong = await open(own), right = await open(own);
+        wrong.type("blur", "999", desktop);
+        await wrong.save();
+        wrong.type("blur", "30", desktop);
+        expect(await wrong.save()).toBe("Saved.");
+        right.type("blur", "30", desktop);
+        await right.save();
+        expect(await wrong.shadow()).toEqual(await right.shadow());
+        expect(await wrong.shadow()).toMatchObject({ [`box.shadow.blur${desktop ? "@desktop" : ""}`]: 30 });
+      }
+    });
+    it("a refused desktop number, then a phone chip: only the chip is stored", async () => {
+      const at = await open(LG);
+      at.type("blur", "999", true);
+      at.chip("Small");
+      await at.save();
+      expect(await at.shadow()).toEqual(await (async () => { const b = await open(LG); b.chip("Small"); await b.save(); return b.shadow(); })());
+    });
+    it("a refused number, then Reset of it: what was there", async () => {
+      const at = await open(LG);
+      at.type("blur", "999");
+      at.reset("blur");
+      await at.save();
+      expect(await at.shadow()).toEqual(LG);
+    });
+
+    it.each([["spread, then blur", [["spread", "3"], ["blur", "999"]]], ["blur, then spread", [["blur", "999"], ["spread", "3"]]], ["blur twice", [["blur", "30"], ["blur", "999"]]]])(
+      "%s over a step, one Save: the refused number changes nothing, the other is stored; corrected, it is stored too", async (_, edits) => {
+        for (const desktop of [false, true]) for (const below of page === "themes" ? [false] : [false, true]) {
+          const end = desktop ? "@desktop" : "", own = below ? {} : LG, at = await open(own, below ? LG : {});
+          for (const [name, value] of edits) at.type(name!, value!, desktop);
+          const message = await at.save();
+          expect(message.match(/Shadow blur( on desktop)? must be/g), message).toHaveLength(1);
+          expect(message).not.toMatch(/spread/i);
+          const spread = edits[0]![0] === edits[1]![0] ? {} : { [`box.shadow.spread${end}`]: 3 };
+          // Over the theme's step the funnel's numbers are stored whole or not at all (S0 row 4143).
+          expect(await at.shadow()).toEqual(below ? {} : { ...own, ...spread });
+          at.type("blur", "30", desktop);
+          expect(await at.save()).toBe("Saved.");
+          const whole = Object.fromEntries(Object.entries({ x: 0, y: 8, spread: 0, colour: "#1B3A5C14", step: "own" }).map(([name, v]) => [`box.shadow.${name}${end}`, v]));
+          expect(await at.shadow()).toEqual({ ...(below ? whole : own), ...spread, [`box.shadow.blur${end}`]: 30 });
+        }
+      });
+    it("spread 3 and blur 999 on a shadow with its own five numbers: the spread is stored, the blur stays", async () => {
+      const at = await open(FIVE);
+      at.type("spread", "3");
+      at.type("blur", "999");
+      expect(await at.save()).not.toContain("stays as it was");
+      expect(await at.shadow()).toEqual({ ...FIVE, "box.shadow.spread": 3 });
+    });
+  });
+
+  it("a kind with an old stored pair still saves another setting", async () => {
+    const old = { "text.size": 27, "text.scale": 1.1 };
+    const f = await setup({ newer: true });
+    f.sdb.prepare("UPDATE leadgen_funnels SET theme_json = json_set(theme_json, '$.looks', json(?)) WHERE public_id = ?")
+      .run(JSON.stringify({ answer_text: old }), f.funnel);
+    const p = await bootPanel(f, "editor"), text = await openKind(p, "answer_text");
+    type(text, "text.weight", "600");
+    await save(p, text);
+    expect(one(text, "data-look-status").textContent).toBe("Saved.");
+    expect(storedFunnelTheme(f).looks.answer_text).toEqual({ ...old, "text.weight": 600 });
+  });
+
+  it("the server refuses a save that brings both sizes of a text, in plain words, and stores nothing; a shadow may hold a step and numbers", async () => {
+    const f = await setup({ newer: true });
+    const before = await savedTheme(f);
+    const res = await plan(f, { scope: "theme", targetId: f.themeId, role: "answer_text", changes: { "text.size": 27, "text.scale": 1.1 } });
+    const reply = await res.json() as { error?: string; requests?: unknown[] };
+    expect(res.status).toBe(400);
+    expect(reply.error).toMatch(/^Choose either .+ or .+, not both\./);
+    expect(reply.requests).toBeUndefined();
+    const shadow = await plan(f, { scope: "theme", targetId: f.themeId, role: "popup", changes: { "box.shadow.step": "lg", "box.shadow.blur": 40 } });
+    expect(shadow.status).toBe(200);
+    expect(await savedTheme(f)).toEqual(before);
   });
 });
 
@@ -516,7 +1051,8 @@ describe("panel shell API (CR-S6-1)", () => {
     // Design (plan v2 section 6 F1): a click on any tab shows its controls and no others, and an edit does not change the tab.
     for (const group of Object.keys(GROUPS)) {
       press(host, group);
-      expect(openGroups(host)).toEqual([group]);
+      expect(openGroups(host)).toEqual(group === "motion" ? [] : [group]); // an answer card moves with its list: the tab says so
+      if (group === "motion") expect(walk(host).some(n => n.getAttribute("data-look-empty") !== null)).toBe(true);
     }
     press(host, "box");
     one(one(host, "data-look-key", "box.corners.all"), "data-look-reset").fire("click");
@@ -562,7 +1098,7 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
       let kept = false;
       tab(from).fire("keydown", { key, preventDefault: () => { kept = true; } });
       expect({ from, key, open: openGroups(host), focus: (doc as { activeElement?: Node }).activeElement?.getAttribute("data-look-tab-toggle"), kept })
-        .toEqual({ from, key, open: [to], focus: to, kept: true });
+        .toEqual({ from, key, open: to === "motion" ? [] : [to], focus: to, kept: true });
       expect(order.filter(g => tab(g).getAttribute("aria-expanded") === "true")).toEqual([to]);
     };
     expect(openGroups(host)).toEqual([order[0]]);
@@ -869,7 +1405,10 @@ describe.skipIf(!hasSqlite)("kinds × mapping (R-i)", () => {
     const known = new Set(ROLES.map(def => def.id));
     const unlinked = MAP_READ.filter(r => r.role !== "" && !known.has(r.role) && !KIND_TABLE.some(e => tableRows(e).includes(r)));
     expect(unlinked.map(r => `${r.file} ${r.control} (role ${r.role})`), "rows whose role is no element kind, not in the table").toEqual([]);
-    for (const role of KINDS) expect(rowsOf(role).length, role).toBeGreaterThan(0);
+    // A kind whose rows wait for their proof run has none yet; their old controls stay in the editor (HO-109).
+    const waits: Record<string, RegExp> = { link: /^part-legal\/style\/link/, list_icon: /^part-iconlist\/style\/icon-(size|colour)$/ };
+    const waiting = (role: string) => waits[role] ? MAP_READ.filter(r => r.kind === "" && waits[role]!.test(r.control)) : [];
+    for (const role of KINDS) expect(rowsOf(role).length + waiting(role).length, role).toBeGreaterThan(0);
   });
 
   it("the class: each kind using a scaled font-size token receives both global size rows", () => {

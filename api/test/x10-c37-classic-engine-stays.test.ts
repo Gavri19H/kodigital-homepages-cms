@@ -14,7 +14,7 @@ import type { PublicSiteVariables } from "../src/public/middleware";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { createDb, env as sqliteEnv, hasSqlite } from "./helpers/x06-a2-sqlite";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 const API = "/api/admin/leadgen";
 const ULID = "0".repeat(26);
@@ -64,13 +64,13 @@ describe("C-37 visitor page: own dyn group never switches the engine", () => {
     const without = await page(null);
     const withOwn = await page(JSON.stringify({ dyn: ownDyn }));
     expect(withOwn).toBe(without);
-    expect(withOwn).toMatch(/\/lg\/runtime\/23\.js/);
+    expect(withOwn).toMatch(/\/lg\/runtime\/24\.js/);
     expect(withOwn).not.toContain("data-lg-dyn-engine");
   });
 
   it("a saved theme WITH dyn still makes the page dynamic", async () => {
     const html = await page(JSON.stringify({ theme_id: savedWithDyn.id }), savedWithDyn);
-    expect(html).not.toMatch(/\/lg\/runtime\/23\.js/);
+    expect(html).not.toMatch(/\/lg\/runtime\/24\.js/);
     expect(html).toContain("lg-dyn-theme");
     expect(html).not.toBe(await page(JSON.stringify({ theme_id: savedWithDyn.id }), { ...savedWithDyn, dyn: undefined }));
   });
@@ -111,6 +111,7 @@ describe.skipIf(!hasSqlite)("C-37 admin: content version and the engine endpoint
 
   it("a classic funnel: engine answers false and an own-settings save bumps nothing", async () => {
     const { env, funnel } = await setup();
+    await markOlderEngine(env.DB, funnel); // the subject is an older funnel; a new one is born on the newer engine
     const answer = await engine(env, funnel);
     expect(answer).toEqual({ dyn_engine: false });
     expect((await ownSave(env, funnel)).bumped_variants).toBe(0);

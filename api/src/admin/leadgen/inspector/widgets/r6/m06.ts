@@ -43,12 +43,36 @@ const script = `
   }
 
   // ---- the stored setting -------------------------------------------------------------------------------------
-  function m06Answers(node) {
+  // A question fed by the vehicle list saves the make's number, the year or the model's code (leadgen/vehicles/props.ts).
+  var m06Makes = null, m06MakesAsked = false;
+  function m06Vehicle(node) { return !!(node && node.props && node.props.choice_source === 'vehicle'); }
+  function m06LoadMakes(view) {
+    if (m06MakesAsked || !m06Vehicle(view.node) || view.node.props.vehicle_asks !== 'make'
+      || (view.use !== 'next-screen' && view.use !== 'popup-for')) return;
+    m06MakesAsked = true;
+    m06Json('/api/admin/leadgen/vehicles/live').then(function (body) {
+      if (!Array.isArray(body.makes)) throw new Error('makes');
+      m06Makes = body.makes.map(function (make) { return { value: String(make.make_id), label: make.name }; });
+      m06Views.forEach(m06Draw);
+    }).catch(function () { m06MakesAsked = false; });
+  }
+  function m06VehicleAnswers(node, config) {
+    var asks = node.props.vehicle_asks, answers = [];
+    if (asks === 'make') answers = (m06Makes || []).slice();
+    if (asks === 'year') for (var year = new Date().getFullYear() + 1; year >= 1981; year--) answers.push({ value: String(year), label: String(year) });
+    // ponytail: models run to thousands, so only stored ones are listed; a make and year picker like r6/m07.ts if asked for.
+    var stored = Object.keys(m06Object(config.go_to) ? config.go_to : {}).concat(Array.isArray(config.popup_for) ? config.popup_for.map(String) : []);
+    stored.forEach(function (value) {
+      if (value !== '*' && !answers.some(function (answer) { return answer.value === value; })) answers.push({ value: value, label: 'Saved answer ' + value });
+    });
+    return answers;
+  }
+  function m06Answers(node, config) {
     var props = node && node.props || {};
     if (node && node.type === 'TwoButtonYesNo') {
       return [{ value: 'true', label: props.yesLabel || 'Yes' }, { value: 'false', label: props.noLabel || 'No' }];
     }
-    if (props.choice_source === 'vehicle') return [];
+    if (m06Vehicle(node)) return m06VehicleAnswers(node, config);
     var answers = [];
     (Array.isArray(node && node.choices) ? node.choices : []).forEach(function (choice) {
       if (!choice || typeof choice !== 'object') return;
@@ -256,7 +280,7 @@ const script = `
       case 'next-screen': {
         var body = view.body;
         body.textContent = '';
-        var rows = [{ value: '*', label: 'Any answer' }].concat(m06Answers(view.node));
+        var rows = [{ value: '*', label: 'Any answer' }].concat(m06Answers(view.node, config));
         rows.forEach(function (answer) {
           var row = m06El('tr');
           row.appendChild(m06El('td', {}, answer.label));
@@ -289,7 +313,7 @@ const script = `
       case 'popup-for': {
         var chips = view.chips;
         chips.textContent = '';
-        var answers = m06Answers(view.node);
+        var answers = m06Answers(view.node, config);
         var open = config.then === 'popup';
         var picked = open && Array.isArray(config.popup_for) ? config.popup_for.map(String) : [];
         if (!answers.length) {
@@ -317,6 +341,7 @@ const script = `
   // row the person does not look at (the Action tab is closed on open).
   function m06NeedsList(view) { return view.use !== 'wait' && view.use !== 'popup-for'; }
   function m06Wake(view) {
+    if (view.seen) m06LoadMakes(view);
     if (view.seen && view.wanted && !view.loading && !view.loaded) m06Load(view);
   }
   function m06Load(view) {

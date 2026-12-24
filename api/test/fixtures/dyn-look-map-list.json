@@ -1,6 +1,6 @@
 {
   "base": "8f862743c730cde13b28df452b3e5bca1950b656",
-  "count": 1714,
+  "count": 1717,
   "controls": [
     "part-button/style/look",
     "part-button/style/corners",
@@ -794,6 +794,7 @@
     "part-iconlist/style/look",
     "part-iconlist/style/columns-on-phones",
     "part-iconlist/style/icon-size",
+    "part-iconlist/style/space-between-icon-and-words",
     "part-iconlist/style/text-size",
     "part-iconlist/style/alignment",
     "part-iconlist/style/icon-colour",
@@ -1128,6 +1129,7 @@
     "part-bars-chart/animation/bars-grow",
     "part-bars-chart/animation/each-bar-takes",
     "part-bars-chart/animation/gap-between-bars",
+    "part-bars-chart/animation/all-bars-take",
     "part-bars-chart/animation/speed",
     "part-bars-chart/animation/numbers-count-up-with-the-bars",
     "part-bars-chart/animation/keeps-drawing-attention",
@@ -1590,6 +1592,7 @@
     "theme-progress/look/position-on-phones",
     "theme-progress/look/thickness",
     "theme-progress/look/width",
+    "theme-progress/look/width-on-desktop",
     "theme-progress/look/stays-on-top-while-scrolling",
     "theme-progress/look/sticky-row-minimum-height",
     "theme-progress/look/space-above-sticky-row",

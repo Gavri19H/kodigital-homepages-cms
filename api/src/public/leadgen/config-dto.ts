@@ -26,8 +26,10 @@
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
 import { projectHeaderArea, type HeaderArea } from "./dynamic/header-area/model";
+import { iconListTextUnused } from "./dynamic/l3/options";
 import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
 import { decideEngine, readEngineMarker, type EngineInput } from "./look/engine";
+import { hasPartMotion } from "./look/motion-played";
 import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
@@ -104,6 +106,8 @@ export interface PublicSectionComponent {
   // draw-api v1 §2/§8: the part's own sparse look, copied as stored (the page's part look sheet reads it here; the
   // markup's root gets the matching data-lg-look). Absent ⇒ byte-identical config.
   look?: Looks;
+  /** A layout listed for its own movement only: it says nothing about whether its screen has something to show. */
+  moves_only?: true;
   props: Record<string, unknown>;
   dyn?: Record<string, unknown>;
   client_validation?: Record<string, unknown>;
@@ -639,6 +643,11 @@ function projectInSection(
   }) ?? (groupPattern || gridRequired ? {} : undefined);
   if (dyn === undefined) delete component.dyn;
   else component.dyn = dyn;
+  // A text that is not the list's words stays out of the page (presets.ts iconListText).
+  if (component.props && iconListTextUnused(node)) {
+    component.props = { ...component.props };
+    delete component.props.text;
+  }
   return component;
 }
 
@@ -873,10 +882,13 @@ export function projectSectionComponents(
         // itself needs its component id as well as the usual flat children.
         const ruled = containerRules && node.conditional !== undefined;
         let inner = inherited;
-        if (node.props?.dyn !== undefined || ruled) {
+        // So does a movement saved as its look: the player finds the layout by this entry.
+        const moves = hasPartMotion(node.look as Looks | undefined);
+        if (node.props?.dyn !== undefined || ruled || moves) {
           const layout = projectInSection(node, claims, partId);
           if (ruled && layout.conditional) layout.conditional = numericBounds(layout.conditional);
-          if (layout.dyn !== undefined || (ruled && layout.conditional !== undefined)) push(layout, inherited);
+          if (moves && layout.dyn === undefined && !(ruled && layout.conditional)) layout.moves_only = true;
+          if (layout.dyn !== undefined || moves || (ruled && layout.conditional !== undefined)) push(layout, inherited);
           if (ruled && layout.conditional !== undefined) inner = [...inherited, layout.conditional];
         }
         const children = (node as { children?: unknown }).children;
@@ -1160,7 +1172,14 @@ export function buildPublicConfig(
       applyDynamicSectionRules(target, config.dyn);
     } else {
       for (const section of target) {
-        section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
+        section.components = section.components.filter(c => {
+          if (!isLayoutContainerType(c.type) || c.dyn !== undefined) return true;
+          // The page may still be on the newer engine by its theme or progress style: a layout keeps its movement then, not its rule.
+          if (!hasPartMotion(c.look) || decideEngine({ config, themeDyn: page?.themeDyn, framePacks: page?.framePacks, marker }) !== "dyn") return false;
+          delete c.conditional;
+          c.moves_only = true;
+          return true;
+        });
       }
       applyScreenRules(target, config.dyn);
     }

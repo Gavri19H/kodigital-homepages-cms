@@ -1,0 +1,19 @@
+{
+  "plan": "P01",
+  "family": "space",
+  "version": 1,
+  "rules": [{
+    "match": { "control": "^part-.*/space-above-and-below-overrides-the-section-gap$", "binding_path": "props.dyn.spacing.space_above_below" },
+    "role": "slot",
+    "look_kind": "preset",
+    "look": ["place.above", "place.below"],
+    "options": {
+      "none": { "place.above": 0, "place.below": 0 },
+      "xs": { "place.above": "xs", "place.below": "xs" },
+      "s": { "place.above": "sm", "place.below": "sm" },
+      "m": { "place.above": "md", "place.below": "md" },
+      "l": { "place.above": "lg", "place.below": "lg" },
+      "xl": { "place.above": "xl", "place.below": "xl" }
+    }
+  }]
+}

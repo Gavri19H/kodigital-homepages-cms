@@ -252,7 +252,7 @@ describe("Gate 4 probe 6 — Headline single-store (no second text field)", () =
     // the SSR'd value comes from view.headline_text — asserting the SAME
     // string appears in the strip input proves both "views" of the ONE
     // store are populated from the identical source at render time.
-    expect(STUDIO_HTML).toContain(`value="${FIXTURE_VIEW.headline_text.replace("'", "&#39;")}"`);
+    expect(STUDIO_HTML.split('<textarea id="lg-section-headline"')[1]!.split("</textarea>")[0]!.endsWith(`>${FIXTURE_VIEW.headline_text.replace("'", "&#39;")}`)).toBe(true);
   });
 
   it("REFERENCED: the LIVE two-way strip<->canvas edit + dblclick-inline-edit round-trip is proven in api/test-ui/leadgen-section-builder.spec.ts, test '① canonical headline: strip → canvas (no second field); canvas dblclick → strip (one store, two views)' (verified present by direct read)", () => {

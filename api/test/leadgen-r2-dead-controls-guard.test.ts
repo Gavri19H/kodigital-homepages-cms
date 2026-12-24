@@ -1190,12 +1190,6 @@ function sweepPage(opts: {
     problems.filter((p) => p.severity === "error"),
     `the probe frame config validates: ${JSON.stringify(problems)}`,
   ).toEqual([]);
-  if (opts.dynamicFrame) {
-    // serve.ts places the dynamic sheet before the chrome. The row rules apply at
-    // every width. Give the sweep one base rule per line, outside the mobile block.
-    const sheet = parseCss(dynFrameCss(frame, defaultFunnelDesign.breakpoints, tokens.design));
-    css = sheet.nodes.filter(node => node.type === "rule").join("\n") + "\n" + css;
-  }
   const sections = renderSectionComponents(opts.nodes ?? SWEEP_NODES, tokens.design as typeof defaultFunnelDesign, {
     headline_text: "Probe headline",
     subheadline_text: "Probe subheadline",
@@ -1219,6 +1213,14 @@ function sweepPage(opts: {
       contentVersion: 1,
     },
   });
+  if (opts.dynamicFrame) {
+    // serve.ts places the dynamic sheet before the chrome. The sticky row rules apply at every width; the row's own
+    // width stands in the page's markup (frame.ts), on a computer only. Give the sweep one base rule per line, outside the mobile block.
+    const sheet = parseCss(dynFrameCss(frame, defaultFunnelDesign.breakpoints, tokens.design) +
+      [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join(""));
+    const wide = sheet.nodes.flatMap(node => node.type === "atrule" && node.params.startsWith("(min-width") ? node.nodes ?? [] : []);
+    css = [...sheet.nodes, ...wide].filter(node => node.type === "rule").join("\n") + "\n" + css;
+  }
   return { css, html };
 }
 
@@ -1319,6 +1321,7 @@ const STICKY_ROW_PROBES = [
   { key: "progress.row_height_px", property: "min-height", values: [64, 96] },
   { key: "progress.row_margin_top_px", property: "margin-top", values: [0, 16] },
   { key: "progress.row_padding_px", property: "padding-block", values: [0, 12] },
+  { key: "progress.width_desktop_px", property: "width", values: [300, 430] },
 ] as const;
 
 // `values` (R2 P8 F1) is the second half of the SAME idea: a probe context can
@@ -1373,7 +1376,7 @@ const FRAME_PROBE_CONTEXT: ReadonlyArray<{
   },
   ...STICKY_ROW_PROBES.map(({ key, property, values }) => ({
     key, values, patch: { progress: { sticky: true } }, dynamicFrame: true,
-    reason: `Only the dynamic frame stylesheet sets ${property} for a visible sticky progress row. Keep the bar sticky at both pixel values so switching stickiness cannot count as paint.`,
+    reason: `Only the frame's own rules set ${property} for a visible progress row. Keep the bar sticky at both pixel values so switching stickiness cannot count as paint.`,
   })),
   ...["progress.label_active", "progress.label_upcoming"].map(key => ({
     key, patch: { progress: { style: "dyn_sections" } },
@@ -2117,7 +2120,8 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // K1 adds hover and swatches on both theme paths, plus two progress label controls.
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
     // R7 LIVEFIX-6 adds progress.row_height_px, progress.row_margin_top_px and progress.row_padding_px.
-    expect(ENUMERATED_TOTAL).toBe(212 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    // B1 adds progress.width_desktop_px (the progress row's width on desktop).
+    expect(ENUMERATED_TOTAL).toBe(213 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -2239,7 +2243,7 @@ describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () =>
   it.each(INLINE_KEYS.filter(k => k.group === "dyn"))("inline $key leaves a classic-engine page byte-identical (C-37)", async spec => {
     const probe = classicProbe(spec.key, DYN_THEME_PROBES[spec.key.slice(4)]);
     const without = await dynThemeHtml(spec.key, probe, undefined, "classic");
-    expect(without, `${spec.key}: the comparison page is a classic-engine page`).toMatch(/\/lg\/runtime\/23\.js/);
+    expect(without, `${spec.key}: the comparison page is a classic-engine page`).toMatch(/\/lg\/runtime\/24\.js/);
     expect(without).not.toContain("lg-dyn-theme");
     // The timer group has no paint probe; it is driven with the two seconds values its own test serves.
     const values = spec.key === P15_TIMER_KEY ? [{ seconds: 7 }, { seconds: 3 }] : spec.values;
@@ -2335,7 +2339,8 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // K1 adds the active/completed and upcoming label colours to the V2 progress panel.
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
     // R7 LIVEFIX-6 adds progress.row_height_px, progress.row_margin_top_px and progress.row_padding_px.
-    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(88); // contract theme-frame#N1/#N2, L8a-11a
+    // B1 adds progress.width_desktop_px (the progress row's width on desktop).
+    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(89); // contract theme-frame#N1/#N2, L8a-11a
     const offeredFrameControls = frameMemberPaths.filter((k) => offeredIn(k).length > 0).sort();
     // The MEASURED set, pinned WHOLE rather than as a floor somebody chose: a
     // control added, renamed or deleted moves this list. Every entry was read
@@ -2607,6 +2612,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.row_height_px",
       "progress.row_margin_top_px",
       "progress.row_padding_px",
+      "progress.width_desktop_px",
       "template",
       "trust_strip.mobile",
     ]);

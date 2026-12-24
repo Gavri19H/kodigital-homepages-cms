@@ -1,6 +1,7 @@
 // A12, L2-05. Quote/funnel creation, placement and public serving follow
 // leadgen-section-preview-frame.test.ts (seedFixture). Both sections go through
 // POST /api/admin/leadgen/sections, createSectionHandler in admin/leadgen/router.ts.
+import { logoHintCss } from "../src/admin/leadgen/sections-handlers";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LeadgenSectionApi } from "../src/admin/leadgen/db-types";
@@ -10,6 +11,7 @@ import type { Env } from "../src/env";
 import app from "../src/index";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -231,9 +233,10 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
     { name: "quote's saved template default", template: "centered", slot: "card", panel: false },
     { name: "minimal frame with a stored BackgroundPanel", template: "minimal", slot: "bare", panel: true },
     { name: "frameless funnel with a stored BackgroundPanel", template: null, slot: null, panel: true },
-  ])("draws the live section, wrapper and slot for a $name", async ({ template, slot, panel }) => {
+  ].flatMap(frame => (["older", "newer"] as const).map(kind => ({ ...frame, kind }))))("draws the live section, wrapper and slot for a $name ($kind funnel)", async ({ template, slot, panel, kind }) => {
     const quote = await request<Quote>("POST", "/quotes", { quote_name: "Coverage", activity: "quote_funnel", verticals: ["finance"] }, 201);
     const funnel = quote.funnels[0]!;
+    if (kind === "older") await markOlderEngine(db, funnel.public_id); // a new funnel is born on the newer engine
     const variant = funnel.variants[0]!;
     const shared = await createSection("intro");
     const question = await createSection("coverage", panel);
@@ -270,6 +273,10 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
     expect(liveSection.querySelector("h1")!.textContent).toBe("Choose coverage");
     expect(!!liveSection.querySelector('[data-question-id="old_panel"]')).toBe(panel && !template);
     expect(liveRoot.querySelector("[data-lg-editor-only]")).toBeNull();
+    // Only the newer engine's visitor page names its stored parts, for our own tools (see fbc-2-14).
+    const marked = liveRoot.querySelectorAll("[data-lg-part]");
+    expect(marked.length > 0).toBe(kind === "newer");
+    for (const part of marked) part.removeAttribute("data-lg-part");
     // Display the live question as the preview does, on its own at position zero.
     const sharedSection = liveRoot.querySelector('[data-lg-section-id="' + shared.public_id + '"]')!;
     sharedSection.parentNode!.removeChild(sharedSection);
@@ -281,7 +288,7 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
     await vi.waitFor(() => expect(view.drawn()).toContain('id="lg-funnel-root"'));
     const expectedBody = previewRequestBody({ content: question.content_json, viewport: "mobile",
       funnelPublicId: funnel.public_id, variantPublicId: variant.public_id });
-    expect(view.bodies()).toEqual([{ ...expectedBody, headline: question.headline_text, subheadline: question.subheadline_text,
+    expect(view.bodies()).toEqual([{ ...expectedBody, look_read_back: true, headline: question.headline_text, subheadline: question.subheadline_text,
       section_public_id: question.public_id, continue_mode: question.continue_mode, design_overrides: question.design_overrides_json }]);
     const drawn = view.loadCanvas();
     const root = drawn.getElementById("lg-funnel-root")!;
@@ -290,8 +297,11 @@ describe.skipIf(!hasSqlite)("V2 section preview and GET /lg/:slug", () => {
     expect(root.getAttribute("data-frame-template")).toBe(template);
     expect(root.querySelector(".lg-frame-slot")?.className).toBe(liveSlot?.className);
     expect(visitorMarkup(root)).toBe(liveRoot.innerHTML);
-    const liveCss = live.head!.querySelector("style")!.textContent;
-    expect(drawn.head!.querySelectorAll("style").at(-1)!.textContent).toBe(liveCss);
+    // The newer page has its theme sheet first; the canvas draws both, that one last. An older page has none.
+    const liveCss = live.head!.querySelectorAll("style").find(sheet => sheet.id !== "lg-dyn-theme")!.textContent
+      + (live.getElementById("lg-dyn-theme")?.textContent ?? "");
+    expect(drawn.head!.querySelectorAll("style").at(-1)!.textContent)
+      .toBe(liveCss + (template === null ? "" : logoHintCss)); // the editor's own hint, on a funnel with a theme
     if (template !== null) expect(liveCss).toContain("#101820");
     if (template === "centered") {
       // This site has no uploaded logo. The badge and optional settings link

@@ -375,6 +375,31 @@ it("reads template pointers and usage, previews before applying, and uses the nu
   expect(writes.at(-1)).toEqual({ url: "/quotes/q", body: { default_template_id: 7 } });
 });
 
+it("offers Undo after an apply that replaced looks, and sends exactly what the apply answered with", async () => {
+  const writes: unknown[] = [], undo = { frame_template_id: 1, revision: "r" };
+  const network: typeof fetch = async (input, init) => {
+    const url = String(input).replace("/api/admin/leadgen", "");
+    if (init?.method !== "GET") {
+      const body = JSON.parse(String(init?.body)); writes.push(body);
+      return Response.json(body.dry_run || body.undo ? { confirmations: ["It replaces looks you set."] } : { undo });
+    }
+    if (url === "/quotes/q") return Response.json({ public_id: "q", funnels: [{ public_id: "f", frame_template_id: 1, variants: [] }] });
+    if (url === "/frame-template-records") return Response.json({ items: [1, 7].map(id => ({ id, public_id: "ft" + id, name: "Frame " + id })) });
+    throw new Error("Unexpected request " + url);
+  };
+  const panel = ui("theme-templates", "frame", network);
+  panel.open({}); await nextTurn();
+  const button = () => panel.document.querySelector("[data-theme-screen-status] button");
+  expect(button()).toBeNull();
+  panel.edit(templates + "this-funnel-uses", "7"); await nextTurn();
+  expect(String(panel.confirm.mock.lastCall)).toContain("It replaces looks you set.");
+  expect(writes).toEqual([{ template_id: 7, dry_run: true }, { template_id: 7 }]);
+  expect(button()?.textContent).toBe("Undo");
+  button()!.click(); await nextTurn();
+  expect(writes.at(-1)).toEqual({ undo });
+  expect(button()).toBeNull();
+});
+
 it("shows answer defaults and the selected frame's alignment without editing either record", () => {
   const defaults = ui("part-defaults", "funnel-theme");
   const theme = { button_defaults: { layout: "list", selected: "mark" }, dyn: { number_look: { look: "slider" } } };
@@ -396,7 +421,7 @@ it("previews the open version with the picked funnel's theme, then assigns it wh
   const writes: { url: string; body: unknown }[] = [];
   const network: typeof fetch = async (input, init) => {
     const url = String(input).replace("/api/admin/leadgen", "");
-    if (init?.method !== "GET") {
+    if (init?.method && init.method !== "GET") {
       const body = JSON.parse(String(init?.body)); writes.push({ url, body });
       return Response.json({ preview: { html: "<main>Current screen</main>", css: "", section_count: 1 } });
     }
@@ -406,6 +431,7 @@ it("previews the open version with the picked funnel's theme, then assigns it wh
       { public_id: "f", funnel_name: "Current", status: "active", variants: [{ public_id: "v", status: "active", frame_overrides_json: overrides }] },
       { public_id: "other", funnel_name: "Other funnel", status: "draft", theme_json: { theme_id: other.id }, variants: [] },
     ] });
+    if (url === "/funnels/f/theme") return Response.json({ theme: null, effective_tokens: {}, problems: [] }); // Apply reads the funnel's own values first
     throw new Error("Unexpected request " + url);
   };
   const panel = ui("theme-library", "theme", network), record = structuredClone(sample);
@@ -425,6 +451,7 @@ it("previews the open version with the picked funnel's theme, then assigns it wh
   expect(writes.at(-1)).toEqual({ url: "/variants/v", body: { frame_overrides_json: { ...overrides, theme_id: other.id } } });
   panel.press(library + "this-funnel/applies-to", "All versions");
   panel.edit(library + "this-funnel/theme", other.id); await nextTurn();
+  await nextTurn(); // the funnel's own values are read first
   expect(writes.at(-1)).toEqual({ url: "/funnels/f/theme", body: { theme_json: { theme_id: other.id } } });
   panel.press(library + "this-funnel/btns-3", "Test against another theme…");
   await nextTurn();
@@ -438,6 +465,61 @@ it("previews the open version with the picked funnel's theme, then assigns it wh
   panel.press(library + "library/btns-3", "New theme"); await nextTurn();
   expect(clicked).toHaveBeenCalledOnce();
 });
+
+it.each([["Remove them", [{ url: "/funnels/f/theme", body: { theme_json: {} } }]], ["Cancel", []]])(
+  "Base design on a funnel with own values beside its theme names them and asks: %s", async (answer, writes) => {
+    const sent: { url: string; body: unknown }[] = [];
+    const panel = ui("theme-library", "theme", async (input, init) => {
+      const url = String(input).replace("/api/admin/leadgen", "");
+      if (init?.method !== "GET" && init?.body) sent.push({ url, body: JSON.parse(String(init.body)) });
+      if (url === "/themes") return Response.json({ items: [sample] });
+      if (url.startsWith("/quotes?")) return Response.json({ items: [{ public_id: "q" }], paging: { has_next: false } });
+      if (url === "/quotes/q") return Response.json({ public_id: "q", quote_name: "Quiz", funnels: [
+        { public_id: "f", funnel_name: "Current", status: "active", theme_json: { theme_id: sample.id }, variants: [{ public_id: "v", status: "active" }] }] });
+      if (url === "/funnels/f/theme") return Response.json({ theme: { theme_id: sample.id }, own: { roles: { accent: "#c2410c" } }, own_words: ["Accent (#c2410c)"] });
+      throw new Error("Unexpected request " + url);
+    });
+    panel.open(structuredClone(sample)); await nextTurn();
+    panel.press(library + "this-funnel/applies-to", "All versions");
+    panel.edit(library + "this-funnel/theme", "");
+    const box = () => panel.document.querySelector("[data-lg-own-values]");
+    await vi.waitFor(() => expect(box()).not.toBeNull());
+    expect(box()!.querySelector("p")!.textContent).toBe("This funnel has its own values on top of its theme: Accent (#c2410c). Without a saved theme they are removed.");
+    expect(sent, "nothing is written before the answer").toEqual([]);
+    box()!.querySelectorAll("button").find(button => button.textContent === answer)!.click();
+    await nextTurn(); await nextTurn();
+    expect(sent).toEqual(writes);
+    const undo = () => panel.document.querySelector("[data-lg-theme-undo]");
+    if (!writes.length) return expect(undo(), "nothing was applied, so there is nothing to undo").toBeNull();
+    await vi.waitFor(() => expect(undo()).not.toBeNull());
+    undo()!.click();
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ url: "/funnels/f/theme", body: { theme_json: { theme_id: sample.id, roles: { accent: "#c2410c" } } } }));
+  });
+
+it.each([["Replace it", [{ url: "/funnels/f/theme", body: { theme_json: { theme_id: sample.id } } }]], ["Cancel", []]])(
+  "a saved theme on a funnel with a whole theme of its own asks in the page's own words, never in the browser's box: %s", async (answer, writes) => {
+    const sent: { url: string; body: unknown }[] = [], own = { palette: { brand_primary: "#c2410c" } };
+    const panel = ui("theme-library", "theme", async (input, init) => {
+      const url = String(input).replace("/api/admin/leadgen", "");
+      if (init?.method !== "GET" && init?.body) sent.push({ url, body: JSON.parse(String(init.body)) });
+      if (url === "/themes") return Response.json({ items: [sample] });
+      if (url.startsWith("/quotes?")) return Response.json({ items: [{ public_id: "q" }], paging: { has_next: false } });
+      if (url === "/quotes/q") return Response.json({ public_id: "q", quote_name: "Quiz", funnels: [
+        { public_id: "f", funnel_name: "Current", status: "active", theme_json: own, variants: [{ public_id: "v", status: "active" }] }] });
+      if (url === "/funnels/f/theme") return Response.json({ theme: own });
+      throw new Error("Unexpected request " + url);
+    });
+    panel.open(structuredClone(sample)); await nextTurn();
+    panel.press(library + "this-funnel/applies-to", "All versions");
+    panel.edit(library + "this-funnel/theme", sample.id);
+    const box = () => panel.document.querySelector("[data-lg-own-values]");
+    await vi.waitFor(() => expect(box()).not.toBeNull());
+    expect(box()!.querySelector("p")!.textContent).toBe("This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.");
+    expect(sent, "nothing is written before the answer").toEqual([]);
+    box()!.querySelectorAll("button").find(button => button.textContent === answer)!.click();
+    await nextTurn(); await nextTurn();
+    expect([sent, panel.confirm.mock.calls]).toEqual([writes, []]);
+  });
 
 it.skipIf(!hasSqlite)("creates, renames, copies and deletes saved templates through the real routes while preserving every built-in", async () => {
   const db = createDb();

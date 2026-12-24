@@ -7,7 +7,12 @@ import { type MapBinding, type MapRow } from "../src/public/leadgen/look/map/ind
 
 // Isolate one binding per load, including when another part has a valid row for the same key.
 const rows = vi.hoisted(() => [] as MapRow[]);
-vi.mock(import("../src/public/leadgen/look/map/index"), async original => ({ ...await original(), MAP_ROWS: rows }));
+// The real card-shadow row is there only while the modules load (the panel reads its steps then); observe() replaces the whole list.
+vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
+  const real = await original();
+  rows.push(...real.MAP_ROWS.filter(r => r.control === "part-card/style/shadow"));
+  return { ...real, MAP_ROWS: rows };
+});
 const action: MapBinding = { kind: "action", owner: "part", path: "", owns: ["layout.row", "layout.mobile"], valueMap: [] };
 const run: MapRow = {
   entry: "part-group", control: "part-group/style/more-placement/side-by-side-with-the-next-part", binding: action,

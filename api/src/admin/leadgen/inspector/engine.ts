@@ -28,7 +28,7 @@ import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } fr
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
 import { offerFieldsScript } from "./spec/parts-offers";
-import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
+import { ONLY_WAY_ON, screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
 import { EXISTING_SAVE_ACTION, EXISTING_WHAT_YOU_SEE } from "./spec/screens-engine";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
@@ -37,8 +37,9 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
-import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
-import { rowRoles } from "../../../public/leadgen/look/project";
+import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
+import { clearedByNull } from "../../../public/leadgen/look/write-through";
+import { exclusivePartners, rowFor, rowRoles } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -48,11 +49,36 @@ import { numberRangeScript } from "./widgets/answers-table";
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-part-timing hidden>Starts with the screen › Timing</button>';
+// S0, REQUESTS line 1552: the tick stands in the Show when tab of the part it hides (studio/section-view.ts fills and stores it).
+const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><input type="checkbox" role="switch" aria-label="Hidden on this screen">'
+  + `<span class="form-label">Hidden on this screen (its text is kept)</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
 
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
 function mergedBindings(): Record<ControlId, DesignBinding> {
-  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  const bindings = withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  for (const [id, fields] of Object.entries(overruledSteps())) {
+    const binding = bindings[id];
+    if (binding?.kind === "scalar") bindings[id] = { ...binding, overruledBy: fields };
+  }
+  return bindings;
+}
+
+/** Controls with steps → the paths of the number fields of the same part that draw the same property and win over them.
+ *  Only pairs of which one row has no look value: where both have one, the read-back names the step (unmatched_presets). */
+export function overruledSteps(rows: readonly MapRow[] = MAP_ROWS): Record<ControlId, string[]> {
+  const out: Record<ControlId, string[]> = {};
+  const scalars = rows.filter(row => row.role !== "" && row.binding?.kind === "scalar" && row.binding.owner === "part");
+  const drawn = (row: MapRow) => row.draws ?? rowRoles(row).flatMap(role => rowKeys(row, role));
+  // A Text is drawn in another role per kind, so one shared role is enough.
+  const roles = (row: MapRow) => [row.role, ...rowRoles(row), ...Object.values(row.role_by_node ?? {})];
+  for (const steps of scalars.filter(row => row.binding.valueMap?.length)) for (const field of scalars) {
+    if (field.binding.valueMap?.length || field.entry !== steps.entry || !(steps.draws || field.draws)) continue;
+    const keys = drawn(field);
+    if (roles(steps).some(role => roles(field).includes(role))
+      && drawn(steps).some(key => [key, ...exclusivePartners(key)].some(k => keys.includes(k)))) (out[steps.control] ??= []).push(field.binding.path);
+  }
+  return out;
 }
 
 // X1 (review M7), conductor rules C-29 / C-31: when the key is absent, a row shows what the part really does today.
@@ -297,6 +323,8 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
   const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
+  // The panels a part itself opens. A view of a part (Answer toast, Create account) would hide its question.
+  const hideable = new Set(Object.values(mergedTypeMap()));
   const panels = entries.map((entry, index) => {
     const section = entry.id === "section-settings";
     const tabs = shownTabs(entry).map(({ label, controls }, index) => {
@@ -306,6 +334,7 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       if (section && label === "Timing") fields += SECTION_SLOTS.timing;
       if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
       if (entry.kind === "part" && label === "Show when" && !controls.length) fields = '<p class="form-help">This part has no rule to set here.</p>';
+      if (label === "Show when" && hideable.has(entry.id)) fields += PART_HIDDEN;
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
@@ -714,6 +743,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (match) {
         stored = match.stored;
         value = match.option;
+      } else if (stored === null && binding.owner === 'frame') {
+        value = 'Follow the template';
       } else if (stored !== undefined) {
         value = undefined;
         custom = true;
@@ -721,6 +752,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    if (stored === undefined && binding.older) binding.older.forEach(function (item) {
+      if (stored === undefined && readPath(record, item.path) === item.stored) { stored = item.stored; value = item.option; }
+    });
     // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
     // INT-M18 union: only WC-3's array form names superseded siblings (WC-4's per-option record is a write rule).
     if (stored === undefined && Array.isArray(binding.clears)) binding.clears.forEach(function (clear) {
@@ -741,7 +775,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function dropUnmatchedLook(record, id) {
     if (!unmatchedPreset(record, id)) return;
-    var roles = data.presetLooks[id] || {};
+    var roles = data.presetLooks[id + '@' + ((record.props || {}).role || 'heading')] || data.presetLooks[id] || {};
     Object.keys(roles).forEach(function (role) {
       if (!own(record, 'look') || !own(record.look, role)) return;
       roles[role].forEach(function (key) { delete record.look[role][key]; });
@@ -796,10 +830,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
-    if (stored === undefined && unmatchedPreset(record, id)) {
+    if ((stored === undefined && unmatchedPreset(record, id)) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
       value = undefined;
       reading.unmatched = true;
     }
+    // After a press and another part in between: the number tells which name is on.
+    var pair = (data.pairs || []).find(function (one) { return one.name === id; });
+    var number = pair && pairStored(pair, record) ? readPath(record, data.bindings[pair.exact].path) : undefined;
+    if (number !== undefined) value = pairName(pair, number);
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
       return !session.state.touched.has('unlock:' + key);
     });
@@ -919,10 +957,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var match = binding.valueMap.find(function (item) { return item.stored === value; });
       return match ? match.option : binding.absentOption;
     }
-    // WC-3: a blank box on a binding whose absent option is blank removes the saved number (Studio deletes a blank limit).
-    if (type === 'num' && value === '' && binding && binding.absentOption === '') return '';
+    // An emptied number box removes the saved number (binder.ts), whatever the field shows when it holds none.
+    if (type === 'num' && value === '' && binding && binding.number && !binding.valueMap) return '';
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
+  }
+  function unfinished(input) {
+    return !!input && !!input.validity && input.validity.badInput;
   }
   function readControl(id) {
     var field = fields[id];
@@ -934,6 +975,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     var input = field.querySelector('[data-insp-input]');
     if (id === '${screenControlIds.name}' && input) return input.value.trim();
+    // "-" or "1e" is no number yet: it changes nothing. Its value reads like an emptied box.
+    if (type === 'num' && unfinished(input)) return undefined;
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
   }
   // Reassurance and Secure badge draw their role's badge by default. Only those roles need
@@ -1039,7 +1082,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var binder = load(owner.record, { live: live });
     if (!owner.snapshot) owner.snapshot = binder.snapshot;
     return { owner: owner, state: binder, bindings: Object.create(null), rowPaths: Object.create(null),
-      selectionWrites: owner.paths, draft: null };
+      selectionWrites: owner.paths, paired: Object.create(null), draft: null };
   }
   function availability(field, reason) {
     if (!reason && !field.hasAttribute('data-insp-unavailable')) return;
@@ -1459,6 +1502,41 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     lastCollected = null;
   }
+  // A named choice and an exact number or colour that are one stored value (Size and Exact size): the one given last wins. Stored
+  // as a look both show it, and the save would take a number typed back to the opened one for no change and the name for
+  // the change. So the number alone carries the value there, and the name goes back as it was opened.
+  function pairStored(pair, record) {
+    var look = record && record.look && record.look[pair.role];
+    return !!look && look[pair.key] != null;
+  }
+  function pairName(pair, value) {
+    return Object.keys(pair.px).find(function (option) { return String(pair.px[option]) === String(value); });
+  }
+  function syncPair(id, session) {
+    var pair = (data.pairs || []).find(function (one) { return one.name === id || one.exact === id; });
+    if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
+    var box = fields[pair.exact].querySelector('[data-insp-input]');
+    var binding = session.bindings[pair.name], opened = session.owner.snapshot;
+    // A colour list has its own word for no colour ("Theme"); a number box takes it as empty.
+    var none = (session.bindings[pair.exact] || {}).absentOption || '';
+    var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value === none ? '' : box.value;
+    delete session.paired[pair.name];
+    // Without a number to carry the value the name marked counts again.
+    if (id === pair.exact && unfinished(box)) return;
+    if (id === pair.name) {
+      box.value = stored && number !== undefined ? String(number) : none;
+      touch(session.state, pair.exact);
+    }
+    if (number === undefined || number === '') {
+      if (id === pair.exact && stored) press(fields[pair.name], binding.absentOption);
+      else if (id === pair.exact) return;
+    } else {
+      if (id === pair.name && !stored) return;
+      session.paired[pair.name] = scalarValue(binding, opened, binding.path).value || binding.absentOption;
+      if (stored) press(fields[pair.name], pairName(pair, number));
+    }
+    touch(session.state, pair.name);
+  }
   function onInput(id) {
     if (!state || populating) return;
     if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
@@ -1487,6 +1565,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!allowScreenHide(id, session.owner.record)) return;
     touch(session.state, id);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
+    syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
     session.draft = null;
@@ -1535,6 +1614,34 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     // The catalogue bindings (row templates such as rules.$row.*), not the session's row-resolved copies.
     var binding = data.bindings[id];
+    if (binding && binding.kind === 'scalar') {
+      if (recordOwner(binding) !== 'part') return;
+      // One stored value under two rows of a part (a Highlight's Width and Width in its row): the last edit counts.
+      var twins = Object.keys(fields).filter(function (other) {
+        var same = data.bindings[other];
+        return other !== id && other.split('/')[0] === id.split('/')[0] && same && same.kind === 'scalar'
+          && same.path === binding.path && recordOwner(same) === recordOwner(binding);
+      });
+      twins.forEach(function (other) {
+        session.state.touched.delete(other);
+        if (session === primary && lastCollected) lastCollected.touched.delete(other);
+      });
+      if (twins.length) {
+        var edited;
+        // As below: another row still being filled in can't be drawn yet, and Save names it.
+        try { edited = draftRecord(session); } catch (error) {
+          if (error && error.name === 'InspectorSaveError') return;
+          throw error;
+        }
+        // Only now: without its binding a row takes no pick until it is shown again.
+        twins.forEach(function (other) {
+          delete session.bindings[other];
+          delete inputSessions[other];
+          showField(other, session, edited);
+        });
+      }
+      return;
+    }
     if (!binding || binding.kind !== 'widget' || !binding.owns) return;
     var shared = binding.owns.filter(function (path) { return SHARED_ROW_PATHS.indexOf(path) !== -1; });
     if (!shared.length) return;
@@ -1591,7 +1698,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       bindings = Object.assign(Object.create(null), bindings);
       bindings[swatchPath] = { kind: 'widget', widget: swatchPath, covers: [swatchPath], owns: [swatchPath] };
     }
-    var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+    var result = binderCollect(session.state, bindings, function (id) {
+      return own(session.paired, id) ? session.paired[id] : readControl(id);
+    }, function (id, scratch) {
       if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
       if (session.clears && session.clears[id]) {
         session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
@@ -1817,7 +1926,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     owner.paths = new Map();
     rebaseProvider(owner);
     return Promise.resolve().then(function () {
-      return owner.provider.write(change.record, change.paths);
+      var record = change.record;
+      // A page-frame setting stored as a look: a missing field is no reset to the server, null is (write-through.ts takeCleared).
+      if (owner.name === 'frame') change.paths.forEach(function (path) {
+        if (data.frameLooks.indexOf(path) === -1 || readPath(record, path) !== undefined) return;
+        if (record === change.record) record = cloneRecord(record);
+        writePath(record, path, null);
+      });
+      return owner.provider.write(record, change.paths);
     }).then(function () {
       owner.saving = null;
       report.saved.push(owner.name);
@@ -1826,6 +1942,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }, function (error) {
       var session = sessions[owner.name];
       if (session && session.owner !== owner) session = null;
+      // What a half-stored write did store is the new baseline: a value put back since is a change again.
+      if (error && error.stored) {
+        var stored = cloneRecord(owner.saving.snapshot);
+        error.stored.paths.forEach(function (path) { writePath(stored, path, readPath(error.stored.record, path), owner.saving.snapshot); });
+        owner.saving.snapshot = stored;
+      }
       // Fold writes made on intervening panels back into the loaded record.
       // The active panel keeps its inputs and retries them with this baseline.
       var pending = changedPaths(owner, owner.record, owner.record, session ? session.selectionWrites : owner.paths);
@@ -1857,8 +1979,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function canSave() { return changes().length > 0; }
   // A successful PATCH can stay on this page with validation findings. Advance
   // only the submitted parts. Inputs changed during the request are still drafts.
-  function acceptSavedParts(components) {
+  // "taken": the Studio has put the parts as the server stored them in its tree, with what was typed meanwhile on top;
+  // the open panel starts from there.
+  function acceptSavedParts(components, taken) {
     acceptCollected(typeof selectedNode === 'function' && selectedNode());
+    if (taken && primary && primary.owner.name === 'part') {
+      state = primary.state = load(primary.owner.record, { live: live });
+      primary.draft = null;
+    }
     function visit(nodes) {
       nodes.forEach(function (node) {
         var owner = opened.get('part:' + node.question_id);
@@ -1938,15 +2066,17 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function afterTouch(session) {
     publishChanges(true);
-    if (session !== primary || primaryOwner !== 'part' || !primary.draft || !activeRecord.question_id ||
-        typeof historyPush !== 'function' || typeof findRef !== 'function') return;
-    var ref = findRef(activeRecord.question_id);
-    if (!ref || ref.node !== activeRecord) return;
+    if (session === primary && primary.draft && typeof historyPush === 'function') draftInPlace(historyPush);
+  }
+  /** Takes a snapshot of the Studio's tree with the open part as it stands in the panel, also what is not collected yet. */
+  function draftInPlace(snapshot, always) {
+    var ref = primary && primaryOwner === 'part' && activeRecord.question_id && typeof findRef === 'function' ? findRef(activeRecord.question_id) : null;
+    if (!ref || ref.node !== activeRecord) { if (always) snapshot(); return; }
     // Studio snapshots its tree in historyPush (ui-section-studio.ts:4915).
     // Include this draft in that Undo step while retaining the canvas object
     // and its children until the ordinary select/collect commits the edit.
-    ref.list[ref.index] = projectEdits(primary, activeRecord, primary.draft).record;
-    try { historyPush(); } finally { ref.list[ref.index] = activeRecord; }
+    if (primary.state.touched.size) ref.list[ref.index] = projectEdits(primary, activeRecord, primary.draft || edits(primary)).record;
+    try { snapshot(); } finally { ref.list[ref.index] = activeRecord; }
     // Keep attribution alongside the Studio's bounded history. Different
     // controls can write the same stored path in different Undo steps.
     var saved = new Map();
@@ -1977,8 +2107,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     Object.keys(primary.bindings).forEach(function (control) {
       var binding = primary.bindings[control];
+      // A widget reads its value when it is drawn. One that holds nothing but what was taken away is drawn again; one that
+      // holds more keeps what is typed in it.
       if (binding.kind === 'scalar' && (cleared(binding.path) ||
-          (binding.valueMap || []).some(function (option) { return cleared(option.path); }))) {
+          (binding.valueMap || []).some(function (option) { return cleared(option.path); })) ||
+          binding.kind === 'widget' && binding.owns && binding.owns.length && binding.owns.every(cleared)) {
         showField(control, primary, shown);
       }
     });
@@ -2021,7 +2154,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // The page has one look-groups block (its own Save, looks-copy/studio.ts). It lives on the picked part's Style tab.
     var style = panel && panel.querySelector('[data-insp-tab="Style"]');
     var looks = document.querySelector('[data-studio-module="different-here"]');
-    if (style && looks) style.appendChild(looks);
+    // Only when it is not there yet: put in again, the field being typed in would lose its place.
+    if (style && looks && looks.parentNode !== style) style.appendChild(looks);
   }
   function seedNewPart(type) {
     var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
@@ -2072,6 +2206,32 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     onInput(id);
   }
+  // A number box left half typed ("1e", "-") goes back to the value it had when the person came into it,
+  // before anything reads it. A box emptied on purpose stays empty.
+  var numberBox, numberWas, numberSession, numberMarks;
+  root.addEventListener('focusin', function (event) {
+    if (event.target.type !== 'number') return;
+    numberBox = event.target;
+    numberWas = numberBox.value;
+    var field = numberBox.closest('[data-insp-control]'), id = field && (field.getAttribute('data-insp-covered-by') || field.getAttribute('data-insp-control'));
+    numberSession = inputSessions[id];
+    numberMarks = numberSession && { touched: new Set(numberSession.state.touched), paired: Object.assign({}, numberSession.paired) };
+  });
+  function finishNumber(event) {
+    if (event.target !== numberBox || !unfinished(numberBox)) return;
+    if (event.type === 'change') event.stopPropagation();
+    numberBox.value = numberWas;
+    numberBox.dispatchEvent(new Event('input', { bubbles: true }));
+    // The box is as it was, so nothing in it counts as edited by this visit.
+    if (!numberMarks || !numberSession.state) return;
+    var touched = numberSession.state.touched;
+    touched.forEach(function (id) { if (!numberMarks.touched.has(id)) { touched.delete(id); if (numberSession === primary && lastCollected) lastCollected.touched.delete(id); } });
+    numberSession.paired = numberMarks.paired;
+    numberSession.draft = null;
+    afterTouch(numberSession);
+  }
+  root.addEventListener('change', finishNumber, true);
+  root.addEventListener('blur', finishNumber, true); // before the box's own blur: the look panel ends its typing there
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
   var studioSave = document.getElementById('lg-section-save');
@@ -2134,12 +2294,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
-    select: select, populate: populate, openView: openView, back: back, onInput: onInput,
+    draftInPlace: draftInPlace, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
-    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
+    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
   // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.
   action('${EXISTING_SAVE_ACTION}', function (ctx) {
@@ -2246,14 +2406,33 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
-/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). */
+/** W28: the look keys each of a part's preset controls draws, per role, with the rivals that would win over them (dropUnmatchedLook
+ *  in the client: picking the default takes both out). A kind of text with an element of its own (role_by_node) has its own
+ *  entry, "<control>@<kind>". */
 function presetLooks(): Record<string, Record<string, string[]>> {
   const out: Record<string, Record<string, string[]>> = {};
   for (const row of MAP_ROWS) {
     if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
-    for (const role of rowRoles(row)) (out[row.control] ??= {})[role] = rowKeys(row, role);
+    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role).flatMap(key => [key, ...exclusivePartners(key)])]));
+    out[row.control] = { ...out[row.control], ...keysOf(row) };
+    for (const kind of Object.keys(row.role_by_node ?? {})) out[`${row.control}@${kind}`] = keysOf(rowFor(row, { type: "TextBlock", props: { role: kind } }));
   }
   return out;
+}
+
+/** The named choices of a part whose options are one number or one colour each, with the exact field beside them: one stored value. */
+function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number | string> }[] {
+  const part = MAP_ROWS.filter(row => row.kind === "look" && row.binding?.owner === "part" && row.binding.kind === "scalar" && row.look.length === 1);
+  return part.filter(row => row.look_kind === "value" && row.factor === undefined).flatMap(exact => part.flatMap(name => {
+    const key = name.look[0]!, px: Record<string, number | string> = {};
+    if (name.look_kind !== "preset" || name.entry !== exact.entry || name.role !== exact.role || key !== exact.look[0]) return [];
+    for (const { option, stored } of name.binding.valueMap) {
+      const value = name.options[String(stored)]?.[key];
+      if (typeof value !== "number" && !(typeof value === "string" && /colour$/.test(key))) return [];
+      px[option] = value;
+    }
+    return [{ name: name.control, exact: exact.control, role: name.role, key, px }];
+  }));
 }
 
 // CR-S8-4: resolved for one design, so the JSON (which drops functions) carries each byDesign label as a string.
@@ -2273,7 +2452,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
-    presetLooks: presetLooks() });
+    presetLooks: presetLooks(), pairs: pairs(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
 }
 
 export function entryForNode(

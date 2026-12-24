@@ -135,10 +135,15 @@ export function valuesFor(row: MapRow, binding: EditorBinding, colours: readonly
     return { a: { control: colours[colours.length - 1]!, label: colours[colours.length - 1]!, values: { [key]: colours[colours.length - 1]! } },
       b: { [key]: colours[0]! } };
   }
+  const choices = binding.valueMap ?? [], last = choices[choices.length - 1];
+  if (isObj(spec) && (spec.enum ?? spec.enum_per_role?.[row.role]) && last && choices.length > 1) { // a list of words: the stored word is the value
+    return { a: { control: last.option, label: String(last.option), values: { [key]: last.stored as LookValue } }, b: { [key]: choices[0]!.stored as LookValue } };
+  }
   const a = within(spec, binding.number, 0.25), b = within(spec, binding.number, 0.125);
   if (a === undefined || b === undefined || a === b) return `${row.control}: no number range for ${key}`;
   const stored = isObj(spec) && spec.stored !== undefined ? (v: number) => `${v}px` : (v: number) => v;
-  return { a: { control: a, label: String(a), values: { [key]: stored(a) } }, b: { [key]: stored(b) } };
+  const own = row.desktop && !key.endsWith("@desktop") ? `${key}@desktop` : key; // a desktop row stores the desktop key
+  return { a: { control: a, label: String(a), values: { [own]: stored(a) } }, b: { [own]: stored(b) } };
 }
 /** Values for the same keys that differ from `values` (the shape's ranges, theme colours, enum members). */
 function varied(values: LookValues, colours: readonly string[]): LookValues | string {
@@ -441,6 +446,8 @@ const MEASURE = `async arg => {
   const drawnIn = els.map(({ el, e }) => Object.values(e.states || {}).some(list => matches(el, list)));
   const drawnInArg = els.map(({ el, e }) => Boolean(arg.state) && matches(el, e.states && e.states[arg.state] || ""));
   const placeDraws = drawnInArg.some(Boolean);
+  // An element that is never drawn outside a state (the progress row always sticks) is measured as it is drawn.
+  const always = drawnIn.length > 0 && drawnIn.every(Boolean);
   const undo = [];
   if (arg.state && arg.qid && base.length && showScreen(base[0].n)) undo.push(screenBack);
   if (arg.state && !placeDraws) for (const { el, e } of els) {
@@ -462,7 +469,7 @@ const MEASURE = `async arg => {
     await settle(3000);
   }
   const out = els.map(({ el, e }, n) => {
-    if (!arg.state) return { ...base[n], inState: !drawnIn[n] };
+    if (!arg.state) return { ...base[n], inState: always || !drawnIn[n] };
     const pattern = e.states && e.states[arg.state] || "";
     if (!(placeDraws ? drawnInArg[n] : matches(el, pattern))) return { ...base[n], inState: false };
     // The picked marker is meaningful only in a verified state reading.
@@ -495,6 +502,7 @@ export async function countIn(page: Page, html: string, asks: readonly { pid: st
   return await page.evaluate(`(${JSON.stringify(asks).replace(/</g, "\\u003c")}).map(a => {
     const roots = Array.from(document.querySelectorAll('[data-question-id="' + a.qid + '"]')).filter(r => {
       const s = r.closest("[data-lg-section-id]"); return !s || s.getAttribute("data-lg-section-id") === a.pid; });
+    if (a.selectors.includes(".lg-el")) return roots.length;
     return roots.reduce((n, r) => n + a.selectors.reduce((m, s) => m + (r.matches(s) ? 1 : 0) + r.querySelectorAll(s).length, 0), 0);
   })`) as number[];
 }
@@ -505,9 +513,11 @@ export async function measure(page: Page, html: string, t: Target, row: MapRow, 
   await page.mouse.move(0, 0);
   await page.setContent(html, { waitUntil: "load" });
   await page.evaluate(GAP_DEFINE);
-  const role = roleById(row.role);
-  if (!role) throw new Error(`Unknown role ${row.role}`);
-  const elements = elementsOf(row, t);
+  const found = roleById(row.role);
+  if (!found) throw new Error(`Unknown role ${row.role}`);
+  const SPACE = "[data-lg-part-space]", slot = row.role === "slot";
+  const role = slot ? { ...found, elements: [...found.elements, { part: row.entry, selector: SPACE }] } : found;
+  const elements = slot ? [...elementsOf(row, t), { selector: SPACE }] : elementsOf(row, t);
   const out = new Map<string, Drawn[]>();
   const groups = new Map<string | null, string[]>();
   for (const key of keys) {
@@ -517,7 +527,7 @@ export async function measure(page: Page, html: string, t: Target, row: MapRow, 
   for (const [state, list] of groups) {
     const props = [...new Set(list.flatMap(k => checkOf(baseKey(k))?.props ?? []))];
     const reader = measureArgs(role, props);
-    if (t.qid) reader.scope = `[data-question-id="${t.qid}"]`;
+    if (t.qid) reader.scope = `[data-question-id="${t.qid}"]` + (slot ? `,.lg-el:has(> [data-question-id="${t.qid}"])` : "");
     const arg = { qid: t.qid, pid: String(t.section.public_id), elements, state, reader };
     const input = JSON.stringify(arg).replace(/</g, "\\u003c");
     const drawn = await page.evaluate(`((__name) => (${MEASURE})(${input}))(f => f)`) as Drawn[];
@@ -547,7 +557,7 @@ export function drawsSaved(place: Place, measured: Map<string, Drawn[]>, row: Ma
     if (reported.has(check.props.join())) continue;
     const els = (measured.get(key) ?? []).filter(el => el.inState);
     if (!els.length) { problems.push(`${where}: no ${row.role} element of the edited ${row.binding.owner === "part" ? "part" : "funnel"} is drawn${/^state\./.test(key) ? " in its state" : " outside its states"}, so ${key} cannot show`); continue; }
-    if (key.endsWith("@phone") && width === 1280) {
+    if ((key.endsWith("@phone") && width === 1280) || (key.endsWith("@desktop") && width === 390)) {
       const prior = (before?.get(key) ?? []).filter(el => el.inState).map(el => drawnOf(check, el, v));
       const after = els.map(el => drawnOf(check, el, v));
       if (prior.length !== after.length || prior.some((value, i) => !value || value !== after[i])) {

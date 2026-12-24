@@ -19,6 +19,7 @@ function createSection(key: string) {
     section_name: key, headline_text: key, activity: "quote_funnel", vertical: "finance",
     content_json: { components: [
       { type: "TwoButtonYesNo", question_id: key, question_key: key, internal_field: key, answer_type: "boolean" },
+      { type: "ContinueButton", question_id: "continue" },
     ] },
   }, 201);
 }

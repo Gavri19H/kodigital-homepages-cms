@@ -1,3 +1,4 @@
+import { recordedPage } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { chromium, type Page } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
@@ -288,7 +289,7 @@ it("R7-121 · a funnel with no stored look is unchanged", async () => {
   const { page, response } = await openVisitor(db);
   // Live identity only. Captured from /lg and its runtime on 4a5900554 with this zero-margin frame.
   const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
-  expect.soft(sha256(await response.body())).toBe("7fc28bb5b3382b5a59b6def6ad99266a327655f2d35818f6be888f67a3e0eb8a");
+  expect.soft(sha256(recordedPage(await response.text()))).toBe("7fc28bb5b3382b5a59b6def6ad99266a327655f2d35818f6be888f67a3e0eb8a");
   // This fixture loads only inline styles, including one added by the runtime at boot.
   const root = page.locator('#lg-funnel-root[data-lg-ready="1"]');
   type Sheet = { ownerNode: { textContent: string | null } | null };
@@ -371,7 +372,8 @@ it("R7-121 · None at zero phone margin keeps equal gutters in every place", asy
         return { viewport, left: rect.left, right: viewport - rect.right };
       });
       const label = `${place} at ${width}: left ${left}px, right ${right}px`;
-      expect.soft(viewport, label).toBe(width);
+      // S0, 3344 (1): the editor lays the phone page out at 390 whatever the frame measures, and scales it into the pane.
+      expect.soft(viewport, label).toBe(place === "editor canvas" ? 390 : width);
       expect.soft(left, label).toBeGreaterThan(0);
       expect.soft(right, label).toBeGreaterThan(0);
       expect.soft(Math.abs(left - right), label).toBeLessThanOrEqual(1);

@@ -46,7 +46,7 @@ describe("M6: Create account and the Answers table are reachable by a person", (
     expect(outline.script).toContain("children.appendChild(viewRow('Answers table', 'part-answers-table', node.question_id));");
     expect(outline.script).toContain("if (entryId === 'part-answer-toast' || entryId === 'part-answers-table') {");
     const names = outline.html({ sectionPublicId: "lgs_x", quoteId: null, live: false } as never);
-    expect(names).toContain('"answersTableParts":["Choice","Picture answers","Multi-select","Dropdown"]');
+    expect(names).toContain('"answersTableParts":["Choice","Picture cards","Multi-select","Dropdown"]');
   });
 });
 

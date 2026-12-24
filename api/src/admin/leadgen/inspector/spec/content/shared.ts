@@ -27,6 +27,8 @@ export const textAlign = textLookField("align", {
   valueMap: [
     { option: "Left", stored: "left" }, { option: "Centre", stored: "center" }, { option: "Right", stored: "right" },
   ],
+  // 59 Texts in the local screens keep their alignment here (S0, REQUESTS line 1545).
+  older: alignment.valueMap!.map(({ option, stored }) => ({ path: "layout.align", option, stored })),
 });
 
 export function headlineBindings(entry: string, inheritedColour: string): Record<ControlId, Binding> {

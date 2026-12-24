@@ -152,11 +152,11 @@ describe.each([390, 1280])("the theme at %i", width => {
     const row = await only("Corners"), chip = (await row.locator("[data-look-chip]").first().boundingBox())!, box = (await row.locator('input[type="number"]').first().boundingBox())!;
     expect(chip.y < box.y + box.height && (chip.y < box.y - 4 || chip.x < box.x), "the chips come before the field").toBe(true);
     await pick("Corners", "Rounded");
-    expect([await picked("Corners"), await shown("Corners")]).toEqual([["Rounded"], "8"]);
+    await expect.poll(async () => [await picked("Corners"), await shown("Corners")]).toEqual([["Rounded"], "8"]);
     await type("Corners", 17);
-    expect(await picked("Corners")).toEqual([]);
+    await expect.poll(() => picked("Corners")).toEqual([]);
     expect(await save("answer_card")).toEqual({ "box.corners.all": 17 });
-    expect([await picked("Corners"), await shown("Corners")], "after the save").toEqual([[], "17"]);
+    await expect.poll(async () => [await picked("Corners"), await shown("Corners")], { message: "after the save" }).toEqual([[], "17"]);
   });
 
   it("Corners: a typed value that a chip means picks it, and Reset clears both", async () => {
@@ -164,9 +164,9 @@ describe.each([390, 1280])("the theme at %i", width => {
     await openElement("answer_card");
     await openGroup("box");
     await type("Corners", 20);
-    expect(await picked("Corners")).toEqual(["Pill"]);
+    await expect.poll(() => picked("Corners")).toEqual(["Pill"]);
     await (await only("Corners")).getByRole("button", { name: "Reset", exact: true }).click();
-    expect([await picked("Corners"), await shown("Corners")]).toEqual([[], ""]);
+    await expect.poll(async () => [await picked("Corners"), await shown("Corners")]).toEqual([[], ""]);
     await type("Corners", 8);
     expect(await save("answer_card")).toEqual({ "box.corners.all": 8 });
     await (await only("Corners")).getByRole("button", { name: "Reset", exact: true }).click();
@@ -179,16 +179,16 @@ describe.each([390, 1280])("the theme at %i", width => {
     const reopen = async () => { await openTheme(width); await openElement(role); await openGroup(group); };
     await reopen();
     await pick(name, chip);
-    expect([await picked(name), await shown(name)]).toEqual([[chip], String(means)]);
+    await expect.poll(async () => [await picked(name), await shown(name)]).toEqual([[chip], String(means)]);
     expect((await save(role))[key]).toBe(means);
     if (other !== null) {
       await type(name, other);
       expect((await save(role))[key]).toBe(other);
       await reopen();
-      expect([await picked(name), await shown(name)], "no chip means it, also after a reload").toEqual([[], String(other)]);
+      await expect.poll(async () => [await picked(name), await shown(name)], { message: "no chip means it, also after a reload" }).toEqual([[], String(other)]);
     }
     await type(name, means);
-    expect(await picked(name)).toEqual([chip]);
+    await expect.poll(() => picked(name)).toEqual([chip]);
   });
 
   // The theme's chips store a step of the corner scale, not a number of pixels: the exact field may not show a number then.
@@ -201,7 +201,7 @@ describe.each([390, 1280])("the theme at %i", width => {
     await openTheme(width);
     await openElement("button");
     await openGroup("box");
-    expect(await picked("Corners")).toEqual(["Medium"]);
+    await expect.poll(() => picked("Corners")).toEqual(["Medium"]);
     expect(await (await only("Corners")).locator('input[type="number"]').evaluateAll(list => list.map(el => (el as any).value).filter(Boolean))).toEqual([]);
   });
 
@@ -217,7 +217,7 @@ describe.each([390, 1280])("the theme at %i", width => {
     expect(both).toMatchObject({ "place.left": 0, "place.right": "auto" });
     expect(both["place.align"]).toBeTruthy();
     await openGroup("place");
-    expect(await picked("Alignment")).toEqual(["Left"]);
+    await expect.poll(() => picked("Alignment")).toEqual(["Left"]);
   });
 
   /** The chip and the exact value of one property: the one saved last is the only one stored and shown, also after a reload. */
@@ -233,11 +233,11 @@ describe.each([390, 1280])("the theme at %i", width => {
     await type(exact, value);
     expect(await saved(), "the exact value alone is stored").toEqual(byField);
     await reopen();
-    expect([await picked(name), await shown(exact)], "no chip means the exact value").toEqual([[], String(value)]);
+    await expect.poll(async () => [await picked(name), await shown(exact)], { message: "no chip means the exact value" }).toEqual([[], String(value)]);
     await pick(name, chip);
     expect(await saved(), "the chip alone is stored").toEqual(byChip);
     await reopen();
-    expect(await picked(name)).toEqual([chip]);
+    await expect.poll(() => picked(name)).toEqual([chip]);
   }
   // Needs P01's part as well (P01 M2): the pair size.height / size.min_height, and a theme that accepts a cleared button size.
   it("Height of the button: chip and exact value in one row replace each other", () =>

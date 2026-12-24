@@ -6,7 +6,7 @@ import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import * as specs from "../src/admin/leadgen/inspector/spec";
-import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
+import { progressWriteBody, studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import type { WidgetBinding } from "../src/admin/leadgen/inspector/types";
 import "../src/admin/leadgen/inspector/widgets/flow-settings";
 import { mintPublicId } from "../src/leadgen/ids";
@@ -406,6 +406,25 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     expect(stored("flow")).toBe(JSON.stringify(flow));
   });
 
+  it.each([
+    ["gone", "was deleted", "Custom (kept)"], ["later", "is not asked before this screen now", "Summary question"],
+  ])("a stored rule on a question that is %s says so, keeps its row, and goes with one press", async (when, why, name) => {
+    const rule = { match: "all", conditions: [{ when, op: "eq", value: "yes" }] };
+    db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = 1 AND area = 'flow'")
+      .run(JSON.stringify({ ...flow, screens: [{ ...savedScreen, show_when: rule }] }));
+    const ui = await open(), row = () => ui.field("show_when").querySelector("[data-l12-rule]");
+    const note = row()!.querySelector("[data-l12-rule-stale]")!, select = row()!.querySelector('[name="rule_field"]')!;
+    expect(note.textContent).toBe(`This condition can\u2019t be met any more: its question ${why}. Until you choose another field or remove it, this screen can stay hidden from visitors.`);
+    expect(select.querySelectorAll("option").find(option => option.value === when)!.textContent).toBe(name);
+    change(select, "goal");
+    expect(note.hidden).toBe(true);
+    change(select, when);
+    expect(note.hidden).toBe(false);
+    row()!.querySelector("[data-l12-rule-remove]")!.click();
+    await ui.save("flow");
+    expect(stored("flow")).not.toContain("show_when");
+  });
+
   it("uses each progress GET tag and restores a counted screen to its original segment", async () => {
     const ui = await open();
     const before = stored("progress");
@@ -470,6 +489,38 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     await again.save("progress");
     expect(JSON.parse(stored("progress"))).toEqual({ counter: { ...counter, hide_on: [intro, details], bar_hide_on: [intro] } });
     expect((await open()).client.collectOwners()).toEqual([]);
+  });
+
+  it("a refused value says its reason: the server names it per field, as for a pop-up that is too wide", async () => {
+    const refusal = await admin.request(api + "/themes", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Wide pop-up", dyn: { popups: { width_desktop: 900 } } }) }, environment);
+    expect(refusal.status).toBe(400);
+    expect(await refusal.clone().json()).toMatchObject({ error: "Validation failed" });
+    const ui = await open();
+    ui.option("back_button", "Arrow only").click();
+    vi.spyOn(admin, "request").mockResolvedValueOnce(refusal);
+    const { failed } = await ui.client.saveOwners();
+    expect(failed).toHaveLength(1);
+    expect(failed[0]!.message).toContain("Enter a whole number between 280 and 720 pixels for the desktop width.");
+    expect(failed[0]!.message).not.toContain("Validation failed");
+  });
+
+  it("keeps the screens that hide the progress when the first named step comes and when the last one goes", async () => {
+    const counter = { hide_on: [intro], bar_hide_on: [details] }, segments = [{ label: "Goals", screens: [intro] }];
+    const pressed = async () => {
+      const ui = await open();
+      expect(ui.client.collectOwners()).toEqual([]);
+      return ui.option("progress_hidden", "Hide on this screen").getAttribute("aria-pressed");
+    };
+    await put("progress", progressWriteBody({ counter, sections: { segments } }));
+    expect(JSON.parse(stored("progress")).sections.hide_on).toEqual([details]);
+    expect(await pressed()).toBe("true");
+    // Changed while the steps are there, then the last step goes: the newer list stays.
+    await put("progress", progressWriteBody({ counter, sections: { segments: [], hide_on: [details, summary], hide_unmapped: false } }));
+    expect(JSON.parse(stored("progress"))).toEqual({ counter: { hide_on: [intro], bar_hide_on: [details, summary] } });
+    expect(await pressed()).toBe("true");
+    expect(progressWriteBody({ sections: { segments: [], hide_on: [], hide_unmapped: false } })).toEqual({});
+    expect(progressWriteBody({ sections: { segments: [], hide_on: [details] } })).toEqual({ counter: { hide_on: [], bar_hide_on: [details] } });
   });
 
   it("uses the existing hide lists for both counter and progress", async () => {
@@ -549,7 +600,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     const report = await ui.client.saveOwners();
     const puts = ui.calls.filter(call => call.method === "PUT").slice(firstTwoWrites);
     if (report.failed.length) {
-      expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", message: expect.stringMatching(/changed.+reload/i) }] });
+      expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", message: expect.stringMatching(/changed in another tab or by someone else/i) }] });
       expect(puts).toHaveLength(0);
       expect(writesInDb()).toEqual(writesBefore);
     } else {

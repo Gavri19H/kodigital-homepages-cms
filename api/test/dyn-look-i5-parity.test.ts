@@ -6,6 +6,7 @@
 //   G1 = every universe control listed + every row of the four G1 mapping files mapped; G2 = every row mapped.
 // Mapped keys use shape.v2.json. Only the historical X57 absence claims use shape.v1.json.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +43,7 @@ const RULE_TESTS = join(API, LOOK, "rule-tests.txt");
 // X57 (S0): the G1-file rows that stay unmapped for a §6 rule 2 conflict or a drawing v1 cannot match, by exact id
 // ("id | cause | what's missing", S0 installs it); a row is also resolved when its why names a v1 key the shape lacks.
 const G1_UNMAPPED = process.env.LOOKS_I5_G1_UNMAPPED ?? join(API, LOOK, "i5-g1-unmapped.txt");
-const UNIVERSE_SIZE = 1714;
+const UNIVERSE_SIZE = 1717;
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
 const G1_FILES = ["part-choice", "part-headline", "theme-frame", "theme-progress"];
@@ -136,6 +137,8 @@ export function checkParity(
     }
     if ((r.kind === "behaviour" || r.kind === "content") && !r.why?.trim()) problems.push(`${r.kind} row without why: ${id}`);
     if (isMapped(r)) { if (known.has(id)) { mapped.add(id); if (g1Unmapped.has(id)) problems.push(`listed in i5-g1-unmapped but mapped: ${id}`); } }
+    // S0: a proven own save is complete without a look; the proof is of this very row (its hash).
+    else if (keepsOwnSave(r as unknown as Parameters<typeof keepsOwnSave>[0])) continue;
     // X57 (S0): at G1 an unmapped G1-file row is resolved by (b) a why naming v1 keys the shape lacks, a §6 rule 2
     // shortcut (it writes existing mapped values), or (c)/(x) its exact id in interface/i5-g1-unmapped.txt.
     else if (phase === "G1" && mustMap.has(r.entry ?? "") && absentKeys(r.why, X57_V1_KEYS)) unmappedG1.absentKey++;
@@ -203,7 +206,7 @@ const universe = mapUniverse();
 const catalogue = new Set(universe.map(u => u.control));
 
 describe("universe", () => {
-  it("universe is 1,703 at BASE; 1,714 with F10's 7 controls and 4 progress controls", () => {
+  it("universe is 1,703 at BASE; 1,717 with F10's 7 controls, 5 progress controls, the Icon list's space and Bars' All bars take", () => {
     expect(new Set(universe.map(u => u.control)).size).toBe(universe.length);
     expect(universe).toHaveLength(UNIVERSE_SIZE);
   });
@@ -312,6 +315,14 @@ describe("planted", () => {
     const parity = planted(rows => { rows.push({ ...rows[at(rows)]! }); });
     expect(parity.problems).toEqual([`duplicate row: ${target} (2 rows)`]);
     expect(parity.listed).toBe(UNIVERSE_SIZE);
+  });
+
+  it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+    const own = MAP_ROWS.find(r => r.control === "part-choice/style/more-style/width-in-its-row") as unknown as MapRow;
+    const problems = (at: string, row: MapRow) => checkParity(universe, full().map(r => r.control === at ? row : r), shapeKeys, "G2").problems;
+    expect(problems(own.control, own)).toEqual([]);
+    expect(problems(own.control, { ...own, binding: { ...own.binding, path: "props.dyn.another" } as MapRow["binding"] })).toEqual([`not mapped (G2): ${own.control}`]);
+    expect(problems(target, { ...own, control: target })).toEqual([`not mapped (G2): ${target}`]);
   });
 
   it("X57: v2 additions still count as absent in v1 at G1, but one remaining unmapped row fails G2", () => {
@@ -1011,26 +1022,34 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
   afterAll(async () => { await (await opened?.catch(() => null))?.close(); await closeProof?.(); }, ASOLD_TIMEOUT);
   const mappedRows = () => MAP_ROWS.filter(r => r.kind === "look" && G1_FILES.includes(r.entry)
     && (r.look.length > 0 || Object.keys(r.options).length > 0));
+  const ROW_CASES = mappedRows().map(r => [r.control, r] as const);
 
-  it("every mapped look row of the guarded map files: its old field and its look values draw the same", async () => {
-    const probe = await open();
+  // One case per row, so the full test run can cut this file between any two rows (scripts/ci/test-pieces.json).
+  it("every mapped look row of the guarded map files has one case of its own below", () => {
     const rows = mappedRows();
-    const result = await probe.drawsAsOld(rows);
+    expect(new Set(rows.map(r => r.control)).size).toBe(rows.length);
+    expect(ROW_CASES.map(([control]) => control)).toEqual(rows.map(r => r.control));
+    expect(G1_FILES.filter(file => !rows.some(r => r.entry === file))).toEqual([]);
+  });
+
+  it.each(ROW_CASES)("%s: its old field and its look values draw the same, or the log says why it is not drawn", async (_control, row) => {
+    const probe = await open();
+    const result = await probe.drawsAsOld([row]);
     const probed = result.rows.filter(r => r.unprobed === undefined);
     const flagged = rbFlagged(result);
+    expect(result.rows.map(r => r.control)).toEqual([row.control]);
     for (const r of result.rows) if (r.unprobed !== undefined) console.log(`draws-as-old not probed: ${r.control} (${r.unprobed})`);
     for (const r of result.rows) for (const c of r.changes) console.log(`draws-as-old ${r.control} old ${c.property} ${c.before}, look ${c.after} [${c.where}]`);
     for (const control of result.inert ?? []) console.log(`draws-as-old inert (no write changes the fixture page): ${control}`);
-    console.log(`asold_json ${JSON.stringify({ look_rows: rows.length, probed: probed.length, not_probed: rows.length - probed.length,
+    console.log(`asold_json ${JSON.stringify({ control: row.control, probed: probed.length,
       writes: probed.reduce((n, r) => n + r.writes, 0), flagged: flagged.length, inert: result.inert?.length ?? 0, loads: result.loads })}`);
     expect(flagged).toEqual([]);
-    // No write changes this probe's page (it has no footer), so its equal drawing proves nothing: those rows are drawn on
+    // No write changes this probe's page (it has no footer), so its equal drawing proves nothing: such a row is drawn on
     // the P05 fixture funnel, where a row that still changes nothing is red.
-    const inert = rows.filter(r => result.inert?.includes(r.control));
-    if (inert.length) {
+    if (result.inert?.length) {
       const proof = await import("./helpers/dyn-look-p05-asold");
       closeProof = proof.closeProof;
-      expect((await proof.proveRows(inert)).red).toEqual([]);
+      expect((await proof.proveRows([row])).red).toEqual([]);
     }
   }, ASOLD_TIMEOUT);
 

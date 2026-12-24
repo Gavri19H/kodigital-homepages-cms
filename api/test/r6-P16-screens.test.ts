@@ -146,6 +146,11 @@ it("C-32: the App internal key reads as set from the offer's own mode key, else 
   await vaultPut(bindings.DB,bindings,owner,"app_internal_key","p16-local-shared");
   expect(await state()).toBe("•••• set"); // absent mode key = today: the shared key
 });
+it("R8-132: Connections says that the App internal key is made by us", async () => {
+  const doc=miniDocument(await page(db,prefix + connections + "?section=" + section + "&tab=App%20account"));
+  const input=doc.querySelector('[name="key"]')!;
+  expect(doc.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Made by us");
+});
 afterAll(() => db?.close());
 
 const rules = "scr-funnel-offer-rules";

@@ -21,6 +21,7 @@ export type HighlightOptions = { word_styles?: { words: string; how: "bold" | "u
 export type IconListOptions<Icon = Omit<AnswerMediaItem, "alt">> = {
   colour?: FunnelColour;
   icon_size?: "small" | "medium" | "large";
+  icon_gap_px?: number;
   columns_phones?: 1 | 2;
   ticks?: "shown" | "tick_one_one";
   items?: { title: string; line?: string; icon?: Icon }[];
@@ -361,7 +362,8 @@ const compareSettings = optionGroup<CompareOptions>(
       report("", "Choose a picture as the image source before using Compare.");
       return undefined;
     }
-    if (!isMediaKey(fields.right)) {
+    // An upload keeps the ending of the file it came from, which may be .jfif or none: refuse the library's videos and fonts.
+    if (!isMediaKey(fields.right) || /\.(?:mp4|m4v|webm|mov|woff2?)$/i.test(fields.right)) {
       report("right", "Choose the right picture for Compare.");
       return undefined;
     }
@@ -1106,12 +1108,10 @@ function iconListMedia(value: unknown, path: string, report: Report): PublicMedi
 
 function iconListItems(value: unknown, report: Report): IconListOptions<PublicMediaItem>["items"] {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length < 1 || value.length > 50) {
-    report("items", "Add between 1 and 50 items to the icon list.");
-    return undefined;
-  }
+  if (!Array.isArray(value) || value.length < 1 || value.length > 50) report("items", "Add between 1 and 50 items to the icon list.");
+  // A bad row is left out, the good ones are drawn: never the text stored beside them.
   const items: NonNullable<IconListOptions<PublicMediaItem>["items"]> = [];
-  for (const [index, row] of value.entries()) {
+  for (const [index, row] of (Array.isArray(value) ? value.slice(0, 50) : []).entries()) {
     const path = `items[${index}]`;
     if (!isRecord(row)) {
       report(path, "Enter an item with a title.");
@@ -1127,12 +1127,33 @@ function iconListItems(value: unknown, report: Report): IconListOptions<PublicMe
     }
     items.push({ title, ...(typeof line === "string" && { line }), ...(icon && { icon }) });
   }
-  // Rows correspond to text lines by position. Dropping a row would move the following icons.
-  return items.length === value.length ? items : undefined;
+  return items;
+}
+
+/** The text a new Icon list stores beside its items (iconlist/index.ts). */
+export const ICON_LIST_SAMPLE_TEXT = "Zone 2 walking plans\nPrivate community\nSleep tips\nRewards";
+
+/** True when an Icon list's stored text is not its words: it has an items field, or the text is our own sample. */
+export function iconListTextUnused(node: { props?: unknown }): boolean {
+  const props = isRecord(node.props) ? node.props : {}, list = isRecord(props.dyn) ? props.dyn.icon_list : undefined;
+  return props.role === "body" && isRecord(list) && (Object.hasOwn(list, "items") || props.text === ICON_LIST_SAMPLE_TEXT);
+}
+
+/** True when a tick, dot or number in front of the lines still needs the group's lone colour, because a setting beside it
+ *  is stored as a look (role list_icon, or the gap of body_text): it counts as if it still lay here. Only with such a
+ *  marker: the plain tick has its colour in the markup, and the marker alone already makes the page dynamic, so a look
+ *  never picks the engine. A value for one width only never had an old field and changes nothing. */
+function markerKeepsColour(node: Fields): boolean {
+  const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : {};
+  const marker = isRecord(dyn.icon_list_style) ? dyn.icon_list_style.marker : undefined;
+  if (marker !== "tick" && marker !== "dot" && marker !== "number") return false;
+  const { list_icon, body_text } = isRecord(node.look) ? node.look : {} as Fields;
+  return (isRecord(list_icon) && Object.keys(list_icon).some(key => !key.includes("@"))) ||
+    (isRecord(body_text) && body_text["place.gap"] !== undefined);
 }
 
 const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
-  "icon_list", null, ["TextBlock"], ["colour", "icon_size", "columns_phones", "ticks", "items"], (fields, report, node) => {
+  "icon_list", null, ["TextBlock"], ["colour", "icon_size", "icon_gap_px", "columns_phones", "ticks", "items"], (fields, report, node) => {
     if (!isRecord(node.props) || node.props.role !== "body") {
       report("", "List with icons is for Body text. Choose Body as the text role.");
       return undefined;
@@ -1141,6 +1162,9 @@ const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
     const projected: IconListOptions<PublicMediaItem> = {};
     if (icon_size === "small" || icon_size === "medium" || icon_size === "large") projected.icon_size = icon_size;
     else if (icon_size !== undefined) report("icon_size", "Choose Small, Medium or Large for the icons.");
+    const gap = numberField(fields, "icon_gap_px", n => Number.isInteger(n) && n >= 0 && n <= 60,
+      "The space between icon and words must be a whole number from 0 to 60 pixels.", report);
+    if (gap !== undefined) projected.icon_gap_px = gap;
     if (columns_phones === 1 || columns_phones === 2) projected.columns_phones = columns_phones;
     else if (columns_phones !== undefined) report("columns_phones", "Choose 1 or 2 columns on phones.");
     if (ticks === "shown" || ticks === "tick_one_one") projected.ticks = ticks;
@@ -1150,7 +1174,7 @@ const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
 
     if (isFunnelColour(colour)) {
       // presets.ts iconListText already draws these colours. Preserve their server-only path.
-      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length) return undefined;
+      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length && !markerKeepsColour(node)) return undefined;
       projected.colour = colour;
     } else if (colour !== undefined) report("colour", "Pick a theme colour for the icons.");
     return Object.keys(projected).length ? projected : undefined;

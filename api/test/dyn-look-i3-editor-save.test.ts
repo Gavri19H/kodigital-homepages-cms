@@ -117,7 +117,7 @@ async function drawProblems(c: Context, plan: Plan, level: Level, docs: Partial<
   for (const width of WIDTHS) {
     out[width] = [];
     for (const place of places) {
-      const prior = width === 1280 && before ? await measure(c.pages[width], before[place]!, plan.target, plan.row, keys) : undefined;
+      const prior = before ? await measure(c.pages[width], before[place]!, plan.target, plan.row, keys) : undefined;
       const measured = await measure(c.pages[width], docs[place]!, plan.target, plan.row, keys);
       out[width].push(...drawsSaved(place, measured, plan.row, plan.values, level, width, prior));
     }
@@ -139,7 +139,7 @@ function jobOf(plan: Plan, level: Level): Promise<Result> {
       const result: Result = { draw: { 390: [], 1280: [] }, storage: [] };
       for (const { progress, places } of drawingsFor(plan.row)) {
         await start(c, plan, level, progress);
-        const before = keys.some(key => key.endsWith("@phone")) ? await drawAll(c.h, plan.target, places) : undefined;
+        const before = keys.some(key => /@(phone|desktop)$/.test(key)) ? await drawAll(c.h, plan.target, places) : undefined;
         const saved = await saveControl(c.h, plan.target, record => editorWrite(record, plan.row.control, plan.binding, plan.values.a.control));
         if (saved) throw new Error(`the editor's save of "${plan.values.a.label}": ${saved}`);
         result.storage.push(...storedOnce(c.records.stored(plan.target, plan.row.role), plan.row, keys, level));

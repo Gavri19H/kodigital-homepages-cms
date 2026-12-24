@@ -115,6 +115,7 @@ export function renderAiPictures(aiImageAvailable = false): string {
       </div>
       <input type="file" id="lg-media-upload-file" accept="image/*" multiple aria-label="Upload pictures" hidden>
       <button type="button" class="btn btn-sm btn-outline" data-library-drop>Drop pictures here</button>
+      <p class="form-help">One file you add here goes straight into the setting you came from.</p>
       <ul aria-label="Upload results" aria-live="polite" data-library-uploads></ul>
       <label class="form-label" for="lg-picture-search">Search the library (same search as the CMS Media page)</label>
       <input class="form-input" type="search" id="lg-picture-search" placeholder="Name or description">
@@ -599,7 +600,7 @@ const pictureLibraryScript = String.raw`
       var current = session, site = pictureSiteQuery(current.site);
       status.textContent = 'Loading…';
       var request = current.loading = readPictureJson('/api/admin/media' + (site ? '?' + site : ''));
-      request.then(function (body) {
+      return request.then(function (body) {
         if (current !== session || current.loading !== request) return;
         current.items = body.media.filter(function (item) {
           return item && item.storage_key && (!item.mime_type || item.mime_type.indexOf('image/') === 0);
@@ -615,11 +616,16 @@ const pictureLibraryScript = String.raw`
       // A hidden tab loads the fresh list when it becomes visible again.
       session.items = session.loading = null;
       page = 0;
-      load();
+      return load();
     };
-    function addFiles(files, target) {
-      if (!session || session.uploading || !files || !files.length) return;
-      var current = session, list = Array.prototype.slice.call(files);
+    // One picture added inside the window, by Upload or by a drop, is for the setting the window was opened from, as a
+    // pick from the library is. Kept for the library only, Save would store nothing. named: the button already named it.
+    function addFiles(files, named) {
+      if (!session || !files || !files.length) return;
+      if (session.uploading) { status.textContent = 'Wait for the upload to finish, then add the next file.'; return; }
+      var current = session, list = Array.prototype.slice.call(files), added;
+      var target = named || (typeof mediaPickTarget !== 'undefined' && mediaPickTarget);
+      var kind = target && target.kind || 'image';
       var receive = slot.reviewLibraryFiles(list);
       current.uploading = upload.disabled = drop.disabled = true;
       results.textContent = '';
@@ -634,17 +640,34 @@ const pictureLibraryScript = String.raw`
         var bytes = result.ok && Number.isFinite(result.item.size_bytes) ? ' · ' + result.item.size_bytes + ' bytes' : '';
         lines[index].textContent = list[index].name + ' — ' + (result.ok ? 'Uploaded' + bytes : result.error);
         if (receive) receive(result, index);
+        // The file box offers only the setting's own kind, but a drop brings any file the library takes.
+        var fits = result.ok && (result.item.mime_type || kind + '/').indexOf(kind + '/') === 0;
+        if (result.ok && !receive && target) {
+          if (!fits) lines[index].textContent += '. It stays in the library: this setting needs a ' + (kind === 'video' ? 'video.' : 'picture.');
+          // The list below shows pictures only.
+          else if (list.length > 1) lines[index].textContent += kind === 'video' ? '. Add one video at a time.' : '. Choose one of them below.';
+        }
         // Upload on an answer row, or Upload my own on one AI tile, already names
         // a destination. A single explicit pick retains Studio's applyMediaPick semantics.
-        if (result.ok && list.length === 1 && target && target === mediaPickTarget) {
+        if (fits && list.length === 1 && target && !named) added = result.item.storage_key;
+        if (fits && list.length === 1 && named && named === mediaPickTarget) {
           inspector.studio.applyMediaPick(result.item.storage_key);
           // FIX-X8 (C-30 "Sizes are checked and pictures are cropped to their box"): the uploaded picture is now the
           // row's picture. Show its stored size against its box and its crop, as for a picture already in place.
           if (slot.showPictureChecks) slot.showPictureChecks(target);
         }
       }).then(function () {
+        var listed = slot.refreshPictureLibrary(current === session);
+        // A list that doesn't answer must not keep the picture from its setting.
+        return typeof setTimeout === 'function' ? Promise.race([listed, new Promise(function (go) { setTimeout(go, 3000); })]) : listed;
+      }).then(function () {
+        // The library shows it first; then it is picked, which closes the window.
+        if (added && current === session && target === mediaPickTarget) inspector.studio.applyMediaPick(added);
+      }).catch(function () {
+        if (current === session) status.textContent = 'The file is in the library, but it could not be put into the setting. ' + (kind === 'video' ? 'Add it again.' : 'Choose it below.');
+      }).then(function () {
+        // Not earlier: a second upload would take the first one's place without a word.
         if (current === session) current.uploading = upload.disabled = drop.disabled = false;
-        slot.refreshPictureLibrary(current === session);
       });
     }
     slot.chooseLibraryFiles = function (forTarget) {
@@ -673,6 +696,7 @@ const pictureLibraryScript = String.raw`
       if (typeof uploadMediaFile === 'function') file.removeEventListener('change', uploadMediaFile);
       results.textContent = '';
       singleTarget = null;
+      file.setAttribute('accept', typeof mediaPickTarget !== 'undefined' && mediaPickTarget && mediaPickTarget.kind === 'video' ? 'video/*' : 'image/*');
       upload.disabled = drop.disabled = false;
       session = site === null ? null : { site: site };
       page = 0;

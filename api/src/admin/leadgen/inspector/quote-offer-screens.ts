@@ -660,6 +660,9 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       var button = document.querySelector('.lg-qtab[data-tab="' + HOMES[requested] + '"]');
       if (button && activeTab() !== HOMES[requested]) button.click();
     }
+    // A link to a screen of the Templates tab (?screen=part-defaults#tab=templates): that tab is shown a moment later, and
+    // until then the Board's own screen must not take the place of the one asked for.
+    if (requested && !HOMES[requested] && activeTab() !== 'templates' && /[#&]tab=templates(&|$)/.test(window.location.hash || '')) return;
     sync();
   });
 }());

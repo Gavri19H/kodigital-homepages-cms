@@ -33,7 +33,16 @@ export async function adminBrowser(db: CatalogueDb) {
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: content });
   });
   async function visit(path: string) {
-    const res = await page.goto(origin + "/admin/leadgen" + path, { waitUntil: "load", timeout: 12000 });
+    // Under load the page's own move after a save can still be under way and take this one's place (aborted,
+    // interrupted, or no response): then again, when that move has arrived. Any other error, and a page that isn't ok, stays an error.
+    let res: Awaited<ReturnType<typeof page.goto>> = null;
+    for (let i = 0; i < 3 && !res; i++) {
+      if (i) await page.waitForLoadState("load");
+      res = await page.goto(origin + "/admin/leadgen" + path, { waitUntil: "load", timeout: 12000 }).catch((error: Error) => {
+        if (i < 2 && /net::ERR_ABORTED|interrupted by another navigation/.test(error.message)) return null;
+        throw error;
+      });
+    }
     if (!res?.ok()) throw Error("Could not load editor " + path + " " + res?.status());
   }
   return { browser, page, requests, failures, visit, close: () => browser.close() };

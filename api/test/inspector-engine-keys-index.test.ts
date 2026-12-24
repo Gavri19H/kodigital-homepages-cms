@@ -67,7 +67,7 @@ it("concatenates all eleven lane arrays in lane order, then the R6 and R7 slice 
   for (const [owner, keys] of lanes) expect(Array.isArray(keys), owner).toBe(true);
   for (const keys of r6) expect(Array.isArray(keys)).toBe(true);
   expect(KEYS_R7_K5.map(key => key.id)).toEqual([
-    "KR7-K5-01", "KR7-K5-02", "KR7-K5-03", "KR7-K5-04", "KR7-K5-05", "KR7-K5-06", "KR7-K5-07",
+    "KR7-K5-01", "KR7-K5-02", "KR7-K5-03", "KR7-K5-04", "KR7-K5-05", "KR7-K5-06", "KR7-K5-07", "KR7-K5-08",
   ]);
   expect(KEYS_R7_Y2.map(key => key.id)).toEqual(["KR7-Y2-01", "KR7-Y2-02", "KR7-Y2-03", "KR7-Y2-04", "KR7-Y2-05"]);
   expect(KEYS_FB3_VISUALS.map(key => key.id)).toEqual(Array.from({ length: 24 }, (_, i) => "KFB3-V-" + String(i + 1).padStart(2, "0")));

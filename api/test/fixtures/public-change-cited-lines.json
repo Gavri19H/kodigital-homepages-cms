@@ -1,0 +1,330 @@
+{
+  "ALL /*": [
+    "console.log(",
+    "if (isAdminPath && requestHost !== adminHost) {",
+    "export async function publicSiteContextMiddleware("
+  ],
+  "ALL /admin": [
+    "admin.use(\"/admin\", gate);"
+  ],
+  "ALL /admin/*": [
+    "admin.use(\"/admin/*\", gate);"
+  ],
+  "ALL /admin/conversions/*": [
+    "? original.replace(CONTENT_MARKER, `${CONTENT_MARKER}${warning}`)"
+  ],
+  "ALL /admin/leadgen": [
+    "c.res.headers.set(\"Cache-Control\", \"private, no-store\");"
+  ],
+  "ALL /admin/leadgen/*": [
+    "c.res.headers.set(\"Cache-Control\", \"private, no-store\");"
+  ],
+  "ALL /admin/listicles": [
+    "c.res.headers.set(\"Cache-Control\", \"private, no-store\");"
+  ],
+  "ALL /admin/listicles/*": [
+    "c.res.headers.set(\"Cache-Control\", \"private, no-store\");"
+  ],
+  "POST /admin/media": [
+    "const storageKey = buildStorageKey(file.name);"
+  ],
+  "ALL /admin/reporting/*": [
+    "? original.replace(CONTENT_MARKER, `${CONTENT_MARKER}${warning}`)"
+  ],
+  "ALL /api/admin/*": [
+    "admin.use(\"/api/admin/*\", gate);"
+  ],
+  "POST /api/admin/ai/article": [
+    "return c.json({"
+  ],
+  "POST /api/admin/ai/chat": [
+    "await finishGenerationLogSuccess(c.env, {"
+  ],
+  "POST /api/admin/ai/image": [
+    "const storage_key = `ai/admin/${safeSite}/${ai_generation_id}.png`;"
+  ],
+  "POST /api/admin/ai/presets": [
+    "\"INSERT INTO prompt_presets (slug, prompt_template, category, variables, text_model, image_model, is_system, is_active, name, description, system_prompt_template, user_prompt_template, content_mapping, variables_schema, output_rules) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\","
+  ],
+  "DELETE /api/admin/ai/presets/:id": [
+    "await c.env.DB.prepare(\"DELETE FROM prompt_presets WHERE id = ?\")"
+  ],
+  "PUT /api/admin/ai/presets/:id": [
+    "\"UPDATE prompt_presets SET slug = COALESCE(?, slug), prompt_template = COALESCE(?, prompt_template), category = COALESCE(?, category), variables = COALESCE(?, variables), text_model = COALESCE(?, text_model), image_model = COALESCE(?, image_model), is_active = COALESCE(?, is_active), name = COALESCE(?, name), description = COALESCE(?, description), system_prompt_template = COALESCE(?, system_prompt_template), user_prompt_template = COALESCE(?, user_prompt_template), content_mapping = COALESCE(?, content_mapping), variables_schema = COALESCE(?, variables_schema), output_rules = COALESCE(?, output_rules) WHERE id = ?\","
+  ],
+  "POST /api/admin/ai/presets/:id/use": [
+    "\"UPDATE prompt_presets SET usage_count = usage_count + 1 WHERE id = ?\","
+  ],
+  "POST /api/admin/ai/site-text": [
+    "return c.json({ text }, 200);"
+  ],
+  "POST /api/admin/articles/:id/preview-link": [
+    "const link = await createPreviewLink(c.env, secret, id, versionId);"
+  ],
+  "POST /api/admin/articles/bulk-vertical": [
+    "\"UPDATE articles SET vertical_id = ? WHERE id IN (\" + placeholders + \")\","
+  ],
+  "POST /api/admin/cache/stats/reset": [
+    "await resetCacheStats(c.env);"
+  ],
+  "PUT /api/admin/conversions/provider-connections/:connection_id/meta": [
+    "? await putMetaProviderConfig(c.env, authority, connectionId, await readMetaProviderConfigBody(c.req.raw))"
+  ],
+  "ALL /api/admin/conversions/v1/*": [
+    "upstream = await core.fetch(outbound);"
+  ],
+  "ALL /api/admin/leadgen/*": [
+    "// 03 §8.1: the leadgen admin API surface is `private, no-store` (+ nosniff)."
+  ],
+  "POST /api/admin/leadgen/analytics/rebuild-range": [
+    "const summary = await rebuildLeadgenAnalyticsRange(c.env, from, to);"
+  ],
+  "POST /api/admin/leadgen/assets/brand-logo": [
+    "\"INSERT INTO media (filename, storage_key, mime_type, size_bytes, alt_text, folder, site_id, ai_generation_id, width, height) \" +"
+  ],
+  "POST /api/admin/leadgen/assets/persona-image": [
+    "return c.json({"
+  ],
+  "POST /api/admin/leadgen/auctions": [
+    "`INSERT INTO leadgen_auctions"
+  ],
+  "DELETE /api/admin/leadgen/auctions/:id": [
+    "const referencing = await auctionReferencingVariants(c.env.DB, row.id);",
+    "const referencing = await auctionReferencingVariants(c.env.DB, row.id);"
+  ],
+  "PATCH /api/admin/leadgen/auctions/:id": [
+    ".prepare(\"SELECT carrier_normalization_version FROM leadgen_auctions WHERE id = ? LIMIT 1\")"
+  ],
+  "PUT /api/admin/leadgen/auctions/:id/banner": [
+    "c.env.DB.prepare(\"UPDATE leadgen_auctions SET banner_config_json = ?, updated_at = unixepoch() WHERE id = ?\").bind(bannerConfigJson, auction.id),"
+  ],
+  "PUT /api/admin/leadgen/auctions/:id/offers": [
+    "export async function funnelOfferClickEventOn(db: D1Database, auctionId: number | null | undefined): Promise<boolean> {"
+  ],
+  "POST /api/admin/leadgen/auctions/:id/rules": [
+    "`INSERT INTO leadgen_auction_rules"
+  ],
+  "DELETE /api/admin/leadgen/auctions/:id/rules/:rule_id": [
+    "await c.env.DB.prepare(\"DELETE FROM leadgen_auction_rules WHERE id = ?\").bind(rule.id).run();"
+  ],
+  "PATCH /api/admin/leadgen/auctions/:id/rules/:rule_id": [
+    "`UPDATE leadgen_auction_rules SET"
+  ],
+  "POST /api/admin/leadgen/auctions/:id/buckets": [
+    "`INSERT INTO leadgen_auction_buckets"
+  ],
+  "PUT /api/admin/leadgen/auctions/:id/buckets/order": [
+    ".prepare(\"UPDATE leadgen_auction_buckets SET position = ?, updated_at = ? WHERE public_id = ? AND auction_id = ? AND deleted_at IS NULL\")"
+  ],
+  "PATCH /api/admin/leadgen/auctions/:id/buckets/:bucket_id": [
+    "`UPDATE leadgen_auction_buckets"
+  ],
+  "DELETE /api/admin/leadgen/auctions/:id/buckets/:bucket_id": [
+    "db.prepare(\"UPDATE leadgen_auction_buckets SET deleted_at = ?, updated_at = ? WHERE id = ?\").bind(now, now, bucket.id),"
+  ],
+  "POST /api/admin/leadgen/auctions/:id/simulate": [
+    "export async function auctionSimulateHandler(c: AdminContext): Promise<Response> {"
+  ],
+  "POST /api/admin/leadgen/component-presets": [
+    "await c.env.CACHE.put(COMPONENT_PRESETS_KV_KEY, JSON.stringify(items));"
+  ],
+  "DELETE /api/admin/leadgen/component-presets/:name": [
+    "const items = existing.filter((p) => p.name !== name);"
+  ],
+  "ALL /api/admin/leadgen/dyn/*": [
+    "invalidateOnQuoteActivation(matched.env, site_id, public_id, ctx)));"
+  ],
+  "POST /api/admin/leadgen/frame-template-records": [
+    "export async function createFrameTemplateHandler(c: AdminContext): Promise<Response> {"
+  ],
+  "PUT /api/admin/leadgen/frame-template-records/:id/default": [
+    "export async function setDefaultFrameTemplateHandler(c: AdminContext): Promise<Response> {"
+  ],
+  "POST /api/admin/leadgen/frame-template-records/:id/duplicate": [
+    "export async function duplicateFrameTemplateHandler(c: AdminContext): Promise<Response> {"
+  ],
+  "POST /api/admin/leadgen/media-platforms": [
+    "`INSERT INTO leadgen_media_platforms"
+  ],
+  "DELETE /api/admin/leadgen/media-platforms/:id": [
+    "await c.env.DB.prepare(\"DELETE FROM leadgen_media_platforms WHERE id = ?\").bind(existing.id).run();"
+  ],
+  "PATCH /api/admin/leadgen/media-platforms/:id": [
+    "await c.env.DB.prepare(`UPDATE leadgen_media_platforms SET ${sets.join(\", \")} WHERE id = ?`)"
+  ],
+  "POST /api/admin/leadgen/offers": [
+    "`INSERT INTO leadgen_offer_placements (public_id, offer_id, placement_id, is_default)"
+  ],
+  "DELETE /api/admin/leadgen/offers/:id": [
+    "export async function funnelOfferClickEventOn(db: D1Database, auctionId: number | null | undefined): Promise<boolean> {"
+  ],
+  "PATCH /api/admin/leadgen/offers/:id": [
+    "const bump = await auctionClickScriptBump(c.env.DB, `SELECT ao.auction_id",
+    "if (rules[0] && offerHasOwnClickUrl(rules[0].banner_url_template) !== offerHasOwnClickUrl(mergedField(offer, updates, \"banner_url_template\"))) {"
+  ],
+  "POST /api/admin/leadgen/offers/:id/creative-preview": [
+    "return c.json({"
+  ],
+  "POST /api/admin/leadgen/offers/:id/duplicate": [
+    "`INSERT INTO leadgen_offer_placements (public_id, offer_id, placement_id, label, is_default)"
+  ],
+  "POST /api/admin/leadgen/offers/:id/payload-schemas": [
+    "const remapped = await rewriteAnswerMapPaths(c.env.DB, row.id, body[\"renamed_paths\"]);",
+    "`SELECT section_id, COALESCE(MAX(id), 0) AS v"
+  ],
+  "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": [
+    "const created = await createSchemaVersion("
+  ],
+  "POST /api/admin/leadgen/offers/:id/payload/sample-answers": [
+    "sample: classified.sample,"
+  ],
+  "PUT /api/admin/leadgen/offers/:id/payload/sample-answers": [
+    "await c.env.CACHE.put(`${TEST_DRAFT_KV_PREFIX}${offer.public_id}`, serialized, {"
+  ],
+  "POST /api/admin/leadgen/offers/:id/test": [
+    "\"UPDATE leadgen_offer_payload_schemas SET sample_response_json = ? WHERE id = ?\","
+  ],
+  "POST /api/admin/leadgen/sections": [
+    "`INSERT INTO leadgen_sections"
+  ],
+  "DELETE /api/admin/leadgen/sections/:id": [
+    ".prepare(`DELETE FROM leadgen_sections WHERE id = ?1 AND ${unusedSectionSql(\"?1\", \"dyn_json\" in row)}`)"
+  ],
+  "PATCH /api/admin/leadgen/sections/:id": [
+    "'section', json_object('id', s.id, 'public_id', s.public_id, 'section_name', s.section_name,",
+    "`SELECT section_id, COALESCE(MAX(id), 0) AS v"
+  ],
+  "POST /api/admin/leadgen/sections/:id/check-save": [
+    "patchSectionHandler.checkSave = async function (c: AdminContext): Promise<Response> {"
+  ],
+  "POST /api/admin/leadgen/sections/:id/duplicate": [
+    "export async function duplicateSectionHandler(c: AdminContext): Promise<Response> {"
+  ],
+  "POST /api/admin/leadgen/sections/:id/validate-payload": [
+    "// POST /sections/:id/validate-payload — §12.11 per-Offer preview"
+  ],
+  "POST /api/admin/leadgen/sections/check-save": [
+    "createSectionHandler.checkSave = async function (c: AdminContext): Promise<Response> {"
+  ],
+  "POST /api/admin/leadgen/sections/preview": [
+    "export async function previewSectionHandler(c: AdminContext): Promise<Response> {"
+  ],
+  "POST /api/admin/leadgen/variants/:id/preview": [
+    "export async function previewVariantHandler(c: AdminContext): Promise<Response> {"
+  ],
+  "ALL /api/admin/listicles/*": [
+    "c.res.headers.set(\"Cache-Control\", \"private, no-store\");"
+  ],
+  "POST /api/admin/listicles/analytics/rebuild-range": [
+    "const summary = await rebuildRange(c.env, from, to);"
+  ],
+  "POST /api/admin/listicles/articles": [
+    "VALUES (?, ?, ?, ?, 'draft')`,"
+  ],
+  "POST /api/admin/listicles/media-platforms": [
+    "`INSERT INTO listicle_media_platforms (platform, enabled, postback_url_template, auth_secret_ref, event_name)"
+  ],
+  "PATCH /api/admin/listicles/media-platforms/:id": [
+    "await c.env.DB.prepare(`UPDATE listicle_media_platforms SET ${sets.join(\", \")} WHERE id = ?`)"
+  ],
+  "PATCH /api/admin/listicles/offers/:id": [
+    "`UPDATE listicle_offers SET ${setClauses.join(\", \")} WHERE id = ?`,"
+  ],
+  "POST /api/admin/listicles/pages/:id/validate": [
+    "return c.json({"
+  ],
+  "POST /api/admin/listicles/sections": [
+    "`INSERT INTO listicle_sections"
+  ],
+  "POST /api/admin/listicles/sections/preview": [
+    "return c.json({ html });"
+  ],
+  "POST /api/admin/listicles/versions/:id/preview": [
+    "const html = renderVersionPreviewDocument({"
+  ],
+  "POST /api/admin/verticals": [
+    "\"INSERT INTO verticals (slug, name, display_order, audience) SELECT ?, ?, COALESCE(MAX(display_order), 0) + 1, ? FROM verticals RETURNING id, slug, name, display_order, audience\","
+  ],
+  "DELETE /api/admin/verticals/:id": [
+    "c.env.DB.prepare(\"DELETE FROM verticals WHERE id = ? AND \" + NOT_IN_USE).bind("
+  ],
+  "PATCH /api/admin/verticals/:id": [
+    "\"UPDATE verticals SET audience = ? WHERE id = ? RETURNING id, slug, name, display_order, audience\","
+  ],
+  "POST /api/lst/track": [
+    "listicleTrackRouter.post(\"/api/lst/track\", async (c) => {"
+  ],
+  "POST /api/newsletter/subscribe": [
+    "await c.env.CACHE.put("
+  ],
+  "POST /api/pb/:provider": [
+    "listiclePostbackRouter.post(\"/api/pb/:provider\", async (c) => {"
+  ],
+  "POST /api/track": [
+    "analyticsRouter.post(\"/api/track\", async (c) => {"
+  ],
+  "ALL /assets/admin/conversions/*": [
+    "admin.use(\"/assets/admin/conversions/*\", gate);"
+  ],
+  "HEAD /assets/admin/conversions/:fileName": [
+    "return new Response(method === \"HEAD\" ? null : upstream.body, { status: 200, headers });"
+  ],
+  "ALL /assets/admin/reporting/*": [
+    "admin.use(\"/assets/admin/reporting/*\", gate);"
+  ],
+  "HEAD /assets/admin/reporting/:fileName": [
+    "return new Response(method === \"HEAD\" ? null : upstream.body, { status: 200, headers });"
+  ],
+  "ALL /lg": [
+    "leadgenPublicRouter.use(\"/lg\", publicSiteContextMiddleware);"
+  ],
+  "ALL /lg/*": [
+    "leadgenPublicRouter.use(\"/lg/*\", publicSiteContextMiddleware);"
+  ],
+  "POST /lg/auction": [
+    "leadgenPublicRouter.post(\"/lg/auction\", (c) => serveLeadgenAuctionGuarded(c));"
+  ],
+  "POST /lg/ck": [
+    "leadgenPublicRouter.post(\"/lg/ck\", (c) => serveLeadgenCheckpoint(c));"
+  ],
+  "ALL /lg/dyn/*": [
+    "response.headers.set(\"Cache-Control\", \"no-store\");"
+  ],
+  "POST /lg/pb/:provider": [
+    "leadgenPublicRouter.post(\"/lg/pb/:provider\", (c) => serveLeadgenPostback(c));"
+  ],
+  "POST /lg/track": [
+    "leadgenPublicRouter.post(\"/lg/track\", (c) => serveLeadgenTrack(c));"
+  ],
+  "QUEUE worker.queue": [
+    "if (msg.stage === \"text\") {",
+    "await onPublicChange(ctx.env, undefined, {"
+  ],
+  "ALL /api/admin/conversions/people": [
+    "const authority = await requirePeopleManager(c);"
+  ],
+  "ALL /api/admin/conversions/people/*": [
+    "if (!canManagePeople(authority, peopleManagers(c.env.CONVERSIONS_PEOPLE_MANAGERS))) throw new PeopleError(403, \"forbidden\");"
+  ],
+  "POST /api/admin/conversions/double-count-check": [
+    "conversionsNativeRoutes.post(\"/api/admin/conversions/double-count-check\", guarded(\"conversions.view\", async (c, authority) => {"
+  ],
+  "POST /api/admin/conversions/health-review": [
+    "conversionsNativeRoutes.post(\"/api/admin/conversions/health-review\", guarded(\"activity.replay\", async (c, authority) => {"
+  ],
+  "POST /api/admin/conversions/people": [
+    "conversionPeople.post(\"/api/admin/conversions/people\", (c) => handle(c, async () => {"
+  ],
+  "POST /api/admin/conversions/people/:principal_id/disable": [
+    "conversionPeople.post(\"/api/admin/conversions/people/:principal_id/disable\", (c) => handle(c, async () => {"
+  ],
+  "POST /api/admin/conversions/test-postback": [
+    "conversionsNativeRoutes.post(\"/api/admin/conversions/test-postback\", guarded(\"connections.manage\", async (c, authority) => {"
+  ],
+  "PUT /api/admin/conversions/provider-connections/:connection_id/platform/:adapter_type": [
+    "? await putPlatformProviderConfig(c.env, authority, connectionId, adapter, await readPlatformProviderConfigBody(c.req.raw))"
+  ],
+  "POST /api/admin/leadgen/looks/plan": [
+    "routes.post(\"/looks/plan\", lookPlanHandler); // draw-api §10: the look panel's reads and save plans; writes nothing"
+  ]
+}

@@ -20,6 +20,7 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { ThemeRecord } from "../src/public/leadgen/designs/theme";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern — duplicated per test file, per
 // leadgen-frame-routes.test.ts / leadgen-section-preview-frame.test.ts) -----
@@ -414,8 +415,9 @@ describeDb("POST /sections/preview — theme_id override (v3.1 §10.6/§12)", ()
 // ===========================================================================
 
 describeDb("PUT /funnels/:id/theme — theme_json={theme_id} assignment (v3.1 §10.1)", () => {
-  it("assigns a KNOWN theme_id: 200, persisted, effective_tokens reflects the record's roles", async () => {
+  it.each(["older", "newer"] as const)("assigns a KNOWN theme_id: 200, persisted, effective_tokens reflects the record's roles (%s funnel)", async kind => {
     const fx = await seedFixture();
+    if (kind === "older") await markOlderEngine(fx.h.sdb, fx.funnelPublicId); // nothing stored; a new funnel stores its engine
     const theme = await createTheme(fx.h.env);
     const res = await admin.request(
       `${API}/funnels/${fx.funnelPublicId}/theme`,
@@ -429,11 +431,12 @@ describeDb("PUT /funnels/:id/theme — theme_json={theme_id} assignment (v3.1 §
     const row = fx.h.sdb
       .prepare("SELECT theme_json AS v FROM leadgen_funnels WHERE id = ?")
       .get(fx.funnelId) as { v: string };
-    expect(JSON.parse(row.v)).toEqual({ theme_id: theme.id });
+    expect(JSON.parse(row.v)).toEqual({ theme_id: theme.id, ...(kind === "newer" && { engine: "dyn" }) });
   });
 
-  it("assigning an UNKNOWN theme_id → 400 + problems; theme_json stays NULL (nothing persisted)", async () => {
+  it.each(["older", "newer"] as const)("assigning an UNKNOWN theme_id → 400 + problems; theme_json stays as it was (nothing persisted) (%s funnel)", async kind => {
     const fx = await seedFixture();
+    if (kind === "older") await markOlderEngine(fx.h.sdb, fx.funnelPublicId); // nothing stored; a new funnel stores its engine
     const res = await admin.request(
       `${API}/funnels/${fx.funnelPublicId}/theme`,
       jsonInit("PUT", { theme_json: { theme_id: "thm_missing" } }),
@@ -446,7 +449,7 @@ describeDb("PUT /funnels/:id/theme — theme_json={theme_id} assignment (v3.1 §
     const row = fx.h.sdb
       .prepare("SELECT theme_json AS v FROM leadgen_funnels WHERE id = ?")
       .get(fx.funnelId) as { v: string | null };
-    expect(row.v).toBeNull();
+    expect(row.v).toBe(kind === "older" ? null : '{"engine":"dyn"}');
   });
 
   it("theme_id mixed with legacy palette keys is REJECTED (structural, via validateTheme)", async () => {

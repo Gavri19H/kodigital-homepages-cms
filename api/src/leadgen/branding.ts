@@ -452,12 +452,15 @@ export function touchesLeadGenBranding(keys: Iterable<string>): boolean {
 // the "when a LeadGen activation exists" contract clause). This RIDES the
 // existing activation_version axis (the same unixepoch() stamp the activation
 // PUT/DELETE handlers write) — no new cache axis.
+// Only links that are on: one that is off isn't served, and switching it on
+// stamps it anew. So "changed after it was made" means "was on once", which the
+// publish check reads (dynamic/check/live.ts publishStateOf).
 export async function bumpLeadGenActivationVersionForBranding(
   db: D1Database,
   siteId: string,
 ): Promise<number> {
   const result = await db
-    .prepare("UPDATE leadgen_site_quotes SET updated_at = unixepoch() WHERE site_id = ?")
+    .prepare("UPDATE leadgen_site_quotes SET updated_at = unixepoch() WHERE site_id = ? AND enabled = 1")
     .bind(siteId)
     .run();
   return Number(result.meta?.changes ?? 0);

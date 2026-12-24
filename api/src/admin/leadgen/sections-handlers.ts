@@ -18,6 +18,7 @@ import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types"
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
 import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
+import { screenBackgroundCss } from "./studio/screen-background";
 import {
   collectAnswerKeyClaims,
   foreignAnswerKeysIn,
@@ -54,15 +55,16 @@ import { footerLegalPagePicks, parseSavedFrameTemplateDefaults, registeredFrameP
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
+import { copyNames, isCopyId, partsOf, questionNames, renamedColumns, type CopyNames } from "./section-copy-identity";
 import { SECTION_CHANGED_MESSAGE, sectionGuardColumns, sectionPartsFor, sectionPartsMatch, sectionRevision } from "./section-revision";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import {
-  resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
-} from "../../public/leadgen/designs/theme";
+import { resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
+import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
+import { readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/designs/theme-display";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
 } from "../../public/leadgen/designs/theme-dyn";
@@ -116,10 +118,11 @@ import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/rend
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
-import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { frameChange, frameVersion } from "./frame-handlers";
+import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
-import { partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
+import { partCountsInField, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -693,7 +696,8 @@ async function parseAnswerMaps(
 // renders byte-identically.
 // F18: a Vehicle database question renders from the live vehicle list, with
 // its usual fallback when the list is unavailable.
-async function renderContentHtml(c: AdminContext, value: LeadgenSectionInput): Promise<string> {
+async function renderContentHtml(c: AdminContext, value: Pick<LeadgenSectionInput,
+  "content" | "headline_text" | "subheadline_text" | "continue_mode" | "design_overrides_json">): Promise<string> {
   const vehicle = await loadVehicleRenderData(c.env, value.content.components);
   const ctx: LeadgenSectionRenderCtx = {
     headline_text: value.headline_text,
@@ -971,6 +975,56 @@ function pausedOfferWarning(path: string): Problem {
   };
 }
 
+interface Destination { path: string; key: string; id: string; says: string }
+
+/** Every place in a part that leads to a screen or pop-up. The settings keep it in the same few names, at any depth
+ *  (dynamic/check/popups.ts reads the pop-ups the same way): answers, buttons, scratch cards, linked words. */
+function destinationsOf(components: unknown): Destination[] {
+  const found: Destination[] = [];
+  const parts = (nodes: unknown, base: string) => {
+    if (!Array.isArray(nodes)) return;
+    nodes.forEach((node, i) => {
+      if (!isRecord(node)) return;
+      const at = `${base}[${i}]`, dyn = isRecord(node.props) ? node.props.dyn : undefined;
+      const settings = (value: unknown, path: string, key: string) => {
+        if (typeof value !== "object" || value === null) return;
+        const list = Array.isArray(value), answers = key.endsWith(".go_to");
+        for (const [name, entry] of Object.entries(value)) {
+          const here = list ? `${path}[${name}]` : `${path}.${name}`;
+          // The answers of a question and the entries of a list share a key: a renamed or moved one is still the stored one.
+          const same = list || answers ? key : `${key}.${name}`;
+          if (typeof entry !== "string") { settings(entry, here, same); continue; }
+          const popup = name === "popup" || name === "then_popup";
+          if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
+          const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
+          found.push({ path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
+            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
+        }
+      };
+      settings(dyn, `${at}.props.dyn`, "");
+      parts(node.children, `${at}.children`);
+    });
+  };
+  parts(components, "components");
+  return found;
+}
+
+/** Destinations that were deleted: a visitor would get stuck there. A new one is refused. One the part already had is
+ *  only named after the save, so that it doesn't stop every other edit of the section. */
+async function missingDestinations(db: D1Database, content: LeadgenSectionContent, before?: unknown): Promise<{ refused: FieldErrors; kept: Problem[] }> {
+  const uses = destinationsOf(content.components);
+  if (!uses.length) return { refused: {}, kept: [] };
+  const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
+  const there = new Set(found.results.map(row => row.public_id));
+  const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
+  const missing = uses.filter(use => !there.has(use.id));
+  return {
+    refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
+    kept: missing.filter(use => stored.has(use.key)).map(use => ({ path: use.path, scope: "component", severity: "warning", message: use.says })),
+  };
+}
+
 // Both create and PATCH validate the whole submitted graph before any writes.
 async function prepareSave(
   c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
@@ -1062,6 +1116,8 @@ async function prepareSectionCreate(c: AdminContext) {
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  const { refused } = await missingDestinations(c.env.DB, prepared.value.content);
+  if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
   return prepared;
 }
 
@@ -1208,13 +1264,13 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
   return c.json(await readLooksBack(c, row, await sectionDetailJson(c.env.DB, row)));
 }
 
-// S2-B4 (spec-fix1 R-a): the record the editor opens, on request only (?look_view=1: the editor page; the GET and a
-// PATCH reply that asked for it). On a section every funnel using it runs on the newer engine, each part's mapped look
+// S2-B4 (spec-fix1 R-a): the record the editor opens, on request only (?look_view=1: the editor page; and the reply to
+// a save made from that view, X-Lg-Look-Read-Back). On a section every funnel using it runs on the newer engine, each part's mapped look
 // control shows its value from the part's new key (node.look) through its row, where the part keeps none of the
 // control's old fields (look/write-through.ts partReadBack). Never stored: the PATCH drops what comes back unchanged
 // (writeLooksThrough). Any other reader, section, or no part look a control can show: today's reply.
 async function readLooksBack(c: AdminContext, row: LeadgenSectionRow, reply: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (c.req.query("look_view") !== "1") return reply;
+  if (c.req.query("look_view") !== "1" && c.req.header("X-Lg-Look-Read-Back") !== "1") return reply;
   const shown = partReadBack(reply["content_json"]);
   if (shown === reply["content_json"] || !(await sectionOnNewerEngine(c, row))) return reply;
   // The revision is always the stored record's (the PATCH guard compares the stored row), never the view's.
@@ -1400,6 +1456,28 @@ function availableOfferAfterEdit(
   };
 }
 
+/** The save name a stored partner row has after this save, when the row as sent names an answer its question doesn't save;
+ *  null = leave it as sent. A renamed question takes its rows along, and an editor opened before the rename can't bring the
+ *  old name back. A row that did not fit its question before this save either stays as stored, and Checks shows it. */
+function currentAnswerKey(before: LeadgenSectionContent, after: LeadgenSectionContent) {
+  const questions = (content: LeadgenSectionContent) => {
+    const claims = collectAnswerKeyClaims(content.components);
+    return new Map(flattenComponents(content.components).flatMap(node => typeof node.question_id !== "string" ? [] : [[node.question_id, {
+      name: node.internal_field, keys: new Set(answerFieldsOf(node, foreignAnswerKeysIn(claims, node)).map(spec => spec.field)),
+    }] as const]));
+  };
+  const old = questions(before), now = questions(after);
+  return (row: Pick<LeadgenAnswerMapEdge, "question_id" | "internal_field">, sent: LeadgenAnswerMapEdge): string | null => {
+    const was = old.get(row.question_id), is = now.get(row.question_id);
+    if (!is || sent.question_id !== row.question_id || is.keys.has(sent.internal_field)) return null;
+    if (is.keys.has(row.internal_field)) return row.internal_field;
+    if (!was?.name || !is.name || was.name === is.name || !was.keys.has(row.internal_field)) return null;
+    // One question can save several answers under its name: size_min, address_zip, make_snapshot.
+    const next = row.internal_field.startsWith(was.name) ? is.name + row.internal_field.slice(was.name.length) : "";
+    return is.keys.has(next) ? next : null;
+  };
+}
+
 async function patchMappingStatements(
   db: D1Database, { maps, removed }: ReturnType<typeof matchAnswerMaps>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
   offerSchemas: Map<number, OfferSchemaInfo>, section: LeadgenSectionRow, stored: StoredSectionMappings,
@@ -1409,6 +1487,17 @@ async function patchMappingStatements(
   ).bind(section.id, row.id));
   const touchedOffers = new Set(removed.map(row => row.offer_id));
   const finalMaps: OfferMapStatus[] = [];
+  const contentChanged = value.content_json !== section.content_json;
+  const nameNow = maps.length ? currentAnswerKey(parseComponents(section.content_json), value.content) : null;
+  for (const { edge, input, previous } of maps) {
+    const name = nameNow && previous ? nameNow(previous, input) : null;
+    if (name === null || !previous) continue;
+    edge.internal_field = name;
+    input.internal_field = previous.internal_field; // not an edit of its own
+    // Only the name: the row keeps its id, its schema and its status.
+    if (name !== previous.internal_field) statements.push(db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = ? WHERE section_id = ? AND id = ?")
+      .bind(name, section.id, previous.id));
+  }
   const edited = maps.filter(map => !map.previous || !sameJsonValue(map.input, storedAnswerMapAsInput(map.previous)));
   const edits = new Set(edited);
   if (edited.length) {
@@ -1427,7 +1516,6 @@ async function patchMappingStatements(
 
   // Changing a question's saved answer values can change type compatibility.
   // Revalidate that input against the binding's own schema, keeping its pin.
-  const contentChanged = value.content_json !== section.content_json;
   const oldValues = contentChanged ? answerValuesFor(parseComponents(section.content_json)) : null;
   const newValues = contentChanged ? answerValuesFor(value.content) : null;
   const revalidate = [];
@@ -1565,6 +1653,12 @@ async function prepareSectionPatch(c: AdminContext) {
   }
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
+  // A save that leaves the content alone (a new name, the status) isn't stopped by a destination deleted since.
+  if (provided.some(field => field === "content" || field === "content_json")) {
+    const { refused, kept } = await missingDestinations(c.env.DB, prepared.value.content, parseJsonColumn(existing.content_json));
+    if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
+    prepared.problems.push(...kept);
+  }
   return { existing, body, stored, merged, prepared, guardParts };
 }
 
@@ -1586,9 +1680,27 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   const before = parseJsonColumn(existing.content_json);
   const edits = partLookEdits(before, after, undefined, resets);
   const kept = partWithoutEchoes(before, after);
-  if ((!edits.length && kept === after) || !(await sectionOnNewerEngine(c, existing))) return;
-  const next = writePartEdits(kept, edits);
+  if ((!edits.length && kept === after && partCountsInField(before, after) === after) || !(await sectionOnNewerEngine(c, existing))) return;
+  const next = partCountsInField(before, writePartEdits(kept, edits));
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+}
+
+/** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
+export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow, content: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { content_json: content };
+  await writeLooksThrough(c, section, merged, true);
+  return merged["content_json"] as Record<string, unknown>;
+}
+
+/** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
+ *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
+function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean): Record<string, unknown> {
+  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath }) => {
+    let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
+    for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }
+    return isRecord(node?.["look"]);
+  });
+  return writePartEdits(partWithoutEchoes(stored, draft), edits);
 }
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
@@ -1673,9 +1785,13 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     return c.json({ ...(await readLooksBack(c, existing, await sectionDetailJson(c.env.DB, existing, stored))), problems: prepared.problems });
   }
   // Slice 3.1c: a save that would switch a funnel's engine is refused (the row as this save stores it).
-  const refused = await engineSwitchRefusal(c.env, { sections: [rowAfterSave(existing,
-    { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })] });
+  const changes: ReturnType<typeof frameChange>[] = [];
+  const refused = await engineSwitchRefusal(c.env, {
+    sections: [rowAfterSave(existing, { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })],
+    markerWritten: (before, theme) => changes.push(frameChange(before, frameVersion(before.frame_config_json, theme))),
+  });
   if (refused) return c.json(refused, 409);
+  if (changes.length) c.header("X-Frame-Change", JSON.stringify(changes.length === 1 ? changes[0] : changes));
 
   const contentChanged = value.content_json !== existing.content_json;
   if (contentChanged && !mappingWrites.length &&
@@ -1913,13 +2029,44 @@ export async function retryCloneIdConflict(c: AdminContext, copy: () => Promise<
   }
 }
 
+type OwnQuestions = { row: LeadgenSectionRow; names: CopyNames["names"] };
+
+/** `src` as a copy that asks its own questions (REQUESTS row 2954). `group`: every section copied by the same action. */
+export async function withOwnQuestions(
+  c: AdminContext, src: LeadgenSectionRow, copyId = mintPublicId("section").slice(-6).toLowerCase(), group: readonly LeadgenSectionRow[] = [src],
+): Promise<OwnQuestions | null> {
+  const copy = copyNames(group.map(row => row.content_json), copyId);
+  const renamed = renamedColumns(src, copy);
+  if (!renamed) return null;
+  const content_html = await renderContentHtml(c, {
+    ...src, content: renamed.content, continue_mode: src.continue_mode as LeadgenSectionInput["continue_mode"],
+  });
+  return { row: { ...renamed.row, content_html }, names: copy.names };
+}
+
+/** Does this version of the funnel (its pages, the shared pages and the pop-ups) already ask one of these questions? */
+export async function versionAsks(db: D1Database, variantPublicId: string, sections: readonly LeadgenSectionRow[]): Promise<boolean | null> {
+  const quote = await db.prepare(`SELECT q.id, q.public_id, q.quote_name FROM leadgen_funnel_variants v
+    JOIN leadgen_funnels f ON f.id = v.funnel_id JOIN leadgen_quotes q ON q.id = f.quote_id
+    WHERE v.public_id = ? AND v.status = 'active' AND f.status = 'active'`)
+    .bind(variantPublicId).first<{ id: number; public_id: string; quote_name: string }>();
+  if (!quote) return null;
+  const { loadCheckModel } = await import("./dynamic/check");
+  const { screens } = await loadCheckModel(db, quote);
+  const asked = new Set(screens.filter(s => s.variant === null || s.variant === variantPublicId).flatMap(s => [...questionNames(s.nodes)]));
+  return sections.some(section => [...questionNames(partsOf(section.content_json))].some(name => asked.has(name)));
+}
+
 export async function prepareSectionDuplicate(
   db: D1Database,
-  src: LeadgenSectionRow,
+  original: LeadgenSectionRow,
   toSectionId: number | null,
-  name = `${src.section_name} (copy)`,
+  name = `${original.section_name} (copy)`,
   requireVariantBump = false,
+  own: OwnQuestions | null = null,
 ) {
+  const src = own?.row ?? original;
+  const renamed = (stored: string) => own?.names.get(stored) ?? stored;
   const [availableOfferRows, answerMapRows] = await Promise.all([
     readAvailableOffers(db, src.id),
     readAnswerMaps(db, src.id),
@@ -1988,9 +2135,9 @@ export async function prepareSectionDuplicate(
       ).bind(
         mintPublicId("answer_field_map"),
         publicId,
-        map.question_id,
-        map.question_key,
-        map.internal_field,
+        renamed(map.question_id),
+        map.question_key === null ? null : renamed(map.question_key),
+        renamed(map.internal_field),
         map.answer_type,
         map.offer_id,
         map.payload_schema_id,
@@ -2096,6 +2243,12 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
   const name = trimmedString(body["section_name"] ?? body["name"]) ?? undefined;
   const forVariant = body["for_variant"];
   if (forVariant !== undefined && typeof forVariant !== "string") return c.json({ error: "Funnel version not found." }, 404);
+  // Sections of one page are copied one request at a time: the same copy_id and the whole list let them name each other's questions.
+  const { copy_id: copyId, with: together = [], into_variant: intoVariant } = body;
+  if ((copyId !== undefined && !isCopyId(copyId)) || (intoVariant !== undefined && typeof intoVariant !== "string") ||
+    !Array.isArray(together) || together.length > 200 || !together.every(id => typeof id === "string" || typeof id === "number")) {
+    return c.json({ error: "The copy request isn't valid. Reload the page and try again." }, 400);
+  }
   return retryCloneIdConflict(c, async () => {
     const variant = forVariant === undefined ? null : await c.env.DB.prepare(
       "SELECT id, public_id, content_version FROM leadgen_funnel_variants WHERE public_id = ?",
@@ -2112,7 +2265,18 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
     ensureDynamicRegistered();
     const toSectionId = variant || dynCloneSteps().some(step => step.onSectionDuplicate)
       ? await nextCloneId(c.env.DB, "leadgen_sections") : null;
-    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null);
+    // A copy that takes the section's place in a version keeps its questions. Any other stands beside the original,
+    // unless it goes into a version that doesn't ask them yet.
+    let own: OwnQuestions | null = null;
+    if (!variant) {
+      const others = await Promise.all([...new Set(together.map(String))].map(id => resolveSectionRow(c.env.DB, id)));
+      const group = others.filter(row => row !== null);
+      if (!group.some(row => row.id === src.id)) group.push(src);
+      const asks = typeof intoVariant === "string" ? await versionAsks(c.env.DB, intoVariant, group) : true;
+      if (asks === null) return c.json({ error: "Funnel version not found." }, 404);
+      if (asks) own = await withOwnQuestions(c, src, copyId, group);
+    }
+    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null, own);
     let swapped;
     if (variant) {
       // Slice 3.1c: the copy takes the section's place on this version.
@@ -2336,15 +2500,15 @@ async function resolveSectionPreviewFrame(
   // the Themes canvas uses — the Themes tab's section chooser previews ANY
   // active section, including ones that belong to no variant, so it cannot
   // use the variant endpoint (which 400s "section_public_id is not a section
-  // of this variant"). Validated with the SAME validateTheme gate the stored
-  // column takes: structurally invalid → 400 (never a silent fallback);
+  // of this variant"). Validated like its save, but for what the
+  // funnel already stores (sentThemeProblems): structurally invalid → 400 (never a silent fallback);
   // absent → the funnel's STORED theme_json, byte-identical to today.
   let draftTheme: Record<string, unknown> | null = null;
   if (raw["draft_theme"] !== undefined && raw["draft_theme"] !== null) {
     const rawDraftTheme = raw["draft_theme"];
     if (!isRecord(rawDraftTheme)) {
       fields["frame_context.draft_theme"] = "frame_context.draft_theme must be a JSON object";
-    } else if (validateTheme(rawDraftTheme).theme === null) {
+    } else if (readThemeForDisplay(rawDraftTheme).theme === null) {
       fields["frame_context.draft_theme"] = "frame_context.draft_theme is not a valid theme";
     } else {
       draftTheme = rawDraftTheme;
@@ -2358,6 +2522,8 @@ async function resolveSectionPreviewFrame(
     .bind(funnelPublicId)
     .first<LeadgenFunnelRow>();
   if (funnel === null) return { kind: "not_found" };
+  const refused = draftTheme === null ? [] : sentThemeProblems(draftTheme, parseJsonColumn(funnel.theme_json));
+  if (refused.length) return { kind: "invalid", fields: { "frame_context.draft_theme": refused.map(p => p.message).join(" ") } };
 
   // Optional variant — must belong to THIS funnel (layer-3 overrides + the
   // §11.1 progress total ride the variant).
@@ -2461,6 +2627,9 @@ async function resolveSectionPreviewFrame(
   // funnel's stored theme_json for THIS render only (nothing persists) —
   // including for the winning-theme_id resolution, so a draft that is itself
   // a {theme_id} reference still fetches + composes its KV record.
+  // An unsaved theme without looks of its own keeps the funnel's, as the theme save does (the version preview too).
+  const ownLooks = previewObject(funnel.theme_json)?.["looks"];
+  if (draftTheme !== null && draftTheme["looks"] === undefined && ownLooks !== undefined) draftTheme = { ...draftTheme, looks: ownLooks };
   const effectiveThemeJson = draftTheme !== null ? JSON.stringify(draftTheme) : funnel.theme_json;
   const funnelTheme = draftTheme ?? previewObject(funnel.theme_json);
   const naturalThemeId = winningThemeId(funnelTheme, parseJsonColumn(variant?.frame_overrides_json ?? null));
@@ -2737,6 +2906,13 @@ async function previewRuntimeScripts(
   return scripts;
 }
 
+// The visitor page draws nothing where the logo is missing. The editor's hint and its link lie over the picture
+// there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
+const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
+export const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
+  `:is(${hintBox},${ownHint},${ownHint}-link){position:absolute;z-index:5;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap}` +
+  `${ownHint}-link{margin-top:40px!important}`;
+
 export async function previewSectionHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
@@ -2839,6 +3015,18 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // The V2 canvas and Play can render a draft with no ImageBlock at all.
   const studioRequest = body.studio_preview === true || body.studio_canvas === true || body.studio_play === true;
   const inspector = studioRequest || body.picture_editor === true || body.match_live === true || isRecord(body.theme_from);
+  // The editor's view holds the old field beside the look it is stored as (partReadBack), so its panel can show it. Drawn like that the
+  // two compete: the shown width ran past a phone's edge, and a new pick stayed unseen until it was saved. Draw what a save stores.
+  // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
+  const drawnId = inspector && JSON.stringify(content.components).includes('"look":{') && body["section_public_id"];
+  const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
+  if (drawnRow) {
+    const draft = content as unknown as Record<string, unknown>;
+    let own = draft;
+    // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
+    try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
+    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) content = own as unknown as LeadgenSectionContent;
+  }
   const sectionCtx: LeadgenSectionRenderCtx = {
     classic_studio: !inspector,
     headline_text: typeof ctxHeadlineRaw === "string" ? ctxHeadlineRaw : "",
@@ -2879,6 +3067,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
+    if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
       header = await loadPreviewHeader(c.env.DB, frame.headerSource.dyn, frame.headerSource.sections.map(row => row.section));
       // The canvas sends the edited id even when it omits display_mode.
@@ -3235,7 +3425,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         // Write header and draft looks once, together, after the draft pack's pin rules.
         (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
           renderDesign.breakpoints, { design: renderDesign, levels }) : "") +
-        (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
+        (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
+        (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
+          ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
+        (inspector && frame.composition !== null ? logoHintCss : ""),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,
@@ -3385,7 +3578,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
     const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, drawn?.components, pickedThemeRecord?.dyn,
-      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
+      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn, levels.funnel), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
@@ -4367,12 +4560,22 @@ export const INSPECTOR_WIDGETS_CACHE_CONTROL = "private, max-age=31536000, immut
 // dyn groups, the frame's progress packs). The funnel's own dyn group never counts. A funnel with no served version
 // has no live page to keep, so it edits as a dyn-engine funnel. The editor hides the settings only the dyn engine
 // draws on a classic funnel.
-export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<boolean | null> {
+// An A/B test can have versions on both engines, so there are two questions: this answer is "newer" only when EVERY version
+// is (the refusal, the Move button); funnelDrawsLooks when ANY is (what a saved look or page setting has to reach).
+export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string, any = false): Promise<boolean | null> {
   const page = await funnelPageEngine(db, cache, funnelPublicId);
   if (page === null) return null;
-  if (!page.config) return true;
-  return decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) === "dyn";
+  if (page.marker === true) return true; // on every version
+  const served = !page.config || decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) === "dyn";
+  if (page.config && served === any) return served; // the served version alone settles it
+  const funnel = await db.prepare("SELECT id FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(funnelPublicId).first<{ id: number }>();
+  if (funnel === null) return served;
+  const whole = any ? (await funnelsDrawingLooks(db, { CACHE: cache }, [funnel.id])).get(funnelPublicId)
+    : (await funnelEngines(db, { CACHE: cache }, [funnel.id])).get(funnelPublicId);
+  return whole === undefined ? served : whole === true || whole === "dyn";
 }
+export const funnelDrawsLooks = (db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<boolean | null> =>
+  funnelRunsDynEngine(db, cache, funnelPublicId, true);
 
 /** The visitor page's own engine inputs (serve.ts renderFunnelShell's): its live config, the winning saved theme's dyn
  *  groups, the frame's progress packs and the funnel's marker; null when the funnel is not found. R-h′: the editor's

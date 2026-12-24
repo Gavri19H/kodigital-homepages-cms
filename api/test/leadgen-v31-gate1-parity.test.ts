@@ -469,9 +469,9 @@ describe("Gate 1a parity — question strip (Appendix D)", () => {
 
   it("headline/subheadline inputs carry the exact §1.2 fixture text", () => {
     expect(STUDIO_HTML).toContain('id="lg-section-headline"');
-    expect(STUDIO_HTML).toContain(`value="What&#39;s your ZIP code?"`);
+    expect(STUDIO_HTML).toMatch(/<textarea id="lg-section-headline"[^>]*>What&#39;s your ZIP code\?<\/textarea>/);
     expect(STUDIO_HTML).toContain('id="lg-section-subheadline"');
-    expect(STUDIO_HTML).toContain(`value="Rates differ by up to 40% based on ZIP code"`);
+    expect(STUDIO_HTML).toMatch(/<textarea id="lg-section-subheadline"[^>]*>Rates differ by up to 40% based on ZIP code<\/textarea>/);
   });
 });
 

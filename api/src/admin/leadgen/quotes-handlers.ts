@@ -37,7 +37,9 @@ import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/eng
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
-import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict } from "./sections-handlers";
+import { takeCleared } from "../../public/leadgen/look/write-through";
+import { frameLooksThrough } from "./frame-handlers";
+import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict, versionAsks, withOwnQuestions } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
 // through (parity by construction — the admin structure panel and the live
@@ -54,6 +56,7 @@ import {
   // unexported) uses — imported read-only so the composed variant preview
   // (composedVariantPreviewResponse below) can never diverge from serve on
   // section composition. No query is duplicated here.
+  dedupeSharedFirstPage,
   loadSharedPages,
   sectionsFromPages,
   // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge
@@ -118,7 +121,7 @@ import { vehicleSnapshotFieldOf } from "../../leadgen/vehicles/props";
 import type { LeadgenPayloadNodeType, LeadgenTransformStep } from "../../leadgen/payload";
 import { getFunnelDesign, FUNNEL_DESIGNS } from "../../public/leadgen/designs/registry";
 import type { FunnelDesign } from "../../public/leadgen/designs/registry";
-import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR } from "../../public/leadgen/designs/default-funnel/styles";
+import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import {
   renderProgressBar,
   renderSectionComponents,
@@ -142,6 +145,7 @@ import { buildPublicConfig, hasPublicDynamicValue, parseDynamicJson, type Leadge
 import { parseSectionComponents, expandPublicComponents } from "../../public/leadgen/config-dto";
 import { headerScreenFor, type HeaderScreen, type ProgressSettings } from "../../public/leadgen/dynamic/l6/progress-types";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
+import { screenBackgroundCss } from "./studio/screen-background";
 // v2.5 A7 (13 §13.1/§13.3 + 14 §14.1): the composed-variant preview renders
 // through the SAME serve-owned pieces as the live /lg frame path
 // (resolveFrameComposition + renderVariantSectionsHtml + renderQuoteFrame —
@@ -151,13 +155,15 @@ import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } fr
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
   validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
-  registeredFrameProgressStyle, hasQuestionCardChoice,
+  registeredFrameProgressStyle,
   type EffectiveFrameConfig, type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
+import { carriedThemeProblems, readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/designs/theme-display";
 import {
   contrastRatioAA,
   editorThemeJson,
+  followTheme,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -181,6 +187,7 @@ import type {
 // does — both read through theme-store.ts (the public KV module; avoids a
 // public→admin import edge from serve.ts).
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
+import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import {
   invalidateOnQuoteActivation,
@@ -191,7 +198,7 @@ import type {
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
 import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
-import { dynRoleVarsCss, funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
+import { funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
@@ -1557,6 +1564,9 @@ function equalSplitBp(n: number): number[] {
 // Σ==10000 for allowed live allocation edits) is unchanged.
 const RUNNING_TEST_ARM_LOCK_MESSAGE =
   "stop the running A/B test before changing its variants/labels";
+/** A write that checks once more puts no share (or name) where the check fails, so its whole batch fails with this. */
+const SHARE_REFUSED = /NOT NULL constraint failed: leadgen_funnel_variants\.(traffic_allocation_bp|variant_label)\b/;
+const LAST_ACTIVE_VARIANT_MESSAGE = "Can't delete this variant: a funnel must have at least one active variant.";
 
 // Rework M1 (§4.3-10): "with no running test a funnel has exactly one active
 // variant (validation enforces this)." A second active variant is legal ONLY
@@ -1814,15 +1824,15 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   // One atomic batch: quote → funnel (linked by the just-inserted quote's
   // public_id) → single active variant (linked by the funnel's public_id). This
   // core batch touches ONLY pre-rework columns, so it applies on any leadgen
-  // schema (some money-path harnesses still replay only 0036–0044).
+  // schema (some money-path harnesses still replay only 0036–0044; theme_json is 0041: a new funnel is born on the newer engine).
   const [insertedQuote] = await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json, status)
        VALUES (?, ?, ?, ?, ?)`,
     ).bind(quotePublicId, value.quote_name, value.activity, JSON.stringify(value.verticals), storedQuoteStatus(value.status)),
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status)
-       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active')`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, theme_json)
+       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active', '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quotePublicId, funnelName),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
@@ -1956,9 +1966,9 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
   }
 
   const quoteWrite = c.env.DB.prepare(
-    `UPDATE leadgen_quotes SET quote_name = ?, activity = ?, verticals_json = ?, status = ?, updated_at = unixepoch()
+    `UPDATE leadgen_quotes SET quote_name = ?, activity = ?, verticals_json = ?, ${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch()
      WHERE id = ?`,
-  ).bind(quoteName, activity, verticalsJson, status, existing.id);
+  ).bind(quoteName, activity, verticalsJson, ...(body["status"] === undefined ? [] : [status]), existing.id);
   if (templateWrite) await c.env.DB.batch([templateWrite, quoteWrite]);
   else await quoteWrite.run();
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [existing.id], reason: "leadgen.quote.update" });
@@ -2190,6 +2200,14 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
   return retryCloneIdConflict(c, () => copyQuote(c, src, name, copySections));
 }
 
+// Duplication inserts the source theme_json verbatim. Check every copy before starting the batch.
+function checkCopiedTheme(c: AdminContext, funnel: LeadgenFunnelRow): Response | undefined {
+  if (funnel.theme_json == null) return;
+  const problems = carriedThemeProblems(parseJsonColumn(funnel.theme_json));
+  // Both duplicate actions display error without reading problems.
+  if (problems.length) return c.json({ error: problems.map(p => p.message).join(" "), problems }, 400);
+}
+
 async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, copySections: boolean): Promise<Response> {
   ensureDynamicRegistered();
   const [funnels, sharedPages, settingsTable] = await Promise.all([
@@ -2198,6 +2216,10 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
     c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
       .bind("leadgen_dyn_quote_settings").first(),
   ]);
+  for (const funnel of funnels) {
+    const refusal = checkCopiedTheme(c, funnel);
+    if (refusal) return refusal;
+  }
   const sources = await Promise.all(funnels.map(async funnel => {
     const rows = await readActiveFunnelVariants(c.env.DB, funnel.id);
     const variants = await Promise.all(rows.map(async variant => ({
@@ -2484,11 +2506,11 @@ export async function createQuoteFunnelHandler(c: AdminContext): Promise<Respons
   // funnel's template per M5 effectiveFrame: variant.ftid ?? funnel.ftid).
   const defaultTemplateId = await resolveDefaultFrameTemplateId(c.env.DB, quote.public_id);
   // Rework M4 (§4.3-1): funnels are unlimited; a new funnel appends to the board
-  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A').
+  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A'). Born on the newer engine, as in createQuoteHandler.
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id)
-       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?)`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id, theme_json)
+       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?, '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quote.id, funnelName, quote.id, defaultTemplateId),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
@@ -2581,8 +2603,8 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   if (refused) return c.json(refused, 409);
 
   const funnelWrite = c.env.DB.prepare(
-    "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
-  ).bind(funnelName, status, existing.id);
+    `UPDATE leadgen_funnels SET funnel_name = ?, ${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch() WHERE id = ?`,
+  ).bind(funnelName, ...(body["status"] === undefined ? [] : [status]), existing.id); // a rename never writes back a status read earlier
   if (metaPixelId !== priorPixel || botCheck !== priorBotCheck || showPrior !== priorShow) {
     // Publish the shell's pixel / bot check / the setting and its legacy cache version together.
     await c.env.DB.batch([
@@ -2672,6 +2694,8 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
 export async function duplicateFunnelHandler(c: AdminContext): Promise<Response> {
   const src = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (src === null) return c.json({ error: "Not Found" }, 404);
+  const refusal = checkCopiedTheme(c, src);
+  if (refusal) return refusal;
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["funnel_name"]) ?? `${src.funnel_name} (copy)`;
 
@@ -3491,13 +3515,15 @@ async function createVariantUnderFunnel(
     lander_body_json: null, lander_hero_media_id: null, lander_hero_media_url: null, lander_cta_json: null, content_version: 1,
     status: "active", created_at: 0, frame_overrides_json: null, frame_template_id: null } }] });
   if (refused) return c.json(refused, 409);
-  await c.env.DB.prepare(
+  // Still no active version at the write: one made in another window meanwhile would share its visitors with this one.
+  const created = await c.env.DB.prepare(
     `INSERT INTO leadgen_funnel_variants
        (public_id, funnel_id, variant_label, traffic_allocation_bp, funnel_design_id, status)
-     VALUES (?, ?, ?, ?, ?, 'active')`,
+     SELECT ?, ?, ?, ?, ?, 'active' WHERE NOT EXISTS (SELECT 1 FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active')`,
   )
-    .bind(variantPublicId, funnel.id, label, 10000, designId)
+    .bind(variantPublicId, funnel.id, label, 10000, designId, funnel.id)
     .run();
+  if (!created.meta.changes) return c.json({ error: SINGLE_ACTIVE_VARIANT_MESSAGE }, 409);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [funnel.quote_id], reason: "leadgen.variant.create" });
   const variant = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ? LIMIT 1")
     .bind(variantPublicId)
@@ -4536,6 +4562,7 @@ interface LibraryPlacement {
   pageIndex: number;
   source: LeadgenSectionRow;
   copyId: number | null;
+  own: Awaited<ReturnType<typeof withOwnQuestions>>;
 }
 
 // The read API nests ruled values under rules and fixed ids under candidates.
@@ -4618,10 +4645,12 @@ export async function placeFunnelSectionHandler(c: AdminContext): Promise<Respon
   const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, section: source }] });
   if (refused) return c.json(refused, 409);
 
+  // A copy keeps its questions only where the funnel doesn't ask them yet.
+  const own = as === "copy" && await versionAsks(db, variant.public_id, [source]) ? await withOwnQuestions(c, source) : null;
   // A fresh clone id can be retried. Keep the chosen version and page snapshot
   // throughout: a concurrent board change must never redirect a placement.
   const place = async () => putVariant(c, {
-    variant, oldPages, pageIndex, source, copyId: as === "copy" ? await nextCloneId(db, "leadgen_sections") : null,
+    variant, oldPages, pageIndex, source, own, copyId: as === "copy" ? await nextCloneId(db, "leadgen_sections") : null,
   });
   try {
     const response = await retryCloneIdConflict(c, place);
@@ -5074,10 +5103,15 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     versionArgs.push(variant.funnel_id, s.id, s.activity, s.vertical, s.content_version, s.section_mapping_version,
       s.section_name, owner.quote.id, owner.quote.activity, owner.quote.verticals_json);
   }
-  const scalarUpdate = placement ? "" : `variant_label = ?, traffic_allocation_bp = ?, funnel_design_id = ?, auction_id = ?,
+  // Name and share are written only when this save sent them: another window may have stored new ones since this request read the version.
+  // A change of either in a running test fails the whole save (no value = NOT NULL), also when the test started meanwhile.
+  const armFields = ([["variant_label", variantLabel], ["traffic_allocation_bp", trafficBp]] as const).filter(([field]) => body[field] !== undefined);
+  const armUpdate = armFields.map(([field]) => `${field} = CASE WHEN ${field} = ? OR status <> 'active'
+         OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, `).join("");
+  const scalarUpdate = placement ? "" : `${armUpdate}funnel_design_id = ?, auction_id = ?,
          lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
          lander_hero_media_url = ?, lander_cta_json = ?, `;
-  const scalarArgs = placement ? [] : [variantLabel, trafficBp, designId, auctionId,
+  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), designId, auctionId,
     landerEnabled, landerHeadline, landerSub, landerBody, landerHeroUrl, landerCta];
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
@@ -5156,7 +5190,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
       placedSection = { public_id: source.public_id, name: source.section_name };
     } else {
       const name = source.section_name + " (copy)";
-      const copy = await prepareSectionDuplicate(c.env.DB, source, placement.copyId, name, true);
+      const copy = await prepareSectionDuplicate(c.env.DB, source, placement.copyId, name, true, placement.own);
       statements.push(...copy.statements);
       placedSection = { public_id: copy.publicId, name };
     }
@@ -5199,7 +5233,12 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
       }
     }
   }
-  await c.env.DB.batch(statements);
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    if (!SHARE_REFUSED.test(String(error))) throw error;
+    return c.json({ error: RUNNING_TEST_ARM_LOCK_MESSAGE }, 409);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [owner.quote.id], reason: "leadgen.variant.update" });
 
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE id = ? LIMIT 1")
@@ -5247,10 +5286,13 @@ function jsonStringOrNull(value: unknown): string | null {
 // active variant — see the guard below). The running-allocation lifecycle
 // remains the P8 seam.
 export async function forkVariantHandler(c: AdminContext): Promise<Response> {
-  return retryCloneIdConflict(c, () => forkVariant(c));
+  const arm = (await readJsonBody(c))?.["arm"];
+  return retryCloneIdConflict(c, () => forkVariant(c, isRecord(arm) ? arm : null));
 }
 
-async function forkVariant(c: AdminContext): Promise<Response> {
+// `arm` { share_bp, start?, frame_template_id?, theme_id? }: the new version with its own share, template or theme, and with
+// start: true the test itself, all in the ONE batch below. Whatever fails, no visitor gets an unfinished version.
+async function forkVariant(c: AdminContext, arm: Record<string, unknown> | null): Promise<Response> {
   const source = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
   if (source === null) return c.json({ error: "Not Found" }, 404);
 
@@ -5274,13 +5316,27 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   // A funnel with ZERO active variants (all archived) forks freely — unaffected
   // legacy path (e.g. leadgen-quotes-api.test.ts's clone-mechanics fork, which
   // archives the source first).
-  const canBootstrapArm = runningTest !== null && activeExisting.length === 1;
-  if (activeExisting.length > 0 && !canBootstrapArm) {
+  const starts = arm?.["start"] === true && runningTest === null;
+  const canBootstrapArm = (runningTest !== null || starts) && activeExisting.length === 1;
+  if ((activeExisting.length > 0 || starts) && !canBootstrapArm) {
     return c.json({ error: SINGLE_ACTIVE_VARIANT_MESSAGE }, 409);
   }
+  const share = arm?.["share_bp"], templateId = arm?.["frame_template_id"], themeId = arm?.["theme_id"];
+  if (arm !== null) {
+    const refuse = (error: string) => c.json({ error }, 400);
+    if (typeof share !== "number" || !Number.isInteger(share) || share < 0 || share > 10000) return refuse("The new version's share must be between 0 and 100 %.");
+    if (templateId !== undefined && !(Number.isInteger(templateId)
+      && await c.env.DB.prepare("SELECT id FROM leadgen_frame_templates WHERE id = ? LIMIT 1").bind(templateId).first())) return refuse(describeMissingReference("Template"));
+    if (themeId !== undefined && !(typeof themeId === "string" && themeId.trim() !== "" && await themeRecordExists(c.env.CACHE, themeId))) return refuse(describeMissingReference("Theme"));
+  }
+  const armTemplate = (templateId as number | undefined) ?? source.frame_template_id;
+  const armOverrides = themeId === undefined ? source.frame_overrides_json ?? null : JSON.stringify({ theme_id: themeId });
   // Slice 3.1e: the fork is a new active version drawn as its source is; with a running test it is an arm visitors get,
   // so a source drawn with another engine is refused (a funnel with no active version has no page to switch).
-  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: source.funnel_id, copyOf: source.id }] });
+  // The arm is its source with another template or theme: would the source change engine with them, so does the arm.
+  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: source.funnel_id, copyOf: source.id }] })
+    ?? (templateId === undefined && themeId === undefined ? null
+      : await engineSwitchRefusal(c.env, { variants: [rowAfterSave(source, { frame_template_id: armTemplate, frame_overrides_json: armOverrides })] }));
   if (refused) return c.json(refused, 409);
 
   // §4.3-10 "equal arms, Σbp=10000": bootstrapping the 2nd arm rebalances BOTH
@@ -5291,18 +5347,34 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   // revision and cleanly re-buckets" philosophy — the SAME idiom
   // startExperimentHandler already uses when Σ is re-gated at start).
   const rebalanceStatements: D1PreparedStatement[] = [];
-  let newVariantBp = source.traffic_allocation_bp;
+  let newVariantBp = typeof share === "number" ? share : source.traffic_allocation_bp;
   if (canBootstrapArm) {
-    const shares = equalSplitBp(activeExisting.length + 1);
+    const shares = typeof share === "number" ? [10000 - share, share] : equalSplitBp(activeExisting.length + 1);
     activeExisting.forEach((v, i) => {
       rebalanceStatements.push(
         c.env.DB.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE id = ?").bind(shares[i], v.id),
       );
     });
     newVariantBp = shares[shares.length - 1]!;
+    // A test made on the A/B tab and not started yet is the one that starts. No revision = the whole batch fails: a version
+    // added or a test started or stopped in another window meanwhile never leaves a third version or a half one.
+    const draft = runningTest ?? await c.env.DB.prepare("SELECT id FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1")
+      .bind(source.funnel_id).first<{ id: number }>();
+    const revision = (next: string, status: string) => `CASE WHEN (SELECT COUNT(*) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') = 2${status} THEN ${next} END`;
     rebalanceStatements.push(
-      c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET revision = revision + 1 WHERE id = ?").bind(runningTest!.id),
+      runningTest !== null
+        ? c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET revision = ${revision("revision + 1", " AND status = 'running'")} WHERE id = ?1`).bind(runningTest.id, source.funnel_id)
+        : draft !== null
+          ? c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET revision = ${revision("revision + 1", " AND status = 'draft'")}, status = 'running', started_at = unixepoch() WHERE id = ?1`).bind(draft.id, source.funnel_id)
+          : c.env.DB.prepare(`INSERT INTO leadgen_funnel_ab_tests (public_id, funnel_id, name, revision, status, started_at)
+              SELECT ?1, id, funnel_name || ' A/B', ${revision("1", "")}, 'running', unixepoch() FROM leadgen_funnels WHERE id = ?2`)
+            .bind(mintPublicId("funnel_ab_test"), source.funnel_id),
     );
+  } else {
+    // Without a test the copy is the only active version, also when another window made one meanwhile.
+    rebalanceStatements.push(c.env.DB.prepare(`UPDATE leadgen_funnel_variants SET traffic_allocation_bp = CASE WHEN
+        (SELECT COUNT(*) FROM leadgen_funnel_variants WHERE funnel_id = ?1 AND status = 'active') = 1 THEN traffic_allocation_bp END
+      WHERE funnel_id = ?1 AND status = 'active'`).bind(source.funnel_id));
   }
 
   // Rework M1 ("Labels A/B/C"): the SAME deterministic-letter scheme
@@ -5325,7 +5397,6 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   // value (`?? null` = pre-0041 rows/harnesses without the column), so the
   // legacy statement below stays byte-identical for legacy databases and a
   // NULL source clones to the column's NULL default either way.
-  const sourceFrameOverrides: string | null = source.frame_overrides_json ?? null;
   ensureDynamicRegistered();
   const toVariantId = dynCloneSteps().some(step => step.onVariantFork)
     ? await nextCloneId(c.env.DB, "leadgen_funnel_variants") : null;
@@ -5351,7 +5422,7 @@ async function forkVariant(c: AdminContext): Promise<Response> {
       variantPublicId, toVariantId, "leadgen_funnel_variants", source.funnel_id, newLabel, newVariantBp, source.funnel_design_id,
       source.auction_id, source.lander_enabled, source.lander_headline, source.lander_subheadline, source.lander_body_json,
       source.lander_hero_media_id, source.lander_hero_media_url, source.lander_cta_json,
-      sourceFrameOverrides, source.frame_template_id,
+      armOverrides, armTemplate,
     ),
   ];
   // Round-4 P3a review round (minor-3): clone the source's REAL page/slot
@@ -5397,7 +5468,12 @@ async function forkVariant(c: AdminContext): Promise<Response> {
       if (step.onVariantFork) statements.push(...await step.onVariantFork(c.env.DB, { fromVariantId: source.id, toVariantId }));
     }
   }
-  await c.env.DB.batch(statements);
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    if (!SHARE_REFUSED.test(String(error)) && !/constraint failed: (leadgen_funnel_ab_tests\.(revision|funnel_id)|index 'uq_leadgen_abtest_running')/.test(String(error))) throw error;
+    return c.json({ error: "This funnel's versions changed in another window. Reload the page and look at its A/B test." }, 409);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [source.funnel_id], reason: "leadgen.variant.fork" });
 
   const forked = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ? LIMIT 1")
@@ -5436,10 +5512,7 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
     }
     const activeSiblings = await readActiveFunnelVariants(c.env.DB, variant.funnel_id);
     if (activeSiblings.length <= 1) {
-      return c.json(
-        { error: "Can't delete this variant: a funnel must have at least one active variant." },
-        409,
-      );
+      return c.json({ error: LAST_ACTIVE_VARIANT_MESSAGE }, 409);
     }
     // Slice 3.1e: with no running test the page serves the first active version (resolver.ts
     // getControlVariantForFunnel); deleting it serves the next one, refused when that one draws with another engine. A
@@ -5451,15 +5524,25 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
   }
 
   const psub = "(SELECT id FROM leadgen_funnel_pages WHERE variant_id = ?)";
-  await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM leadgen_funnel_page_slots WHERE page_id IN ${psub}`).bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_rules WHERE variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("UPDATE leadgen_funnel_rules SET target_funnel_variant_id = NULL WHERE target_funnel_variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("UPDATE leadgen_auctions SET funnel_variant_id = NULL WHERE funnel_variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_variants WHERE id = ?").bind(variant.id),
-  ]);
+  try {
+    await c.env.DB.batch([
+      // The checks above once more, first in the batch: a test started, or the other version deleted, in another window since then.
+      c.env.DB.prepare(`UPDATE leadgen_funnel_variants SET traffic_allocation_bp = CASE WHEN status <> 'active' OR (
+          NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests WHERE funnel_id = ?2 AND status = 'running')
+          AND (SELECT COUNT(*) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') > 1) THEN traffic_allocation_bp END
+        WHERE id = ?1`).bind(variant.id, variant.funnel_id),
+      c.env.DB.prepare(`DELETE FROM leadgen_funnel_page_slots WHERE page_id IN ${psub}`).bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_rules WHERE variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("UPDATE leadgen_funnel_rules SET target_funnel_variant_id = NULL WHERE target_funnel_variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("UPDATE leadgen_auctions SET funnel_variant_id = NULL WHERE funnel_variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_variants WHERE id = ?").bind(variant.id),
+    ]);
+  } catch (error) {
+    if (!SHARE_REFUSED.test(String(error))) throw error;
+    return c.json({ error: await funnelHasRunningTest(c.env.DB, variant.funnel_id) ? RUNNING_TEST_ARM_LOCK_MESSAGE : LAST_ACTIVE_VARIANT_MESSAGE }, 409);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [variant.funnel_id], reason: "leadgen.variant.delete" });
   return c.json({ ok: true, id: variant.id, public_id: variant.public_id, deleted: true });
 }
@@ -6078,6 +6161,8 @@ export interface ComposedVariantPreviewInput {
   // defaults off). ONLY composedVariantPreviewResponse (the REAL admin
   // builder/Templates preview route) opts in.
   adminPreview?: boolean;
+  /** Preview and Play show the visitor's page, so they leave the no-logo hint out: it would push everything down. */
+  asVisitor?: boolean;
   // Rework §8.8 (follow-up round, conductor-granted): the admin "Open Site
   // settings" link frame.ts renders ONLY when adminPreview AND this are both
   // set (never a guessed/fabricated href). Same pass-through discipline as
@@ -6108,6 +6193,7 @@ export interface ComposedVariantPreview {
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
+  pageMargin?: true;
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6303,16 +6389,16 @@ export function renderComposedVariantPreview(
     headerNodes = parseSectionComponents(header[0].section.content_json);
     headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding, headerNodes);
   }
-  // Play draws the visitor's frame slot for every frame composition. Only the dynamic frame CSS depends on frameLayout.
-  const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
-  const markup = hasHeaderParts
+  const markup = dynamicPage
     ? resolved.sections.map(({ section }) => ({ nodes: parseSectionComponents(section.content_json) })) : undefined;
-  const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
-    (markup && composition ? dynamicPageCss(liveConfig, input.themeRecord ?? null, composition.effectiveTokens.roles,
-      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)),
-      funnelOwnDyn(frameSource.theme_json), effectiveDesign, { ...looks, parts: headerNodes.concat(markup.flatMap(screen => screen.nodes)) })
-      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) : "") +
+  // A page on the newer engine carries the visitor's own sheet (serve.ts dynamicPageCss), with or without header parts:
+  // the saved looks, the dimmed Continue, the flat phone background and the sticky-area columns are drawn there.
+  const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) +
+    dynamicPageCss(liveConfig, input.themeRecord ?? null, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
+      dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints),
+      funnelOwnDyn(frameSource.theme_json), effectiveDesign,
+      { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 
@@ -6343,7 +6429,7 @@ export function renderComposedVariantPreview(
       // ComposedVariantPreviewInput.adminPreview's doc comment), never
       // hardcoded, so this function's OTHER caller (the byte-parity test)
       // keeps its live-serve-identical contract when it omits the flag.
-      adminPreview: input.adminPreview === true,
+      adminPreview: input.adminPreview === true && !input.asVisitor,
       siteSettingsHref: input.siteSettingsHref ?? null,
       sectionsHtml,
       bannersMountHtml: LG_BANNERS_MOUNT_HTML,
@@ -6370,7 +6456,9 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    const customHeader = frame && (hasHeaderParts || framePacks.length || playProgress ||
+    // Play sets the header and its progress up from them (studio/play.ts), so a page on the newer engine
+    // always sends them. The list is the older engine's, whose preview stays as it was.
+    const customHeader = frame && (dynamicPage || hasHeaderParts || framePacks.length || playProgress ||
       frame.header.brand_name_mode || frame.header.row_height_px ||
       counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
       frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||
@@ -6388,6 +6476,8 @@ export function renderComposedVariantPreview(
       config,
       ...(composition ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
+      // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
+      ...(dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true }),
     };
   }
 
@@ -6525,7 +6615,9 @@ async function composedVariantPreviewResponse(
       fields["draft_frame_config"] = "draft_frame_config must be a JSON object or null";
     } else {
       const theme = body["draft_theme"] === undefined ? owner.funnel.theme_json : body["draft_theme"];
-      const v = validateFrameConfig(frameForValidation(raw, theme));
+      const sent = structuredClone(raw);
+      takeCleared(sent); // "Follow the template" is sent as null; frameLooksThrough below still needs it in raw
+      const v = validateFrameConfig(frameForValidation(sent, theme));
       problems.push(...v.problems);
       if (v.config !== null) draftFrameConfig = raw;
     }
@@ -6538,8 +6630,9 @@ async function composedVariantPreviewResponse(
     } else if (!isRecord(raw)) {
       fields["draft_theme"] = "draft_theme must be a JSON object or null";
     } else {
-      const v = validateTheme(raw);
+      const v = readThemeForDisplay(raw);
       problems.push(...v.problems);
+      if (v.theme !== null) problems.push(...sentThemeProblems(raw, parseJsonColumn(owner.funnel.theme_json)));
       if (v.theme !== null) draftTheme = raw;
     }
   }
@@ -6638,6 +6731,16 @@ async function composedVariantPreviewResponse(
     return c.json({ error: "Validation failed", problems }, 400);
   }
 
+  // An unsaved frame is drawn as its save would store it: a changed setting replaces its look (frame-handlers.ts PUT), and
+  // an unsaved theme keeps the funnel's looks, as the theme save does. Else the older saved look would win on the canvas.
+  if (draftFrameConfig || draftTheme !== undefined) {
+    const through = draftFrameConfig ? await frameLooksThrough(c, owner.funnel, draftFrameConfig) : undefined;
+    const theme = parseJsonColumn(through ?? owner.funnel.theme_json ?? null);
+    const looks = isRecord(theme) ? theme["looks"] : undefined;
+    if (draftTheme === undefined) { if (through && isRecord(theme)) draftTheme = theme; }
+    else if (looks !== undefined && draftTheme?.["looks"] === undefined) draftTheme = { ...draftTheme, looks };
+  }
+
   // R2 P3 BLOCKER FIX (leg 3 of 3): the SAME saved-template row the live serve
   // path resolves (resolver.ts resolveSavedFrameTemplateDefaultsFor), read here
   // through this file's own local loader with the IDENTICAL precedence —
@@ -6702,7 +6805,9 @@ async function composedVariantPreviewResponse(
     sharedPages = [];
   }
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages([...sharedPages, ...variantPages]).map((rs) => rs.section);
+  // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
+  // scripts followed the hidden second one, so an answer's message lost its own look.
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
@@ -6776,6 +6881,7 @@ async function composedVariantPreviewResponse(
     // builder/Templates preview route — the one caller that should show the
     // no-logo hint (see ComposedVariantPreviewInput.adminPreview's comment).
     adminPreview: true,
+    asVisitor: typeof body.play_header === "boolean", // only Preview and Play send it
     // Rework §8.8 (follow-up round): the previewed site's real Site-settings
     // admin URL, when a site_id was given (null when none was — no fabricated
     // href).
@@ -6813,8 +6919,11 @@ async function composedVariantPreviewResponse(
     const backgrounds = flow?.screens?.flatMap(({ section, background, background_role }) =>
       background === "role" && background_role ? [{ section, background, background_role }] : []);
     if (backgrounds?.length) payload.play_backgrounds = backgrounds;
+    const screenCss = body.play_header ? screenBackgroundCss(flow) : "";
+    if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
+    if (preview.pageMargin) payload.page_margin = true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
@@ -7274,8 +7383,8 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
       // change made elsewhere — the board's shared-slot save above all: a
       // section placed on the Shared first page still read "The shared first
       // page needs at least one section." while the real gate said nothing.
-      // Cheap (two read waves, never throws: it returns [] on any DB error).
-      const freshQuoteChecks = computeReworkActivationProblems(c.env.DB, quote);
+      // Cheap (two read waves, never throws: a check that couldn't run is a row of its own).
+      const freshQuoteChecks = computeReworkActivationProblems(c.env.DB, quote, c.env.CACHE);
       const kv = (c.env as { CACHE?: { get?: (k: string) => Promise<string | null> } }).CACHE;
       const raw = typeof kv?.get === "function" ? await kv.get(preflightKvKey(variantHint)) : null;
       if (raw !== null && raw !== undefined) {
@@ -7286,7 +7395,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
       // fall through to the real computation
     }
   }
-  const activation_preflight = await computeQuoteActivationPreflight(c.env.DB, quote);
+  const activation_preflight = await computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { cache: c.env.CACHE });
   return c.json({ quote_id: quote.public_id, sites, activation_preflight });
 }
 
@@ -7872,7 +7981,51 @@ async function auctionPathProblems(
 // Compute the quote-level preflight across every ACTIVE variant of every
 // funnel. The normative report stamps the FIRST blocking variant's identity
 // (the §5.2 shape carries one funnel/variant pair); blocks aggregate.
+/** `db`, noting whether a read failed. An older schema without the table or column has nothing to read: that is no failure. */
+function watchReads(db: D1Database): { db: D1Database; failed: () => boolean } {
+  let failed = false;
+  const note = (error: unknown): never => { failed ||= !/no such (table|column)/.test(String(error)); throw error; };
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const statement = (stmt: D1PreparedStatement): D1PreparedStatement => {
+    const watched = {
+      bind: (...values: unknown[]) => statement(stmt.bind(...values)),
+      first: (...args: []) => stmt.first(...args).catch(note),
+      all: () => stmt.all().catch(note), run: () => stmt.run().catch(note), raw: (...args: []) => stmt.raw(...args).catch(note),
+    } as unknown as D1PreparedStatement;
+    real.set(watched, stmt);
+    return watched;
+  };
+  const watched = {
+    prepare: (sql: string) => { try { return statement(db.prepare(sql)); } catch (error) { return note(error); } },
+    batch: (stmts: D1PreparedStatement[]) => db.batch(stmts.map(stmt => real.get(stmt) ?? stmt)).catch(note),
+  } as unknown as D1Database;
+  return { db: watched, failed: () => failed };
+}
+
+/** The verdict before publishing. A draft goes on only when EVERY check has answered (S0, REQUESTS 4010 (3)): several checks below skip
+ *  a read that failed, so this one place watches all of them, also those added later. */
 export async function computeQuoteActivationPreflight(
+  db: D1Database, quote: LeadgenQuoteRow, now: number = Date.now(),
+  opts?: { site_id?: string | null; cache?: KVNamespace; live?: boolean },
+): Promise<QuoteActivationPreflight> {
+  const watched = watchReads(db);
+  const isLive = async () => opts?.live || await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
+  let preflight: QuoteActivationPreflight;
+  try {
+    preflight = await computeActivationChecks(watched.db, quote, now, opts);
+  } catch (error) {
+    if (!watched.failed() || await isLive()) throw error;
+    return { ok: true, quote_id: quote.public_id, funnel_id: "", funnel_variant_id: "", blocks: [], computed_at: now, problems: [checkUnavailable(quote)] };
+  }
+  if (!watched.failed() || preflight.problems.some(p => p.path.startsWith("activation.check.unavailable"))) return preflight;
+  if (await isLive()) return preflight;
+  return { ...preflight, problems: [...preflight.problems, checkUnavailable(quote)] };
+}
+
+const checkUnavailable = (quote: LeadgenQuoteRow): Problem => ({ path: "activation.check.unavailable", scope: "section", severity: "error",
+  message: "The check couldn't run. Try again.", fix_url: QUOTE_BUILDER_LINK(quote.public_id) });
+
+async function computeActivationChecks(
   db: D1Database,
   quote: LeadgenQuoteRow,
   now: number = Date.now(),
@@ -7880,7 +8033,8 @@ export async function computeQuoteActivationPreflight(
   // PUT /quotes/:id/activation/:site_id leg threads it so the §14.1
   // site-logo-unresolvable warning can resolve THAT site's branding. The
   // site-agnostic surfaces (GET activation panel, variant-save store) omit it.
-  opts?: { site_id?: string | null },
+  // `cache` holds the saved themes: the contrast checks read the colours the visitor sees.
+  opts?: { site_id?: string | null; cache?: KVNamespace; live?: boolean },
 ): Promise<QuoteActivationPreflight> {
   const funnels = await readQuoteFunnels(db, quote.id);
   let firstFunnelId = "";
@@ -7932,7 +8086,7 @@ export async function computeQuoteActivationPreflight(
             variants.map(async (variant) => {
               const [variantBlocks, variantProblems, pathProblems] = await Promise.all([
                 computeVariantPreflightBlocks(db, variant, hasDynamicField),
-                computeVariantV25Problems(db, quote, funnel, funnelState, variant),
+                computeVariantV25Problems(db, quote, funnel, funnelState, variant, opts?.cache),
                 auctionPathProblems(db, quote, funnel, variant, sharedPagesPromise, variants.length),
               ]);
               return { variant, variantBlocks, variantProblems: [...variantProblems, ...pathProblems] };
@@ -7948,7 +8102,7 @@ export async function computeQuoteActivationPreflight(
     // existing §14.1 error problems). A legacy quote (no shared page / no
     // default funnel) REPORTS the missing pieces here rather than 500ing
     // (L-192 seam). Independent of the per-funnel work above, so it overlaps it.
-    computeReworkActivationProblems(db, quote),
+    computeReworkActivationProblems(db, quote, opts?.cache, opts?.live),
   ]);
 
   for (const entry of perFunnel) {
@@ -7985,9 +8139,10 @@ export async function computeQuoteActivationPreflight(
 // Rework §4.3-15 (§4.3-13 folded in) activation checks. Every failed check is
 // an error-severity Problem (blocks the PUT via the existing hasBlockingProblems
 // gate). Defensively wrapped: on ANY DB error (e.g. a pre-rework schema without
-// the M2/M3/M4 columns) it returns [] so the preflight never 500s (L-192) — the
-// rework checks simply do not apply to a non-rework schema.
-async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuoteRow): Promise<Problem[]> {
+// the M2/M3/M4 columns) the older checks add no rows, so the preflight never 500s
+// (L-192). computeQuoteActivationPreflight notes the failed read: a draft waits.
+// `knownLive`: the caller has read that this quote is on; else it is read here.
+async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuoteRow, cache?: KVNamespace, knownLive = false): Promise<Problem[]> {
   const out: Problem[] = [];
   const fix = QUOTE_BUILDER_LINK(quote.public_id);
   const mk = (path: string, message: string): Problem => ({ path, scope: "section", severity: "error", message, fix_url: fix });
@@ -7996,14 +8151,19 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
   // Start the checker here so its reads overlap the existing preflight reads.
   const checkRows = (async (): Promise<Problem[]> => {
     try {
-      const { checkQuoteProblems } = await import("./dynamic/check/index");
-      const rows = await checkQuoteProblems(db, quote);
-      // Missing checkout keys are the only new finding that blocks activation.
-      return rows.map(row => ({
-        ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : "warning",
-      }));
-    } catch {
-      return []; // A checker failure must preserve the existing publish verdict.
+      const [{ checkQuoteProblems }, { publishLevel, publishStateOf }] = await Promise.all([import("./dynamic/check/index"), import("./dynamic/check/live")]);
+      const [rows, state] = await Promise.all([checkQuoteProblems(db, quote, undefined, cache), knownLive ? "live" as const : publishStateOf(db, quote.id)]);
+      // "Publish is off while the check has a block" (catalogue/specs/50-funnel.js, Status), by the funnel's state: publishLevel.
+      return rows.map(row => {
+        const rule = row.path.split(".")[2]!;
+        if (rule === "unavailable") return state === "live" ? { ...row, severity: "warning" } : row;
+        return { ...row, severity: publishLevel(rule, row.severity === "error" ? "block" : "warning", state) === "block" ? "error" : "warning" };
+      });
+    } catch (error) {
+      // An older schema has nothing to check. Else the check couldn't run: a draft waits, a live funnel keeps the existing verdict.
+      if (/no such (table|column)/.test(String(error))) return [];
+      const live = knownLive || await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
+      return live ? [] : [checkUnavailable(quote)];
     }
   })();
   try {
@@ -8100,7 +8260,7 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
       }
     }
   } catch {
-    return [];
+    return await checkRows; // An older check that couldn't run doesn't take this check's block with it.
   }
 
   // A10 uses the same fixed-on-both rule as the page saves. The flat ids
@@ -8732,6 +8892,7 @@ async function computeVariantV25Problems(
   funnel: LeadgenFunnelRow,
   state: FunnelV25State,
   variant: LeadgenFunnelVariantRow,
+  cache?: KVNamespace,
 ): Promise<Problem[]> {
   const problems: Problem[] = [];
   // F18: the Vehicle database link / order checks run beside the Maps
@@ -8800,9 +8961,10 @@ async function computeVariantV25Problems(
   // --- contrast lint (row 11, warning — 09 §9.3 role pairs, resolved through
   // the REAL resolveTokens pipeline for THIS variant's base design). Gated on
   // v2.5 theme data existing (funnel theme or variant palette overrides).
-  if (state.theme !== null || overridesTheme !== null) {
+  const savedTheme = await savedThemeOf(cache, parseJsonColumn(funnel.theme_json), parseJsonColumn(overridesRaw));
+  if (state.theme !== null || overridesTheme !== null || savedTheme !== null) {
     const design = getFunnelDesign(variant.funnel_design_id);
-    const tokens = resolveTokens(design, state.theme, overridesTheme);
+    const tokens = resolveTokens(design, state.theme, overridesTheme, savedTheme);
     const pairs: Array<[fg: FunnelTokenRole, bg: FunnelTokenRole, label: string]> = [
       ["button_primary_text", "button_primary_bg", "Button text on the button background"],
       ["text_primary", "page_background", "Text on the page background"],
@@ -9011,7 +9173,7 @@ async function storeVariantPreflight(
     });
     const [funnelProblems, variantProblems, pathProblems] = await Promise.all([
       computeFunnelV25Problems(c.env.DB, quote, funnel, funnelState, null),
-      computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant),
+      computeVariantV25Problems(c.env.DB, quote, funnel, funnelState, variant, c.env.CACHE),
       readActiveFunnelVariants(c.env.DB, funnel.id)
         .then((active) => auctionPathProblems(c.env.DB, quote, funnel, variant, sharedPagesPromise, active.length))
         .catch((err: unknown) => {
@@ -9030,7 +9192,7 @@ async function storeVariantPreflight(
   // pass" while the quote was still hard-blocked by one of these checks —
   // the activation PUT would then 409 with no reason the operator had just
   // seen surfaced. Quote-level, so unconditional (not gated on `funnel`).
-  problems = [...problems, ...(await computeReworkActivationProblems(c.env.DB, quote))];
+  problems = [...problems, ...(await computeReworkActivationProblems(c.env.DB, quote, c.env.CACHE))];
   const preflight: QuoteActivationPreflight = {
     ok: blocks.length === 0,
     quote_id: quote.public_id,
@@ -9066,6 +9228,13 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     );
   }
   const slug = body["slug"] === undefined ? null : trimmedString(body["slug"]);
+  const siteRows = await readSiteQuotesForSite(c.env.DB, siteId);
+  const existingForQuote = siteRows.find((r) => r.quote_id === quote.id) ?? null;
+  // R7-262: /lg/dyn/* is the visitor API (runtime-routes.ts mounts it before /lg/:quote_slug), so a funnel at
+  // /lg/dyn never opens. Refused only when a save adds it: a funnel that already has it stays editable.
+  if (slug?.toLowerCase() === "dyn" && existingForQuote?.slug !== "dyn") {
+    return c.json({ error: "The address \u201cdyn\u201d is reserved. Choose another one." }, 400);
+  }
   // §28 cache-key safety: the slug is a SEGMENT of the lg-shell: cache key
   // (lg-shell:{site}:{slug}:{funnel}:…), so it MUST be URL-safe and colon-free —
   // a ':' (or other metachar) would misalign the funnel-narrowed invalidation
@@ -9085,8 +9254,6 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // §17.1 validation via the Stage-A engine: at most ONE enabled root (NULL
   // slug) per site; UNIQUE(site_id, quote_id) (self = the row being updated);
   // UNIQUE(site_id, slug). A second enabled root while one is enabled errors.
-  const siteRows = await readSiteQuotesForSite(c.env.DB, siteId);
-  const existingForQuote = siteRows.find((r) => r.quote_id === quote.id) ?? null;
   const existingRows: ActivationRowInput[] = siteRows.map((r) => ({
     id: r.id, site_id: r.site_id, quote_id: r.quote_id, enabled: r.enabled, slug: r.slug,
   }));
@@ -9107,7 +9274,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     (existingForQuote.slug ?? null) === slug && (existingForQuote.settings_overrides_json ?? null) === overrides;
   if (unchangedLink && existingForQuote !== null) {
     const [preflight, domainRow] = await Promise.all([
-      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId }),
+      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId, cache: c.env.CACHE, live: !!existingForQuote.enabled }),
       c.env.DB.prepare("SELECT domain FROM sites WHERE id = ? LIMIT 1").bind(siteId)
         .first<{ domain: string | null }>().catch(() => null),
     ]);
@@ -9145,6 +9312,8 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // branding.
   const preflight = await computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), {
     site_id: siteId,
+    cache: c.env.CACHE,
+    live: !!existingForQuote?.enabled,
   });
   const hasBlockingProblems = preflight.problems.some((p) => p.severity === "error");
   if (enabled && (!preflight.ok || hasBlockingProblems)) {
@@ -9160,8 +9329,10 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       .run();
   } else {
     await c.env.DB.prepare(
-      `UPDATE leadgen_site_quotes SET enabled = ?, slug = ?, settings_overrides_json = ?, updated_at = unixepoch()
-       WHERE id = ?`,
+      // The date moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
+      `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
+         updated_at = CASE WHEN enabled = 1 OR ?1 = 1 THEN unixepoch() ELSE updated_at END
+       WHERE id = ?4`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id)
       .run();
@@ -9201,7 +9372,7 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
   if (!existing) return c.json({ error: "Not Found" }, 404);
-  await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ?")
+  await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ? AND enabled = 1")
     .bind(existing.id)
     .run();
   // §28: deactivation changes whether the slug serves — the cached shell would
@@ -9278,6 +9449,46 @@ export async function createFunnelExperimentHandler(c: AdminContext): Promise<Re
   return createAbTest(c, funnel, body);
 }
 
+const SHARES_NOT_100 = "The shares must add up to 100 %.";
+
+// PUT /funnels/:id/traffic { shares: { <version public id>: bp } }: the split of a funnel in ONE write. A running test keeps
+// running: its revision goes up in the same batch, so visitors are re-bucketed cleanly (§16.2) and a page closed half way
+// never leaves the test stopped or half changed.
+export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response> {
+  const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
+  if (funnel === null) return c.json({ error: "Not Found" }, 404);
+  const shares = (await readJsonBody(c))?.["shares"];
+  const { results: versions } = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY variant_label ASC, id ASC")
+    .bind(funnel.id).all<LeadgenFunnelVariantRow>();
+  const refuse = (message: string) => c.json({ error: "Validation failed", fields: { traffic_allocation_bp: message } }, 400);
+  if (!isRecord(shares) || Object.keys(shares).length === 0) return refuse("Send the share of each version.");
+  if (Object.keys(shares).some((id) => !versions.some((v) => v.public_id === id))) return refuse("These versions are not all in this funnel. Reload the page and try again.");
+  if (Object.values(shares).some((bp) => typeof bp !== "number" || !Number.isInteger(bp) || bp < 0 || bp > 10000)) return refuse("Each share must be between 0 and 100 %.");
+  const running = await c.env.DB.prepare("SELECT id FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id).first<{ id: number }>();
+  const next = versions.map((v) => ({ ...v, traffic_allocation_bp: (shares[v.public_id] as number | undefined) ?? v.traffic_allocation_bp }));
+  if (running) {
+    if (!validateAbAllocations(next.filter((v) => v.status === "active")).ok) return refuse(SHARES_NOT_100);
+  }
+  const changed = next.filter((v, i) => v.traffic_allocation_bp !== versions[i]!.traffic_allocation_bp);
+  if (changed.length > 0) {
+    // The sum is checked once more inside the batch (no revision = the whole batch fails): a test started in another window
+    // meanwhile never runs on shares that miss 100 %.
+    const missed = await c.env.DB.batch([
+      ...changed.map((v) => c.env.DB.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE id = ?").bind(v.traffic_allocation_bp, v.id)),
+      c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET started_at = unixepoch(), revision = CASE WHEN (SELECT SUM(traffic_allocation_bp) FROM leadgen_funnel_variants WHERE funnel_id = ?1 AND status = 'active') = 10000 THEN revision + 1 END WHERE funnel_id = ?1 AND status = 'running'").bind(funnel.id),
+    ]).then(() => false, (error: unknown) => {
+      if (/NOT NULL constraint failed: leadgen_funnel_ab_tests\.revision\b/.test(String(error))) return true;
+      throw error;
+    });
+    if (missed) return refuse(SHARES_NOT_100);
+    await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [funnel.id], reason: "leadgen.experiment.shares" });
+  }
+  const test = await c.env.DB.prepare("SELECT revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id).first<{ revision: number }>();
+  return c.json({ ok: true, running_revision: test?.revision ?? null });
+}
+
 export async function startExperimentHandler(c: AdminContext): Promise<Response> {
   const test = await resolveAbTestRow(c.env.DB, c.req.param("id") ?? "");
   if (test === null) return c.json({ error: "Not Found" }, 404);
@@ -9307,11 +9518,17 @@ export async function startExperimentHandler(c: AdminContext): Promise<Response>
 
   // Starting bumps the revision (§16.2: the revision is part of the ab-hash input,
   // so a fresh run cleanly re-buckets every session) + stamps started_at.
-  await c.env.DB.prepare(
-    "UPDATE leadgen_funnel_ab_tests SET status = 'running', started_at = unixepoch(), revision = revision + 1 WHERE id = ?",
-  )
-    .bind(test.id)
+  // Both checks again in the write itself: another window may have stored other shares, or started a test, since they were read.
+  const started = await c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET status = 'running', started_at = unixepoch(), revision = revision + 1
+      WHERE id = ?1 AND (SELECT SUM(traffic_allocation_bp) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') = 10000
+        AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests WHERE funnel_id = ?2 AND status = 'running')`)
+    .bind(test.id, test.funnel_id)
     .run();
+  if (!started.meta.changes) {
+    return await getRunningAbTest(c.env.DB, test.funnel_id)
+      ? c.json({ error: "A test was started on this funnel in another window. Reload the page." }, 409)
+      : c.json({ error: "Validation failed", fields: { traffic_allocation_bp: SHARES_NOT_100 } }, 400);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [test.funnel_id], reason: "leadgen.experiment.start" });
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_ab_tests WHERE id = ? LIMIT 1")
     .bind(test.id)

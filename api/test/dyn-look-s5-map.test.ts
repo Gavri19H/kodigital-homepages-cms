@@ -3,6 +3,7 @@
 // "planted: …" tests run it on a mutated copy / synthetic fixture to prove the checker catches the violation.
 // The look core (api/src/public/leadgen/look/) is built by S2; until then every real-data test is red on purpose.
 import { existsSync, readFileSync } from "node:fs";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -23,10 +24,10 @@ const PART_COUNTS: Record<string, number> = {
   "part-sticky": 17, "part-in-page-progress": 22, "part-scratch": 19, "part-exit-offer": 13, "part-answer-toast": 17,
 };
 const THEME_COUNTS: Record<string, number> = {
-  "theme-header": 21, "theme-progress": 25, "theme-frame": 89, "theme-popups": 12, "screen-settings": 21,
+  "theme-header": 21, "theme-progress": 26, "theme-frame": 89, "theme-popups": 12, "screen-settings": 21,
 };
 const PART_TOTAL = 300;
-const THEME_TOTAL = 168;
+const THEME_TOTAL = 169;
 const ENTRIES = [...Object.keys(PART_COUNTS), ...Object.keys(THEME_COUNTS)];
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
@@ -164,7 +165,8 @@ function parityProblems(entry: string, rows: unknown, expected: string[]): strin
     const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
     // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
-    if (!x20 && !owned && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
+    // S0: a proven own save is complete without a look; the proof is of this very row (its hash).
+    if (!x20 && !owned && !keepsOwnSave(r as unknown as Parameters<typeof keepsOwnSave>[0]) && !KINDS.includes(r.kind ?? "")) problems.push(`${at}: kind "${String(r.kind)}" not in ${KINDS.join("|")} (nor an X20 unmapped look: kind "", role, why "X20: …")`);
     if (r.kind === "look") {
       if (!LOOK_KINDS.includes(r.look_kind ?? "")) problems.push(`${at}: look row look_kind "${String(r.look_kind)}" not in ${LOOK_KINDS.join("|")}`);
       if (typeof r.role !== "string" || r.role === "") problems.push(`${at}: look row has no role`);
@@ -327,7 +329,13 @@ function saveFixture(entry: string, r: MapRow, value: unknown): Record<string, u
   function partNode(fields: Record<string, unknown>) {
     for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
       if (mapped !== entry) continue;
-      const node = { ...fields, type: key.split(/[?:]/)[0] };
+      const [type, needs = ""] = key.split(/[?:]/);
+      const node: Record<string, unknown> = { ...structuredClone(fields), type };
+      // "Stack?props.dyn.show_as.mode=slides", "ImageBlock?props.dyn.compare": give the part the setting its entry needs.
+      if (key.includes("?")) for (const need of needs.split("&").filter(n => !n.startsWith("!"))) {
+        const [at, value] = need.split("=") as [string, string | undefined];
+        if (getPath(node, at) === undefined) setPath(node, at, value ?? {});
+      }
       if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
     }
     throw new Error(`Cannot build a typed node for ${entry}`);
@@ -420,6 +428,16 @@ describe("dyn-look-s5-map", () => {
       expect(parityProblems(entry, noRole, expectedControls(entry)).length).toBeGreaterThan(0);
       const noWhy = base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "picture", look: [], why: "later" } : r));
       expect(parityProblems(entry, noWhy, expectedControls(entry)).length).toBeGreaterThan(0);
+    });
+    it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+      const entry = "part-picture", control = "part-picture/style/more-placement/width-in-its-row";
+      const file = new URL("../src/public/leadgen/look/map/part-picture.json", import.meta.url);
+      const own = (JSON.parse(readFileSync(file, "utf8")) as MapRow[]).find(r => r.control === control)!;
+      const bad = (change: Partial<MapRow>) => parityProblems(entry, syntheticRows(entry).map(r => r.control === control ? { ...own, ...change } : r), expectedControls(entry));
+      expect(bad({})).toEqual([]);
+      expect(bad({ owner: "S9", binding: { ...own.binding, path: "props.dyn.another" } as MapRow["binding"] })).toHaveLength(1);
+      const other = syntheticRows(entry).find(r => r.control !== control && r.control.startsWith("part-picture/style/"))!.control;
+      expect(parityProblems(entry, syntheticRows(entry).map(r => r.control === other ? { ...own, control: other } : r), expectedControls(entry))).toHaveLength(1);
     });
     it("planted: a refiled row passes only with an owner in its why, and without a role", () => {
       const entry = "part-picture", base = syntheticRows(entry);

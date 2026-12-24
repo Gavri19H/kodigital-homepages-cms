@@ -194,6 +194,12 @@ function collectEdits(
       if (kept.some(function (item) { return item !== undefined && item === value; })) return;
       supersedes.forEach(function (clear, index) { if (kept[index] !== undefined) stored.edit(id, clear, undefined); });
     }
+    if (binding.older) binding.older.forEach(function (item) {
+      if (stored.read(working, item.path) !== undefined) stored.edit(id, item.path, undefined);
+    });
+    if (binding.overruledBy) binding.overruledBy.forEach(function (field) {
+      if (stored.read(working, field) !== undefined) stored.edit(id, field, undefined);
+    });
     if (binding.presence) {
       if (value === false) stored.edit(id, path, undefined);
       else if (value === true && stored.read(working, path) === undefined) stored.edit(id, path, binding.presence.on);
@@ -210,7 +216,10 @@ function collectEdits(
     }
     var destination = path;
     var picked = value;
-    if (value === binding.absentOption) {
+    if (binding.owner === "frame" && value === "Follow the template") {
+      // Null, not a missing field: the save must also remove a look the funnel stored for this setting, field or not.
+      value = null;
+    } else if (value === binding.absentOption || (value === "" && binding.number && !binding.valueMap)) {
       value = undefined;
     } else if (binding.valueMap && !(binding.colour === "theme-role" && typeof value === "string" && /^own_[0-9a-f]{6}$/i.test(value))) {
       var entry = binding.valueMap.find(function (item) { return item.option === value; });

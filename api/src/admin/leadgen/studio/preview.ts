@@ -1,11 +1,24 @@
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
+import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
+import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
 // bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
-const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}";
+const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
+  // The name on a Card, Group or Columns lies over the page and takes no room (ui-section-studio.ts, decorateContainerChips).
+  ".studio-canvas-render .studio-container-chip{margin:0!important}.studio-canvas-render .studio-container-chip::after{content:attr(aria-label)}";
+
+// "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
+// scripts, so the editor runs that very pack on the canvas's parts: one rule, no copy. Empty where a test mocks the packs away.
+const packSource = (name: "l3-place" | "l3-stick") => (LG_DYN_PACKS[name]?.js ?? "").replace(/<\/script/gi, "<\\/script");
+// The visitor's screen: a page is never shorter, so a bar stuck to the bottom stands at the end of the screen, not under the last part.
+const screenHeight = "body{min-height:844px}@media(min-width:768px){body{min-height:900px}}";
+
+// Around a picked field the editor puts its own frame. In the country picker's box it takes the field's place.
+const pickedPhoneCss = ".l1-phone-country>[data-selection-wrap]{flex:1;min-width:0}";
 
 export function previewThemeChoices(
   quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
@@ -93,7 +106,9 @@ export const module = {
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
     .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
-    .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%)}
+    .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
+    .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%);transform-origin:top center}
+    .studio-root #lg-studio-canvas-frame[data-canvas-frame-viewport="mobile"]{width:390px!important}
     .studio-root .studio-canvas-empty{position:static;text-align:center}
     .studio-preview-surface{position:relative;height:320px;overflow:clip}
     .studio-root .studio-preview-surface[data-off]{position:absolute;inset:0 0 auto;height:0!important;visibility:hidden}
@@ -166,6 +181,47 @@ export const module = {
         }
       });
     }
+    var place = (function () {
+      var hooks;
+      var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } },
+        getComputedStyle: function (el) { return window.getComputedStyle(el); }, addEventListener: function () {} };
+      (function (window) { ${packSource("l3-place")} })(page);
+      return hooks;
+    })();
+    function spaceParts(doc) {
+      if (place) Array.prototype.forEach.call(doc.querySelectorAll('[data-lg-part-space]'), function (part) {
+        var section = part.closest('[data-lg-section]') || part.closest('.lg-preview');
+        if (section) place.decorateSection(null, section);
+      });
+    }
+    // "Stick to the bottom" on a Group, Card, note or timer: the visitor page's own script lays the bar out, once per drawing. It gets
+    // no observers and no events, because the canvas is laid out again after every change anyway. Sliding in and hiding stay the page's.
+    function stickParts(doc) {
+      if (doc.lgLeaveStuck) doc.lgLeaveStuck();
+      doc.lgLeaveStuck = null;
+      var view = doc.defaultView, hooks, none = function () {}, section;
+      if (!view) return;
+      var Watch = function () { this.observe = this.disconnect = none; };
+      var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } }, innerHeight: view.innerHeight, scrollX: 0, scrollY: 0,
+        addEventListener: none, removeEventListener: none };
+      (function walk(nodes) {
+        (nodes || []).forEach(function (node) {
+          var dyn = node.props && node.props.dyn, stick = dyn && dyn.stick;
+          var host = stick && /^bottom/.test(stick.to) && doc.querySelector('[data-question-id="' + node.question_id + '"],[data-lg-dyn-id="' + node.question_id + '"]');
+          if (host && !host.hasAttribute('data-lg-pin')) {
+            if (!hooks) (function (window, document, getComputedStyle, requestAnimationFrame, cancelAnimationFrame, ResizeObserver, MutationObserver) {
+              ${packSource("l3-stick")}
+            })(page, doc, view.getComputedStyle.bind(view), none, none, Watch, Watch);
+            section = host.closest('[data-lg-section]') || host.closest('.lg-preview');
+            if (hooks && section) hooks.decorateComponent({ props: node.props, dyn: { stick: { to: 'bottom', leave_room: stick.leave_room } } }, host);
+          }
+          walk(node.children);
+        });
+      })(studio.state().content.components);
+      if (!hooks || !section) return;
+      hooks.screenEnter(0, { section_public_id: '' }, section);
+      doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
+    }
     function editImages(doc) {
       if (editor.hidden) return;
       Array.prototype.forEach.call(doc.querySelectorAll('[data-l9-priced] img[data-l9-src]'), function (image) {
@@ -188,6 +244,9 @@ export const module = {
       });
     });
     setDevice();
+    var editorScale = 1;
+    // A scaled frame still takes its full height in the pane. The island sets that height after every redraw.
+    function closeEditorGap() { editorFrame.style.marginBottom = editorFrame.offsetHeight * (editorScale - 1) + 'px'; }
     function fitCanvas() {
       if (editor && !editor.hidden) fitFrame(editorFrame);
       fitFrame(canvas);
@@ -203,21 +262,24 @@ export const module = {
         frame.style.height = '';
         minimum = frame.offsetHeight;
       } else {
-        // Keep the edit iframe's 1280/375 viewport and native drag coordinates.
-        // Center its content in the visible pane, excluding the dot-grid padding.
-        var region = doc.getElementById('lg-studio-canvas-render');
-        if (!region) return;
+        // The page is laid out at its real 390 or 1280 and scaled into the pane, so words wrap where a visitor's do.
+        // Inside the frame a pointer keeps the page's own pixels; only what is measured from outside needs the scale.
+        if (!doc.getElementById('lg-studio-canvas-render')) return;
         var pane = frame.parentNode;
         var padding = window.getComputedStyle(pane);
         var available = pane.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
-        region.style.maxWidth = Math.max(0, available) + 'px';
+        editorScale = available > 0 ? Math.min(1, available / frame.offsetWidth) : 1;
+        frame.style.transform = 'translateX(-50%) scale(' + editorScale + ')';
       }
       layoutPins(doc);
+      spaceParts(doc);
+      stickParts(doc);
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
-      if (frame === canvas) {
+      if (frame !== canvas) closeEditorGap();
+      else {
         // Keep Phone/Desktop media queries at their real device width. Only
-        // scale the read-only presentation; edit coordinates stay one-to-one.
+        // scale the presentation.
         var scale = Math.min(1, surface.clientWidth / frame.offsetWidth);
         frame.style.transform = 'translateX(-50%) scale(' + scale + ')';
         surface.style.height = Math.ceil(height * scale) + 'px';
@@ -230,12 +292,14 @@ export const module = {
       // The island replaces the render region on edit. Rules in the head
       // survive that repaint and let its own height measurement shrink too.
       style.setAttribute('id', 'studio-canvas-fit');
-      style.textContent = ${JSON.stringify(canvasContentCss)} +
-        '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}';
+      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight + phoneCountryCss + pickedPhoneCss)} +
+        '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}' +
+        // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
+        '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}';
       doc.head.appendChild(style);
       if (window.MutationObserver) {
         new window.MutationObserver(function () {
-          if (!editor.hidden) { editImages(doc); layoutPins(doc); }
+          if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
@@ -254,6 +318,7 @@ export const module = {
           window.requestAnimationFrame(fitCanvas);
         }
       }).observe(surface.parentNode);
+      if (editorFrame) new window.ResizeObserver(closeEditorGap).observe(editorFrame);
     }
     function showScreen() {
       var on = visiting();
@@ -405,6 +470,9 @@ export const module = {
         if (themePicker && themePicker.value) body.theme_id = themePicker.value;
         if (designPicker && designPicker.value) body.design_id = designPicker.value;
         if (id) body.section_public_id = id;
+        if (!visiting) body.look_read_back = true;
+        // The scripts that draw what the page adds after its start (the country picker, an icon list's words) read the parts here.
+        canvas.drawnParts = JSON.parse(body.content_json).components;
         body.headline = section.headline_text;
         body.subheadline = section.subheadline_text;
         body.continue_mode = section.continue_mode;
@@ -418,13 +486,14 @@ export const module = {
             viewport: viewport, headline: body.headline, subheadline: body.subheadline,
             studio_canvas: true, studio_funnel: picker.value, studio_variant: variant.value, studio_answers: body.studio_answers };
           // The chart pack reads Visuals from the helper document's :root.
+          if (body.look_read_back) canvas.chartRequest.look_read_back = true;
           if (body.frame_context) canvas.chartRequest.theme_from = body.frame_context;
           return reply;
         });
       }).then(function (reply) {
         if (version !== renderVersion) return;
         var html = '<!doctype html><html><head><meta charset="utf-8">' +
-          '<meta name="viewport" content="width=device-width, initial-scale=1"><style>${canvasContentCss}</style><style>' +
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><style>' + ${JSON.stringify(canvasContentCss + phoneCountryCss)} + '</style><style>' +
           reply.preview.css + '</style></head><body>' + reply.preview.html + '</body></html>';
         drawnVersion = version;
         canvas.setAttribute('data-device', viewport);

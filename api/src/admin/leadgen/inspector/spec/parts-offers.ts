@@ -453,6 +453,58 @@ export function offerFieldsScript(): string {
       }
       rows.forEach(function (toggle, i) { toggle.checked = slot.querySelector('#l9-show-' + showParts[i][0]).checked; });
     }
+    // "Mode" (studio-prototype.html, var I, Checkout): the same part sells the offer's plans or its add-ons, never both, so the
+    // switch asks first and then lets go of the picked products and of what only an add-on may store (l9/model.ts, readCheckout).
+    var modes = [['buy', 'Buy'], ['one_tap', 'One-tap add-on']];
+    var onlyAddon = ['value_multiplier', 'final_value_base'];
+    function switchMode(mode) {
+      var studio = api.studio, node = studio.selected();
+      if (!node || node.type !== 'Checkout') return;
+      if (api.collect(node).changed) api.select(node); // edits still in the panel go into the part first, as in the Studio's swapType
+      var props = node.props || (node.props = {});
+      if ((props.mode || 'buy') === mode) return;
+      var paidOffer = !!(props.source && props.source.follow_payment), value = onlyAddon.some(function (key) { return props[key] !== undefined; });
+      var ask = mode === 'one_tap'
+        ? 'Switch to One-tap add-on? This part then sells the add-ons of the offer, not its plans. The picked plans are cleared.'
+        : 'Switch to Buy? This part then sells the plans of the offer, not its add-ons. The picked add-ons are cleared.'
+          + (value ? ' The purchase value of the add-on is cleared too.' : '')
+          + (paidOffer ? ' Choose an offer afterwards: “Same offer the visitor just paid with” works only for an add-on.' : '');
+      if (!window.confirm(ask)) return;
+      ['products', 'picked_first', 'most_popular', 'picked_first_by_variant'].concat(mode === 'buy' ? onlyAddon : [])
+        .forEach(function (key) { delete props[key]; });
+      if (mode === 'buy') {
+        delete props.mode;
+        if (paidOffer) delete props.source;
+      } else props.mode = mode;
+      studio.afterModelChange();
+      studio.select(node.question_id);
+    }
+    function modeChips(slot, record) {
+      if (!api.studio || typeof api.studio.afterModelChange !== 'function') return;
+      if (!slot.checkoutMode) {
+        var own = slot.closest('[data-insp-control]');
+        var field = document.createElement('div');
+        field.className = own.className;
+        field.setAttribute('data-checkout-mode', '');
+        var caption = field.appendChild(document.createElement('span'));
+        caption.className = 'form-label';
+        caption.textContent = 'Mode';
+        var group = field.appendChild(document.createElement('div'));
+        group.className = 'studio-segmented lg-insp-chips';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', 'Mode');
+        slot.checkoutMode = modes.map(function (mode) {
+          var chip = group.appendChild(document.createElement('button'));
+          chip.type = 'button';
+          chip.textContent = mode[1];
+          chip.addEventListener('click', function (event) { event.stopPropagation(); switchMode(mode[0]); });
+          return chip;
+        });
+        standAfter(own, field);
+      }
+      var now = record.props && record.props.mode || 'buy';
+      slot.checkoutMode.forEach(function (chip, i) { chip.setAttribute('aria-pressed', String(modes[i][0] === now)); });
+    }
     function showCheckoutParts(slot, ctx) {
       if (!ctx.covered[${jsonForScriptTag(checkoutContent + "show")}]) return;
       sourceOnly(slot);
@@ -608,7 +660,7 @@ export function offerFieldsScript(): string {
       if (ctx.controlId === checkoutSlot || ctx.controlId === addonSlot) showMessages(slot, ctx);
       if (ctx.controlId === checkoutSlot) showCheckoutParts(slot, ctx);
       if (ctx.controlId === addonSlot) { showAddonSource(slot, record); showAddons(slot, record, ctx); }
-      if (slot.querySelector('#l9-show-payment')) showSwitches(slot, ctx);
+      if (slot.querySelector('#l9-show-payment')) { showSwitches(slot, ctx); modeChips(slot, record); }
     };
     adapter.collect = function (record, slot, ctx) {
       var editedFollow = ctx.controlId === addonSlot && slot.followsPayment && slot.checkoutInputs.delete(slot.addonSource);

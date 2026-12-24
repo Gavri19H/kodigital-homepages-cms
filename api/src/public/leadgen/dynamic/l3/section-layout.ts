@@ -24,6 +24,8 @@ const pinnedGrid = activeRoot(`${reserved} ${visiblePin}`, `${reserved}+.lg-cont
 const layoutCss = (layout: string, inCard: string) =>
   `${centeredRoot}{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;box-sizing:border-box}` +
   `${centeredRoot}>:is(.lg-frame-slot,.lg-content){width:100%;margin-block:auto}` +
+  // The row's automatic side margins would shrink it to its label in this column (no label: to nothing).
+  `${centeredRoot}>.lg-frame-progress{width:100%}` +
   `${layout}{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto 1fr}` +
   `${layout}>.lg-frame-progress{grid-row:1;align-self:start;width:100%}` +
   `${layout}>:is(.lg-frame-slot,.lg-content){grid-row:2;margin-block:0}` +

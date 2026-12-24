@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import ownSaves from "../scripts/dyn-look/map-gen/own-saves.json";
 import { mapUniverse } from "../scripts/dyn-look/map-list";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
@@ -460,10 +461,15 @@ describe("score.ts: four counts that add up (S0 row 1400)", () => {
     const rows = rowsIn(), look = rows.filter(r => r.kind === "look");
     const refiled = [GUARDED, ...PENDING].length;
     expect(refiled).toBe(rows.filter(r => r.kind === "behaviour" && [GUARDED, ...PENDING].includes(r.control)).length);
-    const listed = rows.filter(r => r.kind === "").length;
+    // S0: the eight question-card defaults have a proven save outside the look totals, and so has each control on record in own-saves.json.
+    const cards = rows.filter(r => r.kind === "" && r.control.startsWith("part-defaults/cards/")).length, saved = Object.keys(ownSaves).length;
+    expect(cards).toBe(8);
+    const own = cards + saved;
+    const listed = rows.filter(r => r.kind === "").length - own;
     const all = Object.fromEntries(look.map(r => [r.control, rowHash(r)]));
     land(all);
-    expect(counts(ok("score"))).toMatchObject({ p05_looks: look.length + listed + refiled, p05_proven: look.length, p05_listed: listed, p05_refiled: refiled });
+    expect(counts(ok("score"))).toMatchObject({ p05_looks: look.length + listed + refiled, p05_proven: look.length,
+      p05_listed: listed, p05_refiled: refiled, p05_own_save: own });
     // A mapped row nothing proves: neither proven, listed nor refiled.
     land({ ...all, [look[0]!.control]: "not-this-row" });
     const r = run("score");

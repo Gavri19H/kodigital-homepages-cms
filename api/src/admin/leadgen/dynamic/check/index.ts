@@ -16,10 +16,12 @@ import { pictureSizeFindings, type MediaCrudRow, type PictureBox } from "../../.
 import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
 import { RULES as CODE_RULES } from "./codes";
 import { fixUrl } from "./fix-links";
-import { isLiveQuote, levelFor, liveChangeRows } from "./live";
+import { isLiveQuote, levelFor, liveChangeRows, publishLevel, publishStateOf } from "./live";
+import { lostPartnerFields } from "./lost-partner-fields";
 import { RULES as PAYMENT_RULES } from "./payment";
 import { popupOpeners, RULES as POPUP_RULES } from "./popups";
 import { RULES as READABLE_RULES, textReadable } from "./readable";
+import { sameSaveName } from "./save-names";
 import { RULES as SCREEN_RULES } from "./screens";
 import {
   isRecord, numberedPages, pagesOf, RULES as TRAP_RULES, walkNodes,
@@ -36,7 +38,7 @@ type RouteRow = Funnel & LeadgenFrameSource & {
 type SectionRow = Pick<CheckScreen, "section" | "sectionName" | "continueMode" | "displayMode"> & {
   content_json: string; continue_timing_json: string | null; dyn_json: string | null;
 };
-type Location = Pick<CheckScreen, "funnel" | "variant" | "pageId" | "position">;
+type Location = Pick<CheckScreen, "funnel" | "variant" | "pageId" | "slotId" | "position">;
 const sectionColumns = `s.public_id AS section, s.section_name AS sectionName, s.continue_mode AS continueMode,
   s.display_mode AS displayMode, s.content_json, s.continue_timing_json, s.dyn_json`;
 
@@ -103,14 +105,14 @@ export async function loadCheckModel(db: D1Database, quote: Quote): Promise<Chec
       WHERE f.quote_id = ? ORDER BY f.id ASC, v.variant_label ASC, v.id ASC`)
       .bind(quote.public_id, quote.id).all<RouteRow>(),
     // quotes-handlers.ts:2905-2911,2918-2937. Keep every placement, including alternative candidates for one slot.
-    db.prepare(`SELECT ${sectionColumns}, p.page_id AS pageId, p.position
+    db.prepare(`SELECT ${sectionColumns}, p.page_id AS pageId, p.slot_id AS slotId, p.position
       FROM leadgen_funnel_variant_sections p JOIN leadgen_sections s ON s.id = p.section_id
       WHERE p.quote_id = ?1 OR p.page_id IN (
         SELECT pg.id FROM leadgen_funnel_pages pg WHERE pg.quote_id = ?1
           AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = pg.id)
       ) ORDER BY p.position ASC, p.id ASC`)
-      .bind(quote.id).all<SectionRow & Pick<Location, "pageId" | "position">>(),
-    db.prepare(`SELECT ${sectionColumns}, f.public_id AS funnel, v.public_id AS variant, p.page_id AS pageId, p.position
+      .bind(quote.id).all<SectionRow & Pick<Location, "pageId" | "slotId" | "position">>(),
+    db.prepare(`SELECT ${sectionColumns}, f.public_id AS funnel, v.public_id AS variant, p.page_id AS pageId, p.slot_id AS slotId, p.position
       FROM leadgen_funnels f JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
       JOIN leadgen_funnel_variant_sections p ON p.variant_id = v.id JOIN leadgen_sections s ON s.id = p.section_id
       WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active'
@@ -140,10 +142,10 @@ export async function loadCheckModel(db: D1Database, quote: Quote): Promise<Chec
   const sharedPlacement = withoutButton === undefined ? frames[0] ?? null : withoutButton;
   const screens = [
     ...shared.results.map(row => screenAt(row, {
-      funnel: null, variant: null, pageId: row.pageId, position: row.position,
+      funnel: null, variant: null, pageId: row.pageId, slotId: row.slotId, position: row.position,
     }, sharedPlacement)),
     ...variants.results.map(row => screenAt(row, {
-      funnel: row.funnel, variant: row.variant, pageId: row.pageId, position: row.position,
+      funnel: row.funnel, variant: row.variant, pageId: row.pageId, slotId: row.slotId, position: row.position,
     }, placements.get(row.variant) ?? null)),
   ];
   const model: CheckModel = {
@@ -293,10 +295,13 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
-  ...READABLE_RULES, pictureSizes, duplicateScreens,
+  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
 ];
 
-async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_RULES): Promise<CheckFinding[]> {
+/** An older schema has nothing to check; any other error is a check that didn't answer. */
+export const olderSchema = (error: unknown): boolean => /no such (table|column)/.test(String(error));
+
+async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_RULES, failed?: (rule: CheckRule) => void): Promise<CheckFinding[]> {
   const screens = new Map(model.screens.map(screen => [screen.section, screen]));
   const parts = new Map<string, Map<string, CheckNode>>();
   if (model.live) {
@@ -314,15 +319,16 @@ async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_R
         const part = screen && finding.qid ? parts.get(screen.section)?.get(finding.qid) ?? null : null;
         return { ...finding, ...levelFor(finding, model.live, part, screen) };
       });
-    } catch {
-      return []; // A failed rule contributes no rows of its own.
+    } catch (error) {
+      if (!olderSchema(error)) failed?.(rule);
+      return []; // A failed rule contributes no rows of its own; publish names it.
     }
   }));
   return groups.flat();
 }
 
 export async function runCheck(db: D1Database, quote: Quote, env?: Env): Promise<CheckFinding[]> {
-  return findingsFor(await loadCheckModel(db, quote), { db, env });
+  return findingsFor(await loadCheckModel(db, quote), { db, env, cache: env?.CACHE });
 }
 
 export async function quotesPlacingSections(db: D1Database, sectionIds: readonly number[]): Promise<Quote[]> {
@@ -376,10 +382,11 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   const findings = [];
   for (const quote of quotes) {
     const model = await loadCheckModel(db, quote);
-    const ctx = { db, env: c.env };
-    const [checks, text] = await Promise.all([
-      findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [],
+    const ctx = { db, env: c.env, cache: c.env.CACHE };
+    const [found, text, state] = await Promise.all([
+      findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [], publishStateOf(db, quote.id),
     ]);
+    const checks = found.map(finding => ({ ...finding, level: publishLevel(finding.rule, finding.level, state) }));
     const owner = { quote: quote.public_id, quote_name: quote.quote_name };
     for (const finding of checks) {
       if (wholeQuote) findings.push({ ...studioFix(finding, model), ...owner });
@@ -390,14 +397,20 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   return c.json({ findings });
 }
 
-export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env): Promise<Problem[]> {
+export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env, cache = env?.CACHE): Promise<Problem[]> {
   const model = await loadCheckModel(db, quote);
   // L10-12 already publishes activation.section_overlap; theme.palette.* is also
   // produced by the existing preflight. Neither Studio projection adds a publish row.
-  const findings = await findingsFor(model, { db, env }, CHECK_RULES.filter(rule => rule !== duplicateScreens));
+  const failed: Problem[] = [];
+  const findings = await findingsFor(model, { db, env, cache }, CHECK_RULES.filter(rule => rule !== duplicateScreens), ({ name }) => failed.push({
+    path: `activation.check.unavailable.${name}`, scope: "section", severity: "error",
+    message: `The check “${name.replace(/(?=[A-Z])/g, " ").toLowerCase()}” couldn't run. Try again.`,
+    fix_url: `/admin/leadgen/quotes/${encodeURIComponent(quote.public_id)}/edit`,
+  }));
   // quotes-handlers.ts:7051-7055 drops and recomputes activation.* rows on a stored verdict.
-  return findings.map(finding => ({
+  const rows = findings.map((finding): Problem => ({
     path: `activation.check.${finding.key}`, scope: finding.qid ? "component" : "section",
     severity: finding.level === "block" ? "error" : "warning", message: finding.message, fix_url: fixUrl(finding, model),
   }));
+  return rows.concat(failed);
 }

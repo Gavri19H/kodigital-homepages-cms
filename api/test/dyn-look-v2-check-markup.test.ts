@@ -7,7 +7,9 @@ import type { MapBinding, MapRow } from "../src/public/leadgen/look/map/index";
 import { PLACES, type Place } from "./helpers/dyn-look-check7-pages";
 
 const omit = vi.hoisted(() => ({ slot: false }));
+// The real card-shadow row stays: the panel reads its steps while it loads. No sample here uses its role or keys.
 vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
+  const real = await original();
   function row(role: string, key: string, binding: MapBinding, options: MapRow["options"] = {}): MapRow {
     return { role, control: role + "/" + key, entry: binding.owner === "part" ? "part-choice" : "theme-progress",
       kind: "look", look_kind: Object.keys(options).length ? "preset" : "value", binding, look: [key],
@@ -30,7 +32,8 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
     ] }, { mark: { "state.picked.marker": "tick" }, wash: { "state.picked.marker": "fill" },
       outline: { "state.picked.marker": "outline" } }),
     row("slot", "place.row", { owner: "part", path: "", valueMap: [] }),
-  ]; return { ...await original(), get MAP_ROWS() { return omit.slot ? rows.slice(1) : rows; } };
+    ...real.MAP_ROWS.filter(r => r.control === "part-card/style/shadow"),
+  ]; return { ...real, get MAP_ROWS() { return omit.slot ? rows.slice(1) : rows; } };
 });
 
 // Only the DOM relationships used by the observations. The picked paint and badge exist only during state entry.
@@ -190,7 +193,7 @@ describe("check 7 markup observations", () => {
   it("selects a bound variant from the role's own options and measures its actual drawing", async () => {
     const spec = LOOK_SHAPE.values[cards.key]!;
     const variants = typeof spec === "object" ? spec.enum_per_role : undefined;
-    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_label", "brand_strip", "chart_drawing"]);
+    expect(Object.keys(variants ?? {})).toEqual(["answer_card", "progress_label", "brand_strip", "header_logo", "chart_drawing"]);
     for (const [id, choices] of Object.entries(variants!)) {
       const legal = checkOf(cards.key)!.samples.filter(v => !validateLook({ [id]: { [cards.key]: v } }, "theme").length);
       expect(legal.sort()).toEqual([...choices].sort());
@@ -234,7 +237,7 @@ describe("planted", () => {
     for (const role of ROLES.filter(r => r.elements.length)) {
       const keys = phaseKeys(role).keys;
       for (const { key } of samples) {
-        const offered = key === cards.key ? ["answer_card", "progress_label", "brand_strip", "chart_drawing"].includes(role.id)
+        const offered = key === cards.key ? ["answer_card", "progress_label", "brand_strip", "chart_drawing", "header_logo"].includes(role.id)
           : key === tick.key ? role.id === "answer_card" && !!role.states?.picked : role.id === (key === pair.key ? "slot" : "progress_row");
         expect(keys.includes(key), role.id + " " + key).toBe(offered);
         if (offered) expect(checkOf(key)).toBeDefined();

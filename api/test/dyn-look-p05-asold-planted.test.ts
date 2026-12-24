@@ -265,7 +265,7 @@ describe("W01: a picture the browser does not return at all (GitHub run 51472869
             const p = await page(), shot = p.screenshot.bind(p);
             p.screenshot = async how => {
               const small = !how?.fullPage;
-              if (refuse(small, ++count[small ? "small" : "whole"])) throw new Error("page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot");
+              if (refuse(small, ++count[small ? "small" : "whole"])) throw new Error("page.screenshot: planted: Protocol error (Page.captureScreenshot): Unable to capture screenshot");
               return shot(how);
             };
             return p;
@@ -277,7 +277,7 @@ describe("W01: a picture the browser does not return at all (GitHub run 51472869
       return { ...real, chromium };
     });
     const told = vi.spyOn(console, "log").mockImplementation((...line) => { log.push(line.join(" ")); });
-    try { await onPlantedPages((html, a) => css(clock(html), a.look ? look : ""), async draw => use(await draw(row), log.filter(l => l.startsWith("no picture")))); }
+    try { await onPlantedPages((html, a) => css(clock(html), a.look ? look : ""), async draw => use(await draw(row), log.filter(l => l.startsWith("no picture") && l.includes("planted: ")))); }
     finally { told.mockRestore(); vi.doUnmock("playwright"); vi.resetModules(); }
   }
   const DIFFERENT = "[data-question-id]{color:#c00!important}";

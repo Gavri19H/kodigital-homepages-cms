@@ -4,6 +4,9 @@ import { findUnknownCodes } from "../../../../public/leadgen/dynamic/l1/codes";
 import { ownValue } from "../../../../public/leadgen/dynamic/l1/formats";
 import { dynReadyVariables, dynVariableSources } from "../../../../public/leadgen/dynamic/registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
+import { ENTRY_KNOWN_ROUTING_FIELDS } from "../../../../leadgen/rule-checkpoint";
+import { collectKnownAnswerFields } from "../../../../public/leadgen/components/content-schema";
+import { parseJsonColumn } from "../../offers-handlers";
 import { questionRuleFields } from "../../rule-fields";
 import { isRecord } from "./traps";
 import { walkNodes, type CheckRule, type CheckModel, type CheckContext, type CheckFinding, type CheckNode, type CheckScreen } from "./traps";
@@ -107,12 +110,12 @@ function* partTexts(node: CheckNode, spans: Record<string, unknown> | undefined)
 }
 
 export const rawCodes: CheckRule = async (model, ctx) => {
-  const texts: Array<{ raw: string; section: string; qid?: string; spans?: Record<string, unknown> }> = [];
+  const texts: Array<{ raw: string; section: string; qid?: string; spans?: unknown }> = [];
   for (const screen of distinctSections(model.screens)) {
     walkNodes(screen.nodes, node => {
       const spans = partSpans(node);
-      for (const raw of partTexts(node, spans)) {
-        if (raw.includes("{{")) texts.push({ raw, section: screen.section, qid: node.question_id, spans });
+      for (const group of partTextGroups(node, spans)) for (const raw of group.texts) {
+        if (raw.includes("{{")) texts.push({ raw, section: screen.section, qid: node.question_id, spans: group.spans });
       }
     });
   }
@@ -120,10 +123,10 @@ export const rawCodes: CheckRule = async (model, ctx) => {
   const refs = texts.some(text => text.spans) ? await knownRefs(model, ctx) : new Set<string>();
   const findings: CheckFinding[] = [];
   for (const { raw, section, qid, spans } of texts) {
-    // fill.ts:83-85 uses the part's own span. At publish its target must also exist on the quote.
+    // fill.ts:83-85 uses the text's own map: the part's, or that of a message, a Copy button or a comparison. At publish its target must also exist on the quote.
     const unknown = findUnknownCodes(raw, key => {
-      const span = spans && ownValue(spans, key);
-      return isRecord(span) && typeof span.var === "string" && refs.has(span.var);
+      const ref = boundRef(spans, key);
+      return ref !== undefined && refs.has(ref);
     });
     for (const { token, index } of unknown) {
       findings.push({ rule: "raw_code", level: "block", message: `“${token}” is not a known value`,
@@ -140,7 +143,7 @@ interface UseSite {
   qid?: string;
   part?: CheckNode;
 }
-type ValueUse = { site: UseSite; ref: string; providerField?: boolean };
+type ValueUse = { site: UseSite; ref: string; providerField?: boolean; question?: boolean };
 
 function* spanRefs(spans: unknown): Generator<string> {
   if (!isRecord(spans)) return;
@@ -153,6 +156,7 @@ function ruleFieldUse(uses: ValueUse[], site: UseSite, ref: unknown): void {
   if (typeof ref !== "string") return;
   if (ref.startsWith("dyn:") || ref.startsWith("ready:")) uses.push({ site, ref, providerField: true });
   else if (parseVarRef(ref)) uses.push({ site, ref });
+  else uses.push({ site, ref, question: true });
 }
 
 function showWhenUses(uses: ValueUse[], site: UseSite, rule: unknown): void {
@@ -182,13 +186,8 @@ function rawSpanRefs(node: CheckNode, known: ReadonlySet<string>): ReadonlySet<s
   for (const group of partTextGroups(node, spans)) {
     for (const raw of group.texts) {
       for (const [, key] of raw.matchAll(SPAN_TOKEN_RE)) {
-        // L1-14 resolves well-formed tokens against the part map. A local
-        // binding with the same key can read a different value on the visitor page.
-        const outer = boundRef(spans, key!);
-        if (outer !== undefined && known.has(outer)) continue;
-        if (outer !== undefined) reported.add(outer);
-        const local = boundRef(group.spans, key!);
-        if (local !== undefined && !known.has(local)) reported.add(local);
+        const ref = boundRef(group.spans, key!);
+        if (ref !== undefined && !known.has(ref)) reported.add(ref);
       }
     }
   }
@@ -244,12 +243,14 @@ function calculationUses(uses: ValueUse[], calc: Record<string, unknown>): void 
   }
 }
 
-export const unknownValues: CheckRule = async (model, ctx) => {
+function valueUses(model: CheckModel): ValueUse[] {
   const uses: ValueUse[] = [];
   for (const screen of distinctSections(model.screens)) sectionUses(uses, screen);
   for (const calc of rowsOf(model.areas.variables, "calcs")) calculationUses(uses, calc);
+  // Flow keeps the rows of screens taken out of the funnel, or shown only in a version that is off, and doesn't list them: not checked here.
+  const placed = new Set(model.screens.map(screen => screen.section));
   for (const row of rowsOf(model.areas.flow, "screens")) {
-    if (typeof row.section !== "string") continue;
+    if (typeof row.section !== "string" || !placed.has(row.section)) continue;
     showWhenUses(uses, { where: `flow.${row.section}`, section: row.section, context: "show-when rule" }, row.show_when);
   }
   for (const row of rowsOf(model.areas.popups, "rules")) {
@@ -260,16 +261,21 @@ export const unknownValues: CheckRule = async (model, ctx) => {
     if (row.trigger.kind === "condition") showWhenUses(uses, site, row.trigger.condition);
     if (row.trigger.kind === "timer_end" && typeof row.trigger.timer === "string") uses.push({ site, ref: row.trigger.timer });
   }
+  return uses;
+}
 
+export const unknownValues: CheckRule = async (model, ctx) => {
+  const uses = valueUses(model);
   // With no section rows, questionRuleFields returns just what the registered
   // providers offer this quote (rule-fields.ts:100-111). A claimed prefix is insufficient.
-  const refs = uses.some(use => !use.providerField) ? await knownRefs(model, ctx) : new Set<string>();
+  const refs = uses.some(use => !use.providerField && !use.question) ? await knownRefs(model, ctx) : new Set<string>();
   const fields = uses.some(use => use.providerField)
     ? await questionRuleFields([], { db: ctx.db, quoteId: model.quote.id }) : [];
   const fieldIds = new Set(fields.map(field => field.internal_field));
   const reportedByPart = new Map<CheckNode, ReadonlySet<string>>();
   const findings = new Map<string, CheckFinding>();
-  for (const { ref, site, providerField } of uses) {
+  for (const { ref, site, providerField, question } of uses) {
+    if (question) continue; // deletedQuestions below
     if ((providerField ? fieldIds : refs).has(ref)) continue;
     if (site.part) {
       const reported = reportedByPart.get(site.part) ?? rawSpanRefs(site.part, refs);
@@ -287,4 +293,47 @@ export const unknownValues: CheckRule = async (model, ctx) => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = [rawCodes, unknownValues];
+/** What the pop-up editor offers (VISITOR_RULE_FIELDS, and names of older rules) although a pop-up on the page can't read it, in words. */
+export const POPUP_CANT_READ: ReadonlyMap<string, string> = new Map([
+  ["state", "the visitor's state"], ["device", "the visitor's device"], ["os", "the visitor's operating system"],
+  ["utm_source", "the UTM source of the link"], ["utm_medium", "the UTM medium of the link"],
+  ["utm_campaign", "the UTM campaign of the link"], ["utm_content", "the UTM content of the link"],
+  ["placement", "the Facebook placement of the ad"], ["date_et", "the date"], ["time_et", "the time of day"], ["weekday_et", "the day of the week"],
+  ["hour_et", "the hour of the day"], ["hour", "the hour of the day"], ["weekday", "the day of the week"], ["traffic_share", "the share of traffic"],
+]);
+/** Every rule of the funnel that asks for a question no screen of it asks (any more): routing rules, and the rules unknownValues reads. */
+export const deletedQuestions: CheckRule = async (model, { db }) => {
+  const asked = new Set<string>();
+  const names = new Map<string, string>();
+  for (const screen of distinctSections(model.screens)) {
+    names.set(screen.section, screen.sectionName);
+    for (const field of collectKnownAnswerFields(screen.nodes)) asked.add(field);
+  }
+  const findings = new Map<string, CheckFinding>();
+  const add = (where: string, who: string, ref: string, place: Partial<CheckFinding>, fact?: string) => {
+    if (asked.has(ref)) return;
+    const key = `deleted_question.${where}.${ref}`;
+    findings.set(key, { rule: "deleted_question", level: "block", key, ...place,
+      message: fact ? `${who} asks for ${fact}. A pop-up can't read that. Choose an answer instead.`
+        : `${who} asks for “${ref}”, but no screen of this funnel asks that question` });
+  };
+  for (const { ref, site, question } of valueUses(model)) {
+    if (!question) continue;
+    const name = site.section && names.get(site.section);
+    const fact = site.where.startsWith("popup.") ? POPUP_CANT_READ.get(ref) : undefined, of = name ? ` ${fact ? "" : "of "}“${name}”` : "";
+    add(site.where, site.context === "calculation" ? "A calculation" : `${fact ? "The rule of the pop-up" : "The “Show when” rule"}${of}`, ref, {
+      ...(site.section && { section: site.section, tab: "show when" as const }), ...(site.qid && { qid: site.qid }) }, fact);
+  }
+  const { results } = await db.prepare(`SELECT public_id, rule_name, conditions_json FROM leadgen_quote_routing_rules
+    WHERE quote_id = ? AND status = 'active' ORDER BY priority, id`).bind(model.quote.id)
+    .all<{ public_id: string; rule_name: string; conditions_json: string }>();
+  for (const row of results) {
+    for (const { field: ref } of rowsOf(parseJsonColumn(row.conditions_json), "groups")) {
+      // Only a routing rule can ask for a fact of the visit (state, device, hour, utm …); a "Show when" rule reads answers.
+      if (typeof ref === "string" && !ENTRY_KNOWN_ROUTING_FIELDS.has(ref) && !ref.startsWith("dyn:") && !ref.startsWith("ready:")) add(`routing.${row.public_id}`, `Routing rule “${row.rule_name}”`, ref, {});
+    }
+  }
+  return [...findings.values()];
+};
+
+export const RULES: readonly CheckRule[] = [rawCodes, unknownValues, deletedQuestions];

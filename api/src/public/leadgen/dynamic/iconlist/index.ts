@@ -1,4 +1,5 @@
 import { registerDynLibraryTile } from "../../../../admin/leadgen/dynamic/slots";
+import { ICON_LIST_SAMPLE_TEXT } from "../l3/options";
 
 export function register(): void {
   const items = [
@@ -15,7 +16,7 @@ export function register(): void {
     svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 2 2 3-4m3 3h10M3 16l2 2 3-4m3 3h10"/></svg>',
     defaultProps: {
       role: "body",
-      text: items.map(item => item.title).join("\n"),
+      text: ICON_LIST_SAMPLE_TEXT,
       dyn: { icon_list: { items, columns_phones: 2 } },
     },
   });

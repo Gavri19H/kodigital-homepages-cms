@@ -1,3 +1,5 @@
+import { withNumber23 } from "./helpers/recorded-page";
+import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -35,19 +37,61 @@ const liveAssets = {
   "iconlist.67ebc273.js": "iconlist.b8443f56.js",
   "l1.803226f8.js": "l1.aeb6d54f.js",
   "l1-slider.17f30bec.js": "l1-slider.b8df4a6e.js",
-  "l2-units.c3399918.js": "l2-units.4c5edb83.js",
+  "l2-units.61ee7d80.js": "l2-units.4c5edb83.js",
   "l3-layout.76b0b917.js": "l3-layout.8515e041.js",
+  "l3-place.eb666516.js": "l3-place.7678c630.js",
   "l3-scratch.629dfaa7.js": "l3-scratch.fefc6b6b.js",
   "l3-stick.bf3602f3.js": "l3-stick.7d2075ac.js",
   "l6-charts.b5d6d838.js": "l6-charts.6d77a61a.js",
   "l6-text.31bbfb19.js": "l6-text.f5866509.js",
   "legal.3203a801.js": "legal.03bbbd26.js",
   "reviews.5b0519ce.js": "reviews.b2d2d34a.js",
-  "l1-calc.7b23fd75.js": "l1-calc.2892f1cc.js",
+  "l1-calc.26157d97.js": "l1-calc.2892f1cc.js",
   "l1-inputs.04a4eabb.js": "l1-inputs.c2cff0db.js",
-  "l3-picture.e02521e7.js": "l3-picture.9f32cc55.js",
+  "l3-picture.6b51d095.js": "l3-picture.9f32cc55.js",
   "l9.81e3ecc2.js": "l9.540fc791.js",
   "timer.70450ab3.js": "timer.456bef4c.js",
+  "highlight.5b7a116d.js": "highlight.c2d56779.js",
+  "iconlist.00c78c7f.js": "iconlist.327d81fc.js",
+  "l1-slider.bfb6f9fb.js": "l1-slider.a6411cc7.js",
+  "l1.b1592b52.js": "l1.6caa1ef8.js",
+  "l11-account.69215867.js": "l11-account.420fa1c2.js",
+  "l2-media.29419b19.js": "l2-media.0f48360c.js",
+  "l2.97cab499.js": "l2.0022179c.js",
+  "l6-bars.59f391c5.js": "l6-bars.cd892ee5.js",
+  "l6-charts.a4a88512.js": "l6-charts.752922c2.js",
+  "l6-cycle.8b5fa737.js": "l6-cycle.5b39a588.js",
+  "l6-progress.2559b91a.js": "l6-progress.a88a3096.js",
+  "l6-text.50d6625f.js": "l6-text.92081353.js",
+  "l6.9defb8af.js": "l6.8c734910.js",
+  "l9.bb5bc3a9.js": "l9.541baca0.js",
+  "legal.ad779fd2.js": "legal.6dc3d5d0.js",
+  "r6-p14.5e128f50.js": "r6-p14.0a830eaf.js",
+  "timer.41c23ad7.js": "timer.39fb92e4.js",
+  "l1-phone.d5812590.js": "l1-phone.199d65da.js",
+  "l3-compare.c416f229.js": "l3-compare.f77816ec.js",
+  "l3-scratch.b44edb24.js": "l3-scratch.d0b2b14c.js",
+  "story.94208c92.js": "story.8935c182.js",
+  "engine.921ca1d6.js": "engine.bbd5ca1c.js",
+  "highlight.9f8691e8.js": "highlight.c2d56779.js",
+  "l1.bbd57fa7.js": "l1.6caa1ef8.js",
+  "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",
+  "l1-slider.71d2b534.js": "l1-slider.a6411cc7.js",
+  "l1-stepper.fe44c21d.js": "l1-stepper.e520a419.js",
+  "l11-account.dd817580.js": "l11-account.420fa1c2.js",
+  "l2.ce0e912d.js": "l2.0022179c.js",
+  "l2-units.a5df5460.js": "l2-units.4c5edb83.js",
+  "l3-stick.b4831fb3.js": "l3-stick.afd79e49.js",
+  "l4.3356d54a.js": "l4.ac8e0270.js",
+  "l5.661cfbbf.js": "l5.d0ad4e5e.js",
+  "l6.2e50927e.js": "l6.8c734910.js",
+  "l6-charts.de9879d2.js": "l6-charts.752922c2.js",
+  "l6-cycle.29b788ef.js": "l6-cycle.5b39a588.js",
+  "l6-text.e79c99b7.js": "l6-text.92081353.js",
+  "l9.f673959a.js": "l9.541baca0.js",
+  "r6-p11.4605f354.js": "r6-p11.cdfc46ce.js",
+  "r6-p11.898939ef.js": "r6-p11.cdfc46ce.js",
+  "reviews.12732e33.js": "reviews.b2d2d34a.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
@@ -92,14 +136,18 @@ async function renderer(src: string, out: string, fromLive: boolean) {
   };
 }
 
-function draw(render: Awaited<ReturnType<typeof renderer>>, input: Funnel, name: string) {
+function savedTheme(input: Funnel) {
   const id: keyof typeof themes = JSON.parse(input.funnel.theme_json ?? "{}")?.theme_id;
+  return themes[id] ?? null;
+}
+
+function draw(render: Awaited<ReturnType<typeof renderer>>, input: Funnel, name: string) {
   // Contact fields use a fresh UUID for each label/input pair.
   let serial = 0;
   const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() =>
     `00000000-0000-4000-8000-${String(++serial).padStart(12, "0")}`);
   try {
-    const saved = themes[id] ?? null;
+    const saved = savedTheme(input);
     const theme = name.startsWith("saved default ") ? {
       ...saved, button_style: { ...("button_style" in saved && saved.button_style), fill: name.split(" ").at(-1) },
       button_defaults: { background_role: "accent" },
@@ -152,7 +200,7 @@ function cases(bundle: Funnel, sections: Funnel["sections"]) {
   return out;
 }
 
-type Rendered = Map<string, { html: string; ids: number[] }>;
+type Rendered = Map<string, { html: string; ids: number[]; themed: boolean }>;
 
 it("matches live HTML and CSS hashes for every stored section and funnel default", async () => {
   checkHashes(await renderCases(false));
@@ -206,7 +254,7 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
       for (const [name, input] of cases(bundle, sections)) {
         const html = draw(render, input, name);
         pages.set(variant.id + " " + name, {
-          html: fromLive ? expectedMarkup(html, name) : html,
+          html: fromLive ? expectedMarkup(html, name) : html, themed: savedTheme(input) !== null,
           ids: [...input.sections, ...(input.popups ?? [])].map(item => item.section.id),
         });
       }
@@ -222,7 +270,8 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
 function checkHashes(pages: Rendered) {
   const hashes: Record<string, { html: string; css: string }> = {};
   let stored = 0, total = 0;
-  for (const [label, { html, ids }] of pages) {
+  for (const [label, { html: today, ids, themed }] of pages) {
+    const html = withNumber23(themed ? today : withLogoChip(today)); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;

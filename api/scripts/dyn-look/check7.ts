@@ -21,6 +21,7 @@ import {
   type LookValue, type LookValues, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
+import { frameDrawn } from "../../src/public/leadgen/look/shape";
 import { bindingFields, indexedField, isRowMembership } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { bindingHomes, itemMembers } from "../../src/public/leadgen/look/project";
@@ -108,11 +109,14 @@ export interface Measured {
   sel: string;
   /** Keys this particular element of the role draws, if restricted by its declaration. */
   only?: readonly string[];
+  /** The role marks this element as standing inside another element of the role: whether one is drawn around it here. */
+  inside?: boolean;
   /** The element's number in this page (data-check7). */
   n: number;
   /** Authored row, independent of the order of the frame's slots. */
   item?: number;
   pseudo: string;
+  picked?: boolean;
   visible: boolean;
   /** Hidden by its own `hidden` attribute or an inline display:none (stays hidden whatever its look, by design). */
   selfHidden: boolean;
@@ -196,6 +200,8 @@ const columnCount = (css: Css) => {
 };
 const one = (prop: string, samples: readonly LookValue[], want: Check["want"]): Check => ({ props: [prop], samples, want });
 const pxOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => px(v));
+const TICK_SVG = (el?: Measured) => el?.sel === ".lg-text-list > .lg-text-li > svg";
+const iconSize = (css: Css, el?: Measured) => (TICK_SVG(el) ? css["width"] : css["font-size"]) ?? "";
 const msOf = (prop: string, samples: readonly number[]) => one(prop, samples, v => `${v}ms`);
 const motionCurve = (v: LookValue) => Array.isArray(v) ? `cubic-bezier(${v.join(",")})` : String(v);
 const baseline = (el: Measured, c: Context) => c.base?.get(`${el.n}${el.pseudo}`);
@@ -205,7 +211,7 @@ const pixels = (value: string | undefined) => value && /^-?\d+(?:\.\d+)?px$/.tes
 const spacing = (edge: FixedEdge, prop: string, samples: number[]) => one(prop, samples, (v, el, c) => {
   if (el.inset?.edge === edge) return px(Math.max(Number(v), el.inset.safeArea));
   if (edge === "top" && c.afterRole !== null && el.after.includes(c.afterRole)) return undefined;
-  return el.inset ? baseline(el, c)?.[prop] ?? "unchanged flow margin" : px(v);
+  return el.inset ? baseline(el, c)?.[prop] ?? "unchanged flow margin" : px(typeof v === "string" ? ({ xs: 4, sm: 8, md: 16, lg: 24, xl: 32 } as Record<string, number>)[v] ?? v : v);
 });
 
 // A side selection needs a visible border even on an unbordered element. These are inputs to that save only.
@@ -355,14 +361,15 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "box.pad.bottom": pxOf("--x29-pad-bottom", [9, 12]),
   "box.pad.left": pxOf("--x29-pad-left", [11, 3]),
   "text.font": { props: ["font-family"], samples: ["Fraunces", "Roboto Mono", "Lexend"], drawn: firstFamily, want: v => String(v) },
-  "text.size": pxOf("font-size", [19.5, 27]),
-  "text.scale": one("font-size", [1.25, 0.8], (v, el, c) => {
+  "text.size": { props: ["font-size", "width"], samples: [19.5, 27], drawn: iconSize, want: v => px(v) },
+  "text.scale": { props: ["font-size", "width"], samples: [1.25, 0.8], drawn: iconSize, want: (v, el, c) => {
     const size = pixels(baseline(el, c)?.["font-size"]);
     return size === undefined ? undefined : px(Number((size * Number(v)).toPrecision(6)));
-  }),
+  } },
   "text.weight": one("font-weight", [300, 500], v => String(v)),
   // The one key saved as a theme colour role (expected: the role's colour as the page defines it).
-  "text.colour": one("color", ["accent", "brand_secondary", "success", "error"], (v, el) => colourRgb(v, el)),
+  "text.colour": { props: ["color", "stroke"], samples: ["accent", "brand_secondary", "success", "error"],
+    drawn: (css, el) => (TICK_SVG(el) ? css["stroke"] : css["color"]) ?? "", want: (v, el) => colourRgb(v, el) },
   "text.letter_spacing": pxOf("letter-spacing", [1.3, 2.7]),
   // Samples in px only: Chrome reports a unitless line height in px of the font size.
   "text.line_height": one("line-height", ["29px", "33px"], v => String(v)),
@@ -375,9 +382,13 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   }, ".lg-frame-region.lg-frame-footer > .lg-frame-footer2-list"),
   // R7: Chromium reports the smoothing it draws with ("auto" unless a look says "antialiased"; inherited from page).
   "text.smoothing": one("-webkit-font-smoothing", ["antialiased", "auto"], v => String(v)),
+  "text.balance": one("text-wrap-style", [true, false], v => v === true ? "balance" : "auto"),
   // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
   "size.width": one("width", ["96px", "88px"], v => String(v)),
-  "size.height": one("height", ["97px", "83px"], v => String(v)),
+  "size.height": { props: ["height", "min-height"], samples: ["97px", "83px"],
+    drawn: (css, el) => (/^\.lg-stack\[(?!data-lg-stick)|^\.lg-qgrid\[|^\[data-lg-fold-body/.test(el?.sel ?? "") ? css["min-height"] : css["height"]) ?? "",
+    want: (v, el, c) => el.visible && el.sel === "div.lg-dyn-visual--ring" && c.look["size.min_height"] === undefined
+      ? px(Math.max(parseFloat(String(v)), pixels(baseline(el, c)?.["min-height"]) ?? 0)) : String(v) },
   "size.min_height": pxOf("min-height", [47, 53]),
   "size.aspect_ratio": one("aspect-ratio", ["4:3", "16:9"], v => String(v).split(":").join(" / ")),
   "size.max_width": pxOf("max-width", [613, 587]),
@@ -411,14 +422,20 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     markup: true, props: ["drawing kind"], samples: [...new Set(Object.values(variants).flat())],
     want: (v, el) => el.role === "progress_track" ? String(v) : variantDrawings[String(v)],
   },
+  // The frame's own code draws these two; the extras strip below the logo keeps its own height.
+  "size.row_height": { props: ["min-height"], samples: [48, 64], want: (v, el) => /extras/.test(el.sel) ? undefined : px(v) },
+  "size.row_width": { props: ["max-width"], samples: ["content", "full"],
+    drawn: css => css["max-width"] === "100%" ? "full" : pixels(css["max-width"]) ? "content" : css["max-width"] ?? "", want: String },
   "place.segment_count": { markup: true, props: ["cells per track"], samples: [5, 7], want: String },
   "place.content_align": {
     props: ["justify-content", "align-items", "text-align", "flex-direction"], samples: ["right", "left", "center"],
     drawn: (css, el) => {
+      if (el?.role === "header_row") return css["justify-content"] ?? "";
       const card = el?.role ? el.role.endsWith("_card") && !el.sel.includes(".lg-btn") : css["flex-direction"]?.startsWith("column");
       return `${css[card ? "align-items" : "justify-content"]} ${css["text-align"]}`;
     },
-    want: v => `${v === "left" ? "flex-start" : v === "right" ? "flex-end" : "center"} ${v}`,
+    // The header's frame moves the logo in its own box, not the text.
+    want: (v, el) => (v === "left" ? "flex-start" : v === "right" ? "flex-end" : "center") + (el.role === "header_row" ? "" : ` ${v}`),
   },
   "place.bleed": {
     props: ["width", "padding-left", "padding-right", "margin-left", "margin-right", "min-width"],
@@ -492,6 +509,8 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
     return `${colourRgb(o.colour, el)} ${px(o.x)} ${px(o.y)} ${px(o.blur)} ${px(o.spread)}`;
   }),
   text_colour: one("color", ["#1D3557", "#57351D"], (v, el) => colourRgb(v, el)),
+  // Neither sample is a weight the steps script sets itself (700, 600, 500).
+  text_weight: one("font-weight", [300, 800], v => String(v)),
   opacity: one("opacity", [0.83, 0.67], v => String(v)),
   scale: one("transform", [1.07, 0.93], v => `matrix(${Number(v)}, 0, 0, ${Number(v)}, 0, 0)`),
   // X56: the tick as drawn — the ::after content of the element's tick label (TICK_PROP, read in the page), never the
@@ -571,7 +590,7 @@ interface DomWindow {
     querySelector(selector: string): DomEl | null;
     createElement(tag: string): DomEl;
     elementFromPoint(x: number, y: number): DomEl | null;
-    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string } } | null }[];
+    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number; localTime?: number | string | null } } | null }[];
   };
   getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
   setTimeout(run: () => void, ms: number): unknown;
@@ -581,9 +600,10 @@ interface DomWindow {
 
 interface MeasureArg {
   role: string;
+  picked?: Record<string, string[]>;
   scope: string;
   elements: { part: string; selector: string; pseudo: string; container?: string; list?: string; fixedEdge?: FixedEdge;
-    only?: readonly string[]; props?: string[]; items?: { index: number; id: unknown }[] }[];
+    only?: readonly string[]; props?: string[]; items?: { index: number; id: unknown }[]; inner?: boolean }[];
   roles: { role: string; selectors: string[] }[];
   props: string[];
   inline?: Record<string, { type: string; writer: string; name: string; value: string; target: "root" | "space" | "media" | "image" }[]>;
@@ -1120,6 +1140,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     const visible = layer ? shown(el) && cs.getPropertyValue("visibility") !== "hidden" && cs.getPropertyValue("opacity") !== "0" &&
       (!pseudo || !["none", "normal"].includes(cs.getPropertyValue("content"))) : el.getClientRects().length > 0;
     out.push({ role: arg.role, sel: sel + pseudo, n, pseudo, ...(only && { only }), ...(item !== undefined && { item }),
+      picked: arg.picked?.[sel]?.some(pattern => el.matches(pattern)),
       delayedPin: el.getAttribute("data-lg-pin") === "bottom_after_first",
       part: section && question ? `${section}/${question}` : undefined,
       ...(Object.keys(important).length && { important }),
@@ -1128,6 +1149,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       selfHidden: el.hidden || el.style.display === "none", after, sib, css, roles });
   };
   const media = new Set<DomEl>();
+  const around = arg.elements.filter(e => !e.inner && !e.pseudo && !e.only).map(e => e.container ? `${e.container} ${e.selector}` : e.selector).join(",");
   for (const e of arg.elements) {
     if (e.props && !e.props.some(p => arg.props.includes(p))) continue;
     let ordinal = 0;
@@ -1136,7 +1158,9 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       // Lists keep block order, including gaps in the stored indices. Pictures can move between slots.
       const id = e.items && el.getAttribute("data-image-id");
       const item = e.items && (id == null ? e.items[ordinal++] : e.items.find(m => m.id === id));
+      const found = out.length;
       read(el, e.selector, e.pseudo, e.only, e.props, e.items && (item?.index ?? -1));
+      if (e.inner && out[found]) out[found]!.inside = !!around && !!el.parentElement?.closest(around);
       // A wrapper can own a direct image or video. Never use object-fit on a placeholder or a nested part.
       if (!e.pseudo && arg.props.includes("object-fit") && (!e.only || e.only.includes("box.fit"))) {
         for (const child of Array.from(el.children)) if (child.matches("img,video")) media.add(child);
@@ -1165,8 +1189,10 @@ export function measureInPage(arg: MeasureArg): Measured[] {
 export function settleInPage(ms: number): Promise<void> {
   const w = globalThis as unknown as DomWindow;
   const running = w.document.getAnimations().filter(a => {
-    const end = a.effect?.getComputedTiming().endTime;
-    return typeof end === "number" && Number.isFinite(end);
+    const time = a.effect?.getComputedTiming();
+    // One that starts only after the limit (the page's 10 s failsafe) can't change anything we measure: don't wait for it.
+    if (Number(time?.delay ?? 0) - Number(time?.localTime ?? 0) >= ms) return false;
+    return typeof time?.endTime === "number" && Number.isFinite(time.endTime);
   });
   return Promise.race([
     Promise.all(running.map(a => a.finished.catch(() => undefined))).then(() => undefined),
@@ -1313,6 +1339,7 @@ export function measureArgs(role: RoleDef, props: string[]): MeasureArg {
   if (props.includes("box-shadow")) props = [...props, ...SHADOW_STEPS.map(step => `--lg-shadow-${step}`)];
   return {
     role: role.id, scope: LOOK_SCOPE, elements,
+    picked: role.colourMarksPicked ? Object.fromEntries(statePatterns(role, "picked")) : undefined,
     roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements
       .filter(e => !e.pseudo && !("only" in e && e.only) && !("inner" in e && e.inner)).map(e => e.selector) })),
     props,
@@ -1529,15 +1556,41 @@ async function measurePin(page: Page, arg: MeasureArg, el: Measured, parts?: str
   }
 }
 
+/** Space around and the move: an element inside another element of its role draws none of its own, for the element around
+ *  it carries them (card 009). Drawn on both, they count twice. */
+const AROUND = /^place\.(?:above|below|left|right|offset_x|offset_y)(?:@|$)/;
+
 /** Compares one key on the elements it can show on: ok, or expected vs drawn in plain words. */
-function compare(role: string, key: string, check: Check, v: LookValue, els: readonly Measured[], c: Context,
+export function compare(role: string, key: string, check: Check, v: LookValue, els: readonly Measured[], c: Context,
   before: readonly Measured[], partLooks: LoadInput["partLooks"]): KeyResult {
   const saved = `${key} = ${show(v)}`;
   const what = check.props.join(" / ");
+  if (!key.startsWith("state.") && (check.props[0] === "color" || what.startsWith("background")) && roleById(role)?.colourMarksPicked) {
+    const picked = els.filter(el => el.picked);
+    if (picked.length && picked.length === els.length)
+      return { ok: false, message: `saved ${saved}, but all ${role} elements are picked` };
+    if (!picked.length)
+      return { ok: false, message: `saved ${saved}, but no ${role} element is picked after the save. This case needs at least one picked element.` };
+    for (const el of picked) {
+      const old = before.find(m => m.n === el.n && m.pseudo === el.pseudo);
+      if (!old) return { ok: false, message: `The picked ${role} element has no before reading for ${what}.` };
+      const want = drawnOf(check, old, v), drawn = drawnOf(check, el, v);
+      if (drawn !== want) return { ok: false, message: `The picked ${role} element should keep ${what} "${want}", but draws "${drawn}" after saving ${saved}.` };
+    }
+    els = els.filter(el => !el.picked);
+  }
   const prop = what === "--x29-above" ? "margin-top" : what === "--x29-below" ? "margin-bottom"
     : !check.markup && key.startsWith("box.corners.") ? "border-radius" : what;
   const partLevel: Record<string, string> = {};
+  const inner = AROUND.test(key) ? els.filter(el => el.inside !== undefined) : [];
+  if (inner.length) {
+    const alone = inner.filter(el => !el.inside).length;
+    if (alone) return { ok: false, message: `saved ${saved}, but ${alone} of ${inner.length} inner ${role} element(s) have no ${role} element around them, so the value is lost there` };
+    // The visitor page holds pictures of later screens only: there none is visible without the look either.
+    if (before.some(el => el.visible) && !els.some(el => !inner.includes(el) && el.visible)) return { ok: false, message: `saved ${saved}, but no ${role} element around the inner ones is visible` };
+  }
   const rows = els.flatMap(el => {
+    if (inner.includes(el)) return [{ el, want: prop === "translate" ? "none" : "0px", drawn: drawnOf(check, el, v) }];
     let want = check.want(v, el, c);
     if (want === undefined) return [];
     const id = `${el.n}${el.pseudo}`;
@@ -1584,6 +1637,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
   if (typeof targets === "string") return targets;
   return targets.filter(el => {
     if (el.only && !el.only.includes(key)) return false;
+    if (key === "place.content_align" && el.role && frameDrawn(el.role, key)) return !!el.only;
     if (el.role && indexedField(el.role, key)?.scope === "funnel") return el.item !== undefined;
     if (key === "box.fit") return Object.hasOwn(el.css, "object-fit");
     if (key === "box.overlay.height" || key === "box.overlay.stop") return !!el.only && el.pseudo === "::before";
@@ -1613,6 +1667,9 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     results.set(key, { ok: false, message: previous?.ok === false ? previous.message + " / " + message : message });
   };
   const arg = measureArgs(role, [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))].filter(p => !markupProps.includes(p)));
+  if (frameDrawn(role.id, "place.content_align")) {
+    arg.elements.push({ part: "frame", selector: ".lg-frame-header .lg-header-inner", pseudo: "", only: ["place.content_align"], props: ["justify-content"] });
+  }
   const variantPart = arg.elements.find(e => e.only?.includes("place.variant"))?.part;
   for (const key of markupKeys) {
     const field = indexedField(role.id, key), check = checkOf(key)!;
@@ -1729,16 +1786,20 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     ["box.backdrop_blur"],
     // A row, margins and borders can shrink a nested width (including a generated grid child).
     ["size.width"],
+    ...(["group_box", "info_card", "info_card_text", "chart_label"].includes(role.id) ? [["size.min_height"]] : []),
+    ...(role.id === "list_icon" ? [["text.scale"]] : []),
     ["place.bleed"],
     ["state.stuck.above", "state.stuck.min_height", "state.stuck.pad_y", "state.stuck.left", "state.stuck.right",
       "state.stuck.below", "state.stuck.max_width"],
     ["box.visible"],
+    // The frame writes these on the properties of size.min_height and size.max_width.
+    ["size.row_height", "size.row_width"],
     ["state.no_step.visible"],
     ...markupKeys.map(key => [key]),
     ...keys.filter(key => checkOf(key)?.needs).map(key => [key]),
   ];
   const roundOf = (k: string): number => {
-    const extra = separate.findIndex(round => round.includes(k));
+    const extra = separate.map(round => round.includes(k)).lastIndexOf(true);
     if (extra >= 0) return 6 + extra;
     return k === "place.above" && separateAbove ? 4 : k === "place.above" || k === AFTER_KEY ? 1
       : k === "place.below" ? 2 : k.startsWith("box.pad.") || LATER.has(k) ? 3
@@ -1866,6 +1927,11 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
       // A successful redraw cannot prove a change if the state was unreachable on the original page.
       const before = elementsFor(key, original);
       if (typeof before === "string") { fail(key, `${missing}saved ${what}, but on the baseline ${before}`); continue; }
+      if (key === "box.visible" && v === false && frameDrawn(role.id, key) && !els.length) { // the frame leaves the element out
+        if (before.some(el => el.visible)) results.set(key, { ok: true, message: `${what}: ${before.length} element(s) gone from the page` });
+        else fail(key, `${what}: not visible without the look either, so the check proves nothing`);
+        continue;
+      }
       const members = frameItems(key);
       if (members && (before.length !== members.length || !members.every(m => before.some(el => el.item === m.index)) ||
         before.some((el, i) => el.item !== els[i]?.item || !drawnOf(check, el, v) || !drawnOf(check, els[i]!, v)))) {

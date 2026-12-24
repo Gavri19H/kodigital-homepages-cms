@@ -116,6 +116,20 @@ describe("quote progress settings", () => {
     }
   });
 
+  it.each([
+    ["no JSON", '{"counter":'], ["another shape", '["counter"]'],
+    ["one bad value", JSON.stringify({ counter: { hide_on: [], total: -1 }, sections })],
+  ])("a stored record that can't be read (%s) is named and never replaced", async (_name, json) => {
+    sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (17, 'progress', ?)").run(json);
+    const answers = [await admin.request(url(), {}, bindings)];
+    for (const tag of [undefined, "*"]) answers.push(await put({ counter: { hide_on: [welcome] } }, quoteId, tag));
+    for (const answer of answers) {
+      expect(answer.status).toBe(409);
+      expect(await answer.json()).toEqual({ error: "The stored progress settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." });
+    }
+    expect(sqlite.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 17 AND area = 'progress'").get()).toEqual({ json });
+  });
+
   it("keeps screens from another quote and pop-ups out of both hidden lists and segment assignments", async () => {
     for (const id of [foreign, popup]) {
       for (const body of [
@@ -573,6 +587,23 @@ it("keeps a conflicting manual segment edit visible so the operator can review i
 });
 
 // contract C12, L8b-02 — page Save retries the load, then saves an explicit counter edit with the eligible picks.
+// REQUESTS 3737: each form shows only some settings of its record; the inspector writes the others. A save here keeps them.
+it.each([
+  ["dyn_counter", { counter: { hide_on: [], bar_hide_on: [plan], total: 52, start_offset: 4, place: "header", format: "step_words", side: "right" } }],
+  ["dyn_sections", { sections: { ...sections, hide_on: [], count_current: false, look: "segments", gap_px: 6, corner_px: 3, label: "centred" } }],
+] as const)("%s: a screen hidden, saved, shown again and saved: every other setting is as before", async (style, before) => {
+  expect((await put(before)).status).toBe(200);
+  const key = style === "dyn_counter" ? "counter" : "sections", record = (before as Record<string, object>)[key];
+  for (const hidden of [true, false]) {
+    const editor = mountEditor(), block = editor.choose(style);
+    await ready(block);
+    screenChoice(block.querySelector("[data-l6-hide-on]")!, about, hidden);
+    editor.save.click();
+    await vi.waitFor(() => expect(block.querySelector("[data-l6-status]")!.textContent).toBe("Saved progress " + key + "."));
+    expect((await read()).settings).toEqual({ [key]: { ...record, hide_on: hidden ? [about] : [] } });
+  }
+});
+
 it("retries a failed screen list and keeps the inactive style's eligible picks when a screen becomes a pop-up", async () => {
   const mapped = { segments: [{ label: "Your plan", screens: [about, plan] }], hide_unmapped: true, hide_on: [welcome, plan] };
   expect((await put({ sections: mapped })).status).toBe(200);

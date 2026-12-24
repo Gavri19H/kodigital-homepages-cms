@@ -8,6 +8,7 @@ import { funnelColourCss } from "../../designs/colour";
 import { escapeHtml } from "../../../../editor/sanitize";
 import { sanitizeFrameInlineHtml } from "../../../../lib/inline-sanitizer";
 import { isSafeLinkUrl, splitLinked } from "../l2/shared/linked-words";
+import type { Looks } from "../../look/shape";
 import { registerDynOptionGroup, registerDynPublicRoute } from "../registry";
 import { hasLegalMarkup, matchLegalWords, readLegal, type LegalLink } from "./model";
 
@@ -15,6 +16,14 @@ type PublicRouteContext = Context<{ Bindings: Env; Variables: PublicSiteVariable
 
 function settings(value: unknown, node: Record<string, unknown>) {
   return readLegal(value, node, LEGAL_PAGE_TYPES, SAFE_HREF_RE);
+}
+
+/** Link colour and Link decoration can be stored as the look of the note's links instead (look role "link"). */
+const linkLook = (node: Record<string, unknown>) => (node.look as Looks | undefined)?.link ?? {};
+/** The settings the note is drawn with: a look without a line brings the old setting's keyboard outline too. */
+function drawnSettings(value: unknown, node: Record<string, unknown>) {
+  const result = settings(value, node);
+  return "code" in result || linkLook(node)["text.decoration"] !== "none" ? result : { ...result, decoration: "none" as const };
 }
 
 function legalRaw(node: Record<string, unknown>): unknown {
@@ -70,7 +79,7 @@ function richPreview(inner: string, links: readonly LegalLink[]): string {
 
 export function register(): void {
   registerDynOptionGroup({
-    lane: "legal", key: "legal", forTypes: ["LegalNote"], packs: ["legal"],
+    lane: "legal", key: "legal", forTypes: ["LegalNote"], packs: ["legal"], lookRole: "link",
     validate(value, node) {
       const result = settings(value, node);
       return "code" in result ? [result] : [];
@@ -79,7 +88,7 @@ export function register(): void {
     // never as literal tags. Plain copy keeps today's escaped text byte for byte.
     markup(value, node, html) {
       const raw = legalRaw(node);
-      const result = settings(value, node);
+      const result = drawnSettings(value, node);
       if ("code" in result) return html;
       // Legal notes can have inline links, linked words from an older TextBlock,
       // or disclosures. The script-free canvas does not load the links pack.
@@ -101,7 +110,7 @@ export function register(): void {
     previewMarkup(value, node, html, preview) {
       const result = settings(value, node);
       if ("code" in result) return html;
-      const styled = !preview?.runtime && !!(result.link_colour || result.decoration);
+      const styled = !preview?.runtime && !!(result.link_colour || result.decoration || Object.keys(linkLook(node)).length);
       const links = result.links ?? [];
       if (!styled && !links.some(link => link.to === "text_popup")) return html;
       const raw = legalRaw(node);
@@ -128,7 +137,7 @@ export function register(): void {
       return html.slice(0, start) + marked + html.slice(end);
     },
     serverAttrs(value, node) {
-      const result = settings(value, node);
+      const result = drawnSettings(value, node);
       const attrs: Record<string, string> = {};
       if ("code" in result) return attrs;
       if (result.link_colour) attrs["data-legal-link-colour"] = result.link_colour;

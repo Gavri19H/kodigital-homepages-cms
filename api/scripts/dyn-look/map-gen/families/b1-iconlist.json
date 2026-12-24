@@ -1,0 +1,3 @@
+{ "plan": "B1", "family": "iconlist", "version": 1, "rules": [
+  {"match": {"control": "^part-iconlist/style/space-between-icon-and-words$"}, "role": "body_text", "look_kind": "value", "look": ["place.gap"], "options": {}}
+] }

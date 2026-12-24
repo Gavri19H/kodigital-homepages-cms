@@ -76,6 +76,7 @@ it("groups every registered dynamic tile under its real catalogue entry while ke
   expect(SECTION_STUDIO_SCRIPT).toBe(script);
   expect(classic).toContain('id="lg-dependency-answers"');
   expect(classic + script).not.toMatch(/data-sample-questions|data-play-state|A card brings in shared fixes/);
+  expect(classic + script).not.toContain("visitors see the card there");
 });
 
 it("inserts the five catalogue tiles with the smallest validated option group, keeping independent inspector seeds", () => {
@@ -125,7 +126,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 function createSection(key: string) {
   return request<Entity>("POST", "/sections", { section_name: key, headline_text: key, activity: "quote_funnel", vertical: "finance",
-    content_json: { components: [{ type: "TwoButtonYesNo", question_id: key, internal_field: key, answer_type: "boolean" }] } });
+    content_json: { components: [{ type: "TwoButtonYesNo", question_id: key, internal_field: key, answer_type: "boolean" }, { type: "ContinueButton", question_id: "continue" }] } });
 }
 async function makeLive(shared: Entity, current: Entity) {
   const quote = await request<Quote>("POST", "/quotes", { quote_name: "Sample tools", activity: "quote_funnel", verticals: ["finance"] });
@@ -156,7 +157,7 @@ describe.skipIf(!hasSqlite)("the Studio modules with the real admin routes", () 
     const original = structuredClone(ui.studio.state().content);
     await makeLive(await createSection("entry"), section);
     ui.get('#lg-add-recent-panel [data-part-id="part-card"]').click();
-    const notice = "This screen is live in 1 funnel. A card brings in shared fixes. Add it?";
+    const notice = "This screen is live in 1 funnel. Once you save, visitors see the card there. Add it?";
     await vi.waitFor(() => expect(ui.confirm).toHaveBeenCalledWith(notice));
     expect(ui.studio.state().content).toEqual(original);
 

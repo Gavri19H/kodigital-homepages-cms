@@ -1,3 +1,4 @@
+import { logoHintCss } from "../src/admin/leadgen/sections-handlers";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type {
@@ -12,7 +13,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const themes = [
@@ -93,6 +94,7 @@ describe.skipIf(!hasSqlite)("L2-14 saved-funnel previews", () => {
       const quote = await request<Quote>("POST", "/quotes", { quote_name: theme.name, funnel_name: theme.name + " plan",
         activity: "quote_funnel", verticals: ["finance"] }, 201);
       const funnel = quote.funnels[0]!;
+      await markOlderEngine(db, funnel.public_id); // only the counter theme's funnel is a newer-engine one here; a new funnel is born there
       const variant = funnel.variants[0]!;
       const shared = await section(slug, "Welcome to " + theme.name);
       await request("POST", "/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: shared.id }] }, 201);
@@ -187,7 +189,7 @@ describe.skipIf(!hasSqlite)("L2-14 saved-funnel previews", () => {
     // sheet (its values hold no "<", so the visitor's "\3c " escape leaves the text equal). A classic page has none.
     const dynSheet = livePage.getElementById("lg-dyn-theme")?.textContent ?? "";
     expect(dynSheet === "").toBe(theme.name !== "Midnight");
-    expect(preview.css).toBe(frameSheets[0]!.textContent + dynSheet);
+    expect(preview.css).toBe(frameSheets[0]!.textContent + dynSheet + logoHintCss); // the editor's own "No logo" hint
     expect(preview.css).toContain("--lg-role-page_background:" + target.background);
     expect(preview.css).toContain("--lg-role-brand_primary:" + target.brand);
 

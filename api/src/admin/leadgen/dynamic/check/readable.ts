@@ -2,6 +2,7 @@ import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import { contrastRatioAA, editorThemeJson, resolveTokens, validateTheme, WCAG_AA_MIN_CONTRAST } from "../../../../public/leadgen/designs/theme";
 import { parseJsonColumn } from "../../offers-handlers";
 import { fixUrl } from "./fix-links";
+import { savedThemeOf } from "./saved-theme";
 import { isRecord, walkNodes, type CheckContext, type CheckFinding, type CheckModel, type CheckRule } from "./traps";
 
 interface VariantTheme {
@@ -22,7 +23,7 @@ function variantThemes(db: D1Database, quoteId: number) {
     ORDER BY f.id, v.variant_label, v.id`).bind(quoteId).all<VariantTheme>();
 }
 
-function tokensForContrast(row: VariantTheme) {
+async function tokensForContrast(row: VariantTheme, cache?: KVNamespace) {
   // readFunnelV25State and computeVariantV25Problems, quotes-handlers.ts
   // at f7384aae:7838-7842,8312-8355. Only a validated override palette participates.
   // S2-R7: looks / the engine marker are not theme data (a looks-only funnel has no theme to check).
@@ -33,11 +34,12 @@ function tokensForContrast(row: VariantTheme) {
   const overridesTheme = override && isRecord(override.palette) ? { palette: override.palette } : null;
 
   // Same v2.5 data gate and variant design as the publish lint at :8364-8378.
-  if (theme === null && overridesTheme === null) return null;
-  return resolveTokens(getFunnelDesign(row.funnel_design_id), theme, overridesTheme);
+  const saved = await savedThemeOf(cache, parseJsonColumn(row.theme_json), frame);
+  if (theme === null && overridesTheme === null && saved === null) return null;
+  return resolveTokens(getFunnelDesign(row.funnel_design_id), theme, overridesTheme, saved);
 }
 
-export const timerReadable: CheckRule = async (model, { db }) => {
+export const timerReadable: CheckRule = async (model, { db, cache }) => {
   const timers: { variant: string | null; section: string; qid?: string; partKey: string }[] = [];
   for (const { variant, section, nodes } of model.screens) {
     let ordinal = 0;
@@ -56,7 +58,7 @@ export const timerReadable: CheckRule = async (model, { db }) => {
     // Shared placements have no variant and can be seen in every active version of this quote.
     const placed = timers.filter(timer => timer.variant === null || timer.variant === row.variant);
     if (!placed.length) continue;
-    const tokens = tokensForContrast(row);
+    const tokens = await tokensForContrast(row, cache);
     if (!tokens) continue;
     // timer/model.ts:3-9,41-43 stores the timer ID (K7b-15) and look (K7b-33) but no colour roles.
     // timer/render.ts:4-7 uses the catalogue's Text and Cards and pop-ups roles.
@@ -79,14 +81,14 @@ type TextFinding = Omit<CheckFinding, "level"> & { level: "warning" | "ok"; fix_
 
 // Studio also shows a positive verdict. Publish already checks these exact pairs
 // in computeVariantV25Problems (quotes-handlers.ts:8376–8395).
-export async function textReadable(model: CheckModel, { db }: CheckContext): Promise<TextFinding[]> {
+export async function textReadable(model: CheckModel, { db, cache }: CheckContext): Promise<TextFinding[]> {
   if (!model.screens.length) return [];
   const variants = new Set(model.screens.map(screen => screen.variant));
   const findings: TextFinding[] = [];
   const { results } = await variantThemes(db, model.quote.id);
   for (const row of results) {
     if (!variants.has(null) && !variants.has(row.variant)) continue;
-    const tokens = tokensForContrast(row);
+    const tokens = await tokensForContrast(row, cache);
     if (!tokens) continue;
     const theme = { rule: "text_readable", key: `text_readable.${row.variant}`, level: "warning", message: "" } as const;
     const base = { ...theme, theme_context: `${row.funnel_name} · ${row.variant_label}`,

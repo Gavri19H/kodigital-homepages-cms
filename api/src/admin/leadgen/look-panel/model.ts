@@ -5,12 +5,14 @@
 // stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { indexedField, isRowMembership } from "../../../public/leadgen/look/binding-fields";
-import { MAP_ROWS, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
-import { lookSpecOf } from "../../../public/leadgen/look/project";
+import { MAP_ROWS, columnReadRow, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
+import { motionChoices, motionPlayed } from "../../../public/leadgen/look/motion-played";
+import { exclusivePartners, lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
+import type { LookChanges } from "../../../public/leadgen/look/save";
 import {
   LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
-  type LookGroup, type LookScope, type LookSpec, type LookValues, type RoleId, type StateName,
+  type LookGroup, type LookScope, type LookSpec, type LookValue, type LookValues, type RoleId, type StateName,
 } from "../../../public/leadgen/look/shape";
 
 /** How one look value is edited. `number.text`: stored as "<n><unit>" text ("24px", "50%", "1.3x"), else a number. */
@@ -32,7 +34,116 @@ export interface LookPanelPreset {
 }
 export interface LookPanelTab { group: LookGroup; label: string; keys: LookPanelKey[]; presets: LookPanelPreset[] }
 /** One element kind's look: its tabs in fixed order; `states` = the states its role file declares. */
-export interface LookPanelRole { role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[] }
+export interface LookPanelRole {
+  role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[];
+  /** Key → the keys that are the same choice in another form (shape.v2.json exclusive_pairs), without "@desktop". */
+  rivals: Record<string, readonly string[]>;
+  /** @deprecated Older callers may still supply step values. The panel ignores them. */
+  drawn?: Record<string, Record<string, LookValues>>;
+  /** Funnel scope, whose values hold every level: what the funnel itself stores, and what the levels below draw. */
+  levels?: ShadowLevels;
+}
+
+/** A level's stored look and the look below it. `steps`: the numbers of each shadow step. `cards`: the numbers the funnel's own
+ *  Cards shadow draws, on every width, in the place of what is below. `was`: the level's own step a number took the place of in this visit.
+ *  `stored`: the level's own look as last read from the server; an edit of this visit is taken back to it. */
+export interface ShadowLevels {
+  own: LookValues; below: LookValues; steps: Record<string, LookValues>; cards?: LookValues; was?: Record<string, LookValue>; stored?: LookValues;
+}
+
+/** The numbers of the design's shadow steps: a card's own chips. */
+export const SHADOW_STEPS = MAP_ROWS.find(row => row.control === "part-card/style/shadow")!.options as Record<string, LookValues>;
+
+/** Everything one edit of a shadow value changes (null = taken away); undefined for another key. Over a step of a level below, a
+ *  number is stored whole: the others from the shadow drawn now, and "own" in the step's place, so that the page draws the numbers.
+ *  Reset of something of this visit gives the stored value back; else a number gets the value below it back; when none differs any more, the numbers and the mark go. A step replaces both.
+ *  Runs in the browser too (embedFn): ES5, nothing from outside. */
+export function shadowEdit(key: string, value: any, levels: ShadowLevels): Record<string, any> | undefined {
+  var at = /^box\.shadow\.(step|x|y|blur|spread|colour)(@\w+)?$/.exec(key);
+  if (!at) return undefined;
+  var STEP = "box.shadow.step", size = at[2] || "", mark = STEP + size, out: Record<string, any> = {};
+  var own: Record<string, any> = levels.own, below: Record<string, any> = levels.below, steps = levels.steps;
+  var names = ["x", "y", "blur", "spread", "colour"].map(function (name) { return "box.shadow." + name; });
+  var was: Record<string, any> = levels.was = levels.was || {}, marked = own[mark] === "own", over = steps[below[mark]] || steps[below[STEP]];
+  /** What this size draws without its own number. */
+  function under(name: string, end: string): any {
+    var line = steps[own[STEP + end]] || (own[STEP + end] === "own" && steps[was[STEP + end]]) || (!end && levels.cards) || (!levels.cards && steps[below[STEP + end]]);
+    if (line || !end) return (line || below)[name];
+    if (!levels.cards && below[name + end] !== undefined) return below[name + end];
+    return own[STEP] === "own" ? own[name] : under(name, "");
+  }
+  var stored: Record<string, any> | undefined = levels.stored, back = !!stored && value === null && own[key] !== undefined && own[key] !== stored[key];
+  out[key] = back && stored![key] !== undefined ? stored![key] : value;
+  if (key === mark) {
+    if (back) names.forEach(function (name) { if (own[name + size] !== stored![name + size]) out[name + size] = stored![name + size] ?? null; });
+    else if (marked) names.forEach(function (name) { if (own[name + size] !== undefined) out[name + size] = null; });
+    delete was[mark];
+  } else if (value !== null) {
+    if (marked) return out;
+    if (!over) {
+      // Cards hid the theme's values for one width; five numbers of the funnel's own in its place go on hiding them.
+      if (levels.cards && !size && names.every(function (name) { return name === key || own[name] !== undefined; })
+        && Object.keys(below).some(function (name) { return /^box\.shadow\..*@/.test(name); })) out[mark] = "own";
+      return out;
+    }
+    names.forEach(function (name) {
+      var full = name + size, rest = under(name, size);
+      if (full !== key && own[full] === undefined && rest !== undefined) out[full] = rest;
+    });
+    if (own[mark] !== undefined) was[mark] = own[mark];
+    out[mark] = "own";
+  } else if (back) {
+    if (stored![key] === undefined && marked) out[key] = under(key.slice(0, key.length - size.length), size) ?? null;
+    // Nothing of this visit is left in what is drawn: the record is the stored one again, without the numbers filled in.
+    if (names.every(function (name) {
+      var full = name + size, now = full === key ? out[key] : own[full], before = stored![full];
+      return before !== undefined ? now === before : now === undefined || now === null || now === under(name, size);
+    })) names.concat(STEP).forEach(function (name) {
+      var full = name + size;
+      if (own[full] !== stored![full]) out[full] = stored![full] ?? null; else delete out[full];
+    });
+  } else if (marked) {
+    if (over) out[key] = under(key.slice(0, key.length - size.length), size);
+    if (out[key] === undefined) out[key] = null;
+    if (names.every(function (name) {
+      var full = name + size, now = full === key ? out[key] : own[full];
+      return over ? now === under(name, size) : now === undefined || now === null;
+    })) {
+      names.forEach(function (name) { out[name + size] = null; });
+      out[mark] = was[mark] || null;
+      delete was[mark];
+    }
+  } else if (levels.cards && !size && own[key] === undefined && !(stored && (stored[key] !== undefined || stored[mark] !== undefined))) {
+    // The Cards shadow goes, and with it the single numbers the funnel stored on it: alone they would draw a halo.
+    delete levels.cards;
+    var left = levels.stored = Object.assign({}, stored);
+    names.forEach(function (name) { if (own[name] === undefined) out[name] = null; }); // all of them came from Cards
+    ["", "@phone", "@desktop"].forEach(function (end) {
+      var held = names.filter(function (name) { return own[name + end] !== undefined; });
+      if (held.length < 5 && own[STEP + end] === undefined) held.forEach(function (name) {
+        out[name + end] = null;
+        delete left[name + end]; // gone for good: a later edit is not taken back to it
+      });
+    });
+  }
+  return out;
+}
+
+/** The same for a save that does not come from the panel (a copied look, "Use for whole funnel"): its numbers get what their
+ *  size needs. A save that names the step itself stays as it is, and so does what the panel only took back. */
+export function shadowChanges(changes: LookChanges, levels: ShadowLevels, takenBack: readonly string[] = []): LookChanges {
+  const out: LookChanges = {}, own = { ...levels.own }, at = { ...levels, own };
+  for (const [key, value] of Object.entries(changes)) {
+    const size = key.slice(key.split("@")[0]!.length);
+    const edit = !takenBack.includes(key) && !Object.hasOwn(changes, "box.shadow.step" + size) && shadowEdit(key, value, at);
+    for (const [k, v] of Object.entries(edit || { [key]: value })) {
+      if (k !== key && Object.hasOwn(changes, k)) continue;
+      out[k] = v;
+      if (v === null) delete own[k]; else own[k] = v;
+    }
+  }
+  return out;
+}
 
 export const LOOK_TABS: readonly { group: LookGroup; label: string }[] = [
   { group: "box", label: "Box" }, { group: "text", label: "Text" }, { group: "size", label: "Size" },
@@ -123,9 +234,22 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
   return null;
 }
 
+/** A movement's choices, less those nothing plays there. */
+function playedOnly(role: RoleId, key: string, control: LookControl): LookControl {
+  if (control.kind === "select") return { ...control, options: motionChoices(role, key, control.options) };
+  if (control.kind !== "switch") return control;
+  const alts = control.alts.map(alt => playedOnly(role, key, alt)).filter(alt => alt.kind !== "select" || alt.options.length > 0);
+  // Two lists of one value are one list to a person.
+  return alts.every(alt => alt.kind === "select") ? { kind: "select", options: alts.flatMap(alt => alt.options) } : { kind: "switch", alts };
+}
+
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
   if (!lookKeyOffered(role, key)) return false;
+  if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
+  // The sticky row's class says "Keep on top is on", not "stuck right now": a size holds from the start, as the old fields do, a colour would
+  // show before anybody scrolls, and the row has no tick. ponytail: goes when the page marks what is really stuck (S0 row 3521, ST-152).
+  if (role === "progress_row" && key.startsWith("state.stuck.") && !/\.(above|min_height|pad_y)$/.test(key)) return false;
   const spec = lookSpecOf(key);
   if (typeof spec === "object" && spec.reader === "markup") {
     const base = parseLookKey(key)!.base;
@@ -158,7 +282,9 @@ function tabKeys(role: RoleId, group: LookGroup, scope: LookScope): string[] {
 function presetsOf(role: RoleId, rows: readonly MapRow[]): Map<LookGroup, LookPanelPreset[]> {
   const out = new Map<LookGroup, LookPanelPreset[]>();
   const seen = new Set<string>();
-  for (const row of rows) {
+  for (const stored of rows) {
+    // The Cards settings only read into the Column's look (columnReadRow); their steps are still the Column's chips.
+    const row = columnReadRow(stored) ?? stored;
     if (row.kind !== "look" || row.role !== role || row.look_kind !== "preset") continue;
     const desk = (values: LookValues) => row.desktop
       ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k.endsWith(DESKTOP) ? k : k + DESKTOP, v])) : { ...values };
@@ -229,7 +355,7 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
       const spec = hit && lookSpecOn(hit.spec, role); // v2: a per-role value (enum_per_role) as this role's choices
       // One element, several parts: each part offers only the drawings its own rows hold (ST-184). Its other settings stay.
       const values = key === "place.variant" && rows !== MAP_ROWS ? new Set(rows.filter(r => r.kind === "look" && r.role === role).flatMap(r => Object.values(r.options).flatMap(o => o[key] ?? []))) : undefined;
-      const full = spec && lookControl(spec);
+      const every = spec && lookControl(spec), full = every && key.startsWith("motion.") ? playedOnly(role, key, every) : every;
       const control = values && full?.kind === "select" ? { ...full, options: full.options.filter(v => values.has(v)) } : full;
       if (values?.size === 0) return [];
       return hit && control ? [{ key, label: hit.label, control }] : [];
@@ -241,5 +367,6 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
     return { group, label, presets: chips, keys: keys.map(k => ({ ...k, label: named(k) })) };
   });
   const states = STATE_NAMES.filter(name => Object.hasOwn(def.states ?? {}, name));
-  return { role, label: def.label, states, tabs };
+  const rivals = Object.fromEntries(tabs.flatMap(tab => tab.keys.flatMap(k => exclusivePartners(k.key).length ? [[k.key, exclusivePartners(k.key)]] : [])));
+  return { role, label: def.label, states, tabs, rivals };
 }

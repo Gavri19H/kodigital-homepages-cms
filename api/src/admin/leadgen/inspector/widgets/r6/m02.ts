@@ -191,7 +191,7 @@ registerInspectorWidget({
     var node = selected && selected.question_id && view.record && selected.question_id === view.record.question_id ? selected : view.record;
     return node ? inspector.collect(node).record : null;
   }
-  function m02Use(slot) {
+  function m02Use(slot, today) {
     var view = slot.m02;
     var target = m02Target(view);
     if (!target) return;
@@ -206,6 +206,9 @@ registerInspectorWidget({
       return;
     }
     var kind = view.name.toLowerCase();
+    var press = window.__LG_INSPECTOR__.pressFunnelLook;
+    if (!today && press && press({ entry: view.entry, id: part.question_id, look: look, name: kind,
+      say: function (text) { m02Note(view, text); } }, function () { m02Use(slot, true); })) return;
     if (!window.confirm('Use this look for every ' + kind + ' in ' + target.name + '? Parts that set their own look keep it.')) return;
     m02Note(view, 'Saving…');
     m02Request('quote=' + encodeURIComponent(target.quote_id), {

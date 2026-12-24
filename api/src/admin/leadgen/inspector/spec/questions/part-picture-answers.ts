@@ -61,6 +61,7 @@ const bindings: Record<ControlId, Binding> = {
   [upload]: widget(upload, "ai-pictures", imageFields),
   [matches]: widget(matches, "ai-pictures", imageFields),
   [control("answers-come-from")]: vehicleSource(entry),
+  [control("question-label")]: field("props.label", "presets.ts labelLine", { absentOption: "" }),
   [control("help-line-under-the-answers")]: field("props.helper", "ui-section-studio.ts:477", { absentOption: "" }),
   [control("answer-order")]: field("props.dyn.answer_order.order", "K5a-01", {
     valueMap: choices({ "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }), seed: "drawn",
@@ -136,7 +137,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
   [control("style/picture-shape")]: field("dyn.card_look.picture", "dynamic/l5/card-look.ts:5", {
     owner: "theme", absentOption: "Square",
-    valueMap: choices({ Square: "square", Rounded: "rounded", Round: "round", "Round, rising above": "round_pop" }),
+    valueMap: choices({ Square: "square", Rounded: "rounded", Round: "round", Raised: "round_pop" }),
   }),
   [control("label-style")]: field("dyn.card_look.label", "dynamic/l5/card-look.ts:6", {
     owner: "theme", absentOption: "Plain", valueMap: choices({ Plain: "plain", Pill: "pill", Band: "band" }),

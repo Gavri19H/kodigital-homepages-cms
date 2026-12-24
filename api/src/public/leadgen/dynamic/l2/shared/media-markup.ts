@@ -65,7 +65,9 @@ export function mediaCss(includeTiles = false, classic = false): string {
   // answer button does not inherit the page font, so the theme font is passed on.
   const sidePhoto = `${sides}:where(:not([data-r6-answer-look]))`;
   const row = `${sidePhoto} > [data-lg-choice]:has(> ${picture})`;
-  const iconRow = `${sides}[data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc)`;
+  // "Picture on the right" has columns of its own (choice-look-css.ts).
+  const iconSides = `${sides}:where(:not([data-l2-look="picture_right"]))`;
+  const iconRow = `${iconSides}[data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc)`;
   const sideRules = classic ? "" : `
 ${group}[data-l2-size=l]{--lg-picture-size:${sidePicturePixels("l")}px}
 ${group}[data-l2-size=xl]{--lg-picture-size:${sidePicturePixels("xl")}px}
@@ -81,8 +83,8 @@ ${sidePhoto}[data-l2-bleed] > [data-lg-choice] > ${picture}{margin:0}
 ${sidePhoto}[data-l2-place=right] > [data-lg-choice] > ${picture}{margin-left:auto}
 ${iconRow}{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-content:center;row-gap:.2rem}
 ${iconRow} > ${media}{grid-area:1/1/3/2}
-${sides}[data-l2-place=right][data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc){grid-template-columns:minmax(0,1fr) auto}
-${sides}[data-l2-place=right][data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc) > ${media}{grid-area:1/2/3/3}
+${iconSides}[data-l2-place=right][data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc){grid-template-columns:minmax(0,1fr) auto}
+${iconSides}[data-l2-place=right][data-component-type="IconCardAnswerGrid"] > .lg-card[data-lg-choice]:has(> .lg-card-desc) > ${media}{grid-area:1/2/3/3}
 `;
   const css = sizes + `
 ${placed} > ${choice} {display:flex;flex-direction:row;align-items:center}

@@ -10,7 +10,7 @@ import fixture from "./fixtures/dyn-look-map-list.json";
 // 4455c8bf, excluding _template.json. Per file: total, empty binding.path, empty binding.owner.
 const BASE = {
   "part-addon-offer": [24, 8, 5], "part-address": [24, 11, 7], "part-amount": [25, 13, 7],
-  "part-answer-toast": [17, 16, 15], "part-answers-table": [2, 2, 0], "part-bars-chart": [29, 11, 5],
+  "part-answer-toast": [17, 16, 15], "part-answers-table": [2, 2, 0], "part-bars-chart": [30, 11, 5], // 29 and part-bars-chart/animation/all-bars-take
   "part-beforeafter": [28, 8, 5], "part-button": [29, 10, 7], "part-car": [38, 15, 7],
   "part-card": [32, 12, 8], "part-checkout": [19, 8, 7], "part-choice": [49, 18, 9],
   "part-columns": [18, 9, 5], "part-contact": [17, 9, 6], "part-create-account": [14, 14, 0],
@@ -18,7 +18,7 @@ const BASE = {
   "part-divider": [15, 7, 5], "part-dropdown": [26, 13, 7], "part-email": [33, 11, 7],
   "part-exit-offer": [13, 5, 1], "part-foldout": [18, 8, 5], "part-free-text": [32, 11, 7],
   "part-get-app": [13, 8, 6], "part-grid": [20, 9, 5], "part-group": [24, 12, 7],
-  "part-headline": [22, 12, 5], "part-highlight": [30, 17, 8], "part-iconlist": [20, 9, 5],
+  "part-headline": [22, 12, 5], "part-highlight": [30, 17, 8], "part-iconlist": [21, 9, 5],
   "part-in-page-progress": [22, 8, 6], "part-legal": [18, 8, 5], "part-line-chart": [38, 8, 5],
   "part-loading-steps": [26, 10, 5], "part-multi-select": [48, 18, 14], "part-name": [24, 10, 7],
   "part-number": [44, 11, 7], "part-phone": [23, 11, 7], "part-picture": [26, 12, 6],
@@ -31,7 +31,7 @@ const BASE = {
   "part-timer": [20, 9, 5], "part-trust": [28, 9, 5], "part-yes-no": [29, 11, 9],
   "part-zip": [23, 12, 7], "screen-settings": [21, 16, 1], "theme-charts": [8, 0, 0],
   "theme-fonts": [12, 5, 2], "theme-frame": [89, 46, 34], "theme-header": [21, 7, 4],
-  "theme-popups": [12, 1, 0], "theme-progress": [25, 8, 5],
+  "theme-popups": [12, 1, 0], "theme-progress": [26, 8, 5],
 };
 
 // BLOCKED draft headings resolved to catalogue ids once against 4455c8bf.
@@ -72,10 +72,11 @@ const ids = (controls: readonly CensusControl[]) => controls.map(c => c.control)
 const pathless = all.filter(c => !c.declared.path);
 const ownerless = all.filter(c => !c.declared.owner);
 
-it("joins all 1,714 unique catalogue controls to one row each and pins the three counts per file", () => {
+it("joins all 1,717 unique catalogue controls to one row each and pins the three counts per file", () => {
   expect(report.problems).toEqual([]);
-  expect(report.controls.size).toBe(1714);
-  expect(new Set(ids(all)).size).toBe(1714);
+  // 1,717: Width on desktop (S0 row 3153) and the icon list's gap (3147) are controls of their own.
+  expect(report.controls.size).toBe(1717);
+  expect(new Set(ids(all)).size).toBe(1717);
   expect(ids(all)).toEqual(fixture.controls);
   expect(MAP_ROWS.map(r => report.controls.get(censusKey(r))?.row)).toEqual(MAP_ROWS);
   expect(new Set(all.map(c => c.entry))).toEqual(new Set(Object.keys(BASE)));

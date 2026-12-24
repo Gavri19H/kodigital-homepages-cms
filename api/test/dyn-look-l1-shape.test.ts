@@ -321,7 +321,7 @@ describe("shape file and constants", () => {
 
   it("roles, G1 roles, state names and colour roles come from the shape", () => {
     expect(LOOK_ROLES).toEqual(ROLE_IDS);
-    expect(LOOK_ROLES).toHaveLength(53);
+    expect(LOOK_ROLES).toHaveLength(58);
     expect(new Set(LOOK_ROLES).size).toBe(LOOK_ROLES.length);
     expect(G1_ROLES).toEqual(RAW.g1_roles);
     for (const r of G1_ROLES) expect(LOOK_ROLES).toContain(r);
@@ -329,12 +329,12 @@ describe("shape file and constants", () => {
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 174 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 179 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(174);
-    expect(lookKeyCount()).toBe(174);
-    expect(RAW.count.total).toBe(174);
+    expect(KEYS).toHaveLength(179);
+    expect(lookKeyCount()).toBe(179);
+    expect(RAW.count.total).toBe(179);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;

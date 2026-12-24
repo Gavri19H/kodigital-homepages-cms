@@ -3,6 +3,7 @@
 // look rows point at look-shape keys, old stored values are read through the row (no stored conversion, A11), and a
 // look row's save never writes an engine key (CONTRACT §6 rule 4). Interface: draw-api v1 (draft 2026-12-17).
 import { existsSync, readFileSync } from "node:fs";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -49,7 +50,8 @@ export function parityProblems(rows: Row[], universe: string[]): string[] {
     if (!universe.includes(r.control)) out.push(`row for a control not in the catalogue: ${r.control}`);
     // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
-    if (!owned && !["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
+    // S0: a proven own save is complete without a look; the proof is of this very row (its hash).
+    if (!owned && !keepsOwnSave(r as unknown as Parameters<typeof keepsOwnSave>[0]) && !["look", "behaviour", "content"].includes(r.kind ?? "") && !(r.kind === "" && /^X20: /.test(r.why ?? ""))) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look" && !["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
     if (r.kind === "look" && (!r.role || !r.look?.length)) out.push(`look row without role/look keys: ${r.control}`);
     if (r.kind !== "look" && r.kind && !r.why) out.push(`${r.kind} row without why: ${r.control}`);
@@ -102,14 +104,25 @@ describe("dyn-look-s3-map", () => {
     it("planted: an empty kind without an X20 explanation is caught", () => {
       expect(parityProblems([{ control: "a", entry: "x", kind: "" }], ["a"])).toEqual(["row without kind: a"]);
     });
+    it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+      const control = "part-headline/style/more-placement/width-in-its-row", other = "part-headline/style/alignment";
+      const row = (JSON.parse(readFileSync(`${lookDir}map/part-headline.json`, "utf8")) as Row[]).find(r => r.control === control)!;
+      expect(parityProblems([row], [control])).toEqual([]);
+      expect(parityProblems([{ ...row, binding: { ...row.binding, path: "props.dyn.another" } }], [control])).toEqual([`row without kind: ${control}`]);
+      expect(parityProblems([{ ...row, control: other }], [other])).toEqual([`row without kind: ${other}`]);
+    });
     it("planted: a refiled row passes only with an owner in its why, and without a role", () => {
       const row = { control: "a", entry: "x", kind: "", role: "", why: "Changes the width. Not mapped yet. Owner: P03." };
       expect(parityProblems([row], ["a"])).toEqual([]);
       for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "button" }]) expect(parityProblems([{ ...row, ...bad }], ["a"]), JSON.stringify(bad)).toEqual(["row without kind: a"]);
     });
-    it("universe = 413 part controls + 20 theme controls (recount at 8f862743)", () => {
-      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(413);
+    it("universe = 415 part controls + 20 theme controls (413 at 8f862743, +1 the Icon list's space between icon and words, +1 Bars' All bars take)", () => {
+      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(415);
       expect(THEMES.reduce((n, e) => n + listed(e).length, 0)).toBe(20);
+      // P01: the other 15 spacing rows join the existing Headline and Text presets.
+      const spacing = PARTS.flatMap(rowsOf).filter(r => r.binding?.path === "props.dyn.spacing.space_above_below");
+      expect(spacing.filter(r => r.kind === "look" && r.look_kind === "preset").map(r => r.entry)).toEqual(PARTS);
+      expect(spacing.filter(r => r.role === "slot")).toHaveLength(15);
     });
     // X57: ids in i5-g1-unmapped.txt may stay kind-less until S0 empties that list at G2.
     const g1Open = new Set(readFileSync(process.env.LOOKS_I5_G1_UNMAPPED ?? `${lookDir}i5-g1-unmapped.txt`, "utf8")

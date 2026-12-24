@@ -7,6 +7,7 @@ import { loopsTestEndings } from "../l11/server/events";
 import { productOfferKeyListed, vaultList } from "../../../../leadgen/dyn-vault";
 import { control, enc, field, h, inInspector, linkHere, screens, select, type PageBody, type Scope } from "./context";
 import { fieldTag } from "./connector-field";
+import { OWN_KEY_NOTE } from "../l8/model";
 
 const screen = screens[2];
 
@@ -44,7 +45,7 @@ export async function connectionsPage(c: UiContext, scope: Scope): Promise<PageB
     const endpoint = "/api/admin/leadgen/dyn/vault/product_offer/" + enc(selected.id) + "/app_internal_key";
     const key = control(screen,tab,"App internal key");
     return { html:links + '<label>Product offer' + picker + '</label>' + field(key,
-      '<p data-key-state>' + (set ? "•••• set" : "No key set") + '</p><form id="p16-key"><input type="password" autocomplete="new-password" aria-label="App internal key" name="key" class="form-input">'
+      '<p class="form-help" id="p16-own-key" data-own-key>' + OWN_KEY_NOTE + '</p><p data-key-state>' + (set ? "•••• set" : "No key set") + '</p><form id="p16-key"><input type="password" autocomplete="new-password" aria-label="App internal key" aria-describedby="p16-own-key" name="key" class="form-input">'
       + '<button type="submit" class="btn btn-primary">' + (set ? "Replace" : "Save key") + '</button><output role="status"></output></form>'),
       panel:{ endpoint }, script:keyScript(jsonForScriptTag(endpoint)) };
   }

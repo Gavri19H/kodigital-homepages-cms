@@ -533,6 +533,8 @@ describeDb("P8 B3 (contract R6-1) — part (a): rendered Theme/Template chips ca
 interface PageState {
   hash: string;
   funnels: Array<{ public_id: string; name: string; active_variant_public_id: string }>;
+  /** What the tab keeps over a reload (sessionStorage). */
+  kept?: Record<string, string>;
 }
 
 function boardPage(fx: ThreeFunnelFixture, hash = ""): PageState {
@@ -1914,7 +1916,7 @@ describe("P8-1 F6 (contract R6-1) — every funnel-scoped URL in the three quote
 
     const exprs = funnelUrlExpressions(editor!);
     expect(exprs.length, "the editor island builds at least the one-Save base + the preset apply").toBeGreaterThanOrEqual(2);
-    expect([...new Set(exprs)], "every one of them resolves the target").toEqual(["saveTargetFunnelPublicId()"]);
+    expect([...new Set(exprs)].sort(), "every one of them resolves the target, or names the funnel the A/B tab is drawn for").toEqual(["abTabFunnelPublicId()", "saveTargetFunnelPublicId()"]);
     // The exact shape of rounds 3 and 5: the frozen editor-selected funnel
     // interpolated straight into a URL.
     expect(editor!.includes("encodeURIComponent(funnelPublicId)"), "the editor-default funnel id must never build a URL").toBe(false);
@@ -2047,6 +2049,8 @@ interface SeamHandle {
   clickHarmony(role: string, step: string): void;
   editRailControl(key: string, value: string): void;
   applyPreset(themeId: string): void;
+  /** Presses the button with these words in the question the page asks. */
+  answer(caption: string): void;
   // P8-1 F7: the Themes rail's OTHER preset button — funnel.ts's island wires
   // it (byId('lg-theme-ab-this')), so it is driven through the same seam.
   abThisTheme(themeId: string, percent: string): void;
@@ -2181,6 +2185,7 @@ function bootFunnelAndThemesIslands(
   const railListeners: Array<(ev: unknown) => void> = [];
   const saveListeners: Array<() => void> = [];
   const presetApplyListeners: Array<() => void> = [];
+  const made: Array<{ textContent: string; press?: () => void; [key: string]: any }> = []; // every element the page made, e.g. the buttons of a question
   const pickerListeners: Array<(ev: unknown) => void> = [];
   const docListeners: Record<string, Array<(ev: unknown) => void>> = {};
 
@@ -2255,7 +2260,8 @@ function bootFunnelAndThemesIslands(
       return null;
     },
     querySelectorAll: () => [],
-    createElement: () => ({ value: "", textContent: "", selected: false, children: [] as unknown[], appendChild(c: unknown) { (this.children as unknown[]).push(c); }, setAttribute() {} }),
+    createElement: () => (made[made.length] = { value: "", textContent: "", selected: false, children: [] as unknown[], appendChild(c: unknown) { (this.children as unknown[]).push(c); }, setAttribute() {},
+      addEventListener(_kind: string, fn: () => void) { this.press = fn; }, press: undefined as undefined | (() => void) }),
     createTextNode: (s: unknown) => ({ nodeValue: s === null || s === undefined ? "" : String(s) }),
     createEvent: () => ({
       type: "", detail: null as unknown,
@@ -2275,6 +2281,7 @@ function bootFunnelAndThemesIslands(
     // funnel.ts's fork path asks for the split with window.prompt (unchanged
     // by F7 — it is asked BEFORE any request, so a cancel writes nothing).
     prompt: () => promptReply,
+    sessionStorage: { getItem: (k: string) => page.kept?.[k] ?? null, setItem(k: string, v: string) { (page.kept ??= {})[k] = v; }, removeItem(k: string) { delete page.kept?.[k]; } },
   });
   (win["location"] as Record<string, unknown>)["reload"] = () => {};
   (win["location"] as Record<string, unknown>)["href"] = "";
@@ -2379,6 +2386,11 @@ function bootFunnelAndThemesIslands(
       presetSelect["value"] = themeId;
       for (const fn of presetApplyListeners) fn();
     },
+    answer(caption) {
+      const button = made.filter(node => node.textContent === caption).at(-1);
+      expect(button?.press, `the question offers "${caption}"`).toBeDefined();
+      button!.press!();
+    },
     abThisTheme(themeId, percent) {
       presetSelect["value"] = themeId;
       promptReply = percent;
@@ -2438,6 +2450,8 @@ describeDb("P8-1 F6 (contract R6-1) — DRIVEN: the Themes panel's writes and it
     await island.settle();
     island.applyPreset(fx.presetId);
     await island.settle();
+    island.answer("Replace it"); // funnel C has a whole theme of its own: Apply asks before it goes
+    await island.settle();
 
     // FAIL-BEFORE (measured in a real browser, 2026-08-03): this list was
     // [`${API}/funnels/${fx.funnelA}/theme`] — the editor's funnel.
@@ -2492,6 +2506,35 @@ describeDb("P8-1 F6 (contract R6-1) — DRIVEN: the Themes panel's writes and it
     // FAIL-BEFORE (measured): a SECOND PUT of the same value to the same funnel.
     expect(island.calls.filter((c) => c.method === "PUT" && c.url.endsWith("/theme")).map((c) => c.url), "Save re-sends nothing the rail already landed").toEqual(afterEdit);
     expect((await storedTheme(env, fx.funnelC))["typography"], "and the value is persisted").toEqual({ display_size: "xxl" });
+    sdb.close();
+  });
+
+  it("A/B ARM + OVERRIDE ON: Apply puts the version on the preset and keeps its own header and colours", async () => {
+    const { sdb, env } = newHarness();
+    const fx = await seedThreeFunnelBoard(env);
+    const exp = await json<{ public_id: string }>(await admin.request(`${API}/funnels/${fx.funnelA}/experiments`, jsonInit("POST", {}), env), "create experiment");
+    await json(await admin.request(`${API}/experiments/${exp.public_id}/start`, jsonInit("POST"), env), "start experiment");
+    const arm = await json<{ public_id: string }>(await admin.request(`${API}/variants/${fx.variantA}/fork`, jsonInit("POST"), env), "fork arm");
+    const own = { header: { brand_name: "Mine" }, theme: { palette: { accent: "success" } } };
+    await json(await admin.request(`${API}/variants/${arm.public_id}`, jsonInit("PUT", { frame_overrides_json: own }), env), "the version's own values");
+    const servedPage = await (await admin.request(`/admin/leadgen/quotes/${fx.quotePublicId}/edit?variant=${arm.public_id}`, {}, env)).text();
+    const page = boardPage(fx);
+    const island = bootFunnelAndThemesIslands(env, servedPage, fx.funnelA, arm.public_id, ["typography.display_size"], page, false);
+    await island.settle();
+    island.setThemeOverride(true);
+    island.applyPreset(fx.presetId);
+    await island.settle();
+    expect(island.calls.filter(c => c.method === "PUT").map(c => c.url)).toEqual([`${API}/variants/${arm.public_id}`]);
+    const stored = sdb.prepare("SELECT frame_overrides_json FROM leadgen_funnel_variants WHERE public_id = ?").get(arm.public_id) as { frame_overrides_json: string };
+    expect(JSON.parse(stored.frame_overrides_json)).toEqual({ ...own, theme_id: fx.presetId });
+    // The page loads again: the message says what stayed, and Undo puts back what the version held before.
+    expect(page.kept!["lg-quote-flash"]).toBe("lg-quote-ok|Preset applied. This version keeps its own header and colours.");
+    const again = bootFunnelAndThemesIslands(env, servedPage, fx.funnelA, arm.public_id, ["typography.display_size"], page, false);
+    await again.settle();
+    again.answer("Undo");
+    await again.settle();
+    const back = sdb.prepare("SELECT frame_overrides_json FROM leadgen_funnel_variants WHERE public_id = ?").get(arm.public_id) as { frame_overrides_json: string };
+    expect(JSON.parse(back.frame_overrides_json)).toEqual(own);
     sdb.close();
   });
 
@@ -2951,7 +2994,7 @@ function funnelOf(funnels: StructureFunnel[], publicId: string): StructureFunnel
   return f!;
 }
 
-describeDb("P8-1 F7 (contract R6-1) — DRIVEN: 'A/B this theme' forks the TARGET funnel's arm and cycles the TARGET funnel's experiment", () => {
+describeDb("P8-1 F7 (contract R6-1) — DRIVEN: 'A/B this theme' forks the TARGET funnel's arm and starts the TARGET funnel's experiment", () => {
   it("with another funnel targeted, every write lands on THAT funnel and the editor funnel's arm + experiment are untouched", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedThreeFunnelBoard(env);
@@ -2985,14 +3028,8 @@ describeDb("P8-1 F7 (contract R6-1) — DRIVEN: 'A/B this theme' forks the TARGE
     const newArm = cAfter.variants.find((v) => v.public_id !== fx.variantC);
     expect(newArm, "the target funnel gained the forked arm").toBeDefined();
 
-    expect(writes, "create+start the TARGET's test, fork the TARGET's arm, then the §16.2 stop -> edit -> start split cycle on THAT test").toEqual([
-      `POST ${API}/funnels/${fx.funnelC}/experiments`,
-      `POST ${API}/experiments/${cTest!.public_id}/start`,
+    expect(writes, "ONE request on the TARGET's arm: version, theme, shares and running test come together").toEqual([
       `POST ${API}/variants/${fx.variantC}/fork`,
-      `POST ${API}/experiments/${cTest!.public_id}/stop`,
-      `PUT ${API}/variants/${newArm!.public_id}`,
-      `PUT ${API}/variants/${fx.variantC}`,
-      `POST ${API}/experiments/${cTest!.public_id}/start`,
     ]);
     // Nothing in the whole click mentions the editor funnel or its arm.
     for (const w of writes) {
@@ -3573,6 +3610,10 @@ const ARM_STATE_SITES: ReadonlyArray<ArmStateSite> = [
     why: "the arm's OWN save payload — it is PUT to /variants/<the editor arm>, the one destination that is that arm by construction",
     gate: "none",
   },
+  // Apply on one version: read again from the server by the version's own id, never the island's copy. Which arm it is
+  // for, the preset Apply button below has decided by its gate before it calls themeOnVersion.
+  { fn: "versionIn", why: "the stored overrides of the version with this id, out of the quote just read", gate: "none" },
+  { fn: "versionSave", why: "the save of what was just read: with the picked theme, or as it was for Undo", gate: "none" },
   { fn: "", marker: "data-role-reset", why: "the anonymous role-reset click listener: the reset WRITE, gated by editorArmOwnsTarget()", gate: "required" },
   { fn: "", marker: "data-override-group", why: "the anonymous override-switch change listener: gated by overrideSwitchOfferable()", gate: "required" },
   {

@@ -1,4 +1,5 @@
 import { embedFn } from "../embed-fn";
+import { originalName } from "../../../leadgen/copy-name";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { defaultVisualProps } from "../../../public/leadgen/dynamic/l6/visual-model";
@@ -187,11 +188,20 @@ const otherNames: Readonly<Record<string, readonly string[]>> = {
   "part-text": ["Text legal note reassurance disclosure"],
   "part-picture": ["Image / Logo"],
   "part-beforeafter": ["Compare pictures", "Beforeafter"],
-  "part-divider": ["Spacer gap"],
-  "part-legal": ["Legal text", "Disclosure"],
-  "part-foldout": ["Foldout"],
+  "part-divider": ["Spacer gap", "Divider"],
+  "part-legal": ["Legal", "Legal text", "Disclosure", "Legal line"],
+  "part-foldout": ["Foldout", "Fold-out FAQ"],
+  // The names these parts had before the prototype's plain ones.
+  "part-headline": ["Headline"],
+  "part-subheadline": ["Subheadline"],
+  "part-picture-answers": ["Picture answers"],
+  "part-rating": ["Rating"],
+  "part-sticky": ["Sticky area"],
+  "part-iconlist": ["Benefits list"],
+  "part-trust": ["Logo strip"],
+  "part-highlight": ["Big stat"],
   "part-line-chart": ["Chart", "Charts", "Visual"],
-  "part-bars-chart": ["Chart", "Charts"],
+  "part-bars-chart": ["Chart", "Charts", "Bars chart"],
   "part-checkout": ["Paywall"],
 };
 
@@ -212,11 +222,11 @@ function searchRows(): SearchRow[] {
   const tiles = dynLibraryTiles();
   return parts.map(entry => {
     const seed = ADD_PART_TYPES[entry.id];
-    // A shared type's other views have their own names (e.g. Bars chart).
+    // A shared type's other views have their own names (e.g. Bar chart).
+    const aliases = [...(otherNames[entry.id] ?? [])];
     const tile = tiles.find(item => item.defaultType === seed?.type &&
       (entry.id === "part-line-chart" || entry.id === "part-checkout" ||
-        normalizeSearch(entry.name).startsWith(normalizeSearch(item.label))));
-    const aliases = [...(otherNames[entry.id] ?? [])];
+        [entry.name, ...aliases].some(name => normalizeSearch(name).startsWith(normalizeSearch(item.label)))));
     if (tile) aliases.push(tile.label, tile.dataName);
     return {
       entryId: entry.id, name: normalizeSearch(entry.name), aliases: aliases.map(normalizeSearch),
@@ -459,6 +469,7 @@ export const module: StudioModule = {
       if (inspector.openView) inspector.openView('part-answer-toast', node, {});
     }
     var accountForm = ${P14_ES5.registrationParts};
+    var originalName = ${embedFn(originalName)};
     function addAccount(button) {
       var components = studio.state().content.components;
       var form = accountForm(components);
@@ -467,7 +478,7 @@ export const module: StudioModule = {
         (function walk(nodes) {
           (nodes || []).forEach(function (node) {
             if (!node) return;
-            if (node.type === 'NameFieldsGroup' || (node.type === 'FreeTextQuestion' && /^(?:full_?name|first_?name|name)$/i.test(node.internal_field || ''))) has.NameFieldsGroup = true;
+            if (node.type === 'NameFieldsGroup' || (node.type === 'FreeTextQuestion' && /^(?:full_?name|first_?name|name)$/i.test(originalName(node.internal_field || '')))) has.NameFieldsGroup = true;
             if (node.type === 'EmailInputQuestion') has.EmailInputQuestion = true;
             var act = node.props && node.props.dyn && node.props.dyn.button_action;
             if (node.type === 'ContinueButton' && (!act || act.do === 'continue')) has.ContinueButton = true;
@@ -654,7 +665,7 @@ export const module: StudioModule = {
       if (check.section !== currentSection() || check.count === null || pendingCard) return;
       if (check.count === 0) { add(); return; }
       var message = 'This screen is live in ' + check.count +
-        (check.count === 1 ? ' funnel.' : ' funnels.') + ' A card brings in shared fixes. Add it?';
+        (check.count === 1 ? ' funnel.' : ' funnels.') + ' Once you save, visitors see the card there. Add it?';
       if (!dialog || typeof dialog.showModal !== 'function') {
         if (window.confirm(message)) add();
         return;

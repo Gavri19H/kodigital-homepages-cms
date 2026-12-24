@@ -137,7 +137,7 @@ const ruleEditorHtml = `
     <option value="all">Match ALL of these</option><option value="any">Match ANY of these</option>
   </select>
   <div data-l12-show-rows></div>
-  <button type="button" class="btn btn-sm btn-secondary" data-l12-show-add>+ Add condition</button>`;
+  <button type="button" class="btn btn-sm btn-secondary" data-l12-show-add>+ Condition</button>`;
 
 const ruleScript = `
   // dynamic/l12/flow-tab.ts:192–349 and 452–453. Each editor gets its own lookup for the
@@ -244,7 +244,21 @@ const ruleScript = `
           rule.querySelector('[name="' + name + '"]').getAttribute('aria-label') + ' - ' + screen.name);
       });
       if (saved) {
+        var offered = Array.prototype.some.call(fieldSelect.querySelectorAll('option'), function (option) { return option.value === saved.when; });
         selectSaved(fieldSelect, saved.when);
+        if (!offered) {
+          // The rule still runs for visitors and an answer nobody gave never meets it: said plainly, instead of standing there as a blank or unknown field.
+          var known = ruleFields.find(function (field) { return field.internal_field === saved.when; });
+          if (known) Array.prototype.forEach.call(fieldSelect.querySelectorAll('option'), function (option) { if (option.value === saved.when) option.textContent = known.label; });
+          var stale = document.createElement('p');
+          stale.className = 'form-help';
+          stale.setAttribute('role', 'note');
+          stale.setAttribute('data-l12-rule-stale', '');
+          stale.textContent = 'This condition can\\u2019t be met any more: its question '
+            + (known ? 'is not asked before this screen now' : 'was deleted') + '. Until you choose another field or remove it, this screen can stay hidden from visitors.';
+          rule.appendChild(stale);
+          fieldSelect.addEventListener('change', function () { stale.hidden = fieldSelect.value !== saved.when; });
+        }
         selectSaved(rule.querySelector('[name="rule_op"]'), saved.op);
       }
       syncRuleRow(rule, saved);
@@ -624,6 +638,12 @@ const progressScript = `
           Number.isSafeInteger(position.at) && position.at >= 0) return position;
     } catch (_) { /* A missing or unreadable hint falls back to the last step. */ }
   }
+  // As the save writes them (studio-records.ts progressWriteBody): new steps take over the screens that hide the bar.
+  function hiddenScreens(record, view) {
+    var counter = record.counter || {};
+    if (view.key === 'counter_hidden') return counter.hide_on || [];
+    return !view.separate && record.sections.hide_on || counter.bar_hide_on || counter.hide_on || [];
+  }
   function populateProgress(record, slot, ctx) {
     var view = viewFor(slot, ctx);
     if (!view.field) return;
@@ -641,8 +661,7 @@ const progressScript = `
       view.separate = !segments || !segments.length;
       view.group = view.key === 'counter_hidden' || view.separate ? 'counter' : 'sections';
       view.list = view.key === 'progress_hidden' && view.separate ? 'bar_hide_on' : 'hide_on';
-      var group = record[view.group] || {};
-      var hidden = group[view.list] || group.hide_on || [];
+      var hidden = hiddenScreens(record, view);
       chips(view, hidden.indexOf(view.id) === -1 ? '' : 'hide', ['', 'hide']);
     }
     view.ready = true;
@@ -652,7 +671,7 @@ const progressScript = `
     if (!view || !view.ready) return;
     if (view.key !== 'in_steps') {
       var group = record[view.group];
-      var hidden = group && (group[view.list] || group.hide_on) || [];
+      var hidden = hiddenScreens(record, view);
       if ((hidden.indexOf(view.id) !== -1) === (view.value === 'hide')) return;
       if (!group) group = record[view.group] = { hide_on: [] };
       // The first separate edit retains the bar visibility of every other screen.

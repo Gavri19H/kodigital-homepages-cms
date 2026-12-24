@@ -99,7 +99,7 @@ export function valuesOf(row: MapRow, captured = captures()): Values[] | string 
 let browser: Browser | undefined;
 const packs = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
 /** The page's own script of this name; a "__HASH__" name is answered with the built one. */
-const scriptOf = (name: string) => packs.get(name) ?? [...packs].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
+export const scriptOf = (name: string) => packs.get(name) ?? [...packs].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
 /** A page's own requests stay open, as in dyn-look-p05-asold.ts. Answered with "not found", a visitor page gives up on its visit
  *  after 3.2 seconds, shows its error notice and enters the screen again: a slow machine measured that, a fast one the page before. */
 const open = (route: Route) => /^(fetch|xhr|ping)$/.test(route.request().resourceType());
@@ -212,7 +212,7 @@ export const planted = { stay: false };
 const idOf = (root: string) => root === "body" ? "q_check7_1" : /"([^"]+)"/.exec(root)![1]!;
 /** The visitor page with the hook. The harness's screen of the parts opens for returning visitors only (a rule of its flow);
  *  that one rule is taken off here, or nobody could reach the screen. */
-const visitorPage = (html: string, roots: string[]) => html.replace(/(<script[^>]*id="lg-config"[^>]*>)([\s\S]*?)(<\/script>)/, (_all, open: string, json: string, close: string) => {
+export const visitorPage = (html: string, roots: string[]) => html.replace(/(<script[^>]*id="lg-config"[^>]*>)([\s\S]*?)(<\/script>)/, (_all, open: string, json: string, close: string) => {
   const config = JSON.parse(json), id = idOf(roots[0]!);
   // Read off the page: the config does not name a layout part (Card, Group), and holds one that sticks with the screen's rule.
   const before = html.slice(0, html.search(new RegExp(`<[a-z][^<>]*\\bdata-(question|lg-dyn)-id="${id}"`))), name = [...before.matchAll(/<section\b[^>]*\bdata-lg-section-id="([^"]+)"/g)].at(-1)?.[1];
@@ -239,11 +239,11 @@ async function reach(page: Page, roots: string[]) {
   return there;
 }
 /** The parts at `roots`, measured in every document given, at 390 and 1280. A part of the visitor page is measured on its own
- *  screen, a whole page on its first screen and on the screen of the parts. */
-export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>) {
+ *  screen, a whole page on its first screen and on the screen of the parts. `inPage` reads something else than the look properties. */
+export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>, inPage = measureInPage) {
   await openPages();
   const read = async (where: string, html: string) => {
-    const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(measureInPage, { roots, props: PROPS });
+    const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(inPage, { roots, props: PROPS });
     const visitor = where.startsWith("page ");
     shown.html = visitor ? visitorPage(html, roots) : html;
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
@@ -262,7 +262,18 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
   };
   return Object.fromEntries((await Promise.all(PLACES.flatMap(place => docs[place] === undefined ? [] : WIDTHS.map(width => read(`${place} ${width}`, docs[place]!))))).flat());
 }
-export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>) => measureDocs(roots, await drawFourPlaces(fixture, 390));
+/** The visitor page on the screen of the parts, with its scripts, for a case that types or clicks or needs real positions. */
+export async function onPage<T>(roots: string[], fixture: ReturnType<typeof lookFixture>, width: (typeof WIDTHS)[number], run: (page: Page) => Promise<T>, place: "page" | "play" = "page"): Promise<T> {
+  await openPages();
+  const shown = pages.get(`${place} ${width}`)!, { page } = shown, html = (await drawFourPlaces(fixture, 390))[place]!;
+  shown.html = place === "page" ? visitorPage(html, roots) : html;
+  await page.goto("https://p05.invalid/", { waitUntil: "load" });
+  await page.waitForTimeout(400);
+  await settled(page);
+  if (place === "page") await reach(page, roots);
+  return run(page);
+}
+export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>, inPage = measureInPage) => measureDocs(roots, await drawFourPlaces(fixture, 390), inPage);
 export async function closePages(): Promise<void> { await browser?.close(); browser = undefined; pages.clear(); await teardown(); }
 /** The same value, apart from the browser's rounding: a number may differ by a hundredth. */
 const NUMBER = /-?\d*\.?\d+(?:e-?\d+)?/g;

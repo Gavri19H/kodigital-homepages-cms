@@ -1,5 +1,5 @@
 // P05 W17 (PLAN-P05 §5.1, S0 line 1400): four counts over the map files as they stand. Each look row is in exactly one of
-// proven, listed or refiled; anything else is a mapped row that nothing proves, and exits 1.
+// proven, listed or refiled. A mapped row without proof exits 1. Proven own saves are counted separately.
 //
 //   P05_CLASSIFICATION=<behaviour-classification json> npx tsx scripts/dyn-look/map-gen/score.ts
 //   P05_STATE=<state folder> … score.ts --stop    exit 1 after two recorded runs without progress (PLAN-P05 §8)
@@ -7,9 +7,9 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { lookHeldControls, lookPanelKinds } from "../../../src/admin/leadgen/look-panel/model";
 import { MAP_ROWS } from "../../../src/public/leadgen/look/map/index";
-import { generate, landedRows, passes } from "./generate";
+import { generate, keepsOwnSave, landedRows, passes } from "./generate";
 
-const HEAD = ["run", "p05_looks", "p05_proven", "p05_listed", "p05_refiled", "candidates", "carried_unproven", "census_reds", "ri_hidden"];
+const HEAD = ["run", "p05_looks", "p05_proven", "p05_listed", "p05_refiled", "candidates", "carried_unproven", "census_reds", "ri_hidden", "p05_own_save"];
 function env(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set`);
@@ -19,13 +19,14 @@ function env(name: string): string {
 export function counts() {
   const file = JSON.parse(readFileSync(env("P05_CLASSIFICATION"), "utf8")) as { rows: { control: string; verdict: string }[] };
   const misfiled = new Set(file.rows.filter(r => r.verdict === "MISFILED-LOOK").map(r => r.control)), landed = landedRows();
-  const looks = MAP_ROWS.filter(r => r.kind === "look" || r.kind === "" || misfiled.has(r.control));
+  const looks = MAP_ROWS.filter(r => !keepsOwnSave(r) && (r.kind === "look" || r.kind === "" || misfiled.has(r.control)));
   const refiled = looks.filter(r => r.kind !== "look" && misfiled.has(r.control)).length;
   return {
     p05_looks: looks.length,
     p05_proven: looks.filter(r => r.kind === "look" && passes(r, landed)).length,
     p05_listed: looks.filter(r => r.kind === "" && !misfiled.has(r.control)).length,
     p05_refiled: refiled,
+    p05_own_save: MAP_ROWS.filter(r => keepsOwnSave(r)).length,
   };
 }
 
@@ -43,7 +44,9 @@ export function record(census = "-", run = new Date().toISOString().replace(/[-:
   const hidden = lookHeldControls(lookPanelKinds().map(k => k.role)).size;
   const file = join(env("P05_STATE"), "score.tsv");
   if (!existsSync(file)) appendFileSync(file, HEAD.join("\t") + "\n");
-  appendFileSync(file, [run, ...Object.values(c), candidates, carried, census, hidden].join("\t") + "\n");
+  // Append the separate count so historical runs keep the same census and progress columns.
+  const { p05_own_save, ...lookCounts } = c;
+  appendFileSync(file, [run, ...Object.values(lookCounts), candidates, carried, census, hidden, p05_own_save].join("\t") + "\n");
   return code;
 }
 

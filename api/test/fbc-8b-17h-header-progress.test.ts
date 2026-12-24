@@ -114,7 +114,7 @@ it("accounts for every catalogue control and gives each remaining dependency a l
   const pendingReasons = Object.fromEntries(Object.entries(spec.pendingReasons!).filter(([id]) => owned(id)));
   // K5 adds Brand name, Header row height, Counter total and Start offset. K1 adds two progress label colours.
   expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(21);
-  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(25);
+  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(26);
   // contract theme-progress Step names, L8b-42: bound to the sections.segments list (conductor ruling round 44).
   // P15 (integrator H2/H3/H4): Logo (incl. No logo) and the logo's screen-reader description have storage now.
   expect(pending).toEqual([]);
@@ -379,6 +379,90 @@ it("shows saved template settings on both screens and overrides only the chosen 
   expect(ui.client.collect(frame).changed).toBe(false);
   ui.check(look + "show-the-label-e-g-step-2-of-5", false);
   expect(ui.client.collect(frame).record).toEqual({ ...frame, progress: { show_label: false } });
+});
+
+it("says a setting follows the template only while the funnel stores no value of its own", () => {
+  const looks = { unmatched_presets: [look + "thickness"] };
+  for (const [progress, own, pressed] of [[{}, {}, ["Thick", "Follow the template"]], [{ thickness: "l" }, {}, ["Thick"]], [{}, looks, []]] as const) {
+    const ui = inspector();
+    const frame = { template: "centered", progress } as StoredFrameConfig;
+    const effective = effectiveFrame(frame).frame;
+    effective.progress.thickness = "l";
+    const boot = ui.document.createElement("script");
+    boot.setAttribute("id", "lg-quote-data");
+    boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effective, ...own } });
+    ui.document.body!.appendChild(boot);
+    ui.open("theme-progress", frame);
+    const row = ui.document.querySelector(`[data-insp-control="${look}thickness"]`)!;
+    expect([...row.querySelectorAll('[aria-pressed="true"]')].map(button => button.getAttribute("data-insp-option"))).toEqual(pressed);
+  }
+});
+
+it("under Width, says which fixed width is in force until the person picks a choice; the number for the computer stands below it", () => {
+  const ui = inspector(), id = look + "width", text = "In force: 430px on desktop. Content width on other screens.";
+  const frame = { template: "centered", progress: { style: "bar", width_desktop_px: 430 } } as StoredFrameConfig;
+  const boot = ui.document.createElement("script");
+  boot.setAttribute("id", "lg-quote-data");
+  boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effectiveFrame(frame).frame, unmatched_presets: [id], unmatched_notes: { [id]: text } } });
+  ui.document.body!.appendChild(boot);
+  ui.open("theme-progress", frame);
+  const row = ui.document.querySelector(`[data-insp-control="${id}"]`)!, line = row.querySelector("[data-insp-in-force]")!;
+  expect(row.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
+  expect([line.textContent, line.hidden]).toEqual([text, false]);
+  expect(ui.input(look + "width-on-desktop").value).toBe("430");
+  row.querySelector('[data-insp-option="Content width"]')!.click();
+  expect(line.hidden).toBe(true);
+  expect((ui.client.collect(frame).record as StoredFrameConfig).progress).toMatchObject({ width: "content" });
+});
+
+it("one save, the last pick counts: Content or Full empties the number typed before it, a number typed after it stays", () => {
+  const ui = inspector(), frame = { template: "centered", progress: { style: "bar" } } as StoredFrameConfig;
+  const number = () => ui.input(look + "width-on-desktop"), pick = (option: string) =>
+    ui.document.querySelector(`[data-insp-control="${look}width"] [data-insp-option="${option}"]`)!.click();
+  const type = (value: string) => { const box = number(); box.value = value; box.fire("input"); };
+  const progress = () => (ui.client.collect(frame).record as StoredFrameConfig).progress;
+  ui.open("theme-progress", frame);
+  type("500"); pick("Content width");
+  expect.soft(number().value).toBe("");
+  expect.soft(progress()).toEqual({ style: "bar", width: "content" });
+  type("500");
+  expect.soft(progress()).toEqual({ style: "bar", width: "content", width_desktop_px: 500 });
+  pick("Full width");
+  expect.soft(progress()).toEqual({ style: "bar", width: "full" });
+});
+
+it("a click beside the choices leaves the line about the width in force", () => {
+  const ui = inspector(), id = look + "width";
+  const frame = { template: "centered", progress: { style: "bar", width_desktop_px: 430 } } as StoredFrameConfig;
+  const boot = ui.document.createElement("script");
+  boot.setAttribute("id", "lg-quote-data");
+  boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effectiveFrame(frame).frame, unmatched_presets: [id], unmatched_notes: { [id]: "In force" } } });
+  ui.document.body!.appendChild(boot);
+  ui.open("theme-progress", frame);
+  const row = ui.document.querySelector(`[data-insp-control="${id}"]`)!;
+  row.click();
+  expect(row.querySelector("[data-insp-in-force]")!.hidden).toBe(false);
+});
+
+it("sends null for a setting put back to the theme, and shows the theme's own colour as the theme", async () => {
+  const id = header + "header-background";
+  const ui = inspector(), frame = { template: "centered", header: { background_role: "success" } } as StoredFrameConfig, write = vi.fn();
+  ui.client.records("frame", { read: () => frame, write });
+  ui.client.populate("theme-header", { id: "saved-theme" }, { owner: "theme" });
+  ui.input(id).value = "Theme: Page";
+  ui.input(id).fire("change");
+  expect(await ui.client.saveOwners()).toEqual({ saved: ["frame"], failed: [] });
+  expect(write.mock.calls[0]![0]).toEqual({ template: "centered", header: { background_role: null } });
+  for (const [role, shown] of [["page_background", "Theme: Page"], ["success", "success"]] as const) {
+    const ui = inspector(), frame = { template: "centered" } satisfies StoredFrameConfig, effective = effectiveFrame(frame).frame;
+    effective.header.background_role = role;
+    const boot = ui.document.createElement("script");
+    boot.setAttribute("id", "lg-quote-data");
+    boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effective } });
+    ui.document.body!.appendChild(boot);
+    ui.open("theme-header", frame);
+    expect(ui.input(id).value).toBe(shown);
+  }
 });
 
 it("maps every progress picture, preserves an older style and removes only the phone override on Same", () => {

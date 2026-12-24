@@ -589,7 +589,7 @@ const script = String.raw`
     return result;
   }
 
-  function projection(record, config) {
+  function projection(record, config, unmatched) {
     var base = config && config.effective_frame;
     if (!base) {
       var blob = document.getElementById('lg-quote-data');
@@ -597,7 +597,11 @@ const script = String.raw`
       // binding's current target on pages that can switch between funnels.
       var boot = blob && JSON.parse(blob.textContent || '{}');
       var frame = boot && boot.frame;
-      if (frame && (frame.frame_config === undefined || same(frame.frame_config || {}, record || {}))) base = frame.effective_frame;
+      if (frame && (frame.frame_config === undefined || same(frame.frame_config || {}, record || {}))) {
+        base = frame.effective_frame;
+        unmatched.push.apply(unmatched, frame.unmatched_presets || []);
+        unmatched.notes = frame.unmatched_notes;
+      }
     }
     function overlay(target, source) {
       Object.keys(source || {}).forEach(function (key) {
@@ -795,9 +799,9 @@ const script = String.raw`
   }
   function populate(record, slot, ctx) {
     clearKept(slot);
-    var config = ctx && ctx.config;
+    var config = ctx && ctx.config, unmatched = [];
     var state = {
-      slot: slot, controlId: ctx && ctx.controlId, effective: projection(record, config),
+      slot: slot, controlId: ctx && ctx.controlId, record: record, effective: projection(record, config, unmatched), unmatched: unmatched,
       inheritsBrandPages: get(record, 'brand_logos.pages') === undefined,
       controls: Object.create(null), kept: Object.create(null), initial: Object.create(null),
       edits: Object.create(null), boxes: Object.create(null), templates: Object.create(null),

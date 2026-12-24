@@ -17,6 +17,7 @@ import { effectiveFrame, validateFrameConfig, type StoredFrameConfig } from "../
 import { buildEnv } from "./helpers/admin-test-kit";
 import { createLeadgenDb, d1FromSqlite, loadDatabaseSync } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 const tab = renderTemplatesTabPanel(true, []);
 const phoneGroup = '[data-phone-progress]';
@@ -163,7 +164,7 @@ const formProperties: PropertyDescriptorMap = {
   dispatchEvent: { value(this: MiniNode, event: Event) { this.fire(event.type); } },
 };
 
-async function editor(h: Fixture) {
+async function editor(h: Fixture, tabStorage = new Map<string, string>()) {
   const boot = { funnel_public_id: h.funnel, selected_variant: h.variant, selected_variant_is_control: false,
     frame: (await h.request("GET", "/funnels/" + h.funnel + "/frame")).json };
   const document = miniDocument('<html><head></head><body><div id="lg-quote-editor" data-variant-public-id="' + h.variant + '">'
@@ -178,7 +179,9 @@ async function editor(h: Fixture) {
     }
     return Response.json({});
   }
-  const window = { Event, location: { hash: "", reload: vi.fn() }, setTimeout: () => 1, clearTimeout() {}, addEventListener() {} };
+  const sessionStorage = { getItem: (key: string) => tabStorage.get(key) ?? null,
+    setItem(key: string, value: string) { tabStorage.set(key, value); }, removeItem(key: string) { tabStorage.delete(key); } };
+  const window = { Event, sessionStorage, location: { hash: "", reload: vi.fn() }, setTimeout: () => 1, clearTimeout() {}, addEventListener() {} };
   const context = { document, window, fetch, setTimeout: window.setTimeout };
   runInNewContext(QUOTE_EDITOR_SCRIPT, context);
   runInNewContext(document.querySelector('[data-panel="templates"] script')!.textContent, context);
@@ -292,6 +295,37 @@ describe.skipIf(!DatabaseSync)("saved page template scope", () => {
     await settle();
     expect(ui.requests).toEqual([{ ...body, dry_run: true }, body]);
     expect(ui.reload).toHaveBeenCalledOnce();
+  });
+
+  it("names the looks before the press, offers Undo once after the reload, and Undo brings them back", async () => {
+    await markNewerEngine(h.db, h.funnel);
+    h.db.prepare("UPDATE leadgen_frame_templates SET frame_json = json_set(frame_json, '$.progress.thickness', 's') WHERE name = 'Saved dots'").run();
+    await h.request("PUT", "/funnels/" + h.funnel + "/frame", { frame_config_json: { ...h.frame, progress: { thickness: "l" } } });
+    const stored = () => {
+      const row = h.rows().funnels.find(f => f.public_id === h.funnel)!;
+      return [row.frame_template_id, row.frame_config_json, JSON.parse(row.theme_json!)];
+    };
+    const before = stored(), storage = new Map<string, string>();
+    expect(before[2].looks.progress_track).toBeDefined();
+    let ui = await editor(h, storage);
+    expect(ui.root.querySelector("#lg-tpl-apply-undo-btn")).toBeNull();
+    ui.field("#lg-tpl-apply-btn").click();
+    choose(ui.root, "#lg-tpl-apply-all");
+    ui.pickTemplate();
+    await settle();
+    expect(ui.field("#lg-tpl-apply-confirm-list").textContent)
+      .toContain("It replaces looks you set: Header alignment, Progress thickness. Undo brings them back.");
+    expect(stored()).toEqual(before);
+    ui.field("#lg-tpl-apply-confirm-btn").click();
+    await vi.waitFor(() => expect(ui.reload, ui.root.querySelector("#lg-tpl-apply-error")?.textContent).toHaveBeenCalledOnce());
+    expect(stored()[2].looks?.progress_track).toBeUndefined();
+
+    ui = await editor(h, storage); // the reloaded page
+    expect(ui.field("#lg-tpl-apply-undo-btn").closest('[role="status"]')!.textContent).toBe("Template applied. Undo");
+    expect((await editor(h, storage)).root.querySelector("#lg-tpl-apply-undo-btn"), "only once").toBeNull();
+    ui.field("#lg-tpl-apply-undo-btn").click();
+    await vi.waitFor(() => expect(ui.reload, ui.root.querySelector("#lg-tpl-apply-error")?.textContent).toHaveBeenCalledOnce());
+    expect(stored()).toEqual(before);
   });
 
   it("changing scope discards a pending preview before confirmation", async () => {

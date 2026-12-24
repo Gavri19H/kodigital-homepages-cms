@@ -321,3 +321,103 @@ export function themePresetResolveSnippet(): string {
   }
 `;
 }
+
+/** ES5 source for both Apply buttons. themeToApply gives the theme_json that puts a funnel on another theme, and asks
+ *  before a value of the funnel goes: its values beside a saved theme by name (keep them, or not), a whole theme of its
+ *  own as one. null = closed. `chosen` = the theme when the caller picked it itself;
+ *  without a saved theme in it (Base design) there is nothing the values could stand beside, so they go or nothing does.
+ *  themeOnVersion gives the save that puts one version on a theme: read again, everything else the version holds stays.
+ *  Both leave the way back in themeStep; offerUndo puts it as a button into the message that says it is applied. */
+export function themeToApplySnippet(): string {
+  return `
+  var themeStep = null;
+  function readToApply(url, what) {
+    return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
+      return reply.json().then(function (data) {
+        if (reply.ok) return data;
+        throw notApplied(data.error || 'Could not read ' + what + '. Nothing was changed.');
+      });
+    });
+  }
+  function notApplied(message) { var refusal = new Error(message); refusal.refused = true; return refusal; }
+  function versionIn(quote, versionId) {
+    var found = null;
+    (quote.funnels || []).forEach(function (f) { (f.variants || []).forEach(function (v) { if (v.public_id === versionId) found = v; }); });
+    if (!found) throw notApplied('This version is no longer available. Nothing was changed.');
+    return found.frame_overrides_json || null;
+  }
+  function versionSave(overrides) { return { frame_overrides_json: overrides }; }
+  function versionStep(quoteUrl, versionId, before) {
+    var keeps = Object.keys(before || {}).some(function (key) { return key !== 'theme_id'; });
+    themeStep = { read: quoteUrl, version: versionId, url: '/api/admin/leadgen/variants/' + encodeURIComponent(versionId),
+      body: versionSave(before), note: keeps ? ' This version keeps its own header and colours.' : '' };
+  }
+  function themeOnVersion(quoteUrl, versionId, themeId) {
+    themeStep = null;
+    return readToApply(quoteUrl, 'this version').then(function (quote) {
+      var before = versionIn(quote, versionId);
+      versionStep(quoteUrl, versionId, before);
+      return versionSave(Object.assign({}, before, { theme_id: themeId }));
+    });
+  }
+  function storedNow(step) {
+    return readToApply(step.read, 'the theme').then(function (data) {
+      return JSON.stringify(step.version ? versionIn(data, step.version) : [data.theme, data.own || null]);
+    });
+  }
+  function offerUndo(place, step, done) {
+    if (!place || !step) return;
+    var seen = storedNow(step).catch(function () { return null; }), el = document.createElement('button');
+    el.type = 'button'; el.className = 'btn btn-outline'; el.textContent = 'Undo';
+    el.setAttribute('data-lg-theme-undo', ''); el.setAttribute('style', 'margin-left:.75rem');
+    el.addEventListener('click', function () {
+      el.disabled = true;
+      return Promise.all([seen, storedNow(step)]).then(function (both) {
+        if (both[0] !== both[1]) throw notApplied('The theme was changed since then. Nothing was undone.');
+        return fetch(step.url, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify(step.body) });
+      }).then(function (reply) {
+        return reply.json().then(function (data) { if (!reply.ok) throw notApplied(data.error || 'Could not undo.'); });
+      }).then(done).catch(function (error) {
+        place.textContent = error && error.refused ? error.message : 'Network error while undoing. Reload to see the theme as it is stored.';
+      });
+    });
+    place.appendChild(el);
+  }
+  function themeToApply(themeUrl, themeId, chosen) {
+    themeStep = null;
+    return readToApply(themeUrl, 'the theme of this funnel').then(function (data) {
+      themeStep = { read: themeUrl, url: themeUrl, body: { theme_json: Object.assign({}, data.theme, data.own) }, note: '' };
+      var theme = chosen || { theme_id: themeId };
+      var whole = data.theme && !data.theme.theme_id && Object.keys(data.theme).some(function (key) { return key !== 'version'; });
+      if (!(data.own || whole) || (themeId && data.theme && data.theme.theme_id === themeId)) return theme;
+      return new Promise(function (resolve) {
+        var box = document.createElement('dialog'), text = document.createElement('p');
+        box.setAttribute('data-lg-own-values', ''); box.className = 'card';
+        box.setAttribute('style', 'margin:auto;max-width:min(30rem,92vw);padding:1.25rem');
+        text.setAttribute('style', 'margin:0 0 1rem');
+        var has = data.own && 'This funnel has its own values on top of its theme: ' + data.own_words.join(', ') + '. ';
+        text.textContent = !has ? 'This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.'
+          : themeId ? has + 'Keep them on the new theme?' : has + 'Without a saved theme they are removed.';
+        box.appendChild(text);
+        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
+        function button(caption, look, value) {
+          var el = document.createElement('button');
+          el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption; el.setAttribute('style', 'margin:0 .5rem .5rem 0');
+          el.addEventListener('click', function () { answer(value); });
+          box.appendChild(el);
+        }
+        if (has && themeId) {
+          button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
+          button('Take the theme as it is', 'btn-outline', theme);
+        } else {
+          button('Cancel', 'btn-primary', null);
+          button(has ? 'Remove them' : 'Replace it', 'btn-outline', theme);
+        }
+        box.addEventListener('cancel', function () { answer(null); });
+        document.body.appendChild(box);
+        if (box.showModal) box.showModal(); else box.setAttribute('open', '');
+      });
+    });
+  }`;
+}

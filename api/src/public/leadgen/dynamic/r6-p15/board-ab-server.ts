@@ -26,6 +26,8 @@ interface Funnel {
   quote_id: number;
   test: string | null;
   first_test: string | null;
+  test_status: string | null;
+  earlier: string | null;
   kinds: string | null;
 }
 
@@ -33,6 +35,7 @@ function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+const NEXT = "_next";
 const testForFunnel = `SELECT t.public_id FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = f.id
   ORDER BY (t.status = 'running') DESC, t.id DESC LIMIT 1`;
 const armForFunnel = `SELECT v.id FROM leadgen_funnel_variants v WHERE v.funnel_id = f.id AND v.status = 'active'
@@ -41,6 +44,9 @@ const armForFunnel = `SELECT v.id FROM leadgen_funnel_variants v WHERE v.funnel_
 async function abState(c: Admin) {
   const funnel = await c.env.DB.prepare(`SELECT f.id, f.public_id, f.quote_id, (${testForFunnel}) AS test,
     (SELECT public_id FROM leadgen_funnel_ab_tests WHERE funnel_id=f.id ORDER BY id LIMIT 1) AS first_test,
+    (SELECT status FROM leadgen_funnel_ab_tests WHERE public_id=(${testForFunnel})) AS test_status,
+    (SELECT public_id FROM leadgen_funnel_ab_tests WHERE funnel_id=f.id AND id<(SELECT id FROM leadgen_funnel_ab_tests
+      WHERE public_id=(${testForFunnel})) ORDER BY id DESC LIMIT 1) AS earlier,
     (SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=f.quote_id AND area='ab_editor') AS kinds
     FROM leadgen_funnels f WHERE f.public_id=?`).bind(c.req.param("id")).first<Funnel>();
   if (!funnel) return null;
@@ -51,13 +57,17 @@ async function abState(c: Admin) {
     FROM leadgen_funnel_variants v WHERE v.funnel_id=? AND v.status='active' ORDER BY v.variant_label,v.id LIMIT 2`)
     .bind(funnel.id).all<Arm>();
   const [a, b] = arms;
-  const scope = funnel.test ?? funnel.public_id;
+  // After a stopped test with no version B left, a choice is for the next test, which gets an ID of its own when version B is added.
+  const scope = !funnel.test ? funnel.public_id : funnel.test_status === "stopped" && !b ? funnel.test + NEXT : funnel.test;
   const kinds = (funnel.kinds ? JSON.parse(funnel.kinds).kinds : null) as Record<string, AbKind> | null;
   const savedKinds = kinds ?? {};
   // A choice made before creating the first test belongs to that test alone.
-  const kind = savedKinds[scope] ?? (funnel.test === funnel.first_test ? savedKinds[funnel.public_id] : undefined);
-  const inferred = b && b.theme_id !== a?.theme_id ? "theme" : b && b.frame_template_id !== a?.frame_template_id ? "frame"
-    : b && b.sections !== a?.sections ? "screens" : "theme";
+  const differs = !b ? null : b.theme_id !== a?.theme_id ? "theme" : b.frame_template_id !== a?.frame_template_id ? "frame"
+    : b.sections !== a?.sections ? "screens" : null;
+  // A new test takes the choice made for it, or, while version B is still a plain copy, the kind that was shown until then.
+  const kind = savedKinds[scope] ?? savedKinds[funnel.test ?? ""] ?? (funnel.test === funnel.first_test ? savedKinds[funnel.public_id]
+    : savedKinds[funnel.earlier + NEXT] ?? (differs ? undefined : savedKinds[funnel.earlier ?? ""]));
+  const inferred = differs ?? "theme";
   return { funnel, scope, a, b, kinds: savedKinds, view: {
     test: funnel.test, base: a?.public_id ?? null, arm: b?.public_id ?? null,
     kind: kind ?? null, inferred_kind: inferred, theme_id: b?.theme_id ?? null,

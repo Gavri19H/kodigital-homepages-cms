@@ -153,6 +153,21 @@ const BUTTON_LAYOUT_WORDS: Readonly<Record<string, string>> = {
 };
 const BUTTON_SELECTED_WORDS: Readonly<Record<string, string>> = { wash: "Wash", mark: "Mark" };
 
+/** A funnel's own theme values in the editor's words, each with its value: "Accent (#c2410c)", "Corners (Sharp)". */
+export function ownValueWords(own: Record<string, unknown>): string[] {
+  const names: Record<string, string> = { ...ROLE_WORDS, ...EXTRA_ROLE_WORDS };
+  const before: Record<string, string> = { button_style: "button ", button_defaults: "button ", card_defaults: "card " };
+  const plain = (text: string) => { const said = text.replace(/_px$/, "").replaceAll("_", " "); return said.charAt(0).toUpperCase() + said.slice(1); };
+  const walk = (group: string, path: string[], value: unknown): string[] => {
+    if (isRecord(value)) return Object.entries(value).flatMap(([key, inner]) => walk(group, [...path, key], inner));
+    const colour = group === "roles" || group === "extra_roles", key = path.at(-1) ?? group;
+    const label = (colour && names[key]) || plain((before[group] ?? "") + (path.length ? path.join(" ") : group));
+    const said = value === null ? "taken out" : typeof value === "string" ? (/^#/.test(value) ? value : plain(value)) : String(value);
+    return [`${label} (${said}${key.endsWith("_px") && value !== null ? " px" : ""})`];
+  };
+  return Object.entries(own).flatMap(([group, value]) => walk(group, [], value));
+}
+
 // "a, b or c" — the operator reads a choice list, not a comma-joined dump.
 function choiceList(values: readonly string[], words?: Readonly<Record<string, string>>): string {
   const said = words === undefined ? values.slice() : values.map((v) => words[v] ?? v);
@@ -229,7 +244,7 @@ export function mergeLooks(
     if (values === null) continue;
     set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
   }
-  for (const issue of validateLook(set, where)) {
+  for (const issue of validateLook(set, where, true)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   const merged: Record<string, unknown> = { ...stored };
@@ -247,6 +262,10 @@ export function mergeLooks(
       if (Object.keys(kept).length > 0) merged[role] = kept;
       else delete merged[role];
     }
+  }
+  // The mark of a shadow's own numbers needs one of them in the record this save leaves.
+  for (const role of Object.keys(patch)) for (const issue of validateLook({ [role]: merged[role] ?? {} }, where)) {
+    if (/\.box\.shadow\.step(@\w+)?$/.test(issue.path)) errors[`looks.${issue.path}`] = issue.message;
   }
   return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
 }

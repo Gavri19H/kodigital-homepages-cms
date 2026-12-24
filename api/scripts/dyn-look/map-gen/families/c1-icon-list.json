@@ -1,0 +1,44 @@
+{
+ "plan": "C1",
+ "family": "icon-list",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "B265"
+   ],
+   "match": {
+    "control": "^part-iconlist\\/style\\/icon-size$"
+   },
+   "role": "list_icon",
+   "look_kind": "preset",
+   "look": [
+    "text.scale"
+   ],
+   "options": {
+    "small": {
+     "text.scale": 0.75
+    },
+    "medium": {
+     "text.scale": 1
+    },
+    "large": {
+     "text.scale": 1.5
+    }
+   }
+  },
+  {
+   "items": [
+    "B267"
+   ],
+   "match": {
+    "control": "^part-iconlist\\/style\\/icon-colour$"
+   },
+   "role": "list_icon",
+   "look_kind": "value",
+   "look": [
+    "text.colour"
+   ]
+  }
+ ]
+}

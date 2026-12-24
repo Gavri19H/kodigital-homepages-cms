@@ -31,3 +31,10 @@ ${mediaBox} > svg,${mediaBox} > img{display:block;width:100%;height:100%;object-
   ${twoColumns} { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }`;
 }
+
+/** The same rules for a sheet the server writes, only where a list has items: their icons need a size before any script. */
+export function iconListItemsCss(nodes: unknown): string {
+  const holds = (list: unknown): boolean => Array.isArray(list) && list.some(node =>
+    !!node?.props?.dyn?.icon_list?.items?.length || !!node?.dyn?.icon_list?.items?.length || holds(node?.children));
+  return holds(nodes) ? iconListCss() : "";
+}

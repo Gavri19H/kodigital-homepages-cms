@@ -40,6 +40,10 @@ export interface EngineChange {
   /** A section added to one version's own pages, or put there in place of section `replaces`. */
   placed?: readonly { variantId: number; section: LeadgenSectionRow; replaces?: number }[];
   funnels?: readonly LeadgenFunnelRow[];
+  /** A legacy frame PUT can map a colour into a first look. That alone cannot authorize a switch. */
+  requireStoredLook?: boolean;
+  /** Report the expected transition so the section editor can verify its own marker write. */
+  markerWritten?: (before: LeadgenFunnelRow, theme: string) => void;
   variants?: readonly LeadgenFunnelVariantRow[];
   /** Saved theme records (KV lg-funnel-themes) as the save would store them; null = removed. */
   themes?: readonly { id: string; record: ThemeRecord | null }[];
@@ -63,14 +67,22 @@ export interface EngineChange {
 /** Per page, per slot, the ids of the sections it places. */
 export type PagePlan = readonly { readonly slots: readonly { readonly candidateSectionIds: readonly number[] }[] }[];
 
-/** Funnel public id → engine: the funnel's served version (funnelEngines), or each of its active versions, the served
- *  one first (the guard: an A/B test serves every active version). */
+/** Funnel public id → engine: of the whole funnel (funnelEngines), or of each of its active versions, the served one
+ *  first (the guard: an A/B test serves every active version). */
 export type FunnelEngines = ReadonlyMap<string, Engine | readonly Engine[]>;
 
 export interface EngineRefusal {
   error: string;
   funnels: string[];
   how: string;
+  /** The page of the button, for a funnel on the older engine (looks-move/panel.ts opens it there). */
+  fix_url?: string;
+  /** The funnels a copy of the section helps, as the rows of GET /sections/:id/usage name them ("Edit a copy"). */
+  copy_for?: CopyTarget[];
+}
+
+export interface CopyTarget {
+  variant_public_id: string; variant_label: string; funnel_public_id: string; funnel_name: string; quote_public_id: string; quote_name: string;
 }
 
 /** A copy of a stored row with every value a save writes (a defined value; null clears) over it. A key the row does not
@@ -141,13 +153,23 @@ export async function affectedFunnels(db: D1Database, change: EngineChange): Pro
   return [...ids].sort((a, b) => a - b);
 }
 
-/** Each funnel's page engine as its visitor page decides it today, or after `change` (nothing is written). A funnel
- *  with no served version has no page to keep and counts as the newer engine (funnelRunsDynEngine). */
+/** "Is ANY version older?" Older or newer for the WHOLE funnel, today or after `change` (nothing is written): the refusal, the
+ *  engine answer and the Move button (its marker moves every version). Read as the guard reads it: every active version
+ *  of an A/B test, with none the last archived one; a funnel with no version at all has no page to keep: newer. */
 export async function funnelEngines(
   db: D1Database, env: { CACHE: KVNamespace }, funnelIds: readonly number[], change: EngineChange = {},
 ): Promise<Map<string, Engine>> {
-  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [change], undefined, false);
-  return new Map([...engines!].map(([id, list]) => [id, list[0] ?? "dyn"]));
+  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [change]);
+  return new Map([...engines!].map(([id, list]) => [id, list.includes("classic") ? "classic" : "dyn"]));
+}
+
+/** "Does ANY version draw looks?" Then a look saved for the funnel reaches visitors: its pages are made anew, and the
+ *  editor shows and saves the looks before the page frame. On the same versions as funnelEngines. */
+export async function funnelsDrawingLooks(
+  db: D1Database, env: { CACHE: KVNamespace }, funnelIds: readonly number[],
+): Promise<Map<string, boolean>> {
+  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [{}]);
+  return new Map([...engines!].map(([id, list]) => [id, !list.length || list.includes("dyn")]));
 }
 
 /** The 409 body when any funnel's engine differs between before and after (either direction), else null. */
@@ -157,26 +179,72 @@ export function refuseEngineChange(before: FunnelEngines, after: FunnelEngines):
   return { error: "This save would switch the funnel's engine", funnels, how: "Use Move to the new engine" };
 }
 
+/** The refusal as a person reads it, whatever screen shows it: which funnels run the older engine (often a neighbour in the
+ *  same quote, or another funnel with the same section), where their button is, and for a section that a newer
+ *  funnel uses too, that a copy works. A funnel on the newer engine has no such button, so its refusal stays as it is. */
+async function explainRefusal(
+  db: D1Database, refusal: EngineRefusal | null, before: FunnelEngines, change: EngineChange,
+): Promise<EngineRefusal | null> {
+  const older = refusal?.funnels.filter(id => [before.get(id)].flat().includes("classic")) ?? [];
+  if (!refusal || older.length === 0) return refusal;
+  const [{ results: rows }, { results: copies }] = await Promise.all([
+    db.prepare(`SELECT f.public_id, f.funnel_name, q.public_id AS quote, q.quote_name FROM leadgen_funnels f
+      JOIN leadgen_quotes q ON q.id = f.quote_id WHERE f.public_id IN (SELECT value FROM json_each(?)) ORDER BY f.id`)
+      .bind(JSON.stringify(older)).all<{ public_id: string; funnel_name: string; quote: string; quote_name: string }>(),
+    // A copy helps only a funnel that isn't in the way itself and holds the section on its own page (a quote's first page is shared).
+    db.prepare(`SELECT DISTINCT v.public_id AS variant_public_id, v.variant_label, f.public_id AS funnel_public_id, f.funnel_name,
+        q.public_id AS quote_public_id, q.quote_name FROM leadgen_funnel_variant_sections fvs
+      JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id AND v.status = 'active' JOIN leadgen_funnels f ON f.id = v.funnel_id
+      JOIN leadgen_quotes q ON q.id = f.quote_id
+      WHERE fvs.section_id IN (SELECT value FROM json_each(?1)) AND f.public_id NOT IN (SELECT value FROM json_each(?2)) ORDER BY f.id, v.id`)
+      .bind(JSON.stringify((change.sections ?? []).map(section => section.id)), JSON.stringify(older)).all<CopyTarget>(),
+  ]);
+  const first = rows[0];
+  if (first === undefined) return refusal;
+  const names = rows.map(row => `"${row.quote_name === row.funnel_name ? row.funnel_name : `${row.quote_name} · ${row.funnel_name}`}"`);
+  const rest = names.length > 3 ? `${names.length - 3} more` : names.length > 1 ? names.pop()! : "";
+  const who = names.slice(0, 3).join(", ") + (rest && ` and ${rest}`), one = rows.length === 1;
+  return { ...refusal,
+    error: `${refusal.error}: ${who} still ${one ? "runs" : "run"} the older engine, so press ${copies.length ? "Edit a copy, or " : ""}`
+      + "Move to the new engine there first (Templates › Settings › Part and motion defaults › Answers).",
+    ...(copies.length && { copy_for: copies }),
+    fix_url: `/admin/leadgen/quotes/${encodeURIComponent(first.quote)}/edit?screen=part-defaults&move=engine#tab=templates&funnel=${encodeURIComponent(first.public_id)}` };
+}
+
 /** The guard each save path calls before it writes: null → save exactly as today; else answer 409 with the refusal.
  *  Slice 3.1f (CR-S6-6): a look save never changes the engine, and looks never reach the decision. So when every
- *  switching funnel goes from the newer engine (on all its served versions) to the classic one while its page after the
- *  save carries a look (a part's look, or the funnel's own looks), the guard writes each one's engine marker first
- *  (writeEngineMarker) and answers null: the funnel stays on the newer engine, and a failed save leaves it drawing as
- *  before. A save that rewrites the funnel's theme_json would drop the marker, so it is refused as before. */
+ *  switching funnel ran on the newer engine and still carries a look, keep that engine. A writer replacing
+ *  the frame/theme pair must include the marker in its own conditional update, never before that update. */
 export async function engineSwitchRefusal(
   env: { DB: D1Database; CACHE: KVNamespace }, change: EngineChange,
+  keepInWrite?: (id: string) => void,
 ): Promise<EngineRefusal | null> {
   const ids = await affectedFunnels(env.DB, change);
   if (ids.length === 0) return null;
   if ((change.served ?? []).length > 0) return servedVersionsRefusal(env, ids, change);
-  const keep = new Map<string, number>();
+  const keep = new Map<string, LeadgenFunnelRow>();
   const [before, after] = await versionEngines(env.DB, env.CACHE, ids, [{}, change], keep);
   const refusal = refuseEngineChange(before!, after!);
   if (refusal === null || !refusal.funnels.every(id => keep.has(id) && before!.get(id)!.every(engine => engine === "dyn"))) {
-    return refusal;
+    return explainRefusal(env.DB, refusal, before!, change);
   }
+  if (keepInWrite) {
+    // A joined marker must refuse unreadable stored text just as writeEngineMarker does.
+    for (const id of refusal.funnels) {
+      const raw = keep.get(id)!.theme_json;
+      if (raw && !jsonRecord(raw)) return refusal;
+    }
+    refusal.funnels.forEach(keepInWrite);
+    return null;
+  }
+  // A caller replacing the theme would overwrite a separate marker write.
+  if (change.funnels?.some(row => keep.has(row.public_id) && row.theme_json !== keep.get(row.public_id)!.theme_json)) return refusal;
   try {
-    for (const id of refusal.funnels) await writeEngineMarker(env.DB, String(keep.get(id)));
+    for (const id of refusal.funnels) {
+      const before = keep.get(id)!;
+      await writeEngineMarker(env.DB, String(before.id));
+      change.markerWritten?.(before, JSON.stringify({ ...jsonRecord(before.theme_json), engine: "dyn" }));
+    }
   } catch {
     return refusal;
   }
@@ -198,10 +266,10 @@ interface FunnelInputs {
 }
 
 // Each funnel is read once; every change is decided over the same reads. `keep` (slice 3.1f): the funnels whose page
-// after the last change carries a look, public id → id (decide). `baseline` (G2): a funnel with no active version is
+// after the save carries a look, public id → original row (decide). `baseline` (G2): a funnel with no active version is
 // decided on its last archived version (loadFunnel), so a theme or frame edit cannot switch the engine its next version gets.
 async function versionEngines(
-  db: D1Database, cache: KVNamespace, funnelIds: readonly number[], changes: readonly EngineChange[], keep?: Map<string, number>,
+  db: D1Database, cache: KVNamespace, funnelIds: readonly number[], changes: readonly EngineChange[], keep?: Map<string, LeadgenFunnelRow>,
   baseline = true,
 ): Promise<Map<string, Engine[]>[]> {
   const stored = storedReads(db, cache);
@@ -282,7 +350,7 @@ async function servedVersionsRefusal(
     before.set(inputs.funnel.public_id, [...new Set(engines[0])]);
     after.set(inputs.funnel.public_id, [...new Set(engines[1])]);
   }
-  return refuseEngineChange(before, after);
+  return explainRefusal(env.DB, refuseEngineChange(before, after), before, change);
 }
 
 // Slice 3.1e: one stored version of the funnel with its own pages and version-level dyn, as loadFunnel reads each.
@@ -300,11 +368,9 @@ async function loadVersion(
 }
 
 // One served version's engine, as serve.ts renderFunnelShell decides it, over the stored inputs with `change` applied.
-// Slice 3.1f: the funnel goes in `keep` when this page or the funnel's own theme_json carries a look (what stripLooks
-// removes) and the change leaves theme_json as stored (the marker's place). The decision never sees a look.
 async function decide(
   inputs: FunnelInputs, version: FunnelInputs["versions"][number], change: EngineChange, stored: ReturnType<typeof storedReads>,
-  keep?: Map<string, number>,
+  keep?: Map<string, LeadgenFunnelRow>,
 ): Promise<Engine> {
   const funnel = change.funnels?.find(row => row.id === inputs.funnel.id) ?? inputs.funnel;
   const variant = change.variants?.find(row => row.id === version.variant.id) ?? version.variant;
@@ -336,8 +402,13 @@ async function decide(
     quote: inputs.quote, funnel, variant, sections: sectionsFromPages(pages), pages, ga4_measurement_id: null,
     assignment: singleControlAssignmentDims(variant), ...(dyn !== undefined && { dyn }),
   }, (composition?.effectiveTokens.design ?? design) as FunnelDesign);
-  if (keep && funnel.theme_json === inputs.funnel.theme_json && [config, jsonRecord(funnel.theme_json)]
-    .some(value => value !== null && stripLooks(value as LeadgenPublicConfig) !== value)) keep.set(funnel.public_id, funnel.id);
+  if (keep) {
+    const hasLook = (value: unknown) => value != null && stripLooks(value as LeadgenPublicConfig) !== value;
+    if (hasLook(config) || (hasLook(jsonRecord(funnel.theme_json)) &&
+      (!change.requireStoredLook || hasLook(jsonRecord(inputs.funnel.theme_json))))) {
+      keep.set(funnel.public_id, inputs.funnel);
+    }
+  }
   return decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length, marker: readEngineMarker(funnel.theme_json) });
 }
 

@@ -13,3 +13,10 @@ export async function markNewerEngine(db: Db, funnel?: string | number): Promise
   // D1 binds first (bind().run()); node:sqlite and better-sqlite3 take the values in run().
   await (stmt.bind && args.length ? stmt.bind(...args).run() : stmt.run(...args));
 }
+
+/** Puts one funnel (public id) back as it was stored before new funnels were born on the newer engine: no marker. For a
+ *  test whose subject is the older engine; every other theme_json key stays, and nothing else stored reads as NULL. */
+export async function markOlderEngine(db: Db, funnel: string): Promise<void> {
+  const stmt = db.prepare("UPDATE leadgen_funnels SET theme_json = NULLIF(json_remove(theme_json, '$.engine'), '{}') WHERE public_id = ?");
+  await (stmt.bind ? stmt.bind(funnel).run() : stmt.run(funnel));
+}

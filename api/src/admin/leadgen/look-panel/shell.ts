@@ -13,14 +13,23 @@
 // The tabs are one row (plan v2 §6 F1) and one is always open; the tooltip of a closed tab lists
 // its set values in plain words. A preset chip writes its option's keys and stands in one row with the exact
 // field of the same value (model.ts); the monitor button on a value edits its "@desktop" twin. The shell stores nothing: the caller saves.
-import type { LookPanelRole } from "./model";
+import type { LookPanelRole, shadowEdit } from "./model";
 
 export interface LookTabsOptions {
   role: string;
   model: LookPanelRole;
   values: Record<string, unknown>;
   grey?: Record<string, unknown>;
-  onChange(key: string, value: unknown): void;
+  /** key -> a sentence under a stored value, shown while that value stands in the row. */
+  notes?: Record<string, string>;
+  /** `takenBack`: the null takes an edit back and never clears a setting of another panel that lies below. */
+  onChange(key: string, value: unknown, takenBack?: boolean): void;
+  /** Save must be a press target before leaving a number commits it. */
+  onTyping?(active: boolean): void;
+  /** Decorations which can move the next control must wait for the rows. */
+  onRedraw?(): void;
+  /** model.ts shadowEdit: what an edit of one shadow value changes beside it. Without it each value is stored alone. */
+  shadowEdit?: typeof shadowEdit;
   /** The object kindsSource() writes into the page script. */
   kinds?: any;
   /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
@@ -28,11 +37,16 @@ export interface LookTabsOptions {
 }
 
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
-export function lookTabs(host: any, o: LookTabsOptions): void {
+export function lookTabs(host: any, o: LookTabsOptions) {
   var doc = host.ownerDocument;
-  var values: Record<string, unknown> = {};
-  Object.keys(o.values || {}).forEach(function (k) { values[k] = o.values[k]; });
-  var grey: Record<string, unknown> = o.grey || {};
+  // The mark "own" says that a level draws its shadow numbers: the list of the step has no such choice.
+  function shown(from: any): Record<string, unknown> {
+    var out: Record<string, unknown> = {};
+    Object.keys(from || {}).forEach(function (k) { if (from[k] !== "own" || k.indexOf("box.shadow.step") !== 0) out[k] = from[k]; });
+    return out;
+  }
+  var values = shown(o.values), grey = shown(o.grey);
+  var levels: any = o.model.levels || { own: Object.assign({}, o.values), below: {}, steps: {} };
   var DESKTOP = "@desktop";
   var HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
   var refreshers: Array<() => void> = [];
@@ -62,24 +76,112 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (typeof value === "string") return HEX.test(value) ? value.toUpperCase() : words(value).replace(/(\d)px$/, "$1 px");
     return Array.isArray(value) ? "custom curve" : "custom";
   }
-  // Two values for one property (chips and an exact value): the one set last replaces the other. A minimum height goes
-  // to 0, not to "not set", or the default minimum would hold a smaller exact height.
+  // Two values for one property (a step or chips, and exact values): the one set last replaces the other. model.rivals
+  // names them; a chips row can add its own pair. A minimum height goes to 0, not to "not set", or the default minimum
+  // would hold a smaller exact height.
   var pairs: any[] = o.model.tabs.flatMap(function (tab) { return tab.presets.flatMap(function (p) { return p.pair ? [p.pair] : []; }); });
+  var rivals: Record<string, readonly string[]> = o.model.rivals || {};
   function set(key: string, value: unknown): void {
-    if (value === null || value === undefined) delete values[key];
-    else values[key] = value;
     var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
-    if (value !== null && value !== undefined) pairs.forEach(function (pair) {
-      var at = [pair[0] + end, pair[1] + end].indexOf(key);
-      if (at < 0) return;
-      var other = pair[1 - at] + end;
+    var base = end ? key.slice(0, -end.length) : key, given = value !== null && value !== undefined;
+    var cards = levels.cards, edit = o.shadowEdit && o.shadowEdit(key, given ? value : null, levels);
+    if (edit) {
+      // Only a Reset of Cards' own number takes the Cards setting away. Every other one leaves what lies below, and that is shown.
+      var kept = levels.cards === cards;
+      Object.keys(edit).forEach(function (name) {
+        var now = edit![name];
+        if (now === null) delete levels.own[name]; else levels.own[name] = now;
+        if (now === null && kept && o.model.levels) now = (cards || shown(levels.below))[name];
+        if (now === null || now === undefined || now === "own") delete values[name]; else values[name] = now;
+        o.onChange(name, edit![name], kept);
+      });
+      redraw();
+      return;
+    }
+    if (given) values[key] = value;
+    else delete values[key];
+    var others = (rivals[base] || []).slice();
+    pairs.forEach(function (pair) {
+      var at = pair.indexOf(base);
+      if (at >= 0 && others.indexOf(pair[1 - at]) < 0) others.push(pair[1 - at]);
+    });
+    if (given) others.forEach(function (name) {
+      var other = name + end;
       if (values[other] === undefined) return;
       if (other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
       o.onChange(other, values[other] ?? null);
     });
     o.onChange(key, value === undefined ? null : value);
-    refreshers.forEach(function (fn) { fn(); });
+    redraw();
   }
+  // A field is left while the mouse button or the key that leaves it is still down. Redrawing right then removes the
+  // field being pressed, and the press goes nowhere: wait for the release, then keep the cursor in its place.
+  var down = false, waiting = false, disarm = function () {};
+  var editing: any = null;
+  var tracked = new WeakSet();
+  function redraw(): void {
+    if (down) { waiting = true; return; }
+    waiting = false;
+    refreshers.forEach(function (fn) { fn(); });
+    if (o.onRedraw) o.onRedraw();
+  }
+  // Even a partial number ("-") or an edit taken back can read as the original value.
+  function track(field: any): void {
+    tracked.add(field);
+    function typing(active: boolean): void {
+      editing = active ? field : null;
+      if (o.onTyping && field.getAttribute("type") === "number") o.onTyping(active);
+    }
+    field.addEventListener("input", function () { typing(true); });
+    field.addEventListener("change", function () { typing(false); }); // Enter or an arrow can commit in place
+    field.addEventListener("blur", function () {
+      if (editing === field) typing(false);
+      if (waiting && !down) redraw(); // left the panel without a change or another press here
+    });
+  }
+  function fieldsOf(row: any): any[] { return Array.from(row.querySelectorAll("input,select,textarea,button")); }
+  function released(first: any, dragged: boolean): void {
+    down = false;
+    if (tabRow.parentNode !== host) return;
+    var field = doc.activeElement;
+    if (field && field === editing) return;
+    if (first && field === first) {
+      if (dragged) return; // keep the hand selection; blur can finish a pending redraw
+      if (!waiting) field.select();
+    }
+    if (!waiting) return;
+    var row = host.contains(field) ? field.closest("[data-look-key]") : null;
+    var at = row ? fieldsOf(row).indexOf(field) : -1;
+    redraw();
+    var next = at >= 0 && doc.activeElement !== field ? fieldsOf(row)[at] : null;
+    if (!next) return;
+    next.focus();
+    if (next.select) next.select(); // a number filled in meanwhile is replaced by what is typed, not joined to it
+  }
+  function hold(ends: string[]): (start: any) => void {
+    return function (start: any) {
+      disarm();
+      down = true;
+      var first = start?.type === "pointerdown" && start.button === 0 && tracked.has(start.target)
+        && start.target !== doc.activeElement ? start.target : null;
+      var dragged = false;
+      function end(event: any): void {
+        if (first && (event.type === "pointermove" || event.type === "pointerup") &&
+          Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 3) dragged = true;
+        if (event.type === "pointermove" && event.buttons || event.type === "change" && event.target.tagName !== "SELECT") return;
+        var press = disarm;
+        disarm();
+        setTimeout(function () { if (press === disarm) released(event.type === "pointerup" ? first : null, dragged); }, 0);
+      }
+      disarm = function () { ends.forEach(function (name) { doc.removeEventListener(name, end, true); }); };
+      ends.forEach(function (name) { doc.addEventListener(name, end, true); });
+    };
+  }
+  // A scroll by touch ends with pointercancel, and an opened list can swallow the release: then its pick, or the next move
+  // without a button, ends the press.
+  // Save is a sibling of the tabs in both panels. Include it and the space beside it.
+  (host.parentNode || host).onpointerdown = hold(["pointerup", "pointercancel", "pointermove", "change"]);
+  host.onkeydown = hold(["keyup"]);
 
   // What an empty control shows: the theme's value in a few words, never as a colour code.
   function unset(themes: unknown, control: any): string {
@@ -97,6 +199,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
       roles.value = typeof value === "string" && !HEX.test(value) ? value : "";
       hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      track(hex);
       roles.addEventListener("change", function () { done(roles.value === "" ? null : roles.value); });
       hex.addEventListener("change", function () {
         var v = String(hex.value).trim();
@@ -132,6 +235,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
         var v = Number(text);
         if (isFinite(v)) done(control.text ? v + control.unit : v);
       });
+      track(field); // Commit first so ending the draft never disables Save mid-press.
       wrap.appendChild(field);
       if (control.unit) wrap.appendChild(el("span", {}, control.unit));
       return wrap;
@@ -417,6 +521,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
         // A minimum that no chip means and no exact value replaces would else be stored and not seen.
         var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
         if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
+        var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
+        if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }
@@ -435,4 +541,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     });
     hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
+  // A readback during typing must keep the native input (even "-" has a caret but no value yet).
+  return function keepEditing(next: Record<string, unknown>, pending: boolean, read?: unknown): boolean {
+    if (!editing && !(pending && down && waiting)) return false;
+    values = shown(next);
+    if (read) levels = read; else levels.own = Object.assign({}, next);
+    waiting = true;
+    return true;
+  };
 }

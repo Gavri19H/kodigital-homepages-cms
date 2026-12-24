@@ -69,6 +69,8 @@
 //      is gone (B6).
 
 import { builderDevices, builderDeviceScript } from "../builder-design";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { settingName } from "../../../public/leadgen/look/write-through";
 import { escapeHtml } from "../../templates/layout";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { dynFrameProgressStyles, type DynFrameProgressStyle } from "../dynamic/slots";
@@ -1380,9 +1382,10 @@ function renderAbTemplatesDialog(): string {
       <select class="form-select" id="lg-tpl-ab-template-select" aria-label="Template for the new arm"></select>
       <p class="form-help" id="lg-tpl-ab-effect" role="status"></p>
     </div>
+    <p>The test starts at once: from then on 50 % of the visitors of <strong data-tpl-ab-funnel>this funnel</strong> get the new version.</p>
     <p class="alert alert-error lg-hidden" id="lg-tpl-ab-error" role="alert"></p>
     <div class="toolbar">
-      <button type="button" class="btn btn-primary" id="lg-tpl-ab-confirm-btn">Create A/B arm</button>
+      <button type="button" class="btn btn-primary" id="lg-tpl-ab-confirm-btn">Start the A/B test</button>
       <button type="button" class="btn btn-outline" id="lg-tpl-ab-cancel-btn">Cancel</button>
     </div>
   </div>
@@ -1526,6 +1529,9 @@ function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: 
   // per thing), interpolated from the one server map so the pill, the
   // apply-confirm sentences and the tiles cannot drift.
   var PROGRESS_LABELS = ${JSON.stringify(labels).replace(/</g, "\\u003c")};
+  // The page frame's settings by their path, in the words of their panel (A/B dialog).
+  var SETTING_NAMES = ${JSON.stringify(Object.fromEntries(MAP_ROWS.flatMap(row => row.binding?.owner === "frame" && row.binding.path
+    ? [[row.binding.path, settingName(row.control)]] : []))).replace(/</g, "\\u003c")};
   function progressStyleLabel(v) {
     return (v !== null && v !== undefined && PROGRESS_LABELS[v]) ? PROGRESS_LABELS[v] : String(v);
   }
@@ -1794,6 +1800,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var stored = (boot.frame && boot.frame.frame_config) || {};
     if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
+      // "Same" sends null, as the save does (funnel.ts writeConfigValue).
+      ['mobile.logo_size', 'mobile.progress_position'].forEach(function (key) {
+        if (getPath(stored, key) && !getPath(myFrame, key)) { setPath(body.draft_frame_config, key, null); }
+      });
     }
     var draftTheme = currentDraftTheme();
     if (draftTheme !== undefined) { body.draft_theme = draftTheme; }
@@ -2969,7 +2979,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     applyChosenTemplate = choice;
     fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', Accept: 'application/json' },
+      headers: { 'content-type': 'application/json', Accept: 'application/json', 'X-Look-Version': '1' }, // asks for the revision too
       body: JSON.stringify(Object.assign({ dry_run: true }, body))
     }).then(function (res) {
       if (applyChosenTemplate !== choice || targetFunnel !== targetFunnelPublicId()) { return; }
@@ -2978,6 +2988,8 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         return;
       }
       choice.ready = true;
+      choice.revision = res.body.revision;
+      choice.undo = res.body.undo_after;
       hideError('lg-tpl-apply-error');
       paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));
       applyDialogShowState('confirm');
@@ -3035,8 +3047,8 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     for (i = 0; i < layers.length; i++) { if (getPath(layers[i], path) !== undefined) { return true; } }
     return false;
   }
-  // Every leaf that would move on the new arm, counted. Deliberately a COUNT
-  // and not a sentence: designs/frames.ts computeTemplateApply already owns the
+  // Every leaf that would move on the new arm, counted and named (S0, 24 Dec).
+  // Names only, not a sentence per leaf: designs/frames.ts computeTemplateApply already owns the
   // operator register for "what changes" (the apply dialog paints its words
   // above), and a second set of sentences here would be two wordings for one
   // event — the drift this slice exists to remove. Walks the template's OWN
@@ -3048,7 +3060,12 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (typeof a !== 'object' && typeof b !== 'object') { return false; }
     return JSON.stringify(a) === JSON.stringify(b);
   }
-  function countArmChanges(cand, prefix, acc) {
+  function settingName(path) {
+    if (SETTING_NAMES[path]) { return SETTING_NAMES[path]; }
+    var words = path.replace(/[._]/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  function countArmChanges(cand, prefix, acc, names) {
     var cur = currentEffectiveFrame();
     var key;
     var path;
@@ -3058,10 +3075,11 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       if (prefix === '' && (key === 'template' || key === 'version')) { continue; }
       path = prefix === '' ? key : prefix + '.' + key;
       value = cand[key];
-      if (isRecord(value)) { acc = countArmChanges(value, path, acc); continue; }
+      if (isRecord(value)) { acc = countArmChanges(value, path, acc, names); continue; }
       if (value === undefined) { continue; }
       if (pinnedAbove(path)) { continue; }
       if (sameLeaf(getPath(cur, path), value)) { continue; }
+      if (names) { names.push(settingName(path)); }
       acc = acc + 1;
     }
     return acc;
@@ -3091,6 +3109,56 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         box.appendChild(card);
       }(templates[i]));
     }
+  }
+  // An apply that replaced the person's looks can be undone. The page reloads after it, so the way back waits in this tab (as funnel.ts flashAfterReload).
+  // It is parked BEFORE the press goes out ("unsure" until the answer arrives), so a lost answer can't take it away.
+  // Shown once. The server refuses it when the funnel was changed since, or the template never arrived.
+  var APPLY_UNDO_KEY = 'lg-tpl-apply-undo';
+  function parkedApplyUndo() { try { return window.sessionStorage.getItem(APPLY_UNDO_KEY); } catch (eUndoRead) { return null; } }
+  function parkApplyUndo(funnel, undo, unsure) {
+    if (!undo) { return; }
+    try { window.sessionStorage.setItem(APPLY_UNDO_KEY, JSON.stringify({ funnel: funnel, undo: undo, unsure: unsure })); } catch (eUndoSet) {}
+  }
+  function putBackApplyUndo(parked) {
+    try { if (parked) { window.sessionStorage.setItem(APPLY_UNDO_KEY, parked); } else { window.sessionStorage.removeItem(APPLY_UNDO_KEY); } } catch (eUndoBack) {}
+  }
+  function showApplyUndo() {
+    var saved = null;
+    try {
+      saved = JSON.parse(window.sessionStorage.getItem(APPLY_UNDO_KEY) || 'null');
+      window.sessionStorage.removeItem(APPLY_UNDO_KEY);
+    } catch (eUndoGet) { saved = null; }
+    var openBtn = byId('lg-tpl-apply-btn');
+    if (!saved || !openBtn || saved.funnel !== targetFunnelPublicId()) { return; }
+    var line = document.createElement('span');
+    line.setAttribute('role', 'status');
+    line.appendChild(text(saved.unsure ? 'The template may have been applied. ' : 'Template applied. '));
+    var btn = document.createElement('button');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('id', 'lg-tpl-apply-undo-btn');
+    btn.className = 'btn btn-outline btn-sm';
+    btn.appendChild(text('Undo'));
+    btn.addEventListener('click', function () {
+      var targetFunnel = targetFunnelPublicId();
+      if (targetFunnel !== saved.funnel) {
+        showError('lg-tpl-bar-error', 'Choose the funnel you applied the template to, then press Undo.');
+        return;
+      }
+      btn.disabled = true;
+      fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ undo: saved.undo })
+      }).then(function (res) {
+        if (!res.ok) { btn.disabled = false; showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Undo failed.'); return; }
+        window.location.reload();
+      }).catch(function () {
+        btn.disabled = false;
+        showError('lg-tpl-bar-error', 'Undo failed.');
+      });
+    });
+    line.appendChild(btn);
+    openBtn.parentNode.appendChild(line);
   }
   function wireApplyDialog() {
     var openBtn = byId('lg-tpl-apply-btn');
@@ -3141,18 +3209,24 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
           return;
         }
         confirmBtn.disabled = true;
+        var headers = { 'content-type': 'application/json', Accept: 'application/json' };
+        if (choice.revision) { headers['If-Match'] = choice.revision; }
+        var parked = parkedApplyUndo();
+        parkApplyUndo(targetFunnel, choice.undo, true);
+        function unsure() {
+          confirmBtn.disabled = false;
+          showError('lg-tpl-apply-error', 'The answer did not arrive, so the template may or may not be applied. Reload to see.' + (choice.undo ? ' Undo is there after the reload.' : ''));
+        }
         fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
-          method: 'POST', credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', Accept: 'application/json' },
+          method: 'POST', credentials: 'same-origin', headers: headers,
           body: JSON.stringify(choice.body)
         }).then(function (res) {
+          if (res.status >= 500 || (res.ok && !res.body)) { unsure(); return; }
           confirmBtn.disabled = false;
-          if (!res.ok) { showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
+          if (!res.ok) { putBackApplyUndo(parked); showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
+          parkApplyUndo(targetFunnel, res.body && res.body.undo);
           window.location.reload();
-        }).catch(function () {
-          confirmBtn.disabled = false;
-          showError('lg-tpl-apply-error', 'Apply failed.');
-        });
+        }).catch(unsure);
       });
     }
   }
@@ -3191,12 +3265,13 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       el.appendChild(text('This funnel already uses this template \\u2014 both arms would look the same.'));
       return;
     }
-    var total = countArmChanges(chosen.frame_json || {}, '', 0);
+    var names = [];
+    var total = countArmChanges(chosen.frame_json || {}, '', 0, names);
     if (total === 0) {
       el.appendChild(text('Nothing this template sets would change on the new arm \\u2014 this funnel\\u2019s own saved layout settings already decide those.'));
       return;
     }
-    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting.' : ' layout settings.')));
+    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting: ' : ' layout settings: ') + names.join(', ') + '.'));
   }
   function findTemplateByDbId(dbId) {
     var i;
@@ -3213,6 +3288,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (openBtn && dialog) {
       openBtn.addEventListener('click', function () {
         hideError('lg-tpl-ab-error');
+        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';
         if (select) {
           clearChildren(select);
           var currentId = abCurrentTemplateId();
@@ -3233,55 +3309,21 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (confirmBtn) {
       confirmBtn.addEventListener('click', function () {
         // P8-1 S1.6 (B3/R6-1): target the carried funnel/variant when present.
-        var targetFunnelForAb = targetFunnelPublicId();
         var targetVariantForAb = targetVariantPublicId();
-        if (!boot || !targetVariantForAb || !targetFunnelForAb || !select || !select.value) { return; }
+        if (!targetVariantForAb || !select || !select.value) { return; }
         var templateId = select.value;
-        var funnelId = targetFunnelForAb;
-        var variantId = targetVariantForAb;
 
-        function ensureRunningThenFork() {
-          return fetchJson(LG_API + '/quotes/' + encodeURIComponent(boot.quote_public_id) + '/structure', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-            .then(function (structRes) {
-              var funnels = (structRes.ok && structRes.body && structRes.body.funnels) ? structRes.body.funnels : [];
-              var i;
-              var funnel = null;
-              for (i = 0; i < funnels.length; i++) { if (funnels[i].public_id === funnelId) { funnel = funnels[i]; } }
-              var abTests = funnel ? (funnel.ab_tests || []) : [];
-              var running = null;
-              for (i = 0; i < abTests.length; i++) { if (abTests[i].status === 'running') { running = abTests[i]; } }
-              if (running) { return Promise.resolve(true); }
-              return fetchJson(LG_API + '/funnels/' + encodeURIComponent(funnelId) + '/experiments', {
-                method: 'POST', credentials: 'same-origin',
-                headers: { 'content-type': 'application/json', Accept: 'application/json' },
-                body: JSON.stringify({})
-              }).then(function (createRes) {
-                if (!createRes.ok || !createRes.body || !createRes.body.public_id) { throw new Error((createRes.body && createRes.body.error) || 'Could not create an A/B test.'); }
-                return fetchJson(LG_API + '/experiments/' + encodeURIComponent(createRes.body.public_id) + '/start', {
-                  method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }
-                });
-              }).then(function (startRes) {
-                if (startRes && !startRes.ok) { throw new Error((startRes.body && startRes.body.error) || 'Could not start the A/B test.'); }
-                return true;
-              });
-            });
-        }
-
-        ensureRunningThenFork().then(function () {
-          return fetchJson(LG_API + '/variants/' + encodeURIComponent(variantId) + '/fork', {
-            method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }
-          });
-        }).then(function (forkRes) {
-          if (!forkRes.ok || !forkRes.body || !forkRes.body.public_id) { throw new Error((forkRes.body && forkRes.body.error) || 'Fork failed.'); }
-          return fetchJson(LG_API + '/variants/' + encodeURIComponent(forkRes.body.public_id), {
-            method: 'PUT', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ frame_template_id: parseInt(templateId, 10) })
-          });
-        }).then(function (putRes) {
-          if (!putRes.ok) { throw new Error((putRes.body && putRes.body.error) || 'Could not set the new arm\\u2019s template.'); }
+        confirmBtn.disabled = true;
+        // One request: the new version, its template, both shares and the running test come together or not at all.
+        fetchJson(LG_API + '/variants/' + encodeURIComponent(targetVariantForAb) + '/fork', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ arm: { share_bp: 5000, start: true, frame_template_id: parseInt(templateId, 10) } })
+        }).then(function (res) {
+          if (!res.ok) { throw new Error((res.body && res.body.error) || 'The A/B test was not started. Nothing was changed.'); }
           window.location.reload();
         }).catch(function (err) {
+          confirmBtn.disabled = false;
           showError('lg-tpl-ab-error', (err && err.message) || 'A/B templates failed.');
         });
       });
@@ -3587,6 +3629,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     populateSectionPicker(); // triggers the first canvas render on resolve
     wireTemplateBar();
     wireApplyDialog();
+    showApplyUndo();
     wireAbTemplatesDialog();
     loadTemplates();
     loadQuoteDefaultTemplate();

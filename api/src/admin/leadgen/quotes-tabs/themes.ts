@@ -570,7 +570,9 @@ export const THEME_LIBRARY_ACTIONS = `
         if (!response.ok) {
           var fields = data.fields || {};
           var detail = Object.keys(fields).map(function (key) { return fields[key]; }).join(' ');
-          throw new Error(detail || data.error || 'Could not read or save the theme.');
+          var refused = new Error(detail || data.error || 'Could not read or save the theme.');
+          refused.refused = response.status < 500; // the server said no; any other failure leaves open what it did
+          throw refused;
         }
         return data;
       });
@@ -684,9 +686,14 @@ export const THEME_LIBRARY_ACTIONS = `
       if (!data || data.theme === undefined) throw new Error('Could not read the funnel theme.');
       var errors = (data.problems || []).filter(function (p) { return p.severity === 'error'; });
       if (errors.length) throw new Error(errors.map(function (p) { return p.path + ': ' + p.message; }).join(' '));
+      var next = data.as_new_theme || {};
+      (next.left || []).forEach(function (note) { notes.push(note); });
+      if (next.record) return next.record;
       if (data.theme && data.theme.theme_id) return readLibraryTheme(data.theme.theme_id);
       if (!data.effective_tokens) throw new Error('Could not read the funnel colours.');
-      return libraryDraft(data.theme || {}, data.effective_tokens, notes);
+      var draft = libraryDraft(data.theme || {}, data.effective_tokens, notes);
+      if (next.looks) draft.looks = next.looks;
+      return draft;
     }).then(function (body) {
       var name = window.prompt('Name the new theme', funnelName || body.name || 'New theme');
       if (name === null) return null;
@@ -1330,8 +1337,15 @@ const THEMES_TAB_SCRIPT = `
     // ({default:true}) resolves no funnel to brand.
     var pickedSite = currentSiteId();
     if (targetFunnel !== '' && pickedSite !== '') { frameCtx.site_id = pickedSite; }
+    // The whole saved section, as a visitor gets it: its bound title and subtitle and its own look too.
     var body = {
       content_json: chosenSection.content_json,
+      section_public_id: chosenSection.public_id,
+      headline_text: chosenSection.headline_text,
+      subheadline_text: chosenSection.subheadline_text,
+      continue_mode: chosenSection.continue_mode,
+      design_overrides_json: chosenSection.design_overrides_json,
+      dyn: chosenSection.dyn,
       viewport: 'desktop',
       frame_context: frameCtx
     };
@@ -1344,7 +1358,7 @@ const THEMES_TAB_SCRIPT = `
       if (seq !== canvasSeq) { return; }
       if (!res.ok || !res.body || !res.body.preview) { setStatus('Preview unavailable.'); return; }
       var p = res.body.preview;
-      frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><style>' + (p.css || '') + '</style></head><body>' + (p.html || '') + '</body></html>');
+      frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}' + (p.css || '') + '</style></head><body>' + (p.html || '') + '</body></html>');
       watchCanvasLogo(frame);
       setStatus('');
     }).catch(function () {

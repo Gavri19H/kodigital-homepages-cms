@@ -1,0 +1,11 @@
+{ "plan": "B1", "family": "header", "version": 1, "rules": [
+  {"match": {"control": "^theme-header/header/show-the-header$"}, "role": "header_row", "look_kind": "preset", "look": ["box.visible"], "options": {"true": {"box.visible": true}, "false": {"box.visible": false}}},
+  {"match": {"control": "^theme-header/header/logo-size$"}, "role": "header_logo", "look_kind": "preset", "look": ["place.variant"], "options": {"s": {"place.variant": "small"}, "m": {"place.variant": "medium"}, "l": {"place.variant": "large"}}},
+  {"match": {"control": "^theme-header/header/logo-size-on-phones$"}, "role": "header_logo", "look_kind": "preset", "look": ["place.variant@phone"], "options": {"s": {"place.variant@phone": "small"}, "m": {"place.variant@phone": "medium"}, "l": {"place.variant@phone": "large"}}},
+  {"match": {"control": "^theme-header/header/header-row-height$"}, "role": "header_row", "look_kind": "value", "look": ["size.row_height"], "options": {}},
+  {"match": {"control": "^theme-header/header/alignment$"}, "role": "header_row", "look_kind": "value", "look": ["place.content_align"], "options": {}},
+  {"match": {"control": "^theme-header/header/brand-name$"}, "role": "header_name", "look_kind": "preset", "look": ["box.visible"], "options": {"show": {"box.visible": true}, "none": {"box.visible": false}}},
+  {"match": {"control": "^theme-header/extras/secure-badge$"}, "role": "header_badge", "look_kind": "preset", "look": ["box.visible"], "options": {"true": {"box.visible": true}, "false": {"box.visible": false}}},
+  {"match": {"control": "^theme-progress/look/width$"}, "role": "progress_row", "look_kind": "value", "look": ["size.row_width"], "options": {}},
+  {"match": {"control": "^theme-progress/look/width-on-desktop$"}, "role": "progress_row", "look_kind": "value", "look": ["size.width"], "options": {}, "desktop": true}
+] }

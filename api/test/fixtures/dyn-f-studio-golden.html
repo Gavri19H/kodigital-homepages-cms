@@ -809,12 +809,12 @@ html,body{height:100%;overflow-x:hidden}
   <form id="lg-section-form" novalidate style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end">
     <div class="form-group" style="flex:1.5;margin:0">
       <label class="form-label" for="lg-section-headline" style="display:block;font-size:11px;font-weight:700;color:#6B7486;margin-bottom:5px">Question headline *</label>
-      <input id="lg-section-headline" name="headline_text" required aria-required="true" value="" style="width:100%;padding:10px 13px;font-size:15px;font-weight:600;color:#1A1F36;border:1px solid #DDE3EC;border-radius:8px;outline:none;background:#FFFFFF" />
+      <textarea id="lg-section-headline" name="headline_text" required aria-required="true" rows="1" style="width:100%;padding:10px 13px;font-size:15px;font-weight:600;color:#1A1F36;border:1px solid #DDE3EC;border-radius:8px;outline:none;background:#FFFFFF;font-family:inherit;resize:none;field-sizing:content"></textarea>
       <span class="studio-hidden-chip" data-bound-chip="section_headline" hidden style="display:inline-block;font-size:11px;color:#664d03;background:#fff3cd;border:1px solid #ffecb5;border-radius:999px;padding:2px 8px;margin-top:4px">Hidden in this question unit &#183; <button type="button" class="studio-hidden-show" data-bound-show="section_headline" style="border:0;background:none;color:#1B3A5C;cursor:pointer;font-size:11px;padding:0;text-decoration:underline">Show</button></span>
     </div>
     <div class="form-group" style="flex:1.2;margin:0">
       <label class="form-label" for="lg-section-subheadline" style="display:block;font-size:11px;font-weight:700;color:#6B7486;margin-bottom:5px">Subheadline <span style="font-weight:500;color:#A2AAB8">&#183; optional</span></label>
-      <input id="lg-section-subheadline" name="subheadline_text" value="" style="width:100%;padding:10px 13px;font-size:13.5px;color:#41495B;border:1px solid #DDE3EC;border-radius:8px;outline:none;background:#FFFFFF" />
+      <textarea id="lg-section-subheadline" name="subheadline_text" rows="1" style="width:100%;padding:10px 13px;font-size:13.5px;color:#41495B;border:1px solid #DDE3EC;border-radius:8px;outline:none;background:#FFFFFF;font-family:inherit;resize:none;field-sizing:content"></textarea>
       <span class="studio-hidden-chip" data-bound-chip="section_subheadline" hidden style="display:inline-block;font-size:11px;color:#664d03;background:#fff3cd;border:1px solid #ffecb5;border-radius:999px;padding:2px 8px;margin-top:4px">Hidden in this question unit &#183; <button type="button" class="studio-hidden-show" data-bound-show="section_subheadline" style="border:0;background:none;color:#1B3A5C;cursor:pointer;font-size:11px;padding:0;text-decoration:underline">Show</button></span>
     </div>
     <div style="flex:0 0 auto;padding-bottom:11px;font-size:11.5px;color:#98A1B0;display:flex;align-items:center;gap:6px;max-width:150px;line-height:1.35">
@@ -16642,7 +16642,8 @@ if (!document.getElementById('toast-animations')) {
   if (choiceAdd) {
     choiceAdd.addEventListener('click', function () {
       var c = choiceContainer();
-      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); }
+      // Collected at once, like "+ Add value" below: a row the part doesn't know is lost when the panel redraws.
+      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); collectChoices(); }
     });
   }
   // Rework §6.5: the authored "Other" values editor controls — enable toggle
@@ -19250,12 +19251,15 @@ if (!document.getElementById('toast-animations')) {
   if (archiveBtn) {
     archiveBtn.addEventListener('click', function () {
       if (!state.public_id) { return; }
-      if (!window.confirm('Archive this Section? It can be reactivated later from the Sections list.')) { return; }
+      if (!window.confirm('Archive this Section? It can be reactivated later from the Sections list.'
+        + (dirty ? ' Your unsaved changes will be lost. To keep them, press Cancel and save first.' : ''))) { return; }
       var errEl = document.getElementById('lg-section-error');
+      // DELETE removes a section for good when no funnel uses it. Archive only sets the status, as in the Sections list.
       fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
-        method: 'DELETE',
+        method: 'PATCH',
         credentials: 'same-origin',
-        headers: { 'Accept': 'application/json' }
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ status: 'archived' })
       }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; }).catch(function () { return { ok: r.ok, body: null }; });
       }).then(function (res) {

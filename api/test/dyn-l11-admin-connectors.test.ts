@@ -309,6 +309,52 @@ it.each([
   expect(JSON.stringify(await getArea())).toBe(JSON.stringify(expected));
 });
 
+// R7-335: "old regex shown as unmatched in editor". A pattern that still works must not be called unmatched.
+it.each([
+  [".*", ".*"],
+  ["@(qa|walk)\\.invalid$", "@(qa|walk).invalid"],
+  [".*@qa.invalid, @walk.invalid", ".*@qa.invalid"],
+  ["^qa@walk\\.invalid$", "^qa@walk\\.invalid$"],
+  // Review of 2a3c01e3: these matched nobody and got no note. The last four matched as bare endings before "@" was required.
+  ["@example\\.com$|@test\\.com$", "@example.com$|@test.com"],
+  ["@example.com|@test.com", "@example.com|@test.com"],
+  [".*qa@example.com", ".*qa@example.com"],
+  ["*@example.com", "*@example.com"],
+  [".+@example.com, .+qa@example.com", ".+@example.com, .+qa@example.com"],
+  ["@example.com; @test.com", "@example.com; @test.com"],
+  ["@.example.com", "@.example.com"],
+  ["@example.com, .example.com", ".example.com"],
+  [".com", ".com"],
+  ["com", "com"],
+  ["-shop.example", "-shop.example"],
+  ["@qa\\.invalid$", undefined],
+  ["@example.com", undefined],
+  ["example.com", undefined],
+  ["qa@example.com, .qa@test.invalid, first.last+qa@test.invalid", undefined],
+  ["@my-shop.co.example, @xn--bcher-kva.example, @b\u00fccher.example, @1a.example", undefined],
+  ["@(example|test)\\.com$", undefined],
+  ["+qa@test.invalid, example.com", undefined],
+  [undefined, undefined],
+])("says which stored Loops test endings never match: %s", async (old, unmatched) => {
+  const loops: Connector = { ...web("Walk mail"), preset: "loops", web: { ...PRESETS.loops.defaults, test_address_pattern: old } };
+  expect((await put(area(loops))).ok).toBe(true);
+  const ui = await mount();
+  button(ui.root, "Edit").click();
+  const endings = field(ui.editor, "test_address_pattern");
+  const notes = () => endings.parentNode!.querySelectorAll("p").filter(p => !p.hidden).map(p => p.textContent)
+    .filter(text => /never match/i.test(text));
+  if (unmatched === undefined) {
+    expect(notes()).toEqual([]);
+    return;
+  }
+  expect(notes()).toHaveLength(1);
+  expect(notes()[0]).toContain(": " + unmatched + ". ");
+  expect(endings.getAttribute("aria-describedby")!.split(" ").map(id => ui.editor.querySelector("#" + id)?.textContent))
+    .toContain(notes()[0]);
+  fill(endings, "@walk.invalid");
+  expect(notes()).toEqual([]);
+});
+
 it.each(["Done", "Save"])("%s keeps every pending key in the editor until the vault confirms it", async action => {
   const ui = await mount();
   const save = button(ui.root, "Save"), status = ui.root.querySelector("[data-l11-status]")!;

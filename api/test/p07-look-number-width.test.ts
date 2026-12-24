@@ -11,7 +11,9 @@ type Field = [group: string, key: string, value: number];
 const BORDER: Field = ["box", "box.border.width", 2];
 // The longest value of each kind of number box: every digit its range allows, a minus where it has one, and the unit.
 const LONGEST: Field[] = [["box", "box.border.width", 20], ["box", "box.shadow.spread", -100], ["box", "box.pad.top", 400],
-  ["size", "size.min_height", 2000], ["motion", "motion.in.distance", -400], ["motion", "motion.in.delay_ms", 30000]];
+  ["size", "size.min_height", 2000]];
+// One answer has no movement of its own (look/motion-played.ts): these boxes are offered on the whole list.
+const LONGEST_MOTION: Field[] = [["motion", "motion.in.distance", -400], ["motion", "motion.in.delay_ms", 30000]];
 let db: CatalogueDb, ui: Awaited<ReturnType<typeof adminBrowser>>;
 
 beforeAll(async () => {
@@ -29,14 +31,14 @@ const row = (key: string) => panel().locator(`[data-look-key="${key}"]`);
 const box = (key: string) => row(key).locator('input[type="number"]');
 
 /** Opens the answer part's look at one width, on a funnel whose theme gives answer cards these values. */
-async function openPanel(width: number, theme: Field[]) {
+async function openPanel(width: number, theme: Field[], role = "answer_card") {
   db.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
-    .run(JSON.stringify({ engine: "dyn", looks: { answer_card: Object.fromEntries(theme.map(([, key, value]) => [key, value])) } }), db.quote.funnels[0].public_id);
+    .run(JSON.stringify({ engine: "dyn", looks: { [role]: Object.fromEntries(theme.map(([, key, value]) => [key, value])) } }), db.quote.funnels[0].public_id);
   await ui.page.setViewportSize({ width, height: 900 });
   await ui.visit(db.routes.section + "/edit");
   await ui.page.locator('[data-outline-row="part"]').filter({ visible: true }).first().click({ timeout: 10000 });
   await ui.page.locator('[data-insp-tab-btn="Style"]').filter({ visible: true }).first().click({ timeout: 10000 });
-  await panel().locator("[data-here-role]").selectOption("answer_card", { timeout: 10000 });
+  await panel().locator("[data-here-role]").selectOption(role, { timeout: 10000 });
   await panel().locator("[data-look-tab-toggle]").first().waitFor({ state: "visible", timeout: 10000 });
 }
 async function show([group, key]: Field) {
@@ -62,10 +64,11 @@ async function ink(key: string): Promise<number> {
   }, shot);
 }
 /** "" when the page draws the whole text; else what is cut. */
+// The widened box lies over what stands beside it (the unit, the desktop button), so that the picture holds the box's own text only.
 async function cut(key: string): Promise<string> {
   const text = (await box(key).inputValue()) || (await box(key).getAttribute("placeholder"))!;
   const page = await ink(key);
-  await box(key).evaluate(el => { for (const [k, v] of [["width", "240px"], ["max-width", "none"], ["min-width", "240px"]]) (el as any).style.setProperty(k!, v!, "important"); });
+  await box(key).evaluate(el => { for (const [k, v] of [["width", "240px"], ["max-width", "none"], ["min-width", "240px"], ["position", "relative"], ["z-index", "9"], ["background-color", "#fff"]]) (el as any).style.setProperty(k!, v!, "important"); });
   const whole = await ink(key);
   expect(whole, `${key} draws "${text}" at all`).toBeGreaterThan(5);
   return page >= whole - 1 ? "" : `${key}: ${page} of ${whole} pixels of "${text}"`;
@@ -80,12 +83,14 @@ describe.each([390, 1280])("at %i", width => {
   });
 
   it("shows the longest theme value of every kind of number box in full", async () => {
-    await openPanel(width, LONGEST);
     const wrong: string[] = [];
-    for (const field of LONGEST) {
-      await show(field);
-      expect(await box(field[1]).getAttribute("placeholder")).toContain(String(field[2]));
-      wrong.push(await cut(field[1]));
+    for (const [role, fields] of [["answer_card", LONGEST], ["answer_list", LONGEST_MOTION]] as const) {
+      await openPanel(width, fields, role);
+      for (const field of fields) {
+        await show(field);
+        expect(await box(field[1]).getAttribute("placeholder")).toContain(String(field[2]));
+        wrong.push(await cut(field[1]));
+      }
     }
     expect(wrong.filter(Boolean)).toEqual([]);
   });

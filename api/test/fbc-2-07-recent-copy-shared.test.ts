@@ -39,6 +39,7 @@ function section(name: string) {
     section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance",
     content_json: { components: [{ type: "Stack", question_id: "group", children: [
       { type: "TwoButtonYesNo", question_id: "answer", internal_field: "answer", answer_type: "boolean" },
+      { type: "ContinueButton", question_id: "continue" },
     ] }] },
   });
 }
@@ -287,11 +288,16 @@ describe("fn-library · Add it as", () => {
     await vi.waitFor(() => expect(ui.status.textContent).toBe("Screen added."));
     const writes = ui.calls.filter(c => c.method !== "GET");
     expect(writes.map(c => [c.method, c.path, c.status])).toEqual([["POST", path + "/duplicate", 201], ["PUT", f.variantPath, 200]]);
+    // The route keeps the questions' names only where this version doesn't ask them yet (REQUESTS row 2954).
+    expect(writes[0]!.sent).toEqual({ into_variant: f.variantPath.split("/").pop() });
     const copy = writes[0]!.reply;
     expect(copy.public_id).toEqual(expect.any(String));
     expect(copy.public_id).not.toBe(f.source.public_id);
     expect(copy.duplicated_from).toMatchObject({ public_id: f.source.public_id });
-    expect((await request<Section>("GET", "/sections/" + copy.public_id)).content_json).toEqual(original.content_json);
+    // This version's own screens ask "answer" too, so the copy's question has a new name.
+    const copied = JSON.stringify((await request<Section>("GET", "/sections/" + copy.public_id)).content_json);
+    expect(copied).toMatch(/"internal_field":"answer_c[0-9a-z]{6}"/);
+    expect(JSON.parse(copied.replace(/_c[0-9a-z]{6}"/g, '"'))).toEqual(original.content_json);
     expect(await request("GET", path)).toEqual(original);
     const pages = await f.pages();
     expect(pages.map(p => p.name)).toEqual(["P1", null, "P2", null]);
