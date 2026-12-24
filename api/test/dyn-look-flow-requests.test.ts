@@ -2,7 +2,7 @@
 // Run: cd api && npx vitest run test/dyn-look-flow-requests.test.ts   (no browser)
 // Each case first sends a good value the same way and reads it back, so a refusal can't come from a wrong address.
 import { describe, expect, it } from "vitest";
-import { saveLooks } from "../src/public/leadgen/look/save";
+import { saveLooks, type SaveLooksResult } from "../src/public/leadgen/look/save";
 import { API, changed, ORIGIN, startWorld, type Obj, type World } from "./helpers/dyn-look-flow-world";
 
 interface Case { id: string; bench: string; names: RegExp; method: string; path(w: World): string; good(w: World): unknown; bad(w: World): unknown; headers?: true }
@@ -52,16 +52,16 @@ describe("refused by the server, by name", () => {
 describe("a joined save that is refused halfway", () => {
   const joined = async (w: World, cutUndo: boolean) => {
     const section = w.ids.sections["part-button"]!, sent: string[] = [];
-    const result = await saveLooks([
+    const result: SaveLooksResult = await (saveLooks as unknown as (changes: unknown, o: unknown) => Promise<SaveLooksResult>)([
       { scope: "part", targetId: section, role: "button", part: { partType: "ContinueButton", partIndex: 0 }, changes: { "box.pad.top": 9 } },
       { scope: "theme", targetId: w.ids.theme, role: "headline", changes: { "text.size": 33 } },
-    ] as never, { scope: "part", admin: ORIGIN, async fetch(url: string, init: RequestInit) {
+    ], { scope: "part", admin: ORIGIN, async fetch(url: string, init: RequestInit) {
       const path = new URL(url).pathname.replace(API, ""), name = `${init.method ?? "GET"} ${path}`;
       if (name.startsWith("PATCH /themes/")) { sent.push("theme"); return new Response(null, { status: 500 }); }
       const headers = Object.fromEntries(new Headers(init.headers)), reply = await w.send(path + new URL(url).search, { ...init, headers });
       if (name.startsWith("PATCH /sections/")) { sent.push("screen"); if (cutUndo && sent.length === 3) throw new TypeError("Connection lost"); }
       return reply;
-    } } as never);
+    } });
     if (sent.join() !== "screen,theme,screen") throw new Error(`SETUP (not a red): sent ${sent.join()}; ${JSON.stringify(result).slice(0, 500)}`);
     return { result, section };
   };

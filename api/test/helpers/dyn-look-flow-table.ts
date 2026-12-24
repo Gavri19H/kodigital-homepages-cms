@@ -368,7 +368,7 @@ export const TABLE: Line[] = [
       const box = (await save.boundingBox())!;
       await win.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     }, sends: /^PATCH \/sections\/[^/]+$/, read: w => json(section(w, "part-button")!.content_json).components[1].look?.["box.border.width"] ?? null, want: () => 7, may: may(/^leadgen_section/) },
-  { id: "theme-look-save", words: "Save (look panel of a theme)", promise: "the number is stored; one typed while the save runs is stored with the next", source: `B128: both changes are stored; ${OVERLAP}`, bench: ["B128"], code: ["ui-theme-manager.ts PATCH /themes/:"],
+  { id: "theme-look-save", words: "Save (look panel of a theme)", promise: "the number is stored; one typed while the save runs is stored with the next", source: `B128: both changes are stored; ${OVERLAP}`, code: ["ui-theme-manager.ts PATCH /themes/:"],
     at: () => "/admin/leadgen/themes", type: async win => {
       await win.page.locator('[data-insp-screen="part-defaults"]').click();
       await win.page.locator('[data-insp-tab-btn="Answers"]:visible').first().click();
@@ -415,7 +415,8 @@ export const TABLE: Line[] = [
     shows: async (_, w) => JSON.stringify((await w.api("GET", `/quotes/${w.ids.quote}/activation`)).activation_preflight).includes("Flow rule"), shown: () => true },
 
   { id: "add-product", words: "Add product, then Save offer", promise: "a product whose kind went to One-time and back is stored as a subscription", source: "B147: saved without touching the period", bench: ["B147"], code: ["dynamic/l8/ui-offers.ts «Save offer»"], only: ["done"],
-    at: w => `/admin/leadgen/dyn/l8/offers/${w.ids.offers.plans}`, type: async win => {
+    at: () => "/admin/leadgen/dyn/l8/offers/new", type: async win => {
+      await win.page.locator('[name="offer_name"]').fill("Flow offer");
       await win.page.locator('[data-l8-action="add-product"]').click();
       const card = win.page.locator("[data-l8-product]").last();
       await card.locator('[name="product_name"]').fill("Flow product");
@@ -423,7 +424,7 @@ export const TABLE: Line[] = [
       for (const kind of ["one_time", "subscription"]) await card.locator('[name="kind"]').selectOption(kind);
       await card.locator("details").first().evaluate(el => { (el as unknown as { open: boolean }).open = true; });
       await card.locator('[name="provider_ref"]').fill("price_flow");
-    }, press: async win => { await win.page.locator("button:visible", { hasText: /^Save offer$/ }).click(); }, sends: /^(PUT|PATCH) \/dyn\/l8\/offers\//,
+    }, press: async win => { await win.page.locator("button:visible", { hasText: /^Save offer$/ }).click(); }, sends: /^(POST|PUT|PATCH) \/dyn\/l8\/offers/,
     read: w => w.sql("SELECT * FROM leadgen_dyn_products").filter(r => r.name === "Flow product").map(r => r.kind), want: () => ["subscription"], may: may(/^leadgen_dyn_/) },
 
   // The themes and the funnel's own settings --------------------------------------------------------------------------------
@@ -452,7 +453,7 @@ export const TABLE: Line[] = [
     at: () => "/admin/leadgen/quotes", press: async win => { await win.page.locator('tr:has-text("All parts") >> text=/^Edit$/').first().click(); await win.page.waitForLoadState(); }, sends: null, read: () => null, want: () => null, may: may(),
     shows: async win => ({ tabs: await win.page.locator(".lg-qtab:visible").allInnerTexts(), "way back": await win.page.getByRole("link", { name: /Quotes/ }).filter({ visible: true }).count() > 0 }), shown: () => ({ tabs: ["Screens", "Look", "Logic", "Data", "Launch"], "way back": true }) },
 
-  { id: "progress-in-new-funnel", words: "Add › In-page progress, then Save", promise: "the visitor page shows no name that only the editor knows", source: "B142; contract 27.7 item 23: no stray editor marker", bench: ["B142"], code: [], only: ["done"],
+  { id: "progress-in-new-funnel", words: "Add › In-page progress, then Save", promise: "the visitor page shows no name that only the editor knows", source: "B142; contract 27.7 item 23: no stray editor marker", code: [], only: ["done"],
     // A funnel as a person starts it: one screen with a name of its own, no progress settings.
     before: async w => {
       const made = await w.api("POST", "/sections", { section_name: "Editor only name", activity: "Sample", vertical: "Sample", headline_text: "Your plan", status: "active",
