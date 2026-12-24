@@ -1,4 +1,4 @@
-import { isRecord, type CheckFinding, type CheckRule } from "./traps";
+import { isRecord, numberedPages, type CheckFinding, type CheckRule } from "./traps";
 
 // Children of these stand beside each other, so a Spacer there adds no height to its neighbour's space.
 const sideBySide = (node: Record<string, unknown>) => node.type === "Columns" || node.type === "GridContainer"
@@ -32,4 +32,43 @@ export const spaceTwice: CheckRule = model => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = [spaceTwice];
+// R7-406. Adding a version copies the pages (quotes-handlers.ts forkVariant), so a later move reaches only the version it is
+// made in. While a test runs visitors get both; without one only the first version is served.
+export const orderDiffers: CheckRule = async (model, { db }) => {
+  const { results } = await db.prepare(`SELECT v.public_id, v.variant_label, f.public_id AS funnel, f.funnel_name
+    FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    JOIN leadgen_funnel_ab_tests t ON t.funnel_id = f.id AND t.status = 'running'
+    WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active' ORDER BY f.id, v.variant_label, v.id`)
+    .bind(model.quote.id).all<{ public_id: string; variant_label: string; funnel: string; funnel_name: string }>();
+  if (results.length < 2) return [];
+  const pages = new Map<string, Map<string, number>>();
+  const names = new Map<string, string>();
+  for (const { page, number } of numberedPages(model)) {
+    for (const { variant, section, sectionName } of page) {
+      if (variant === null) continue;
+      names.set(section, sectionName);
+      const order = pages.get(variant) ?? new Map<string, number>();
+      if (!order.has(section)) order.set(section, number);
+      pages.set(variant, order);
+    }
+  }
+  const findings: CheckFinding[] = [];
+  const first = new Map<string, (typeof results)[number]>();
+  for (const version of results) {
+    const base = first.get(version.funnel);
+    if (!base) { first.set(version.funnel, version); continue; }
+    const other = pages.get(version.public_id);
+    // Only screens both versions have: an added or removed screen is a difference the author sees.
+    const common = [...pages.get(base.public_id) ?? []].filter(([section]) => other?.has(section));
+    const swapped = common.flatMap(([before, at]) => common
+      .filter(([after, then]) => at < then && other!.get(before)! > other!.get(after)!).map(([after]) => [before, after]))[0];
+    if (!swapped) continue;
+    findings.push({ rule: "order_differs", key: `order_differs.${version.public_id}`, level: "warning",
+      message: `“${version.funnel_name}”: “${names.get(swapped[0]!)}” comes before “${names.get(swapped[1]!)}” in variant ${base.variant_label}, ` +
+        `but after it in variant ${version.variant_label}. Moving a page changes only the variant you move it in. ` +
+        "If the order is not what you are testing, move the page in the other variant too." });
+  }
+  return findings;
+};
+
+export const RULES: readonly CheckRule[] = [spaceTwice, orderDiffers];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { next, publishChecks } from "./helpers/publish-checks";
+import { next, publishChecks, type Id } from "./helpers/publish-checks";
 
 const t = publishChecks();
 
@@ -39,4 +39,29 @@ describe("a Spacer beside a part with its own space", () => {
       expect(await rows(), JSON.stringify(parts)).toEqual([]);
     }
   });
+});
+
+// R7-406 "Moving a page after a split reaches both versions or warns".
+it("names a page that stands elsewhere in one version of a running test", async () => {
+  const rows = () => t.rows("order_differs");
+  const age = await t.section("Age"), plans = await t.section("Plans"), end = await t.section("End"), extra = await t.section("Extra");
+  await t.place([age, plans, end]);
+  const test = await t.save<Id>("POST", `/funnels/${t.funnel.public_id}/experiments`, { name: "Order" }, 201);
+  await t.save("POST", `/experiments/${test.public_id}/start`, {});
+  expect(await rows()).toEqual([]);
+  const b = await t.save<Id>("POST", `/variants/${t.variant.public_id}/fork`, {}, 201);
+  expect(await rows()).toEqual([]);
+  await t.place([plans, age, end]);
+  const moved = [expect.objectContaining({ path: "activation.check.order_differs." + b.public_id, severity: "warning",
+    message: expect.stringMatching(/“Plans” comes before “Age” in variant A.*after it in variant B.*other variant too/) })];
+  expect(await rows()).toEqual(moved);
+  await t.place([plans, age, end], b);
+  expect(await rows()).toEqual([]);
+  // One more page in B is a difference the author sees in the list.
+  await t.place([extra, plans, age, end], b);
+  expect(await rows()).toEqual([]);
+  await t.place([age, plans, end], b);
+  expect(await rows()).toEqual(moved);
+  await t.save("POST", `/experiments/${test.public_id}/stop`, {});
+  expect(await rows()).toEqual([]);
 });
