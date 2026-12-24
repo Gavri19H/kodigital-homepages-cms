@@ -175,6 +175,8 @@ function fixture(emptyFrameReply = false) {
     return {
       field, screen, edit, save, picker, bodySize,
       editTagline() { edit('[data-panel="templates"] [data-frame-key="header.tagline"]', tagline); },
+      /** The page asks before a whole theme of the funnel's own goes. */
+      replaceOwn() { document.querySelectorAll("[data-lg-own-values] button").find(button => button.textContent === "Replace it")!.click(); },
       pending() { return window.__LG_INSPECTOR__!.collectOwners().map(change => change.owner); },
       async copyTheme(writer: "Templates" | "Themes") {
         if (writer === "Themes") {
@@ -238,6 +240,7 @@ async function pickAnotherTheme(priorCopy: "none" | "Templates" | "Themes" = "no
   picker.value = picked;
   picker.fire("change");
   await settle();
+  if (priorCopy !== "none") { ui.replaceOwn(); await settle(); }
   const assigned = await app.readTheme();
   expect(assigned.theme.theme_id).toBe(picked);
   expect(assigned.own?.typography?.size).toBeUndefined();
