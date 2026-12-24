@@ -133,6 +133,30 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     expect(ui.requests).toEqual([]);
   });
 
+  it.each(["after leaving the field", "straight from the field"])("a typed activity that is there in another spelling: that one is stored, shown and said, Save pressed %s", async way => {
+    const other = (db.prepare("SELECT activity FROM leadgen_sections WHERE activity <> '' AND activity <> ? LIMIT 1").get(quote.activity) as Row | undefined)?.activity
+      ?? (db.prepare("UPDATE leadgen_sections SET activity = 'Pet care' WHERE id = (SELECT MIN(id) FROM leadgen_sections)").run(), "Pet care");
+    const ui = await host("fn-board"), name = "name-and-activity/activity", said = `“${other}” is there already, it is used.`;
+    await ui.wait(name);
+    const select = ui.input(name)!, typed = ui.control(name).querySelector("input")!, note = () => ui.control(name).querySelector('[role="status"]')!.textContent;
+    select.value = select.querySelectorAll("option").find(option => option.textContent === "+ New activity")!.value;
+    select.fire("change");
+    typed.value = "  " + other.toUpperCase() + " ";
+    typed.fire("input");
+    if (way === "after leaving the field") {
+      typed.fire("change");
+      await vi.waitFor(() => expect(note()).toBe(said));
+      expect(typed.value).toBe(other);
+    }
+    await ui.save();
+    expect(row("leadgen_quotes", quote.id).activity).toBe(other);
+    expect(note()).toBe(said);
+    await vi.waitFor(() => expect(ui.input(name)!.value === other || typed.value === other).toBe(true));
+    const sent = ui.requests.length;
+    await ui.save();
+    expect(ui.requests, "nothing is left to save").toHaveLength(sent);
+  });
+
   it("keeps an interleaved activity save when an editor only renames walk", async () => {
     const ui = await host("fn-board"), name = "name-and-activity/name";
     await ui.wait(name);

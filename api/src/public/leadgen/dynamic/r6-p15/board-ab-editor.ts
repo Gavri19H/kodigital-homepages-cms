@@ -1,4 +1,5 @@
 import { embedFn } from "../../../../admin/leadgen/embed-fn";
+import { ACTIVITY_NAME_SCRIPT } from "../../../../admin/leadgen/activity-name";
 import { AB_KINDS } from "./board-ab-model";
 
 export function experimentTools(kind: string, hasArm: boolean) {
@@ -46,15 +47,29 @@ function recordProvider(name, label, read, write) {
   }, write: write };
   inspector.records(name, provider);
 }
-var headerBefore;
-recordProvider('quote-area:p15-board', 'Funnel', function() {
+${ACTIVITY_NAME_SCRIPT}
+var headerBefore, activitySaid;
+function readHeader() {
   return Promise.all([detail(), activityOptions(), verticalOptions()]).then(function(rows) {
     var q = rows[0];
     if (!headerBefore) headerBefore = { quote_name: q.quote_name, activity: q.activity, verticals_json: q.verticals_json };
     return Object.assign({ public_id: q.public_id, activities: rows[1].items, verticals: rows[2].items }, headerBefore);
   });
-}, function(record, paths) {
+}
+function writeHeader(record, paths) {
   if (!paths.length) return;
+  if (paths.indexOf('activity') === -1) return patchHeader(record, paths);
+  // A typed activity that is there already in another spelling: the one in use is stored, said, and shown once the save has ended.
+  return lgExistingActivity(record.activity).then(function(found) {
+    record.activity = found.name;
+    return patchHeader(record, paths).then(function() {
+      if (!found.said) return;
+      if (activitySaid) activitySaid.textContent = found.said;
+      setTimeout(function() { recordProvider('quote-area:p15-board', 'Funnel', readHeader, writeHeader); }, 0);
+    });
+  });
+}
+function patchHeader(record, paths) {
   var previous = {}, changes = {};
   paths.forEach(function(path) {
     previous[path] = headerBefore[path]; changes[path] = record[path];
@@ -79,7 +94,8 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
       }
     }
   });
-});
+}
+recordProvider('quote-area:p15-board', 'Funnel', readHeader, writeHeader);
 var previousPicture;
 recordProvider('quote-area:p15-lander', 'Funnel settings', function() {
   return detail().then(function(quote) {
@@ -300,8 +316,19 @@ inspector.widget('r6-p15-2', {
       slot.input = element(slot, 'select', 'Activity'); slot.input.className = 'form-select';
       slot.other = element(slot, 'input', 'New activity'); slot.other.type = 'text'; slot.other.className = 'form-input';
       slot.input.addEventListener('change', function() {
-        slot.other.hidden = slot.input.value !== '__p15_new__';
+        slot.other.hidden = slot.input.value !== '__p15_new__'; slot.said.textContent = '';
         if (!slot.other.hidden) slot.other.focus();
+      });
+      slot.said = activitySaid = element(slot, 'p'); slot.said.className = 'form-help'; slot.said.setAttribute('role', 'status');
+      slot.other.addEventListener('input', function() { slot.said.textContent = ''; });
+      slot.other.addEventListener('change', function() {
+        var typed = slot.other.value;
+        lgExistingActivity(typed).then(function(found) {
+          if (!found.said) return;
+          slot.said.textContent = found.said;
+          if (slot.other.hidden || slot.other.value !== typed) return;
+          slot.other.value = found.name; inspector.onInput(ctx.controlId);
+        });
       }); return;
     }
     if (path === 'kind') {
