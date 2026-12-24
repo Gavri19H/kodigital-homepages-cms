@@ -4,6 +4,7 @@
 // Everything here is read from the look shape, the role files and the mapping rows: no per-part look code, no second
 // stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
+import { NEVER_ALONE } from "../../../public/leadgen/look/css-v2/placement";
 import { indexedField, isRowMembership } from "../../../public/leadgen/look/binding-fields";
 import { MAP_ROWS, columnReadRow, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
 import { motionChoices, motionPlayed } from "../../../public/leadgen/look/motion-played";
@@ -245,7 +246,7 @@ function playedOnly(role: RoleId, key: string, control: LookControl): LookContro
 
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
-  if (!lookKeyOffered(role, key)) return false;
+  if (!lookKeyOffered(role, key) || (key.split("@")[0] === EDGE && NO_EDGE.has(role))) return false;
   if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
   // The sticky row's class says "Keep on top is on", not "stuck right now": a size holds from the start, as the old fields do, a colour would
   // show before anybody scrolls, and the row has no tick. ponytail: goes when the page marks what is really stuck (S0 row 3521, ST-152).
@@ -259,6 +260,12 @@ export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "p
   return true;
 }
 
+/** "Edge to edge" is stored as place.bleed, but it is a width: it stands in Size, right under the exact width. */
+const EDGE = "place.bleed";
+/** Measured at 390 and 1280: words inside a line have no width, and the bar's fill takes its width from the progress. */
+const NO_EDGE: ReadonlySet<string> = new Set(["highlight", "big_number", "progress_fill", ...NEVER_ALONE]);
+const tabOf = (key: string): LookGroup | undefined => key.split("@")[0] === EDGE ? "size" : parseLookKey(key)?.group;
+
 /** The keys offered in one tab for a role, in shape order. */
 function tabKeys(role: RoleId, group: LookGroup, scope: LookScope): string[] {
   if (group === "state") {
@@ -271,7 +278,8 @@ function tabKeys(role: RoleId, group: LookGroup, scope: LookScope): string[] {
     return LOOK_SHAPE.motion.phases.flatMap(phase => Object.keys(LOOK_SHAPE.motion.values).map(value => `motion.${phase}.${value}`))
       .filter(key => panelKeyOffered(role, key, scope)); // v2: only_on_phase
   }
-  return Object.keys(LOOK_SHAPE.values).filter(key => key.startsWith(group + ".")).flatMap(key =>
+  return Object.keys(LOOK_SHAPE.values).filter(key => key !== EDGE && key.startsWith(group + "."))
+    .flatMap(key => key === "size.width" ? [key, EDGE] : [key]).flatMap(key =>
     // One "space above after <kind>" value per element kind the panel lists.
     key.startsWith(AFTER) ? lookPanelKinds().map(kind => AFTER + kind.role) : [key])
     .filter(key => panelKeyOffered(role, key, scope));
@@ -291,7 +299,7 @@ function presetsOf(role: RoleId, rows: readonly MapRow[]): Map<LookGroup, LookPa
     const labels = new Map(row.binding.valueMap.map(entry => [optionKey(entry.stored), entry.option]));
     const options = Object.entries(row.options).map(([key, values]) => ({ label: labels.get(key) ?? capital(key.replace(/[._-]/g, " ")), values: desk(values) }));
     const first = options.flatMap(option => Object.keys(option.values))[0];
-    const group = first === undefined ? undefined : parseLookKey(first)?.group;
+    const group = first === undefined ? undefined : tabOf(first);
     if (!group || !options.length) continue;
     const label = capital((row.control.split("/").at(-1) ?? row.control).replace(/-/g, " "));
     const id = JSON.stringify([label, options]);
@@ -358,7 +366,7 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
       const every = spec && lookControl(spec), full = every && key.startsWith("motion.") ? playedOnly(role, key, every) : every;
       const control = values && full?.kind === "select" ? { ...full, options: full.options.filter(v => values.has(v)) } : full;
       if (values?.size === 0) return [];
-      return hit && control ? [{ key, label: hit.label, control }] : [];
+      return hit && control ? [{ key, label: key === EDGE ? "Edge to edge" : hit.label, control }] : [];
     });
     const chips = onePresetPerValue(presets.get(group) ?? [], new Map(keys.map(k => [k.key, k.label])), scope);
     // A value beside chips takes their name. Where chips of another value have its name, it says what else it does.

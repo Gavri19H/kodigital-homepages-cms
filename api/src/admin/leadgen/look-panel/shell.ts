@@ -523,6 +523,17 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
         var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
         if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
+        // css-v2/placement.ts writes the element's width for Yes and for No, after the exact width.
+        var fullWidth = k.key === "size.width" && values[key()] !== undefined ? values["place.bleed" + (onDesktop ? DESKTOP : "")] : undefined;
+        if (fullWidth !== undefined) holder.appendChild(el("span", { "data-look-note": "" }, fullWidth
+          ? "Not used: Edge to edge is Yes." : "Not used: Edge to edge is No. Clear it to use this width."));
+        if (k.key === "place.bleed") {
+          if (values[key()] === true) holder.appendChild(el("span", { "data-look-note": "" }, "Works for a part that stands alone in its row."));
+          // The desktop block comes later on the page, so a width set there wins over a choice made for all sizes.
+          if (values[k.key] !== undefined && values[k.key + DESKTOP] === undefined && values["size.width" + DESKTOP] !== undefined) {
+            holder.appendChild(el("span", { "data-look-note": "" }, "On desktop the exact width counts."));
+          }
+        }
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }

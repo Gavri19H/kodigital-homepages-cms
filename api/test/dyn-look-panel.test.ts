@@ -427,18 +427,20 @@ describe("look panel model", () => {
       expect(model.tabs.map(t => t.label)).toEqual(["Box", "Text", "Size", "Placement", "States", "Motion"]);
       for (const tab of model.tabs) {
         for (const { key } of tab.keys) {
-          expect(key.split(".")[0]).toBe(tab.group);
+          // "Edge to edge" is a width: it stands in Size, under the exact width (dyn-look-b5-edge-to-edge).
+          expect(key === "place.bleed" ? "size" : key.split(".")[0]).toBe(tab.group);
           expect(lookKeyOffered(role, key), `${role} ${key}`).toBe(true);
         }
       }
       const tab = (group: string) => model.tabs.find(t => t.group === group)!.keys.map(k => k.key);
       // Keys the shape does not offer this role (not_on, e.g. text.weight on progress_label) are left out.
       const groupKeys = (group: string) => Object.keys(LOOK_SHAPE.values)
-        .filter(k => k.startsWith(group + ".") && !k.startsWith("place.above_after.") && panelKeyOffered(role, k));
+        .flatMap(k => k === "size.width" ? [k, "place.bleed"] : k === "place.bleed" ? [] : [k])
+        .filter(k => (k === "place.bleed" ? group === "size" : k.startsWith(group + ".")) && !k.startsWith("place.above_after.") && panelKeyOffered(role, k));
       for (const group of ["box", "text", "size"]) expect(tab(group)).toEqual(groupKeys(group));
       const after = KINDS.map(r => `place.above_after.${r}`).filter(k => lookKeyOffered(role, k));
       // In shape order, the place.above_after.<role> entry expanded where it stands (v2 adds place keys after it).
-      expect(tab("place")).toEqual(Object.keys(LOOK_SHAPE.values).filter(k => k.startsWith("place."))
+      expect(tab("place")).toEqual(Object.keys(LOOK_SHAPE.values).filter(k => k.startsWith("place.") && k !== "place.bleed")
         .flatMap(k => k.startsWith("place.above_after.") ? after : panelKeyOffered(role, k) ? [k] : []));
       const declared = Object.keys(ROLES.find(def => def.id === role)!.states ?? {});
       expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
