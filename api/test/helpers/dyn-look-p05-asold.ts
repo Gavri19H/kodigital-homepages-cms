@@ -454,7 +454,7 @@ async function camera() {
       ((__name) => (${readInPage.toString()})(${JSON.stringify({ roots })}))((f) => f)`) as Seen[] });
   const detail = (page: Page, roots: string[], at: [number, number]) =>
     page.evaluate(`((__name) => (${readInPage.toString()})(${JSON.stringify({ roots, detail: at })}))((f) => f)`) as Promise<Record<string, string>>;
-  type Serve = (method: string, path: string, body: string | null, revision?: string) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
+  type Serve = (method: string, path: string, body: string | null, revision?: string, readBack?: string) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
   const editor = async (serve: Serve): Promise<Page> => {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 2000 } })).newPage();
     page.setDefaultTimeout(5_000);
@@ -462,7 +462,7 @@ async function camera() {
     await page.route("**/*", async route => {
       const q = route.request(), url = new URL(q.url());
       if (url.origin !== EDITOR) return route.abort();
-      return route.fulfill(await serve(q.method(), url.pathname + url.search, q.postData(), q.headers()["if-match"]));
+      return route.fulfill(await serve(q.method(), url.pathname + url.search, q.postData(), q.headers()["if-match"], q.headers()["x-lg-look-read-back"]));
     });
     return page;
   };
@@ -777,8 +777,8 @@ export async function openAsold() {
   /** The real editor, served by the product's admin router from the same in-test database. */
   async function editor(): Promise<Page> {
     if (studio) return studio;
-    studio = await cam.editor(async (method, path, body, revision) => {
-      const res = await admin.request(path, { method, headers: { "content-type": "application/json", ...(revision && { "if-match": revision }) }, ...(body && { body }) }, w.h.env,
+    studio = await cam.editor(async (method, path, body, revision, readBack) => {
+      const res = await admin.request(path, { method, headers: { "content-type": "application/json", ...(revision && { "if-match": revision }), ...(readBack && { "x-lg-look-read-back": readBack }) }, ...(body && { body }) }, w.h.env,
         { waitUntil() {}, passThroughOnException() {}, exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } } as never);
       return { status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) };
     });

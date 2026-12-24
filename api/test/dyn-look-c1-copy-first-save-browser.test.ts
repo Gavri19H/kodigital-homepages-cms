@@ -13,12 +13,25 @@ afterAll(() => proof?.close());
 
 /** The chart stored as the product stores it: the three colours in the look. */
 function chart(node: Obj): Obj {
-  const items = [1, 2, 3].map(n => ({ label: `Bar ${n}`, value: { num: 20 * n } })), plain = { ...node, props: { ...node.props, bars: { ...node.props.bars, items }, dyn: {} } };
+  const items = [1, 2, 3].map(n => ({ label: `Bar ${n}`, value: { num: 20 * n } })), plain = { ...node, props: { ...node.props, bars: { ...node.props.bars, items }, dyn: {} } } as Obj;
   delete plain.look;
   const opened = { ...plain, props: { ...plain.props, bars: { ...plain.props.bars, items: items.map((item, i) => ({ ...item, ...(i !== 1 && { colour: i ? "success" : "error" }) })) }, dyn: { chart: { bar_colour: "per_bar" } } } };
   return (writePartEdits({ components: [opened] }, partLookEdits({ components: [plain] }, { components: [opened] }, undefined, true)) as Obj).components[0];
 }
 const colours = (components: Obj[], id: string) => (partReadBack({ components }) as Obj).components.find((n: Obj) => n.question_id === id).props.bars.items.map((i: Obj) => i.colour ?? "theme");
+
+/** The part that is changed and judged: the one duplicated last. */
+let copy = "";
+async function duplicate(page: Page): Promise<string> {
+  const ids = () => page.locator("[data-outline-qid]").evaluateAll(all => [...new Set((all as any[]).map(e => e.getAttribute("data-outline-qid") as string))]);
+  const before = await ids(), menu = page.locator("details:has([data-outline-act=duplicate])").first();
+  await menu.evaluate(e => { (e as any).open = true; });
+  await page.locator("[data-outline-act=duplicate]").first().click();
+  await expect.poll(async () => (await ids()).length).toBe(before.length + 1);
+  copy = (await ids()).find(id => !before.includes(id))!;
+  await page.locator(`[data-outline-qid="${copy}"]`).first().click();
+  return copy;
+}
 
 type Change = (page: Page) => Promise<void>;
 const lists = (page: Page) => proof.press.rowOn(page, COLOUR.control).locator("select");
@@ -27,9 +40,11 @@ const deleteFirst: Change = async page => {
   for (const tab of await page.locator("[data-insp-tab-btn]:visible").all()) { if (await remove.isVisible()) break; await tab.click(); await page.evaluate("document.querySelectorAll('[data-insp-entry] details').forEach(d => d.open = true)"); }
   await remove.click();
 };
+const twice: Change = async page => { await duplicate(page); await themeFirst(page); };
 const themeFirst: Change = async page => { await lists(page).first().selectOption(""); };
 
-it.each([390, 1280].flatMap(width => ([["its first bar deleted", deleteFirst, ["theme", "success"]], ["its first bar put back to Theme colour", themeFirst, ["theme", "theme", "success"]]] as [string, Change, string[]][])
+it.each([390, 1280].flatMap(width => ([["its first bar deleted", deleteFirst, ["theme", "success"]], ["its first bar put back to Theme colour", themeFirst, ["theme", "theme", "success"]],
+  ["a copy of its own, put back to Theme colour", twice, ["theme", "theme", "success"]]] as [string, Change, string[]][])
   .map(([name, change, want]) => ({ width, name, change, want }))))("at $width: a copy with $name is stored and shown so", async ({ width, change, want }) => {
   const { world: w, press } = proof, start = structuredClone(w.read(COLOUR.entry)), content = JSON.parse(String(start.section.content_json));
   const i = content.components.findIndex((n: Obj) => n.props?.kind === "bars"), qid = String(content.components[i].question_id);
@@ -39,13 +54,7 @@ it.each([390, 1280].flatMap(width => ([["its first bar deleted", deleteFirst, ["
     expect(colours(content.components, qid)).toEqual(["error", "theme", "success"]);
     const page = await press.openControl(COLOUR, w.read(COLOUR.entry), qid);
     await page.setViewportSize({ width, height: 2000 });
-    const ids = () => page.locator("[data-outline-qid]").evaluateAll(all => [...new Set((all as any[]).map(e => e.getAttribute("data-outline-qid")))]);
-    const before = await ids(), menu = page.locator("details:has([data-outline-act=duplicate])").first();
-    await menu.evaluate(e => { (e as any).open = true; });
-    await page.locator("[data-outline-act=duplicate]").first().click();
-    await expect.poll(async () => (await ids()).length).toBe(before.length + 1);
-    const copy = (await ids()).find(id => !before.includes(id))!;
-    await page.locator(`[data-outline-qid="${copy}"]`).first().click();
+    await duplicate(page);
     await change(page);
     const loaded = page.waitForEvent("load");
     loaded.catch(() => {});

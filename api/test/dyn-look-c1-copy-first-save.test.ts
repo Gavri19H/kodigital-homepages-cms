@@ -58,7 +58,7 @@ const bars = (): Obj => {
   const items = node.props.bars.items.map((item: Obj, i: number) => ({ ...item, ...(i !== 1 && { colour: i ? "success" : "error" }) }));
   const opened = { ...node, props: { ...node.props, bars: { ...node.props.bars, items }, dyn: { chart: { bar_colour: "per_bar" } } } };
   // Stored as a look by the product's own save.
-  return writePartEdits({ components: [opened] }, partLookEdits({ components: [node] }, { components: [opened] }, undefined, true)).components[0];
+  return (writePartEdits({ components: [opened] }, partLookEdits({ components: [node] }, { components: [opened] }, undefined, true)) as Obj).components[0];
 };
 it.each([["its first bar deleted", (n: Obj) => { n.props.bars.items.splice(0, 1); }], ["its first bar put back to the theme colour", (n: Obj) => { delete n.props.bars.items[0].colour; }]])(
   "a copied chart with %s stores what the original would", (_, change) => {

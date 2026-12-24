@@ -5508,8 +5508,8 @@ ${ENGINE_WAY_SCRIPT}
         }
       }
       var stored = JSON.stringify(body);
-      if (options.method === 'PATCH' && body.content_json !== undefined && Object.keys(partCopies).length) {
-        options.body = JSON.stringify(Object.assign({}, body, { part_copies: partCopies }));
+      if (options.method === 'PATCH' && body.content_json !== undefined && regenerateIds.copies) {
+        options.body = JSON.stringify(Object.assign({}, body, { part_copies: regenerateIds.copies }));
       } else { options.body = stored; }
       return fetch(url, options).then(function (reply) {
         if (reply.ok) {
@@ -8196,12 +8196,12 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     afterModelChange();
     return true;
   }
-${inspector ? `  // Duplicated part -> the part it was made from (the first of a chain): the save compares the copy with that part's stored record.
-  var partCopies = {};
-` : ""}  function regenerateIds(node) {
+  function regenerateIds(node) {
 ${inspector ? `    var madeFrom = node.question_id;
 ` : ""}    node.question_id = newQuestionId();
-${inspector ? `    partCopies[node.question_id] = partCopies[madeFrom] || madeFrom;
+${inspector ? `    // Duplicated part -> the part it was made from (the first of a chain): the save compares the copy with that part's stored record.
+    var copies = regenerateIds.copies = regenerateIds.copies || {};
+    copies[node.question_id] = copies[madeFrom] || madeFrom;
 ` : ""}    if (node.question_key !== undefined) { delete node.question_key; }
     if (node.internal_field) { node.internal_field = uniqueFieldName(node.internal_field); }
     // §5.2/§3.4: at most one node per bind value — a duplicated subtree DETACHES
