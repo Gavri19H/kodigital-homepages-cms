@@ -1041,6 +1041,8 @@ export function studioRecordsScript(): string {
     });
     return view;
   }
+  // Order 98: the message settings this funnel gave up on this page, for the box's Undo.
+  var givenBack = null;
   function registerSavedTheme() {
     var savedItem = null;
     showInlineRemoval(null);
@@ -1049,36 +1051,44 @@ export function studioRecordsScript(): string {
     // Order 98 (S0, REQUESTS row 2476): Soft, Rounded and Under the answers are choices this funnel stores, so no option
     // of these rows means "as the theme". Where the funnel has message settings of its own, one button gives them back.
     // The funnel keeps them as one group, so they go together: one kept value would hold the others at today's theme.
+    // The Studio's own Undo is about the section, so the box itself offers one: it puts the whole group back.
     function showToastWayBack() {
       Array.prototype.forEach.call(root.querySelectorAll('[data-insp-toast-theme]'), function (item) { item.parentNode.removeChild(item); });
-      if (quoteEditor || !savedItem || pathValue(ownValues, ['dyn', 'toast']) === undefined) return;
+      if (quoteEditor || !savedItem) return;
+      var own = pathValue(ownValues, ['dyn', 'toast']) !== undefined;
+      if (!own && (!givenBack || givenBack.theme !== savedItem.id)) return;
       Array.prototype.forEach.call(root.querySelectorAll('[data-insp-control]'), function (row) {
         if ((row.getAttribute('data-insp-control') || '').slice(-37) !== '/message-after-an-answer/message-look') return;
         var box = document.createElement('div'), button = document.createElement('button'), note = document.createElement('p');
         box.setAttribute('data-insp-toast-theme', '');
         button.type = 'button';
         button.className = 'btn btn-sm btn-outline';
-        button.textContent = 'Follow the theme';
+        button.textContent = own ? 'Follow the theme' : 'Undo';
         note.className = 'form-help';
         note.setAttribute('role', 'status');
-        note.textContent = 'This funnel has its own message look.';
-        button.addEventListener('click', function () { toastFollowsTheme(button, note); });
+        note.textContent = own ? 'This funnel has its own message settings. Following the theme gives back all four: look, corners, place and motion.'
+          : 'Messages follow the theme now: look, corners, place and motion. Undo brings this funnel\'s own back.';
+        button.addEventListener('click', function () { keepToast(own ? null : givenBack.toast, button, note); });
         box.appendChild(button);
         box.appendChild(note);
         row.parentNode.insertBefore(box, row);
       });
     }
-    function toastFollowsTheme(button, note) {
-      if (!window.confirm('Follow the theme again for messages after an answer in this funnel? The look, corners, place and motion set for this funnel are removed.')) return;
+    // toast: this funnel's own message settings, all of them; null gives them up for the theme's.
+    function keepToast(toast, button, note) {
+      if (!toast && !window.confirm('Follow the theme again for messages after an answer in this funnel? The look, corners, place and motion set for this funnel are removed.')) return;
       button.disabled = true;
       note.textContent = 'Saving…';
-      var theme = savedItem;
+      var theme = savedItem, before;
       funnelContext().then(function (row) {
         var url = funnelUrl(row, 'theme');
         return request(url, { headers: lookVersion }).then(function (reply) {
           if (themeId(reply.body.theme) !== theme.id) throw new Error(assignmentChanged);
           var dyn = JSON.parse(JSON.stringify(reply.body.own && reply.body.own.dyn || {}));
-          delete dyn.toast;
+          before = dyn.toast;
+          if (toast && before) throw new Error('This funnel has its own message settings again. Reload the page to review them.');
+          if (toast) dyn.toast = toast;
+          else delete dyn.toast;
           var headers = Object.assign({ 'Content-Type': 'application/json' }, lookVersion);
           if (reply.etag) headers['If-Match'] = reply.etag;
           // Only the edited group: the server keeps the others and removes a group sent as null.
@@ -1086,13 +1096,16 @@ export function studioRecordsScript(): string {
             body: JSON.stringify({ theme_json: { theme_id: theme.id, dyn: Object.keys(dyn).length ? dyn : null } }) });
         });
       }).then(function () {
+        givenBack = !toast && before ? { theme: theme.id, toast: before } : null;
+        if (!isObject(ownValues.dyn)) ownValues.dyn = {};
+        if (toast) ownValues.dyn.toast = toast;
+        else delete ownValues.dyn.toast;
         // A pick in these rows that was not saved yet goes with them.
         ['dyn.toast', 'dyn.toast.style', 'dyn.toast.corner', 'dyn.toast.place'].forEach(function (path) {
-          var value = pathValue(theme, path.split('.'));
+          var value = pathValue({ dyn: { toast: toast || pathValue(theme, ['dyn', 'toast']) } }, path.split('.'));
           inspector.overtake('theme', path, value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
         });
         inspector.refreshChanges(true);
-        if (isObject(ownValues.dyn)) delete ownValues.dyn.toast;
         showToastWayBack();
         inspector.rereadTheme();
       }).catch(function (error) {
