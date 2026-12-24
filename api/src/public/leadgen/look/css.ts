@@ -769,6 +769,12 @@ const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscar
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  // Leave focus and error colours to the field rules without increasing resting specificity.
+  const inputBorder = def.id === "input" ? baseDecls.findIndex(([p]) => p === "border-color") : -1;
+  if (inputBorder >= 0) {
+    const resting = (s: string) => s + ':where(:not(:focus,[aria-invalid="true"]))';
+    out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
+  }
   baseDecls.push(...writeBox(c), ...writePlacement(c));
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
