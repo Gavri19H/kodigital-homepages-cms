@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
-import { ROOT, closePages, counts, measure, part as plain, scriptOf, visitorPage } from "./helpers/dyn-look-p05-draw";
+import { ROOT, closePages, counts, measure, onPage, part as plain, scriptOf, visitorPage } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 import { miniDocument } from "./helpers/mini-dom";
@@ -75,6 +75,9 @@ describe.skipIf(!hasSqlite)("in the editor and on the visitor page", () => {
           : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
       });
       await page.goto("https://p05.invalid/", { waitUntil: "load" });
+      // Nobody answers "start of a visit" here: after its tries the page goes back to its first screen, once. Leave for good only after that.
+      await page.evaluate(() => (globalThis as any).p05Engine.goTo(1));
+      await page.waitForFunction(() => !(globalThis as any).p05Engine.sectionEl(0).hidden, undefined, { timeout: 20_000 });
       return await page.evaluate(([where, waits]) => new Promise<number>((done, fail) => {
         const w = globalThis as any, e = w.p05Engine, own = w.document.querySelector(where);
         const index = e.config.sections.findIndex((_: unknown, i: number) => e.sectionEl(i)?.contains(own));
@@ -95,11 +98,12 @@ describe.skipIf(!hasSqlite)("in the editor and on the visitor page", () => {
     return () => editor.setPart(entry, old);
   };
 
-  describe.each([390, 1280])("at %i", width => {
+  describe.each([390, 1280] as const)("at %i", width => {
     it.each(["part-choice", "part-picture-answers", "part-multi-select", "part-yes-no", "part-tick-box"])("2. Question label on %s", async entry => {
-      const ID = `${entry}/content/question-label`, back = start(entry);
-      const labels = async () => Object.values(await drawn(editor.part(entry))).map(drawing =>
-        Object.entries(drawing).filter(([key]) => key.split(" ")[1]!.split(".").includes("lg-label")).reduce((n, [, list]) => n + list.length, 0));
+      const ID = `${entry}/content/question-label`, old = editor.part(entry), back = start(entry);
+      // The label stands beside the answers, inside the question's card. Counted as a visitor sees it, on the page and in Play.
+      const labels = () => Promise.all((["page", "play"] as const).map(place => onPage([ROOT(old.question_id)], lookFixture({ parts: [editor.part(entry)] }), width, page =>
+        page.locator(ROOT(old.question_id)).first().locator("xpath=ancestor::*[contains(@class,'lg-question-card')][1]").locator(".lg-label:visible", { hasText: "Which one is yours?" }).count(), place)));
       try {
         await show(entry, width, "Content");
         expect(await row(ID).count(), "the setting is on the Content tab").toBe(1);

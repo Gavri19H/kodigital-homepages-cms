@@ -108,6 +108,7 @@ describe.skipIf(!hasSqlite)("Mode of a Checkout", () => {
     it("an edit still in the panel is kept by the switch", async () => {
       const before = editor.part("part-addon-offer");
       await show("part-addon-offer", width);
+      await editor.page.locator('details[data-insp-group="part-addon-offer/content/after"] > summary').first().click(); // closed at first since the folds
       await editor.page.locator('[data-insp-control="part-addon-offer/content/button-text"]').locator("input, textarea").first().fill("Add this too");
       await chip("Buy").click();
       await expect.poll(panel).toBe("part-checkout");

@@ -80,7 +80,7 @@ async function world(looks: Partial<Record<Role, boolean>> = {}) {
   const components = [
     { id: "t0", question_id: "t0", type: "QuestionHeadline", props: { text: LONG }, ...own("headline") },
     { id: "t1", question_id: "t1", type: "Subheadline", props: { text: LONG }, ...own("sub_line") },
-    { id: "t2", question_id: "t2", type: "TextBlock", props: { text: LONG }, ...own("body_text") },
+    { id: "t2", question_id: "t2", type: "TextBlock", props: { role: "body", text: LONG }, ...own("body_text") },
     { id: "next", question_id: "next", type: "ContinueButton", props: { label: "Continue" } },
   ];
   db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components }), SEC.a);
@@ -116,7 +116,7 @@ async function world(looks: Partial<Record<Role, boolean>> = {}) {
   };
   const visit = async (width: number) => {
     const page = await open(width, VISITOR + "/lg");
-    await page.locator('#lg-funnel-root[data-lg-ready="1"] h1.lg-headline').waitFor({ state: "visible" });
+    await page.locator('#lg-funnel-root[data-lg-ready="1"] h1.lg-headline').first().waitFor({ state: "visible" });
     return page;
   };
   const stored = () => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as { content_json: string }).content_json).components;
@@ -143,6 +143,9 @@ const lines = (text: Locator) => text.first().evaluate(node => {
     if (was === null) el.removeAttribute("style"); else el.setAttribute("style", was);
     return seen;
   };
+  // At some widths the last line is full and both ways break alike: then the sentence loses its last words until they differ.
+  const words = doc.createTreeWalker(el, 4).nextNode();
+  while (String(told("balance")) === String(told("wrap")) && /\S+\s+\S+\s+\S+/.test(words.data)) words.data = words.data.replace(/\s+\S+\s*$/, "");
   return { drawn: read(el), even: told("balance"), full: told("wrap") };
 });
 
@@ -181,7 +184,7 @@ it.each([390, 1280])("in the editor at %i: No on a Headline is saved, drawn on t
   await page.reload();
   await pick();
   expect(await choice.locator("option:checked").innerText()).toBe("No");
-  const canvas = await lines(page.frameLocator("#lg-studio-canvas-frame").locator("h1.lg-headline"));
+  const canvas = await lines(page.frameLocator("#lg-studio-canvas-frame").locator("h1.lg-headline").first());
   expect(canvas.drawn, "the canvas").toEqual(canvas.full);
   const seen = await lines((await w.visit(width)).locator(TEXTS.headline.selector));
   expect(seen.drawn, "the visitor page").toEqual(seen.full);
