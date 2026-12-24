@@ -114,7 +114,7 @@ it.each(KINDS)("%s: a height dragged before today stays where it is until the he
 });
 
 it.each([["part-name", { type: "NameFieldsGroup" }], ["part-address", { type: "AddressAutocompleteQuestion", internal_field: "home" }], ["part-amount", { type: "CurrencyInputQuestion", internal_field: "sum" }],
-  ["part-car", { ...CAR, type: "DropdownQuestion" }]] as [string, Obj][])("%s: the look sizes another box than the edge does, so a drag stays in its field and the step goes", (entry, part) => {
+  ["part-car", { ...CAR, type: "DropdownQuestion" }], ...["ImageCardAnswerGrid", "ButtonAnswerGroup"].map(type => ["part-car", { ...CAR, type, props: { ...CAR.props, vehicle_asks: "model" } }] as [string, Obj])] as [string, Obj][])("%s: the look sizes another box than the edge does, so a drag stays in its field and the step goes", (entry, part) => {
   const row = step(entry), node = saved({ ...part, question_id: "q", look: { [row.role]: { ...row.options.medium } } }, { custom_px: 320 });
   expect(node).toEqual({ ...part, question_id: "q", design_overrides: { size: { height: { custom_px: 320 } } } });
 });
