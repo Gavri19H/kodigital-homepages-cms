@@ -311,6 +311,9 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
     for (const other of exclusivePartners(key)) if (!excluded.has(other)) excluded.set(other, level);
     if (excluded.has(key) && excluded.get(key) !== level) return;
+    // A shadow is one choice: at one level the look's own step or numbers win over an old field, as on the page.
+    if (source.from === "old" && key.startsWith("box.shadow.")
+      && exclusivePartners(key).some(other => out.has(other) && out.get(other)!.source.from !== "old")) return;
     out.set(key, { value: value as LookValue, source: prior?.source ?? source });
   };
   const rows = src.rows.filter(r => r.kind === "look" && rowRoles(r).includes(role));

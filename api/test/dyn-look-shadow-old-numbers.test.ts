@@ -1,11 +1,12 @@
 // S0-0013 · A shadow pick now stores the theme's step. Saves made before that hold five numbers (the pick's own, or typed
 // ones). They stay as stored: the page draws them as before, the editor shows them, and saving another setting keeps them.
 // The theme and the funnel's own look: dyn-look-panel.test.ts, "stored before as five numbers".
-import { expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { lookCss } from "../src/public/leadgen/look/css";
-import { rowsFor } from "../src/public/leadgen/look/map/index";
+import { MAP_ROWS, rowsFor } from "../src/public/leadgen/look/map/index";
 import { nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
-import { saveLooks } from "../src/public/leadgen/look/save";
+import { effectiveLook } from "../src/public/leadgen/look/project";
+import { saveLooks, type LookChanges } from "../src/public/leadgen/look/save";
 import type { Looks } from "../src/public/leadgen/look/shape";
 import { partReadBack, partWithoutEchoes } from "../src/public/leadgen/look/write-through";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
@@ -51,3 +52,44 @@ it.each([
   expect(stored().components[0].look.info_card).toEqual({ ...numbers, "box.border.width": 3 });
   expect(css(stored().components[0])).toMatch(drawn);
 });
+
+// S0-0015 · A part can hold its own numbers AND an old Shadow choice. The page draws the numbers, so the numbers are the
+// part's shadow for the panel and for a save too, and the old choice never comes back.
+describe.each([["part-card", "info_card", "lg"], ["part-card", "info_card", "none"], ["part-sticky", "pinned_bar", "sm"], ["part-sticky", "pinned_bar", "none"]])(
+  "%s, %s: the old choice %s beside its own numbers", (part, role, choice) => {
+    const numbers = shadow(1, 6, 20, 2, "#112233");
+    const open = async () => {
+      const db = seed();
+      onTestFinished(() => db.close());
+      await markNewerEngine(db, FUNNEL);
+      const made = makePart(part, 1) as unknown as Card;
+      const node = { ...made, props: { ...made.props, shadow: choice }, look: { [role]: numbers } };
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: [node] }), SEC.a);
+      const stored = () => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as { content_json: string }).content_json) as { components: [Card] }).components[0];
+      const change = async (changes: LookChanges) => {
+        const result = await saveLooks([{ scope: "part", targetId: SEC.a, part: { partType: node.type, partIndex: 0 }, role, changes }] as never,
+          { scope: "part", admin: ADMIN, fetch: routerFetch(db) });
+        expect(result).toMatchObject({ ok: true, refused: [] });
+        return stored();
+      };
+      return { stored, change };
+    };
+    it("the panel reads the numbers alone, as the page draws them", async () => {
+      const node = (await open()).stored();
+      const shown = effectiveLook(role, { rows: MAP_ROWS, node: node.look, old: { part: { node } } });
+      expect(Object.fromEntries(Object.entries(shown).filter(([key]) => key.startsWith("box.shadow.")))).toEqual(numbers);
+      expect(css(nodesWithOldLooks([node], { saved: { [role]: { "box.shadow.step": "xl" } } })[0]!)).toMatch(/box-shadow:1px 6px 20px 2px/);
+    });
+    it("one changed number keeps the other four and drops the old choice", async () => {
+      const node = await (await open()).change({ "box.shadow.blur": 40 });
+      expect(node.look[role]).toEqual({ ...numbers, "box.shadow.blur": 40 });
+      expect(node.props?.shadow).toBeUndefined();
+    });
+    it("Reset of one number or of all never stores the old choice", async () => {
+      const { "box.shadow.y": _y, ...rest } = numbers;
+      expect((await (await open()).change({ "box.shadow.y": null })).look[role]).toEqual(rest);
+      const node = await (await open()).change(Object.fromEntries(Object.keys(numbers).map(key => [key, null])));
+      expect(node.look?.[role]).toBeUndefined();
+      expect(node.props?.shadow).toBeUndefined();
+    });
+  });

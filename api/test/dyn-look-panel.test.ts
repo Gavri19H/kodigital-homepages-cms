@@ -30,6 +30,7 @@ import { validateLook } from "../src/public/leadgen/look/index";
 import { adminCall, b3Setup } from "./helpers/dyn-look-b3";
 import { computedStyle, parseDom, specIfMatches, type Rule } from "./helpers/leadgen-visible-paint";
 import { resolveTokens } from "../src/public/leadgen/designs/theme";
+import { readThemeRecords, writeThemeRecords } from "../src/public/leadgen/designs/theme-store";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
@@ -428,6 +429,79 @@ describe("several picks, one save: only the last one is kept", () => {
     await save(p, popup);
     expect(await own()).toEqual({ ...numbers, "box.border.width": 3 });
   });
+  it("the funnel's own numbers and old choice over a theme with its own old choice: Reset takes the theme's number, not the old choice's", async () => {
+    const f = await setup({ newer: true });
+    const records = await readThemeRecords(f.env.CACHE);
+    await writeThemeRecords(f.env.CACHE, { ...records, [f.themeId]: { ...records[f.themeId]!, dyn: { popups: { shadow: "soft" } } } as never });
+    f.sdb.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...storedFunnelTheme(f),
+      dyn: { popups: { shadow: "strong" } }, looks: { popup: { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" } } }), f.funnel);
+    const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
+    one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+    await save(p, popup);
+    // Soft's blur is 8, Strong's 48. The other four were changed too, so they stay.
+    expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 8, "box.shadow.spread": 2, "box.shadow.colour": "#112233" });
+    expect(storedFunnelTheme(f).dyn?.popups?.shadow).toBeUndefined();
+  });
+  // S0-0015: one level can hold its own five numbers AND an old Shadow choice. The page draws the numbers; so the panel
+  // shows them alone, a save keeps them, and neither a change nor a Reset brings the old choice back.
+  describe.each(["themes", "editor"] as const)("%s: an old Shadow choice beside the level's own numbers", page => {
+    const OWN = { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" };
+    const both = async (choice: string, end = "") => {
+      const own = Object.fromEntries(Object.entries(OWN).map(([key, value]) => [key + end, value]));
+      const f = await setup({ newer: true });
+      if (page === "themes") {
+        const records = await readThemeRecords(f.env.CACHE);
+        await writeThemeRecords(f.env.CACHE, { ...records, [f.themeId]: { ...records[f.themeId]!, dyn: { popups: { shadow: choice } }, looks: { popup: own } } as never });
+      } else {
+        f.sdb.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
+          .run(JSON.stringify({ ...storedFunnelTheme(f), dyn: { popups: { shadow: choice } }, looks: { popup: own } }), f.funnel);
+      }
+      const now = async () => (page === "themes" ? await savedTheme(f) : storedFunnelTheme(f)) as { looks?: { popup?: object }; dyn?: { popups?: { shadow?: string } } };
+      expect((await now()).dyn?.popups?.shadow).toBe(choice);
+      const p = await bootPanel(f, page);
+      return { p, popup: await openKind(p, "popup"), now, own };
+    };
+    const pressed = (kind: Node) => having(one(kind, "data-look-preset", SHADOW), "data-look-chip")
+      .filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.getAttribute("data-look-chip"));
+
+    it.each(["none", "soft", "strong"])("%s: no chip is pressed, and one changed number keeps the other four", async choice => {
+      const { p, popup, now } = await both(choice);
+      expect(pressed(popup)).toEqual([]);
+      type(popup, "box.shadow.blur", "40");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual({ ...OWN, "box.shadow.blur": 40 });
+      expect((await now()).dyn?.popups?.shadow).toBeUndefined();
+    });
+    it.each(["none", "soft", "strong"])("%s: Reset never stores the old choice", async choice => {
+      const { p, popup, now } = await both(choice);
+      one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
+      await save(p, popup);
+      expect((await now()).looks?.popup ?? {}).toEqual({});
+      expect((await now()).dyn?.popups?.shadow).toBeUndefined();
+    });
+    it.each(["none", "soft", "strong"])("%s: a new chip replaces both", async choice => {
+      const { p, popup, now } = await both(choice);
+      chip(popup, SHADOW, choice === "strong" ? "Soft" : "Strong").fire("click");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual({ "box.shadow.step": choice === "strong" ? "md" : "xl" });
+      expect((await now()).dyn?.popups?.shadow).toBeUndefined();
+    });
+    it("strong: a save of another setting keeps the numbers", async () => {
+      const { p, popup, now } = await both("strong");
+      type(popup, "box.border.width", "3");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual({ ...OWN, "box.border.width": 3 });
+    });
+    it("strong, with numbers for phone alone: a changed phone number keeps the other four, and the old choice stays for desktop", async () => {
+      const { p, popup, now, own } = await both("strong", "@phone");
+      expect(pressed(popup)).toEqual(["Strong"]);
+      type(popup, "box.border.width", "3");
+      await save(p, popup);
+      expect((await now()).looks?.popup).toEqual({ ...own, "box.border.width": 3 });
+      expect((await now()).dyn?.popups?.shadow).toBe("strong");
+    });
+  });
+
   it("the numbers come from this theme's own shadow level", async () => {
     const f = await setup({ newer: true });
     const record = await savedTheme(f);

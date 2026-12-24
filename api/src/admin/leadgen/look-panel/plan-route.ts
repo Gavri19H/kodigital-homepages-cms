@@ -22,7 +22,7 @@ import {
 } from "../../../public/leadgen/look/index";
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
-import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
+import { PART_ENTRIES, dropEmptiedGroups, removeLeaf, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
@@ -44,7 +44,7 @@ export const OLDER_ENGINE_REFUSAL = "This funnel runs on the older page engine, 
 export const NO_FUNNEL_REFUSAL = "No funnel uses this section yet, so the looks of its parts can't be changed here.";
 
 /** A funnel's stored looks as the funnel scope reads them; null when the funnel is not found. */
-async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: number; id: string; engine: Engine; current: Obj; src: StoredLooks; shadow: Shadows } | null> {
+async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: number; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks; shadow: Shadows } | null> {
   const funnel = await resolveFunnelRow(c.env.DB, idParam);
   if (funnel === null) return null;
   const id = funnel.public_id;
@@ -56,7 +56,16 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: nu
   const frame: Obj = isObj(storedFrame) ? storedFrame : {};
   const savedId = typeof theme["theme_id"] === "string" ? theme["theme_id"] : null;
   // D9/B3: the saved theme with the funnel's own values beside theme_id on top (what this funnel draws).
-  const saved = withFunnelOwnValues(savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId), theme);
+  const record = savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId);
+  const saved = withFunnelOwnValues(record, theme);
+  // The level under the funnel's own: the same without the funnel's own old shadow choice, which a save here clears.
+  const rest = structuredClone(theme);
+  for (const { binding: b, look } of MAP_ROWS) {
+    if (b?.owner !== "theme" || !b.path?.startsWith("dyn.") || !look?.includes("box.shadow.step")) continue;
+    removeLeaf(rest, b.path);
+    dropEmptiedGroups(rest, b.path, "funnel");
+  }
+  const under = withFunnelOwnValues(record, rest);
   return {
     rowId: funnel.id, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     shadow: resolveTokens(getFunnelDesign(null), theme as ThemeJson, null, saved).design.shadow,
@@ -64,6 +73,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: nu
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
       old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: MAP_ROWS,
     },
+    below: { savedTheme: looksOf(under), ...(under && { old: { theme: { theme: under } } }), rows: MAP_ROWS },
   };
 }
 
@@ -134,7 +144,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     ({ id, engine, current, src, shadow } = funnel);
     levels = {
       own: { funnelTheme: src.funnelTheme, old: { funnel: src.old?.funnel }, rows: MAP_ROWS },
-      below: { savedTheme: src.savedTheme, old: { theme: src.old?.theme }, rows: MAP_ROWS },
+      below: funnel.below,
     };
   } else {
     const row = await resolveSectionRow(c.env.DB, id);

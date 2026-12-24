@@ -145,13 +145,13 @@ function parentsOf(record: unknown, segs: readonly string[]): Obj[] {
 const holds = (record: unknown, path: string) => parentsOf(record, path.split(".")).length > 0;
 
 /** Removes the path's leaf in place. Containers stay, even when emptied (engine safety). */
-function removeLeaf(record: unknown, path: string): void {
+export function removeLeaf(record: unknown, path: string): void {
   const segs = path.split(".");
   for (const parent of parentsOf(record, segs)) delete parent[segs.at(-1)!];
 }
 /** Part validators refuse empty groups below props.dyn. A theme reference likewise accepts only groups holding
  *  a value beside theme_id. Prune just the cleared path, keeping props.dyn and inline theme groups. */
-function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
+export function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
   const segs = path.split(".");
   if (scope === "part") {
     if (segs[0] !== "props" || segs[1] !== "dyn") return;
@@ -488,6 +488,8 @@ export function lookSavePlanner(deps: {
         for (const [key, value] of Object.entries(before)) {
           if (Object.hasOwn(looks[dest] ?? {}, key) || own?.includes(key) || (isObj(saved) && Object.hasOwn(saved, key))
             || JSON.stringify(after[key]) === JSON.stringify(value)) continue;
+          // The stored look's own shadow wins over the old one, so the old one is not carried beside it.
+          if (key.startsWith("box.shadow.") && isObj(saved) && exclusivePartners(key).some(other => Object.hasOwn(saved, other))) continue;
           const changes: LookChanges = looks[dest] ??= {};
           changes[key] = value;
           carried = true;
