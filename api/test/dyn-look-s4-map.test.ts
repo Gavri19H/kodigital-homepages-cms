@@ -266,7 +266,13 @@ export function parityProblems(rows: Row[], controls: string[], roles: string[])
     const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
     // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
-    if (!x20 && !owned && !["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
+    // S0: Cards is complete on its question-card binding, with no Column destination.
+    if (r.control.startsWith("part-defaults/cards/")) {
+      if (r.kind !== "" || r.role !== "" || r.look_kind !== "" || r.look?.length !== 0 || Object.keys(r.options ?? {}).length
+        || r.why !== "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.") {
+        out.push(`invalid card own save: ${r.control}`);
+      }
+    } else if (!x20 && !owned && !["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look") {
       if (!["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
       if (!r.role || !roles.includes(r.role)) out.push(`look row without a look-shape role: ${r.control} (${r.role})`);
@@ -358,6 +364,18 @@ describe("dyn-look-s4-map", () => {
       const row = { control: "a", kind: "", role: "", why: "Changes the width. Not mapped yet. Owner: P03." };
       expect(parityProblems([row, good[1]!], u, ["button"])).toEqual([]);
       for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "button" }]) expect(parityProblems([{ ...row, ...bad }, good[1]!], u, ["button"]), JSON.stringify(bad)).toEqual(["row without kind: a"]);
+    });
+    it("planted: only a card with the exact own-save reason and no look destination passes", () => {
+      const control = "part-defaults/cards/background";
+      const row = { control, kind: "", role: "", look_kind: "", look: [], options: {},
+        why: "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven." };
+      const check = (r: Row) => parityProblems([r], [r.control], ["column"]);
+      expect(check(row)).toEqual([]);
+      for (const bad of [{ why: "Own save, proven." }, { why: "Not mapped yet. Owner: P05." },
+        { role: "column" }, { look_kind: "value" }, { look: ["box.fill.colour"] }, { options: { none: {} } }]) {
+        expect(check({ ...row, ...bad })).toEqual([`invalid card own save: ${control}`]);
+      }
+      expect(check({ ...row, control: "a" })).toEqual(["row without kind: a"]);
     });
     it("planted: an extra row, a look row with an unknown role and a content row without why are caught", () => {
       expect(parityProblems([...good, { control: "c", kind: "content", why: "w" }], u, ["button"])).toEqual(["extra row (not in the catalogue): c"]);
