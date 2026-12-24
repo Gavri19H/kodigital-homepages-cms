@@ -13,9 +13,9 @@ const NO_RATE = "There is no exchange rate for EUR yet, so this price would coun
 
 describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
   let db: SqliteDb, split: string;
-  const call = async (method: string, path: string, body?: Obj) => {
+  const call = async (method: string, path: string, body?: Obj, bindings = env(db)) => {
     const res = await admin.request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) },
-      { ...env(db), CACHE: makeKvStub().kv }, { waitUntil() {}, passThroughOnException() {}, props: {}, exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
+      { ...bindings, CACHE: makeKvStub().kv }, { waitUntil() {}, passThroughOnException() {}, props: {}, exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
     return { status: res.status, body: JSON.parse(await res.text()) as Obj };
   };
   const base = { activity: "quote_funnel", vertical: "auto", conversion_tracking_method: "s2s_postback", offer_type: "cpl", cap_enabled: false, calls_provider_api: false, bid_source: "static" };
@@ -95,6 +95,35 @@ describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
     });
   });
 
+  describe("two people at the same moment", () => {
+    /** Two requests that overlap; the database takes one batch after the other, as the real one does. */
+    async function together(id: string, ...bodies: Obj[]) {
+      const shared = env(db), DB = shared.DB as any, batch = DB.batch.bind(DB);
+      let turn: Promise<unknown> = Promise.resolve();
+      DB.batch = (all: unknown[]) => { const mine = turn.then(() => batch(all)); turn = mine.catch(() => {}); return mine; };
+      return Promise.all(bodies.map(body => call("PATCH", `/offers/${id}`, body, shared)));
+    }
+    it("one empties the price, one starts the offer: the second is refused, nothing of it is saved", async () => {
+      const o = await offer("Local loan", { static_bid_value: 5, status: "paused" });
+      const both = await together(o.id,
+        { static_bid_value: null, headers: [{ header_name: "X-A", value_kind: "static", value_text: "a" }] },
+        { status: "active", headers: [{ header_name: "X-B", value_kind: "static", value_text: "b" }] },
+      );
+      expect(both.map(res => res.status).sort()).toEqual([200, 412]);
+      const lost = both.findIndex(res => res.status === 412);
+      expect(both[lost]!.body.error).toBe("Someone else made changes, so nothing was saved. Reload and retry.");
+      expect(db.prepare("SELECT status, static_bid_value FROM leadgen_offers WHERE offer_name = 'Local loan'").get())
+        .toEqual(lost === 1 ? { status: "paused", static_bid_value: null } : { status: "active", static_bid_value: 5 });
+      expect(db.prepare("SELECT header_name FROM leadgen_offer_headers").all()).toEqual([{ header_name: lost === 1 ? "X-A" : "X-B" }]);
+    });
+    it("a name and a price don't stand in each other's way", async () => {
+      const o = await offer("Local loan", { static_bid_value: 5 });
+      const both = await together(o.id, { static_bid_value: 7 }, { offer_name: "New name" });
+      expect(both.map(res => res.status)).toEqual([200, 200]);
+      expect(db.prepare("SELECT offer_name, static_bid_value FROM leadgen_offers").all()).toEqual([{ offer_name: "New name", static_bid_value: 7 }]);
+    });
+  });
+
   describe("the offer's currency", () => {
     it("a price in a currency without a rate is refused, on a new offer and on a saved one", async () => {
       const made = await call("POST", "/offers", { ...base, offer_name: "Euro", placements: ["main"], static_bid_value: 9, static_bid_currency: "EUR" });
@@ -111,6 +140,17 @@ describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
       for (const cur of ["USD", null]) expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: cur })).status, String(cur)).toBe(200);
       rate();
       expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: "EUR" })).status).toBe(200);
+    });
+    it("a copy of an offer in such a currency stands paused and can't be started", async () => {
+      const o = await offer("Old euro", { static_bid_value: 9, static_bid_currency: "EUR" });
+      const copy = await call("POST", `/offers/${o.id}/duplicate`, { default_placement_id: "copy_main" });
+      expect(copy.status, JSON.stringify(copy.body)).toBe(201);
+      const status = () => (db.prepare("SELECT status FROM leadgen_offers WHERE id = (SELECT max(id) FROM leadgen_offers)").get() as Obj).status;
+      expect(status()).toBe("paused");
+      const id = (db.prepare("SELECT public_id FROM leadgen_offers WHERE id = (SELECT max(id) FROM leadgen_offers)").get() as Obj).public_id;
+      expect(id).not.toBe(o.id);
+      expect(await call("PATCH", `/offers/${id}`, { status: "active" })).toMatchObject({ status: 400, body: { fields: { static_bid_currency: NO_RATE } } });
+      expect(status()).toBe("paused");
     });
     it("an offer priced by the partner, or one that only sends the lead, may name any currency", async () => {
       for (const holds of [{ calls_provider_api: 1, bid_source: "response" }, { calls_provider_api: 1, offer_type: "cpa", send_only_json: SEND_ONLY, static_bid_value: 9 }]) {

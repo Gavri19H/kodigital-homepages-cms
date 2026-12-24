@@ -58,6 +58,7 @@ import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
+import { staleRecord } from "./record-etag";
 import {
   inferSchemaFromExample,
   splitPayloadSchemaErrors,
@@ -1969,6 +1970,16 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
 
   // --- atomic write (offer row + replace-set collections) ----------------
   const statements: D1PreparedStatement[] = [];
+  // Two people at once: one empties the price, the other starts the offer, and each check is right on the row it read.
+  // So the whole batch fails ("malformed JSON") when that row's price has changed since.
+  const priced = (["status", "bid_source", "send_only_json", "static_bid_value", "static_bid_currency"] as const).filter((column) => column in existing);
+  if (priced.some((column) => updates.has(column))) {
+    statements.push(
+      c.env.DB.prepare(
+        `SELECT CASE WHEN ${priced.map((column) => `${column} IS ?`).join(" AND ")} THEN 1 ELSE json('changed ' || id) END FROM leadgen_offers WHERE id = ?`,
+      ).bind(...priced.map((column) => existing[column] ?? null), existing.id),
+    );
+  }
   if (updates.size > 0) {
     const columns = [...updates.keys()];
     const setClauses = columns.map((column) => `${column} = ?`);
@@ -2086,6 +2097,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     // in-set cases; this types any residual constraint race as a 400
     // instead of a 500 — the batch rolled back atomically).
     const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("malformed JSON")) return staleRecord(c);
     if (placementInputs !== null && message.includes("leadgen_offer_placements")) {
       return c.json(
         {
