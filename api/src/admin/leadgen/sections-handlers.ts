@@ -4371,7 +4371,11 @@ export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, fu
   const page = await funnelPageEngine(db, cache, funnelPublicId);
   if (page === null) return null;
   if (!page.config) return true;
-  return decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) === "dyn";
+  if (page.marker === true) return true;
+  if (decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) !== "dyn") return false;
+  // An A/B test with one older version is an older funnel: funnelEngines decides over every active version.
+  const funnel = await db.prepare("SELECT id FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(funnelPublicId).first<{ id: number }>();
+  return funnel === null || (await funnelEngines(db, { CACHE: cache }, [funnel.id])).get(funnelPublicId) !== "classic";
 }
 
 /** The visitor page's own engine inputs (serve.ts renderFunnelShell's): its live config, the winning saved theme's dyn

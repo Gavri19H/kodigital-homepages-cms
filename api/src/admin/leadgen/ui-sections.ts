@@ -92,6 +92,7 @@ import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { decideEngine } from "../../public/leadgen/look/engine";
 import { funnelPageEngine } from "./sections-handlers";
+import { mixedFunnels } from "../../public/leadgen/look/engine-guard";
 import { picturePreviewBranding } from "./picture-preview-branding";
 import { flattenComponents } from "../../public/leadgen/components/content-schema";
 
@@ -596,8 +597,10 @@ async function studioCanvasTheme(cache: KVNamespace, themeId: string): Promise<C
 // draw with the same engine. No quote, no funnel, or funnels that disagree → none: the section alone decides, as before.
 async function studioCanvasEngine(db: D1Database, cache: KVNamespace, quoteId: number): Promise<CanvasPageEngine | undefined> {
   if (quoteId <= 0) return undefined;
-  const { results } = await db.prepare("SELECT public_id FROM leadgen_funnels WHERE quote_id = ? AND status != 'archived' ORDER BY id")
-    .bind(quoteId).all<{ public_id: string }>();
+  const { results } = await db.prepare("SELECT id, public_id FROM leadgen_funnels WHERE quote_id = ? AND status != 'archived' ORDER BY id")
+    .bind(quoteId).all<{ id: number; public_id: string }>();
+  // An A/B test with an older and a newer version has no one engine either.
+  if (await mixedFunnels(db, { CACHE: cache }, (results ?? []).map(row => row.id))) return undefined;
   const pages = await Promise.all((results ?? []).map(row => funnelPageEngine(db, cache, row.public_id)));
   const engines = new Set(pages.map(page => page === null ? "none" : !page.config ? "dyn"
     : decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker })));

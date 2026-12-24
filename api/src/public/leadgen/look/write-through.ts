@@ -437,6 +437,7 @@ export const followsTemplate = (row: MapRow): boolean => row.kind === "look" && 
  *  "theme-header/header/show-the-header" is "Show the header". The label's help text in brackets is left out. */
 export function settingName(control: string): string {
   const [entry = "", ...path] = control.split("/").map(slug => slug.replace(/-/g, " "));
+  if (!path.length) return entry;
   const words = path.at(-1)!.replace(/(?<=.) (e g|from site settings|must contain|icons with) .*$/, "");
   const area = entry === "theme frame" ? path.at(-2)! : entry.replace("theme ", "");
   const name = area.split(" ").some(word => word.length > 3 && words.split(" ").includes(word)) ? words

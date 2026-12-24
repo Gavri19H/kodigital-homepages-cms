@@ -5773,7 +5773,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   function placeInlineErr(p, nearEl) {
     if (!nearEl || !nearEl.parentNode) { board.insertBefore(p, board.firstChild); return; }
     var host = nearEl.parentNode; var before = nearEl.nextSibling;
-    if (isRowFlow(host)) {
+    // "+ section" is too narrow to hold the message: it takes a whole row of the page's card.
+    if (isRowFlow(host) && !(nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section'))) {
       host = (nearEl.querySelector ? nearEl.querySelector('.lg-col-body') : null) || nearEl;
       before = host.firstChild;
     }
@@ -6705,8 +6706,6 @@ ${ENGINE_WAY_SCRIPT}
     saveFunnel(funnelModel, nearEl, before);
   }
   function addSectionToShared(sectionPublicId, nearEl) {
-    // The message stands in the page's card, not inside the narrow "+ section" button.
-    if (nearEl && nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section')) { nearEl = nearEl.parentNode; }
     var put = sharedSlotsToPut();
     put.push({ kind: 'fixed', section_id: sectionPublicId });
     saveSharedSlots(put, nearEl);

@@ -2983,6 +2983,8 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         return;
       }
       choice.ready = true;
+      choice.revision = res.body.revision;
+      choice.undo = res.body.undo_after;
       hideError('lg-tpl-apply-error');
       paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));
       applyDialogShowState('confirm');
@@ -3104,11 +3106,16 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     }
   }
   // An apply that replaced the person's looks can be undone. The page reloads after it, so the way back waits in this tab (as funnel.ts flashAfterReload).
-  // Shown once. The server refuses it when the funnel was changed since.
+  // It is parked BEFORE the press goes out ("unsure" until the answer arrives), so a lost answer can't take it away.
+  // Shown once. The server refuses it when the funnel was changed since, or the template never arrived.
   var APPLY_UNDO_KEY = 'lg-tpl-apply-undo';
-  function parkApplyUndo(funnel, undo) {
+  function parkedApplyUndo() { try { return window.sessionStorage.getItem(APPLY_UNDO_KEY); } catch (eUndoRead) { return null; } }
+  function parkApplyUndo(funnel, undo, unsure) {
     if (!undo) { return; }
-    try { window.sessionStorage.setItem(APPLY_UNDO_KEY, JSON.stringify({ funnel: funnel, undo: undo })); } catch (eUndoSet) {}
+    try { window.sessionStorage.setItem(APPLY_UNDO_KEY, JSON.stringify({ funnel: funnel, undo: undo, unsure: unsure })); } catch (eUndoSet) {}
+  }
+  function putBackApplyUndo(parked) {
+    try { if (parked) { window.sessionStorage.setItem(APPLY_UNDO_KEY, parked); } else { window.sessionStorage.removeItem(APPLY_UNDO_KEY); } } catch (eUndoBack) {}
   }
   function showApplyUndo() {
     var saved = null;
@@ -3120,7 +3127,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (!saved || !openBtn || saved.funnel !== targetFunnelPublicId()) { return; }
     var line = document.createElement('span');
     line.setAttribute('role', 'status');
-    line.appendChild(text('Template applied. '));
+    line.appendChild(text(saved.unsure ? 'The template may have been applied. ' : 'Template applied. '));
     var btn = document.createElement('button');
     btn.setAttribute('type', 'button');
     btn.setAttribute('id', 'lg-tpl-apply-undo-btn');
@@ -3197,19 +3204,24 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
           return;
         }
         confirmBtn.disabled = true;
+        var headers = { 'content-type': 'application/json', Accept: 'application/json' };
+        if (choice.revision) { headers['If-Match'] = choice.revision; }
+        var parked = parkedApplyUndo();
+        parkApplyUndo(targetFunnel, choice.undo, true);
+        function unsure() {
+          confirmBtn.disabled = false;
+          showError('lg-tpl-apply-error', 'The answer did not arrive, so the template may or may not be applied. Reload to see.' + (choice.undo ? ' Undo is there after the reload.' : ''));
+        }
         fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
-          method: 'POST', credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', Accept: 'application/json' },
+          method: 'POST', credentials: 'same-origin', headers: headers,
           body: JSON.stringify(choice.body)
         }).then(function (res) {
+          if (res.status >= 500 || (res.ok && !res.body)) { unsure(); return; }
           confirmBtn.disabled = false;
-          if (!res.ok) { showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
+          if (!res.ok) { putBackApplyUndo(parked); showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
           parkApplyUndo(targetFunnel, res.body && res.body.undo);
           window.location.reload();
-        }).catch(function () {
-          confirmBtn.disabled = false;
-          showError('lg-tpl-apply-error', 'Apply failed.');
-        });
+        }).catch(unsure);
       });
     }
   }

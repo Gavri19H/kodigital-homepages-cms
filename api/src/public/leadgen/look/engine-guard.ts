@@ -63,8 +63,8 @@ export interface EngineChange {
 /** Per page, per slot, the ids of the sections it places. */
 export type PagePlan = readonly { readonly slots: readonly { readonly candidateSectionIds: readonly number[] }[] }[];
 
-/** Funnel public id → engine: the funnel's served version (funnelEngines), or each of its active versions, the served
- *  one first (the guard: an A/B test serves every active version). */
+/** Funnel public id → engine: of the whole funnel (funnelEngines), or of each of its active versions, the served one
+ *  first (the guard: an A/B test serves every active version). */
 export type FunnelEngines = ReadonlyMap<string, Engine | readonly Engine[]>;
 
 export interface EngineRefusal {
@@ -149,13 +149,20 @@ export async function affectedFunnels(db: D1Database, change: EngineChange): Pro
   return [...ids].sort((a, b) => a - b);
 }
 
-/** Each funnel's page engine as its visitor page decides it today, or after `change` (nothing is written). A funnel
- *  with no served version has no page to keep and counts as the newer engine (funnelRunsDynEngine). */
+/** Older or newer for the WHOLE funnel, today or after `change` (nothing is written): older as soon as one active version
+ *  of its A/B test is, as the refusal says it, and then the Move button shows (its marker moves every version). Each
+ *  version's own page still decides for itself. A funnel with no served version has no page to keep: newer. */
 export async function funnelEngines(
   db: D1Database, env: { CACHE: KVNamespace }, funnelIds: readonly number[], change: EngineChange = {},
 ): Promise<Map<string, Engine>> {
   const [engines] = await versionEngines(db, env.CACHE, funnelIds, [change], undefined, false);
-  return new Map([...engines!].map(([id, list]) => [id, list[0] ?? "dyn"]));
+  return new Map([...engines!].map(([id, list]) => [id, list.includes("classic") ? "classic" : "dyn"]));
+}
+
+/** True when one of these funnels runs an A/B test whose active versions don't all have the same engine. */
+export async function mixedFunnels(db: D1Database, env: { CACHE: KVNamespace }, funnelIds: readonly number[]): Promise<boolean> {
+  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [{}], undefined, false);
+  return [...engines!.values()].some(list => new Set(list).size > 1);
 }
 
 /** The 409 body when any funnel's engine differs between before and after (either direction), else null. */

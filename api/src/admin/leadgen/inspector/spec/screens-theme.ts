@@ -1212,10 +1212,11 @@ function themeLibraryClientScript(): string {
     }
     function sameId(a, b) { return a != null && b != null && String(a) === String(b); }
     function byId(rows, id) { return rows.find(function (r) { return sameId(r.public_id, id) || sameId(r.id, id); }); }
-    function request(path, method, body) {
+    function request(path, method, body, revision) {
+      var headers = body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' };
+      if (revision) headers['If-Match'] = revision;
       return libraryRequest(api + path, { method: method || 'GET', credentials: 'same-origin',
-        headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body) });
+        headers: headers, body: body === undefined ? undefined : JSON.stringify(body) });
     }
     function status(page, text) {
       var out = page.querySelector('[data-theme-screen-status]');
@@ -1333,14 +1334,28 @@ function themeLibraryClientScript(): string {
         if (generation !== epoch || scope !== templateScope || JSON.stringify(target()) !== identity) return;
         var label = templateName(next) || 'the inherited template';
         if (!window.confirm(['Apply ' + label + ' to ' + scope.toLowerCase() + '?'].concat(draft.confirmations || []).join('\\n'))) return;
-        return request(path, 'POST', body).then(function (saved) {
-          return Promise.resolve(refresh()).then(function () {
-            if (!saved || !saved.undo || JSON.stringify(target()) !== identity) return;
-            status(templatesPage, 'Template applied. ');
-            addButton(templatesPage.querySelector('[data-theme-screen-status]'), 'Undo', function () {
-              safe(templatesPage, function () { return request(path, 'POST', { undo: saved.undo }).then(refresh); });
+        // The way back waits in this tab before the press goes out, where the Layout view looks for it after a reload.
+        var key = 'lg-tpl-apply-undo', earlier = null;
+        try { earlier = window.sessionStorage.getItem(key); } catch (e) { /* no storage: the button below still holds it */ }
+        function park(value) {
+          try { if (value) window.sessionStorage.setItem(key, value); else window.sessionStorage.removeItem(key); } catch (e) { /* as above */ }
+        }
+        if (draft.undo_after) park(JSON.stringify({ funnel: funnel.public_id, undo: draft.undo_after, unsure: true }));
+        function offerUndo(text, undo) {
+          return Promise.resolve(refresh()).catch(function () {}).then(function () {
+            if (JSON.stringify(target()) !== identity) return;
+            if (text) status(templatesPage, text);
+            if (undo) addButton(templatesPage.querySelector('[data-theme-screen-status]'), 'Undo', function () {
+              safe(templatesPage, function () { return request(path, 'POST', { undo: undo }).then(function () { park(null); return refresh(); }); });
             });
           });
+        }
+        return request(path, 'POST', body, draft.revision).then(function (saved) {
+          if (draft.undo_after) park(null);
+          return offerUndo(saved && saved.undo && 'Template applied. ', saved && saved.undo);
+        }, function (error) {
+          if (error.refused) { park(earlier); throw error; }
+          return offerUndo('The answer did not arrive, so the template may or may not be applied. ', draft.undo_after);
         });
       }).finally(paintTemplates);
     }
