@@ -408,6 +408,26 @@ describe("several picks, one save: only the last one is kept", () => {
     await save(p, card);
     expect(await looks(f, "info_card")).toEqual({ "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 40, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" });
   });
+  // S0-0013: a pick now stores the step; saves made before it hold five numbers (a pick's own, or typed ones).
+  it.each([
+    ["themes", "a pick's own", { "box.shadow.x": 0, "box.shadow.y": 16, "box.shadow.blur": 48, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C1A" }],
+    ["themes", "typed", { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+    ["editor", "a pick's own", { "box.shadow.x": 0, "box.shadow.y": 16, "box.shadow.blur": 48, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C1A" }],
+    ["editor", "typed", { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+  ] as const)("%s: a shadow stored before as five numbers (%s) is shown as numbers and kept by a save", async (page, _, numbers) => {
+    const f = await setup({ newer: true, ...(page === "themes" ? { themeLooks: { popup: numbers } } : { themeLooks: { popup: { "box.shadow.step": "sm" } }, funnelLooks: { popup: numbers } }) });
+    const own = async () => page === "themes" ? looks(f, "popup") : storedFunnelTheme(f).looks.popup;
+    const p = await bootPanel(f, page), popup = await openKind(p, "popup");
+    for (const [key, value] of Object.entries(numbers)) {
+      const inputs = one(popup, "data-look-key", key).children.flatMap(function all(n: Node): Node[] { return [n, ...n.children.flatMap(all)]; }).filter(n => n.tagName.toUpperCase() === "INPUT");
+      expect(inputs.map(n => n.value.toUpperCase()), key).toContain(String(value).toUpperCase());
+    }
+    const pressed = having(one(popup, "data-look-preset", SHADOW), "data-look-chip").filter(c => c.getAttribute("aria-pressed") === "true");
+    expect(pressed.map(c => c.getAttribute("data-look-chip"))).not.toContain("None");
+    type(popup, "box.border.width", "3");
+    await save(p, popup);
+    expect(await own()).toEqual({ ...numbers, "box.border.width": 3 });
+  });
   it("the numbers come from this theme's own shadow level", async () => {
     const f = await setup({ newer: true });
     const record = await savedTheme(f);
