@@ -59,6 +59,8 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
   const belongs = (role: RoleDef) => !!filter || groupOf(role.id) === group;
   const rolePattern = new RegExp(`^(?:${filter || ".*"})$`);
   const selected = ROLES.filter(role => belongs(role) && rolePattern.test(role.id));
+  if (filter && !selected.length)
+    throw new Error(`LOOKS_CHECK7_ROLES="${filter}" matched no role. Use a pattern like "a|b" with no comma.`);
   const tested = selected.filter(role => role.elements.length > 0);
   // Indexed markup can draw without a CSS role element. The role-file shards cannot
   // discover those controls, so include their shape declarations in every run.
@@ -267,6 +269,15 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
       }
     }
   }
+
+  if (group === "actions") test("planted: a base colour reaches the picked unit", async () => {
+    const role = ROLES.find(r => r.id === "unit_switch")!;
+    const key = "text.colour";
+    const plant: Plant = html => html.replaceAll(':where(:not([aria-pressed="true"]))', "");
+    expect((await loadOf(role, "page", 390)).results.get(key)?.ok).toBe(true);
+    const red = (await run(role, "page", 390, plant)).results.get(key);
+    expect(red).toMatchObject({ ok: false, message: expect.stringMatching(/picked.*keep/i) });
+  }, TIMEOUT);
 
   if (group !== "main") return;
 

@@ -115,6 +115,7 @@ export interface Measured {
   /** Authored row, independent of the order of the frame's slots. */
   item?: number;
   pseudo: string;
+  picked?: boolean;
   visible: boolean;
   /** Hidden by its own `hidden` attribute or an inline display:none (stays hidden whatever its look, by design). */
   selfHidden: boolean;
@@ -583,6 +584,7 @@ interface DomWindow {
 
 interface MeasureArg {
   role: string;
+  picked?: Record<string, string[]>;
   scope: string;
   elements: { part: string; selector: string; pseudo: string; container?: string; list?: string; fixedEdge?: FixedEdge;
     only?: readonly string[]; props?: string[]; items?: { index: number; id: unknown }[]; inner?: boolean }[];
@@ -1122,6 +1124,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     const visible = layer ? shown(el) && cs.getPropertyValue("visibility") !== "hidden" && cs.getPropertyValue("opacity") !== "0" &&
       (!pseudo || !["none", "normal"].includes(cs.getPropertyValue("content"))) : el.getClientRects().length > 0;
     out.push({ role: arg.role, sel: sel + pseudo, n, pseudo, ...(only && { only }), ...(item !== undefined && { item }),
+      picked: arg.picked?.[sel]?.some(pattern => el.matches(pattern)),
       delayedPin: el.getAttribute("data-lg-pin") === "bottom_after_first",
       part: section && question ? `${section}/${question}` : undefined,
       ...(Object.keys(important).length && { important }),
@@ -1318,6 +1321,7 @@ export function measureArgs(role: RoleDef, props: string[]): MeasureArg {
   if (props.includes("box-shadow")) props = [...props, ...SHADOW_STEPS.map(step => `--lg-shadow-${step}`)];
   return {
     role: role.id, scope: LOOK_SCOPE, elements,
+    picked: role.colourMarksPicked ? Object.fromEntries(statePatterns(role, "picked")) : undefined,
     roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements
       .filter(e => !e.pseudo && !("only" in e && e.only) && !("inner" in e && e.inner)).map(e => e.selector) })),
     props,
@@ -1539,10 +1543,24 @@ async function measurePin(page: Page, arg: MeasureArg, el: Measured, parts?: str
 const AROUND = /^place\.(?:above|below|left|right|offset_x|offset_y)(?:@|$)/;
 
 /** Compares one key on the elements it can show on: ok, or expected vs drawn in plain words. */
-function compare(role: string, key: string, check: Check, v: LookValue, els: readonly Measured[], c: Context,
+export function compare(role: string, key: string, check: Check, v: LookValue, els: readonly Measured[], c: Context,
   before: readonly Measured[], partLooks: LoadInput["partLooks"]): KeyResult {
   const saved = `${key} = ${show(v)}`;
   const what = check.props.join(" / ");
+  if (!key.startsWith("state.") && (what === "color" || what.startsWith("background")) && roleById(role)?.colourMarksPicked) {
+    const picked = els.filter(el => el.picked);
+    if (picked.length && picked.length === els.length)
+      return { ok: false, message: `saved ${saved}, but all ${role} elements are picked` };
+    if (!picked.length && before.some(el => el.picked))
+      return { ok: false, message: `saved ${saved}, but no ${role} element is picked after the save` };
+    for (const el of picked) {
+      const old = before.find(m => m.n === el.n && m.pseudo === el.pseudo);
+      if (!old) return { ok: false, message: `The picked ${role} element has no before reading for ${what}.` };
+      const want = drawnOf(check, old, v), drawn = drawnOf(check, el, v);
+      if (drawn !== want) return { ok: false, message: `The picked ${role} element should keep ${what} "${want}", but draws "${drawn}" after saving ${saved}.` };
+    }
+    els = els.filter(el => !el.picked);
+  }
   const prop = what === "--x29-above" ? "margin-top" : what === "--x29-below" ? "margin-bottom"
     : !check.markup && key.startsWith("box.corners.") ? "border-radius" : what;
   const partLevel: Record<string, string> = {};
