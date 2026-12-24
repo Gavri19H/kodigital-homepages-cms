@@ -1533,28 +1533,39 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     loc.hash = hash;
   }
   // The A/B tab is drawn for the page's own funnel. When another one is chosen (a badge on the board, the list on the tab),
-  // the page opens with that funnel, so its name, its shares and every request of the tab belong together.
+  // the page opens with that funnel, so its name, its shares and every request of the tab belong together. The choice stands
+  // in the address only with that navigation: whoever answers "Stay" keeps a page that works on its own funnel.
   var leavingForAb = false;
-  function openAbOfTarget() {
-    var variant = saveTargetVariantPublicId();
-    if (saveTargetFunnelPublicId() === funnelPublicId || variant === variantPublicId) { return false; }
+  function openAbOf(funnelPub) {
+    var board = readBlob('lg-board-data');
+    var rows = (board && board.funnels) ? board.funnels : [];
+    var variant = '';
+    var i;
+    for (i = 0; i < rows.length; i++) { if (rows[i].public_id === funnelPub) { variant = rows[i].active_variant_public_id || ''; } }
+    if (funnelPub === funnelPublicId || variant === '') { return false; }
     var query = new URLSearchParams(window.location.search || '');
     if (query.get('variant') === variant) { return false; }
     query.set('variant', variant);
     leavingForAb = true;
-    window.location.href = window.location.pathname + '?' + query.toString() + '#tab=ab&funnel=' + encodeURIComponent(saveTargetFunnelPublicId());
+    window.location.href = window.location.pathname + '?' + query.toString() + '#tab=ab&funnel=' + encodeURIComponent(funnelPub);
     return true;
   }
   var abFunnelSel = root.querySelector('[data-ab-funnel]');
   if (abFunnelSel) {
     abFunnelSel.addEventListener('change', function () {
-      lgSetHashParam('funnel', abFunnelSel.value);
+      var chosen = abFunnelSel.value;
       abFunnelSel.value = funnelPublicId; // still true if the person chooses to stay on this page
-      activate('ab');
+      openAbOf(chosen);
+      leavingForAb = false;
     });
   }
   function activate(name) {
-    if (name === 'ab' && openAbOfTarget()) { return; }
+    if (name === 'ab') {
+      var clicked = window.__lgAbFunnel || ''; // set by a badge on the board for this one press
+      window.__lgAbFunnel = '';
+      if (openAbOf(clicked || saveTargetFunnelPublicId())) { return; }
+      if (clicked === funnelPublicId) { lgSetHashParam('funnel', clicked); }
+    }
     var i;
     for (i = 0; i < tabs.length; i++) {
       if (tabs[i].getAttribute('data-tab') === name) { tabs[i].className = 'lg-qtab active'; } else { tabs[i].className = 'lg-qtab'; }
@@ -5364,13 +5375,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
   ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
+    // Before the host check: the A/B tab stands inside the settings host and has its own save.
+    if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
     // The settings host tracks its own drafts separately from the Templates controls.
     if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
     if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
-    if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (VARIANT_FIELD_IDS[id] === 1) { markVariantDirty(); return; }
     // §10/§8.9 (S5.3): the lg-rule-list / lg-section-list ancestor walk went with
     // the deleted structure panel (those ids are SSR'd nowhere). Everything else
@@ -7523,7 +7535,7 @@ ${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
     if (t.closest('[data-add-funnel]')) { ev.stopPropagation(); addFunnel(); return; }
     var pv = t.closest('[data-preview]');
     if (pv) { ev.stopPropagation(); var pf2 = funnelOfEl(pv); if (pf2 && pf2.model) { previewFunnel(pf2.model); } return; }
-    if (t.closest('[data-ab-badge]')) { ev.stopPropagation(); setTargetFunnel(funnelOfEl(t).pub); gotoTab('ab'); return; }
+    if (t.closest('[data-ab-badge]')) { ev.stopPropagation(); window.__lgAbFunnel = funnelOfEl(t).pub; gotoTab('ab'); return; }
     var tpChip = t.closest('[data-theme-picker]');
     if (tpChip) {
       ev.stopPropagation();

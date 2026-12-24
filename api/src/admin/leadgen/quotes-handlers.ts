@@ -9345,6 +9345,7 @@ export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response
   const { results: versions } = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY variant_label ASC, id ASC")
     .bind(funnel.id).all<LeadgenFunnelVariantRow>();
   const refuse = (message: string) => c.json({ error: "Validation failed", fields: { traffic_allocation_bp: message } }, 400);
+  const NOT_100 = "The shares must add up to 100 %.";
   if (!isRecord(shares) || Object.keys(shares).length === 0) return refuse("Send the share of each version.");
   if (Object.keys(shares).some((id) => !versions.some((v) => v.public_id === id))) return refuse("These versions are not all in this funnel. Reload the page and try again.");
   if (Object.values(shares).some((bp) => typeof bp !== "number" || !Number.isInteger(bp) || bp < 0 || bp > 10000)) return refuse("Each share must be between 0 and 100 %.");
@@ -9352,15 +9353,20 @@ export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response
     .bind(funnel.id).first<{ id: number }>();
   const next = versions.map((v) => ({ ...v, traffic_allocation_bp: (shares[v.public_id] as number | undefined) ?? v.traffic_allocation_bp }));
   if (running) {
-    const verdict = validateAbAllocations(next.filter((v) => v.status === "active"));
-    if (!verdict.ok) return refuse(verdict.errors.map((e) => e.message).join("; "));
+    if (!validateAbAllocations(next.filter((v) => v.status === "active")).ok) return refuse(NOT_100);
   }
   const changed = next.filter((v, i) => v.traffic_allocation_bp !== versions[i]!.traffic_allocation_bp);
   if (changed.length > 0) {
-    await c.env.DB.batch([
+    // The sum is checked once more inside the batch (no revision = the whole batch fails): a test started in another window
+    // meanwhile never runs on shares that miss 100 %.
+    const missed = await c.env.DB.batch([
       ...changed.map((v) => c.env.DB.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE id = ?").bind(v.traffic_allocation_bp, v.id)),
-      c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET started_at = unixepoch(), revision = revision + 1 WHERE funnel_id = ? AND status = 'running'").bind(funnel.id),
-    ]);
+      c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET started_at = unixepoch(), revision = CASE WHEN (SELECT SUM(traffic_allocation_bp) FROM leadgen_funnel_variants WHERE funnel_id = ?1 AND status = 'active') = 10000 THEN revision + 1 END WHERE funnel_id = ?1 AND status = 'running'").bind(funnel.id),
+    ]).then(() => false, (error: unknown) => {
+      if (/NOT NULL constraint failed: leadgen_funnel_ab_tests\.revision\b/.test(String(error))) return true;
+      throw error;
+    });
+    if (missed) return refuse(NOT_100);
     await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [funnel.id], reason: "leadgen.experiment.shares" });
   }
   const test = await c.env.DB.prepare("SELECT revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")

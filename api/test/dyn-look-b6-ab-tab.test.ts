@@ -113,6 +113,27 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(tests(first)).toEqual([]);
   }, 60_000);
 
+  it.each(["the list on the tab", "the badge on the board"])("shares typed, another funnel chosen by %s, then Stay: the page still works on its own funnel", async by => {
+    await running(first);
+    await board();
+    await openSplit(first, "Harbour funnel");
+    await tab().locator("[data-alloc-input]").nth(0).fill("70");
+    const asked: string[] = [];
+    page.on("dialog", d => { asked.push(d.type()); void d.dismiss(); });
+    if (by === "the list on the tab") await tab().locator("[data-ab-funnel]").selectOption({ label: "Lagoon funnel" });
+    else {
+      await page.locator('.lg-qtab[data-tab="builder"]').click();
+      await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-ab-badge]`).click();
+    }
+    await expect.poll(() => asked, { message: "the browser asks before the typed shares are lost" }).toEqual(["beforeunload"]);
+    await page.waitForTimeout(500);
+    expect(page.url(), "the address").not.toContain(second.public_id);
+    expect(await page.locator("[data-ab-funnel]").inputValue()).toBe(first.public_id);
+    expect(await page.locator("[data-alloc-input]").first().inputValue(), "what was typed").toBe("70");
+    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    expect(await page.locator("#lg-tpl-target-name").textContent()).toBe("Harbour funnel");
+  }, 60_000);
+
   it("the page is closed after the first request of a change: the test still runs, with the new shares or the old", async () => {
     await running(first);
     await board();
@@ -131,9 +152,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await board();
     await openSplit(first, "Harbour funnel");
     await setShares("70", "20");
-    await page.locator("#lg-quote-error:visible").waitFor();
+    await page.locator("#lg-quote-error:visible").getByText("The shares must add up to 100 %.").waitFor();
     expect(JSON.stringify([shares(first), tests(first)])).toBe(before);
   }, 60_000);
+
+  it("the test is started in another window just before 70 and 20 are stored: refused, still 100 %", async () => {
+    await running(first);
+    const [a, b] = rows("SELECT v.public_id AS id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? ORDER BY v.variant_label", first.public_id).map(r => r.id);
+    db.prepare("UPDATE leadgen_funnel_ab_tests SET status = 'stopped'").run();
+    // The other window's Start lands inside the save: after its checks, with its first write.
+    db.prepare("CREATE TRIGGER b6_start BEFORE UPDATE OF traffic_allocation_bp ON leadgen_funnel_variants BEGIN UPDATE leadgen_funnel_ab_tests SET status = 'running'; END").run();
+    const res = await ask(`/api/admin/leadgen/funnels/${first.public_id}/traffic`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ shares: { [a]: 7000, [b]: 2000 } }) });
+    expect([res.status, ((await res.json()) as Obj).fields?.traffic_allocation_bp]).toEqual([400, "The shares must add up to 100 %."]);
+    expect(shares(first)).toEqual([5000, 5000]);
+  });
 
   it("Add variant with its own share: the test never stops", async () => {
     const test = await send("POST", `/funnels/${first.public_id}/experiments`, {});
