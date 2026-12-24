@@ -20,8 +20,8 @@ export function personalRule(filled: readonly string[]): PersonalRule {
   // "photo@2x.png" is a picture's name.
   var mail = /[^\s@=&?#/:;,]{1,64}@(?!\d+(?:\.\d+)?x\.)[^\s@=&?#/:;,]{1,255}\.[a-z]{2,}/i;
   function decoded(text: string): string {
-    // A link inside a link is encoded more than once.
-    for (var i = 0; i < 3; i++) {
+    // A link inside a link is encoded once more at each step. The limit keeps a long value from costing time.
+    for (var i = 0; i < 20; i++) {
       // Reads a broken escape as the page itself does, instead of refusing it.
       var next = new URLSearchParams("v=" + text.replace(/[&#]/g, encodeURIComponent)).get("v") || "";
       if (next === text) break;
@@ -29,7 +29,13 @@ export function personalRule(filled: readonly string[]): PersonalRule {
     }
     return text;
   }
-  function holdsMail(text: string): boolean { return text.indexOf("@") >= 0 || text.indexOf("%") >= 0 ? mail.test(text) || mail.test(decoded(text)) : false; }
+  /** Still encoded at the limit: nobody can say what it holds, so it counts as personal. */
+  function unread(plain: string): boolean { return plain.indexOf("%") >= 0 && decoded(plain) !== plain; }
+  function holdsMail(text: string): boolean {
+    if (text.indexOf("@") < 0 && text.indexOf("%") < 0) return false;
+    var plain = decoded(text);
+    return mail.test(text) || mail.test(plain) || unread(plain);
+  }
   /** 2: personal; 1: personal beside another one; 0: not. */
   function named(name: string, value: string): number {
     var last = name.split(/[.[\]]+/).filter(Boolean).pop() || "";
@@ -44,7 +50,7 @@ export function personalRule(filled: readonly string[]): PersonalRule {
     var equals = parameter.indexOf("=");
     var name = decoded(equals < 0 ? parameter : parameter.slice(0, equals)).trim();
     var value = equals < 0 ? "" : decoded(parameter.slice(equals + 1));
-    if (holdsMail(name) || holdsMail(value) || filled.indexOf(name.toLowerCase()) >= 0) return 2;
+    if (unread(name) || unread(value) || holdsMail(name) || holdsMail(value) || filled.indexOf(name.toLowerCase()) >= 0) return 2;
     if (campaign.test(name)) return 0;
     // A link inside the value has parameters of its own.
     var inner = (value.match(/[?&#;][^?&#;=]+=[^?&#;]*/g) || []).map(function (part) {
