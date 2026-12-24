@@ -445,7 +445,8 @@ describe("number size: after any short sequence the part has the size given last
     let named = start.style?.number_size as string | undefined;
     let want: number | undefined = start.look ?? (start.style?.number_size_px as number | undefined) ?? (named ? px[named] : undefined);
     for (const step of steps) {
-      if (step === "leave") { Object.assign(ui.node, ui.client.collect(ui.node).record); ui.client.select(ui.node); }
+      if (step === "reset") { ui.field("style/look-for-the-whole-funnel").querySelector("[data-m02-reset]")!.click(); named = want = undefined; }
+      else if (step === "leave") { Object.assign(ui.node, ui.client.collect(ui.node).record); ui.client.select(ui.node); }
       else if (step === "empty") { ui.enter(box(), ""); want = start.look ? undefined : named ? px[named] : undefined; }
       else if (step in names) { ui.press(path, step); named = names[step as keyof typeof names]; want = px[named]; }
       else { ui.enter(box(), step); want = Number(step); }
@@ -453,18 +454,30 @@ describe("number size: after any short sequence the part has the size given last
     const sent = { components: [ui.client.collect(ui.node).record] } as any;
     const after = (start.rows ? writePartEdits(partWithoutEchoes(stored, sent, start.rows), partLookEdits(stored, sent, start.rows, true), start.rows) : sent) as any;
     const part = after.components[0], style = part.props.dyn?.highlight_style ?? {};
+    if (steps.at(-1)! in names && start.look) expect(box().value, steps.join(" > ")).toBe(String(want));
     return { got: part.look?.big_number?.["text.size"] ?? style.number_size_px ?? px[style.number_size] ?? 48, want: want ?? 48 };
   }
-  it.each(starts)("%s", (_name, start) => {
+  // Not this editor's to repair. Each is an expected failure below, so its repair turns that case red.
+  const known: [string, string, string][] = [
+    ["S0-0033, the save: the opened size beside a new name counts as unchanged", 'fields, rules landed {"number_size":"large","number_size_px":22}', "Huge > leave > 22"],
+    ["S0-0035 (4), the save: after a reset the opened size typed again counts as unchanged", "look 40", "reset > 40"],
+    ["S0-0035 (4), the same after leaving the part", "look 40", "reset > leave > 40"],
+    ["S0-0035 (4), the reset leaves the button marked, so its press is ignored", 'fields {"number_size":"large","number_size_px":22}', "reset > Large"],
+    ["S0-0035 (4), the same with the rules landed", 'fields, rules landed {"number_size":"large","number_size_px":22}', "reset > Large"],
+  ];
+  it.each(starts)("%s", (name, start) => {
     const opened = String(start.look ?? start.style?.number_size_px ?? 26);
-    const steps = ["Large", "Huge", opened, "60", "empty", "leave"];
+    const steps = ["Large", "Huge", opened, "60", "empty", "leave", "reset"];
     const wrong: string[] = [];
     for (const a of steps) for (const b of steps) for (const done of [[a, b], [a, "leave", b]]) {
+      if (known.some(([, from, way]) => from === name && way === done.join(" > "))) continue;
       const { got, want } = outcome(start, done);
       if (got !== want) wrong.push(`${done.join(" > ")}: ${got}, not ${want}`);
     }
-    // Known, only for a typed size still stored in the old field after landing: the save sees the opened size unchanged
-    // beside a new name. The editor no longer knows the opened size once the part was left; the save path is shared.
-    expect(wrong).toEqual(start.rows && start.style?.number_size_px ? ["Huge > leave > 22: 48, not 22"] : []);
+    expect(wrong).toEqual([]);
   }, 120_000);
+  it.fails.each(known)("%s: %s, %s", (_why, from, way) => {
+    const { got, want } = outcome(starts.find(([name]) => name === from)![1], way.split(" > "));
+    expect(got).toBe(want);
+  });
 });

@@ -139,9 +139,16 @@ export const highlightWidget: InspectorWidgetDef = {
         if (!speed || readPath(record, 'props.dyn.count_up')) {
           var last = !box || box.value === given;
           // One value as a look: the press only types its size. A second changed field would win over a size typed back.
-          if (looked) { if (last) writePath(record, exact.path, exact.px[stored]); return; }
+          // A name taken off by the funnel default goes back as the stored size's own: without it the save resets the size.
+          if (looked) {
+            if (last) writePath(record, exact.path, exact.px[stored]);
+            if (readPath(record, cfg.path) === undefined) {
+              writePath(record, cfg.path, Object.keys(exact.px).find(function(name) { return exact.px[name] === looks[exact.look[1]]; }));
+            }
+            return;
+          }
           // The opened exact size typed back: the name goes back too, so the part is as it was opened.
-          if (exact && !last && box.value === String(typed)) return;
+          if (exact && !last && box.value !== '' && Number(box.value) === typed) return;
           writePath(record, cfg.path, current === undefined && pick === cfg.fallback ? undefined : stored);
           if (exact && last) writePath(record, exact.path, undefined);
         }
