@@ -1021,8 +1021,16 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (reading.stored === undefined && !fields[id].querySelector('[data-insp-custom-kept]') && !unmatchedPreset(session.owner.record, id)) press(fields[id], absent);
     });
   }
+  // A bar's own seconds or a gap make the bars grow one after another (r6-p10/client/bars.ts barTiming). Shown, not stored.
+  function syncBarsGrow() {
+    var id = 'part-bars-chart/animation/bars-grow', session = inputSessions[id];
+    if (!session || session.state.touched.has(id)) return;
+    var chart = readPath(draftRecord(session), session.bindings[id].path.replace(/\.bar_grow$/, '')) || {};
+    if (chart.bar_grow === undefined) press(fields[id], chart.bar_seconds === undefined && chart.bar_gap === undefined ? undefined : 'One after another');
+  }
   function updateVisibility() {
     syncTextBackground();
+    syncBarsGrow();
     Object.keys(inputSessions).forEach(function (id) {
       var binding = inputSessions[id].bindings[id];
       var condition = binding && binding.showIf;

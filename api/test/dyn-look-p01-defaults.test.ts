@@ -83,6 +83,11 @@ function open(node: Node, entry: string) {
   const options = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!.querySelectorAll("[data-insp-option]");
   return { inspector,
     picked: (id: string) => options(id).filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.getAttribute("data-insp-option")),
+    type: (id: string, value: string) => {
+      const input = document.querySelector(`[data-insp-control="${id}"]`)!.querySelector("[data-insp-input]")!;
+      input.value = value;
+      input.fire("input");
+    },
     pick: (id: string, option: string) => options(id).find(b => b.getAttribute("data-insp-option") === option)!.click() };
 }
 
@@ -137,5 +142,37 @@ describe("Plan cards: Old price", () => {
     const back = JSON.parse(JSON.stringify(again.inspector.collect(record))).record as Node;
     expect(at(back, "props.plan_cards_look.crossed")).toBeUndefined();
     expect(page(back)).toEqual(page(plans));
+  });
+});
+
+// Bars grow beside its two times: the page plays the bars one after another as soon as either is stored (bars.ts barTiming).
+describe("Bars chart: Bars grow, with a time of its own beside it", () => {
+  const id = "part-bars-chart/animation/bars-grow", entry = "part-bars-chart", base = pathOf(id).replace(/\.bar_grow$/, "");
+  it("the page's rule reads as these cases do", () => {
+    const code = readFileSync("src/public/leadgen/dynamic/r6-p10/client/bars.ts", "utf8");
+    expect(code).toContain('const stride = opts.bar_grow === "together" ? 0 : each + (opts.bar_gap ?? 0.15);');
+  });
+  it.each([["bar_seconds", 2], ["bar_gap", 0], ["bar_gap", 0.5]])("%s %s stored: One after another stands picked, and opening changes nothing", (key, value) => {
+    const part = written(bars, `${base}.${key}`, value), panel = open(part, entry);
+    expect(panel.picked(id)).toEqual(["One after another"]);
+    expect(panel.inspector.collect(part)).toMatchObject({ changed: false, record: part });
+    expect(open(written(part, pathOf(id), "together"), entry).picked(id)).toEqual(["All together"]);
+    panel.pick(id, "All together");
+    expect(panel.picked(id)).toEqual(["All together"]);
+    expect(at(JSON.parse(JSON.stringify(panel.inspector.collect(part))).record, pathOf(id))).toBe("together");
+  });
+  it("typed and emptied again: it follows, and a pick of one's own stays", () => {
+    const seconds = "part-bars-chart/animation/each-bar-takes", panel = open(bars, entry);
+    expect(panel.picked(id)).toEqual([]);
+    panel.type(seconds, "2");
+    expect(panel.picked(id)).toEqual(["One after another"]);
+    expect(at(JSON.parse(JSON.stringify(panel.inspector.collect(bars))).record, pathOf(id))).toBeUndefined();
+    panel.type(seconds, "");
+    expect(panel.picked(id)).toEqual([]);
+    panel.pick(id, "One after another");
+    panel.type(seconds, "2");
+    panel.type(seconds, "");
+    expect(panel.picked(id)).toEqual(["One after another"]);
+    expect(at(JSON.parse(JSON.stringify(panel.inspector.collect(bars))).record, pathOf(id))).toBe("one_by_one");
   });
 });
