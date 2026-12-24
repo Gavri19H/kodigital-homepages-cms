@@ -14,7 +14,7 @@ import type { RoleDef } from "../roles";
 // the fill is a layer over the card's colour, which a background-color would stay under. A question's own bar colour or look sets
 // the same variables on its message (r6-p11/toast-model.ts toastStyle) and so counts before this one.
 // A look's two-colour fill is a picture over both, so it stays off a message that sets them.
-const message = { asVars: { "background-color": "--lg-dyn-toast-bg", color: "--lg-dyn-toast-fg" }, ownColour: '[style*="--lg-dyn-toast-bg"]' } as const;
+const message = { asVars: { "background-color": "--lg-dyn-toast-bg", color: "--lg-dyn-toast-fg" }, ownColour: '[style*="--lg-dyn-toast-bg:"]' } as const;
 
 export const role: RoleDef = {
   id: "popup", label: "Pop-up", owner: "S5",

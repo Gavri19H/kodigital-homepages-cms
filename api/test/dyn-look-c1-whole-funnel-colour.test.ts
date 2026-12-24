@@ -24,7 +24,7 @@ it("a message takes the look through its own two variables, so its own colour co
   expect(css).toContain(".lg-dyn-popup-host > [data-lg-section]:where(:not([data-lg-dyn-panel])){background-color:#0A7B55!important;color:#ffffff!important}");
   expect(css.match(/toast[^{]*\{[^}]*important/), "nothing forced on a message").toBeNull();
   const two = lookCss("#lg-funnel-root", { popup: { ...GREEN, "box.fill.type": "gradient", "box.fill.colour2": "#112233" } } as never, { desktopMin: "768px" } as never, {});
-  expect(two).toContain('[data-l2-toast=top]:where(:not([style*="--lg-dyn-toast-bg"])){background-image:linear-gradient(');
+  expect(two).toContain('[data-l2-toast=top]:where(:not([style*="--lg-dyn-toast-bg:"])){background-image:linear-gradient(');
 });
 
 it("a funnel's fill takes the place of the theme's whole colour, its text too; without a fill the theme's stays", () => {
