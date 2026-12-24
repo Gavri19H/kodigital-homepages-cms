@@ -63,7 +63,8 @@ function twoValues(row: MapRow, node: Obj = {}, scope: "part" | "funnel"): [Obj,
     if (typeof spec !== "object") return [];
     return (spec.oneOf ?? [spec]).flatMap(s => typeof s === "object" ? s.int ?? s.num ?? s.px ?? [] : []);
   });
-  const samples = bounds.map(n => n / (row.factor ?? 1));
+  // The ends of a text size's range are none a Text's exact size can have (8 to 144).
+  const samples = [...bounds, ...(row.look.includes("text.size") ? [17, 30] : [])].map(n => n / (row.factor ?? 1));
   for (const v of single ? options : [...options, ...samples, ...COLOURS]) {
     const record = setPath(structuredClone(node), path, v);
     const look = oldFieldOf(row, record)?.look;

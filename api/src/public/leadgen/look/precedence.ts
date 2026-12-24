@@ -5,9 +5,7 @@
 // dyn) into the funnel's own looks; the look sheet then draws it at its level's precedence. Read through the one walk
 // (project.ts lookSources / effectiveLook: rows in order, a later control wins, invalid values skipped). Nothing is
 // added when no other level stores the key: the same object back, bytes unchanged. Pure.
-import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
-import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { columnReadRow, MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, replacedBy, rowRoles, type StoredLooks } from "./project";
 import type { LookClear } from "./save";
@@ -30,22 +28,6 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
     return !keys.some(k => stores(own, role, k) && !validateLook({ [role]: { [k]: own![role]![k] } }, level).length)
       && others.some(o => keys.some(k => stores(o, role, k)));
   };
-  // Exact size stays in text_look on save. Only lift it for the role renderTextBlock draws
-  // when a shared size would override the inline style. Other TextBlock entries have their own bindings.
-  const node = src.old?.part?.node;
-  if (isObj(node) && node.type === "TextBlock" && isObj(node.props)) {
-    const { role: kind, dyn } = node.props;
-    const size = isObj(dyn) && isObj(dyn.text_look) ? dyn.text_look.size_px : undefined;
-    const role = kind === "body" ? "body_text" : kind === "helper" ? "helper_text"
-      : kind === "category_label" ? "chip" : "headline";
-    if (isTextSizePx(size) && competes(role, "text.size")
-      && lookEntryOf(PART_LOOK_TYPES, node) === "part-text") {
-      const current = isObj(own?.[role]) ? own[role] : undefined;
-      if (!validateLook({ [role]: { "text.size": size } }, level).length) {
-        out = { ...own, [role]: { ...current, "text.size": size } };
-      }
-    }
-  }
   for (const role of new Set(rows.flatMap(rowRoles))) {
     if (!others.some(o => isObj(o?.[role]))) continue;
     const full: StoredLooks = { ...src, rows };
@@ -66,18 +48,32 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
   return out;
 }
 
+/** A size for the words inside a card (role info_card_text), at any level, for every width or for one. */
+const CARD_WORDS = new Set(["headline", "body_text", "sub_line", "legal_text"]);
+const sizesText = (looks: Looks | undefined, role: string) => isObj(looks?.[role]) && Object.keys(looks![role]!).some(k => /^text\.(size|scale)(@|$)/.test(k));
+
+/** A part's exact text size also goes over a size that is stored elsewhere for its words: on the card around it, or for one width only. */
+function sizeAround(node: Obj, rows: readonly MapRow[], levels: readonly (Looks | undefined)[], cards: readonly Looks[] | undefined): Looks | undefined {
+  const row = rows.find(r => r.look_kind === "value" && r.look.length === 1 && r.look[0] === "text.size" && r.binding?.path.endsWith(".size_px"));
+  if (!row || oldFieldOf(row, node)?.look["text.size"] === undefined) return;
+  const over = levels.some(looks => sizesText(looks, row.role)) || (cards && CARD_WORDS.has(row.role) && [...cards, ...levels].some(looks => sizesText(looks, "info_card_text")));
+  return over ? { [row.role]: { "text.size": 0 } } : undefined;
+}
+
 /** Part level: the component nodes (children walked) with their old fields drawn at part precedence where the saved
- *  theme or the funnel's own looks store the same key; the same array when nothing applies. */
-export function nodesWithOldLooks<T>(nodes: readonly T[], levels: { saved?: Looks; funnel?: Looks }): T[] {
+ *  theme, the funnel's own looks or, for an exact text size, the card around them store the same key; the same array
+ *  when nothing applies. `cards`: the looks of the cards the nodes are in, absent outside a card. */
+export function nodesWithOldLooks<T>(nodes: readonly T[], levels: { saved?: Looks; funnel?: Looks }, cards?: readonly Looks[]): T[] {
   const list = nodes as T[];
-  if (!levels.saved && !levels.funnel) return list;
   let changed = false;
   const next = list.map(node => {
     if (!isObj(node)) return node;
-    const children = Array.isArray(node.children) ? nodesWithOldLooks(node.children, levels) : node.children;
     const own = isObj(node.look) ? node.look as Looks : undefined;
-    const look = liftOldFields(own, "part", [levels.saved, levels.funnel],
-      { savedTheme: levels.saved, funnelTheme: levels.funnel, node: own, old: { part: { node } } }, partLookRows(node));
+    const within = node.type === "CardPanel" ? [...(cards ?? []), ...(own ? [own] : [])] : cards;
+    const children = Array.isArray(node.children) ? nodesWithOldLooks(node.children, levels, within) : node.children;
+    const rows = partLookRows(node);
+    const look = liftOldFields(own, "part", [levels.saved, levels.funnel, sizeAround(node, rows, [levels.saved, levels.funnel], cards)],
+      { savedTheme: levels.saved, funnelTheme: levels.funnel, node: own, old: { part: { node } } }, rows);
     if (look === own && children === node.children) return node;
     changed = true;
     return { ...node, ...(look !== own && { look }), ...(children !== node.children && { children }) } as T;
@@ -87,7 +83,7 @@ export function nodesWithOldLooks<T>(nodes: readonly T[], levels: { saved?: Look
 
 /** A stored section content_json with nodesWithOldLooks applied; the same string when nothing applies. */
 export function contentJsonWithOldLooks(contentJson: unknown, levels: { saved?: Looks; funnel?: Looks }): unknown {
-  if (typeof contentJson !== "string" || (!levels.saved && !levels.funnel)) return contentJson;
+  if (typeof contentJson !== "string" || (!levels.saved && !levels.funnel && !contentJson.includes('"info_card_text"'))) return contentJson;
   let content: unknown;
   try { content = JSON.parse(contentJson); } catch { return contentJson; }
   if (!isObj(content) || !Array.isArray(content.components)) return contentJson;

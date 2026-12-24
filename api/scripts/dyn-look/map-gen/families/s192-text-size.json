@@ -1,0 +1,25 @@
+{
+ "plan": "S0-192",
+ "family": "text-size",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "192"
+   ],
+   "match": {
+    "control": "^part-text\\/style\\/exact-size$"
+   },
+   "role": "body_text",
+   "role_by_node": {
+    "heading": "headline",
+    "helper": "helper_text",
+    "category_label": "chip"
+   },
+   "look_kind": "value",
+   "look": [
+    "text.size"
+   ]
+  }
+ ]
+}
