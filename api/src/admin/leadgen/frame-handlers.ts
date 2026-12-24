@@ -58,7 +58,7 @@ import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
-import { frameReadBack } from "../../public/leadgen/look/write-through";
+import { frameReadBack, inForce } from "../../public/leadgen/look/write-through";
 import {
   bumpActiveVariantContentVersions,
   bumpActiveVariantContentVersionsOnly,
@@ -286,7 +286,11 @@ async function showFrameLooks(
   const shown = frameReadBack(view ?? base, parsedJsonRecord(funnel.theme_json)?.["looks"], otherFrameRows, unmatched);
   const shows = (shown !== base || unmatched.size > 0) && (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) === true;
   projection["frame_config"] = shows && shown !== base ? shown : stored;
-  if (shows && unmatched.size) projection["unmatched_presets"] = [...unmatched];
+  if (!shows || !unmatched.size) return;
+  projection["unmatched_presets"] = [...unmatched];
+  const looks = parsedJsonRecord(funnel.theme_json)?.["looks"];
+  const notes = otherFrameRows.flatMap(row => { const note = inForce(row, base, looks); return note ? [[row.control, note]] : []; });
+  if (notes.length) projection["unmatched_notes"] = Object.fromEntries(notes);
 }
 
 // ---------------------------------------------------------------------------

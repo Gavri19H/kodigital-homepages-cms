@@ -600,6 +600,7 @@ const script = String.raw`
       if (frame && (frame.frame_config === undefined || same(frame.frame_config || {}, record || {}))) {
         base = frame.effective_frame;
         unmatched.push.apply(unmatched, frame.unmatched_presets || []);
+        unmatched.notes = frame.unmatched_notes;
       }
     }
     function overlay(target, source) {

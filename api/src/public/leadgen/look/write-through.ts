@@ -204,6 +204,21 @@ function outOfForce(row: MapRow, looks: unknown): boolean {
   return !!held && row.look.some(key => drawnInMarkup(key) && exclusivePartners(key).some(other => held[other] != null));
 }
 
+/** What the page draws in place of a setting that is out of force, in words: every width that is set, then what the
+ *  other screens follow. Shown under the setting, since a value for another screen size has no field of its own. */
+export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undefined {
+  if (!outOfForce(row, looks)) return;
+  const held = roleLooks(looks, row.role)!, key = row.look.find(drawnInMarkup)!;
+  const set = exclusivePartners(key).filter(other => held[other] != null);
+  const words = set.map(other => {
+    const value = held[other], on = other.endsWith("@desktop") ? "desktop" : other.endsWith("@phone") ? "phones" : "every screen";
+    return `${other.startsWith("size.max_width") ? "at most " : ""}${typeof value === "number" ? value + "px" : value} on ${on}`;
+  });
+  const own = held[key] ?? oldFieldOf(row, frame)?.stored;
+  const choice = row.binding.valueMap.find(entry => same(entry.stored, own))?.option ?? "The template's width";
+  return `In force: ${words.join(", ")}.${set.some(other => !other.includes("@")) ? "" : ` ${choice} on other screens.`}`;
+}
+
 /** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
  *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
 function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {

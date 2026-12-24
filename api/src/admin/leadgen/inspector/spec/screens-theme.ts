@@ -571,6 +571,7 @@ const headerProgressBindings: Record<string, Binding> = {
   [look + "position-on-phones"]: frameField("mobile.progress_position", { absentOption: "Same", valueMap: phonePositions }),
   [look + "thickness"]: frameField("progress.thickness", { valueMap: choices({ Thin: "s", Medium: "m", Thick: "l" }) }),
   [look + "width"]: frameField("progress.width", { valueMap: choices({ "Content width": "content", "Full width": "full" }) }),
+  [look + "width-on-desktop"]: keyedField("KR7-K5-08", "frame", { absentOption: "", number: { min: 1, step: 1 } }),
   [look + "stays-on-top-while-scrolling"]: frameField("progress.sticky", { absentOption: "Frame default" }),
   [look + "sticky-row-minimum-height"]: keyedField("KR7-K5-05", "frame", { absentOption: "", number: { min: 1, step: 1 } }),
   [look + "space-above-sticky-row"]: keyedField("KR7-K5-06", "frame", { absentOption: "", number: { min: 0, step: 1 } }),
@@ -2463,7 +2464,24 @@ function headerProgressClientScript(): string {
       var mediaField = field(mediaId);
       var slot = mediaField.querySelector('[data-insp-widget-slot]');
       var state, edited = new Set();
-      function remember(event) { edited.add(event.target.closest('[data-insp-control]')); }
+      function remember(event) {
+        var row = event.target.closest('[data-insp-control]');
+        edited.add(row);
+        if (row) note(row, '');
+      }
+      // What the page draws while the setting is out of force ("In force: 430px on desktop. ...").
+      function note(row, text) {
+        var line = row.querySelector('[data-insp-in-force]');
+        if (!line && !text) return;
+        if (!line) {
+          line = document.createElement('p');
+          line.className = 'form-help';
+          line.setAttribute('data-insp-in-force', '');
+          row.appendChild(line);
+        }
+        line.textContent = text;
+        line.hidden = !text;
+      }
       panel.addEventListener('input', remember);
       panel.addEventListener('change', remember);
       panel.addEventListener('click', remember);
@@ -2478,6 +2496,7 @@ function headerProgressClientScript(): string {
         Array.prototype.forEach.call(panel.querySelectorAll('[data-insp-control]'), function (row) {
           var binding = bindings[row.getAttribute('data-insp-control')];
           if (!binding || binding.kind !== 'scalar' || binding.owner !== 'frame' || edited.has(row)) return;
+          note(row, (state.unmatched.notes || {})[row.getAttribute('data-insp-control')] || '');
           // An absent phone override displays Same, independent of the desktop value.
           if (binding.path.indexOf('mobile.') === 0 || row.querySelector('[data-insp-custom-kept]')) return;
           var value = read(effective, binding.path);

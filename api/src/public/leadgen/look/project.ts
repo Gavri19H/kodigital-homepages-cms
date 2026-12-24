@@ -40,7 +40,8 @@ for (const group of shape.exclusive_pairs) {
   if (drawnInMarkup(group[0]!)) {
     const others = group.slice(1).flatMap(other => ["", shape.phone.suffix, shape.desktop.suffix].map(suffix => other + suffix));
     partners.set(group[0]!, others);
-    for (const other of others) partners.set(other, [group[0]!]);
+    // The other way only a value for every width does: one for the computer or the phone leaves the rest of the page as it is.
+    for (const other of group.slice(1)) partners.set(other, [group[0]!]);
     continue;
   }
   for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {

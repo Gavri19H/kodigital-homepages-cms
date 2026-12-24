@@ -201,10 +201,12 @@ describe("a width chosen on the funnel takes the saved theme's fixed row width a
   describe.each(HELD)("a fixed width of its own is in force: %s", (_name, progress, row) => {
     beforeEach(async () => { await savedTheme(); store(frameOf(progress), { ...theme, looks: { progress_row: row } }); });
 
-    it("the editor names neither Content nor Full as chosen", async () => {
+    it("the editor shows the 430, names neither Content nor Full as chosen, and says what is in force", async () => {
       const shown = await read();
       expect.soft(shown.unmatched_presets).toEqual(["theme-progress/look/width"]);
-      expect.soft(shown.frame_config.progress).toEqual({ style: "bar" });
+      expect.soft(shown.frame_config.progress).toEqual({ style: "bar", width_desktop_px: 430 });
+      expect.soft(shown.unmatched_notes).toEqual({ "theme-progress/look/width":
+        `In force: 430px on desktop. ${_name === "no width stored" ? "The template's width" : "Content width"} on other screens.` });
     });
     it("another setting saved: the 430 stays, and so does everything else that was stored", async () => {
       const shown = (await read()).frame_config as Obj;
@@ -241,6 +243,44 @@ describe("a width chosen on the funnel takes the saved theme's fixed row width a
     store(frameOf({ width: "full" }), theme);
     const html = await page();
     expect([html.includes("width:430px"), html.includes("17px")]).toEqual([false, true]);
+  });
+});
+
+// S0, 24 Dec: "Width on desktop" is for the computer only; what a phone draws, and what lies under the number, stay.
+describe("a fixed width typed for the computer", () => {
+  it.each([[{ "size.width": "500px" }, "In force: 500px on every screen."], [{ "size.max_width": 600, "size.width@phone": "90%" }, "In force: 90% on phones, at most 600px on every screen."],
+    [{ "size.width@phone": "300px", "size.row_width": "full" }, "In force: 300px on phones. Full width on other screens."]])("a width the number can't show is named: %j", async (row, note) => {
+    store(frameOf(), { engine: "dyn", looks: { progress_row: row } });
+    const shown = await read();
+    expect.soft(shown.unmatched_notes).toEqual({ "theme-progress/look/width": note });
+    expect.soft(shown.frame_config.progress).not.toHaveProperty("width_desktop_px");
+  });
+  const read = async () => await (await admin.request(url, {}, world)).json() as Obj;
+  const STORED: [string, Obj, Obj | undefined][] = [["nothing stored", {}, undefined], ["Content as a look", {}, { "size.row_width": "content" }],
+    ["Full as a look", {}, { "size.row_width": "full" }], ["Content in the older field", { width: "content" }, undefined], ["Full in the older field", { width: "full" }, undefined]];
+  it.each(STORED)("%s: the phone keeps its page, and the emptied number leaves the page as it was", async (_name, progress, row) => {
+    store(frameOf(progress), { engine: "dyn", looks: { headline: { "text.size": 27 }, ...(row && { progress_row: row }) } });
+    const before = await page(), shown = (await read()).frame_config as Obj;
+    const typed = await save({ ...shown, progress: { ...shown.progress, width_desktop_px: 430 } }), both = await page();
+    expect.soft(typed.progress.width_desktop_px).toBe(430);
+    expect.soft(stored().looks?.progress_row).toEqual({ ...row, "size.width@desktop": "430px" });
+    expect.soft(stored().progress).toEqual({ style: "bar", ...progress });
+    // The one thing the page gains is a rule for wide screens.
+    let from = 0, to = 0;
+    while (both[from] === before[from]) from++;
+    while (to < before.length - from && both.at(-1 - to) === before.at(-1 - to)) to++;
+    expect.soft(before.length - from - to, "nothing of the page is taken away").toBe(0);
+    expect.soft(both.slice(from, both.length - to)).toContain("width:430px");
+    const emptied = await save({ ...typed, progress: { ...typed.progress, width_desktop_px: null } });
+    expect.soft(emptied).toEqual(shown);
+    expect.soft(await page() === before).toBe(true);
+  });
+  it("the pressed Content or Full takes the number away again", async () => {
+    store(frameOf(), { engine: "dyn", looks: { progress_row: { "size.row_width": "content" } } });
+    const typed = await save(frameOf({ width: "content", width_desktop_px: 430 }));
+    const after = await save({ ...typed, progress: { ...typed.progress, width: "full" } });
+    expect.soft(stored().looks?.progress_row).toEqual({ "size.row_width": "full" });
+    expect.soft(after.progress).toEqual({ style: "bar", width: "full" });
   });
 });
 

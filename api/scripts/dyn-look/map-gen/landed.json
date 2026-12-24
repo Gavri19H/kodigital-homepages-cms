@@ -30,5 +30,9 @@
  "theme-progress/look/width": {
   "hash": "deead2008b37434e6aae1aabe9c782c5226d4f02b24a3b10787b7a5ffccda8ab",
   "run": "b1-240331"
+ },
+ "theme-progress/look/width-on-desktop": {
+  "hash": "b31144a2bcb853477f80cdfb68819ff3ed97d689a0235e2bef56e173ca44d140",
+  "run": "b1-240608"
  }
 }

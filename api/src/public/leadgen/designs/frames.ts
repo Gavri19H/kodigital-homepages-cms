@@ -312,6 +312,7 @@ export interface FrameProgressConfig {
   // every stored config renders byte-identically; frame.ts emits its rule
   // only when it is true.
   sticky?: boolean;
+  width_desktop_px?: number;
   row_height_px?: number;
   row_margin_top_px?: number;
   row_padding_px?: number;
@@ -1284,6 +1285,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       position: oneOf(FRAME_PROGRESS_POSITIONS),
       thickness: oneOf(FRAME_SIZES),
       width: oneOf(FRAME_PROGRESS_WIDTHS),
+      width_desktop_px: { kind: "pixels", minimum: 1, label: "Progress width on desktop" },
       color_role: role,
       label_active: role,
       label_upcoming: role,
