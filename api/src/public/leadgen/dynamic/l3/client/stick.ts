@@ -264,8 +264,8 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       let fadeHeight = 0;
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
-        // A scale effect or a loop changes the painted rectangle, never the room in the stack.
-        const size = /-(scale|grow)/.test(el.getAttribute(motionAttr) ?? "") || el.getAttribute("data-lg-motion") === "in" || el.hasAttribute("data-lg-loop") ? el.offsetHeight : el.getBoundingClientRect().height;
+        // A scale effect changes the painted rectangle, never the room in the stack.
+        const size = /-(scale|grow)/.test(el.getAttribute(motionAttr) ?? "") || el.getAttribute("data-lg-motion") === "in" ? el.offsetHeight : el.getBoundingClientRect().height;
         height += size;
         if (el.hasAttribute("data-lg-pin-fade") && !el.hasAttribute("data-lg-stick-hidden") && size) {
           fadeHeight = size + (parseFloat(getComputedStyle(el).bottom) || 0);
@@ -401,15 +401,9 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
         arrived.add(el);
         const motion = stickMotion(el, "in", edge);
         if (motion === undefined) {
-          // Without its animation (arriveCss) the arrival would never end, and the part's loop never start.
-          if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) continue;
-          // Legacy Slides in ends on the first animationend, including a child's, but not that of its own Shine (a pseudo-element).
+          // Legacy Slides in ends on the first animationend, including a child's.
           el.setAttribute("data-lg-stick-arriving", edge);
-          el.addEventListener("animationend", function end(event) {
-            if (event.target === el && event.pseudoElement) return;
-            el.removeEventListener("animationend", end);
-            el.removeAttribute("data-lg-stick-arriving");
-          });
+          el.addEventListener("animationend", () => el.removeAttribute("data-lg-stick-arriving"), { once: true });
           continue;
         }
         if (!motion) continue;
