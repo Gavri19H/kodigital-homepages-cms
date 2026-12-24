@@ -186,8 +186,10 @@ describe("L1-27 publish rows through the admin activation routes", () => {
       if (sql.includes("SELECT area, json FROM leadgen_dyn_quote_settings")) throw new Error("Checker read unavailable");
       return prepare(sql);
     });
-    expect((await get()).problems).toEqual([original]);
-    expect((await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409)).problems).toEqual([original]);
+    // S0, REQUESTS 3950: the original row stays first and unchanged, after it exactly one more block that says the check couldn't run.
+    const failed = expect.objectContaining({ path: "activation.check.unavailable", severity: "error", message: "The check couldn't run. Try again." });
+    expect((await get()).problems).toEqual([original, failed]);
+    expect((await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409)).problems).toEqual([original, failed]);
   });
 
   it("keeps the clean verdict byte-identical, including field order", async () => {

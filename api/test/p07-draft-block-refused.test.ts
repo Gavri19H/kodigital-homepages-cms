@@ -116,3 +116,60 @@ it("publishes a draft whose check has warnings only", async () => {
   await json("PUT", enable, turnOn);
   expect(await isOn()).toBe(true);
 });
+
+// S0, REQUESTS 3950 (1): a check that couldn't run must not let a draft through without a word. A live funnel saves as before.
+const LIVE_READ = "SELECT 1 FROM leadgen_site_quotes WHERE quote_id", CHECK_READ = "leadgen_dyn_quote_settings";
+/** Reads that hold `text` fail, as with a database that is away. */
+function failReads(text: string) {
+  const real = env.DB;
+  let failed = 0;
+  env = { ...env, DB: new Proxy(real, { get(target, key) {
+    if (key === "prepare") return (sql: string) => {
+      if (sql.includes(text)) { failed++; throw new Error("D1_ERROR: away"); }
+      return target.prepare(sql);
+    };
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } }) };
+  return () => failed;
+}
+it.each([["is it live", LIVE_READ], ["a read of the check", CHECK_READ]])("refuses a draft when the check couldn't run (%s)", async (_name, text) => {
+  await place(await section("Broken", noWayForward));
+  const failed = failReads(text);
+  const refused = await json<{ error: string; problems: Problem[] }>("PUT", enable, turnOn, 409);
+  expect(failed()).toBeGreaterThan(0);
+  expect(refused.error).toBe("quote_activation_blocked");
+  expect(refused.problems.map(p => [p.severity, p.message])).toEqual([["error", "The check couldn't run. Try again."]]);
+  expect(await isOn()).toBe(false);
+});
+
+it("still saves a live funnel when the check couldn't run", async () => {
+  await place(await section("Fine"));
+  await json("PUT", enable, turnOn);
+  await place(await section("Broken", noWayForward));
+  const failed = failReads(CHECK_READ);
+  await json("PUT", enable, { ...turnOn, slug: "new-address" });
+  expect(failed()).toBeGreaterThan(0);
+  expect(await isOn()).toBe(true);
+});
+
+it("a paused funnel counts as a draft again", async () => {
+  await place(await section("Fine"));
+  await json("PUT", enable, turnOn);
+  await place(await section("Broken", noWayForward));
+  expect((await request("DELETE", api + enable)).ok).toBe(true);
+  await json("PUT", enable, turnOn, 409);
+  expect(await isOn()).toBe(false);
+});
+
+// A Copy button and a comparison fill their text from their own list of values, which the check doesn't read yet (S0, REQUESTS 3950 (3)).
+it.each([
+  ["Copy button", { button_action: { copy: { text: "{{v:mine}}", spans: { mine: { var: "ready:account_email" } } } } }],
+  ["comparison", { compare: { left_caption: "{{v:mine}}", spans: { mine: { var: "ready:account_email" } } } }],
+])("only warns about a code in the text of a %s", async (_name, dyn) => {
+  const made = await section("Own list");
+  const stored = { components: [{ ...next, props: { dyn } }] };
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(stored), made.public_id);
+  await place(made);
+  expect(row((await check()).problems, "raw_code").map(p => p.severity)).toEqual(["warning"]);
+});

@@ -8024,8 +8024,11 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
       return rows.map(row => ({
         ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : live ? "warning" : row.severity,
       }));
-    } catch {
-      return []; // A checker failure must preserve the existing publish verdict.
+    } catch (error) {
+      // An older schema has nothing to check. Else the check couldn't run: a draft waits, a live funnel keeps the existing verdict.
+      if (/no such (table|column)/.test(String(error))) return [];
+      const live = await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
+      return live ? [] : [mk("activation.check.unavailable", "The check couldn't run. Try again.")];
     }
   })();
   try {
