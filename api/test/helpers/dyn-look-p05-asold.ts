@@ -1087,7 +1087,7 @@ export async function openAsold() {
     }
     return out;
   }
-  return { prove, editorLeg, ownSave, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
+  return { prove, editorLeg, ownSave, press: { openControl, rowOn, setValue }, cam, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
 }
 
 // ---- the verdict of a run ------------------------------------------------------------------------------------------------------

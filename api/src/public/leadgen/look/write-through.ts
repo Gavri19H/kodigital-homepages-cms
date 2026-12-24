@@ -66,7 +66,8 @@ export function controls(rows: readonly MapRow[], record: Obj) {
   return out;
 }
 
-/** A removed member has no control to edit. Drop its old index before replaying the surviving fields in draft order. */
+/** A removed member has no control to edit. Drop its old index before replaying the surviving fields in draft order.
+ *  `before` undefined: a duplicate, whose list as it was opened isn't known; every index of its look without a member goes. */
 function removals(rows: readonly MapRow[], before: unknown, now: Obj, looks: unknown, nodePath?: number[]) {
   const edits: LookEdit[] = [];
   for (const row of rows) for (const { path, fields } of bindingFields(row, now)) {
@@ -74,7 +75,8 @@ function removals(rows: readonly MapRow[], before: unknown, now: Obj, looks: unk
     const { role, key } = fields[0]!, prior = at(looks, [role, key, "items"]);
     if (!isObj(prior) || (nodePath && !same(prior, at(now.look, [role, key, "items"])))) continue;
     const live = new Set([...itemMembers(now, path)].map(m => m.index)), items = { ...prior };
-    for (const { index } of itemMembers(before, path)) if (!live.has(index)) delete items[index];
+    const known = before === undefined ? Object.keys(prior).map(Number) : [...itemMembers(before, path)].map(m => m.index);
+    for (const index of known) if (!live.has(index)) delete items[index];
     if (!same(prior, items)) edits.push({ row, value: null, nodePath,
       prune: { [role]: { [key]: Object.keys(items).length ? { items } : null } } });
   }
@@ -358,6 +360,39 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
   return kept ? { value: null } : null;
 }
 
+/** Id of a part duplicated since the last save → the part it was made from and the look it carried then, as the Studio tells it. */
+export type PartCopies = Readonly<Record<string, { from: string; look?: unknown }>>;
+/** A duplicate has no stored record yet. It was opened as its OWN look shows it (the part it was made from may have been saved otherwise
+ *  since, or be gone), so whatever its fields say beyond that is a change, a setting put back among them. `source`: that part's record, or
+ *  the nearest stored one before it: an old field both hold alike was stored like that and stays as it is. */
+function copyAsOpened(node: Obj, look: unknown, source: Obj | undefined, rows: readonly MapRow[]): Obj {
+  const { children: _children, look: _look, ...own } = node, out = structuredClone(own) as Obj;
+  for (const { row, source: field } of controls(partLookRows(node, rows), node)) {
+    for (const path of field ? [field.path.replace("$row", String(field.row))] : [...bindingHomes(row, node), ...row.binding.valueMap.flatMap(e => e.path ?? [])]) {
+      const segs = path.split("."), mine = at(node, segs);
+      if (mine === undefined || (mine !== null && same(mine, at(source, segs)))) continue;
+      // The leaf, then each group it leaves empty: the panel made those too, unless the source has that group.
+      for (let n = segs.length; n > 0; n--) {
+        const home = at(out, segs.slice(0, n - 1)), left = isObj(home) ? home[segs[n - 1]!] : undefined;
+        if (!home || typeof home !== "object" || (n < segs.length && (!isObj(left) || Object.keys(left).length || isObj(at(source, segs.slice(0, n)))))) break;
+        delete (home as Obj)[segs[n - 1]!];
+      }
+    }
+  }
+  return isObj(look) ? { ...out, look } : out;
+}
+/** What each part of a save is compared with: its stored record by its question id, a duplicate as it was made, else nothing. */
+function openedAs(before: unknown, rows: readonly MapRow[], copies: PartCopies = {}) {
+  const opened = byQuestion(before), made = (id: string) => Object.hasOwn(copies, id) ? copies[id] : undefined;
+  return (node: Obj): { was?: Obj; copied?: true } => {
+    const id = typeof node.question_id === "string" ? node.question_id : "", was = opened.get(id), copy = was ? undefined : made(id);
+    if (!copy) return { was };
+    const seen = new Set([id]);
+    let from: string | undefined = copy.from;
+    while (from !== undefined && !opened.has(from) && !seen.has(from)) { seen.add(from); from = made(from)?.from; }
+    return { was: copyAsOpened(node, copy.look, from === undefined ? undefined : opened.get(from), rows), copied: true };
+  };
+}
 const byQuestion = (content: unknown) => {
   const opened = new Map<string, Obj>();
   for (const [node] of walk(componentsOf(content))) {
@@ -417,13 +452,13 @@ function membershipEdits(before: unknown, after: unknown, rows: readonly MapRow[
 /** Part scope: the controls of `after` (a section content) whose old field changed from `before` (the stored
  *  content, as the editor was shown it). A node is matched by its question id; a node new in this save is compared
  *  with nothing. `resets`: the save was made from the read-back view. */
-export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false): LookEdit[] {
-  const opened = byQuestion(before);
+export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false, copies?: PartCopies): LookEdit[] {
+  const openedOf = openedAs(before, rows, copies);
   const out: LookEdit[] = resets && membershipRows(rows).length ? membershipEdits(before, after, rows) : [];
   for (const [node, nodePath] of walk(componentsOf(after))) {
-    const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
+    const { was, copied } = openedOf(node);
     const local = partLookRows(node, rows);
-    if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
+    if (was?.look) out.push(...removals(local, copied ? undefined : was, node, was.look, nodePath));
     for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding) || staysInField(row)) continue;
       const edit = editOf(row, was, node, was?.look, node.look, resets, source);
@@ -457,13 +492,13 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
 }
 
 /** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). */
-export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
-  const opened = byQuestion(before);
+export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS, copies?: PartCopies): Obj {
+  const openedOf = openedAs(before, rows, copies);
   const old = groups(before, rows), next = groups(after, rows, true);
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
-    const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows).filter(row => !staysInField(row)), was.look) : node;
+    const { was, copied } = openedOf(node);
+    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(copied ? node : was, rows).filter(row => !staysInField(row)), was.look) : node;
     if (Object.hasOwn(kept, "unmatched_presets")) {
       kept = { ...kept };
       delete kept.unmatched_presets;
