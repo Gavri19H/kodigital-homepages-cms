@@ -80,6 +80,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const bad = (field: string, message: string) => c.json({ error: message, fields: { [field]: message } }, 400);
   const { scope, targetId, role, changes, part, funnelId, customStyling } = body;
+  /** Shadow settings the panel takes back to what is stored: their null never clears the Cards setting behind them. */
+  const takenBack: unknown[] = Array.isArray(body["takenBack"]) ? body["takenBack"] : [];
   if (scope !== "theme" && scope !== "funnel" && scope !== "part") {
     return bad("scope", 'scope must be "theme" (a saved theme), "funnel" (a funnel\'s own looks) or "part" (one part of a section).');
   }
@@ -216,9 +218,9 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
     try {
       const { requests, refused } = saveLooks([{
-        scope, targetId: id, role: role as string, changes: shadow ? shadowChanges(changes as LookChanges, shadow) : changes as LookChanges,
+        scope, targetId: id, role: role as string, changes: shadow ? shadowChanges(changes as LookChanges, shadow, takenBack as string[]) : changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
-      }], { scope, current, rows, behind, dryRun: true });
+      }], { scope, current, rows, dryRun: true, behind: Object.fromEntries(Object.entries(behind).filter(([key]) => !takenBack.includes(key))) });
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);

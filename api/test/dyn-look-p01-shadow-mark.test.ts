@@ -77,10 +77,12 @@ async function setup(role: string, below: LookValues, { funnel, cards, popups }:
     Object.assign(document, { querySelector: () => root });
     const inspector = { populate(_entry: string, _record: object) {}, openView() {}, funnelContext: async () => ({ public_id: FUNNEL }) };
     const pending: Promise<Response>[] = [];
+    const net = { loseAnswer: false };
     const fetch = (url: string, init: RequestInit) => {
       const request = Promise.resolve(admin.request("http://localhost" + url, init, bindings));
       pending.push(request);
-      return request;
+      if (!net.loseAnswer || init.method === "POST") return request;
+      return request.then(() => { throw new TypeError("Failed to fetch"); }); // stored, but the browser never hears of it
     };
     const settle = async () => {
       do {
@@ -106,7 +108,7 @@ async function setup(role: string, below: LookValues, { funnel, cards, popups }:
     const field = (line: FakeNode, tag: string) => walk(line).find(n => n.tagName === tag)!;
     const tagOf = (key: string) => key.startsWith(step) ? "SELECT" : "INPUT";
     return {
-      card, saveButton, status, chips,
+      card, saveButton, status, chips, net, settle,
       press: (control: string, label: string) => chips(control).find(n => n.textContent === label)!.fire("click"),
       lit: (control: string) => chips(control).filter(n => n.getAttribute("aria-pressed") === "true").map(n => n.textContent),
       type: (key: string, value: unknown) => on(key, line => { const input = field(line, tagOf(key)); input.value = String(value); input.fire("change"); }),
@@ -349,9 +351,10 @@ describe("the list of the step", () => {
     v = await f.visit();
     v.type(blur, 35);
     expect(await f.saved(v)).toEqual({ ...steps.md, [blur]: 35, ...own });
+    // Chosen in this visit and never saved: Reset puts the stored shadow back (review of 6fe530d15).
     v.type(step, "xl");
     v.reset(step);
-    expect(await f.saved(v)).toEqual({});
+    expect(await f.saved(v)).toEqual({ ...steps.md, [blur]: 35, ...own });
   });
   it("a number typed over the funnel's own step and taken back in one visit gives that step back; so does a chip", async () => {
     const f = await setup("info_card", { [step]: "sm" }, { funnel: { [step]: "xl" } }), v = await f.visit();
@@ -588,5 +591,132 @@ describe("the funnel's Cards shadow is drawn as a whole", () => {
     for (const shadow of ["lg", "none"]) for (const saved of [undefined, {}, { column: { "box.border.width": 2 } }] as (Looks | undefined)[]) {
       expect(funnelLooksWithOldFields(undefined, saved, { card_defaults: { shadow } }, null)).toBeUndefined();
     }
+  });
+});
+
+// Review of 6fe530d15, M1: what was typed or pressed in this visit and never saved is taken back, and nothing else goes with it.
+describe("taken back in the same visit: everything is as it was stored before", () => {
+  const cards = "part-defaults/cards/shadow", theirs = five(1, 2, 13, 0, "#224466");
+  const CARDS = { shadow: "lg" };
+  type F = Awaited<ReturnType<typeof setup>>;
+  const now = (f: F) => ({ look: f.record(), cards: f.stored().card_defaults, drawn: f.drawn() });
+  const themes: [string, LookValues][] = [["no theme shadow", {}], ["the theme's step", { [step]: "sm" }], ["the theme's numbers", theirs], ["the theme's computer step", { [step + desk]: "xl" }]];
+  const records: [string, LookValues][] = [["nothing", {}], ["blur 40", { [blur]: 40 }], ["blur 40 on a computer", { [blur + desk]: 40 }], ["five with the mark", { ...steps.md, [blur]: 40, ...own }], ["its own step", { [step]: "xl" }]];
+  /** Each gesture and how it is taken back. */
+  const gestures: [string, (v: Visit) => void, (v: Visit, shown: string[]) => void][] = [
+    ["x typed, Reset", v => v.type(x, 7), v => v.reset(x)],
+    ["x typed, the box emptied", v => v.type(x, 7), v => v.type(x, "")],
+    ["blur typed twice, Reset", v => { v.type(blur, 35); v.type(blur, 36); }, v => v.reset(blur)],
+    ["x typed for a computer, Reset", v => v.type(x + desk, 7), v => v.reset(x + desk)],
+    ["the chip Small, Reset of each number it changed", v => v.press(cards, "Small"), (v, shown) => { for (const key of keys) if (v.box(key) !== shown[keys.indexOf(key) + 1]) v.reset(key); }],
+    ["the chip None, then x, Reset of each number it changed", v => { v.press(cards, "None"); v.type(x, 7); }, (v, shown) => { for (const key of keys) if (v.box(key) !== shown[keys.indexOf(key) + 1]) v.reset(key); }],
+  ];
+  describe.each(themes)("Cards Large over %s", (_, below) => {
+    describe.each(records)("stored: %s", (_name, funnel) => {
+      it.each(gestures)("%s", async (_say, act, back) => {
+        const f = await setup("column", below, { cards: "lg", funnel: Object.keys(funnel).length ? funnel : undefined }), start = now(f);
+        const v = await f.visit(), shown = [step, ...keys].map(key => v.box(key));
+        act(v);
+        back(v, shown);
+        expect.soft([step, ...keys].map(key => v.box(key)), "the panel before Save").toEqual(shown);
+        await v.save();
+        expect.soft(now(f), "stored and drawn").toEqual(start);
+        expect.soft(now(f).cards).toEqual(CARDS);
+        const again = await f.visit();
+        expect.soft([step, ...keys].map(key => again.box(key)), "a new visit").toEqual(shown);
+      });
+    });
+  });
+  it("a number typed beside it stays", async () => {
+    const f = await setup("column", {}, { cards: "lg", funnel: { [blur]: 40 } }), v = await f.visit();
+    v.type(x, 7);
+    v.type(y, 9);
+    v.reset(x);
+    expect(await f.saved(v)).toEqual({ [blur]: 40, [y]: 9 });
+    expect([f.stored().card_defaults, f.drawn()]).toEqual([CARDS, `${picture({ ...steps.lg, [blur]: 40, [y]: 9 })} | ${picture({ ...steps.lg, [blur]: 40, [y]: 9 })}`]);
+  });
+  it.each(themes)("a stored number changed and taken back is the stored one; a stored one that is Reset leaves Cards alone, over %s", async (_, below) => {
+    const f = await setup("column", below, { cards: "lg", funnel: { [blur]: 40 } }), start = now(f);
+    let v = await f.visit();
+    v.type(blur, 50);
+    v.reset(blur);
+    expect.soft(v.box(blur)).toBe("40");
+    await v.save();
+    expect.soft(now(f)).toEqual(start);
+    v = await f.visit();
+    v.reset(blur);
+    v.reset(blur); // a second press before Save
+    expect.soft(await f.saved(v)).toEqual({});
+    expect.soft(now(f)).toEqual(now(await setup("column", below, { cards: "lg" })));
+  });
+  it("another step chosen and taken back is the stored shadow", async () => {
+    for (const funnel of [{ [step]: "xl" }, { ...steps.md, ...own }] as LookValues[]) {
+      const f = await setup("info_card", { [step]: "sm" }, { funnel }), start = now(f), v = await f.visit();
+      v.type(step, "lg");
+      v.reset(step);
+      await v.save();
+      expect.soft(now(f)).toEqual(start);
+    }
+  });
+
+  describe.each([["no theme shadow", {}], ["the theme's step", { [step]: "sm" }]] as [string, LookValues][])("over %s", (_, below) => {
+    it.each(gestures)("Reset while the save of it runs: %s", async (_say, act, back) => {
+      const f = await setup("column", below, { cards: "lg" }), start = now(f), v = await f.visit(), shown = [step, ...keys].map(key => v.box(key));
+      act(v);
+      v.saveButton.fire("click");
+      back(v, shown);
+      await v.settle();
+      expect.soft(v.saveButton.disabled, "Save is free for the rest").toBe(false);
+      await v.save();
+      expect.soft(now(f)).toEqual(start);
+    });
+    it.each(gestures)("Reset after a lost answer: %s", async (_say, act, back) => {
+      const f = await setup("column", below, { cards: "lg" }), start = now(f), v = await f.visit(), shown = [step, ...keys].map(key => v.box(key));
+      act(v);
+      v.net.loseAnswer = true;
+      expect.soft(await v.save()).not.toBe("Saved.");
+      v.net.loseAnswer = false;
+      expect.soft(f.record(), "it was stored all the same").not.toEqual({});
+      expect.soft(v.saveButton.disabled).toBe(false);
+      back(v, shown);
+      await v.save();
+      expect.soft(now(f)).toEqual(start);
+    });
+  });
+  it("a press while a save runs is stored whole after it", async () => {
+    const f = await setup("column", { [step]: "sm" }, { cards: "lg" }), v = await f.visit();
+    v.type(x, 7);
+    v.saveButton.fire("click");
+    v.press(cards, "Small");
+    await v.settle();
+    expect(await f.saved(v)).toEqual({ ...steps.sm, ...own });
+    expect(now(f)).toMatchObject({ cards: CARDS, drawn: `${picture(steps.sm!)} | ${picture(steps.sm!)}` });
+  });
+  it.each([[{}], [{ [step]: "lg" }]] as [LookValues][])("a pop-up shadow in its old field: a number typed and taken back draws and shows as before, theme %j", async below => {
+    const f = await setup("popup", below, { popups: "soft" }), v = await f.visit(), start = [f.stored(), f.drawn()], shown = [step, ...keys].map(key => v.box(key));
+    v.type(blur, 35);
+    v.reset(blur);
+    expect.soft([step, ...keys].map(key => v.box(key))).toEqual(shown);
+    expect(await v.save()).toBe("Saved.");
+    expect.soft([f.stored(), f.drawn()]).toEqual(start);
+    const again = await f.visit();
+    expect.soft([step, ...keys].map(key => again.box(key)), JSON.stringify(f.stored())).toEqual(shown);
+  });
+  it("Reset of a number that a partly refused save has stored takes it away", async () => {
+    const f = await setup("column", {}, { cards: "lg", funnel: { [blur]: 40 } }), start = now(f), v = await f.visit();
+    v.type(x, 7);
+    v.type("box.border.width", 99);
+    expect(await v.save()).toMatch(/^Not saved: Border width .*Your other changes are saved\.$/);
+    expect(f.record()).toEqual({ [blur]: 40, [x]: 7 });
+    v.reset(x);
+    v.type("box.border.width", "");
+    await v.save();
+    expect(now(f)).toEqual(start);
+  });
+  it("the older rule stays: Reset of Cards' own number, with its sentence in the row, removes the Cards setting", async () => {
+    const f = await setup("column", { [step]: "sm" }, { cards: "lg" }), v = await f.visit();
+    v.reset(x);
+    await v.save();
+    expect(now(f)).toEqual({ look: {}, cards: undefined, drawn: `${picture(steps.sm!)} | ${picture(steps.sm!)}` });
   });
 });

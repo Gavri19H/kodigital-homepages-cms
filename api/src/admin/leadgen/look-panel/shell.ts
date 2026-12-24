@@ -22,7 +22,8 @@ export interface LookTabsOptions {
   grey?: Record<string, unknown>;
   /** key -> a sentence under a stored value, shown while that value stands in the row. */
   notes?: Record<string, string>;
-  onChange(key: string, value: unknown): void;
+  /** `takenBack`: the null takes an edit back and never clears a setting of another panel that lies below. */
+  onChange(key: string, value: unknown, takenBack?: boolean): void;
   /** Save must be a press target before leaving a number commits it. */
   onTyping?(active: boolean): void;
   /** Decorations which can move the next control must wait for the rows. */
@@ -83,14 +84,16 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   function set(key: string, value: unknown): void {
     var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
     var base = end ? key.slice(0, -end.length) : key, given = value !== null && value !== undefined;
-    var edit = o.shadowEdit && o.shadowEdit(key, given ? value : null, levels);
+    var cards = levels.cards, edit = o.shadowEdit && o.shadowEdit(key, given ? value : null, levels);
     if (edit) {
+      // Only a Reset of Cards' own number takes the Cards setting away. Every other one leaves what lies below, and that is shown.
+      var kept = levels.cards === cards;
       Object.keys(edit).forEach(function (name) {
-        var now = edit![name], marked = levels.own[name] === "own";
+        var now = edit![name];
         if (now === null) delete levels.own[name]; else levels.own[name] = now;
-        if (now === null && marked) now = shown(levels.below)[name]; // the step below is drawn again
+        if (now === null && kept && o.model.levels) now = (cards || shown(levels.below))[name];
         if (now === null || now === undefined || now === "own") delete values[name]; else values[name] = now;
-        o.onChange(name, edit![name]);
+        o.onChange(name, edit![name], kept);
       });
       redraw();
       return;
@@ -539,10 +542,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
   // A readback during typing must keep the native input (even "-" has a caret but no value yet).
-  return function keepEditing(next: Record<string, unknown>, pending: boolean): boolean {
+  return function keepEditing(next: Record<string, unknown>, pending: boolean, read?: unknown): boolean {
     if (!editing && !(pending && down && waiting)) return false;
     values = shown(next);
-    if (!o.model.levels) levels.own = Object.assign({}, next);
+    if (read) levels = read; else levels.own = Object.assign({}, next);
     waiting = true;
     return true;
   };

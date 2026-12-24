@@ -144,7 +144,7 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
+    var pending = {}, back = {}, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
@@ -161,15 +161,18 @@ export function lookPanelScript(): string {
             if (pending[key] === null) delete target[key]; else target[key] = pending[key];
           });
         }
+        if (model.levels) model.levels.stored = Object.assign({}, model.levels.own);
+        unsure = false;
         overlay(values);
         var said = Object.assign({}, notes);
         Object.keys(pending).forEach(function (key) { delete said[key]; });
         if (model.levels) overlay(model.levels.own);
-        if (keepEditing && keepEditing(values, !!Object.keys(pending).length)) return true;
+        if (keepEditing && keepEditing(values, !!Object.keys(pending).length, model.levels)) return true;
         keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
           onTyping: function (active) { typing = active; ready(); },
-          onChange: function (key, value) {
+          onChange: function (key, value, takenBack) {
             pending[key] = value;
+            back[key] = !!takenBack;
             ready();
             status.textContent = '';
           }
@@ -187,19 +190,26 @@ export function lookPanelScript(): string {
       var changes = pending;
       if (saving || !Object.keys(changes).length) return;
       pending = {};
+      // What was taken back to the stored value is nothing to write, unless the last save failed in part or its answer got lost: then what is stored was not read again.
+      var stored = !unsure && model.levels && model.levels.stored;
+      if (stored) changes = Object.fromEntries(Object.entries(changes).filter(function (e) { return !back[e[0]] || (e[1] === null ? undefined : e[1]) !== stored[e[0]]; }));
+      if (!Object.keys(changes).length) { status.textContent = 'Saved.'; ready(); return; }
+      var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
       saving = save.disabled = true;
       status.textContent = 'Saving…';
-      plan({ role: k.role, changes: changes }).then(function (reply) {
+      plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
         var refused = refusals(model, reply, changes);
         return sendAll(reply.requests || []).then(function () {
           // The reset took a Cards setting away: its open row reads the funnel again.
           if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
           if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
           pending = Object.assign(refused.pending, pending);
+          unsure = true;
           status.textContent = refused.message;
         });
       }).catch(function (error) {
         pending = Object.assign(changes, pending);
+        unsure = true;
         status.textContent = whyRefused(error);
       }).finally(function () { saving = false; ready(); });
     });

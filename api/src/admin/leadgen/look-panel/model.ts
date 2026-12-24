@@ -45,9 +45,10 @@ export interface LookPanelRole {
 }
 
 /** A level's stored look and the look below it. `steps`: the numbers of each shadow step. `cards`: the numbers the funnel's own
- *  Cards shadow draws, on every width, in the place of what is below. `was`: the level's own step a number took the place of in this visit. */
+ *  Cards shadow draws, on every width, in the place of what is below. `was`: the level's own step a number took the place of in this visit.
+ *  `stored`: the level's own look as last read from the server; an edit of this visit is taken back to it. */
 export interface ShadowLevels {
-  own: LookValues; below: LookValues; steps: Record<string, LookValues>; cards?: LookValues; was?: Record<string, LookValue>;
+  own: LookValues; below: LookValues; steps: Record<string, LookValues>; cards?: LookValues; was?: Record<string, LookValue>; stored?: LookValues;
 }
 
 /** The numbers of the design's shadow steps: a card's own chips. */
@@ -55,7 +56,7 @@ export const SHADOW_STEPS = MAP_ROWS.find(row => row.control === "part-card/styl
 
 /** Everything one edit of a shadow value changes (null = taken away); undefined for another key. Over a step of a level below, a
  *  number is stored whole: the others from the shadow drawn now, and "own" in the step's place, so that the page draws the numbers.
- *  Reset gives a number the value before it back; when none differs any more, the numbers and the mark go. A step replaces both.
+ *  Reset of something of this visit gives the stored value back; else a number gets the value below it back; when none differs any more, the numbers and the mark go. A step replaces both.
  *  Runs in the browser too (embedFn): ES5, nothing from outside. */
 export function shadowEdit(key: string, value: any, levels: ShadowLevels): Record<string, any> | undefined {
   var at = /^box\.shadow\.(step|x|y|blur|spread|colour)(@\w+)?$/.exec(key);
@@ -67,13 +68,15 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
   /** What this size draws without its own number. */
   function under(name: string, end: string): any {
     var line = steps[own[STEP + end]] || (own[STEP + end] === "own" && steps[was[STEP + end]]) || (!end && levels.cards) || (!levels.cards && steps[below[STEP + end]]);
-    if (line || !end) return line && line[name];
+    if (line || !end) return (line || below)[name];
     if (!levels.cards && below[name + end] !== undefined) return below[name + end];
     return own[STEP] === "own" ? own[name] : under(name, "");
   }
-  out[key] = value;
+  var stored: Record<string, any> | undefined = levels.stored, back = !!stored && value === null && own[key] !== undefined && own[key] !== stored[key];
+  out[key] = back && stored![key] !== undefined ? stored![key] : value;
   if (key === mark) {
-    if (marked) names.forEach(function (name) { if (own[name + size] !== undefined) out[name + size] = null; });
+    if (back) names.forEach(function (name) { if (own[name + size] !== stored![name + size]) out[name + size] = stored![name + size] ?? null; });
+    else if (marked) names.forEach(function (name) { if (own[name + size] !== undefined) out[name + size] = null; });
     delete was[mark];
   } else if (value !== null) {
     if (marked) return out;
@@ -89,6 +92,16 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
     });
     if (own[mark] !== undefined) was[mark] = own[mark];
     out[mark] = "own";
+  } else if (back) {
+    if (stored![key] === undefined && marked) out[key] = under(key.slice(0, key.length - size.length), size) ?? null;
+    // Nothing of this visit is left in what is drawn: the record is the stored one again, without the numbers filled in.
+    if (names.every(function (name) {
+      var full = name + size, now = full === key ? out[key] : own[full], before = stored![full];
+      return before !== undefined ? now === before : now === undefined || now === null || now === under(name, size);
+    })) names.concat(STEP).forEach(function (name) {
+      var full = name + size;
+      if (own[full] !== stored![full]) out[full] = stored![full] ?? null; else delete out[full];
+    });
   } else if (marked) {
     if (over) out[key] = under(key.slice(0, key.length - size.length), size);
     if (out[key] === undefined) out[key] = null;
@@ -100,9 +113,10 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
       out[mark] = was[mark] || null;
       delete was[mark];
     }
-  } else if (levels.cards && !size && own[key] === undefined) {
+  } else if (levels.cards && !size && own[key] === undefined && !(stored && (stored[key] !== undefined || stored[mark] !== undefined))) {
     // The Cards shadow goes, and with it the single numbers the funnel stored on it: alone they would draw a halo.
     delete levels.cards;
+    if (stored) levels.stored = {};
     ["", "@phone", "@desktop"].forEach(function (end) {
       var held = names.filter(function (name) { return own[name + end] !== undefined; });
       if (held.length < 5 && own[STEP + end] === undefined) held.forEach(function (name) { out[name + end] = null; });
@@ -112,12 +126,12 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
 }
 
 /** The same for a save that does not come from the panel (a copied look, "Use for whole funnel"): its numbers get what their
- *  size needs. A save that names the step itself stays as it is. */
-export function shadowChanges(changes: LookChanges, levels: ShadowLevels): LookChanges {
+ *  size needs. A save that names the step itself stays as it is, and so does what the panel only took back. */
+export function shadowChanges(changes: LookChanges, levels: ShadowLevels, takenBack: readonly string[] = []): LookChanges {
   const out: LookChanges = {}, own = { ...levels.own }, at = { ...levels, own };
   for (const [key, value] of Object.entries(changes)) {
     const size = key.slice(key.split("@")[0]!.length);
-    const edit = !Object.hasOwn(changes, "box.shadow.step" + size) && shadowEdit(key, value, at);
+    const edit = !takenBack.includes(key) && !Object.hasOwn(changes, "box.shadow.step" + size) && shadowEdit(key, value, at);
     for (const [k, v] of Object.entries(edit || { [key]: value })) {
       if (k !== key && Object.hasOwn(changes, k)) continue;
       out[k] = v;
