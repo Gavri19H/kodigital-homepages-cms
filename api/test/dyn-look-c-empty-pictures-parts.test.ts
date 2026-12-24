@@ -10,8 +10,6 @@ import type { LeadgenComponentNode } from "../src/public/leadgen/components/cont
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
-import { pictureHooks } from "../src/public/leadgen/dynamic/l3/client/picture";
-import { scratchHooks } from "../src/public/leadgen/dynamic/l3/client/scratch";
 import { serveFunnelShell } from "../src/public/leadgen/serve";
 import type { PublicSiteVariables } from "../src/public/middleware";
 import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
@@ -19,6 +17,11 @@ import { MEDIA_PENDING_REF } from "../src/public/view-models/media-url";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+
+// Browser code: its types belong to tsconfig.runtime.json, so it is taken in by its path and not by an import.
+type Hooks = Record<string, (...args: any[]) => any>;
+const { pictureHooks } = await vi.importActual<{ pictureHooks: Hooks }>("../src/public/leadgen/dynamic/l3/client/picture");
+const { scratchHooks } = await vi.importActual<{ scratchHooks: Hooks }>("../src/public/leadgen/dynamic/l3/client/scratch");
 
 beforeAll(() => { ensureDynamicRegistered(); });
 afterAll(() => { vi.unstubAllGlobals(); });
