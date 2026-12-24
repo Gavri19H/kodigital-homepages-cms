@@ -373,3 +373,33 @@ describe("OL-07 and R7-246 on data that is already stored", () => {
     expect(ui.square("email_given", partner).textContent).not.toContain("hidden-typing");
   });
 });
+
+// R7-033 "Parts filter lists part names". Decision: the report name with the sent name beside it; the sent name stays (client/parts.ts partName).
+describe("R7-033 the Parts filter names parts", () => {
+  it("shows the report name and, where it differs, the text that is sent, and saves the same part", async () => {
+    const long = "By tapping the button you agree that we may use the answers you gave to make your plan";
+    section(73, [
+      question("primary_goal", "goal"), { ...question("goal_note", "note"), props: { label: "What is your goal?" } },
+      { type: "QuestionHeadline", dyn_id: "d1", props: { text: long } }, { type: "QuestionHeadline", dyn_id: "d2", props: { text: "Hi {{v:s1}}" } },
+      { type: "QuestionHeadline", dyn_id: "d3", props: {} },
+    ]);
+    const partner = hook();
+    store({ v: 1, connectors: [partner], plan: [] });
+    const ui = await mount();
+    ui.open("part_seen", partner);
+    const parts = field(ui.editor, "parts");
+    const names = parts.querySelectorAll("option").map(node => node.textContent);
+    expect(names).toContain("primary_goal");
+    expect(names).toContain('goal_note · sent as "What is your goal?"');
+    const [first, second, third] = names.slice(-3);
+    expect(first).toMatch(/^[A-Z][a-z ]+ · sent as "By tapping the button you agree .*…"$/);
+    expect(first!.length).toBeLessThan(95);
+    expect(second).toMatch(/^[A-Z][a-z ]+ · sent as its text on the page$/);
+    expect(third).toMatch(/^[A-Z][a-z ]+ · sent as "p4"$/);
+    const picked = parts.querySelectorAll("option").find(node => node.textContent.startsWith("goal_note"))!;
+    picked.selected = true;
+    set(ui.editor, "event", "seen");
+    click(ui.editor, "Save cell");
+    expect(ui.access.get().plan[0]!.cells[0]!.rules.parts).toEqual(["part_goal_note"]);
+  });
+});

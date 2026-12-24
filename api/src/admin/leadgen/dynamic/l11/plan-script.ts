@@ -39,6 +39,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   });
   var popups = new Map((sectionData.popups || []).map(function (popup) { return [popup.id, popup.name]; }));
   var answerNames = new Set(JSON.parse(panel.querySelector('script[data-l11-answers]').textContent));
+  var partNames = JSON.parse(panel.querySelector('script[data-l11-part-names]').textContent);
   var hiddenAnswers = new Set(JSON.parse(panel.querySelector('script[data-l11-hidden-answers]').textContent));
   var quote = panel.getAttribute('data-quote-public-id');
   var dialog = panel.querySelector('dialog[data-l11-cell]');
@@ -718,7 +719,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var filter = selected(screen);
       var choices = new Map();
       sections.forEach(function (section) {
-        if (!filter.length || filter.includes(section.public_id)) section.parts.forEach(function (p) { choices.set(p.id, p.label); });
+        if (!filter.length || filter.includes(section.public_id)) section.parts.forEach(function (p) { choices.set(p.id, partNames[p.id]); });
       });
       fillFilter(part, choices, ids, keepMissing);
     }
