@@ -700,6 +700,8 @@ export function studioRecordsScript(): string {
         if (failedFramePaths) paths = Array.from(new Set(paths.concat(failedFramePaths)));
         var next = JSON.parse(snapshot);
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+        var through = def.through && def.through(next, paths);
+        if (through) return through.then(function () { remember(next); });
         if (!failedFramePaths && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
@@ -718,6 +720,10 @@ export function studioRecordsScript(): string {
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             etag = reply.etag;
             remember(flow || progress ? submitted : saved, saved, paths);
+            if (progress && quoteEditor) {
+              var tabs = (window.__LG_TOP_SAVE__ || { tabs: {} }).tabs;
+              ['templates/sections', 'templates/counter'].forEach(function (key) { if (tabs[key]) tabs[key].panelSaved(saved); });
+            }
           }
           return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
             // Templates also replaces the entire frame. Refresh its effective
@@ -832,6 +838,15 @@ export function studioRecordsScript(): string {
       etag = saved.frame_version;
       renewTag = false;
       remember(def.read(saved));
+      inspector.records(owner, provider, cached);
+    };
+    // The step names on Templates were saved on this page: go on from what is stored now, with the changes made here on top.
+    if (progress) (window.__LG_TOP_SAVE__ = window.__LG_TOP_SAVE__ || { tabs: {} }).progressSaved = function (key, saved) {
+      if (snapshot === undefined) return;
+      var record = JSON.parse(snapshot);
+      record[key] = saved[key];
+      remember(record, saved, [key]);
+      renewTag = true;
       inspector.records(owner, provider, cached);
     };
     inspector.records(owner, provider);
@@ -1642,7 +1657,26 @@ export function studioRecordsScript(): string {
       if (inspector.rememberPopupScreens) inspector.rememberPopupScreens(body.screens || []);
       return { rules: body.rules };
     },
-    saved: function (reply, submitted) { return submitted; }
+    saved: function (reply, submitted) { return submitted; },
+    // On the funnel editor the Pop-ups tab holds the same list: it takes this setting in and sends the list once.
+    through: function (next, paths) {
+      var tab = window.__LG_TOP_SAVE__ && window.__LG_TOP_SAVE__.tabs['dyn-popups'];
+      var own = paths.map(function (path) { return /^rules\.(\d+)\.if_another_open$/.exec(path); });
+      if (!tab || own.indexOf(null) !== -1) return null;
+      function send() {
+        var stop = tab.setOverlaps(own.map(function (found) {
+          var rule = next.rules[Number(found[1])];
+          return { id: rule.id, value: rule.if_another_open };
+        }));
+        if (stop) throw new Error(stop);
+        return tab.dirty() ? tab.save().then(function (said) {
+          if (said) throw new Error(said.text || said);
+          // A Save of the tab was under way without this setting.
+          return tab.dirty() ? send() : undefined;
+        }) : undefined;
+      }
+      return Promise.resolve().then(send);
+    }
   });
   register('quote-area:progress', {
     label: 'Progress settings',
