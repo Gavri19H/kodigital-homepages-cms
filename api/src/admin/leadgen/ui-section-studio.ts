@@ -110,6 +110,7 @@ import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
+import { COPIED_ROW_IDS, COPY_RANKED_LINKS, PRUNE_RANKED_LINKS } from "./studio/ranked-links";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
 import { differentHereModule, copyLookModule } from "./looks-copy/studio";
@@ -8208,8 +8209,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
       node.props.text = strip ? strip.value : '';
     }
     var i;
-    if (node.children) { for (i = 0; i < node.children.length; i++) { regenerateIds(node.children[i]); } }
-  }
+${inspector ? COPIED_ROW_IDS : ""}    if (node.children) { for (i = 0; i < node.children.length; i++) { regenerateIds(node.children[i]); } }
+${inspector ? COPY_RANKED_LINKS : ""}  }
   function duplicateNode(qid) {
     var ref = findRef(qid);
     if (!ref) { return null; }
@@ -8913,7 +8914,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // function is sliced standalone into vitest probes that never declare
     // hideUndoToast).
     if (typeof hideUndoToast !== 'undefined') { hideUndoToast(); }
-    markDirty();
+${inspector ? PRUNE_RANKED_LINKS : ""}    markDirty();
     historyPush();
     clearRefusal();
     renderIssues();
