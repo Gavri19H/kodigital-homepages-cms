@@ -470,6 +470,8 @@ export const module = {
         if (themePicker && themePicker.value) body.theme_id = themePicker.value;
         if (designPicker && designPicker.value) body.design_id = designPicker.value;
         if (id) body.section_public_id = id;
+        // The scripts that draw what the page adds after its start (the country picker, an icon list's words) read the parts here.
+        canvas.drawnParts = JSON.parse(body.content_json).components;
         body.headline = section.headline_text;
         body.subheadline = section.subheadline_text;
         body.continue_mode = section.continue_mode;
@@ -489,7 +491,7 @@ export const module = {
       }).then(function (reply) {
         if (version !== renderVersion) return;
         var html = '<!doctype html><html><head><meta charset="utf-8">' +
-          '<meta name="viewport" content="width=device-width, initial-scale=1"><style>${canvasContentCss}</style><style>' +
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><style>' + ${JSON.stringify(canvasContentCss + phoneCountryCss)} + '</style><style>' +
           reply.preview.css + '</style></head><body>' + reply.preview.html + '</body></html>';
         drawnVersion = version;
         canvas.setAttribute('data-device', viewport);

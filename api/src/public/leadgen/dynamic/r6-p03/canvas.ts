@@ -78,7 +78,7 @@ export const questionCanvasScript = `
       });
       if (country.starts_in === 'united_states' && list.some(function (offer) { return offer.iso === 'US'; })) select.value='US';
       // The page's own box (l1/client/inputs-phone.ts): it holds both, and the field's width is the box's.
-      var box = input.closest('.lg-field-box') || input, wrap = element('span'), look = box.getAttribute('data-lg-look'), kept = {};
+      var box = input.closest('.lg-field-box') || input, wrap = element('span'), look = input.getAttribute('data-lg-look'), kept = {};
       wrap.className = 'l1-phone-country';
       if (look) wrap.setAttribute('data-lg-look',look);
       ['width','marginLeft','marginRight'].forEach(function (name) {
@@ -127,14 +127,17 @@ export const questionCanvasScript = `
       observer=new window.MutationObserver(schedule); observer.observe(canvas,{subtree:true,childList:true});
       watched=canvas;
     }
+    var state=api.studio.draftSection ? api.studio.draftSection() : api.studio.state();
+    decorate(canvas,state && state.content && state.content.components);
+  }
+  function decorate(canvas, parts) {
     var byId = new Map();
     function visit(nodes) { (nodes || []).forEach(function (node) {
       if (node.question_id) byId.set(node.question_id,node);
       if (node.children) visit(node.children);
     }); }
     if (!canvas.querySelector('input[data-lg-input]')) return;
-    var state=api.studio.draftSection ? api.studio.draftSection() : api.studio.state();
-    visit(state && state.content && state.content.components);
+    visit(parts);
     canvas.querySelectorAll('[data-component-type][data-question-id]').forEach(function (el) {
       var part=byId.get(el.getAttribute('data-question-id'));
       if (!part) return;
@@ -146,6 +149,11 @@ export const questionCanvasScript = `
     if (!queued) { queued=true; window.requestAnimationFrame(update); }
   }
   frame.addEventListener('load',schedule);
+  // Another screen, drawn without scripts too (studio/preview.ts names its parts).
+  var other = document.querySelector('.studio-preview-canvas');
+  if (other) other.addEventListener('load',function () {
+    if (other.contentDocument && other.contentDocument.body) decorate(other.contentDocument.body,other.drawnParts);
+  });
   api.on('changes',schedule);
   api.on('populate',schedule);
   schedule();
