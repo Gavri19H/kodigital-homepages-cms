@@ -6,17 +6,19 @@ import type { Obj, OwnFamily } from "../dyn-look-p05-asold";
 export interface Play { act?: (page: Page, root: string) => Promise<void>; wait?: number }
 
 /** The page with a recorder in it: every 50 ms of the page's own clock it writes down what a visitor sees of the part (words, shapes, inline
- *  styles, what is hidden). Names and data attributes are left out: they are not seen. Movements of the browser itself are written down by WATCH. */
+ *  styles, what is hidden). Names and data attributes count only when
+ *  they change after the first 200 ms (a script marks a part that comes in): what stands from the start only says what was set. Movements of the browser itself are written down by WATCH. */
 export function recorded(html: string, root: string): string {
   const read = `() => { let out = "";
     for (const own of document.querySelectorAll(${JSON.stringify(root)})) { const box = own.closest("[data-lg-node],.lg-field") || own;
       for (const el of [box, ...box.querySelectorAll("*")]) { if (/^(SCRIPT|STYLE)$/.test(el.tagName)) continue;
         for (const a of el.attributes) if (/^(d|x|y|x1|x2|y1|y2|cx|cy|r|rx|width|height|points|transform|opacity|visibility|fill|stroke|offset|hidden|stroke-(dasharray|dashoffset|width|opacity)|fill-opacity)$/.test(a.name)) out += a.name + "=" + a.value + ";";
+          else if (/^(class|data-)/.test(a.name)) { const k = a.name; let was = first.get(el); const fresh = !was; if (fresh) first.set(el, was = {}); if (fresh || t <= 200) was[k] = a.value; else if (was[k] !== a.value) out += "~" + k + "=" + a.value + ";"; }
         for (const n of el.style || []) if (!n.startsWith("--")) out += n + ":" + el.style.getPropertyValue(n) + ";";
         for (const t of el.childNodes) if (t.nodeType === 3 && t.data.trim()) out += t.data;
         out += "|"; } }
     return out; }`;
-  const script = `<script>{ const read = ${read}, list = window.__p05moments = []; let last = "", t = 0;
+  const script = `<script>{ const first = new WeakMap(), list = window.__p05moments = []; let last = "", t = 0; const read = ${read};
     const digest = s => { let a = 7, b = 11; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b + c, 2654435761) ^ (b >>> 13); } return a + "." + b; };
     setInterval(() => { t += 50; const now = digest(read()); if (now !== last) list.push([t, last = now]); }, 50); }</script>`;
   if (!html.includes("<head>")) throw new Error("the page has no head to put the recorder in");
