@@ -545,7 +545,9 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
 
   // The settings panel beside this table saves the same rules: take over what it changed, and only from the version shown here.
   document.addEventListener('lg:popup-panel-saved', function (event) {
-    if (!data || !tag || event.detail.before !== tag) return;
+    // A server on the way may mark a version as weak (W/ in front): it is the same version.
+    function strong(version) { return String(version || '').replace(/^W\//, ''); }
+    if (!data || !tag || strong(event.detail.before) !== strong(tag)) return;
     var clean = JSON.parse(cleanRules);
     event.detail.rules.forEach(function (now) {
       function mine(rule) { return rule.id === now.id; }
