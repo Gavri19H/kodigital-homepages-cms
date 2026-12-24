@@ -102,9 +102,12 @@ export async function loadFixture(call: AdminCall, fixture: Fixture, older?: (fu
   const funnel = keep("@funnel", first?.public_id), variant = String(first!.variants[0]!.public_id);
   await older?.(funnel);
   await send("PUT", `/funnels/${funnel}/frame`, { frame_config_json: fill(fixture.frame) });
+  // On the newer engine a value changed in the funnel's theme is stored as its look (OM2-02): the old values are there before.
+  await send("PUT", `/funnels/${funnel}/theme`, { theme_json: fill(fixture.funnel_theme) });
   // "Move to the new engine", the product's one switch (admin/leadgen/looks-move/route.ts).
   const { token } = await send("GET", `/dyn/looks-move/${funnel}/compare`);
   await send("POST", `/dyn/looks-move/${funnel}`, { token });
+  // Its saved theme has settings of the newer engine, which the older one refuses.
   await send("PUT", `/funnels/${funnel}/theme`, { theme_json: { ...fill(fixture.funnel_theme), theme_id: theme } });
   await send("PUT", `/variants/${variant}`, { pages: fixture.screens.filter(s => s.placed !== false)
     .map(({ entry }) => ({ name: entry, slots: [{ kind: "fixed", section_id: sections[entry] }] })) });
