@@ -9335,6 +9335,8 @@ export async function createFunnelExperimentHandler(c: AdminContext): Promise<Re
   return createAbTest(c, funnel, body);
 }
 
+const SHARES_NOT_100 = "The shares must add up to 100 %.";
+
 // PUT /funnels/:id/traffic { shares: { <version public id>: bp } }: the split of a funnel in ONE write. A running test keeps
 // running: its revision goes up in the same batch, so visitors are re-bucketed cleanly (§16.2) and a page closed half way
 // never leaves the test stopped or half changed.
@@ -9345,7 +9347,6 @@ export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response
   const { results: versions } = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY variant_label ASC, id ASC")
     .bind(funnel.id).all<LeadgenFunnelVariantRow>();
   const refuse = (message: string) => c.json({ error: "Validation failed", fields: { traffic_allocation_bp: message } }, 400);
-  const NOT_100 = "The shares must add up to 100 %.";
   if (!isRecord(shares) || Object.keys(shares).length === 0) return refuse("Send the share of each version.");
   if (Object.keys(shares).some((id) => !versions.some((v) => v.public_id === id))) return refuse("These versions are not all in this funnel. Reload the page and try again.");
   if (Object.values(shares).some((bp) => typeof bp !== "number" || !Number.isInteger(bp) || bp < 0 || bp > 10000)) return refuse("Each share must be between 0 and 100 %.");
@@ -9353,7 +9354,7 @@ export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response
     .bind(funnel.id).first<{ id: number }>();
   const next = versions.map((v) => ({ ...v, traffic_allocation_bp: (shares[v.public_id] as number | undefined) ?? v.traffic_allocation_bp }));
   if (running) {
-    if (!validateAbAllocations(next.filter((v) => v.status === "active")).ok) return refuse(NOT_100);
+    if (!validateAbAllocations(next.filter((v) => v.status === "active")).ok) return refuse(SHARES_NOT_100);
   }
   const changed = next.filter((v, i) => v.traffic_allocation_bp !== versions[i]!.traffic_allocation_bp);
   if (changed.length > 0) {
@@ -9366,7 +9367,7 @@ export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response
       if (/NOT NULL constraint failed: leadgen_funnel_ab_tests\.revision\b/.test(String(error))) return true;
       throw error;
     });
-    if (missed) return refuse(NOT_100);
+    if (missed) return refuse(SHARES_NOT_100);
     await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [funnel.id], reason: "leadgen.experiment.shares" });
   }
   const test = await c.env.DB.prepare("SELECT revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
@@ -9403,11 +9404,17 @@ export async function startExperimentHandler(c: AdminContext): Promise<Response>
 
   // Starting bumps the revision (§16.2: the revision is part of the ab-hash input,
   // so a fresh run cleanly re-buckets every session) + stamps started_at.
-  await c.env.DB.prepare(
-    "UPDATE leadgen_funnel_ab_tests SET status = 'running', started_at = unixepoch(), revision = revision + 1 WHERE id = ?",
-  )
-    .bind(test.id)
+  // Both checks again in the write itself: another window may have stored other shares, or started a test, since they were read.
+  const started = await c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET status = 'running', started_at = unixepoch(), revision = revision + 1
+      WHERE id = ?1 AND (SELECT SUM(traffic_allocation_bp) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') = 10000
+        AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests WHERE funnel_id = ?2 AND status = 'running')`)
+    .bind(test.id, test.funnel_id)
     .run();
+  if (!started.meta.changes) {
+    return await getRunningAbTest(c.env.DB, test.funnel_id)
+      ? c.json({ error: "A test was started on this funnel in another window. Reload the page." }, 409)
+      : c.json({ error: "Validation failed", fields: { traffic_allocation_bp: SHARES_NOT_100 } }, 400);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [test.funnel_id], reason: "leadgen.experiment.start" });
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_ab_tests WHERE id = ? LIMIT 1")
     .bind(test.id)

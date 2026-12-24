@@ -167,6 +167,49 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(shares(first)).toEqual([5000, 5000]);
   });
 
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: await res.json() as Obj };
+  };
+  const versions = (f: Obj) => rows("SELECT v.public_id AS id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? ORDER BY v.variant_label", f.public_id).map(r => r.id as string);
+  /** `meanwhile` runs once, just before the first statement that matches is made: after everything the request has read until then. */
+  const between = (statement: RegExp, meanwhile: () => void) => {
+    const prepare = db.prepare.bind(db);
+    let done = false;
+    db.prepare = ((text: string) => { if (!done && statement.test(text)) { done = true; meanwhile(); } return prepare(text); }) as typeof db.prepare;
+    return () => { db.prepare = prepare; expect(done, "the other window came in between").toBe(true); };
+  };
+  const START = /^\s*UPDATE leadgen_funnel_ab_tests SET status = 'running'/;
+
+  it("70 and 20 are stored in another window between Start's check and its write: the test does not start, and the page says why", async () => {
+    await running(first);
+    const [a, b] = versions(first) as [string, string], test = rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id;
+    await send("POST", `/experiments/${test}/stop`);
+    await board();
+    await openSplit(first, "Harbour funnel");
+    const before = tests(first);
+    const back = between(START, () => { for (const [id, bp] of [[a, 7000], [b, 2000]] as const) db.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE public_id = ?").run(bp, id); });
+    await tab().locator("[data-start-experiment]").first().click();
+    await page.locator("#lg-quote-error:visible").getByText("The shares must add up to 100 %.").waitFor();
+    back();
+    expect(tests(first), "nothing started").toEqual(before);
+    // Put right, it starts.
+    await send("PUT", `/funnels/${first.public_id}/traffic`, { shares: { [a]: 8000, [b]: 2000 } });
+    expect((await call("POST", `/experiments/${test}/start`)).status).toBe(200);
+    expect(tests(first)[0]![0]).toBe("running");
+  }, 60_000);
+
+  it("another test of the funnel is started between Start's check and its write: a sentence, and one test runs", async () => {
+    await running(first);
+    await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/stop`);
+    const other = await send("POST", `/funnels/${first.public_id}/experiments`, {});
+    const back = between(START, () => { db.prepare("UPDATE leadgen_funnel_ab_tests SET status = 'running' WHERE status = 'stopped'").run(); });
+    const answer = await call("POST", `/experiments/${other.public_id}/start`);
+    back();
+    expect([answer.status, answer.body.error]).toEqual([409, "A test was started on this funnel in another window. Reload the page."]);
+    expect(tests(first).map(t => t[0])).toEqual(["running", "draft"]);
+  });
+
   it("Add variant with its own share: the test never stops", async () => {
     const test = await send("POST", `/funnels/${first.public_id}/experiments`, {});
     await send("POST", `/experiments/${test.public_id}/start`);
