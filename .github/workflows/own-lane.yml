@@ -1,8 +1,8 @@
-name: Own lane five-groups-ce144723
+name: Own lane five-groups-a689ea9c
 # Throwaway, never merged: only the test files named here.
 on:
   push:
-    branches: ['ci/five-groups-ce144723']
+    branches: ['ci/five-groups-a689ea9c']
 permissions:
   contents: read
 jobs:
