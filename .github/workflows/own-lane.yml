@@ -1,0 +1,52 @@
+name: Own lane here-draft-462b2433
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/here-draft-462b2433']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 8155aa9a80cea4d637a71de1bca04d23e3757021
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-look-b5-here-draft.test.ts test/dyn-look-b5-here-halftyped.test.ts
+          - part: 2
+            files: test/dyn-look-s6-here-studio.test.ts test/dyn-look-p01-b6-panels.test.ts test/dyn-look-p01-save-keep.test.ts test/dyn-look-p01-b6-allrefused.test.ts test/dyn-look-p05-half-number-left.test.ts test/dyn-look-p05-open-after-save.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
