@@ -55,6 +55,8 @@ export interface RoleDef {
    *  '&.lg-selected, &[aria-checked="true"]') or is a complete ancestor-state selector that ends with the element's
    *  own selector (e.g. ".lg-card.lg-selected .lg-check-badge"). */
   states?: Partial<Record<StateName, string>>;
+  /** Added to the "stuck" selector for a colour or shadow: they show only while the bar is held at the edge; sizes hold from the start. */
+  stuckNow?: string;
   /** Fill and text colour are the picked element's only mark: a set colour draws on the others, and the picked one keeps
    *  its usual look until its own state is set (S0 3281). Answer cards need none: their border and bold text stay. */
   colourMarksPicked?: boolean;
