@@ -27,8 +27,11 @@ it.each(CONTROLS.flatMap(([id, first, pick]) => [390, 1280].map(width => ({ id, 
       await page.setViewportSize({ width, height: 2000 }); // one page is used again for all
       const shows = await press.setValue(page, row, { option, writes: [] });
       if (!shows) return null;
+      const loaded = page.waitForEvent("load"); // a good save opens the section again
+      loaded.catch(() => {});
       const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), page.locator("#lg-section-save").first().click()]);
       const said = `${reply.status()} ${reply.ok() ? "" : (await reply.text()).slice(0, 300)}`.trim();
+      if (reply.ok()) await loaded;
       return said;
     };
     expect(await save(w.read(row.entry), first), first).toBe("200");
