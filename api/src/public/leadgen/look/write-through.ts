@@ -20,7 +20,7 @@
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
-import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
@@ -261,11 +261,19 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
   return out;
 }
 
+// A section rollback restores the original field and removes the saved pair in
+// the same PATCH. That field is neither a read-back echo nor another chip edit.
+function restoresSpacing(row: MapRow, now: Obj, looks: unknown): boolean {
+  return isPartSpacing(row) && row.look.every(key =>
+    roleLooks(looks, row.role)?.[key] != null && roleLooks(now.look, row.role)?.[key] == null);
+}
+
 /** `now` without the fields of `rows` the save sent back as the view showed them on `stored` (removed, with each
  *  container on the path that `stored` lacks); the same object when there is none. */
 function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: unknown): Obj {
   let out = now;
   for (const { row, source } of controls(rows, stored)) {
+    if (restoresSpacing(row, now, looks)) continue;
     const f = shownField(row, stored, looks, source);
     if (!f || !(source ? holdsField(out, f) : same(oldFieldOf(row, out)?.look, f.look))) continue;
     if (out === now) out = structuredClone(now);
@@ -306,6 +314,7 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
   const own = stored && !off && oldFieldOf(row, stored);
   const was = own || (stored && !off && shownField(row, stored, looks)) || undefined;
   const next = oldFieldOf(row, now);
+  if (next && !resets && restoresSpacing(row, now, looks)) return null;
   if (next) return same(next.look, was?.look) ? null : { value: next.stored };
   if (!resets || !was || own) return null;
   const kept = rowRoles(row).every(role => rowKeys(row, role).every(k =>

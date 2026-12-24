@@ -1,4 +1,4 @@
-import { isRowMembership } from "./binding-fields";
+import { isPartSpacing, isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
 import { frameDrawn, validateLook, type Looks } from "./shape";
@@ -62,6 +62,27 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       continue;
     }
     if (!Object.hasOwn(looks, row.role)) continue;
+    // A whole part spacing preset owns the visible edges, including labels and row
+    // neighbours. Only invert an exact pair on this part. Independent edges and
+    // responsive overrides keep their ordinary look drawing.
+    if (isPartSpacing(row)) {
+      const own = isObj(record.look) && record.look[row.role];
+      if (!isObj(own) || row.look.some(k => own[k] == null || own[k + "@phone"] != null || own[k + "@desktop"] != null)) continue;
+      const field = shownField(row, { type: record.type }, record.look);
+      if (!field) continue;
+      copy ??= structuredClone(record);
+      setField(copy, field.path, field.stored);
+      const local = copy.look as Looks;
+      // The placement client owns both edges. With only markup choices left,
+      // no scope tag is needed. Other styles still need the stored scope hash.
+      if (Object.entries(local).every(([role, values]) => isObj(values) && Object.keys(values).every(k =>
+        (role === row.role && Object.hasOwn(field.look, k)) || isMarkup(role, k)))) {
+        for (const key of row.look) delete local[row.role]![key];
+        if (!Object.keys(local[row.role]!).length) delete local[row.role];
+        if (!Object.keys(local).length) delete copy.look;
+      }
+      continue;
+    }
     // Editor read-back defers to an existing field. Here the direct look wins, so
     // give the same inverse only the type needed to select the binding's path.
     const field = shownField(row, { type: record.type }, looks);

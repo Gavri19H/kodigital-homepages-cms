@@ -137,6 +137,10 @@ describe("real mapping files", () => {
     expect(Object.keys(files).sort()).toEqual([...entries].sort());
     expect(checkFiles(universe, files)).toEqual([]);
     expect(rows).toHaveLength(UNIVERSE_SIZE);
+    // P01: 29 new spacing presets join 23 existing ones. Three flattened layouts and four section controls stay local.
+    const spacing = MAP_ROWS.filter(r => r.control.endsWith("/space-above-and-below-overrides-the-section-gap"));
+    expect(spacing.filter(r => r.kind === "look" && r.binding.path === "props.dyn.spacing.space_above_below")).toHaveLength(52);
+    expect(spacing.filter(r => r.kind === "")).toHaveLength(7);
   });
 
   it("the loader and a direct read of map/*.json give the same rows, in catalogue order", () => {

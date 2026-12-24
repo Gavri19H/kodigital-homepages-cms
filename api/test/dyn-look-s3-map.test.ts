@@ -110,6 +110,10 @@ describe("dyn-look-s3-map", () => {
     it("universe = 414 part controls + 20 theme controls (413 at 8f862743, +1 the Icon list's space between icon and words)", () => {
       expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(414);
       expect(THEMES.reduce((n, e) => n + listed(e).length, 0)).toBe(20);
+      // P01: the other 15 spacing rows join the existing Headline and Text presets.
+      const spacing = PARTS.flatMap(rowsOf).filter(r => r.binding?.path === "props.dyn.spacing.space_above_below");
+      expect(spacing.filter(r => r.kind === "look" && r.look_kind === "preset").map(r => r.entry)).toEqual(PARTS);
+      expect(spacing.filter(r => r.role === "slot")).toHaveLength(15);
     });
     // X57: ids in i5-g1-unmapped.txt may stay kind-less until S0 empties that list at G2.
     const g1Open = new Set(readFileSync(process.env.LOOKS_I5_G1_UNMAPPED ?? `${lookDir}i5-g1-unmapped.txt`, "utf8")
