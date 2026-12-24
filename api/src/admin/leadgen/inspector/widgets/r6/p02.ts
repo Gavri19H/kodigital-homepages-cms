@@ -7,7 +7,7 @@ import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 
 import { groups as multiUnitGroups } from "../../../dynamic/l2/units";
 import { registerInspectorWidget } from "../../adapter";
-import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
+import { startUnitEs5, takeLookMarkEs5, unitLabelsEs5 } from "./units-es5";
 
 const multiUnits = multiUnitGroups.find(group => group.key === "choice_units")!;
 
@@ -60,7 +60,7 @@ const sectionContextReaders = String.raw`  // Use the same two admin readers as 
 // This script runs in the Studio browser. The Workers module only serializes it. It is written with the inspector
 // script's ES5 tokens (no const/let/arrows/template literals: inspector-engine-client inline-script gate); the unit
 // names and starting unit come from units-math.ts through ES5 twins checked against it in r6-P02 tests.
-export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
+export const installMultiUnitCanvas = String.raw`(function (names, first, css, takeLookMark) {
     var frame = document.getElementById("lg-studio-canvas-frame");
     if (!frame)
         return;
@@ -165,6 +165,7 @@ export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
                     headline.parentNode.insertBefore(wrap, headline.nextSibling);
                 else
                     host.parentNode.insertBefore(wrap, host);
+                takeLookMark(host, wrap);
             }
             show(startingUnit(units, new Set()));
         });
@@ -206,7 +207,7 @@ registerInspectorWidget({
     kind: "script",
     html: () => "",
     script: `
-  ${installMultiUnitCanvas}(${unitLabelsEs5}, ${startUnitEs5}, ${JSON.stringify(canvasUnitCss)});
+  ${installMultiUnitCanvas}(${unitLabelsEs5}, ${startUnitEs5}, ${JSON.stringify(canvasUnitCss)}, ${takeLookMarkEs5});
   ${sectionContextReaders}
   var unitsPath = 'props.dyn.choice_units';
   var groupPaths = { order: 'props.dyn.answer_order', look: 'props.dyn.choice_look', style: 'props.dyn.multi_style' };
