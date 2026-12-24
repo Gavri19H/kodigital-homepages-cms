@@ -442,6 +442,22 @@ describe("several picks, one save: only the last one is kept", () => {
     expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 8, "box.shadow.spread": 2, "box.shadow.colour": "#112233" });
     expect(storedFunnelTheme(f).dyn?.popups?.shadow).toBeUndefined();
   });
+  // The two forms the other way round, and a control that holds more than the shadow. Both stay as the look says.
+  it.each([
+    ["the button look Soft beside its own numbers", "button", { button_style: { fill: "soft" } },
+      { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }],
+    ["the old None beside its own step", "popup", { dyn: { popups: { shadow: "none" } } }, { "box.shadow.step": "lg" }],
+  ])("Themes page, %s: another shadow is never stored by a save of the corners", async (_, role, old, own) => {
+    const f = await setup({ newer: true });
+    const records = await readThemeRecords(f.env.CACHE);
+    await writeThemeRecords(f.env.CACHE, { ...records, [f.themeId]: { ...records[f.themeId]!, ...old, looks: { [role]: own } } as never });
+    const p = await bootPanel(f, "themes"), kind = await openKind(p, role);
+    type(kind, "box.corners.all", "4");
+    await save(p, kind);
+    const stored = (await looks(f, role)) as Record<string, unknown>;
+    expect(stored["box.corners.all"]).toBe(4);
+    expect(Object.fromEntries(Object.entries(stored).filter(([key]) => key.startsWith("box.shadow.")))).toEqual(own);
+  });
   // S0-0015: one level can hold its own five numbers AND an old Shadow choice. The page draws the numbers; so the panel
   // shows them alone, a save keeps them, and neither a change nor a Reset brings the old choice back.
   describe.each(["themes", "editor"] as const)("%s: an old Shadow choice beside the level's own numbers", page => {
@@ -472,7 +488,7 @@ describe("several picks, one save: only the last one is kept", () => {
       expect((await now()).looks?.popup).toEqual({ ...OWN, "box.shadow.blur": 40 });
       expect((await now()).dyn?.popups?.shadow).toBeUndefined();
     });
-    it.each(["none", "soft", "strong"])("%s: Reset never stores the old choice", async choice => {
+    it.each(["none", "soft", "strong"])("%s: Reset of a number takes the five away and never stores the old choice", async choice => {
       const { p, popup, now } = await both(choice);
       one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
       await save(p, popup);
