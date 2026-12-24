@@ -12,7 +12,8 @@ export async function isLiveQuote(db: D1Database, quoteId: number): Promise<bool
 
 export type PublishState = "live" | "paused" | "draft";
 
-/** Paused: it has a site link, all are off, and the link was changed after it was made, so it was not only prepared. */
+/** Paused: it has a site link, all are off, and the link was changed after it was made, so it was not only prepared.
+ *  Known limit (S0, REQUESTS 4148): nothing stores "was once live", so a prepared draft whose address was edited counts as paused too. */
 export async function publishStateOf(db: D1Database, quoteId: number): Promise<PublishState> {
   const row = await db.prepare("SELECT MAX(enabled) AS live, MAX(updated_at > created_at) AS paused FROM leadgen_site_quotes WHERE quote_id = ?")
     .bind(quoteId).first<{ live: number | null; paused: number | null }>();
