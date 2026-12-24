@@ -141,7 +141,8 @@ it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, cop
     const quote = "lgq_test", offer = "lgpo_local";
     addSite(db, "builder", "Builder", "health");
     db.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json) VALUES (41, ?, 'Test', 'quote_funnel', '[]')").run(quote);
-    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('builder', 41, 1, 'sample')").run();
+    addSite(db, "second", "Second", "health");
+    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('builder', 41, 1, 'sample'), ('second', 41, 1, 'other')").run();
     db.prepare("INSERT INTO leadgen_dyn_product_offers (public_id, name, provider) VALUES (?, 'Plan', 'stripe')").run(offer);
     const tab = await browser.newPage();
     const errors: string[] = [], posts: string[] = [];
@@ -199,8 +200,12 @@ it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, cop
       return verifyTestToken(secret, link.searchParams.get(key)!, Math.floor(Date.now() / 1000));
     };
     expect(await make("lg_test")).toMatchObject({ q: 41, test: true });
+    // R7-341 "Test link covers every site": the second active site's link stands under the first.
+    const others = row("test-link").locator("[data-fo-sites] input");
+    expect(await others.inputValue()).toContain("/lg/other?lg_test=");
     await toggle("mark-as-a-test-visit");
     expect(await output.inputValue()).toBe("");
+    expect(await others.count()).toBe(0);
     await row("force-a-product-offer").locator("select").selectOption(offer, { force: true });
     expect(await make("lg_offer")).toMatchObject({ q: 41, test: false, force_offer: offer });
     await toggle("start-fresh-clear-saved-progress-answers-and-timers");

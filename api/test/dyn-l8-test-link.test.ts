@@ -66,13 +66,29 @@ async function makeLink(options: { mark: boolean; force?: string; site?: string 
   // contract B11, L9a-09: This fixture has no placed Checkout that can use a forced offer.
   // contract scr-test-links#A3, L9b-22
   expect(Object.keys(result).sort()).toEqual(
-    options.force === undefined ? ["expires_at", "explainer", "url"] : ["expires_at", "explainer", "url", "warning"],
+    ["expires_at", "explainer", ...(options.site ? [] : ["links"]), "url", ...(options.force === undefined ? [] : ["warning"])],
   );
   expect(result.expires_at).toBe(expiry.toISOString());
   return new URL(result.url);
 }
 
 describe("product offer test links", () => {
+  // R7-341 "Test link covers every site": both enabled sites of the quote, never the switched-off one.
+  it("answers a link for every active site and only one for a chosen site", async () => {
+    const read = async (options: object) => (await post(JSON.stringify({ quote, mark: true, ...options })))
+      .json<{ url: string; links?: { site: string; url: string }[] }>();
+    const { url, links } = await read({});
+    const query = new URL(url).search;
+    expect(links).toEqual([
+      { site: "walk.example.test", url: "https://walk.example.test/lg/walking-plan" + query },
+      { site: "root.example.test", url: "https://root.example.test/lg" + query },
+    ]);
+    expect(url).toBe(links![0]!.url);
+    const root = await read({ site: "site-c" });
+    expect(root.links).toBeUndefined();
+    expect(new URL(root.url).host).toBe("root.example.test");
+  });
+
   it.each([
     { mark: true, param: TEST_VISIT_PARAM, field: "test" },
     { mark: false, param: OFFER_FORCE_PARAM, field: "force" },
