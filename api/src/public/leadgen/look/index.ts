@@ -35,7 +35,7 @@ export type { Engine, EngineInput } from "./engine";
 export { effectiveLook, lookSources } from "./project";
 export type { LookSource, OldFieldSource, StoredLooks } from "./project";
 export { LOOK_SCOPE, funnelLooksOf, lookAttrs, lookCss, mergeThemeLooks, partLookSheet, themeLookSheet } from "./css";
-export type { LookBreakpoints, LookCssOptions } from "./css";
+export type { LookBreakpoints, LookCssOptions, LookPlace } from "./css";
 // Existing draw-api consumers import the pure planner through this barrel. Writes go through saveLooks.
 export { lookSaveRequests, planLookSave } from "./save";
 export type { LookChanges, LookClear, LookSaveInput, LookSavePlan, LookSaveRequest } from "./save";
