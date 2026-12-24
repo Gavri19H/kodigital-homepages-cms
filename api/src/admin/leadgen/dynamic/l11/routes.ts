@@ -1,5 +1,7 @@
+import { fieldsOf } from "../../../../leadgen/answers";
 import { sha256Hex } from "../../../../public/leadgen/auction/parse";
 import { flattenComponents, leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
+import { collectAnswerKeyClaims } from "../../../../public/leadgen/components/presets";
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
@@ -117,7 +119,7 @@ export async function popupIdsForSections(db: D1Database, quoteId: number, secti
   return [...ids];
 }
 
-function connectorQuestions(sections: ConnectorSections) {
+function connectorQuestions(sections: Pick<ConnectorSections[number], "nodes">[]) {
   const dynamicAnswers = new Set(dynComponents().filter(({ catalog }) =>
     catalog.category === "question" || (catalog.produces !== "" && catalog.produces !== "none")).map(part => part.type));
   return sections.flatMap(section => section.nodes).filter(node => node &&
@@ -135,6 +137,22 @@ function secretAnswersForSections(sections: ConnectorSections): string[] {
     }
   }
   return [...hidden];
+}
+
+type Question = ReturnType<typeof connectorQuestions>[number];
+
+// The fields an answer is recorded in. The visitor page finds an answer by them too (l1/client/resolve.ts find).
+function storedAnswerNames(node: Question): string[] {
+  return [...fieldsOf(node).map(answer => answer.field), ...collectAnswerKeyClaims([node]).keys()];
+}
+
+// R7-246: the stored field of a hidden answer names it too, unless a question has that name of its own. Only a save asks
+// for these: the visitor page never hands out such a field, so the stored list keeps the names above.
+function hiddenAnswersForSave(sections: ConnectorSections, secretAnswerKeys: readonly string[]): string[] {
+  const questions = connectorQuestions(sections);
+  const ownNames = new Set(questions.flatMap(node => answerRefNames(node)));
+  const stored = questions.filter(node => hiddenAnswerOptions(node.props?.dyn)).flatMap(storedAnswerNames);
+  return [...new Set([...secretAnswerKeys, ...stored.filter(name => !ownNames.has(name))])];
 }
 
 function staleSettings(c: AdminContext): Response {
@@ -166,15 +184,16 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   }
   const [input, sections] = await Promise.all([readJsonBody(c), readConnectorSections(db, quote.id)]);
   const secretAnswerKeys = secretAnswersForSections(sections);
+  const hiddenAnswers = hiddenAnswersForSave(sections, secretAnswerKeys);
   const popupIds = await popupIdsForSections(db, quote.id, sections);
   // A caller may have a server-side copy of the area. Check its input shape
   // too, but always derive the list being stored from this quote's own parts.
   if (input && "secret_answers" in input) {
-    const issues = validate(input, { secretAnswerKeys, popupIds });
+    const issues = validate(input, { secretAnswerKeys: hiddenAnswers, popupIds });
     if (issues.length) return c.json({ issues }, 400);
   }
   const body: unknown = input && { ...input, secret_answers: secretAnswerKeys };
-  const issues = validate(body, { secretAnswerKeys, popupIds });
+  const issues = validate(body, { secretAnswerKeys: hiddenAnswers, popupIds });
   if (issues.length) return c.json({ issues }, 400);
   const area = editableArea(body as ConnectorsArea);
   const json = JSON.stringify(body);
@@ -410,7 +429,7 @@ async function copyFrom(c: AdminContext): Promise<Response> {
   const popupIds = await popupIdsForSections(db, targetQuote.id, target.sections);
   const check = (plan: PlanRow[]) => validateConnectorsForSave({
     ...targetArea, plan: targetArea.plan.concat(plan), secret_answers: secretAnswerKeys,
-  }, { secretAnswerKeys, popupIds });
+  }, { secretAnswerKeys: hiddenAnswersForSave(target.sections, secretAnswerKeys), popupIds });
   let plan = previewRows(rows);
   if (check(plan).length) {
     const issues = check([]);
