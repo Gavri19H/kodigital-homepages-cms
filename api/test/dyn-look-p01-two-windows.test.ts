@@ -1,5 +1,5 @@
 // T-TWO: two windows on one funnel. The second Save never wipes the first person's change without a word.
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFailed } from "vitest";
 import type { Page } from "playwright";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
@@ -180,29 +180,48 @@ it("a version tag marked weak on the way is the same version: the move and the n
   expect(await w.headline("My headline")).toBe(200);
 }, 90_000);
 
-it("a section part moved to the funnel layout never wipes a layout change saved at the same moment", async () => {
+it.each([1, 2, 3, 4, 5])("a section part moved to the funnel layout never wipes a layout change saved at the same moment (%i)", async nth => {
   await setStyle("bar");
-  const w = await studio();
+  const w = await studio(), margin = 22 + nth, before = (await stored()).progress.style;
   let race = true;
+  // When the note is missing, the case still says what is stored, and what the page did after the press.
+  const from = Date.now(), log: string[] = [], say = (text: string) => { log.push(`${Date.now() - from} ms ${text}`); };
+  const heard = (r: { url(): string; method(): string }) => say(`request ${r.method()} ${new URL(r.url()).pathname.split("/leadgen/")[1]}`);
+  const answered = (r: { url(): string; status(): number; request(): { method(): string } }) => { if (/\/frame$|\/sections\/lgs_[^/]+$/.test(new URL(r.url()).pathname)) say(`answer ${r.status()} to ${r.request().method()} ${new URL(r.url()).pathname.split("/leadgen/")[1]}`); };
+  const spoken = (m: { text(): string }) => { if (m.text().startsWith("RACE ")) say(m.text().slice(5)); };
+  const asked = (d: { message(): string }) => say("question: " + d.message().slice(0, 80));
+  w.page.on("request", heard); w.page.on("response", answered); w.page.on("console", spoken); w.page.on("dialog", asked);
+  onTestFailed(() => console.log(`What the page did (${nth}):\n` + log.join("\n")));
+  await w.page.evaluate(() => {
+    const win = globalThis as any, doc = win.document, note = doc.querySelector("[data-studio-drop-refusal]"), frame = doc.querySelector("#lg-studio-canvas-frame");
+    new win.MutationObserver(() => console.log("RACE note: " + JSON.stringify(note.textContent) + (note.hidden ? " (hidden)" : ""))).observe(note, { childList: true, attributes: true, attributeFilter: ["hidden"] });
+    const hear = () => frame.contentDocument?.addEventListener("click", (e: any) => console.log("RACE click in the canvas on the move button: " + !!e.target.closest?.("[data-frame-move]")), true);
+    frame.addEventListener("load", () => { console.log("RACE the canvas was drawn again"); hear(); });
+    hear();
+  });
   const layout = `**/funnels/${editor.ids.funnel}/frame`;
   await w.page.route(layout, async route => {
     if (race && route.request().method() === "PUT") {
       race = false;
       const now = await stored();
-      const other = await editor.call("PUT", `/funnels/${editor.ids.funnel}/frame`, { frame_config_json: { ...now, mobile: { ...now.mobile, side_margin_px: 23 } } });
+      const other = await editor.call("PUT", `/funnels/${editor.ids.funnel}/frame`, { frame_config_json: { ...now, mobile: { ...now.mobile, side_margin_px: margin } } });
       expect(other.status, other.text).toBe(200);
+      say("the other window has saved");
     }
     await route.fallback();
   });
+  say("press");
   await w.move();
-  await expect.poll(w.note).toContain(CHANGED);
+  const told = await expect.poll(w.note, { timeout: 5000 }).toContain(CHANGED).then(() => true, () => false);
   if (SHOTS) await w.page.screenshot({ path: `${SHOTS}/t-two-move.png` });
-  expect((await stored()).mobile.side_margin_px).toBe(23);
-  expect((await w.section()).content_json.components.length).toBe(2);
+  const now = await stored();
+  expect({ otherWindowSaved: !race, margin: now.mobile.side_margin_px, style: now.progress.style, parts: (await w.section()).content_json.components.length, told })
+    .toEqual({ otherWindowSaved: true, margin, style: before, parts: 2, told: true });
   // Pressed again, it reads the newer layout and keeps both.
   await w.move();
   await expect.poll(async () => (await stored()).progress.style).toBe("numbered");
-  expect((await stored()).mobile.side_margin_px).toBe(23);
+  expect((await stored()).mobile.side_margin_px).toBe(margin);
   await expect.poll(async () => (await w.section()).content_json.components.length).toBe(1);
   await w.page.unroute(layout);
+  w.page.off("request", heard); w.page.off("response", answered); w.page.off("console", spoken); w.page.off("dialog", asked);
 }, 90_000);
