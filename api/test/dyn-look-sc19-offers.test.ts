@@ -94,8 +94,7 @@ describe("v2.4 markup offers", () => {
             const label = `${role}:${key}=${value}`;
             for (const scope of ["part", "theme", "funnel"] as const) {
               const issues = validateLook(look, scope);
-              // OL-47, ST-220: row placement is refused on a theme and on a funnel, whatever the choice.
-              expect(issues.map(i => i.path), label).toEqual((base !== "place.row" || scope === "part") && allowed.includes(value) ? [] : [`${role}.${key}`]);
+              expect(issues.map(i => i.path), label).toEqual(allowed.includes(value) ? [] : [`${role}.${key}`]);
             }
             if (allowed.includes(value)) expect(lookCss(".root", look, bp), label).toBe("");
           }

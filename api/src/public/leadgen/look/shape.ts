@@ -164,9 +164,6 @@ const either = (items: readonly string[], sep = " or ") =>
 
 interface Resolved { info: LookKeyInfo; spec: LookSpec; label: string }
 
-/** Which parts share a row: only a part can say it, never a theme or a funnel. */
-const ROW = "place.row";
-
 /** @internal Key parsing and validation over a given shape. `validateLook` uses the shipped shape; the L1 test
  *  builds one over a mutated copy to prove its table catches a validator that skips a rule. */
 export function lookValidator(shape: LookShape): {
@@ -364,10 +361,6 @@ export function lookValidator(shape: LookShape): {
           add(path, `${hit.label} is not offered on the ${words(role)}.`);
           continue;
         }
-        if (role === "slot" && hit.info.base === ROW && where !== "part") {
-          add(path, "Set row placement on the part itself.");
-          continue;
-        }
         if (value === null || value === undefined) {
           add(path, `${hit.label} is empty. Leave it out to use the default.`);
           continue;
@@ -457,10 +450,22 @@ export function validateLook(v: unknown, where: LookScope, apart?: boolean): Dyn
   return SHIPPED.validate(v, where, apart);
 }
 
+/** Which parts share a row is a part's own choice (OL-47, ST-220), so a theme or a funnel never gets it. Only a save asks
+ *  this: validateLook also reads what is stored, and a value stored before the rule keeps drawing as it did (X71). */
+export const isPartOnly = (role: string, key: string): boolean => role === "slot" && parseLookKey(key)?.base === "place.row";
+
+/** `issues` (validateLook's answer about `v`) with what a save at this place refuses on top. */
+export function saveIssues(issues: DynIssue[], v: unknown, where: LookScope): DynIssue[] {
+  const slot = where !== "part" && isObj(v) && isObj(v.slot) ? v.slot : {};
+  const own = Object.keys(slot).filter(key => isPartOnly("slot", key))
+    .map((key): DynIssue => ({ path: `slot.${key}`, code: "invalid_look", message: "Set row placement on the part itself." }));
+  return own.length ? [...issues.filter(issue => !own.some(({ path }) => path === issue.path)), ...own] : issues;
+}
+
 /** `held`: nothing is wrong with this setting; it was held back because of another one, whose reason it carries. */
 export interface Refused { role: RoleId; key: LookKey; reason: string; held?: true }
 
-/** Check each setting independently so one refusal never removes a valid sibling. */
+/** Check each setting of a save independently so one refusal never removes a valid sibling. */
 export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; refused: Refused[] } {
   const kept: Looks = {};
   const refused: Refused[] = [];
@@ -479,7 +484,8 @@ export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; re
     const entries = Object.entries(settings);
     if (!entries.length) kept[role] = {};
     for (const [key, value] of entries) {
-      const [issue] = validateLook({ [role]: { [key]: value } }, scope, true);
+      const one = { [role]: { [key]: value } };
+      const [issue] = saveIssues(validateLook(one, scope, true), one, scope);
       if (issue) refused.push({ role, key, reason: issue.message });
       else (kept[role] ??= {})[key] = value;
     }
