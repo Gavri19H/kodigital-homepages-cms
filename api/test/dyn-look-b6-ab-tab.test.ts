@@ -345,6 +345,44 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(layouts).toEqual(["Harbour words", "Typed for Lagoon"]);
   }, 90_000);
 
+  const leaveQuestion = async () => {
+    const asked: string[] = [];
+    page.on("dialog", d => { asked.push(d.type()); void d.accept(); });
+    await page.reload();
+    return asked;
+  };
+  it("shares typed while a save is on its way stay unsaved: the page says so, and asks before they are lost", async () => {
+    await running(first);
+    await board();
+    await openSplit(first, "Harbour funnel");
+    let go = () => {};
+    const held = new Promise<void>(done => { go = done; });
+    await page.route("**/traffic", async route => { await held; await route.fallback(); });
+    await setShares("70", "30");
+    await tab().locator("[data-alloc-input]").nth(0).fill("60");
+    await tab().locator("[data-alloc-input]").nth(1).fill("40");
+    go();
+    await page.locator("#lg-quote-ok").getByText("Allocations saved. What you typed since then is not saved yet.").waitFor();
+    expect(shares(first)).toEqual([7000, 3000]);
+    expect(await leaveQuestion()).toEqual(["beforeunload"]);
+  }, 60_000);
+
+  it("shares typed, another funnel chosen in Templates, the shares saved: nothing is left to ask about", async () => {
+    await running(first);
+    await board();
+    await openSplit(first, "Harbour funnel");
+    await tab().locator("[data-alloc-input]").nth(0).fill("70");
+    await tab().locator("[data-alloc-input]").nth(1).fill("30");
+    await templatesOf("Harbour funnel");
+    await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
+    await page.locator("#lg-tpl-target-name").getByText("Lagoon funnel", { exact: true }).waitFor();
+    await page.waitForTimeout(1_000); // both answers about the other funnel are in
+    await page.locator("#lg-save-allocations").evaluate((el: any) => el.click()); // on the A/B tab, which would open the other funnel
+    await expect.poll(() => shares(first)).toEqual([7000, 3000]);
+    await page.locator("#lg-quote-ok").getByText("Allocations saved.", { exact: true }).waitFor();
+    expect(await leaveQuestion()).toEqual([]);
+  }, 60_000);
+
   it("Add variant with its own share: the test never stops", async () => {
     const test = await send("POST", `/funnels/${first.public_id}/experiments`, {});
     await send("POST", `/experiments/${test.public_id}/start`);
@@ -368,8 +406,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(tests(second), "nothing runs before the press").toEqual([]);
     await dialog.locator("select").selectOption({ label: "Calm frame" });
     writes = [];
+    const asked: string[] = [], loaded = page.waitForEvent("load");
+    page.on("dialog", d => { asked.push(d.type()); void d.accept(); });
     await dialog.getByRole("button", { name: "Start the A/B test" }).click();
-    await expect.poll(() => tests(second)).toEqual([["running", 1]]);
+    await loaded;
+    expect(asked, "nothing is unsaved: the page opens again without a question").toEqual([]);
+    expect(tests(second)).toEqual([["running", 1]]);
     expect([writes.length, shares(second), tests(first)]).toEqual([1, [5000, 5000], []]);
     expect(rows("SELECT v.frame_template_id AS t FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? ORDER BY v.variant_label", second.public_id).map(r => r.t))
       .toEqual([null, template.id]);
