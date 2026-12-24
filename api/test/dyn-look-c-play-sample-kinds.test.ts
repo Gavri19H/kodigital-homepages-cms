@@ -2,7 +2,6 @@
 // question stores it under, lets the person go on past "required", and nothing opens or moves by itself. A sample the question would
 // refuse is dropped. Expected values: what a person's own answer leaves behind (runtime engine.ts handleInputEvent, answers.ts fieldsOf).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { L1_AREA } from "../src/public/leadgen/dynamic/l1/area";
 import { SEC } from "./helpers/dyn-look-s6-apply";
 import { next, startBoth, text, WIDTHS, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { call } from "./helpers/x06-a2-sqlite";
@@ -10,30 +9,32 @@ import { call } from "./helpers/x06-a2-sqlite";
 const choices = [{ label: "First", value: "first", analytics_id: "first" }, { label: "Second", value: "second", analytics_id: "second" }, { label: "Third", value: "third", analytics_id: "third" }];
 const cards = choices.map(choice => ({ ...choice, icon: "★" }));
 const q = (type: string, id: string, more: Obj = {}, props: Obj = {}): Obj => ({ type, question_id: id, internal_field: id + "_a", required: true, props: { label: "Question " + id, ...props }, ...more });
-type Kind = { part: Obj; samples: Obj; stored: Obj; boxes?: Obj; picked?: string[]; bad: Obj };
+/** `sample`: what the Values screen holds for the question, one value for the whole of it. `stays`: a required box is still empty. */
+type Kind = { part: Obj; sample: unknown; stored: Obj; boxes?: Obj; picked?: string[]; bad?: unknown; stays?: true; own?: true };
 const KINDS: Record<string, Kind> = {
-  "answer buttons": { part: q("ButtonAnswerGroup", "btn", { choices, answer_type: "enum" }), samples: { btn_a: "second" }, stored: { btn_a: "second" }, picked: ["Second"], bad: { btn_a: "gone" } },
-  "cards": { part: q("IconCardAnswerGrid", "crd", { choices: cards, answer_type: "enum" }), samples: { crd_a: "third" }, stored: { crd_a: "third" }, picked: ["Third"], bad: { crd_a: "gone" } },
-  "multi-select": { part: q("MultiChoiceCardGroup", "mul", { choices: cards, answer_type: "array" }), samples: { mul_a: "second" }, stored: { mul_a: ["second"] }, picked: ["Second"], bad: { mul_a: "gone" } },
-  "yes / no": { part: q("TwoButtonYesNo", "yes", { answer_type: "boolean" }, { yesLabel: "Yes", noLabel: "No" }), samples: { yes_a: "false" }, stored: { yes_a: "false" }, picked: ["No"], bad: { yes_a: "an old text" } },
-  "drop-down": { part: q("DropdownQuestion", "drp", { choices, answer_type: "enum" }), samples: { drp_a: "second" }, stored: { drp_a: "second" }, boxes: { drp_a: "second" }, bad: { drp_a: "gone" } },
-  "date": { part: q("DateQuestion", "dat", { answer_type: "string" }, { min: "2020-01-01", max: "2030-12-31" }), samples: { dat_a: "2027-03-04" }, stored: { dat_a: "2027-03-04" }, boxes: { dat_a: "2027-03-04" }, bad: { dat_a: "soon" } },
-  "address, one box": { part: q("AddressAutocompleteQuestion", "one", {}, { fields: [{ field: "full_address" }] }), samples: { one_a: "1 Main St" }, stored: { one_a: "1 Main St" }, boxes: { one_a: "1 Main St" }, bad: {} },
-  "address, several boxes": { part: q("AddressAutocompleteQuestion", "adr", {}, { fields: [{ field: "street" }, { field: "city" }] }), samples: { adr_a_street: "1 Main St", adr_a_city: "Springfield" },
-    stored: { adr_a_street: "1 Main St", adr_a_city: "Springfield" }, boxes: { adr_a_street: "1 Main St", adr_a_city: "Springfield" }, bad: {} },
-  "phone": { part: q("PhoneInputQuestion", "tel", { answer_type: "string" }), samples: { tel_a: "(415) 555-0134" }, stored: { tel_a: "4155550134" }, boxes: { tel_a: "4155550134" }, bad: { tel_a: "call me" } },
-  "email": { part: q("EmailInputQuestion", "eml", { answer_type: "string" }), samples: { eml_a: "a@example.com" }, stored: { eml_a: "a@example.com" }, boxes: { eml_a: "a@example.com" }, bad: { eml_a: "nobody" } },
-  "ZIP": { part: q("ZIPInputQuestion", "zip", { answer_type: "string" }), samples: { zip_a: "90210" }, stored: { zip_a: "90210" }, boxes: { zip_a: "90210" }, bad: { zip_a: "9021" } },
-  "free text": { part: q("FreeTextQuestion", "txt", { answer_type: "string" }), samples: { txt_a: "Some words" }, stored: { txt_a: "Some words" }, boxes: { txt_a: "Some words" }, bad: {} },
-  "number": { part: q("NumberInputQuestion", "num", { answer_type: "number" }, { min: 1, max: 90 }), samples: { num_a: 44 }, stored: { num_a: "44" }, boxes: { num_a: "44" }, bad: { num_a: "an old text" } },
-  "amount": { part: q("CurrencyInputQuestion", "amt", { answer_type: "currency" }), samples: { amt_a: 1200 }, stored: { amt_a: "1200" }, boxes: { amt_a: "1200" }, bad: { amt_a: "a lot" } },
-  "number with units": { part: q("NumberInputQuestion", "unt", { answer_type: "number" }, { min: 30, max: 250, dyn: { units: { pair: "kg_lbs", start: "a" } } }), samples: { unt_a: 80 }, stored: { unt_a: "80" }, boxes: { unt_a: "80" }, bad: { unt_a: "heavy" } },
-  "slider": { part: q("NumberRangeQuestion", "sld", { answer_type: "number" }, { min: 0, max: 100, step: 5 }), samples: { sld_a: 35 }, stored: { sld_a: "35" }, boxes: { sld_a: "35" }, bad: { sld_a: 900 } },
-  "slider from - to": { part: q("NumberRangeQuestion", "frm", {}, { slider_type: "from_to", min: 0, max: 100, step: 5 }), samples: { frm_a_min: 20, frm_a_max: 70 }, stored: { frm_a_min: "20", frm_a_max: "70" }, boxes: { frm_a_min: "20", frm_a_max: "70" }, bad: { frm_a_min: 900, frm_a_max: 901 } },
-  "slider with two handles": { part: q("NumberRangeQuestion", "two", {}, { slider_type: "dual_range", min: 0, max: 100, step: 5 }), samples: { two_a_min: 25, two_a_max: 60 }, stored: { two_a_min: "25", two_a_max: "60" }, boxes: { two_a_min: "25", two_a_max: "60" }, bad: { two_a_min: "x", two_a_max: "y" } },
+  "answer buttons": { part: q("ButtonAnswerGroup", "btn", { choices, answer_type: "enum" }), sample: "second", stored: { btn_a: "second" }, picked: ["Second"], bad: "gone" },
+  "cards": { part: q("IconCardAnswerGrid", "crd", { choices: cards, answer_type: "enum" }), sample: "third", stored: { crd_a: "third" }, picked: ["Third"], bad: "gone" },
+  "multi-select": { part: q("MultiChoiceCardGroup", "mul", { choices: cards, answer_type: "array" }), sample: "second", stored: { mul_a: ["second"] }, picked: ["Second"], bad: "gone" },
+  "yes / no": { part: q("TwoButtonYesNo", "yes", { answer_type: "boolean" }, { yesLabel: "Yes", noLabel: "No" }), sample: "false", stored: { yes_a: "false" }, picked: ["No"], bad: "an old text" },
+  "drop-down": { part: q("DropdownQuestion", "drp", { choices, answer_type: "enum" }), sample: "second", stored: { drp_a: "second" }, boxes: { drp_a: "second" }, bad: "gone" },
+  "date": { part: q("DateQuestion", "dat", { answer_type: "string" }, { min: "2020-01-01", max: "2030-12-31" }), sample: "2027-03-04", stored: { dat_a: "2027-03-04" }, boxes: { dat_a: "2027-03-04" }, bad: "soon" },
+  "address, one box": { part: q("AddressAutocompleteQuestion", "one", {}, { fields: [{ field: "full_address" }] }), sample: "1 Main St", stored: { one_a: "1 Main St" }, boxes: { one_a: "1 Main St" } },
+  "address, several boxes": { part: q("AddressAutocompleteQuestion", "adr", {}, { fields: [{ field: "street" }, { field: "city" }] }), sample: "1 Main St", stays: true,
+    stored: { adr_a_street: "1 Main St" }, boxes: { adr_a_street: "1 Main St", adr_a_city: "" } },
+  "phone": { part: q("PhoneInputQuestion", "tel", { answer_type: "string" }), sample: "(415) 555-0134", stored: { tel_a: "4155550134" }, boxes: { tel_a: "4155550134" }, bad: "call me" },
+  "email": { part: q("EmailInputQuestion", "eml", { answer_type: "string" }), sample: "a@example.com", stored: { eml_a: "a@example.com" }, boxes: { eml_a: "a@example.com" }, bad: "nobody" },
+  "ZIP": { part: q("ZIPInputQuestion", "zip", { answer_type: "string" }), sample: "90210", stored: { zip_a: "90210" }, boxes: { zip_a: "90210" }, bad: "9021" },
+  "free text": { part: q("FreeTextQuestion", "txt", { answer_type: "string" }), sample: "Some words", stored: { txt_a: "Some words" }, boxes: { txt_a: "Some words" } },
+  "number": { part: q("NumberInputQuestion", "num", { answer_type: "number" }, { min: 1, max: 90 }), sample: 44, stored: { num_a: "44" }, boxes: { num_a: "44" }, bad: "an old text" },
+  "amount": { part: q("CurrencyInputQuestion", "amt", { answer_type: "currency" }), sample: 1200, stored: { amt_a: "1200" }, boxes: { amt_a: "1200" }, bad: "a lot" },
+  "number with units": { part: q("NumberInputQuestion", "unt", { answer_type: "number" }, { min: 30, max: 250, dyn: { units: { pair: "kg_lbs", start: "a" } } }), sample: 80, stored: { unt_a: "80" }, boxes: { unt_a: "80" }, bad: "heavy" },
+  "slider": { part: q("NumberRangeQuestion", "sld", { answer_type: "number" }, { min: 0, max: 100, step: 5 }), sample: 35, stored: { sld_a: "35" }, boxes: { sld_a: "35" }, bad: 900 },
+  "slider from - to": { part: q("NumberRangeQuestion", "frm", {}, { slider_type: "from_to", min: 0, max: 100, step: 5 }), sample: 20, stays: true, stored: { frm_a_min: "20" }, boxes: { frm_a_min: "20", frm_a_max: "100" }, bad: 900 },
+  "slider with two handles": { part: q("NumberRangeQuestion", "two", {}, { slider_type: "dual_range", min: 0, max: 100, step: 5 }), sample: 25, stays: true, stored: { two_a_min: "25" }, boxes: { two_a_min: "25", two_a_max: "100" }, bad: "x" },
+  "number with its own default": { part: q("NumberInputQuestion", "def", { answer_type: "number" }, { min: 1, max: 90, defaultValue: 10 }), sample: 44, own: true, stored: { def_a: "10" }, boxes: { def_a: "10" } },
   // Left empty on purpose.
-  "name, two boxes": { part: { ...q("NameFieldsGroup", "nam"), internal_field: undefined, required: false, props: { fields: ["nam_first", "nam_last"] } }, samples: { nam_first: "Alex", nam_last: "Doe" }, stored: {}, boxes: { nam_first: "", nam_last: "" }, bad: {} },
-  "car": { part: q("DropdownQuestion", "car", { required: false, choices, answer_type: "enum" }, { choice_source: "vehicle", vehicle_asks: "make" }), samples: { car_a: "1" }, stored: {}, boxes: { car_a: "" }, bad: {} },
+  "name, two boxes": { part: { ...q("NameFieldsGroup", "nam"), internal_field: undefined, required: false, props: { fields: ["nam_first", "nam_last"] } }, sample: "Alex", stored: {}, boxes: { nam_first: "", nam_last: "" } },
+  "car": { part: q("DropdownQuestion", "car", { required: false, choices, answer_type: "enum" }, { choice_source: "vehicle", vehicle_asks: "make" }), sample: "1", stored: {}, boxes: { car_a: "" } },
 };
 /** What the open screen shows, what the visit holds, and whether something has opened or come up. */
 const read = () => {
@@ -53,9 +54,12 @@ const same = (value: unknown) => JSON.stringify(Array.isArray(value) ? value.map
 
 describe("Play with sample answers, every kind of question", () => {
   let both: Both;
-  const samples = (rows: Obj) => {
-    both.db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = 61 AND area = ?").run(L1_AREA);
-    both.db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (61, ?, ?)").run(L1_AREA, JSON.stringify({ v: 1, calcs: [], timers: [], samples: Object.fromEntries(Object.entries(rows).map(([name, value]) => ["answer:" + name, value])) }));
+  /** Saves samples as the Values screen does: one value under the name it lists the question by. */
+  const samples = async (rows: Record<string, unknown>) => {
+    const path = "/api/admin/leadgen/dyn/l1/variables?quote_id=61", now = await call(both.db, "GET", path), listed = now.json.answers as Obj[];
+    const named = Object.entries(rows).map(([id, value]) => [listed.find(row => row.label === "Question " + id || row.id === "answer:q_" + id)?.id ?? "answer:q_" + id, value]);
+    const res = await call(both.db, "PUT", path, { ...(now.json.settings as Obj), samples: Object.fromEntries(named) });
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
   };
   const screen = async (id: string, components: Obj[]) => {
     const res = await call(both.db, "PATCH", "/api/admin/leadgen/sections/" + id, { content_json: { components } });
@@ -79,22 +83,25 @@ describe("Play with sample answers, every kind of question", () => {
       expect.soft(seen.picked, `${where}: what is picked`).toEqual(kind.picked ?? []);
       const stored = Object.fromEntries(Object.entries(seen.answers as Obj).map(([field, value]) => [field, same(value)]));
       expect.soft(stored, `${where}: stored, and nothing beside it`).toEqual(Object.fromEntries(Object.entries(kind.stored).map(([field, value]) => [field, same(value)])));
-      expect.soft(seen.open, `${where}: nothing opens or comes up`).toBe(0);
+      // The engine itself announces a question's own default, on the visitor's page too.
+      if (!kind.own) expect.soft(seen.open, `${where}: nothing opens or comes up`).toBe(0);
     };
     it("the first screen: shown, stored, and Continue goes on", async () => {
       await screen(SEC.a, [text("q_words", "Some words"), kind.part, next()]);
       await screen(SEC.b, [text("q_second", "Second screen"), next("q_on")]);
-      samples(kind.samples);
+      await samples({ [kind.part.question_id]: kind.sample });
       const seen = await both.measure("play", 390, read, undefined, false, SEC.a) as Seen, frame = (await played())!;
       expect(seen.screen).toBe(SEC.a);
       check(seen, "first screen");
+      if (kind.own) return; // the pop-up of its default lies over the button, as on the page
       await frame.locator('[data-question-id="q_next"]:visible').click();
-      await frame.locator('[data-question-id="q_on"]:visible').waitFor({ timeout: 8_000 });
+      if (kind.stays) await frame.locator("[data-lg-error-for]:visible").first().waitFor({ timeout: 8_000 });
+      else await frame.locator('[data-question-id="q_on"]:visible').waitFor({ timeout: 8_000 });
     }, 120_000);
     it("a later screen: the same after Continue", async () => {
       await screen(SEC.a, [text("q_words", "Some words"), next()]);
       await screen(SEC.b, [text("q_second", "Second screen"), kind.part, next("q_on")]);
-      samples(kind.samples);
+      await samples({ [kind.part.question_id]: kind.sample });
       expect((await both.measure("play", 1280, read, undefined, false, SEC.a) as Seen).answers).toEqual({});
       const frame = (await played())!;
       await frame.locator('[data-question-id="q_next"]:visible').click();
@@ -102,9 +109,9 @@ describe("Play with sample answers, every kind of question", () => {
       await expect.poll(async () => (await frame.evaluate(read))?.screen).toBe(SEC.b);
       check((await frame.evaluate(read)) as Seen, "later screen");
     }, 120_000);
-    if (Object.keys(kind.bad).length) it("a sample that no longer fits is dropped", async () => {
+    if (kind.bad !== undefined) it("a sample that no longer fits is dropped", async () => {
       await screen(SEC.a, [text("q_words", "Some words"), kind.part, next()]);
-      samples(kind.bad);
+      await samples({ [kind.part.question_id]: kind.bad });
       const seen = await both.measure("play", 390, read, undefined, false, SEC.a) as Seen;
       console.log("C kinds", name, "misfit", JSON.stringify(seen));
       expect.soft(seen.answers).toEqual({});
@@ -112,9 +119,36 @@ describe("Play with sample answers, every kind of question", () => {
       expect.soft(seen.open).toBe(0);
     }, 120_000);
   });
+  it("two screens store under one name: the second one shows what the person typed, not the sample", async () => {
+    const second = q("NumberInputQuestion", "again", { answer_type: "number", internal_field: "num_a" }, { min: 1, max: 90 });
+    await screen(SEC.a, [KINDS["number"]!.part, next()]);
+    await screen(SEC.b, [text("q_second", "Second screen"), second, next("q_on")]);
+    await samples({ num: 44 });
+    await both.measure("play", 390, read, undefined, false, SEC.a);
+    const frame = (await played())!;
+    await frame.locator("[data-lg-input]:visible").first().fill("50");
+    await both.editor.keyboard.press("Escape"); // the pop-up of this answer
+    await frame.locator('[data-question-id="q_next"]:visible').click();
+    await frame.locator('[data-question-id="q_on"]:visible').waitFor({ timeout: 8_000 });
+    const box = await frame.locator("[data-lg-input]:visible").first().inputValue(), seen = (await frame.evaluate(read)) as Seen;
+    expect([box, same((seen.answers as Obj).num_a)]).toEqual(["50", same("50")]);
+  }, 120_000);
+  it("the test tools give each box of an address and of a slider with two handles a sample of its own", async () => {
+    await screen(SEC.a, [KINDS["address, several boxes"]!.part, KINDS["slider with two handles"]!.part, next()]);
+    await screen(SEC.b, [text("q_second", "Second screen"), next("q_on")]);
+    await samples({});
+    await both.measure("play", 1280, read, undefined, false, SEC.a);
+    const own = { adr_a_street: "1 Main St", adr_a_city: "Springfield", two_a_min: 25, two_a_max: 60 };
+    await both.editor.locator("#lg-dependency-answers").evaluate((el: any, value) => { el.value = value; }, JSON.stringify(own));
+    await both.editor.locator("[data-play-screen]").click();
+    await expect.poll(async () => { const seen = await (await played())?.evaluate(read).catch(() => null); return seen && [seen.boxes, Object.fromEntries(Object.entries(seen.answers as Obj).map(([field, value]) => [field, String(value)]))]; }, { timeout: 15_000 })
+      .toEqual([Object.fromEntries(Object.entries(own).map(([field, value]) => [field, String(value)])), Object.fromEntries(Object.entries(own).map(([field, value]) => [field, String(value)]))]);
+    await (await played())!.locator('[data-question-id="q_next"]:visible').click();
+    await (await played())!.locator('[data-question-id="q_on"]:visible').waitFor({ timeout: 8_000 });
+  }, 120_000);
   it("a person's own answer opens the pop-up, once: the sample has not used it up", async () => {
     await screen(SEC.a, [text("q_words", "Some words"), KINDS["answer buttons"]!.part, next()]);
-    samples({ btn_a: "second" });
+    await samples({ btn: "second" });
     const seen = await both.measure("play", 390, read, undefined, false, SEC.a) as Seen, frame = (await played())!;
     expect([seen.picked, seen.open]).toEqual([["Second"], 0]);
     await frame.locator('[data-lg-choice="first"]:visible').click();
@@ -122,7 +156,7 @@ describe("Play with sample answers, every kind of question", () => {
   }, 120_000);
   it.each(WIDTHS)("Preview stays empty, %s", async width => {
     await screen(SEC.a, [KINDS["number"]!.part, KINDS["answer buttons"]!.part, next()]);
-    samples({ num_a: 44, btn_a: "second" });
+    await samples({ num: 44, btn: "second" });
     const seen = await both.measure("preview", width, read, undefined, false, SEC.a) as Seen;
     expect(seen.boxes.num_a).toBe("");
     expect(seen.picked).toEqual([]);

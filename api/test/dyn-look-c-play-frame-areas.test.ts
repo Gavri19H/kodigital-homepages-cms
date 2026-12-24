@@ -138,5 +138,19 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
         expect.soft(seen(await both.measure(where, width, read, undefined, false, id) as Area[]), `${where} started on question ${name}`).toEqual(page);
       }
     }, 240_000);
+    it.each(WIDTHS)("a footer for the last page only stays under the offers behind it, two questions on that page, %s", async width => {
+      const row = (id: string) => Number((both.db.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id);
+      const saved = await call(both.db, "PUT", "/api/admin/leadgen/variants/lgn_" + "61".padStart(26, "0"), { pages: [
+        { name: "First", slots: [{ kind: "fixed", section_id: row(SEC.c) }] }, { name: "Last", slots: [{ kind: "fixed", section_id: row(SEC.a) }, { kind: "fixed", section_id: row(SEC.b) }] }] });
+      expect(saved.status, JSON.stringify(saved.json)).toBe(200);
+      expect(seen(await both.measure("play", width, read, undefined, false, SEC.a) as Area[]).footer, "on the last page").toBe(true);
+      const frame = (await (await (await both.editor.waitForSelector(".studio-play-surface iframe")).contentFrame())!.waitForSelector("iframe[srcdoc]")).contentFrame();
+      const played = (await frame)!;
+      await played.locator('[data-question-id="q_next"]:visible').click();
+      await played.locator('[data-question-id="q_on_b"]:visible').click();
+      await played.locator('#lg-funnel-root[data-lg-complete="1"]').waitFor({ state: "attached", timeout: 8_000 });
+      // The engine shows the last-page areas there (runtime/render.ts showCompletionState).
+      expect(await played.locator('[data-frame-region="footer"]').isVisible()).toBe(true);
+    }, 120_000);
   });
 });

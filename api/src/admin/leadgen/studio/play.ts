@@ -259,7 +259,7 @@ export type PlayRefQuestion = { question_key?: string; question_id?: string; int
 export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRefQuestion[] = [], charts: (Record<string, unknown> | null)[] | null = null): void {
   type Choice = { value: unknown };
   type Node = { internal_field?: string; question_id?: string; question_key?: string; type?: string; answer_type?: string; children?: Node[]; choices?: Choice[]; valid_values?: unknown[];
-    client_validation?: Record<string, any>; props?: { fields?: string[]; choice_source?: string; multiple?: boolean; other?: { choices?: Choice[] } }; dyn?: { secret?: unknown; hidden_typing?: unknown } };
+    client_validation?: Record<string, any>; default_answer?: { value: unknown }; props?: { fields?: string[]; choice_source?: string; multiple?: boolean; other?: { choices?: Choice[] } }; dyn?: { secret?: unknown; hidden_typing?: unknown } };
   type Host = Element & { matches(q: string): boolean; closest(q: string): Host | null; querySelector(q: string): Host | null; querySelectorAll(q: string): ArrayLike<Host>;
     value: string; type: string; tagName: string; dispatchEvent(event: Event): boolean };
   type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>;
@@ -321,21 +321,28 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
       api!.recordAnswer!(field, value, id, host);
       told.push("answer:" + field);
     };
+    // An answer that is there already stays, and the box shows that one: the person's own under the same name, or the question's own default.
+    const held = (field: string) => has(have, field) ? have[field] : field === own && node.default_answer ? node.default_answer.value : undefined;
     // Its own sample, else the example the editor's canvas draws the chart with.
     const example = [own || "", node.question_key || "", "q_" + id].find(name => name && has(chart, name));
     const single = own ? has(answers, own) ? answers[own] : example ? chart![example] : undefined : undefined;
     const boxes = [...(host.matches("[data-lg-input]") ? [host] : []), ...Array.from(host.querySelectorAll("[data-lg-input]"))];
     if ((node.choices && node.choices.length) || node.type === "TwoButtonYesNo") {
-      const value = fitting(node, single);
-      if (value === undefined || !own) return;
-      store(own, value);
+      const sample = fitting(node, single);
+      if (sample === undefined || !own) return;
+      const value = held(own) ?? sample;
+      if (held(own) === undefined) store(own, value);
       boxes.forEach(box => { if (box.tagName === "SELECT") { box.value = String(value); if (box.value !== String(value)) box.value = ""; } });
-    } else boxes.forEach(box => {
-      // An address and a slider with two handles have a box for each of their answers.
+    } else boxes.forEach((box, at) => {
+      // An address and a slider with two handles have a box for each of their answers. The Values screen saves one sample for the whole
+      // question: it is the first box's (l1/samples.ts). The others start empty, unless the test tools give them one of their own.
       const part = box.closest("[data-lg-field]"), field = part ? part.getAttribute("data-lg-field") : own;
-      const value = fitting(node, field === own ? single : field ? answers[field] : undefined);
-      if (!field || value === undefined || box.type === "checkbox" || box.type === "radio") return;
-      store(field, value);
+      const sample = fitting(node, field === own || (!at && field && !has(answers, field)) ? single : field ? answers[field] : undefined);
+      if (!field || sample === undefined || box.type === "checkbox" || box.type === "radio") return;
+      const value = held(field) ?? sample;
+      if (typeof value === "object") return;
+      if (held(field) === undefined) store(field, value);
+      if (box.value === String(value)) return;
       box.value = String(value);
       // The engine draws a slider's number and track on its event, once it listens.
       if (box.type === "range") void Promise.resolve().then(() => quietly(() => { box.dispatchEvent(new Event("input", { bubbles: true })); }));
@@ -985,8 +992,8 @@ export const module: StudioModule = {
               ? page >= numbers[0] && page <= numbers[1] : numbers.indexOf(String(page)) !== -1) ? index + 1 : 0;
           }).filter(Boolean);
           if (!shown.length) return area.parentNode.removeChild(area);
-          // The last screen alone: the engine's own word for it, which also holds for the offers behind it.
-          if (on === 'final' && shown[0] === place.pages.length) return;
+          // The offers behind the last screen count as the last page too: the engine's own number for them (runtime/render.ts showCompletionState).
+          if (on === 'final') shown.push(1e9);
           area.removeAttribute('data-show-on');
           area.setAttribute('data-frame-pages', 'list:' + shown.join(','));
         });
@@ -1300,13 +1307,6 @@ export const module: StudioModule = {
                 others.forEach(function (question) { stand(question); });
                 if (!options.alone) {
                   asked.forEach(function (question) { stand(question, true); });
-                  // An address and a slider with two handles store each box under a name of its own.
-                  var known = others.concat(asked).reduce(function (all, question) { return all.concat('answer:' + question.question_key, 'answer:q_' + question.question_id, 'answer:' + question.internal_field); }, []);
-                  Object.keys(samples).forEach(function (name) {
-                    if (name.indexOf('answer:') || known.indexOf(name) !== -1) return;
-                    if (!answers) answers = {};
-                    if (!Object.prototype.hasOwnProperty.call(answers, name.slice(7))) answers[name.slice(7)] = samples[name];
-                  });
                 }
               }
               var units = [], cursor = 0;
