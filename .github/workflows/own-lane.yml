@@ -1,0 +1,56 @@
+name: Own lane menus-deletes-af1898ff
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/menus-deletes-af1898ff']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-r8-044-new-popup-menus.test.ts test/dyn-g-f6-board-rebind.test.ts test/dyn-l8-auction.test.ts test/dyn-look-i2-engine.test.ts test/dyn-r7-catalogue-actions.test.ts test/fbc-1-31-row-binding.test.ts test/fbc-4-26-scratch-popup-bindings.test.ts test/inspector-engine-catalogue.test.ts test/inspector-engine-ext-conformance-owners.test.ts test/inspector-engine-ext-funnel-look.test.ts test/inspector-engine-ext-studio-api.test.ts test/inspector-engine-ext-value-ref.test.ts test/inspector-engine-packs.test.ts test/inspector-engine-stubs.test.ts test/leadgen-p3a-split-parity.test.ts test/leadgen-rework-board.test.ts test/r1-tm-timer-scratch-editor.test.ts test/wc-3-parts-button.test.ts
+          - part: 2
+            files: test/dyn-look-b5-delete-asks.test.ts test/dyn-g-x1-board-guard.test.ts test/dyn-l8-offer-settings-ui.test.ts test/dyn-look-i2-writers.test.ts test/dyn-r7-catalogue-editor.test.ts test/fbc-10-12-board-checks.test.ts test/fbc-8b-16-used-by.test.ts test/inspector-engine-client.test.ts test/inspector-engine-ext-conformance-theme.test.ts test/inspector-engine-ext-legacy.test.ts test/inspector-engine-ext-studio-records.test.ts test/inspector-engine-ext-views.test.ts test/inspector-engine-render.test.ts test/inspector-engine-studio-hook.test.ts test/leadgen-p8-b5-board.test.ts test/leadgen-rework-handlers.test.ts test/r6-P07-layout.test.ts
+          - part: 3
+            files: test/dyn-i-popup-pickers.test.ts test/dyn-l8-offers-ui.test.ts test/dyn-look-p01-frame-conflict.test.ts test/dyn-x5-flag-off-bytes.test.ts test/fbc-10-28-funnel-board-widgets.test.ts test/fbc-9b-34-bind-rules-split-path.test.ts test/inspector-engine-conformance.test.ts test/inspector-engine-ext-conformance.test.ts test/inspector-engine-ext-records.test.ts test/inspector-engine-ext-studio-save.test.ts test/inspector-engine-import.test.ts test/inspector-engine-spec-index.test.ts test/inspector-engine-studio-modules.test.ts test/leadgen-quote-builder-ui.test.ts test/leadgen-section-studio-ui.test.ts test/r6-P08-containers.test.ts
+          - part: 4
+            files: test/dyn-l4-button-admin.test.ts test/dyn-look-b5-apply-undo.test.ts test/dyn-look-p07-panel-reach.test.ts test/fbc-1-20-popup-rules.test.ts test/fbc-2-11-outline-tree.test.ts test/inspector-engine-binder.test.ts test/inspector-engine-core-widgets.test.ts test/inspector-engine-ext-controls.test.ts test/inspector-engine-ext-scalars.test.ts test/inspector-engine-ext-types.test.ts test/inspector-engine-keys-index.test.ts test/inspector-engine-std.test.ts test/inspector-engine-widgets.test.ts test/leadgen-quotes-ui.test.ts test/p07-messages.test.ts test/r6-P17-offer-screens.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
