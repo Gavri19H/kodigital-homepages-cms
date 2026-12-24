@@ -187,21 +187,33 @@ describe.each(Object.keys(lower))("theme with %s", label => {
     });
 });
 
-// Release 1 (adc461aa), measured 24 Dec 10:06Z and 10:13Z: over a theme of its own editor (a step and one computer number) the
-// funnel stores the one field typed. The computer goes along in it, unless the theme has that number; the phone keeps the step.
+// A theme of release 1's own editor: a step and one computer number. Measured on adc461aa and on this base, 24 Dec 10:19Z.
+// Untouched, after a shared step and after Reset the funnel draws and stores what release 1 does. A shared number or colour shows
+// on the phone (release 1 hid it behind the step), so the whole shared line is stored; the computer goes along in the one field
+// typed, as in release 1, unless the theme has that number, and keeps its other lengths. Only its colour is the shared line's.
 const release1 = ["release 1: step, computer up-down", "release 1: step, computer blur"];
 it.each(release1.flatMap(label => ([step, "None", x, y, blur, spread, colour] as PickName[]).map(name => [label, name] as const)))(
-  "%s: a shared %s stores and draws what release 1 does, and its Reset leaves nothing", async (label, name) => {
+  "%s: a shared %s moves the computer only in that field, and its Reset leaves nothing", async (label, name) => {
     const f = await setup("editor", lower[label]!, {}), start = drawn(f.below, {});
-    const theme = label.endsWith("blur") ? { ...none, [blur]: 35 } : { ...none, [y]: 12 };
-    expect.soft(start).toEqual({ phone: steps.sm, desktop: { ...theme, [colour]: "currentColor" } });
+    const theirs = label.endsWith("blur") ? blur : y;
+    const lengths = theirs === blur ? { ...none, [blur]: 35 } : { ...none, [y]: 12 };
+    expect.soft(start).toEqual({ phone: steps.sm, desktop: { ...lengths, [colour]: "currentColor" } });
     const p = await f.openKind();
     edit(p.card, name);
     const saved = await p.save(), now = drawn(f.below, saved);
-    expect.soft(saved).toEqual(name === "None" ? none : { [name]: picks[name] });
-    const typed = name === step || name === "None" || lower[label]![String(name) + desk] !== undefined ? {} : { [name]: picks[name] };
-    expect.soft(now.desktop).toEqual({ ...start.desktop, ...typed, ...(name === "None" && { [colour]: "#00000000" }) });
-    expect.soft(now.phone).toEqual(name === step ? steps.lg : steps.sm);
+    if (name === step) {
+      expect.soft(saved).toEqual({ [step]: "lg" });
+      expect.soft(now).toEqual({ phone: steps.lg, desktop: start.desktop });
+    } else if (name === "None") {
+      expect.soft(saved).toEqual(none);
+      expect.soft(now).toEqual({ phone: none, desktop: { ...lengths, [colour]: none[colour] } });
+    } else {
+      const line = { ...steps.sm, [name]: picks[name] };
+      expect.soft(now.phone).toEqual(line);
+      expect.soft(now.desktop).toEqual({ ...lengths, [colour]: line[colour], ...(name !== theirs && { [name]: picks[name] }) });
+      expect.soft(saved[colour + desk]).toBeUndefined();
+      expect.soft(saved[name + desk]).toBeUndefined();
+    }
     const q = await f.openKind();
     edit(q.card, name, true);
     const left = await q.save();
