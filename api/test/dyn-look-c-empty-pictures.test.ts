@@ -53,6 +53,14 @@ describe.each(["newer", "older"])("no picture chosen, the %s engine", engine => 
     await show(cards);
     const page = (await both.measure("page", 390, read, undefined))!;
     expect([page.words, page.answers]).toEqual([[], 2]);
+    // The words stay inside the card, and the answer can be pressed.
+    const inside = await both.page.evaluate(() => { const card = (globalThis as any).document.querySelector('[data-lg-choice="first"]'), a = card.getBoundingClientRect(), range = (globalThis as any).document.createRange();
+      range.selectNodeContents(card); const b = range.getBoundingClientRect(); return { left: b.left - a.left, right: a.right - b.right, top: b.top - a.top, bottom: a.bottom - b.bottom, words: card.innerText.trim() }; });
+    console.log("C pictures, card", engine, JSON.stringify(inside));
+    expect(inside.words).toBe("First");
+    for (const side of ["left", "right", "top", "bottom"] as const) expect(inside[side], `space ${side} of the words`).toBeGreaterThanOrEqual(4);
+    await both.page.locator('[data-lg-choice="first"]:visible').click();
+    expect(await both.page.locator('[data-lg-choice="first"]').getAttribute("aria-checked")).toBe("true");
     expect((await both.measure("canvas", 390, read, undefined))!.words).toEqual(["Image"]);
   }, 120_000);
   it.each(WIDTHS)("a picture that follows the site's logo: the logo where the site has one, never the editor's words, %s", async width => {

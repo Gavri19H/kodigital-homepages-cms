@@ -6114,6 +6114,20 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
   });
 }
 
+// A scratch card covered by a picture and a group with a picture behind its parts take their FIRST picture (l3/client/scratch.ts, picture.ts).
+// Nobody chose that one (O28): it leaves an unseen mark, else the next picture, the prize itself, would take its place.
+const firstPictureHolders = new WeakMap<SectionRenderState, WeakSet<object>>();
+function holdFirstPicture(node: LeadgenComponentNode, state?: SectionRenderState): void {
+  const dyn = node.props?.dyn as { scratch?: { cover?: unknown }; over_picture?: { picture?: unknown } } | undefined;
+  if (!state || (dyn?.scratch?.cover !== "picture" && dyn?.over_picture?.picture !== "first")) return;
+  const first = node.children?.find(child => child.type === "ImageBlock");
+  if (!first) return;
+  if (!firstPictureHolders.has(state)) firstPictureHolders.set(state, new WeakSet());
+  firstPictureHolders.get(state)!.add(first);
+}
+const emptyFirstPicture = (node: LeadgenComponentNode): string =>
+  `<div class="lg-image-block"${hydration(node)} data-placeholder="true" hidden style="display:none!important"></div>`;
+
 function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState): string {
   if (state?.ctx?.studio_hidden_buttons !== true) return "";
   const text = [node.props?.text, node.props?.label, node.props?.title].find(value => typeof value === "string" && value.trim());
@@ -6236,6 +6250,7 @@ function renderComponentMarkup(
   // level sibling adjacency is restored to EXACTLY the pre-P4b shape (the
   // slot never appears as a NEW top-level child again).
   const slot = autoErrorSlot(node, design, state);
+  holdFirstPicture(node, state);
   switch (node.type) {
     case "ProgressBar":
       return renderProgressBar(node, design);
@@ -6351,6 +6366,7 @@ function renderComponentMarkup(
       const picture = brand && node.props?.source === "auto_logo"
         ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
         : node;
+      if (state && firstPictureHolders.get(state)?.has(node) && renderImageBlock(picture, design) === "") return emptyFirstPicture(node);
       if (ctx?.picture_branding === undefined) return renderImageBlock(picture, design);
       const appearance = appearanceStyleEntries(picture, design);
       return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);

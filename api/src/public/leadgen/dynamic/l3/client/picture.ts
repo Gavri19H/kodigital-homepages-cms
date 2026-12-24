@@ -175,7 +175,8 @@ export const pictureHooks: Partial<LgDynHooks> = {
     const part = "[data-component-type],[data-lg-dyn]";
     const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
       .find(el => el.parentElement?.closest(part) === host);
-    if (!picture || picture.closest("[data-lg-picture-background]")?.parentElement?.parentElement === host) return;
+    // Nobody chose the first picture (presets.ts emptyFirstPicture): the parts stay as they are, with nothing behind them.
+    if (!picture || picture.hidden || picture.closest("[data-lg-picture-background]")?.parentElement?.parentElement === host) return;
     const slot = picture.parentElement?.classList.contains("lg-el") ? picture.parentElement : picture;
     const row = slot.parentElement;
     const frame = document.createElement("div");
