@@ -26,7 +26,6 @@ const setPath = (o: Obj, path: string, v: unknown) => {
   const segs = path.split(".");
   let at = o;
   for (const [i, k] of segs.slice(0, -1).entries()) {
-    if (at[k] === true) at[k] = {}; // nodeOf marks a group as present with true
     at = (at[k] ??= /^\d+$/.test(segs[i + 1]!) ? [] : {}) as Obj;
   }
   at[segs.at(-1)!] = v;
@@ -42,7 +41,7 @@ function nodeOf(entry: string) {
     for (const clause of path?.split("&") ?? []) {
       if (clause.startsWith("!")) continue;
       const [field, value] = clause.split("=");
-      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
+      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? (field === "props.dyn.icon_list" ? {} : true));
     }
     if (lookEntryOf(PART_ENTRIES, node) === entry) return node;
   }

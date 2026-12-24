@@ -133,7 +133,9 @@ it.each(["Save $50", "Save $$ now", "$& and $1"])("the title %s keeps its dollar
   (node.props as { dyn: Record<string, unknown> }).dyn.icon_list_style = { items_appear: "one_by_one" };
   const html = renderSectionComponents([node], defaultFunnelDesign), shown = title.replaceAll("&", "&amp;");
   expect(html).toContain(shown);
-  expect(previewIconList(node as never, html)).toContain(shown);
+  const preview = previewIconList(node as never, html);
+  expect(preview).toContain(shown);
+  expect(preview.split('class="lg-text-li"'), "one row").toHaveLength(2);
 });
 it("typed lines without items stay, also with one of our words among them", () => {
   const html = sent({ columns_phones: 2 }, "Rewards\nMy own line");
