@@ -37,14 +37,17 @@ export function funnelOwnBody(reply: Obj, saved: Obj | null, values: Obj): { the
 
 /** What a colour picked on a pop-up or on a message becomes in the funnel's look for Pop-up: the fill, and black or white text, whichever
  *  reads better on it (designs/colour.ts ownColourInk). A theme colour can change, so its text is not stored: the look draws the theme's own
- *  text for it (look/css.ts), and a stored one goes. Self-contained: the editor carries this function too. */
-export function popupColourLook(colour: string): { "box.fill.colour": string; "text.colour": string | null } {
-  if (!/^own_[0-9a-fA-F]{6}$/.test(colour)) return { "box.fill.colour": colour, "text.colour": null };
+ *  text for it (look/css.ts), and a stored one goes. So does the rest of the colour the funnel `had`: a second colour, values for phones and
+ *  computers. Self-contained: the editor carries this function too. */
+export function popupColourLook(colour: string, had?: Obj): Record<string, string | null> {
+  var out: Record<string, string | null> = {};
+  Object.keys(had || {}).forEach(function (key) { if (/^(box\.fill\.|text\.colour)/.test(key)) out[key] = null; });
+  if (!/^own_[0-9a-fA-F]{6}$/.test(colour)) return Object.assign(out, { "box.fill.colour": colour, "text.colour": null });
   var parts = [4, 6, 8].map(function (at) {
     var c = parseInt(colour.slice(at, at + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   });
-  return { "box.fill.colour": "#" + colour.slice(4), "text.colour": 0.2126 * parts[0]! + 0.7152 * parts[1]! + 0.0722 * parts[2]! > 0.179 ? "#000000" : "#ffffff" };
+  return Object.assign(out, { "box.fill.colour": "#" + colour.slice(4), "text.colour": 0.2126 * parts[0]! + 0.7152 * parts[1]! + 0.0722 * parts[2]! > 0.179 ? "#000000" : "#ffffff" });
 }
 
 export interface FunnelLookPress {

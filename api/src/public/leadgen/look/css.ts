@@ -898,16 +898,16 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
       decls = decls.filter(d => !isColour(d));
     }
-    if (el.ownColour) {
-      const isColour = ([p]: Decl) => p === "color" || p.startsWith("background"), colours = decls.filter(isColour);
-      // :where, so a set colour keeps the weight every other value has.
-      if (colours.length) out.push(rule(forms(scope, { ...el, sel: `${el.sel}:where(:not([${el.ownColour}]))` }, partScope), colours));
-      decls = decls.filter(d => !isColour(d));
-    }
     if (el.asVars) {
       const own = el.asVars, vars = decls.filter(([p]) => Object.hasOwn(own, p));
       if (vars.length) out.push(`${forms(scope, el, partScope).join(",")}{${vars.map(([p, v]) => `${own[p]}:${v}`).join(";")}}`);
       decls = decls.filter(([p]) => !Object.hasOwn(own, p));
+    }
+    if (el.ownColour) {
+      const isColour = ([p]: Decl) => p === "color" || p.startsWith("background"), colours = decls.filter(isColour);
+      // :where, so a set colour keeps the weight every other value has.
+      if (colours.length) out.push(rule(forms(scope, { ...el, sel: `${el.sel}:where(:not(${el.ownColour}))` }, partScope), colours));
+      decls = decls.filter(d => !isColour(d));
     }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
@@ -1308,6 +1308,11 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
       if (role === CUSTOM_STYLING) { if (typeof values === "string") out[role] = values; continue; }
       if (!isObj(values)) continue;
       const inherited = out[role];
+      // A pop-up's fill is one colour with the text that reads on it: a closer one replaces all of the level below, its text, its second
+      // colour and its values for phones and computers, or the theme's white text would stand on the funnel's pale colour.
+      if (role === "popup" && isObj(inherited) && typeof values["box.fill.colour"] === "string" && !validateLook({ [role]: { "box.fill.colour": values["box.fill.colour"] } } as never, "funnel").length) {
+        for (const key of Object.keys(inherited)) if (/^(box\.fill\.|text\.colour)/.test(key)) delete inherited[key];
+      }
       if (isObj(inherited)) {
         for (const key of Object.keys(values)) {
           const widths = widthsUnder(role, key);

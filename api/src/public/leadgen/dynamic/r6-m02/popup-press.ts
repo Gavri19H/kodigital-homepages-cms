@@ -27,12 +27,12 @@ export const popupPressRoute: DynAdminRoute = {
     if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
     const before = (parseJsonColumn(quote.json) ?? {}) as PartLooks, after = more ? { ...before, [ENTRY]: rest } : before;
     // A pop-up rule belongs to the quote and so to each of its funnels, as part_looks does.
-    const funnels = (await c.env.DB.prepare("SELECT public_id FROM leadgen_funnels WHERE quote_id = ? ORDER BY id").bind(quote.quote_id).all<{ public_id: string }>()).results;
+    const funnels = (await c.env.DB.prepare("SELECT public_id, theme_json FROM leadgen_funnels WHERE quote_id = ? ORDER BY id").bind(quote.quote_id).all<{ public_id: string; theme_json: string | null }>()).results;
     if (!funnels.length) return c.json({ error: "Funnel not found" }, 404);
     const { default: leadgenApi } = await import("../../../../admin/leadgen/router");
     const { adminExecutionCtx } = await import("../../../../admin/workflow-api");
     const done = await saveLooks(funnels.map(funnel => ({ scope: "funnel" as const, targetId: funnel.public_id, role: "popup" as const,
-      changes: popupColourLook(colour) })), {
+      changes: popupColourLook(colour, (parseJsonColumn(funnel.theme_json) as { looks?: { popup?: Record<string, unknown> } } | null)?.looks?.popup) })), {
       scope: "funnel", admin: "", clearOld: { quoteId: quote.quote_id, before, after },
       fetch: async (url, init) => leadgenApi.request(url, init, c.env, adminExecutionCtx(c)),
     });

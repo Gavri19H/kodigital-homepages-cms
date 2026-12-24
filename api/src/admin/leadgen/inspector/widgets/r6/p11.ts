@@ -572,8 +572,8 @@ registerInspectorWidget({
     return fetch('/api/admin/leadgen/' + path, init).then(function (response) {
       if (seen) seen.tag = response.headers.get('ETag');
       return response.json().catch(function () { return null; }).then(function (body) {
-        if (!response.ok) throw new Error([(body && (body.error || body.message)) || ('HTTP ' + response.status)]
-          .concat(body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }) : []).join(' '));
+        if (!response.ok) throw Object.assign(new Error([(body && (body.error || body.message)) || ('HTTP ' + response.status)]
+          .concat(body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }) : []).join(' ')), { answered: true });
         return body;
       });
     });
@@ -648,7 +648,7 @@ registerInspectorWidget({
       Object.keys(toastColours).forEach(function (key) { delete view.toast[key]; });
       delete view.toast.text_size_px;
       toastShow(view);
-      tSay(view, 'Follows the theme now. Save to keep it.');
+      tSay(view, 'Follows the funnel and the theme now. Save to keep it.');
       toastEdit(view);
       return;
     }
@@ -664,11 +664,12 @@ registerInspectorWidget({
     // and 1397): beside its saved theme, never in it.
     var context = window.__LG_INSPECTOR__.funnelContext;
     tSay(view, 'Finding the funnel…');
+    var sending = false;
     (context ? context() : Promise.resolve(null)).then(function (funnel) {
       if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
       var name = funnel.funnel_name || funnel.public_id;
-      if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.'
-        + (colour ? ' This also colours pop-ups and exit offers that have no colour of their own.' : ''))) { tSay(view, ''); return null; }
+      if (!window.confirm('Use this look for every answer toast in ' + name + '? Messages with a colour or look of their own keep it.'
+        + (colour ? ' This also colours the pop-ups and exit offers of this funnel that have no colour of their own.' : ''))) { tSay(view, ''); return null; }
       tSay(view, 'Saving…');
       var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
       // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
@@ -685,10 +686,11 @@ registerInspectorWidget({
           var body = funnelOwnBody(reply, record, picked.length ? { dyn: { toast: values } } : {});
           // One save: the look stands beside the message's own settings in the funnel's theme.
           if (colour) {
-            var popup = Object.assign({}, (reply.looks || {}).popup, popupColourLook(colour));
-            if (popup['text.colour'] === null) delete popup['text.colour'];
+            var had = (reply.looks || {}).popup, popup = Object.assign({}, had, popupColourLook(colour, had));
+            Object.keys(popup).forEach(function (key) { if (popup[key] === null) delete popup[key]; });
             body.theme_json.looks = Object.assign({}, reply.looks, { popup: popup });
           }
+          sending = true;
           return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
             headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
             body: JSON.stringify(body) });
@@ -698,7 +700,7 @@ registerInspectorWidget({
       if (!name) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
       tSay(view, 'Saved for the whole funnel.' + stays);
-    }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
+    }, function (error) { tSay(view, sending && !(error && error.answered) ? 'No answer came, so it may be saved or not. Reload the page before you press again.' : (error && error.message) || 'Could not save. Try again.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {
     mount: function (slot, ctx) {

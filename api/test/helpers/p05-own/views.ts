@@ -130,25 +130,50 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
     out.push(r);
     try {
       const start = colour(full, "own_0A7B55", position);
-      delete start.funnelTheme.looks;
+      // What the funnel holds beside the fill goes with the press: a second colour, a value for phones.
+      start.funnelTheme.looks = { popup: { "box.fill.colour": "#ff0000", "box.fill.type": "gradient", "box.fill.colour2": "#000000", "box.fill.colour@phone": "#0000ff", "text.colour@phone": "#ff0000" } };
       await w.stored(row.entry, start, async () => {
         const page = await openView(row, w.read(row.entry)), asked: string[] = [];
         page.on("dialog", d => { asked.push(d.message()); d.accept().catch(() => {}); });
         await rowOn(page, row.control).getByRole("button", { name: "Use for whole funnel", exact: true }).click();
         await page.getByText(/Saved (for the whole funnel|as the funnel default)/).first().waitFor({ timeout: 15_000 });
-        if (!asked[0]?.includes("have no colour of their own")) r.faults.push(`it asked ${JSON.stringify(asked)}`);
+        if (!asked[0]?.includes("that have no colour")) r.faults.push(`it asked ${JSON.stringify(asked)}`);
         const after = structuredClone(w.read(row.entry)), look = JSON.stringify(after.funnelTheme.looks);
         if (look !== JSON.stringify({ popup: { "box.fill.colour": "#0A7B55", "text.colour": "#ffffff" } })) r.faults.push(`the funnel holds ${look}`);
-        for (const [name, own, fill] of [["none of its own", undefined, GREEN], ["the pressed one", "own_0A7B55", GREEN], ["another of its own", "own_7A1FA2", PURPLE]] as const) {
-          const docs = await w.draw(row.entry, colour(after, own, position));
+        const two = structuredClone(after), pale = structuredClone(after);
+        two.funnelTheme.looks.popup = { ...two.funnelTheme.looks.popup, "box.fill.type": "gradient", "box.fill.colour2": "#000000" };
+        // A theme colour of the funnel over a theme that has a white text: the text that reads on it is drawn, not the theme's old one.
+        pale.theme.looks = { ...pale.theme.looks, popup: { "box.fill.colour": "#111111", "text.colour": "#ffffff", "text.colour@phone": "#ffffff" } };
+        pale.funnelTheme.looks = { popup: { "box.fill.colour": "card_background" } };
+        for (const [name, own, fill, from] of [["none of its own", undefined, GREEN, after], ["the pressed one", "own_0A7B55", GREEN, after], ["another of its own", "own_7A1FA2", PURPLE, after],
+          ["its own beside a look of two colours", "own_7A1FA2", PURPLE, two], ["a pale theme colour over a theme with white text", undefined, null, pale]] as const) {
+          const docs = await w.draw(row.entry, colour(from, own, position));
           for (const width of WIDTHS) {
             const view = await cam.open(docs.page, width, !toast);
             try {
               if (toast) { await view.locator("button[data-lg-choice]").filter({ visible: true }).first().click({ timeout: 5_000 }); await cam.run(view, 1000); }
               const el = view.locator(toast ? "[data-l2-toast]" : `[data-lg-section-id="${id}"]`).filter({ visible: true }).first();
               const [seen, ink] = await el.evaluate(e => { const c = getComputedStyle(e); return [c.backgroundImage === "none" ? c.backgroundColor : /rgba?\([^)]*\)/.exec(c.backgroundImage)?.[0] ?? c.backgroundImage, c.color]; });
-              if (seen !== fill || ink !== WHITE) r.faults.push(`${name}, ${width}: ${seen} with ${ink}, not ${fill} with ${WHITE}`);
+              if (fill === null) { if (ink === WHITE) r.faults.push(`${name}, ${width}: ${seen} with ${ink}`); else r.effect.push(`${name} ${width}`); }
+              else if (seen !== fill || ink !== WHITE) r.faults.push(`${name}, ${width}: ${seen} with ${ink}, not ${fill} with ${WHITE}`);
               else r.effect.push(`${name} ${width}`);
+            } finally { await view.context().close(); }
+          }
+        }
+        // The same funnel's other views without a colour of their own take it too: that is what the question before saving says.
+        for (const entry of ["part-popup", "part-exit-offer", "part-answer-toast"].filter(e => e !== row.entry)) {
+          const other = structuredClone(w.read(entry)), message = entry === "part-answer-toast", its = String(other.section.public_id);
+          other.funnelTheme.looks = after.funnelTheme.looks;
+          for (const rule of (other.areas.popups?.rules as Obj[] | undefined) ?? []) if (rule.popup === its) delete rule.panel;
+          if (message) { const content = parse(other.section.content_json); nodes(content.components).find(n => n.props?.dyn?.after_answer)!.props.dyn.answer_toast = { position: "inline" }; other.section.content_json = JSON.stringify(content); }
+          const docs = await w.draw(entry, other);
+          for (const width of WIDTHS) {
+            const view = await cam.open(docs.page, width, !message);
+            try {
+              if (message) { await view.locator("button[data-lg-choice]").filter({ visible: true }).first().click({ timeout: 5_000 }); await cam.run(view, 1000); }
+              const seen = await view.locator(message ? "[data-l2-toast]" : `[data-lg-section-id="${its}"]`).filter({ visible: true }).first().evaluate(e => getComputedStyle(e).backgroundColor);
+              if (seen !== GREEN) r.faults.push(`${entry}, ${width}: ${seen}, not ${GREEN}`);
+              else r.effect.push(`${entry} ${width}`);
             } finally { await view.context().close(); }
           }
         }

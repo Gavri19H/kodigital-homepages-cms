@@ -46,7 +46,7 @@ export interface RoleElement {
   /** These properties are written as the element's own variables (property -> variable), without !important: the element's
    *  stylesheet draws them, and a value the part itself sets on the element counts before the look. */
   asVars?: Readonly<Record<string, string>>;
-  /** Fill and text colour are not drawn while the element carries this attribute: it says that it has a colour of its own. */
+  /** Fill and text colour are not drawn on an element this selector matches: it has a colour of its own. */
   ownColour?: string;
 }
 

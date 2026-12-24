@@ -111,7 +111,7 @@ const script = String.raw`
       return reply.text().then(function (text) {
         var body = null;
         try { body = text ? JSON.parse(text) : null; } catch (_) {}
-        if (!reply.ok) throw new Error((body && body.error) || ('HTTP ' + reply.status));
+        if (!reply.ok) throw Object.assign(new Error((body && body.error) || ('HTTP ' + reply.status)), { answered: true });
         return body;
       });
     });
@@ -886,8 +886,8 @@ const script = String.raw`
             return;
           }
           var label = target.name || ('Funnel ' + target.quote_id);
-          if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.'
-            + (colour ? ' This also colours messages after an answer and exit offers that have no colour of their own.' : ''))) return;
+          if (!window.confirm('Use this look for every pop-up in all funnels of ' + label + '? Pop-ups that set their own look keep it.'
+            + (colour ? ' This also colours their messages after an answer and exit offers that have no colour or look of their own.' : ''))) return;
           note.textContent = 'Saving…';
           // The panel colour stands in the pop-up's rule: it is stored as the funnel's own look, in one save with the rest.
           p09Request('/dyn/r6-m02/' + (colour ? 'popup-press' : 'part-looks') + '?quote=' + encodeURIComponent(target.quote_id), {
@@ -898,7 +898,8 @@ const script = String.raw`
             if (saved) target.looks = saved.looks;
             showDefault();
             note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.' + (rule.shape ? ' The shape stays on this pop-up only.' : '');
-          }).catch(function (error) { note.textContent = 'Could not save the funnel default. ' + error.message; });
+          }).catch(function (error) { note.textContent = error.answered ? 'Could not save the funnel default. ' + error.message
+            : 'No answer came, so it may be saved or not. Reload the page before you press again.'; });
         }
         useLook.addEventListener('click', function () {
           if (!funnels) { note.textContent = 'Loading the funnel…'; return; }
