@@ -424,14 +424,16 @@ export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionV
     // P4a (PC-A1): pass the section's continue_mode so the validator can reject
     // an auto_advance composition the engine could never advance (stuck funnel).
     // A part somebody added and has not filled in yet is saved as it is; the page leaves it out.
-    const verdict = validateSectionContent(withoutGaps(parsedContent.content, stored), continueMode);
+    const emptied: { path: string; message: string }[] = [];
+    const verdict = validateSectionContent(withoutGaps(parsedContent.content, stored, emptied), continueMode);
+    for (const { path, message } of emptied) errors[`content.${path}`] = message;
     if (!verdict.ok) {
       // Surface each content error under its field path so the editor can pin
       // it to the offending component.
       for (const err of verdict.errors) {
         errors[`content.${err.path}`] = err.message;
       }
-    } else {
+    } else if (!emptied.length) {
       content = parsedContent.content as LeadgenSectionContent;
       contentJson = JSON.stringify(content);
       // FIX 5: the validator's non-blocking warnings ride the result as §3.6

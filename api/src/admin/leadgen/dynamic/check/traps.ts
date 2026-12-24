@@ -3,6 +3,7 @@ import { autoAdvanceEligibility, type LeadgenComponentNode } from "../../../../p
 import { isHiddenPart } from "../../../../public/leadgen/dynamic/f/hidden-option";
 import { groups as afterAnswerGroups } from "../../../../public/leadgen/dynamic/l2/after-answer";
 import { partGaps } from "../../../../public/leadgen/dynamic/shared/unfinished";
+import { isPendingMediaRef } from "../../../../public/view-models/media-url";
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { parseTiming } from "../../../../public/leadgen/dynamic/l4/shared/timing-plan";
 
@@ -131,28 +132,91 @@ export function afterAnswerOf(node: CheckNode): AfterAnswer | undefined {
   if (isRecord(action)) return action as AfterAnswer;
 }
 
+/** The parts a visitor can get to see: a part switched off for the screen takes everything inside it along. A part hidden by a condition can
+ *  still show, so it is one of them. */
+export function walkShown(nodes: readonly unknown[], visit: (node: CheckNode) => void, depth = 1): void {
+  if (!Array.isArray(nodes) || depth > 6) return;
+  for (const node of nodes) {
+    if (!isRecord(node) || isHiddenPart(node)) continue;
+    if (readableNode(node)) visit(node);
+    if (Array.isArray(node.children)) walkShown(node.children, visit, depth + 1);
+  }
+}
+
+/** A Scratch card covered by its first picture, and nobody chose that one: it has no cover, so it is never scratched off (l3/client/scratch.ts). */
+function lacksCover(node: CheckNode, scratch: unknown): boolean {
+  if (!isRecord(scratch) || scratch.cover !== "picture") return false;
+  const first = (node.children ?? []).find(child => isRecord(child) && child.type === "ImageBlock" && !isHiddenPart(child));
+  if (!isRecord(first) || !isRecord(first.props) || first.props.source === "auto_logo") return false;
+  return typeof first.props.logoMediaId !== "string" || isPendingMediaRef(first.props.logoMediaId);
+}
+
+interface Waiting { section: string; qid?: string; todo: string }
 /** The screen goes on when a part of it finishes (Loading steps, slides) and that part isn't on the page yet: nobody has filled it in, so
- *  its end never comes. The sentence says which one. Undefined where a finished part still leads on, and where nothing is unfinished. */
-function waitsForUnfinished(screen: CheckScreen): string | undefined {
+ *  its end never comes. Undefined where a finished part still leads on, and where nothing is unfinished. */
+export function waitsForUnfinished(screen: Pick<CheckScreen, "section" | "timing" | "nodes">): Waiting | undefined {
   const timing = parseTiming(screen.timing);
-  if (!timing || (timing.mode !== "visual" && timing.mode !== "slides")) return undefined;
+  if (!timing || (timing.mode !== "visual" && timing.mode !== "slides") || timing.after === "unlock") return undefined;
   const picked = timing.mode === "visual" ? timing.part : undefined, slides = timing.mode === "slides";
-  let missing: string | undefined, leads = false;
-  walkContent(screen.nodes, node => {
+  let missing: Waiting | undefined, leads = false;
+  walkShown(screen.nodes, node => {
     if (picked !== undefined && node.question_id !== picked) return;
-    const dyn = isRecord(node.props?.dyn) ? node.props.dyn : {};
+    const dyn = isRecord(node.props?.dyn) ? node.props.dyn : {}, scratch = isRecord(dyn.scratch) ? dyn.scratch : undefined;
+    const reveals = Array.isArray(scratch?.on_reveal) && scratch.on_reveal.some(action => isRecord(action) && action.do === "continue");
     // Who tells the screen it has finished: l6/client/core.ts and loading-steps/client/pack.ts, l3/client/scratch.ts, l3/client/slides.ts.
-    const ends = slides ? node.type === "Story" || (isRecord(dyn.show_as) && dyn.show_as.mode === "slides")
-      : node.type === "Visual" || node.type === "LoadingSteps" || dyn.scratch !== undefined;
-    if (!ends || isHiddenPart(node)) return;
-    const gaps = partGaps(node);
-    if (gaps?.unfinished) missing ??= gaps.says[0];
+    if (!(slides ? node.type === "Story" || (isRecord(dyn.show_as) && dyn.show_as.mode === "slides")
+      : node.type === "Visual" || node.type === "LoadingSteps" || reveals)) return;
+    const gaps = partGaps(node), cover = !slides && lacksCover(node, scratch);
+    if (gaps?.unfinished) missing ??= { section: screen.section, qid: node.question_id, todo: "Fill in " + gaps.name };
+    else if (cover) missing ??= { section: screen.section, qid: node.question_id, todo: "Choose the cover picture of the Scratch card" };
     else leads = true;
   });
   return leads ? undefined : missing;
 }
 
-function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
+const MOVES: Readonly<Record<string, readonly string[]>> = {
+  do: ["continue", "go_to", "skip"], then: ["next", "screen", "go_to", "move_after", "message_move"],
+};
+/** Whether a stored setting sends the visitor to another screen: a button's or picture's action, an answer that moves on, what happens when
+ *  a part finishes, a timer's screen at zero. Looks at the keys that hold a destination, wherever they lie. */
+function moves(value: unknown, depth = 0): boolean {
+  if (value === null || typeof value !== "object" || depth > 8) return false;
+  if (Array.isArray(value)) return value.some(one => moves(one, depth + 1));
+  return Object.entries(value).some(([key, one]) => (typeof one === "string" && !!one && (MOVES[key]?.includes(one) || ["screen", "then_screen", "at_zero_screen", "go_to"].includes(key))) ||
+    moves(one, depth + 1));
+}
+/** Another way off the page than its Continue: a part, a timer or a pop-up that can open there. Asked only before a save or a publish is
+ *  refused for a part nobody has filled in, so a way that might not be taken counts too. */
+function anotherWayOn(model: CheckModel, page: readonly CheckScreen[]): boolean {
+  const popups = new Set<string>(), sections = page.map(screen => screen.section);
+  const opens = (value: unknown, depth = 0): void => {
+    if (value === null || typeof value !== "object" || depth > 8) return;
+    for (const [key, one] of Object.entries(value)) {
+      if ((key === "popup" || key === "then_popup") && typeof one === "string") popups.add(one);
+      else opens(one, depth + 1);
+    }
+  };
+  let way = false;
+  const look = (screen: CheckScreen) => walkShown(screen.nodes, node => {
+    const dyn = isRecord(node.props?.dyn) ? node.props.dyn : {};
+    if (partGaps(node)?.unfinished || lacksCover(node, dyn.scratch)) return; // it isn't there to send anybody on
+    if (moves(dyn)) way = true;
+    opens(dyn);
+  });
+  page.forEach(look);
+  const { variables, popups: area } = model.areas ?? {};
+  if (isRecord(variables) && moves(variables.timers)) way = true;
+  for (const rule of isRecord(area) && Array.isArray(area.rules) ? area.rules : []) {
+    if (!isRecord(rule) || typeof rule.popup !== "string" || (isRecord(rule.trigger) && rule.trigger.kind === "manual")) continue;
+    if (!Array.isArray(rule.where) || !rule.where.length || rule.where.some(place => sections.includes(place as string))) popups.add(rule.popup);
+  }
+  // A pop-up can open another one: the set grows while it is read.
+  for (const id of popups) for (const popup of model.screens) if (popup.section === id) { look(popup); if (moves(popup.dyn)) way = true; }
+  return way;
+}
+
+/** `stranded`: no part of the page that is filled in, and nothing else, leads on. Then waiting for an unfinished part is no way forward. */
+function lacksAdvance(screen: CheckScreen, singleSection: boolean, stranded = false): boolean {
   if (!Array.isArray(screen.nodes)) return false;
   if (screen.continueMode === "auto_advance") {
     // engine.ts:1545-1564 advances only a single-section page. presets.ts:6216-6238
@@ -167,8 +231,7 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
     const timing = parseTiming(screen.timing);
     // C-20: slides can also hold Continue until they finish ({ mode: "slides", after: "unlock" }).
     if (!timing || (timing.mode !== "visual" && timing.mode !== "slides") || timing.after !== "unlock") {
-      // A part nobody has filled in is nothing to wait for.
-      if (waitsForUnfinished(screen) === undefined) return false;
+      if (!stranded || waitsForUnfinished(screen) === undefined) return false;
     }
   }
   let forward = false;
@@ -183,8 +246,9 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
   return complete && !forward;
 }
 
-export const deadEnds: CheckRule = model => {
-  const findings: CheckFinding[] = [];
+export interface DeadEnd { key: string; number: number; first: CheckScreen; waits?: Waiting }
+export function deadPages(model: CheckModel): DeadEnd[] {
+  const found: DeadEnd[] = [];
   const occurrences = new Map<string, number>();
   for (const { page, number } of numberedPages(model)) {
     const first = page[0]!;
@@ -192,14 +256,17 @@ export const deadEnds: CheckRule = model => {
     const base = `dead_end.${first.section}.${first.funnel ?? "shared"}.${first.variant ?? "shared"}`;
     const occurrence = (occurrences.get(base) ?? 0) + 1;
     occurrences.set(base, occurrence);
-    if (page.every(screen => lacksAdvance(screen, page.length === 1))) {
-      const waits = page.map(waitsForUnfinished).find(sentence => sentence !== undefined);
-      findings.push({ rule: "dead_end", level: "block", message: `Screen ${number} has no way forward` +
-        (waits === undefined ? "" : `: it goes on when a part finishes, and that part isn't filled in. ${waits} Fill it in or add a Continue button.`),
-        section: first.section, tab: "timing", key: occurrence === 1 ? base : `${base}.${occurrence}` });
+    let waits = page.map(waitsForUnfinished).find(one => one !== undefined);
+    if (waits && anotherWayOn(model, page)) waits = undefined;
+    if (page.every(screen => lacksAdvance(screen, page.length === 1, !!waits))) {
+      found.push({ key: occurrence === 1 ? base : `${base}.${occurrence}`, number, first, waits });
     }
   }
-  return findings;
-};
+  return found;
+}
+
+export const deadEnds: CheckRule = model => deadPages(model).map(({ key, number, first, waits }) => ({ rule: "dead_end", level: "block" as const,
+  message: waits ? `Visitors can't go on from Page ${number}. ${waits.todo}, or add a Continue button.` : `Screen ${number} has no way forward`,
+  section: waits?.section ?? first.section, ...(waits?.qid && { qid: waits.qid }), tab: waits ? "content" as const : "timing" as const, key }));
 
 export const RULES: readonly CheckRule[] = [deadEnds];

@@ -7,7 +7,6 @@ import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import type { Problem } from "../../../../public/leadgen/designs/theme";
 import { groups as mediaGroups } from "../../../../public/leadgen/dynamic/l2/media";
 import { MEDIA_SIZE_PX, TILE_SIZE_PX, type PublicAnswerMedia } from "../../../../public/leadgen/dynamic/l2/shared/media-markup";
-import { isHiddenPart } from "../../../../public/leadgen/dynamic/f/hidden-option";
 import { isUnfinished, partGaps } from "../../../../public/leadgen/dynamic/shared/unfinished";
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { checkoutTimedListWarning } from "../../../../public/leadgen/dynamic/l9/rules";
@@ -26,7 +25,7 @@ import { RULES as READABLE_RULES, textReadable } from "./readable";
 import { sameSaveName } from "./save-names";
 import { RULES as SCREEN_RULES } from "./screens";
 import {
-  isRecord, numberedPages, pagesOf, RULES as TRAP_RULES, walkNodes,
+  deadPages, isRecord, numberedPages, pagesOf, RULES as TRAP_RULES, waitsForUnfinished, walkNodes, walkShown,
   type CheckContext, type CheckFinding, type CheckModel, type CheckNode, type CheckRule, type CheckScreen,
 } from "./traps";
 
@@ -187,9 +186,8 @@ export const unfinishedParts: CheckRule = model => {
   const findings: CheckFinding[] = [];
   for (const [section, screen] of new Map(model.screens.map(screen => [screen.section, screen]))) {
     let ordinal = 0;
-    walkNodes(screen.nodes, node => {
+    walkShown(screen.nodes, node => {
       ordinal++;
-      if (isHiddenPart(node)) return;
       const gaps = partGaps(node), whole = isUnfinished(node); // a plain Text without words could always be published
       gaps?.says.forEach((message, line) => findings.push({
         rule: "unfinished_part", key: `unfinished_part.${section}.${node.question_id || `#${ordinal}`}.${line}`,
@@ -206,9 +204,8 @@ const emptyPictures: CheckRule = model => {
   const findings: CheckFinding[] = [];
   for (const [section, screen] of new Map(model.screens.map(screen => [screen.section, screen]))) {
     let ordinal = 0;
-    walkNodes(screen.nodes, node => {
+    walkShown(screen.nodes, node => {
       ordinal++;
-      if (isHiddenPart(node)) return;
       const dyn = isRecord(node.props?.dyn) ? node.props.dyn : {}, media = isRecord(dyn.media) ? dyn.media : {};
       const say = (message: string) => findings.push({ rule: "empty_picture", key: `empty_picture.${section}.${node.question_id || `#${ordinal}`}`, level: "warning",
         message, section, qid: node.question_id, tab: "content" });
@@ -378,6 +375,25 @@ async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_R
 
 export async function runCheck(db: D1Database, quote: Quote, env?: Env): Promise<CheckFinding[]> {
   return findingsFor(await loadCheckModel(db, quote), { db, env, cache: env?.CACHE });
+}
+
+/** THE ONE SAVE THAT IS REFUSED ON A LIVE FUNNEL (S0, 24 December): it would leave a page visitors are on without a way forward, because the
+ *  page then waits only for a part nobody has filled in. A page that had no way forward before is a warning in Checks, as ever, and so is
+ *  everything else. Live: the quote has a site link that is on, and the section stands in an active version of an active funnel, on the
+ *  Shared first page, or both. Returns the part and the sentence, or null. */
+export async function strandsLivePage(db: D1Database, section: { id: number; public_id: string },
+  next: Pick<CheckScreen, "nodes" | "timing" | "continueMode">): Promise<{ qid?: string; message: string } | null> {
+  if (!waitsForUnfinished({ ...next, section: section.public_id })) return null;
+  const quotes = await quotesPlacingSections(db, [section.id]);
+  for (const quote of quotes) {
+    if (!await isLiveQuote(db, quote.id)) continue;
+    const model = await loadCheckModel(db, quote), before = new Set(deadPages(model).map(page => page.key));
+    const after = { ...model, screens: model.screens.map(screen => screen.section === section.public_id ? { ...screen, ...next } : screen) };
+    const page = deadPages(after).find(({ key, waits }) => waits?.section === section.public_id && !before.has(key));
+    if (page) return { qid: page.waits!.qid, message: `Visitors could not go on from Page ${page.number}` +
+      `${quotes.length > 1 ? ` of “${quote.quote_name}”` : ""}. ${page.waits!.todo}, or add a Continue button.` };
+  }
+  return null;
 }
 
 export async function quotesPlacingSections(db: D1Database, sectionIds: readonly number[]): Promise<Quote[]> {

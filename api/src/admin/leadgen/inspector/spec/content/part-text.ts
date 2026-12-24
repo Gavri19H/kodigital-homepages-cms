@@ -31,8 +31,8 @@ export const bindings: Record<ControlId, Binding> = {
       { option: "Secure badge", stored: "secure_badge" },
     ],
   },
-  // ui-section-studio.ts:542,10651–10670. An empty generic text input clears the property.
-  "part-text/content/text": { kind: "scalar", owner: "part", path: "props.text", key: "existing:props.text", absentOption: "" },
+  // ui-section-studio.ts:542,10651–10670. An emptied text is stored as "": the part is unfinished then, not one that never had the field.
+  "part-text/content/text": { kind: "scalar", owner: "part", path: "props.text", key: "existing:props.text", absentOption: "", storeEmpty: true },
   ...answerValueBindings(entry, "part", "props.dyn.vars"),
   "part-text/content/icon-before-the-text-reassurance-secure-badge": {
     kind: "widget", owner: "part", widget: "r6-p06-3",

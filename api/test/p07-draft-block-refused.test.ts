@@ -281,3 +281,66 @@ it("names a picture answer, a Before/after and a video once each; not a button a
     ["two", "warning", "2 answers have no picture yet; visitors see only their words"], ["one", "warning", "One answer has no picture yet; visitors see only its words"],
     ["compare", "warning", "This Before/after has no left picture yet; visitors see nothing here"]]);
 });
+
+// S0, 24 December: a save on a LIVE funnel is refused for one case only: its page would then wait only for a part nobody has filled in.
+const loads = (question_id: string, steps: string[]) => ({ type: "LoadingSteps", question_id, props: { steps } });
+const waiting = { continue_timing: { mode: "visual" } };
+const saveParts = (target: Id, components: unknown[], more: object = {}) => request("PATCH", `${api}/sections/${target.public_id}`, { content_json: { components }, ...more });
+const storedParts = async (target: Id) => (await json<{ content_json: { components: unknown[] } }>("GET", "/sections/" + target.public_id)).content_json.components;
+async function loadingPage(live = true) {
+  await markNewerEngine(db, funnel.public_id);
+  const loading = await section("Loading", [loads("load", ["One"])], waiting), last = await section("Last");
+  await place(loading, last);
+  if (live) await json("PUT", enable, turnOn);
+  return loading;
+}
+it("a live page that would wait only for an unfinished part: the save is refused at the part, nothing changes", async () => {
+  const loading = await loadingPage(), before = await storedParts(loading);
+  const refused = await saveParts(loading, [{ type: "Stack", question_id: "group", props: {}, children: [loads("fresh", [])] }]);
+  expect(refused.status).toBe(400);
+  const sentence = "Visitors could not go on from Page 2. Fill in Loading steps, or add a Continue button.";
+  expect(await refused.json()).toEqual({ error: sentence, fields: { "content.components[0].children[0]": sentence } });
+  expect(await storedParts(loading)).toEqual(before);
+  // The two ways out the sentence names.
+  expect((await saveParts(loading, [loads("fresh", ["One"])])).status).toBe(200);
+  expect((await saveParts(loading, [loads("newer", []), next])).status).toBe(200);
+});
+it("so is a save that only changes what a live page waits for", async () => {
+  const loading = await loadingPage();
+  expect((await saveParts(loading, [loads("load", ["One"]), loads("fresh", [])])).status, "an unfinished part beside the finished one").toBe(200);
+  const refused = await request("PATCH", `${api}/sections/${loading.public_id}`, { continue_timing: { mode: "visual", part: "fresh" } });
+  expect([refused.status, (await refused.json<{ error: string }>()).error]).toEqual([400, "Visitors could not go on from Page 2. Fill in Loading steps, or add a Continue button."]);
+});
+it.each([
+  ["an answer that moves on", [{ type: "TwoButtonYesNo", question_id: "covered", internal_field: "covered", answer_type: "boolean", props: { dyn: { after_answer: { then: "move_after", delay_ms: 500 } } } }], {}],
+  ["a timer", [], { continue_timing: { mode: "timer", seconds: 7, fill: true } }],
+  ["a Continue", [next], {}],
+] as [string, unknown[], object][])("a live page the visitor leaves another way is saved: %s", async (_name, others, more) => {
+  const loading = await loadingPage();
+  const reply = await saveParts(loading, [loads("fresh", []), ...others], more);
+  expect(reply.status, await reply.text()).toBe(200);
+});
+it("a live page with a rule that opens a pop-up whose button goes on is saved", async () => {
+  const loading = await loadingPage(), popup = await section("Help", [{ type: "ContinueButton", question_id: "go", props: { label: "Go on", dyn: { button_action: { do: "continue" } } } }], { display_mode: "popup" });
+  await json("PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "help", popup: popup.public_id, trigger: { kind: "time_on_screen", seconds: 3 }, where: [loading.public_id], once: true }] });
+  const reply = await saveParts(loading, [loads("fresh", [])]);
+  expect(reply.status, await reply.text()).toBe(200);
+});
+it("a draft is saved, and a live page that had no way forward before keeps its warning", async () => {
+  const loading = await loadingPage(false);
+  expect((await saveParts(loading, [loads("fresh", [])])).status).toBe(200);
+  expect(row((await check()).problems, "dead_end").map(p => [p.severity, p.message])).toEqual([["error", "Visitors can't go on from Page 2. Fill in Loading steps, or add a Continue button."]]);
+  // As if it had gone live like that: only this save may be blamed.
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: [loads("load", ["One"])] }), loading.public_id);
+  await json("PUT", enable, turnOn);
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: [loads("fresh", [])] }), loading.public_id);
+  expect((await saveParts(loading, [loads("fresh", []), { type: "TextBlock", question_id: "note", props: { role: "body", text: "Wait" } }])).status).toBe(200);
+  expect(row((await check()).problems, "dead_end").map(p => p.severity)).toEqual(["warning"]);
+});
+it("one live funnel among several is enough, and it is named", async () => {
+  const loading = await loadingPage();
+  const other = await json<Quote>("POST", "/quotes", { quote_name: "Draft copy", activity: "quote_funnel", verticals: ["life"] }, 201);
+  await json("PUT", "/variants/" + other.funnels[0]!.variants[0]!.public_id, { pages: [{ slots: [{ kind: "fixed", section_id: loading.public_id }] }] });
+  const refused = await saveParts(loading, [loads("fresh", [])]);
+  expect([refused.status, (await refused.json<{ error: string }>()).error]).toEqual([400, "Visitors could not go on from Page 2 of “Publish check”. Fill in Loading steps, or add a Continue button."]);
+});

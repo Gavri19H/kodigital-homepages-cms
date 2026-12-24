@@ -5356,7 +5356,7 @@ function renderTextBlockReassurance(
 ): string {
   const rb = design.reassuranceBadge;
   const icon = propStr(node, "icon") ?? "✓";
-  const text = propStr(node, "text") ?? rb.exampleCopy;
+  const text = propStr(node, "text") || rb.exampleCopy;
   // v3.1 R3b E2-C1: wire the Style tab's "Text color role" control (the
   // badge's TEXT color specifically — border/background/icon stay token-fixed,
   // matching the reassurance family's own visual language).
@@ -5382,7 +5382,7 @@ function renderTextBlockSecureBadge(
 ): string {
   const sb = design.secureFormBadge;
   const icon = propStr(node, "icon") ?? "🔒";
-  const text = propStr(node, "text") ?? sb.exampleCopy;
+  const text = propStr(node, "text") || sb.exampleCopy;
   // v3.1 R3b E2-C1: wire the Style tab's "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? sb.textColor;
   if (dynOption(node, "text_look")?.background === "none") {

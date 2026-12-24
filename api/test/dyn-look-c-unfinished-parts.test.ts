@@ -124,7 +124,7 @@ describe("a finished row is never lost in one save", () => {
     const [key, row] = KINDS_OF_ROWS[kind]!, props = (words: string[]) => ({ [key]: words.map(row) });
     const made = await call(db, "POST", api, body([part(kind, props(before)), words]));
     expect(made.status, JSON.stringify(made.json)).toBe(201);
-    return (await call(db, "PATCH", `${api}/${made.json.public_id}`, { content_json: JSON.stringify({ components: [part(kind, props(after)), words] }) })).status;
+    return call(db, "PATCH", `${api}/${made.json.public_id}`, { content_json: JSON.stringify({ components: [part(kind, props(after)), words] }) });
   });
   const LOST: [string, string[]][] = [["one added in front", ["X", "A", "", "C"]], ["one added in the middle, before it", ["A", "X", "", "C"]], ["one added in the middle, after it", ["A", "", "X", "C"]],
     ["one added at the end", ["A", "", "C", "X"]], ["the first one, one added at the end", ["", "B", "C", "X"]], ["the last one, one added in front", ["X", "A", "B", ""]],
@@ -132,8 +132,13 @@ describe("a finished row is never lost in one save", () => {
   const KEPT: [string, string[]][] = [["empty rows in front, in the middle and at the end", ["", "A", "", "B", "C", ""]], ["another row changed, an empty one at the end", ["A2", "B", "C", ""]],
     ["the rows turned round, an empty one at the end", ["C", "B", "A", ""]], ["a row removed", ["A", "C"]]];
   it.each(Object.keys(KINDS_OF_ROWS))("%s", async kind => {
-    for (const [name, after] of LOST) expect(await save(kind, ["A", "B", "C"], after), name).toBe(400);
-    for (const [name, after] of KEPT) expect(await save(kind, ["A", "B", "C"], after), name).toBe(200);
+    const noun = { LoadingSteps: "Step", Story: "Slide", Reviews: "Review", PlanStages: "Stage" }[kind];
+    for (const [name, after] of LOST) {
+      const reply = await save(kind, ["A", "B", "C"], after);
+      expect(reply.status, name).toBe(400);
+      expect(Object.values(reply.json.fields as object), name).toEqual([`${noun} ${after.indexOf("") + 1} is empty. Fill it in or remove it, then save.`]);
+    }
+    for (const [name, after] of KEPT) expect((await save(kind, ["A", "B", "C"], after)).status, name).toBe(200);
   });
 });
 
@@ -154,6 +159,13 @@ it("a field that is absent is no unfinished part: drawn as ever, refused as ever
   expect(visitor([review])).toContain("Jo");
   expect((finishedPart(review).props as { reviews: unknown[] }).reviews).toHaveLength(1);
 });
+it("one line for several empty rows, and for a row that has only part of its words", () => saved(async db => {
+  const rows = (...reviews: [string, string][]) => ({ components: [part("Reviews", { reviews: reviews.map(([text, name]) => ({ stars: 5, text, name })) })] });
+  const made = await call(db, "POST", api, { ...body([]), content_json: rows(["A", "Ann"], ["B", "Bo"], ["C", "Cy"]) });
+  const said = async (content: object) => Object.values((await call(db, "PATCH", `${api}/${made.json.public_id}`, { content_json: content })).json.fields as object);
+  expect(await said(rows(["", ""], ["B", "Bo"], ["", ""]))).toEqual(["Reviews 1 and 3 are empty. Fill them in or remove them, then save."]);
+  expect(await said(rows(["A", "Ann"], ["B", ""], ["C", "Cy"]))).toEqual(["Review 2 isn't finished. Fill it in or remove it, then save."]);
+}));
 it("emptying a finished Text is accepted as before", () => saved(async db => {
   const made = await call(db, "POST", api, body([words, part("LegalNote", { html: "Hello" })]));
   const next = await call(db, "PATCH", `${api}/${made.json.public_id}`, { content_json: JSON.stringify({ components: [{ ...words, props: { role: "body", text: "" } }, part("LegalNote", { html: "Hello" })] }) });
@@ -194,25 +206,54 @@ it("a live funnel whose screens get unfinished parts goes on as before: the whol
 describe("a screen without Continue that goes on when a part finishes", () => {
   const steps = (id: string, list: string[]) => ({ type: "LoadingSteps", question_id: id, props: { steps: list } });
   const story = (id: string, list: string[]) => ({ type: "Story", question_id: id, props: { slides: list.map(text => ({ text })) } });
-  const found = async (nodes: unknown[], timing: object = { mode: "visual" }) => (await deadEnds({ live: false, areas: {}, funnels: [], quote: { id: 1 }, screens: [
-    { section: "lgs_1", sectionName: "Loading", page: "funnel", funnel: "f", variant: "v", position: 0, pageId: 1, continueMode: "button", continuePlacement: "inside_unit", displayMode: null, dyn: null, timing, nodes },
+  const found = async (nodes: unknown[], timing: object = { mode: "visual" }, areas: object = {}, more: unknown[] = []) => (await deadEnds({ live: false, areas, funnels: [], quote: { id: 1 }, screens: [
+    { section: "lgs_1", sectionName: "Loading", page: "funnel", funnel: "f", variant: "v", position: 0, pageId: 1, continueMode: "button", continuePlacement: "inside_unit", displayMode: null, dyn: null, timing, nodes }, ...more,
   ] } as unknown as CheckModel, {} as CheckContext)).map(({ level, message }) => [level, message]);
-  const stuck = (says: string) => [["block", `Screen 1 has no way forward: it goes on when a part finishes, and that part isn't filled in. ${says} Fill it in or add a Continue button.`]];
-  const noStep = "This Loading steps part has no finished step yet. The page leaves it out until then.", noSlide = "This Story has no finished slide yet. The page leaves it out until then.";
-  it("the only part is unfinished: publishing is refused, the sentence names the screen", async () => {
-    expect(await found([steps("a", [])])).toEqual(stuck(noStep));
-    expect(await found([{ type: "Stack", children: [steps("a", [""])] }])).toEqual([["block", expect.stringContaining("Screen 1 has no way forward")]]);
-    expect(await found([story("a", [])], { mode: "slides" })).toEqual(stuck(noSlide));
+  const stuck = (name: string) => [["block", `Visitors can't go on from Page 1. Fill in ${name}, or add a Continue button.`]];
+  const hidden = (...children: unknown[]) => ({ type: "Stack", question_id: "off", props: { dyn: { hidden: true } }, children });
+  const cover = (logoMediaId: string) => ({ type: "Stack", question_id: "card", props: { dyn: { scratch: { cover: "picture", on_reveal: [{ do: "continue" }] } } },
+    children: [{ type: "ImageBlock", question_id: "top", props: { logoMediaId, alt: "" } }, words] });
+  it("the only part is unfinished: publishing is refused, the sentence names the page and the part", async () => {
+    expect(await found([steps("a", [])])).toEqual(stuck("Loading steps"));
+    expect(await found([{ type: "Stack", children: [steps("a", [""])] }])).toEqual(stuck("Loading steps"));
+    expect(await found([story("a", [])], { mode: "slides" })).toEqual(stuck("Story"));
+    expect(await found([cover("__pending__")])).toEqual([["block", "Visitors can't go on from Page 1. Choose the cover picture of the Scratch card, or add a Continue button."]]);
+    expect(await found([cover("top.webp")])).toEqual([]);
   });
   it("two parts, one unfinished: the finished one leads on, unless the screen waits for the other by name", async () => {
     expect(await found([steps("a", ["One"]), steps("b", [])])).toEqual([]);
     expect(await found([steps("a", ["One"]), steps("b", [])], { mode: "visual", part: "a" })).toEqual([]);
-    expect(await found([steps("a", ["One"]), steps("b", [])], { mode: "visual", part: "b" })).toEqual(stuck(noStep));
-    expect(await found([steps("a", [""]), story("b", ["One"])]), "slides are not what it waits for").toEqual([["block", expect.any(String)]]);
+    expect(await found([steps("a", ["One"]), steps("b", [])], { mode: "visual", part: "b" })).toEqual(stuck("Loading steps"));
+    expect(await found([steps("a", [""]), story("b", ["One"])]), "slides are not what it waits for").toEqual(stuck("Loading steps"));
   });
-  it("any other way on is enough; a screen without such a part is judged as before", async () => {
-    expect(await found([steps("a", []), { type: "ContinueButton", question_id: "next" }])).toEqual([]);
-    expect(await found([steps("a", [])], { mode: "timer", seconds: 7 })).toEqual([]);
+  it("a part in a group that is switched off for the screen neither leads on nor stops publishing; one hidden by a condition can show", async () => {
+    expect(await found([hidden(steps("a", ["One"])), steps("b", [])])).toEqual(stuck("Loading steps"));
+    expect(await found([hidden(steps("a", []))]), "nothing to fill in: judged as before").toEqual([]);
+    expect(await found([{ ...steps("a", ["One"]), conditional: { when: "x", op: "eq", value: "1" } }, steps("b", [])])).toEqual([]);
+    const model = { live: false, areas: {}, funnels: [], screens: [{ section: "lgs_1", nodes: [hidden(story("a", []), part("LegalNote", { html: "" })), words] }], quote: { id: 1 } } as unknown as CheckModel;
+    expect(await unfinishedParts(model, {} as CheckContext)).toEqual([]);
+  });
+  const POPUP = "lgs_popup1";
+  it.each([
+    ["a Continue", [{ type: "ContinueButton", question_id: "next" }], {}],
+    ["an answer that moves on", [{ type: "ButtonAnswerGroup", question_id: "q", props: { dyn: { after_answer: { then: "move_after", delay_ms: 500 } } } }], {}],
+    ["an answer that goes to a screen", [{ type: "ButtonAnswerGroup", question_id: "q", props: { dyn: { after_answer: { then: "go_to", go_to: { "*": "lgs_other1" } } } } }], {}],
+    ["a picture that goes to a screen", [{ type: "ImageBlock", question_id: "p", props: { logoMediaId: "a.webp", dyn: { button_action: { do: "go_to", screen: "lgs_other1" } } } }], {}],
+    ["a timer that goes to a screen at zero", [words], { variables: { timers: [{ id: "t1", at_zero_screen: "lgs_other1" }] } }],
+    ["a rule that opens a pop-up with such a button", [words], { popups: { rules: [{ popup: POPUP, trigger: { kind: "time_on_screen", seconds: 3 }, where: ["lgs_1"] }] } }],
+    ["a pop-up opened by a link", [{ ...words, props: { ...words.props, dyn: { linked_words: { links: [{ text: "Words", popup: POPUP }] } } } }], {}],
+  ] as [string, unknown[], Record<string, unknown>][])("another way on is enough: %s", async (_name, others, areas) => {
+    const popup = { section: POPUP, page: "popup", displayMode: "popup", nodes: [{ type: "ContinueButton", question_id: "go", props: { dyn: { button_action: { do: "go_to", screen: "lgs_other1" } } } }], timing: null, dyn: null, position: 9 };
+    expect(await found([steps("a", []), ...others], undefined, areas, [popup])).toEqual([]);
+  });
+  it("a pop-up that never opens there, or only closes, is no way on", async () => {
+    const rule = (where: string[], kind = "time_on_screen") => ({ popups: { rules: [{ popup: POPUP, trigger: { kind }, where }] } });
+    const popup = (doing: string) => ({ section: POPUP, page: "popup", displayMode: "popup", nodes: [{ type: "ContinueButton", question_id: "go", props: { dyn: { button_action: { do: doing } } } }], timing: null, dyn: null, position: 9 });
+    expect(await found([steps("a", [])], undefined, rule(["lgs_2"]), [popup("go_to")])).toEqual(stuck("Loading steps"));
+    expect(await found([steps("a", [])], undefined, rule(["lgs_1"]), [popup("popup_close")])).toEqual(stuck("Loading steps"));
+  });
+  it("a screen without such a part is judged as before", async () => {
+    expect(await found([steps("a", [])], { mode: "timer", seconds: 7, fill: true })).toEqual([]);
     expect(await found([words])).toEqual([]);
   });
 });

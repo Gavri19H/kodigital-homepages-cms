@@ -207,7 +207,9 @@ function collectEdits(
     }
     // A missing text field or unchecked switch also has a displayed value.
     // Returning to that value preserves the originally absent (or null) field.
-    if (binding.absentOption === undefined && !binding.valueMap && ((value === "" && !binding.storeEmpty) || value === false)) {
+    // storeEmpty with an absentOption (a part's words): "" is stored once the part has words, an absent field stays absent.
+    if ((binding.absentOption === undefined || binding.storeEmpty) && !binding.valueMap &&
+        ((value === "" && (!binding.storeEmpty || binding.absentOption !== undefined)) || value === false)) {
       var initial = stored.read(loaded, path);
       if (initial === undefined || initial === null) {
         stored.edit(id, path, initial);
@@ -219,7 +221,7 @@ function collectEdits(
     if (binding.owner === "frame" && value === "Follow the template") {
       // Null, not a missing field: the save must also remove a look the funnel stored for this setting, field or not.
       value = null;
-    } else if (value === binding.absentOption || (value === "" && binding.number && !binding.valueMap)) {
+    } else if ((value === binding.absentOption && !(value === "" && binding.storeEmpty)) || (value === "" && binding.number && !binding.valueMap)) {
       value = undefined;
     } else if (binding.valueMap && !(binding.colour === "theme-role" && typeof value === "string" && /^own_[0-9a-f]{6}$/i.test(value))) {
       var entry = binding.valueMap.find(function (item) { return item.option === value; });

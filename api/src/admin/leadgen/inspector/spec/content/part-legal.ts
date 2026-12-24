@@ -19,7 +19,7 @@ export const bindings: Record<ControlId, Binding> = {
   // content-schema.ts:1709,4492–4503 and ui-section-studio.ts:528,10663–10668 bind LegalNote.html.
   // A legal TextBlock (the walk and walk-fit legal lines) reads props.text (presets.ts:5104).
   [legal + "/content/text"]: {
-    kind: "scalar", owner: "part", path: "props.html", key: "existing:props.html", forTypes: ["LegalNote"], absentOption: "",
+    kind: "scalar", owner: "part", path: "props.html", key: "existing:props.html", forTypes: ["LegalNote"], absentOption: "", storeEmpty: true,
     typePaths: { TextBlock: "props.text" },
   },
   ...answerValueBindings(entry, "part", "props.dyn.vars"),

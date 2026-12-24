@@ -1533,6 +1533,17 @@ async function patchMappingStatements(
   return statements;
 }
 
+/** Where a part lies in the submitted content, in the words of the save's own refusals, so the editor opens that part. */
+function partPath(nodes: readonly { question_id?: string; children?: unknown }[], qid: string | undefined, base = "content.components"): string {
+  for (const [index, node] of nodes.entries()) {
+    const path = `${base}[${index}]`;
+    if (qid !== undefined && node.question_id === qid) return path;
+    const inside = Array.isArray(node.children) ? partPath(node.children, qid, path + ".children") : "content";
+    if (inside !== "content") return inside;
+  }
+  return "content";
+}
+
 async function prepareSectionPatch(c: AdminContext) {
   const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
@@ -1601,6 +1612,12 @@ async function prepareSectionPatch(c: AdminContext) {
   }
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
+  const { olderSchema, strandsLivePage } = await import("./dynamic/check");
+  const stuck = await strandsLivePage(c.env.DB, existing, {
+    nodes: prepared.value.content.components, continueMode: prepared.value.continue_mode,
+    timing: prepared.value.continue_timing_json === undefined ? parseJsonColumn(existing.continue_timing_json ?? null) : parseJsonColumn(prepared.value.continue_timing_json),
+  }).catch(error => { if (olderSchema(error)) return null; throw error; });
+  if (stuck) return c.json({ error: stuck.message, fields: { [partPath(prepared.value.content.components, stuck.qid)]: stuck.message } }, 400);
   return { existing, body, stored, merged, prepared, guardParts };
 }
 

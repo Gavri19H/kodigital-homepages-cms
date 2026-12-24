@@ -7356,7 +7356,7 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
       return true;
     }
     var props = ensureObj(ref.node, 'props');
-    if (trimStr(text) === '') { delete props[key]; } else { props[key] = text; }
+    if (trimStr(text) === '') { ${inspector ? "if (key === 'text') { props[key] = ''; } else { delete props[key]; }" : "delete props[key];"} } else { props[key] = text; }
     cleanupEmpty(ref.node, 'props');
     afterModelChange();
     if (typeof refreshInspectorAfterCanvasEdit !== 'undefined') { refreshInspectorAfterCanvasEdit(qid); }

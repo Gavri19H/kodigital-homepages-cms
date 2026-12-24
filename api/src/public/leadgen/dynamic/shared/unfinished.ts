@@ -7,10 +7,12 @@
 
 type Fields = Record<string, unknown>;
 export interface PartGaps {
+  /** The part's name in the editor. */
+  name: string;
   /** Where the words or the rows lie under props. */
   at: string[];
   /** A list: the words each row needs (none = the row is the words itself), and the fewest rows it is drawn with. */
-  list?: { fields: string[]; min: number };
+  list?: { row: string; fields: string[]; min: number };
   /** The rows that lack words. */
   gaps: number[];
   /** Those of them the page leaves out (a review with chosen fields is drawn with the words it has). */
@@ -32,13 +34,13 @@ export function partGaps(node: any): PartGaps | null {
   function text(key: string, name: string): PartGaps | null {
     if (typeof props[key] !== "string") return null;
     var none = blank(props[key]);
-    return { at: [key], gaps: [], out: [], unfinished: none, says: none ? [name + " has no words yet. The page leaves it out until you type them."] : [] };
+    return { name: name, at: [key], gaps: [], out: [], unfinished: none, says: none ? ["This " + name + " has no words yet. The page leaves it out until you type them."] : [] };
   }
   function list(at: string[], name: string, row: string, fields: string[], words: string, min: number): PartGaps | null {
     var rows: any = props;
     for (var i = 0; i < at.length; i++) rows = rows ? rows[at[i]!] : undefined;
     if (!Array.isArray(rows)) return null;
-    var gaps: number[] = [], out: number[] = [], says: string[] = [], chosen = type === "Reviews" && props.fields !== undefined;
+    var called = "This " + name + (/s$/.test(name) ? " part" : ""), gaps: number[] = [], out: number[] = [], says: string[] = [], chosen = type === "Reviews" && props.fields !== undefined;
     rows.forEach(function (one: any, index: number) {
       if (!fields.length ? !blank(one) : !one || typeof one !== "object" || !fields.some(function (key) { return blank(one[key]); })) return;
       gaps.push(index);
@@ -46,27 +48,27 @@ export function partGaps(node: any): PartGaps | null {
     });
     var left = rows.length - out.length;
     if (left < min) {
-      says.push(name + (left ? " has only " + left + " finished " + row + " and needs " + min : " has no finished " + row + " yet") + ". The page leaves it out until then.");
+      says.push(called + (left ? " has only " + left + " finished " + row + " and needs " + min : " has no finished " + row + " yet") + ". The page leaves it out until then.");
     }
     gaps.forEach(function (index) {
-      says.push(name + ": " + row + " " + (index + 1) + " needs " + words + "." + (out.indexOf(index) === -1 ? "" : " The page leaves this " + row + " out."));
+      says.push(called + ": " + row + " " + (index + 1) + " needs " + words + "." + (out.indexOf(index) === -1 ? "" : " The page leaves this " + row + " out."));
     });
-    return { at: at, list: { fields: fields, min: min }, gaps: gaps, out: out, unfinished: left < min, says: says };
+    return { name: name, at: at, list: { row: row, fields: fields, min: min }, gaps: gaps, out: out, unfinished: left < min, says: says };
   }
-  if (type === "QuestionHeadline" || type === "Subheadline") return node.bind === undefined ? text("text", type === "Subheadline" ? "This Subheadline" : "This Headline") : null;
-  if (type === "LegalNote") return text("html", "This Fine print");
+  if (type === "QuestionHeadline" || type === "Subheadline") return node.bind === undefined ? text("text", type === "Subheadline" ? "Subheadline" : "Headline") : null;
+  if (type === "LegalNote") return text("html", "Fine print");
   if (type === "TextBlock") {
     var icons = props.dyn && props.dyn.icon_list;
-    if (icons && typeof icons === "object" && icons.items !== undefined) return list(["dyn", "icon_list", "items"], "This Icon list", "item", ["title"], "a title", 1);
+    if (icons && typeof icons === "object" && icons.items !== undefined) return list(["dyn", "icon_list", "items"], "Icon list", "item", ["title"], "a title", 1);
     // A badge draws its sign also without words.
-    var words = props.role === "reassurance" || props.role === "secure_badge" ? null : text("text", "This Text");
+    var words = props.role === "reassurance" || props.role === "secure_badge" ? null : text("text", "Text");
     if (words) { words.plain = true; if (words.unfinished) words.says = ["This Text has no words yet. Type them, or remove it."]; }
     return words;
   }
-  if (type === "LoadingSteps") return list(["steps"], "This Loading steps part", "step", [], "a label", 1);
-  if (type === "PlanStages") return list(["stages"], "This Plan stages part", "stage", ["tab", "title"], "a tab and a title", 2);
-  if (type === "Story") return list(["slides"], "This Story", "slide", ["text"], "text", 1);
-  if (type === "Reviews") return list(["reviews"], "This Reviews part", "review", ["text", "name"], "a text and a name", 1);
+  if (type === "LoadingSteps") return list(["steps"], "Loading steps", "step", [], "a label", 1);
+  if (type === "PlanStages") return list(["stages"], "Plan stages", "stage", ["tab", "title"], "a tab and a title", 2);
+  if (type === "Story") return list(["slides"], "Story", "slide", ["text"], "text", 1);
+  if (type === "Reviews") return list(["reviews"], "Reviews", "review", ["text", "name"], "a text and a name", 1);
   return null;
 }
 
@@ -145,10 +147,18 @@ function losesFinished(node: Fields, gaps: PartGaps, before: unknown): boolean {
 
 const childrenOf = (node: Fields): unknown[] => Array.isArray(node.children) ? node.children : [];
 
+/** The one line a person reads when a save is refused for an empty row. */
+function emptyRows(node: Fields, gaps: PartGaps): string {
+  const { row, fields } = gaps.list!, name = row[0]!.toUpperCase() + row.slice(1), numbers = gaps.gaps.map(index => index + 1), many = numbers.length > 1;
+  const bare = gaps.gaps.every(index => { const one = rowsOf(node, gaps)[index]; return !isRecord(one) || fields.every(key => typeof one[key] !== "string" || !(one[key] as string).trim()); });
+  const which = many ? `${name}s ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}` : `${name} ${numbers[0]}`;
+  return `${which} ${bare ? (many ? "are empty" : "is empty") : (many ? "aren't finished" : "isn't finished")}. Fill ${many ? "them" : "it"} in or remove ${many ? "them" : "it"}, then save.`;
+}
+
 /** The content the save checks: every part that was never finished gets stand-ins for what is still empty. A part that loses something
- *  finished (compared with the stored section) keeps its gaps and is refused by name, as before. Returns `content` itself where nothing
- *  is empty. */
-export function withoutGaps(content: unknown, stored?: unknown): unknown {
+ *  finished (compared with the stored section) is refused: an empty row by one line in `refused`, anything else by the check's own words,
+ *  as before. Returns `content` itself where nothing is empty. */
+export function withoutGaps(content: unknown, stored?: unknown, refused?: { path: string; message: string }[]): unknown {
   if (!isRecord(content) || !Array.isArray(content.components)) return content;
   const before = new Map<string, unknown>();
   const remember = (nodes: unknown[], depth = 0): void => {
@@ -160,14 +170,20 @@ export function withoutGaps(content: unknown, stored?: unknown): unknown {
   };
   if (isRecord(stored) && Array.isArray(stored.components)) remember(stored.components);
   let changed = false;
-  const fill = (node: unknown, depth = 0): unknown => {
+  const fill = (node: unknown, path: string, depth = 0): unknown => {
     if (!isRecord(node) || depth > 8) return node;
     const gaps = partGaps(node);
-    if (gaps?.says.length && !losesFinished(node, gaps, before.get(String(node.question_id)))) { changed = true; return filled(node, gaps); }
+    if (gaps?.says.length) {
+      const loses = losesFinished(node, gaps, before.get(String(node.question_id)));
+      if (loses && refused && gaps.gaps.length) refused.push({ path: `${path}.props.${gaps.at.join(".")}[${gaps.gaps[0]}]`, message: emptyRows(node, gaps) });
+      else if (loses) return node;
+      changed = true;
+      return filled(node, gaps);
+    }
     if (!childrenOf(node).length) return node;
-    const children = childrenOf(node).map(child => fill(child, depth + 1));
+    const children = childrenOf(node).map((child, index) => fill(child, `${path}.children[${index}]`, depth + 1));
     return children.some((child, index) => child !== childrenOf(node)[index]) ? { ...node, children } : node;
   };
-  const components = content.components.map(node => fill(node));
+  const components = content.components.map((node, index) => fill(node, `components[${index}]`));
   return changed ? { ...content, components } : content;
 }
