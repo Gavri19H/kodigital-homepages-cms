@@ -18,7 +18,7 @@ const sheet = (role: string, key: string, extra: LookValues = {}) => themeLookSh
 for (const key of keys) describe(`column ${key}`, () => {
   const edge = side(key);
   const conditional = key.startsWith("place.above_after.");
-  const target = `:is(${slot},${card})${open}:has(> *)`;
+  const target = `:is(${slot},${card})${open}:not(.lg-question-card:not(.lg-frame-slot--bare *)):has(> *)`;
   const reset = `${LOOK_SCOPE} :where(${target})${conditional ? ":where(:scope,:scope *)" : ""}{padding-${edge}:0!important}`;
 
   for (const [width, value] of [["max-width: 480px", 17], ["min-width: 640px", 29]] as const) {
