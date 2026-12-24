@@ -125,6 +125,11 @@ const pick = (table: Readonly<Record<string, string>>) => (v: LookValue) => tabl
 /** A custom property only for these roles (CR-S3-1: chart colours as --lg-dyn-visuals-*, in the same rule). */
 const visual = (c: Ctx, role: RoleId, name: string, value: string): Decl[] => c.role === role ? [[name, value]] : [];
 
+/** The tick in front of a list line is a line drawing one text size wide. The old Icon size and Icon colour set its width,
+ *  height and stroke (dynamic/iconlist/client/css.ts), so a look sets the same, not a font size and a text colour. */
+const tickDrawing = (decls: readonly Decl[]): Decl[] => decls.flatMap(([p, v]): Decl[] =>
+  p === "font-size" ? [["width", v], ["height", v]] : p === "color" ? [["stroke", v]] : [[p, v]]);
+
 const CORNERS = [
   ["box.corners.tl", "border-top-left-radius"], ["box.corners.tr", "border-top-right-radius"],
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
@@ -654,6 +659,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           if (selector === "span.lg-secure-badge-text") return design.secureFormBadge.fontSize;
           if (selector === "span.lg-trustbar-text") return design.trustBar.fontSize;
           break;
+        case "list_icon": return "1em";
         case "chip": return selector === ".lg-category" ? design.categoryLabel.fontSize : "0.8em";
         case "big_number":
           if (selector === "figure.lg-dyn-highlight > strong") return "var(--lg-dyn-number-size,var(--lg-space-xxl))";
@@ -847,6 +853,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (el.sel === ".lg-frame-header img.lg-logo-img" && c.has("size.height") && c.get("size.height") !== "auto") decls = [...decls, ["max-height", "none"]];
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
     if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
+    if (def.id === "list_icon" && el.sel.endsWith("> svg")) decls = tickDrawing(decls);
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {

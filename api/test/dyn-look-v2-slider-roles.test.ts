@@ -9,8 +9,8 @@ import v2 from "../src/public/leadgen/look/shape.v2.json";
 const ids = v2.roles.map(role => role.id);
 
 describe("v2 slider roles (CR-S4-10)", () => {
-  it("lists the track, fill and handle together in the 57-role shape and registry", () => {
-    expect(ids).toHaveLength(57);
+  it("lists the track, fill and handle together in the 58-role shape and registry", () => {
+    expect(ids).toHaveLength(58);
     const start = ids.indexOf("slider");
     expect(ids.slice(start, start + 3)).toEqual(["slider", "slider_fill", "slider_handle"]);
     expect(LOOK_ROLES).toEqual(ids);
@@ -46,7 +46,7 @@ describe("v2 slider roles (CR-S4-10)", () => {
       "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture",
       "answer_tick", "chip", "button", "button_text", "input", "unit_switch", "slider", "info_card",
       "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label", "frame_image", "brand_strip",
-      "header_logo", "header_name", "header_badge", "link",
+      "header_logo", "header_name", "header_badge", "link", "list_icon",
     ]);
     expect(v2.g1_roles).toEqual(v1.g1_roles);
     expect(G1_ROLES).toEqual(v1.g1_roles);

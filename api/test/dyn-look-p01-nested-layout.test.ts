@@ -176,7 +176,8 @@ for (const level of ["saved", "funnel"]) {
 
 it("preserves the exact feace28ff sheet for every leaf role, including shared roles", () => {
   const types = { ...PART_LOOK_TYPES, ContinueButton: "part-button" };
-  const leaves = ROLES.flatMap(({ id, elements }) => {
+  // list_icon came later: without it the sheet of every other role is still the pinned one.
+  const leaves = ROLES.filter(({ id }) => id !== "list_icon").flatMap(({ id, elements }) => {
     const entry = Object.entries(types).find(([key, part]) =>
       !["CardPanel", "Stack", "Columns", "GridContainer"].includes(key.split("?")[0]!) && elements.some(e => e.part === part));
     return entry ? [{ type: entry[0].split("?")[0], look: { [id]: { "box.fill.colour": "#125689", "place.above": 17,
@@ -184,9 +185,11 @@ it("preserves the exact feace28ff sheet for every leaf role, including shared ro
   });
   // 24 Dec: this sheet differs from 4f2c8f33a's by the unit switch rules of batch 2 and C1's tile value, line for line.
   // Without the role "link" (C1). With the tile value back in big_number, which C1 took out, it is feace28ff's sheet.
+  // 24 Dec, walk 23/24 (0e3e7fa12, 631ab65ef): a group's height is a minimum, and on the scale a label's box is its zone name,
+  // not the tick numbers or the whole track. Compared line for line with 794bfe80's sheet, nothing else differs.
   expect(leaves).toHaveLength(32);
   const before = leaves.filter(leaf => !Object.hasOwn(leaf.look, "link"));
   expect(before).toHaveLength(31);
   expect(createHash("sha256").update(partLookSheet(LOOK_SCOPE, before, bp)).digest("hex"))
-    .toBe("8f158575fbdc15422948a7c8be8c297c7f5ca5ddfa88d312a9fc9f8d83f012c6");
+    .toBe("6e6d1cfbf02d629bfa5ee186fc035b3d48b47f8594af09c6e9ba3873708c3822");
 });
