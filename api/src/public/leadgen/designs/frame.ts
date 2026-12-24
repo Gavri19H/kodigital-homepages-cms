@@ -1014,10 +1014,13 @@ function renderBackgroundRegion(bg: FrameBackgroundConfig): string {
         ` width="960" height="540" loading="eager" decoding="async">`;
     }
   }
+  // An own colour is a rule like the theme colours', so the phone rule and a screen's own background still win.
+  // It sits inside the layer because the editor copies the layer into its Play.
+  const own = bg.style === "flat" ? ownColourHex(bg.role) : undefined;
+  const rule = own ? `<style>.lg-frame-background.lg-frame-bg-role-${bg.role}{background:${own}}</style>` : "";
   return (
     `<div class="lg-frame-background lg-frame-bg-role-${bg.role} lg-frame-bg-style-${bg.style}"` +
-    (bg.style === "flat" && ownColourHex(bg.role) ? ` style="background:${ownColourHex(bg.role)}"` : "") +
-    ` data-frame-region="background" aria-hidden="true">${img}</div>`
+    ` data-frame-region="background" aria-hidden="true">${rule}${img}</div>`
   );
 }
 
