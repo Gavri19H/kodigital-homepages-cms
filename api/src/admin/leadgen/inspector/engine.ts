@@ -919,8 +919,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var match = binding.valueMap.find(function (item) { return item.stored === value; });
       return match ? match.option : binding.absentOption;
     }
-    // WC-3: a blank box on a binding whose absent option is blank removes the saved number (Studio deletes a blank limit).
-    if (type === 'num' && value === '' && binding && binding.absentOption === '') return '';
+    // An emptied number box removes the saved number (binder.ts), whatever the field shows when it holds none.
+    if (type === 'num' && value === '' && binding && binding.number && !binding.valueMap) return '';
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
   }

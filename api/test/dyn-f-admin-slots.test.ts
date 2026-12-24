@@ -93,8 +93,9 @@ describe("empty admin registries", () => {
     // Merged with ticket-13 B1/B3 (the Bucket conditions list gains the Bot score field; de615ed2… on the base; removing that one entry reproduces 32bb0f77…).
     ["auction", "a64d81386d496f7885c15242f5034b0082063a76d08331eb1e3eecfad52b7b86"],
     // #11 re-review 5: this page's Buckets fail to load (empty registries), so it draws no rule list or rule form;
-    // 093ab98f… before.
-    [auctionPath, "e36fb48f6fee622cae25907379775a2d59468d903d7ec16ae4f1d84aa7e7ee4b"],
+    // 093ab98f… before. Then the card look's save tells the settings panel whether the server said yes
+    // (ui-auctions.ts saveBanner, that script only); e36fb48f… before.
+    [auctionPath, "6bc6893de461321913db176af857e773ac0de77a18ae8c30f8b37cc79a2acc46"],
     ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });

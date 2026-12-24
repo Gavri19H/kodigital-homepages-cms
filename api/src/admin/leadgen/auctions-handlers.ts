@@ -285,11 +285,11 @@ function settingReaders(body: Record<string, unknown>, errors: FieldErrors) {
     assign(raw as T);
   };
 
-  const intField = (key: string, assign: (val: number) => void, min = 0): void => {
+  const intField = (key: string, assign: (val: number) => void, min = 0, refusal = `${key} must be an integer >= ${min}`): void => {
     if (body[key] === undefined) return;
     const raw = body[key];
     if (typeof raw !== "number" || !Number.isInteger(raw) || raw < min) {
-      errors[key] = `${key} must be an integer >= ${min}`;
+      errors[key] = refusal;
       return;
     }
     assign(raw);
@@ -336,7 +336,7 @@ function buildAuctionSettings(
   intField("max_carriers_per_offer", (n) => (v.max_carriers_per_offer = n), 0);
   intField("max_total_carriers", (n) => (v.max_total_carriers = n), 0);
   intField("timeout_ms", (n) => (v.timeout_ms = n), 0);
-  intField("carrier_normalization_version", (n) => (v.carrier_normalization_version = n), 1);
+  intField("carrier_normalization_version", (n) => (v.carrier_normalization_version = n), 1, "The card matching version must be a whole number, 1 or more.");
 
   toggleField("dynamic_cards", (n) => (v.dynamic_cards = n === 1));
   toggleField("mixed_payout_warn", (n) => (v.mixed_payout_warn = n));

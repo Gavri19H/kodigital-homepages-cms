@@ -435,12 +435,12 @@ export function studioRecordsScript(): string {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
-        if (body && Array.isArray(body.problems)) {
-          var reasons = body.problems.filter(function (problem) {
-            return problem && problem.severity === 'error' && typeof problem.message === 'string';
-          }).map(function (problem) { return problem.message; });
-          if (reasons.length) message = reasons.join(' ');
-        }
+        // The routes name what is wrong in three ways: problems, issues, or one sentence per field.
+        var reasons = body ? [].concat(body.problems || [], body.issues || []).filter(function (problem) {
+          return problem && (problem.severity === undefined || problem.severity === 'error');
+        }).map(function (problem) { return problem.message; }).concat(Object.keys(body.fields || {}).map(function (key) { return body.fields[key]; }))
+          .filter(function (reason) { return typeof reason === 'string'; }) : [];
+        if (reasons.length) message = reasons.join(' ');
         var error = new Error(message || reply.statusText || ('HTTP ' + reply.status));
         error.status = reply.status;
         error.body = body;
@@ -1259,7 +1259,10 @@ export function studioRecordsScript(): string {
     label: 'Frame',
     url: function (row) { return funnelUrl(row, 'frame'); },
     read: function (body) { return body.frame_config || {}; },
-    body: function (record) { return { frame_config_json: record }; },
+    body: function (record, before, paths) {
+      var cleared = paths.filter(function (path) { return pathValue(record, path.split('.')) === undefined; });
+      return cleared.length ? { frame_config_json: record, cleared: cleared } : { frame_config_json: record };
+    },
     saved: function (body, submitted, row) {
       if (quoteEditor && quoteEditor.acceptPageFrame) quoteEditor.acceptPageFrame(row.public_id, body);
       return body.frame_config || {};
