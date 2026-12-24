@@ -107,6 +107,7 @@ import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
+import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
 import { differentHereModule, copyLookModule } from "./looks-copy/studio";
@@ -6216,12 +6217,14 @@ const SECTION_STUDIO_SCRIPT = (
     afterModelChange();
     return c;
   }
+${PRUNE_DELETED_ANSWER}
   function removeChoiceFromNode(node, value) {
     var idx = choiceIndexOf(node, value);
     if (idx === -1) { return false; }
     var sel = typeof selectedChoiceObject !== 'undefined' ? selectedChoiceObject(node) : null;
     var removedObj = node.choices[idx];
     node.choices.splice(idx, 1);
+    pruneDeletedAnswer(node, removedObj);
     if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
     else if (String(selectedChoiceValue) === String(value && typeof value === 'object' ? value.value : value)) { selectedChoiceValue = null; }
     afterModelChange();

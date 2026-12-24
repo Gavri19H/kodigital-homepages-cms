@@ -72,7 +72,17 @@ export const checkPanelScript = `
               // computeIssues has no tab field. Rules are in Show when; names in reports and answer keys are in Content › After; a button's action is in Content.
               var rule = /show-if condition references|“require when” points at/.test(row.message);
               var after = /duplicate analytics label:|needs an internal field$|^Duplicate internal field:/.test(row.message);
-              studio.openTab(row.tab || (rule ? 'show when' : after ? 'action' : 'content'));
+              // A refused answer picture or emoji: open that setting itself, not only the part.
+              var media = /\\.props\\.dyn\\.answer_media\\b/.test(row.field || '');
+              studio.openTab(row.tab || (rule ? 'show when' : after ? 'action' : media ? 'style' : 'content'));
+              var setting = media && document.querySelector('[data-insp-entry]:not([hidden]) [data-insp-control$="/pictures-and-icons-on-the-answers/place"]');
+              if (setting) {
+                for (var fold = setting; fold; fold = fold.parentElement) { if (fold.tagName === 'DETAILS') { fold.open = true; } }
+                var first = setting.querySelector('button, input, select');
+                if (first) { first.focus(); }
+                setting.scrollIntoView({ block: 'nearest' });
+                return;
+              }
             }
             var target = document.querySelector('[data-insp-root]');
             if (target) {
