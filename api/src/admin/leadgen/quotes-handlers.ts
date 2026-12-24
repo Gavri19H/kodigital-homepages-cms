@@ -6731,10 +6731,9 @@ async function composedVariantPreviewResponse(
     return c.json({ error: "Validation failed", problems }, 400);
   }
 
-  // Beside the drawing: what the save would say to these drafts. Asked while the page is drawn, with the drafts as they were sent.
-  // Not with version overrides: those try another funnel's theme on, which nobody is about to save.
-  const refusal = body["draft_frame_overrides"] === undefined && (body["draft_theme"] || body["draft_frame_config"])
-    ? saveRefusal(c, owner.funnel, { theme: body["draft_theme"], frame: body["draft_frame_config"] }) : null;
+  // Beside the drawing: what the save would say to this layout, over the stored theme (a draft_theme here is only tried on, never
+  // saved). Only when the caller asks: it costs the pages of every version once more. Asked while the page is drawn.
+  const refusal = body["save_check"] === true && draftFrameConfig ? saveRefusal(c, owner.funnel, { frame: draftFrameConfig }) : null;
 
   // An unsaved frame is drawn as its save would store it: a changed setting replaces its look (frame-handlers.ts PUT), and
   // an unsaved theme keeps the funnel's looks, as the theme save does. Else the older saved look would win on the canvas.

@@ -703,7 +703,7 @@ export const THEME_LIBRARY_ACTIONS = `
   }
 `;
 
-const THEMES_TAB_SCRIPT = `
+const THEMES_TAB_SCRIPT = (inspectorV2: boolean) => `
 (function () {
   'use strict';
   // R2 P2 FIX-FIRST (MINOR-1) / P2 tail (item 2 extraction): PRESET_ROLE_
@@ -1318,7 +1318,7 @@ const THEMES_TAB_SCRIPT = `
     if (window.setTimeout) { window.setTimeout(run, 250); }
   }
 
-  function refreshCanvas() {
+${inspectorV2 ? "  var saveSaid = { draft: '', text: '' };\n" : ""}  function refreshCanvas() {
     var frame = byId('lg-theme-canvas-frame');
     if (!frame || chosenSection === null) { return; }
     canvasSeq += 1;
@@ -1349,7 +1349,9 @@ const THEMES_TAB_SCRIPT = `
       viewport: 'desktop',
       frame_context: frameCtx
     };
-    setStatus('Loading preview\\u2026');
+${inspectorV2 ? `    var saveDraft = frameCtx.draft_theme ? targetFunnel + JSON.stringify(frameCtx.draft_theme) : '';
+    if (saveDraft && saveDraft !== saveSaid.draft) { body.save_check = true; }
+` : ""}    setStatus('Loading preview\\u2026');
     fetch('/api/admin/leadgen/sections/preview', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
@@ -1360,8 +1362,9 @@ const THEMES_TAB_SCRIPT = `
       var p = res.body.preview;
       frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}' + (p.css || '') + '</style></head><body>' + (p.html || '') + '</body></html>');
       watchCanvasLogo(frame);
-      // What the save would refuse comes with the drawing, so it is said before Save is pressed.
-      setStatus(res.body.save_refusal || '');
+${inspectorV2 ? `      // A theme the save would refuse is said under the drawing. The same theme is not asked about twice.
+      if (body.save_check) { saveSaid = { draft: saveDraft, text: res.body.save_refusal || '' }; }
+      setStatus(saveDraft ? saveSaid.text : '');` : "      setStatus('');"}
     }).catch(function () {
       if (seq !== canvasSeq) { return; }
       setStatus('Preview failed: network error.');
@@ -1930,6 +1933,7 @@ export function renderThemesTabPanel(
   // to none so the panel still renders (CMS fallback branding only) for a
   // caller with no activation data.
   sites: PreviewSiteOption[] = [],
+  inspectorV2 = false,
 ): string {
   // Round-4 P5b deliverable 1: a CLEAN mount point — the tab button + this
   // wrapper div stay byte-stable; R2 P2 S2b replaces ONLY the inner three
@@ -1953,6 +1957,6 @@ export function renderThemesTabPanel(
     ${renderThemeCanvasPane(sites)}
     ${renderThemeRailPane(isControl)}
   </div>
-  <script>${THEMES_TAB_SCRIPT}</script>
+  <script>${THEMES_TAB_SCRIPT(inspectorV2)}</script>
 </div>`;
 }

@@ -632,23 +632,25 @@ export async function prepareFunnelTheme(c: AdminContext, funnel: LeadgenFunnelR
   return { ...prepared, serialized: next.theme_json };
 }
 
-/** For a preview only: the sentence with which the save would refuse this unsaved theme or layout (409), null for every other answer.
- *  It asks the save's own steps (prepareFunnelTheme, frameLooksThrough, checkFunnelChange), which write nothing, so there is no second rule.
- *  A fault in here never stops the drawing: the save still has the last word. */
+/** For a preview only: the sentence with which the save would refuse this unsaved theme, or this unsaved layout (409), null for every
+ *  other answer. The caller says with `save_check` that it saves this draft: a theme or layout only tried on is not asked about.
+ *  It asks the save's own steps (prepareFunnelTheme; frameLooksThrough and checkFunnelChange), which write nothing, so there is no
+ *  second rule. A fault in here never stops the drawing: the save still has the last word. */
 export async function saveRefusal(
-  c: AdminContext, funnel: LeadgenFunnelRow, draft: { theme?: unknown; frame?: unknown },
+  c: AdminContext, funnel: LeadgenFunnelRow | string, sent: { theme: unknown } | { frame: unknown },
 ): Promise<string | null> {
   try {
-    // Own copies, taken before the first wait: the drawing changes the frame it was sent.
-    const { theme, frame } = structuredClone(draft);
-    let row = funnel;
-    if (isRecord(theme)) {
-      const prepared = await prepareFunnelTheme(c, row, { theme_json: theme });
-      if (prepared instanceof Response) return prepared.status === 409 ? (await prepared.json<{ error: string }>()).error : null;
-      row = { ...row, theme_json: prepared.serialized };
+    // An own copy, taken before the first wait: the drawing changes the frame it was sent.
+    const draft = structuredClone(sent);
+    const row = typeof funnel === "string" ? await resolveFunnelRow(c.env.DB, funnel) : funnel;
+    if (!row) return null;
+    if ("theme" in draft) {
+      if (!isRecord(draft.theme)) return null;
+      const prepared = await prepareFunnelTheme(c, row, { theme_json: draft.theme });
+      return prepared instanceof Response && prepared.status === 409 ? (await prepared.json<{ error: string }>()).error : null;
     }
-    if (!isRecord(frame)) return null;
-    const themeJson = await frameLooksThrough(c, row, frame), serialized = JSON.stringify(frame);
+    if (!isRecord(draft.frame)) return null;
+    const themeJson = await frameLooksThrough(c, row, draft.frame), serialized = JSON.stringify(draft.frame);
     if (serialized === row.frame_config_json && themeJson === undefined) return null;
     return (await checkFunnelChange(c, rowAfterSave(row, { frame_config_json: serialized, theme_json: themeJson })))?.error ?? null;
   } catch (error) {

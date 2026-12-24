@@ -119,7 +119,6 @@ import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { frameChange, frameVersion, saveRefusal } from "./frame-handlers";
-import { resolveFunnelRow } from "./quotes-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -3069,10 +3068,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
-    // Beside the drawing: what the theme save would say to this unsaved theme (frame-handlers.ts saveRefusal).
-    const draft = isRecord(body["frame_context"]) ? body["frame_context"]["draft_theme"] : null;
-    const row = isRecord(draft) ? await resolveFunnelRow(c.env.DB, frame.funnelPublicId) : null;
-    if (row) refusal = saveRefusal(c, row, { theme: draft });
+    // Beside the drawing, when the caller asks: what the theme save would say to the draft it sends (frame-handlers.ts saveRefusal).
+    if (body["save_check"] === true && isRecord(body["frame_context"])) {
+      refusal = saveRefusal(c, frame.funnelPublicId, { theme: body["frame_context"]["draft_theme"] });
+    }
     // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
     if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
