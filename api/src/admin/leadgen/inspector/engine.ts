@@ -1008,6 +1008,19 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       press(field, picked === undefined || picked === binding.absentOption ? absent : picked);
     }
   }
+  // Alone, a part with no stored alignment stands as the default says. In a row it fills its cell, which is none of the choices.
+  function showAlignmentInRow(inRow) {
+    Object.keys(inputSessions).forEach(function (id) {
+      var session = inputSessions[id], binding = session.bindings[id], alone = data.bindings[id];
+      if (!alone || alone.path !== 'layout.align' || !alone.pruneEmpty) return;
+      var absent = inRow ? undefined : alone.absentOption;
+      if (!binding || binding.absentOption === absent) return;
+      var reading = scalarValue(binding, draftRecord(session), binding.path);
+      session.bindings[id] = Object.assign({}, binding, { absentOption: absent });
+      session.draft = null;
+      if (reading.stored === undefined && !fields[id].querySelector('[data-insp-custom-kept]') && !unmatchedPreset(session.owner.record, id)) press(fields[id], absent);
+    });
+  }
   function updateVisibility() {
     syncTextBackground();
     Object.keys(inputSessions).forEach(function (id) {
@@ -2306,7 +2319,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
-    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };
+    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn,
+    showAlignmentInRow: showAlignmentInRow };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
   // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.
   action('${EXISTING_SAVE_ACTION}', function (ctx) {
