@@ -400,11 +400,34 @@ function* sectionPacks(
   }
 }
 
+// The scripts a stored look needs, by its keys (RQ-P04-33). A name without a client/pack-<name>.ts yet loads nothing.
+const LOOK_PACKS: readonly (readonly [key: RegExp, pack: string])[] = [
+  [/^(?:motion\.|state\.\w+\.effect\b)/, "l5-look"],
+  [/^motion\.(?:in|loop)\./, "l5"], // Today's player reads the entrance and the loop.
+  [/^motion\.loop\./, "l5-look-loop"],
+  [/^motion\.out\./, "l5-look-leave"],
+  [/^motion\.count\./, "l5-look-count"],
+  [/^state\.(?:\w+\.effect\b|(?:open|busy|done|ending)\.)/, "l5-look-effects"],
+];
+
+function* lookPacks(looks: Looks | undefined): Generator<string> {
+  if (!isRecord(looks)) return;
+  for (const [role, values] of Object.entries(looks)) {
+    if (!isRecord(values)) continue;
+    // null = cleared at this level.
+    const keys = Object.keys(values).filter(key => values[key] !== null);
+    for (const [key, pack] of LOOK_PACKS) if (keys.some(name => key.test(name))) yield pack;
+    if (role === "page" && keys.some(key => key.startsWith("motion."))) yield "l5-look-screen";
+  }
+}
+
 export function packsFor(
   config: LeadgenPublicConfig,
   themeDyn?: Record<string, unknown> | null,
   markupParts?: readonly (PublicSectionComponent[] | undefined)[],
   marker?: boolean,
+  // The stored theme and funnel looks, merged. A part's own look comes with the part.
+  themeLooks?: Looks,
 ): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
@@ -412,6 +435,7 @@ export function packsFor(
   for (const [index, section] of config.sections.entries()) {
     const target = index === 0 ? first : later;
     for (const pack of sectionPacks(section, themeDyn, markupParts?.[index])) target.add(pack);
+    for (const component of componentsIn(section.components)) for (const pack of lookPacks(component.look)) target.add(pack);
     // Choices share the container limit setting but draw the reveal in l2-choice.
     if (Array.isArray(choiceTypes) && target.has("l3-layout") && !target.has("l2-choice")) {
       for (const component of componentsIn(section.components)) {
@@ -439,6 +463,7 @@ export function packsFor(
       }
     }
   }
+  for (const pack of lookPacks(themeLooks)) first.add(pack);
   const always = dynAlwaysPacks();
   if (always.length > 0 && decideEngine({ config, themeDyn, marker }) === "dyn") {
     for (const { pack } of always) first.add(pack);
