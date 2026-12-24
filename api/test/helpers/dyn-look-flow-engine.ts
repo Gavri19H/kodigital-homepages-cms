@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { changed, MACHINE, ORIGIN, REASON, startWorld, type Fault, type Obj, type Product, type Win, type World } from "./dyn-look-flow-world";
 
-export type State = "done" | "no" | "refused" | "crashed" | "silent" | "second window" | "during";
+export type State = "done" | "no" | "refused" | "crashed" | "silent" | "second window" | "during" | `stopped at step ${number}`;
 export interface Line {
   id: string;
   /** The words on the button, and what they promise, in plain words. */
@@ -45,7 +45,9 @@ export interface Line {
   /** What was typed and must still stand on the page after a failure. */
   typed?(win: Win, w: World): Promise<unknown>;
   /** What another window saves in between, and what must still be stored of it. "same" = the same action. */
-  other?: { do(win: Win, w: World): Promise<void>; read(w: World): unknown; want(w: World): unknown } | "same";
+  other?: { do(win: Win, w: World): Promise<void>; read(w: World): unknown; want(w: World): unknown; /** Judge only what the other window saved. */ alone?: true } | "same";
+  /** An action of several requests, in order: a server error at each of them leaves all of it stored, or none. */
+  steps?: RegExp[];
   /** Changed while the first press still runs: both must be stored in the end. */
   during?: { do(win: Win, w: World): Promise<void>; read(w: World): unknown; want(w: World): unknown };
 }
@@ -54,7 +56,7 @@ export interface Fault5 { action: string; state: string; promised: string; store
 export function statesOf(line: Line): State[] {
   if (line.only) return line.only;
   if (!line.sends || line.blocked) return ["done"];
-  return ["done", ...line.asks ? ["no" as const] : [], "refused", "crashed", "silent", ...line.other ? ["second window" as const] : [], ...line.during ? ["during" as const] : []];
+  return ["done", ...line.asks ? ["no" as const] : [], "refused", "crashed", "silent", ...line.other ? ["second window" as const] : [], ...line.during ? ["during" as const] : [], ...(line.steps ?? []).map((_, i) => `stopped at step ${i + 1}` as const)];
 }
 
 const short = (v: unknown, n = 260) => { const t = typeof v === "string" ? v : JSON.stringify(v) ?? "nothing"; return t.length > n ? t.slice(0, n) + "…" : t; };
@@ -75,7 +77,7 @@ export async function quiet(win: Win, w: World, limit = 15_000): Promise<void> {
   }
 }
 /** The success words and the failure words of the screen. */
-const SUCCESS = /\b(saved|applied|created|started|stopped|deleted|done)\b/i;
+const SUCCESS = /(saved|applied|created|started|stopped|deleted|done)\b/i;
 const FAILURE = /could ?n[o']t|couldn’t|can ?n[o']t|can’t|cannot|failed|fail|not (saved|stored|applied|deleted|allowed|changed)|nothing was|wasn[’']t|was not|try again|went wrong|error|someone else|changed (since|elsewhere)|reload/i;
 
 export async function run(line: Line, state: State, product?: Product): Promise<Fault5[]> {
@@ -147,6 +149,15 @@ export async function run(line: Line, state: State, product?: Product): Promise<
       }
       return faults;
     }
+    if (state.startsWith("stopped")) {
+      w.fault = { on: line.steps![Number(state.split(" ").at(-1)) - 1]!, how: "crashed" };
+      await press();
+      const shown = await shownNow(), got = line.read(w);
+      if (same(got, want)) return faults;
+      if (!same(got, base)) say(`all of it is stored (${short(want, 90)}) or none of it (${short(base, 90)})`, got, shown);
+      if (!FAILURE.test(shown)) say("a message that it failed", got, shown || "nothing is said");
+      return faults;
+    }
     if (state === "during") {
       let free = () => {};
       w.hold = { on: line.sends!, until: new Promise<void>(done => { free = done; }) };
@@ -173,7 +184,7 @@ export async function run(line: Line, state: State, product?: Product): Promise<
     if (state === "second window") {
       const kept = line.other === "same" ? true : same(line.other!.read(w), line.other!.want(w));
       if (!kept) say(`the other window's save stays: ${short((line.other as { want(w: World): unknown }).want(w))}`, (line.other as { read(w: World): unknown }).read(w), shown || "nothing new");
-      if (!same(got, want) && !FAILURE.test(shown)) say(want, got, shown || "nothing new");
+      if (!(line.other as { alone?: true }).alone && !same(got, want) && !FAILURE.test(shown)) say(want, got, shown || "nothing new");
       if (MACHINE.test(shown)) say("a sentence a person understands", got, shown);
       return faults;
     }

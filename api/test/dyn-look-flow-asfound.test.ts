@@ -8,7 +8,8 @@ import { TABLE } from "./helpers/dyn-look-flow-table";
 /** Bench number → the line, the state that shows it, and the commit that has it. */
 const FOUND: [string, string, State, string][] = [
   ["B002", "publish-no-way-on", "done", "794bfe80"], ["B044", "duplicate-screen", "done", "adc461aa"], ["B045", "rename-save-name", "done", "adc461aa"], ["B046", "delete-answer", "done", "adc461aa"],
-  ["B050", "theme-as-new", "done", "adc461aa"], ["B052", "delete-template-in-use", "done", "adc461aa"], ["B128", "save-screen", "during", "adc461aa"], ["B041", "look-typed-then-save", "done", "adc461aa"],
+  ["B050", "theme-as-new", "done", "adc461aa"], ["B052", "delete-template-in-use", "done", "adc461aa"],
+  ["B041", "look-typed-then-save", "done", "adc461aa"], ["B128", "theme-look-save", "during", "adc461aa"],
   ["B053", "theme-values", "done", "adc461aa"], ["B133", "delete-asked-field", "done", "adc461aa"],
 ];
 describe("red where the fault was", () => {

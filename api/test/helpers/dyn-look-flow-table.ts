@@ -1,6 +1,10 @@
 // The action table: one line per action of the funnel admin. A line says what the words of its button promise and what must
 // stand in the database afterwards. The words, the contract and the approved design give the expected value, never today's
-// code. The list of actions comes from the code (dyn-look-flow-scan.ts); one without a line turns dyn-look-flow-list red.
+// code. A red is a fault of the product, or its message starts with SETUP. Run it (in api/; it needs Chromium for Playwright):
+//   npx vitest run test/dyn-look-flow-*.test.ts            all of it
+//   npx vitest run test/dyn-look-flow-money.test.ts        A/B shares, Create A/B arm, Start, Stop, Publish, Draft, Deactivate
+//   npx vitest run test/dyn-look-flow-actions-*.test.ts -t save-popups    one action
+// The list of actions comes from the code (dyn-look-flow-scan.ts); one without a line turns dyn-look-flow-list red.
 import type { Line } from "./dyn-look-flow-engine";
 import { quiet } from "./dyn-look-flow-engine";
 import { SITE, type Obj, type Win, type World } from "./dyn-look-flow-world";
@@ -28,7 +32,8 @@ const text = (win: Win, css: string) => win.page.locator(css).allInnerTexts();
 /** The ⋮ menu of a row in a list, and one of its words. */
 async function rowMenu(win: Win, name: string, attribute: string) {
   await win.page.locator(`tr[data-entity-name="${name}"] [data-kebab-toggle], tr:has-text("${name}") [data-kebab-toggle]`).first().click();
-  await win.page.locator(`[${attribute}]:visible`).first().click();
+  // By script: on a low row the open menu can stand outside the window; the line "row-menu-in-reach" judges that.
+  await win.page.locator(`[${attribute}]:visible`).first().evaluate(el => (el as unknown as { click(): void }).click());
 }
 async function funnelMenu(win: Win, w: World, id: string, action: string) {
   await win.page.locator(`[data-funnel-col][data-funnel-public-id="${id}"] [data-funnel-kebab]`).click();
@@ -112,6 +117,9 @@ async function own(w: World, entry: string, edit: (content: Obj) => void) {
   const content = json(section(w, entry)!.content_json);
   edit(content);
   w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), w.ids.sections[entry]!);
+  await w.api("PUT", `/variants/${w.ids.variant}`, { pages: [{ name: "one", slots: [{ kind: "fixed", section_id: w.ids.sections["part-timer"] }] }] });
+  await w.api("PUT", `/variants/${w.ids.secondVariant}`, { pages: [{ name: "one", slots: [{ kind: "fixed", section_id: w.ids.sections["part-timer"] }] }] });
+  await w.api("PUT", `/dyn/l7/settings?quote=${w.ids.quote}`, { rules: [] }); // their screens are gone, so they would hold back Publish
   SHARED.set(w, entry);
 }
 const THEME_BEFORE = new WeakMap<World, Obj>();
@@ -150,6 +158,21 @@ async function halves(w: World) {
 const shares = (w: World) => ({ shares: w.sql("SELECT v.traffic_allocation_bp bp FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? ORDER BY v.id", w.ids.funnel).map(v => v.bp / 100), test: tests(w).map(t => t.status) });
 const AB = /^leadgen_funnel(_ab_tests|_variants|s)\//;
 
+const lookNumber = (win: Win, key: string) => win.page.locator(`[data-look-kind="answer_card"] [data-look-key="${key}"] input`).first();
+const cardLook = (w: World): Obj => themes(w).find(t => t.id === w.ids.theme)?.looks?.answer_card ?? {};
+const pressArm = async (win: Win) => {
+      await win.page.locator("#lg-tpl-ab-btn").click();
+      await win.page.locator("#lg-tpl-ab-template-select").selectOption({ label: "Minimal" });
+      await win.page.locator("#lg-tpl-ab-confirm-btn").click();
+};
+const addVersion = async (win: Win) => { await inner(win, "Test"); await win.page.locator("button:visible", { hasText: /^Add a version$/ }).click(); };
+const publish = async (win: Win) => {
+  await win.page.locator("[data-site-slug]").fill("one");
+  await win.page.locator("[data-site-enabled]").check();
+  await win.page.locator("[data-save-activation]").click();
+  await win.page.locator("[data-publish-anyway]").click({ timeout: 3_000 });
+};
+
 export const TABLE: Line[] = [
   // Work that can be lost ---------------------------------------------------------------------------------------------------
   { id: "top-save-variables", words: "Save", promise: "the timer's new name is stored", source: SAVED, bench: ["HEAD-SAVE"], code: ["ui-quotes.ts «Save»"], ...variables, press: topSave },
@@ -161,7 +184,7 @@ export const TABLE: Line[] = [
     ...popups, press: async win => { await win.page.locator("[data-l7-save]").click(); } },
   { id: "save-flow", words: "Save flow settings", promise: "“Remember progress” is stored", source: LOST, code: ["dynamic/l12/flow-tab.ts «Save flow settings»"],
     ...flow, press: async win => { await win.page.locator("[data-l12-save]").click(); } },
-  { id: "save-screen", words: "Save", promise: "the answer's new words are stored", source: `${LOST}; ${OVERLAP}`, bench: ["B128"],
+  { id: "save-screen", words: "Save", promise: "the answer's new words are stored", source: `${LOST}; ${OVERLAP}`,
     code: ["ui-section-studio.ts PATCH :", "ui-section-studio.ts «Save»", "studio/workspace.ts «Save»", "inspector/engine.ts «Save for all»"],
     at: screen("part-choice"), sends: /^PATCH \/sections\/[^/]+$/, may: may(/^leadgen_section/),
     type: async win => { await label(win).fill("Flow answer"); await label(win).blur(); }, press: saveScreen,
@@ -201,13 +224,23 @@ export const TABLE: Line[] = [
   { id: "ab-template-arm", words: "Create A/B arm", promise: "a second version exists; visitors get it only after Start or a question", source: "B178: a question, or the test waits for Start", bench: ["B178"],
     code: ["quotes-tabs/templates.ts POST /funnels/:/experiments", "quotes-tabs/templates.ts POST /experiments/:/start", "quotes-tabs/templates.ts POST /variants/:/fork", "quotes-tabs/templates.ts PUT /variants/:"],
     before: live, at: w => quote(w, "templates"),
-    press: async win => {
-      await win.page.locator("#lg-tpl-ab-btn").click();
-      await win.page.locator("#lg-tpl-ab-template-select").selectOption({ label: "Minimal" });
-      await win.page.locator("#lg-tpl-ab-confirm-btn").click();
-    }, sends: /^PUT \/variants\//,
+    press: pressArm, sends: /^PUT \/variants\/|^POST \/variants\/[^/]+\/fork/,
+    steps: [/^POST \/funnels\/[^/]+\/experiments/, /^POST \/experiments\/[^/]+\/start/, /^POST \/variants\/[^/]+\/fork/, /^PUT \/variants\//],
+    other: { do: async (win, w) => { await pressArm(win); await quiet(win, w); }, read: w => shares(w).shares.length, want: () => 2, alone: true },
     read: w => ({ versions: w.sql("SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?", w.ids.funnel).length, "tests that run": tests(w).filter(t => t.status === "running").length }),
     want: () => ({ versions: 2, "tests that run": 0 }), may: may(/^leadgen_funnel\w*\//) },
+  { id: "board-add-version", words: "Add a version", promise: "a second version gets half of the visitors, after a question that says so", source: "the words of its question: start or use the test and split traffic equally with a new version B", code: [],
+    before: live, at: w => quote(w, "ab"), press: addVersion, sends: /^POST \/variants\/[^/]+\/fork/, asks: /new version B/,
+    steps: [/^POST \/funnels\/[^/]+\/experiments/, /^POST \/experiments\/[^/]+\/start/, /^POST \/variants\/[^/]+\/fork/],
+    other: { do: async (win, w) => { await addVersion(win); await quiet(win, w); }, read: w => shares(w).shares.length, want: () => 2, alone: true },
+    read: shares, want: () => ({ shares: [50, 50], test: ["running"] }), may: may(AB) },
+  { id: "second-funnel-test", words: "A/B, then Create A/B test", promise: "the test belongs to the funnel whose badge was pressed", source: "B157: the A/B split of the second funnel", bench: ["B157"], code: ["quotes-tabs/funnel.ts POST /quotes/:/experiments"], only: ["done"],
+    at: w => quote(w, "builder"), type: async (win, w) => { await win.page.locator(`[data-funnel-col][data-funnel-public-id="${w.ids.second}"] [data-ab-badge]`).click(); await quiet(win, w); },
+    press: async win => { await inner(win, "Test"); await win.page.locator("#lg-create-experiment:visible").click(); }, sends: /^POST \/(quotes|funnels)\/[^/]+\/experiments/,
+    read: w => tests(w).map(t => t.funnel === w.ids.second ? "second funnel" : "first funnel"), want: () => ["second funnel"], may: may(AB) },
+  { id: "publish", words: "Publish anyway", promise: "the funnel is on for that site", source: "the words", code: [],
+    before: ready, at: w => quote(w, "activation"), press: publish, sends: /^PUT \/quotes\/[^/]+\/activation\//, read: w => w.sql("SELECT enabled, slug FROM leadgen_site_quotes").map(r => ({ ...r })), want: () => [{ enabled: 1, slug: "one" }],
+    may: may(/^leadgen_site_quotes\//, /^leadgen_quotes\//), other: "same" },
   { id: "ab-badge", words: "A/B", promise: "opens the A/B split of the funnel whose badge it is", source: "B157: the A/B split of the second funnel", bench: ["B157"], code: [],
     at: w => quote(w, "builder"), press: async (win, w) => { await win.page.locator(`[data-funnel-col][data-funnel-public-id="${w.ids.second}"] [data-ab-badge]`).click(); }, sends: null,
     read: () => null, want: () => null, may: may(), shows: async win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => e.getAttribute("data-variant-id"))), shown: w => [w.ids.secondVariant] },
@@ -217,7 +250,9 @@ export const TABLE: Line[] = [
     read: w => tests(w).map(t => t.status), want: () => ["running"], may: may(/^leadgen_funnel(_ab_tests|_variants|s)\//), other: "same" },
   { id: "save-shares", words: "Save allocations", promise: "both new shares are stored and the test runs on", source: `the words; ${LOST}`, code: ["quotes-tabs/funnel.ts PUT /variants/:", "quotes-tabs/ab.ts «Save allocations»"],
     before: halves, at: w => quote(w, "ab"), type: async win => { const boxes = win.page.locator("[data-alloc-input]"); await boxes.nth(0).fill("70"); await boxes.nth(1).fill("30"); },
-    press: async win => { await win.page.locator("#lg-save-allocations").click(); }, sends: /^PUT \/variants\//,
+    press: async win => { await win.page.locator("#lg-save-allocations").click(); }, sends: /^PUT \/(variants\/|funnels\/[^/]+\/traffic)/,
+    steps: [/^POST \/experiments\/[^/]+\/stop/, /^PUT \/variants\//, /^POST \/experiments\/[^/]+\/start/],
+    other: { do: async (win, w) => { await inner(win, "Test"); await win.page.locator("[data-stop-experiment]").click(); await quiet(win, w); }, read: w => shares(w).test, want: () => ["stopped"], alone: true },
     read: shares, want: () => ({ shares: [70, 30], test: ["running"] }), may: may(AB),
     typed: win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => (e as unknown as { value: string }).value)),
     shows: win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => (e as unknown as { value: string }).value)), shown: () => ["70", "30"] },
@@ -261,6 +296,9 @@ export const TABLE: Line[] = [
   { id: "delete-screen-in-use", words: "Delete", promise: "a screen a funnel shows is not deleted, and the page says where it is used", source: LOST, code: ["sections-list-shared.ts DELETE /sections/:", "ui-sections.ts «Delete»"],
     at: () => "/admin/leadgen/sections", press: win => rowMenu(win, "All parts: part-text", "data-section-delete"), sends: /^DELETE \/sections\//, asks: /part-text/,
     read: w => section(w, "part-text")?.status, want: () => "active", says: /used|All parts|Second funnel/i, may: may() },
+  { id: "row-menu-in-reach", words: "⋮", promise: "every word of the last row's menu can be pressed", source: "the words", code: [],
+    at: () => "/admin/leadgen/sections", press: async win => { await win.page.locator("[data-kebab-toggle]").last().click(); }, sends: null, read: () => null, want: () => null, may: may(),
+    shows: async win => { const item = win.page.locator("[data-section-delete]:visible").last(); await item.scrollIntoViewIfNeeded(); const b = await item.boundingBox(); return !!b && b.y >= 0 && b.y + b.height <= 1000; }, shown: () => true },
   { id: "archive-quote", words: "Archive", promise: "the funnel is archived, after a question", source: "the words", code: ["ui-quotes.ts PATCH /quotes/:", "ui-quotes.ts «Archive»"],
     at: () => "/admin/leadgen/quotes", press: win => rowMenu(win, "All parts", "data-quote-archive"), sends: /^PATCH \/quotes\//, asks: /Archive/,
     read: w => w.sql("SELECT status FROM leadgen_quotes")[0]!.status, want: () => "archived", may: may(/^leadgen_quotes\//), other: "same" },
@@ -314,7 +352,7 @@ export const TABLE: Line[] = [
       await win.page.locator('[data-look-tab-toggle="box"]:visible').first().waitFor();
     }, press: async win => {
       // The number stands in its field, not left yet; Save is where the person sees it before the press.
-      const save = win.page.locator("[data-look-save]:visible").first(), number = win.page.locator('[data-look-tab-toggle="box"]:visible').first().locator('xpath=ancestor::*[.//*[@data-look-save]][1]').locator('input[type="number"]:visible').first();
+      const save = win.page.locator("[data-look-save]:visible").first(), number = win.page.locator('[data-look-key="box.border.width"]:visible input').first();
       await number.scrollIntoViewIfNeeded();
       await number.click();
       await win.page.keyboard.press("ControlOrMeta+a");
@@ -323,17 +361,29 @@ export const TABLE: Line[] = [
       const box = (await save.boundingBox())!;
       await win.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     }, sends: /^PATCH \/sections\/[^/]+$/, read: w => /:21\b/.test(JSON.stringify(json(section(w, "part-button")!.content_json).components[1].look ?? {})), want: () => true, may: may(/^leadgen_section/) },
+  { id: "theme-look-save", words: "Save (look panel of a theme)", promise: "the number is stored; one typed while the save runs is stored with the next", source: `B128: both changes are stored; ${OVERLAP}`, bench: ["B128"], code: ["ui-theme-manager.ts PATCH /themes/:"],
+    at: () => "/admin/leadgen/themes", type: async win => {
+      await win.page.locator('[data-insp-screen="part-defaults"]').click();
+      await win.page.locator('[data-insp-tab-btn="Answers"]:visible').first().click();
+      const kind = win.page.locator('[data-look-kind="answer_card"]');
+      await kind.locator("[data-look-kind-toggle]").click();
+      await lookNumber(win, "box.border.width").fill("2");
+      await lookNumber(win, "box.border.width").blur();
+    }, press: async win => { await win.page.locator('[data-look-kind="answer_card"] [data-look-save]').click(); }, sends: /^PATCH \/themes\/[^/]+$/,
+    read: w => cardLook(w)["box.border.width"], want: () => 2, may: may(/^kv\/lg-funnel-themes/), typed: win => lookNumber(win, "box.border.width").inputValue(),
+    during: { do: async win => { await lookNumber(win, "box.pad.top").fill("12"); await lookNumber(win, "box.pad.top").blur(); }, read: w => cardLook(w)["box.pad.top"], want: () => 12 } },
   { id: "whole-funnel-look", words: "Use for whole funnel", promise: "the funnel holds this look, after a question; the other funnel stays", source: "the words; contract section 6 rule 2: each value is stored once", code: ["inspector/studio-records.ts «Use for whole funnel»", "inspector/studio-records.ts POST /dyn/r6-m02/funnel-look"],
-    at: w => `${screen("part-button")(w)}&funnel=${w.ids.funnel}`, type: async win => { await win.page.locator('[data-outline-row="part"]').nth(1).click(); await win.page.locator('[data-insp-tab-btn="Style"]:visible').first().click(); },
-    press: async win => { await win.page.locator('[data-insp-action="look-funnel-default"]:visible').first().click(); }, sends: /^POST \/dyn\/r6-m02\/funnel-look|^PUT \/dyn\/r6-m02\/part-looks/, asks: /button in/i,
-    read: w => ({ "the funnel has a button look": Object.keys(json(funnel(w, w.ids.funnel)?.theme_json).looks?.button ?? {}).length > 0, "the other funnel": Object.keys(json(funnel(w, w.ids.second)?.theme_json).looks?.button ?? {}).length }),
-    want: () => ({ "the funnel has a button look": true, "the other funnel": 0 }), may: may(/^leadgen_section/, /^leadgen_funnels\/1\//, AREA) },
+    at: w => `${screen("part-button")(w)}&funnel=${w.ids.funnel}`, type: async win => { await win.page.locator('[data-outline-row="part"]').nth(1).click(); await win.page.locator('[data-insp-tab-btn="Style"]:visible').first().click(); await win.page.locator('[data-insp-entry="part-button"] [data-insp-option="Soft"]:visible').first().click(); },
+    press: async win => { await win.page.locator('[data-insp-action="look-funnel-default"]:visible').first().click(); }, sends: /^POST \/dyn\/r6-m02\/funnel-look|^PUT \/dyn\/r6-m02\/part-looks|^PUT \/funnels\/[^/]+\/theme/, asks: /button in/i,
+    read: w => ({ "this funnel is Soft": /"soft"/.test(funnel(w, w.ids.funnel)!.theme_json), "the other funnel": /"soft"/.test(funnel(w, w.ids.second)!.theme_json ?? "") }),
+    want: () => ({ "this funnel is Soft": true, "the other funnel": false }), may: may(/^leadgen_section/, /^leadgen_funnels\/1\//, AREA) },
   { id: "move-into-foldout", words: "Move into a group, then Save", promise: "the text folds with the fold-out", source: "B016, B174: it folds, or a word says why not", bench: ["B016", "B174"], code: [], only: ["done"],
     before: async w => {
       await own(w, "part-foldout", content => { content.components.splice(1, 0, { type: "TextBlock", question_id: "q_flow_text", props: { role: "body", text: "Flow words" } }); });
       await live(w);
     }, at: screen("part-foldout"), type: async win => {
       const row = win.page.locator('[data-outline-qid="q_flow_text"]').first();
+      await row.locator("[data-outline-row]").first().click();
       await row.locator("summary").first().click();
       const pick = row.locator("[data-outline-move-into]").first(), options = await pick.locator("option").evaluateAll(all => all.map(o => (o as unknown as { value: string }).value));
       await pick.selectOption(options.filter(Boolean)[0]!);
@@ -359,12 +409,9 @@ export const TABLE: Line[] = [
   // The themes and the funnel's own settings --------------------------------------------------------------------------------
   { id: "theme-values", words: "Save", promise: "every changed theme value is stored at the first press", source: "B053: all stored, or the true reason", bench: ["B053"], code: ["quotes-tabs/themes.ts PUT :"], only: ["done"],
     before: async w => { await w.api("PUT", `/funnels/${w.ids.funnel}/theme`, { theme_json: { palette: { accent: "#c2571a" } } }); },
-    at: w => quote(w, "themes"), type: async (win, w) => {
+    at: w => quote(w, "themes"), type: async win => {
+      await win.page.locator('[data-theme-key="button_defaults.min_height_px"]:visible').first().fill("57");
       for (const [path, role] of ROLES) await win.page.locator(`[data-role-pick-for="theme:${path}"][data-role-pick="${role}"]:visible`).first().click();
-      const height = win.page.locator('[data-theme-key="button_defaults.min_height_px"]:visible').first();
-      await height.fill("57");
-      await height.blur();
-      await quiet(win, w);
     }, press: topSave, sends: /^PUT \/funnels\/[^/]+\/theme|^PUT \/variants/,
     read: w => { const t = json(funnel(w, w.ids.funnel)!.theme_json); return Object.fromEntries([...ROLES, ["button_defaults.min_height_px", 57] as const].map(([path]) => [path, path.split(".").reduce((o: any, k) => o?.[k], t) ?? null])); },
     want: () => Object.fromEntries([...ROLES, ["button_defaults.min_height_px", 57]]), may: may(/^leadgen_funnel(s|_variants)\//) },
@@ -399,3 +446,6 @@ export const TABLE: Line[] = [
     want: () => ({ parts: 4, "before the button": true }), may: may(/^leadgen_section/),
     visits: true, shows: async (win, w) => { const had = EMPTY_BEFORE.get(w)!; return (await seen(win)).filter(t => !had.includes(t)); }, shown: () => [] })),
 ];
+
+/** What turns visitors or money: these lines also run on their own (dyn-look-flow-money.test.ts). */
+export const MONEY = ["save-shares", "ab-template-arm", "board-add-version", "ab-badge", "second-funnel-test", "start-test", "stop-test", "publish", "publish-no-way-on", "make-draft", "deactivate-site"];
