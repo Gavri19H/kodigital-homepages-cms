@@ -73,17 +73,14 @@ for (const [role, hash] of Object.entries(unchanged)) it(`${role} keeps its shee
   expect(createHash("sha256").update(css).digest("hex")).toBe(hash);
 });
 
-const resetPadding = ["progress_row", "footer_row", "field_label"];
 const keepPadding = [
+  "progress_row", "footer_row", "field_label",
   "header_row", "pinned_bar", "popup", "back_button", "headline", "body_text", "helper_text", "legal_text",
   "big_number", "chart_label", "answer_text", "answer_picture", "answer_tick", "unit_switch", "info_card_text",
   "group_box", "review_card",
 ];
-for (const role of [...resetPadding, ...keepPadding]) {
-  const reset = resetPadding.includes(role);
-  it(`${role} ${reset ? "resets" : "keeps"} its own padding`, () => {
-    const css = lookSideCss(LOOK_SCOPE, { [role]: { "place.above": 17 } }, bp);
-    expect(css.includes("{row-gap:0!important}")).toBe(true);
-    expect(css.includes(`${open}:has(> *)){padding-top:0!important}`)).toBe(reset);
-  });
-}
+for (const role of keepPadding) it(`${role} keeps its own padding`, () => {
+  const css = lookSideCss(LOOK_SCOPE, { [role]: { "place.above": 17 } }, bp);
+  expect(css.includes("{row-gap:0!important}")).toBe(true);
+  expect(css.includes(`${open}:has(> *)){padding-top:0!important}`)).toBe(false);
+});
