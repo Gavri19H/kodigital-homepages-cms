@@ -154,7 +154,7 @@ describe("Activity in the funnel header", () => {
     const offered = form.querySelectorAll("#lg-q-activity option").map(o => o.getAttribute("value"));
     expect(offered).toEqual(["", existing, current, "__new__"]);
     const list = miniDocument(await page(db, "/admin/leadgen/quotes"));
-    expect(list.querySelectorAll('select[name="activity"] option').map(o => o.textContent)).toContain("Old trial name");
+    expect(list.querySelectorAll('[data-filter="activity"] a').map(a => a.textContent)).toContain("Old trial name");
   });
 
   it("keeps a stored activity that nothing uses any more: chosen in the header, untouched by another save", async () => {
