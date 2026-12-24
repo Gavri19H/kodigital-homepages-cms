@@ -12,6 +12,8 @@ const allStates: RoleDef = {
   states: Object.fromEntries(names.map(name => [name, `&.${name}`])),
 };
 const roles = [...ROLES, allStates];
+/** State values only the progress names have, so no other role walks them. */
+const NAMES_ONLY = ["state.picked.text_weight", "state.upcoming.text_weight"];
 
 function expected(role: RoleDef) {
   const allowed = (spec: LookSpec) => typeof spec === "string" ||
@@ -88,6 +90,15 @@ describe("check 7 v2 phase keys", () => {
     expect(checkOf("state.no_step.text_colour")).toBe(STATE_EXPECT.text_colour);
   });
 
+  it("walks the picked step names' weight on the progress names and nowhere else", () => {
+    for (const role of roles) {
+      const { keys } = phaseKeys(role);
+      // The coming steps have no selector on the role: that weight is not drawn from the look sheet, so check 7 cannot walk it.
+      expect(NAMES_ONLY.filter(key => keys.includes(key)), role.id).toEqual(role.id === "progress_label" ? [NAMES_ONLY[0]] : []);
+    }
+    expect(roleById("progress_label")!.states).not.toHaveProperty("upcoming");
+  });
+
   it("detects planted omissions and retains applicable keys even with a missing expectation", () => {
     const { ordinary, states, motion } = expected(allStates);
     const matrix = [...ordinary, ...states, ...motion];
@@ -100,7 +111,7 @@ describe("check 7 v2 phase keys", () => {
       const { keys, skipped } = phaseKeys(allStates);
       expect(skipped).toEqual([]);
       expect(missing(keys)).toEqual([]);
-      expect(keys).toHaveLength(raw.count.total! - (Object.keys(raw.values).length - ordinary.length));
+      expect(keys).toHaveLength(raw.count.total! - (Object.keys(raw.values).length - ordinary.length) - NAMES_ONLY.length);
       const dropped = ["box.visible", "state.picked.fill", "state.no_step.visible", "motion.count.in_turn"];
       expect(missing(keys.filter(key => !dropped.includes(key)))).toEqual(dropped);
     } finally { Object.assign(STATE_EXPECT, { fill }); }
