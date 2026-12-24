@@ -337,7 +337,7 @@ describe("a fixed width typed for the computer", () => {
     };
     it("nothing of its own: the template's number is drawn", async () => {
       template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn" });
-      expect(await page()).toContain('[data-frame-region="progress"]{width:430px}');
+      expect(await page()).toContain('[data-frame-region="progress"]{width:430px!important}');
     });
     it.each(["content", "full"])("%s picked, or stored in the older field", async width => {
       template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn" });
@@ -357,6 +357,66 @@ describe("a fixed width typed for the computer", () => {
     await savedTheme({ progress_row: { "size.row_width": "content" } });
     store(frameOf({ width_desktop_px: 430 }), { theme_id: THEME, engine: "dyn" });
     expect(await page()).toMatch(/width: ?430px/);
+  });
+});
+
+// REQUESTS 3787: Width on desktop draws the same number wherever it is stored, on both engines, also beside the rules of a
+// page whose content stands in the middle: those set the row to the full width.
+const WAYS = ["the funnel's older field", "the page template", "the version's page template", "a look"] as const;
+function widthAt(way: typeof WAYS[number], px: number, theme: Obj | null, beside: Obj = {}) {
+  if (way === "a look") return store(frameOf(beside), { ...theme, looks: { progress_row: { "size.width@desktop": px + "px" } } });
+  store(frameOf(way === "the funnel's older field" ? { ...beside, width_desktop_px: px } : {}), theme);
+  if (way !== "the funnel's older field") template(way === "the page template" ? "leadgen_funnels" : "leadgen_funnel_variants", { ...beside, width_desktop_px: px });
+}
+describe.each(["newer", "older"] as const)("Width on desktop, %s engine", engine => {
+  const theme = engine === "newer" ? { engine: "dyn" } : null, ways = WAYS.filter(way => engine === "newer" || way !== "a look");
+  it.each(ways)("%s: the page carries the number, strong enough for a page in the middle", async way => {
+    if (engine === "older") await olderFunnel();
+    widthAt(way, 430, theme);
+    expect(await page()).toMatch(/data-frame-region="progress"\]\{width:430px!important\}/);
+  });
+  it("typed in the editor and saved", async () => {
+    if (engine === "older") await olderFunnel();
+    store(frameOf(), theme);
+    const without = await page();
+    await save(frameOf({ width_desktop_px: 430 }));
+    expect(await page()).toMatch(/\{width:430px!important\}/);
+    await save(frameOf({ width_desktop_px: null }));
+    expect(await page() === without, "emptied").toBe(true);
+  });
+  it.skipIf(!existsSync(chromium.executablePath())).each(ways)("%s: 200, 430 and 900 on the page, in the middle and at the top, at 1280 and 390", { timeout: 120_000 }, async way => {
+    if (engine === "older") await olderFunnel();
+    const browser = await chromium.launch({ args: browserArgs });
+    try {
+      const tab = await browser.newPage({ javaScriptEnabled: false });
+      let html = "";
+      await tab.route("**/*", route => new URL(route.request().url()).pathname === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+      const drawn = async (middle: boolean) => {
+        db.prepare("UPDATE leadgen_sections SET design_overrides_json = ?").run(middle ? '{"verticalAlign":"center"}' : null);
+        html = await page();
+        expect(html.includes(' data-lg-vertical="center"'), "the content stands in the middle").toBe(middle);
+        if (engine === "older") expect(await funnelRunsDynEngine(world.DB, world.CACHE, FUNNEL)).toBe(false);
+        const out: number[] = [];
+        for (const width of [1280, 390]) {
+          await tab.setViewportSize({ width, height: 900 });
+          await tab.goto("https://b1.invalid/", { waitUntil: "load" });
+          out.push(await tab.evaluate(() => (globalThis as any).document.querySelector('[data-frame-region="progress"]').getBoundingClientRect().width));
+        }
+        return out;
+      };
+      for (const middle of [false, true]) {
+        // Content width is the page's own limit (600); beside Full width every number is drawn as typed.
+        for (const [px, width, computer] of [[200, "content", 200], [430, "content", 430], [900, "content", 600], [430, "full", 430], [900, "full", 900]] as const) {
+          db.prepare("UPDATE leadgen_funnels SET frame_template_id = NULL").run();
+          db.prepare("UPDATE leadgen_funnel_variants SET frame_template_id = NULL").run();
+          db.prepare("DELETE FROM leadgen_frame_templates").run();
+          store(frameOf({ width }), theme);
+          const [, phone] = await drawn(middle);
+          widthAt(way, px, theme, { width });
+          expect.soft(await drawn(middle), `${px} beside ${width}, ${middle ? "in the middle" : "at the top"}`).toEqual([computer, phone]);
+        }
+      }
+    } finally { await browser.close(); }
   });
 });
 

@@ -1190,13 +1190,6 @@ function sweepPage(opts: {
     problems.filter((p) => p.severity === "error"),
     `the probe frame config validates: ${JSON.stringify(problems)}`,
   ).toEqual([]);
-  if (opts.dynamicFrame) {
-    // serve.ts places the dynamic sheet before the chrome. The sticky row rules apply at every width, the row's
-    // own width on a computer only. Give the sweep one base rule per line, outside the mobile block.
-    const sheet = parseCss(dynFrameCss(frame, defaultFunnelDesign.breakpoints, tokens.design));
-    const wide = sheet.nodes.flatMap(node => node.type === "atrule" && node.params.startsWith("(min-width") ? node.nodes ?? [] : []);
-    css = [...sheet.nodes, ...wide].filter(node => node.type === "rule").join("\n") + "\n" + css;
-  }
   const sections = renderSectionComponents(opts.nodes ?? SWEEP_NODES, tokens.design as typeof defaultFunnelDesign, {
     headline_text: "Probe headline",
     subheadline_text: "Probe subheadline",
@@ -1220,6 +1213,14 @@ function sweepPage(opts: {
       contentVersion: 1,
     },
   });
+  if (opts.dynamicFrame) {
+    // serve.ts places the dynamic sheet before the chrome. The sticky row rules apply at every width; the row's own
+    // width stands in the page's markup (frame.ts), on a computer only. Give the sweep one base rule per line, outside the mobile block.
+    const sheet = parseCss(dynFrameCss(frame, defaultFunnelDesign.breakpoints, tokens.design) +
+      [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join(""));
+    const wide = sheet.nodes.flatMap(node => node.type === "atrule" && node.params.startsWith("(min-width") ? node.nodes ?? [] : []);
+    css = [...sheet.nodes, ...wide].filter(node => node.type === "rule").join("\n") + "\n" + css;
+  }
   return { css, html };
 }
 
@@ -1375,7 +1376,7 @@ const FRAME_PROBE_CONTEXT: ReadonlyArray<{
   },
   ...STICKY_ROW_PROBES.map(({ key, property, values }) => ({
     key, values, patch: { progress: { sticky: true } }, dynamicFrame: true,
-    reason: `Only the dynamic frame stylesheet sets ${property} for a visible progress row. Keep the bar sticky at both pixel values so switching stickiness cannot count as paint.`,
+    reason: `Only the frame's own rules set ${property} for a visible progress row. Keep the bar sticky at both pixel values so switching stickiness cannot count as paint.`,
   })),
   ...["progress.label_active", "progress.label_upcoming"].map(key => ({
     key, patch: { progress: { style: "dyn_sections" } },
