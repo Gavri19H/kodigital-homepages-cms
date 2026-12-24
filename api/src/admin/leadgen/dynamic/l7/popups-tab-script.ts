@@ -518,6 +518,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     });
   }
 
+  var tag; // the rules as this tab shows them
   save.addEventListener('click', function () {
     if (save.disabled) return;
     readCondition();
@@ -526,11 +527,12 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
     fetch(url, {
-      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {
       if (response.ok) {
         cleanRules = sent;
+        tag = response.headers.get('ETag');
         closeCondition();
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
@@ -543,6 +545,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   setBusy(true);
   fetch(url).then(function (response) {
     if (!response.ok) throw new Error();
+    tag = response.headers.get('ETag');
     return response.json();
   }).then(function (settings) {
     data = settings;

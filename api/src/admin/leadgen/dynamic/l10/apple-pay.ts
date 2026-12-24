@@ -1,6 +1,7 @@
 import { APPLE_PAY_FILE_PATH, FILE_CONTENT_TYPE } from "../../../../public/leadgen/dynamic/l10/server/site-file";
 import { escapeHtml } from "../../../templates/layout";
 import type { AdminContext } from "../../offers-handlers";
+import { guardRecord, recordTag, tagStored } from "../../record-etag";
 import { branding, leadgenPageShell, useInspectorV2, type UiContext } from "../../ui";
 
 const maxFileLength = 20_000;
@@ -32,8 +33,13 @@ async function readSiteFiles(db: D1Database) {
   return { path: APPLE_PAY_FILE_PATH, body: file?.body ?? "", sites: Array.from(sites.values()) };
 }
 
+const fileTag = (files: Awaited<ReturnType<typeof readSiteFiles>>) =>
+  JSON.stringify([files.body, files.sites.filter(site => site.enabled).map(site => site.siteId).sort()]);
+
 export async function getSiteFiles(c: AdminContext): Promise<Response> {
-  return c.json(await readSiteFiles(c.env.DB));
+  const files = await readSiteFiles(c.env.DB);
+  await tagStored(c, fileTag(files));
+  return c.json(files);
 }
 
 export async function saveSiteFiles(c: AdminContext): Promise<Response> {
@@ -46,6 +52,8 @@ export async function saveSiteFiles(c: AdminContext): Promise<Response> {
   }
   const selection = JSON.stringify(input.site_ids);
   const db = c.env.DB;
+  const guarded = await guardRecord(c, fileTag(await readSiteFiles(db)));
+  if (guarded instanceof Response) return guarded;
   // Check the site directory in the same transaction as both writes. If any
   // selection has disappeared, neither the upsert nor the deletion may run.
   const selectedSites = `
@@ -66,6 +74,7 @@ export async function saveSiteFiles(c: AdminContext): Promise<Response> {
   if (input.site_ids.length > 0 && upsert!.meta.changes === 0) {
     return c.json({ error: "A selected site no longer exists. Refresh the page and try again." }, 400);
   }
+  await tagStored(c, fileTag(await readSiteFiles(db)));
   return c.json({ saved: true });
 }
 
@@ -102,10 +111,10 @@ const scripts = (builder: boolean) => String.raw`
     ` : ""}save.disabled = true;
     status.textContent = 'Saving...';
     fetch(form.getAttribute('action'), {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': form.getAttribute('data-tag') || '*' },
       body: JSON.stringify({ body: body, site_ids: selected })
     }).then(function (res) {
-      if (res.ok) { savedBody = body; ${builder ? "savedSites = JSON.stringify(selected); " : ""}status.textContent = 'Saved'; return; }
+      if (res.ok) { form.setAttribute('data-tag', res.headers && res.headers.get('ETag') || ''); savedBody = body; ${builder ? "savedSites = JSON.stringify(selected); " : ""}status.textContent = 'Saved'; return; }
       return res.json().then(function (reply) {
         status.textContent = typeof reply.error === 'string' ? reply.error : failed;
       });
@@ -117,7 +126,8 @@ const scripts = (builder: boolean) => String.raw`
 `;
 
 export async function applePayPage(c: UiContext): Promise<Response> {
-  const { body, sites } = await readSiteFiles(c.env.DB);
+  const files = await readSiteFiles(c.env.DB);
+  const { body, sites } = files;
   const choices = sites.map(site => {
     const aliases = site.hosts.slice(1).map(host => escapeHtml(host));
     return `<div><label><input type="checkbox" name="site_ids" value="${escapeHtml(site.siteId)}"${site.enabled ? " checked" : ""}> Serve on ${escapeHtml(site.hosts[0])}</label>${aliases.length ? ` <small>Also serves ${aliases.join(", ")}</small>` : ""}</div>`;
@@ -128,7 +138,7 @@ export async function applePayPage(c: UiContext): Promise<Response> {
   const content = `<section class="card">
     <h1>Apple Pay domain file</h1>
     <p>Stripe gives this file when you add a domain for Apple Pay. Paste it here and pick the sites that should serve it.</p>
-    <form id="l10-apple-pay" method="post" action="/api/admin/leadgen/dyn/l10/site-files">
+    <form id="l10-apple-pay" data-tag="${escapeHtml(await recordTag(fileTag(files)))}" method="post" action="/api/admin/leadgen/dyn/l10/site-files">
       <div class="form-group"><label class="form-label" for="l10-file-text">File text from Stripe</label>
         <textarea class="form-textarea" id="l10-file-text" name="body" maxlength="${maxFileLength}" required>
 ${textareaBody}</textarea></div>
