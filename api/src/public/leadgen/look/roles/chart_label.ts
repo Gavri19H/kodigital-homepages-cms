@@ -40,8 +40,12 @@ export const role: RoleDef = {
     { part: "part-bars-chart", selector: "div[data-lg-dyn-bars]" },
     { part: "part-bars-chart", selector: count("bars") },
     { part: "part-bars-chart", selector: "div[data-lg-dyn-message]" },
-    { part: "part-scale", selector: "div[data-lg-dyn-scale-ticks] > span" },
-    { part: "part-scale", selector: "div[data-lg-dyn-scale-zone]" },
+    // Ticks sit at coordinates on the track. Zone names share one row beneath them.
+    { part: "part-scale", selector: "div[data-lg-dyn-scale-ticks] > span",
+      only: ["box.visible", "text.font", "text.size", "text.scale", "text.weight", "text.colour", "text.letter_spacing",
+        "text.line_height", "text.align", "text.case", "text.italic", "text.decoration", "text.smoothing",
+        "place.offset_x", "place.offset_y"] },
+    { part: "part-scale", selector: "div[data-lg-dyn-scale-zone]", list: "div[data-lg-dyn-scale-labels]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-pill]" },
     // renderCardPanel (components/presets.ts) can hold a scale whose marker label is drawn by drawMarker (l6/client/scale.ts).
     { part: "part-card", selector: "div[data-lg-dyn-scale-pill]", within: "info_card" },
@@ -61,7 +65,9 @@ export const role: RoleDef = {
     { part: "part-loading-steps", selector: "span[data-lg-step-status]" },
     // CR-S3-3 (S2 answer): the chart host too, where css.ts writes --lg-dyn-visuals-labels for the drawers to read.
     ...(["line", "bars", "scale", "cycle", "ring"] as const).map(kind =>
-      ({ part: `part-${kind === "ring" ? "ring-loader" : kind === "line" || kind === "bars" ? `${kind}-chart` : kind}`, selector: `div.lg-dyn-visual--${kind}` })),
+      ({ part: `part-${kind === "ring" ? "ring-loader" : kind === "line" || kind === "bars" ? `${kind}-chart` : kind}`, selector: `div.lg-dyn-visual--${kind}`,
+        // The scale host holds the whole track. Its size belongs to the drawing.
+        ...(kind === "scale" && { only: ["text.colour"] }) })),
   ],
   states: {
     picked: '&[aria-selected="true"]',
