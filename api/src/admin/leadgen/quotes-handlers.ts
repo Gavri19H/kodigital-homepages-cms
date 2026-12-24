@@ -58,6 +58,7 @@ import {
   // section composition. No query is duplicated here.
   dedupeSharedFirstPage,
   loadSharedPages,
+  resolvePagePlan,
   sectionsFromPages,
   // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge
   // composeResolvedBundle (resolver.ts) uses to find a footer's picked
@@ -6745,7 +6746,8 @@ async function composedVariantPreviewResponse(
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
   // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
   // scripts followed the hidden second one, so an answer's message lost its own look.
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
+  const visitorPages = dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length);
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages(visitorPages).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
@@ -6860,6 +6862,13 @@ async function composedVariantPreviewResponse(
     if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
+    // A visitor's page counts pages: questions stored on one page share its number, and a place with several candidates shows one.
+    const now = new Date();
+    const { winners } = resolvePagePlan(visitorPages, { hour: now.getUTCHours(), weekday: now.getUTCDay() }, "");
+    payload.play_pages = visitorPages.map(page => page.slots.filter(slot => slot.candidates.length).map(slot => ({
+      shown: winners.find(won => won.page_id === page.public_id && won.slot_id === slot.id)!.section_public_id,
+      others: slot.candidates.map(one => one.section.public_id),
+    }))).filter(slots => slots.length);
     if (preview.pageMargin) payload.page_margin = true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the

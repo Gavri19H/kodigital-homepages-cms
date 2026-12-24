@@ -356,7 +356,7 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
 
 /** The played screens' place among all the funnel's screens decides the progress row and Back, as for a visitor who walked there:
  *  one screen shown alone (Preview), or Play from a later screen. */
-export function placeAloneScreen(before: number, after: number, alone = true): void {
+export function placeAloneScreen(pageOf: number[], total: number, alone = true): void {
   // The played document runs this source: its global object is the window.
   // Element here is the worker's own type, not a browser's: it knows attributes only.
   type Row = Element & { hidden: boolean; style: { width: string }; textContent: string | null; querySelector(q: string): Row | null; querySelectorAll(q: string): ArrayLike<Row> };
@@ -379,11 +379,11 @@ export function placeAloneScreen(before: number, after: number, alone = true): v
     else if (!bar) el.textContent = text;
   };
   if (!runtime) {
-    // The older engine calls nobody. It writes the total on each row after every change: count the other screens in then.
+    // The older engine calls nobody. It writes the total on each row after every change: write the page's number over it.
     addEventListener("DOMContentLoaded", () => Array.from(document.querySelectorAll("[data-lg-progress]")).forEach(row => {
       const count = () => {
-        const total = Number(row.getAttribute("data-lg-progress-total"));
-        if (total) paint(row, Number(row.getAttribute("data-lg-progress-current")) + before, total + before + after);
+        const now = pageOf[Number(row.getAttribute("data-lg-progress-current")) - 1];
+        if (now) paint(row, now, total);
         watch.takeRecords();
       };
       const watch = new MutationObserver(count);
@@ -392,12 +392,16 @@ export function placeAloneScreen(before: number, after: number, alone = true): v
     }));
     return;
   }
+  let engine: { current(): number };
   runtime.register("play-alone", {
+    boot(api: { current(): number }) { engine = api; },
     // The engine writes Back and then the progress rows after every change; it calls this for each row it wrote.
-    progress(index: number, total: number, el: Row) {
+    progress(_index: number, _total: number, el: Row) {
+      const now = pageOf[engine.current()];
+      if (!now) return;
       // In Play a still picture of Back stands there until the person has a screen to go back to (assemble).
-      if (before && alone) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
-      paint(el, index + 1 + before, total + before + after);
+      if (now > 1 && alone) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
+      paint(el, now, total);
       return true;
     },
   });
@@ -857,7 +861,7 @@ export const module: StudioModule = {
     });
     // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
     // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
-    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin) {
+    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin, place) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
       doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:' + (pageMargin ? '8px' : '0') + ';overflow-wrap:anywhere}' + (screenCss || '');
@@ -911,7 +915,7 @@ export const module: StudioModule = {
           var counter = quote.progress && quote.progress.counter;
           if (counter && counter.place === 'header' && counter.start_offset === undefined) counter.start_offset = 0;
         }
-        var back = before.length && frame.querySelector('.lg-frame-back');
+        var back = place.pages[0] > 1 && frame.querySelector('.lg-frame-back');
         if (back) {
           var button = back.querySelector('[data-lg-back]');
           var still = doc.createElement('span');
@@ -941,12 +945,19 @@ export const module: StudioModule = {
         placeholder.parentNode.replaceChild(mount, placeholder);
         // Every area of the frame, in the visitor page's order.
         Array.from(frame.children).forEach(function (child) { shell.appendChild(child); });
-        // The engine counts only the screens it plays. An area for certain screens keeps its place among all of them.
+        // The engine counts the screens it plays, one by one. An area for certain pages is written over to the played screens on those pages.
         Array.prototype.forEach.call(shell.querySelectorAll('[data-show-on],[data-frame-pages]'), function (area) {
-          var on = area.getAttribute('data-show-on');
-          if ((on === 'first' && before.length) || (on === 'final' && after && after.length)) return area.parentNode.removeChild(area);
-          var pages = !on && area.getAttribute('data-frame-pages');
-          if (pages) area.setAttribute('data-frame-pages', pages.replace(/\\d+/g, function (page) { return Math.max(0, page - before.length); }));
+          var on = area.getAttribute('data-show-on'), numbers = (area.getAttribute('data-frame-pages') || '').match(/\\d+/g) || [];
+          if (on && on !== 'first' && on !== 'final') return;
+          var shown = place.pages.map(function (page, index) {
+            return (on === 'first' ? page === 1 : on === 'final' ? page === place.total : area.getAttribute('data-frame-pages')[0] === 'r'
+              ? page >= numbers[0] && page <= numbers[1] : numbers.indexOf(String(page)) !== -1) ? index + 1 : 0;
+          }).filter(Boolean);
+          if (!shown.length) return area.parentNode.removeChild(area);
+          // The last screen alone: the engine's own word for it, which also holds for the offers behind it.
+          if (on === 'final' && shown[0] === place.pages.length) return;
+          area.removeAttribute('data-show-on');
+          area.setAttribute('data-frame-pages', 'list:' + shown.join(','));
         });
         ['l1', 'l6-text', 'l6-progress'].forEach(addPack);
       }
@@ -963,7 +974,7 @@ export const module: StudioModule = {
       }
       function placeScreens() {
         var place = doc.createElement('script');
-        place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + before.length + ',' + (after ? after.length : 0) + ',' + !!after + ');';
+        place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + JSON.stringify(place.pages) + ',' + place.total + ',' + !!place.alone + ');';
         doc.body.appendChild(place);
       }
       if (dynamicEngine) {
@@ -981,9 +992,9 @@ export const module: StudioModule = {
         }
         if (after) first.config.preview_progress_after = after;
         // Also before the packs: a header counter with numbers of its own writes over it.
-        if (after || (framePreview && before.length)) placeScreens();
+        if (framePreview && place.own) placeScreens();
         packs.forEach(function (tag) { doc.body.appendChild(tag); });
-      } else if (framePreview && (before.length || after)) placeScreens();
+      } else if (framePreview && place.own) placeScreens();
       doc.getElementById('lg-config').textContent = JSON.stringify(first.config).replace(/</g, '\\\\u003c');
       var bridge = doc.createElement('script');
       bridge.textContent = ${jsonForScriptTag(freezeScreen)};
@@ -1134,7 +1145,7 @@ export const module: StudioModule = {
             var current = loaded[0], quote = {};
             // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
             if (loaded[1]) quote.popups = { rules: [loaded[1]] };
-            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample');
+            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample', false, { pages: [1], total: 1 });
           });
       } else {
         result = (options.variant ? Promise.resolve(options.variant) : selectedVariant(funnel, editedId, signal)).then(function (variant) {
@@ -1155,14 +1166,29 @@ export const module: StudioModule = {
           var ids = sections.filter(function (s) {
             return (s.section_public_id === editedId ? draft.display_mode : s.display_mode) !== 'popup';
           }).map(function (s) { return s.section_public_id; });
+          // One screen for each place of a page: the edited one where it stands, else the one a visitor gets there.
+          var all = ids, pageOf = {}, total = 0;
+          if (reply.play_pages) {
+            ids = [];
+            reply.play_pages.forEach(function (slots) {
+              slots = slots.map(function (slot) { return slot.others.indexOf(editedId) !== -1 ? editedId : slot.shown; })
+                .filter(function (id) { return all.indexOf(id) !== -1 && ids.indexOf(id) === -1; });
+              if (slots.length) total++;
+              slots.forEach(function (id) { pageOf[id] = total; ids.push(id); });
+            });
+          }
           var before = [], after;
           if (!fromStart) {
             var at = ids.indexOf(editedId);
-            if (at >= 0 && options.alone) after = ids.slice(at + 1);
-            if (at > 0) before = ids.slice(0, at);
+            // The header's own counter counts every stored screen, on the visitor's page too.
+            if (at >= 0 && options.alone) after = all.slice(all.indexOf(editedId) + 1);
+            if (at > 0) before = all.slice(0, all.indexOf(editedId));
             ids = at < 0 || options.alone ? [editedId] : ids.slice(at);
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
+          var place = { pages: ids.map(function (id) { return pageOf[id] || 1; }), total: total || 1, alone: options.alone };
+          // The engine's own count is right when every page holds one screen and all of them are played.
+          place.own = place.total !== ids.length || place.pages.some(function (page, index) { return page !== index + 1; });
           var quoteId = encodeURIComponent(reply.config.quote_id);
           return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
             read('/dyn/l1/variables?quote_id=' + quoteId, signal),
@@ -1257,7 +1283,7 @@ export const module: StudioModule = {
                 if (signal.aborted) return;
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
                   reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css, mode === 'sample' && !options.alone,
-                  reply.page_margin && (!frameToggle || frameToggle.checked));
+                  reply.page_margin && (!frameToggle || frameToggle.checked), place);
               });
             });
           });

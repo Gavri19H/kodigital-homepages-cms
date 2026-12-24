@@ -52,7 +52,9 @@ export async function startBoth({ cars = false } = {}) {
     const editor = url.origin === EDITOR && url.pathname.includes("/admin/leadgen/");
     // The theme's fonts and the runtime have the same address on both hosts; without them the editor draws a stand-in font.
     const runtime = [EDITOR, VISITOR].includes(url.origin) && url.pathname.startsWith("/lg/runtime/");
-    if (!editor && !runtime && !(url.origin === VISITOR && url.pathname === "/lg")) return route.abort();
+    // The start of a visit brings the page plan: which questions share a page, and which one a place with several shows.
+    const visit = url.origin === VISITOR && ["/lg", "/lg/attempt"].includes(url.pathname);
+    if (!editor && !runtime && !visit) return route.abort();
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
     const res = editor
