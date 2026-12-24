@@ -1,8 +1,8 @@
 // A restore (the undo of a batch) sends both stored texts of a funnel at once. It refuses in a sentence what the theme
 // save refuses, and what is stored stays as it was, byte for byte. A fault that was stored already never stops an undo.
 import { describe, expect, it } from "vitest";
-import { bytes, call, db, funnelTheme, pair, putTheme, restore, sentences } from "./helpers/dyn-look-d2-saves";
-import { FUNNEL } from "./helpers/dyn-look-s6-apply";
+import { bytes, call, db, funnelTheme, LG, pair, putTheme, restore, sentences } from "./helpers/dyn-look-d2-saves";
+import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
 
 // P01-REG-RESTORE-CHECKS: "the restore route refuses what the theme route refuses".
 describe("a restore is checked like the theme save", () => {
@@ -58,6 +58,49 @@ describe("a restore is checked like the theme save", () => {
     const reply = await restore(text);
     expect([reply.status, sentences(reply)]).toEqual([200, ""]);
     expect(pair().theme_json).toBe(text);
+  });
+
+  // The first own setting of a funnel whose saved theme was deleted replaces that reference (C-34). It draws as no theme
+  // before and after, so the undo brings the text back.
+  it.each([
+    ["alone", {}],
+    ["with own looks beside it", { looks: { headline: { "text.size": 30 } } }],
+    ["with an own value beside it", { typography: { base_px: 18 } }],
+  ])("a deleted saved theme %s comes back with the undo of an own setting", async (_name, more) => {
+    const text = JSON.stringify({ theme_id: "thm_gone", engine: "dyn", ...more });
+    for (const later of [undefined, { looks: { sub_line: { "text.size": 18 } } }, { dyn: { shape: null } }]) {
+      putTheme(text);
+      expect((await call("PUT", funnelTheme, { dyn: { shape: { corners: "soft" } } })).status).toBe(200);
+      if (later) expect((await call("PUT", funnelTheme, later)).status).toBe(200);
+      expect(JSON.parse(pair().theme_json!).theme_id).toBeUndefined();
+      const reply = await restore(text);
+      expect([reply.status, sentences(reply)]).toEqual([200, ""]);
+      expect(pair().theme_json).toBe(text);
+    }
+  });
+
+  it("a batch over a deleted saved theme leaves nothing behind when a later save fails", async () => {
+    putTheme({ theme_id: "thm_gone", engine: "dyn", looks: { headline: { "text.size": 30 } } });
+    const before = bytes(), { frame_config_json, theme_json } = pair();
+    expect((await call("PUT", funnelTheme, { dyn: { shape: { corners: "soft" } }, looks: { headline: { "text.size": 31 } } })).status).toBe(200);
+    expect((await call("PATCH", `${LG}/sections/${SEC.a}`, { content_json: { components: [{ type: "NoSuchPart", question_id: "x" }] } })).status).toBe(400);
+    expect((await restore(theme_json, frame_config_json)).status).toBe(200);
+    expect(bytes()).toEqual(before);
+  });
+
+  // These undos would bring the bad value itself back over a good one: refused in a sentence, both texts as they were.
+  it.each([
+    ["another saved theme picked over a deleted one", { theme_id: "thm_gone", engine: "dyn" }, { theme_id: "sample", engine: "dyn" }, "Theme 'thm_gone' does not exist."],
+    ["an own value outside its range replaced", { theme_id: "sample", engine: "dyn", typography: { base_px: 99 } },
+      { theme_id: "sample", engine: "dyn", typography: { base_px: 18 } }, "between 10 and 24"],
+    ["an old row placement cleared", { engine: "dyn", looks: { slot: { "place.row": "own" } } }, { engine: "dyn" }, "Set row placement on the part itself."],
+  ])("%s: the undo is refused and stores nothing, not even the frame", async (_name, was, now, sentence) => {
+    putTheme(now);
+    const before = bytes();
+    const reply = await restore(was, '{"template":"centered"}');
+    expect(reply.status).toBe(400);
+    expect(sentences(reply)).toContain(sentence);
+    expect(bytes()).toEqual(before);
   });
 
   it("a frame or theme text that stays as stored is not judged again", async () => {

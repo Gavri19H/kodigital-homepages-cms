@@ -3,7 +3,6 @@ import { afterAll, expect, it } from "vitest";
 import { checkOf } from "../scripts/dyn-look/check7";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { drawPlace, saveLook, setup, teardown } from "./helpers/dyn-look-check7-pages";
-import { call } from "./helpers/dyn-look-editor-save";
 import { parseHtml } from "./helpers/mini-dom";
 
 afterAll(teardown);
@@ -51,18 +50,26 @@ it("saves each slot row choice on the part and draws width and bleed outside the
   const id = children(card)[0]!.question_id;
   const read = (html: string) => drawing(html, id);
 
-  // Plant both old conditions on an isolated visitor input and use the actual theme PATCH.
+  // Plant both old conditions on an isolated visitor input. No save gives a theme a row placement (OL-47), so the theme
+  // holds it as stored before that rule.
   const old = structuredClone(stage.input);
   const section = old.sections.find(s => s.section.id === card.id)!.section;
   const content = JSON.parse(section.content_json) as LeadgenSectionContent;
   for (const child of content.components[1]!.children!) child.layout = { row: "pair", mobile: "keep" };
   section.content_json = JSON.stringify(content);
   const look = { "place.row": "with_next" };
-  const response = await call(h, "PATCH", `/themes/${encodeURIComponent(h.themeId)}`, { looks: { slot: look } });
-  expect(response.status).toBe(200);
-  const theme = JSON.parse(h.store.get("lg-funnel-themes")!)[h.themeId];
-  expect(theme.looks.slot).toEqual(look);
+  const themes = JSON.parse(h.store.get("lg-funnel-themes")!);
+  const plain = themes[h.themeId];
+  const theme = { ...plain, looks: { ...plain.looks, slot: look } };
   expect(read(h.today.page(old, theme)).kind).toBe("slots kept side by side");
+
+  // "Save as new" leaves such a value out (themes-handlers looksForCopy): the visitor page is the same without it.
+  for (const input of [old, stage.input]) for (const key of ["place.row", "place.row@desktop", "place.row@phone"]) {
+    for (const choice of ["own", "with_next", "with_next_keep"]) {
+      const stored = { ...plain, looks: { ...plain.looks, slot: { [key]: choice } } };
+      expect(h.today.page(input, stored) === h.today.page(input, plain), `${key} ${choice}`).toBe(true);
+    }
+  }
 
   const baseline = read(await drawPlace(h, "page", h.record, "slot"));
   expect(children(card).map(n => n.layout)).toEqual([{ row: "pair" }, { row: "pair" }]);

@@ -45,6 +45,7 @@ import {
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { validateLook, type Looks } from "../../public/leadgen/look";
+import { isPartOnly, saveIssues } from "../../public/leadgen/look/shape";
 import { engineSwitchRefusal } from "../../public/leadgen/look/engine-guard";
 import {
   LEADGEN_THEMES_KV_KEY,
@@ -249,7 +250,7 @@ export function mergeLooks(
     set[role] = isRecord(values)
       ? Object.fromEntries(Object.entries(values).filter(([key, v]) => v !== null && !(isRecord(old) && same(v, old[key])))) : values;
   }
-  for (const issue of validateLook(set, where)) {
+  for (const issue of saveIssues(validateLook(set, where), set, where)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   const merged: Record<string, unknown> = { ...stored };
@@ -269,6 +270,18 @@ export function mergeLooks(
     }
   }
   return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
+}
+
+/** Looks for a new theme made from stored ones. A row placement stored on a theme or funnel before OL-47 is left out: no
+ *  page draws it from there (dyn-look-slot-row-check7), and a new theme may not store it. */
+export function looksForCopy(looks: unknown): Looks | undefined {
+  if (!isRecord(looks)) return;
+  const copy: Record<string, unknown> = {};
+  for (const [role, values] of Object.entries(looks)) {
+    const kept = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([key]) => !isPartOnly(role, key))) : values;
+    if (!isRecord(kept) || Object.keys(kept).length || !Object.keys(values as object).length) copy[role] = kept;
+  }
+  return Object.keys(copy).length ? (copy as Looks) : undefined;
 }
 
 // Validate a create/update BODY (id is assigned/kept separately — never part
@@ -756,6 +769,10 @@ export async function getThemeHandler(c: AdminContext): Promise<Response> {
 export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  if (typeof body.id === "string" && isRecord(body.looks)) {
+    body.looks = looksForCopy(body.looks);
+    if (body.looks === undefined) delete body.looks;
+  }
   const { value, errors } = validateThemeBody(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 

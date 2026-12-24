@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { stateToken } from "../src/admin/leadgen/looks-move/token";
 import { checkLookKeys, validateLook, type Looks } from "../src/public/leadgen/look/shape";
-import { bytes, call, db, funnelTheme, LG, pair, putSaved, putTheme, restore, saved, savedTheme, sentences } from "./helpers/dyn-look-d2-saves";
+import { bytes, call, db, funnelTheme, LG, pair, putSaved, putTheme, restore, saved, savedTheme, sentences, store } from "./helpers/dyn-look-d2-saves";
 import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
 
 const rowOnly = "Set row placement on the part itself.";
@@ -75,6 +75,31 @@ describe("row placement on a theme or a funnel", () => {
     expect((await call("PATCH", savedTheme, { looks: { slot: { "place.row": null } } })).body.item?.looks?.slot).toBeUndefined();
     expect((await call("PUT", funnelTheme, { looks: { slot: { "place.row": null } } })).status).toBe(200);
     expect(JSON.parse(pair().theme_json!)).toEqual({ engine: "dyn", looks: { headline: { "text.size": 34 } } });
+  });
+});
+
+// "Save as new" and Duplicate send the whole stored record. dyn-look-slot-row-check7 proves that no page draws the key.
+describe("a new theme made from a record with an old row placement", () => {
+  const old = { "place.row": "own", "place.row@phone": "with_next" };
+  it.each([
+    ["is the only look", { slot: old }, undefined],
+    ["stands beside others", { slot: { ...old, "box.pad.top": 3 }, headline: { "text.size": 31 } }, { slot: { "box.pad.top": 3 }, headline: { "text.size": 31 } }],
+  ])("leaves it out when it %s", async (_name, looks, kept) => {
+    putSaved({ looks });
+    putTheme({ theme_id: "sample", engine: "dyn" });
+    const source = store.get("lg-funnel-themes");
+    const reply = await call("POST", `${LG}/themes`, { ...saved, looks, name: "Copy" });
+    expect([reply.status, sentences(reply)]).toEqual([201, ""]);
+    expect(reply.body.item.looks).toEqual(kept);
+    expect(JSON.parse(store.get("lg-funnel-themes")!).sample).toEqual(JSON.parse(source!).sample);
+  });
+
+  it("leaves it out of what a funnel offers to save as new", async () => {
+    putSaved({ looks: { slot: old } });
+    putTheme({ theme_id: "sample", engine: "dyn", looks: { slot: { "place.row": "own" }, headline: { "text.size": 31 } } });
+    const { as_new_theme: next } = (await call("GET", funnelTheme)).body;
+    expect(next.record.looks).toEqual({ headline: { "text.size": 31 } });
+    expect((await call("POST", `${LG}/themes`, { ...next.record, name: "Copy" })).body.item?.looks).toEqual({ headline: { "text.size": 31 } });
   });
 });
 

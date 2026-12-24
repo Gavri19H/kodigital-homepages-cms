@@ -53,7 +53,7 @@ import { stateToken } from "./looks-move/token";
 // "theme_id must exist in the store" check (theme.ts's validateTheme stays
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
-import { getThemeRecord, mergeLooks, mergeThemeDyn, ownValueWords, themeRecordExists, validateThemeBody } from "./themes-handlers";
+import { getThemeRecord, looksForCopy, mergeLooks, mergeThemeDyn, ownValueWords, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
 import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
@@ -557,7 +557,7 @@ async function asNewTheme(cache: KVNamespace, saved: Record<string, unknown> | n
   if (!Object.keys(own).length && !left.size && funnelOwnThemeValues(saved) === null) return;
   const themeId = saved?.["theme_id"];
   const record = typeof themeId === "string" ? await getThemeRecord(cache, themeId) : null;
-  const looks = mergeThemeLooks(record?.looks, own as Looks);
+  const looks = looksForCopy(mergeThemeLooks(record?.looks, own as Looks));
   return { looks, left: [...left], ...(record && { record: { ...withFunnelOwnValues(record, saved), looks } }) };
 }
 
@@ -764,6 +764,11 @@ async function restoredThemeRefusal(c: AdminContext, sent: Record<string, unknow
       : sent["dyn"], undefined, fields);
   }
   if (Object.keys(fields).length) return c.json({ error: "Validation failed", fields }, 400);
+  // The first own setting of a funnel whose saved theme was deleted replaces that reference (prepareFunnelOwnDyn), and the
+  // undo of it brings the reference back. It draws as no theme, before and after. A funnel with a saved theme or own colours,
+  // fonts or controls now never gets a deleted one.
+  if (isThemeIdRef(validation.theme) && Object.keys(stored ?? {}).every(key => key === "dyn" || key === "looks" || key === "engine")
+      && !await themeRecordExists(c.env.CACHE, validation.theme.theme_id)) return;
   if (isThemeIdRef(validation.theme) && !(sent["theme_id"] === stored?.["theme_id"] && same(funnelOwnThemeValues(sent), funnelOwnThemeValues(stored)))) {
     return savedThemeRefusal(c, validation.theme.theme_id, sent);
   }
