@@ -108,6 +108,7 @@ import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
+import { endSlot } from "./studio/end-slot";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
 import { module as preview } from "./studio/preview";
@@ -8022,7 +8023,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
   // (5th param, optional, m2): shallow-merged onto the new node's props
   // BEFORE afterModelChange — the Divider tile's variant:"line" is the first
   // consumer.
-  function addComponentAt(type, parentQid, index, childTypes, defaultProps) {
+  function addComponentAt(type, parentQid, index, childTypes, defaultProps) {${inspector ? `
+    var endSlotOf = ${embedFn(endSlot)};` : ""}
     // §5.2: at most ONE bound node per bind value — a second insert is refused
     // with the exact palette tooltip copy (the palette item is also disabled;
     // this guard covers drag-drop and container drops too).
@@ -8066,8 +8068,15 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
         if (Object.prototype.hasOwnProperty.call(defaultProps, dpKey)) { node.props[dpKey] = defaultProps[dpKey]; }
       }
     }
-    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;
-    target.splice(at, 0, node);
+    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;${inspector ? `
+    if (typeof index !== 'number') {
+      // No exact place was named: before the button that ends the screen (or the group), not behind it.
+      var holds = isContainerType(type) || typeMeta(type).question_group === true;
+      var slot = endSlotOf(target, parentQid ? ref.node : null, parentQid ? 0 : holds ? MAX_DEPTH - depth : MAX_DEPTH);
+      target = slot.list; at = slot.index;
+    }` : ""}
+    target.splice(at, 0, node);${inspector ? `
+    if (typeof showAddedQid !== 'undefined') { showAddedQid = node.question_id; }` : ""}
     afterModelChange();
     return node;
   }
@@ -10434,7 +10443,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       reopenAnchorEl = selEl;
       if (typeof keepReopenAnchor !== 'undefined') { keepReopenAnchor(); }
     }
-    if (typeof centerCanvasSelection !== 'undefined') { centerCanvasSelection(selAny, selectedQuestionId); }
+${inspector ? `    if (typeof showAddedQid !== 'undefined' && showAddedQid && selAny && showAddedQid === selectedQuestionId && selAny.scrollIntoView) {
+      showAddedQid = null;
+      selAny.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (typeof reopenAnchorEl !== 'undefined') { reopenAnchorEl = selAny; } // pictures above it may still load
+    }
+` : ""}    if (typeof centerCanvasSelection !== 'undefined') { centerCanvasSelection(selAny, selectedQuestionId); }
     // R2 P8 M6/R4: the canvas now paints the RESTING state, so a question a
     // dependency hides is not on it. Keep it reachable to AUTHOR — outside the
     // previewed surface (see updateCanvasHiddenList). typeof-guarded like
@@ -10924,7 +10938,9 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   }` : ""}
   // Set at boot when the link reopened a question: the first canvas paint
   // that shows it scrolls it into view (review m3).
-  var reopenScrollPending = false;
+  var reopenScrollPending = false;${inspector ? `
+  // A part that was just added is brought into view by the first canvas paint that shows it.
+  var showAddedQid = null;` : ""}
   // review 8 F8-3: that scroll runs on the first paint, but the frame's
   // pictures finish loading after it, and each one above the question pushed
   // the question down (on a phone, off the screen). Until the operator first
@@ -18379,7 +18395,12 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         var sref = findRef(selectedQuestionId);
         if (sref && !sref.parent) { gridAt = sref.index + 1; }
       }
-      list.splice(gridAt, 0, grid);
+${inspector ? `      if (gridAt === list.length) {
+        var endSlotOf = ${embedFn(endSlot)}, slot = endSlotOf(list, null, MAX_DEPTH - 1);
+        list = slot.list; gridAt = slot.index;
+      }
+      if (typeof showAddedQid !== 'undefined') { showAddedQid = focusQid; }
+` : ""}      list.splice(gridAt, 0, grid);
     }
     target.splice(at, 0, q1, q2);
     afterModelChange();
@@ -22560,7 +22581,7 @@ ${inspector ? "" : `
   if (reopenScrollPending) {
     try { if (window.history && 'scrollRestoration' in window.history) { window.history.scrollRestoration = 'manual'; } } catch (eScroll) { /* keep the browser's */ }
     releaseReopenAnchorOnTouch(document);
-  }
+  }${inspector ? " else { releaseReopenAnchorOnTouch(document); }" : ""}
   selectComponent(reopenedSelectionId() || findDefaultSelectionId());
   // OWNER 2026-09-28 (open item 1, review F3): on a phone the canvas opens in
   // the Mobile preview; the 1280 desktop frame is mostly off a 375 screen.
