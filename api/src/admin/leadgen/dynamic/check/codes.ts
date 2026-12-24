@@ -7,6 +7,7 @@ import { parseVarRef, SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/s
 import { ENTRY_KNOWN_ROUTING_FIELDS } from "../../../../leadgen/rule-checkpoint";
 import { collectKnownAnswerFields } from "../../../../public/leadgen/components/content-schema";
 import { parseJsonColumn } from "../../offers-handlers";
+import { NO_DATE_PREFIX } from "../../../../public/leadgen/dynamic/l1/no-date";
 import { questionRuleFields } from "../../rule-fields";
 import { isRecord } from "./traps";
 import { walkNodes, type CheckRule, type CheckModel, type CheckContext, type CheckFinding, type CheckNode, type CheckScreen } from "./traps";
@@ -286,7 +287,9 @@ export const unknownValues: CheckRule = async (model, ctx) => {
     if (findings.has(key)) continue;
     const tab = site.context === "text" ? "content" : "show when";
     findings.set(key, { rule: "unknown_value", level: "block", key,
-      message: `“${ref}” is not a known value in the ${site.context}`,
+      message: ref.startsWith(NO_DATE_PREFIX)
+        ? "A rule reads “No specific date”, but its date question is gone or no longer offers that answer. Choose another field for the rule, or switch the answer on again."
+        : `“${ref}” is not a known value in the ${site.context}`,
       ...(site.section && { section: site.section }), ...(site.qid && { qid: site.qid }),
       ...(site.context !== "calculation" && { tab }) });
   }
