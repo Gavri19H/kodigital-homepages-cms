@@ -42,9 +42,41 @@ describe.skipIf(!hasSqlite)("what is set under Different here is drawn in the ed
       for (const start of ["a", "b"]) {
         const node = number(look); node.props.dyn.units.start = start;
         const plain = number(look); delete plain.props.dyn.units; // the same Number without a switch: the yardstick
-        expect.soft(await drawn(node, /^INPUT .*lg-input/, ["border-top-width", "border-top-color", "border-top-left-radius", "background-color"], visible), start)
-          .toEqual(await drawn(plain, /^INPUT .*lg-input/, ["border-top-width", "border-top-color", "border-top-left-radius", "background-color"], visible));
+        // The visitor page and Play put the cursor into the plain field by themselves, and a field with the cursor shows
+        // the focus colour: those two places are compared at rest and after a click in the next case.
+        const still = async (n: Obj) => Object.entries(await drawn(n, /^INPUT .*lg-input/, ["border-top-width", "border-top-color", "border-top-left-radius", "background-color"], visible)).filter(([where]) => /^(canvas|preview) /.test(where));
+        expect.soft(await still(node), start).toEqual(await still(plain));
       }
+    }, TIMEOUT);
+    // P01, REQUESTS 3388: at rest, and with the cursor in it, the visible unit field is drawn as the plain field, in both units.
+    it.each(["page", "play"].flatMap(place => WIDTHS.map(width => [place, width] as const)))("the field at rest and after a click into it, in both units, on the %s at %i", async (place, width) => {
+      const node = number({ input: { "box.border.width": 3, "box.border.colour": "#123456", "box.corners.all": 7, "box.fill.colour": "#fedcba" } });
+      const plain = structuredClone(node); delete plain.props.dyn.units;
+      const states = (n: Obj) => onPage([ROOT(n.question_id)], lookFixture({ parts: [n] }), width, async page => {
+        const field = page.locator("input.lg-input:visible"); // the scripts put the visible field beside the hidden one
+        const look = async () => {
+          await page.waitForTimeout(400); // the border colour may fade
+          return field.evaluateAll(list => list.map((el: any) => {
+            const s = (globalThis as any).getComputedStyle(el), cursor = (globalThis as any).document.activeElement === el;
+            return <Record<string, unknown>>{ cursor, ...Object.fromEntries(["border-top", "border-right", "border-bottom", "border-left", "border-top-left-radius", "background-color", "outline", "outline-offset", "box-shadow"].map(k => [k, s.getPropertyValue(k)])) };
+          }));
+        };
+        const both = async () => {
+          await page.evaluate(() => (globalThis as any).document.activeElement?.blur());
+          const rest = await look();
+          await field.click({ timeout: 5_000 });
+          return { rest, clicked: await look() };
+        };
+        const first = await both();
+        if (n === plain) return [first, first];
+        await page.locator('[data-l2-unit="b"]:visible').click({ timeout: 5_000 });
+        return [first, await both()];
+      }, place as "page" | "play");
+      const usual = await states(plain);
+      expect(usual[0]!.rest).toMatchObject([{ cursor: false, "border-bottom": "3px solid rgb(18, 52, 86)" }]);
+      expect(usual[0]!.clicked).toMatchObject([{ cursor: true }]);
+      expect(usual[0]!.clicked[0]!["border-bottom"], "the cursor shows in the border").not.toBe(usual[0]!.rest[0]!["border-bottom"]);
+      expect(await states(node)).toEqual(usual);
     }, TIMEOUT);
     it("the unit switch's fill and text colour", async () => {
       // S0 3281: a set colour is the colour of the unit that is not chosen; the chosen one (the first here) keeps its usual look.
