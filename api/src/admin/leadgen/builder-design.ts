@@ -56,7 +56,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [hidden],[data-builder] .lg-hidden{display:none!important}
 [data-builder] :focus-visible{outline:2px solid var(--a-navy);outline-offset:2px}
 [data-builder] :where(a){color:var(--a-navy);text-decoration:none}
-[data-builder] :is(.btn,button,input[type=button],input[type=submit],.builder-menu>summary):where(:not([data-insp-option],[role=switch])){
+[data-builder] :is(.btn,button,input[type=button],input[type=submit],.builder-menu>summary):where(:not([data-insp-option],[role=switch],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn)){
   display:inline-flex;justify-content:center;gap:5px;align-items:center;max-width:100%;min-height:0;
   padding:5px 12px;border:1px solid var(--a-line);border-radius:8px;background:#fff;color:var(--a-navy);
   font:600 13px/1.45 var(--a-font);text-decoration:none;cursor:pointer;box-shadow:none;white-space:normal
@@ -65,7 +65,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
   color:#fff;background:var(--a-navy);border:1px solid var(--a-navy)
 }
 [data-builder] :is(.btn-danger,#lg-section-archive,[data-outline-act=delete]){color:#A3302A;background:#fff}
-[data-builder] :is(button,.btn,summary):not(:disabled):hover{box-shadow:inset 0 0 0 1px #91a4ba;text-decoration:none}
+[data-builder] :is(button,.btn,summary):where(:not(.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn,.lg-qr-swi)):not(:disabled):hover{box-shadow:inset 0 0 0 1px #91a4ba;text-decoration:none}
 [data-builder] :is(button,.btn):disabled{cursor:default;opacity:.6}
 [data-builder] :is(.btn-primary,[data-insp-host-save],#lg-section-save,#lg-variant-save):disabled{
   background:var(--a-navy);color:#fff;border-color:var(--a-navy);opacity:.82
@@ -137,6 +137,10 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-live-notice] button{font-size:11px;padding:2px 6px}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{color:inherit;padding:0;background:none;border:0}
 [data-builder] [data-insp-live-text]::after{content:" ·"}
+/* Save asks before it changes live funnels. The question stands over the page, under Save, until it is answered. */
+[data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])){position:fixed;z-index:45;top:54px;right:10px;width:min(340px,calc(100vw - 20px));margin:0;padding:12px;border:2px solid #8A5A00;box-shadow:0 18px 40px rgba(20,35,60,.25),0 0 0 100vmax rgba(20,35,60,.35)}
+[data-builder] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))::before{content:"Not saved yet. Save this for every funnel that uses it?";flex:1 1 100%;font-weight:600}
+[data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])) button:not([data-insp-live-text]){font-size:13px;padding:6px 12px}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]:hover{text-decoration:underline;box-shadow:none}
 [data-builder] section[aria-labelledby=lg-insp-changes-title]:has([data-insp-no-changes]:not([hidden])){display:none}
 [data-builder] :is([data-insp-widget-slot],.table-wrapper,.lg-qpanel){overflow-x:auto;min-width:0}

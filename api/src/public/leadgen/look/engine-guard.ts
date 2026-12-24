@@ -63,14 +63,22 @@ export interface EngineChange {
 /** Per page, per slot, the ids of the sections it places. */
 export type PagePlan = readonly { readonly slots: readonly { readonly candidateSectionIds: readonly number[] }[] }[];
 
-/** Funnel public id → engine: the funnel's served version (funnelEngines), or each of its active versions, the served
- *  one first (the guard: an A/B test serves every active version). */
+/** Funnel public id → engine: of the whole funnel (funnelEngines), or of each of its active versions, the served one
+ *  first (the guard: an A/B test serves every active version). */
 export type FunnelEngines = ReadonlyMap<string, Engine | readonly Engine[]>;
 
 export interface EngineRefusal {
   error: string;
   funnels: string[];
   how: string;
+  /** The page of the button, for a funnel on the older engine (looks-move/panel.ts opens it there). */
+  fix_url?: string;
+  /** The funnels a copy of the section helps, as the rows of GET /sections/:id/usage name them ("Edit a copy"). */
+  copy_for?: CopyTarget[];
+}
+
+export interface CopyTarget {
+  variant_public_id: string; variant_label: string; funnel_public_id: string; funnel_name: string; quote_public_id: string; quote_name: string;
 }
 
 /** A copy of a stored row with every value a save writes (a defined value; null clears) over it. A key the row does not
@@ -141,13 +149,23 @@ export async function affectedFunnels(db: D1Database, change: EngineChange): Pro
   return [...ids].sort((a, b) => a - b);
 }
 
-/** Each funnel's page engine as its visitor page decides it today, or after `change` (nothing is written). A funnel
- *  with no served version has no page to keep and counts as the newer engine (funnelRunsDynEngine). */
+/** "Is ANY version older?" Older or newer for the WHOLE funnel, today or after `change` (nothing is written): the refusal, the
+ *  engine answer and the Move button (its marker moves every version). Read as the guard reads it: every active version
+ *  of an A/B test, with none the last archived one; a funnel with no version at all has no page to keep: newer. */
 export async function funnelEngines(
   db: D1Database, env: { CACHE: KVNamespace }, funnelIds: readonly number[], change: EngineChange = {},
 ): Promise<Map<string, Engine>> {
-  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [change], undefined, false);
-  return new Map([...engines!].map(([id, list]) => [id, list[0] ?? "dyn"]));
+  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [change]);
+  return new Map([...engines!].map(([id, list]) => [id, list.includes("classic") ? "classic" : "dyn"]));
+}
+
+/** "Does ANY version draw looks?" Then a look saved for the funnel reaches visitors: its pages are made anew, and the
+ *  editor shows and saves the looks before the page frame. On the same versions as funnelEngines. */
+export async function funnelsDrawingLooks(
+  db: D1Database, env: { CACHE: KVNamespace }, funnelIds: readonly number[],
+): Promise<Map<string, boolean>> {
+  const [engines] = await versionEngines(db, env.CACHE, funnelIds, [{}]);
+  return new Map([...engines!].map(([id, list]) => [id, !list.length || list.includes("dyn")]));
 }
 
 /** The 409 body when any funnel's engine differs between before and after (either direction), else null. */
@@ -155,6 +173,38 @@ export function refuseEngineChange(before: FunnelEngines, after: FunnelEngines):
   const funnels = [...before.keys()].filter(id => String(before.get(id)) !== String(after.get(id)));
   if (funnels.length === 0) return null;
   return { error: "This save would switch the funnel's engine", funnels, how: "Use Move to the new engine" };
+}
+
+/** The refusal as a person reads it, whatever screen shows it: which funnels run the older engine (often a neighbour in the
+ *  same quote, or another funnel with the same section), where their button is, and for a section that a newer
+ *  funnel uses too, that a copy works. A funnel on the newer engine has no such button, so its refusal stays as it is. */
+async function explainRefusal(
+  db: D1Database, refusal: EngineRefusal | null, before: FunnelEngines, change: EngineChange,
+): Promise<EngineRefusal | null> {
+  const older = refusal?.funnels.filter(id => [before.get(id)].flat().includes("classic")) ?? [];
+  if (!refusal || older.length === 0) return refusal;
+  const [{ results: rows }, { results: copies }] = await Promise.all([
+    db.prepare(`SELECT f.public_id, f.funnel_name, q.public_id AS quote, q.quote_name FROM leadgen_funnels f
+      JOIN leadgen_quotes q ON q.id = f.quote_id WHERE f.public_id IN (SELECT value FROM json_each(?)) ORDER BY f.id`)
+      .bind(JSON.stringify(older)).all<{ public_id: string; funnel_name: string; quote: string; quote_name: string }>(),
+    // A copy helps only a funnel that isn't in the way itself and holds the section on its own page (a quote's first page is shared).
+    db.prepare(`SELECT DISTINCT v.public_id AS variant_public_id, v.variant_label, f.public_id AS funnel_public_id, f.funnel_name,
+        q.public_id AS quote_public_id, q.quote_name FROM leadgen_funnel_variant_sections fvs
+      JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id AND v.status = 'active' JOIN leadgen_funnels f ON f.id = v.funnel_id
+      JOIN leadgen_quotes q ON q.id = f.quote_id
+      WHERE fvs.section_id IN (SELECT value FROM json_each(?1)) AND f.public_id NOT IN (SELECT value FROM json_each(?2)) ORDER BY f.id, v.id`)
+      .bind(JSON.stringify((change.sections ?? []).map(section => section.id)), JSON.stringify(older)).all<CopyTarget>(),
+  ]);
+  const first = rows[0];
+  if (first === undefined) return refusal;
+  const names = rows.map(row => `"${row.quote_name === row.funnel_name ? row.funnel_name : `${row.quote_name} · ${row.funnel_name}`}"`);
+  const rest = names.length > 3 ? `${names.length - 3} more` : names.length > 1 ? names.pop()! : "";
+  const who = names.slice(0, 3).join(", ") + (rest && ` and ${rest}`), one = rows.length === 1;
+  return { ...refusal,
+    error: `${refusal.error}: ${who} still ${one ? "runs" : "run"} the older engine, so press ${copies.length ? "Edit a copy, or " : ""}`
+      + "Move to the new engine there first (Templates › Settings › Part and motion defaults › Answers).",
+    ...(copies.length && { copy_for: copies }),
+    fix_url: `/admin/leadgen/quotes/${encodeURIComponent(first.quote)}/edit?screen=part-defaults&move=engine#tab=templates&funnel=${encodeURIComponent(first.public_id)}` };
 }
 
 /** The guard each save path calls before it writes: null → save exactly as today; else answer 409 with the refusal.
@@ -173,7 +223,7 @@ export async function engineSwitchRefusal(
   const [before, after] = await versionEngines(env.DB, env.CACHE, ids, [{}, change], keep);
   const refusal = refuseEngineChange(before!, after!);
   if (refusal === null || !refusal.funnels.every(id => keep.has(id) && before!.get(id)!.every(engine => engine === "dyn"))) {
-    return refusal;
+    return explainRefusal(env.DB, refusal, before!, change);
   }
   try {
     for (const id of refusal.funnels) await writeEngineMarker(env.DB, String(keep.get(id)));
@@ -282,7 +332,7 @@ async function servedVersionsRefusal(
     before.set(inputs.funnel.public_id, [...new Set(engines[0])]);
     after.set(inputs.funnel.public_id, [...new Set(engines[1])]);
   }
-  return refuseEngineChange(before, after);
+  return explainRefusal(env.DB, refuseEngineChange(before, after), before, change);
 }
 
 // Slice 3.1e: one stored version of the funnel with its own pages and version-level dyn, as loadFunnel reads each.

@@ -1,3 +1,4 @@
+import { PICKER_KEEPS } from "../shared/look-mark";
 // The flag-on inspector owns the canvas iframe. Decorate its actual question elements after
 // the first paint and after Studio replaces the frame contents. Play runs the visitor packs.
 export const questionCanvasScript = `
@@ -33,6 +34,12 @@ export const questionCanvasScript = `
       var box = input.closest('.lg-field-box') || input;
       box.parentNode.insertBefore(node, after ? box.nextSibling : box);
       extras.push(node);
+    }
+    // The page's scripts give these the part's look mark too (dynamic/shared/look-mark.ts).
+    function marked(node) {
+      var id = input.getAttribute('data-lg-look');
+      if (id) node.setAttribute('data-lg-look',id);
+      beside(node,false);
     }
     painted.set(input, {signature:signature,clear:function () {
       extras.forEach(function (node) { node.remove(); });
@@ -80,14 +87,21 @@ export const questionCanvasScript = `
       // The page's own box (l1/client/inputs-phone.ts): it holds both, and the field's width is the box's.
       var box = input.closest('.lg-field-box') || input, wrap = element('span'), look = input.getAttribute('data-lg-look'), kept = {};
       wrap.className = 'l1-phone-country';
-      if (look) wrap.setAttribute('data-lg-look',look);
       ['width','marginLeft','marginRight'].forEach(function (name) {
         kept[name] = box.style[name];
         if (kept[name]) { wrap.style[name] = kept[name]; box.style[name] = ''; }
       });
+      if (look) {
+        wrap.setAttribute('data-lg-look',look); select.setAttribute('data-lg-look',look);
+        ${JSON.stringify(PICKER_KEEPS)}.forEach(function (keep) { select.style.setProperty(keep[0],keep[1],'important'); });
+        input.style.setProperty('margin-inline-start','0','important');
+      }
       box.parentNode.insertBefore(wrap,box);
       wrap.appendChild(select); wrap.appendChild(box);
-      undo.push(function () { Object.assign(box.style,kept); wrap.parentNode.insertBefore(box,wrap); wrap.remove(); });
+      undo.push(function () {
+        if (look) input.style.removeProperty('margin-inline-start');
+        Object.assign(box.style,kept); wrap.parentNode.insertBefore(box,wrap); wrap.remove();
+      });
     }
     var units = dyn.units;
     if (part.type === 'NumberInputQuestion' && units && units.pair && units.switch_look !== 'hidden' && !region.querySelector('[aria-label="Unit"],[data-l2-units]')) {
@@ -99,7 +113,7 @@ export const questionCanvasScript = `
         if (units.switch_look === 'text_links') { button.style.cssText='border:0;background:none;text-decoration:underline'; }
         buttons.appendChild(button);
       });
-      if (names.length) beside(buttons,false);
+      if (names.length) marked(buttons);
     }
     var line = dyn.live_line && dyn.live_line.live_line_under;
     if (line && (line.title || line.line) && !region.querySelector('[data-l1-live-line]')) {

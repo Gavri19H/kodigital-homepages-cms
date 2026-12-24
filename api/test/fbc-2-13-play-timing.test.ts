@@ -6,7 +6,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const timer = (seconds: number) => ({ mode: "timer", seconds, fill: false });
@@ -474,6 +474,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   it("runs a quote timer that goes to the next screen even when both section previews use the classic engine", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Offer timer", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, variant = funnel.variants[0]!;
+    await markOlderEngine(db, funnel.public_id); // the subject is a classic funnel; a new one is born on the newer engine
     const first = await saveSection("Offer"), next = await saveSection("Review");
     await save("/variants/" + variant.public_id, { sections: [{ section_id: first.id }, { section_id: next.id }] }, "PUT");
     // CR-S2-8 (S0 X24): a classic funnel with a quote timer can no longer be saved (the engine guard refuses it), but

@@ -2,6 +2,7 @@
 // stored in the section itself. The layout the canvas draws around the section (progress, Back, disclosure) is no such part.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Frame } from "playwright";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -29,6 +30,7 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
     const made = await send("POST", "/quotes", { quote_name: "Older", funnel_name: "Older", activity: "Sample", verticals: ["Sample"], status: "active" });
     quote = made.public_id;
     const funnel = made.funnels[0];
+    await markOlderEngine(editor.db as never, funnel.public_id); // a new funnel is born on the newer engine
     await send("PUT", `/funnels/${funnel.public_id}/frame`, { frame_config_json: LAYOUT });
     await send("PUT", `/variants/${funnel.variants[0].public_id}`, { pages: ["plain", "stored"].map(name => ({ name, slots: [{ kind: "fixed", section_id: sections[name] }] })) });
     expect((await send("GET", `/funnels/${funnel.public_id}/engine`)).dyn_engine).toBe(false);

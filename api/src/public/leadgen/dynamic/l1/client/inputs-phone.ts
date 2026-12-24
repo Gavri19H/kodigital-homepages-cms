@@ -1,5 +1,6 @@
 // l1-phone pack: the phone country picker. Split from l1-inputs (L5b-INT4-1)
 // so only funnels that store phone_country download this code.
+import { PICKER_KEEPS } from "../../shared/look-mark";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { phoneCountryCss } from "../phone-country-css";
@@ -29,6 +30,11 @@ function mountPhoneCountry(part: InputPart, input: HTMLInputElement, country: Ph
   box.before(wrap);
   const select = wrap.appendChild(document.createElement("select"));
   select.className = "lg-input";
+  if (look) {
+    select.setAttribute("data-lg-look", look);
+    for (const [name, value] of PICKER_KEEPS) select.style.setProperty(name, value, "important");
+    input.style.setProperty("margin-inline-start", "0", "important");
+  }
   select.setAttribute("aria-label", "Country");
   wrap.appendChild(box);
   if (focused) input.focus({ preventScroll: true });

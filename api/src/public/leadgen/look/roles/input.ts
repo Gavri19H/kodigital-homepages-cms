@@ -38,7 +38,10 @@ export const role: RoleDef = {
       { part, selector: `.lg-field-box:where(:not(:is(${IN_BOX}) *))`, holds: FIELD, only: PLACE })),
     // With a country picker the list and the field share this box, and the box takes the width and the side.
     { part: "part-phone", selector: ".l1-phone-country", only: PLACE },
-    { part: "part-number", selector: FIELD + ":where([data-l2-proxy])", sizedItem: "share",
+    { part: "part-number", selector: FIELD + ":where([data-l2-proxy]:not([data-l2-proxy=ft],[data-l2-proxy=in]))", sizedItem: "share",
+      only: ["size.width", "size.basis", "place.bleed", "box.pad.left", "box.pad.right"] },
+    // Feet and inches stand side by side: each takes the set width, or half the row when both don't fit.
+    { part: "part-number", selector: FIELD + ":where([data-l2-proxy=ft],[data-l2-proxy=in])", sizedItem: "pair",
       only: ["size.width", "size.basis", "place.bleed", "box.pad.left", "box.pad.right"] },
   ],
   states: {

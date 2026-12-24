@@ -183,11 +183,11 @@ it("B1d · clearing a required look saves the new-theme default", async () => {
   }
   expect((await page.goto(themes + "&theme=" + theme.id + "&screen=part-defaults"))?.status()).toBe(200);
   await openSize();
-  expect(await picked()).toEqual([old!.option]);
+  await expect.poll(picked).toEqual([old!.option]);
   await chips.getByRole("button", { name: edit!.option, exact: true }).click();
-  expect(await picked()).toEqual([edit!.option]);
+  await expect.poll(picked).toEqual([edit!.option]);
   await kind.locator(`:is([data-look-key="size.min_height"], ${folded}) [data-look-reset]`).click();
-  expect(await picked()).toEqual([]);
+  await expect.poll(picked).toEqual([]);
   const saving = page.waitForResponse(r => r.url() === editor + themePath && r.request().method() === "PATCH");
   await kind.locator("[data-look-save]").click();
   const saved = await saving;
@@ -195,7 +195,7 @@ it("B1d · clearing a required look saves the new-theme default", async () => {
   expect(saved.request().postDataJSON().controls.button_size).toBe(size);
   expect((await page.reload())?.status()).toBe(200);
   await openSize();
-  expect(await picked()).toEqual([normal.option]);
+  await expect.poll(picked).toEqual([normal.option]);
 
   const next = { id: "next", question_id: "next", type: "ContinueButton", props: { label: "Continue" } };
   db.prepare(`UPDATE leadgen_sections SET content_json = json_insert(content_json, '$.components[#]', json(?))

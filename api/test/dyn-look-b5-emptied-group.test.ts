@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import { lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
-import { oldFieldOf } from "../src/public/leadgen/look/project";
-import { PART_ENTRIES } from "../src/public/leadgen/look/save";
+import { oldFieldOf, rowFor } from "../src/public/leadgen/look/project";
+import { groupsOfKind, PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { frameReadBack, frameWithoutEchoes, partReadBack, partWithoutEchoes, shownField } from "../src/public/leadgen/look/write-through";
 
 type Obj = Record<string, unknown>;
@@ -33,7 +33,7 @@ function nodeOf(entry: string) {
     for (const clause of path?.split("&") ?? []) {
       if (clause.startsWith("!")) continue;
       const [field, value] = clause.split("=");
-      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
+      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? (/^props\.dyn\.\w+$/.test(field!) ? {} : true));
     }
     if (lookEntryOf(PART_ENTRIES, node) === entry) return node;
   }
@@ -64,8 +64,9 @@ const pathOf = (row: MapRow, node: Obj) => row.binding.typePaths?.[node.type as 
 const inGroup = looks.filter(r => r.binding.owner === "part" && /^props\.dyn\.[^.]+\../.test(pathOf(r, nodeOf(r.entry))));
 
 /** A stored part with `own` in the row's group, and the value of the row in its look only. */
-function opened(row: MapRow, own: Obj) {
-  const node: Obj = { ...nodeOf(row.entry), question_id: "q1" }, path = pathOf(row, node), group = path.slice(0, path.lastIndexOf("."));
+function opened(control: MapRow, own: Obj) {
+  // The look stands on the element this part draws: a Text part without a kind is a heading (rowFor, S0 row 3324).
+  const node: Obj = { ...nodeOf(control.entry), question_id: "q1" }, row = rowFor(control, node), path = pathOf(row, node), group = path.slice(0, path.lastIndexOf("."));
   const look = newKeysOf(row, node, "part");
   expect(look, `a valid stored value of ${row.control}`).toBeDefined();
   setPath(node, group, own);
@@ -86,7 +87,9 @@ describe("every group the read-back fills", () => {
     expect(JSON.stringify(partWithoutEchoes(before, structuredClone(view))), "nothing touched").toBe(JSON.stringify(before));
     delete get(view.components[0], group).b5_own;
     const out = partWithoutEchoes(before, view) as typeof view, expected = structuredClone(before);
-    delete get(expected.components[0], group.slice(0, group.lastIndexOf(".")))[group.split(".").at(-1)!];
+    // The group that makes the part its kind stays, emptied (save.ts groupsOfKind; S0-0046, P01's word C-0039).
+    if (groupsOfKind(before.components[0]!).includes(group)) delete get(expected.components[0], group).b5_own;
+    else delete get(expected.components[0], group.slice(0, group.lastIndexOf(".")))[group.split(".").at(-1)!];
     expect(out).toEqual(expected);
     // Stored empty and not touched: as stored.
     const empty = opened(row, {});

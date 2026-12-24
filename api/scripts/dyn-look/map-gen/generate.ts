@@ -31,6 +31,10 @@ const listed = (base: BaseRow, row: MapRow, why: string): MapRow => ({
 
 export const passes = (row: MapRow, landed: Record<string, Proof>) => landed[row.control]?.hash === rowHash(row);
 export const landedRows = () => json<Record<string, Proof>>(join(HERE, "landed.json"), {});
+/** S0: a proven own save is complete even though it has no look destination. */
+export const keepsOwnSave = (r: MapRow) => r.control.startsWith("part-defaults/cards/")
+  && r.kind === "" && r.role === "" && r.look_kind === "" && !r.look.length && !Object.keys(r.options).length
+  && r.why === "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.";
 
 export function generate(candidates: boolean) {
   const base = json<Record<string, BaseRow>>(join(HERE, "base-rows.json"));
@@ -79,7 +83,8 @@ export function generate(candidates: boolean) {
   for (const entry of new Set(controls().map(u => u.entry))) files.set(join(LOOK, "map", `${entry}.json`), text(rows.filter(r => r.entry === entry)));
   // W20: an element kind saves for the whole funnel once every row of every entry that draws it has landed.
   // A row ruled behaviour or content blocks nothing; one of the misfiled rows does until it lands.
-  const open = new Set(rows.filter(r => r.kind === "" || (r.kind === "look" ? !passes(r, landed) : base[r.control]?.misfiled)).map(r => r.entry));
+  const open = new Set(rows.filter(r => r.kind === "" ? !keepsOwnSave(r)
+    : r.kind === "look" ? !passes(r, landed) : base[r.control]?.misfiled).map(r => r.entry));
   const kinds = (entry: (e: string) => boolean) => new Set(rows.filter(r => entry(r.entry)).flatMap(r => r.kind === "look" ? rowRoles(r) : r.role ? [r.role] : []));
   const blocked = kinds(e => open.has(e));
   if (!candidates) files.set(join(LOOK, "funnel-look-roles.json"), JSON.stringify([...kinds(e => !open.has(e))].filter(r => !blocked.has(r)).sort()) + "\n");

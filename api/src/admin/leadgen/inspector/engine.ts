@@ -38,7 +38,8 @@ import type {
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
-import { rowRoles } from "../../../public/leadgen/look/project";
+import { clearedByNull } from "../../../public/leadgen/look/write-through";
+import { rowFor, rowRoles } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -714,6 +715,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (match) {
         stored = match.stored;
         value = match.option;
+      } else if (stored === null && binding.owner === 'frame') {
+        value = 'Follow the template';
       } else if (stored !== undefined) {
         value = undefined;
         custom = true;
@@ -741,7 +744,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function dropUnmatchedLook(record, id) {
     if (!unmatchedPreset(record, id)) return;
-    var roles = data.presetLooks[id] || {};
+    var roles = data.presetLooks[id + '@' + ((record.props || {}).role || 'heading')] || data.presetLooks[id] || {};
     Object.keys(roles).forEach(function (role) {
       if (!own(record, 'look') || !own(record.look, role)) return;
       roles[role].forEach(function (key) { delete record.look[role][key]; });
@@ -800,6 +803,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       value = undefined;
       reading.unmatched = true;
     }
+    // After a press and another part in between: the number tells which name is on.
+    var pair = (data.pairs || []).find(function (one) { return one.name === id; });
+    var number = pair && pairStored(pair, record) ? readPath(record, data.bindings[pair.exact].path) : undefined;
+    if (number !== undefined) value = pairName(pair, number);
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
       return !session.state.touched.has('unlock:' + key);
     });
@@ -919,10 +926,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var match = binding.valueMap.find(function (item) { return item.stored === value; });
       return match ? match.option : binding.absentOption;
     }
-    // WC-3: a blank box on a binding whose absent option is blank removes the saved number (Studio deletes a blank limit).
-    if (type === 'num' && value === '' && binding && binding.absentOption === '') return '';
+    // An emptied number box removes the saved number (binder.ts), whatever the field shows when it holds none.
+    if (type === 'num' && value === '' && binding && binding.number && !binding.valueMap) return '';
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
+  }
+  function unfinished(input) {
+    return !!input && !!input.validity && input.validity.badInput;
   }
   function readControl(id) {
     var field = fields[id];
@@ -934,6 +944,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     var input = field.querySelector('[data-insp-input]');
     if (id === '${screenControlIds.name}' && input) return input.value.trim();
+    // "-" or "1e" is no number yet: it changes nothing. Its value reads like an emptied box.
+    if (type === 'num' && unfinished(input)) return undefined;
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
   }
   // Reassurance and Secure badge draw their role's badge by default. Only those roles need
@@ -1039,7 +1051,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var binder = load(owner.record, { live: live });
     if (!owner.snapshot) owner.snapshot = binder.snapshot;
     return { owner: owner, state: binder, bindings: Object.create(null), rowPaths: Object.create(null),
-      selectionWrites: owner.paths, draft: null };
+      selectionWrites: owner.paths, paired: Object.create(null), draft: null };
   }
   function availability(field, reason) {
     if (!reason && !field.hasAttribute('data-insp-unavailable')) return;
@@ -1459,6 +1471,39 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     lastCollected = null;
   }
+  // A named choice and an exact number that are one stored value (Size and Exact size): the one given last wins. Stored
+  // as a look both show it, and the save would take a number typed back to the opened one for no change and the name for
+  // the change. So the number alone carries the value there, and the name goes back as it was opened.
+  function pairStored(pair, record) {
+    var look = record && record.look && record.look[pair.role];
+    return !!look && look[pair.key] != null;
+  }
+  function pairName(pair, value) {
+    return Object.keys(pair.px).find(function (option) { return String(pair.px[option]) === String(value); });
+  }
+  function syncPair(id, session) {
+    var pair = (data.pairs || []).find(function (one) { return one.name === id || one.exact === id; });
+    if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
+    var box = fields[pair.exact].querySelector('[data-insp-input]');
+    var binding = session.bindings[pair.name], opened = session.owner.snapshot;
+    var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value;
+    delete session.paired[pair.name];
+    // Without a number to carry the value the name marked counts again.
+    if (id === pair.exact && unfinished(box)) return;
+    if (id === pair.name) {
+      box.value = stored && number !== undefined ? String(number) : '';
+      touch(session.state, pair.exact);
+    }
+    if (number === undefined || number === '') {
+      if (id === pair.exact && stored) press(fields[pair.name], binding.absentOption);
+      else if (id === pair.exact) return;
+    } else {
+      if (id === pair.name && !stored) return;
+      session.paired[pair.name] = scalarValue(binding, opened, binding.path).value || binding.absentOption;
+      if (stored) press(fields[pair.name], pairName(pair, number));
+    }
+    touch(session.state, pair.name);
+  }
   function onInput(id) {
     if (!state || populating) return;
     if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
@@ -1487,6 +1532,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!allowScreenHide(id, session.owner.record)) return;
     touch(session.state, id);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
+    syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
     session.draft = null;
@@ -1591,7 +1637,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       bindings = Object.assign(Object.create(null), bindings);
       bindings[swatchPath] = { kind: 'widget', widget: swatchPath, covers: [swatchPath], owns: [swatchPath] };
     }
-    var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+    var result = binderCollect(session.state, bindings, function (id) {
+      return own(session.paired, id) ? session.paired[id] : readControl(id);
+    }, function (id, scratch) {
       if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
       if (session.clears && session.clears[id]) {
         session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
@@ -1817,7 +1865,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     owner.paths = new Map();
     rebaseProvider(owner);
     return Promise.resolve().then(function () {
-      return owner.provider.write(change.record, change.paths);
+      var record = change.record;
+      // A page-frame setting stored as a look: a missing field is no reset to the server, null is (write-through.ts takeCleared).
+      if (owner.name === 'frame') change.paths.forEach(function (path) {
+        if (data.frameLooks.indexOf(path) === -1 || readPath(record, path) !== undefined) return;
+        if (record === change.record) record = cloneRecord(record);
+        writePath(record, path, null);
+      });
+      return owner.provider.write(record, change.paths);
     }).then(function () {
       owner.saving = null;
       report.saved.push(owner.name);
@@ -1857,8 +1912,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function canSave() { return changes().length > 0; }
   // A successful PATCH can stay on this page with validation findings. Advance
   // only the submitted parts. Inputs changed during the request are still drafts.
-  function acceptSavedParts(components) {
+  // "taken": the Studio has put the parts as the server stored them in its tree, with what was typed meanwhile on top;
+  // the open panel starts from there.
+  function acceptSavedParts(components, taken) {
     acceptCollected(typeof selectedNode === 'function' && selectedNode());
+    if (taken && primary && primary.owner.name === 'part') {
+      state = primary.state = load(primary.owner.record, { live: live });
+      primary.draft = null;
+    }
     function visit(nodes) {
       nodes.forEach(function (node) {
         var owner = opened.get('part:' + node.question_id);
@@ -2072,6 +2133,32 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     onInput(id);
   }
+  // A number box left half typed ("1e", "-") goes back to the value it had when the person came into it,
+  // before anything reads it. A box emptied on purpose stays empty.
+  var numberBox, numberWas, numberSession, numberMarks;
+  root.addEventListener('focusin', function (event) {
+    if (event.target.type !== 'number') return;
+    numberBox = event.target;
+    numberWas = numberBox.value;
+    var field = numberBox.closest('[data-insp-control]'), id = field && (field.getAttribute('data-insp-covered-by') || field.getAttribute('data-insp-control'));
+    numberSession = inputSessions[id];
+    numberMarks = numberSession && { touched: new Set(numberSession.state.touched), paired: Object.assign({}, numberSession.paired) };
+  });
+  function finishNumber(event) {
+    if (event.target !== numberBox || !unfinished(numberBox)) return;
+    if (event.type === 'change') event.stopPropagation();
+    numberBox.value = numberWas;
+    numberBox.dispatchEvent(new Event('input', { bubbles: true }));
+    // The box is as it was, so nothing in it counts as edited by this visit.
+    if (!numberMarks || !numberSession.state) return;
+    var touched = numberSession.state.touched;
+    touched.forEach(function (id) { if (!numberMarks.touched.has(id)) { touched.delete(id); if (numberSession === primary && lastCollected) lastCollected.touched.delete(id); } });
+    numberSession.paired = numberMarks.paired;
+    numberSession.draft = null;
+    afterTouch(numberSession);
+  }
+  root.addEventListener('change', finishNumber, true);
+  root.addEventListener('blur', finishNumber, true); // before the box's own blur: the look panel ends its typing there
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
   var studioSave = document.getElementById('lg-section-save');
@@ -2246,14 +2333,32 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
-/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). */
+/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). A kind of text
+ *  with an element of its own (role_by_node) has its own entry, "<control>@<kind>". */
 function presetLooks(): Record<string, Record<string, string[]>> {
   const out: Record<string, Record<string, string[]>> = {};
   for (const row of MAP_ROWS) {
     if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
-    for (const role of rowRoles(row)) (out[row.control] ??= {})[role] = rowKeys(row, role);
+    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role)]));
+    out[row.control] = { ...out[row.control], ...keysOf(row) };
+    for (const kind of Object.keys(row.role_by_node ?? {})) out[`${row.control}@${kind}`] = keysOf(rowFor(row, { type: "TextBlock", props: { role: kind } }));
   }
   return out;
+}
+
+/** The named choices of a part whose options are one number each, with the exact number beside them: one stored value. */
+function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number> }[] {
+  const part = MAP_ROWS.filter(row => row.kind === "look" && row.binding?.owner === "part" && row.binding.kind === "scalar" && row.look.length === 1);
+  return part.filter(row => row.look_kind === "value" && row.factor === undefined).flatMap(exact => part.flatMap(name => {
+    const key = name.look[0]!, px: Record<string, number> = {};
+    if (name.look_kind !== "preset" || name.entry !== exact.entry || name.role !== exact.role || key !== exact.look[0]) return [];
+    for (const { option, stored } of name.binding.valueMap) {
+      const value = name.options[String(stored)]?.[key];
+      if (typeof value !== "number") return [];
+      px[option] = value;
+    }
+    return [{ name: name.control, exact: exact.control, role: name.role, key, px }];
+  }));
 }
 
 // CR-S8-4: resolved for one design, so the JSON (which drops functions) carries each byDesign label as a string.
@@ -2273,7 +2378,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
-    presetLooks: presetLooks() });
+    presetLooks: presetLooks(), pairs: pairs(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
 }
 
 export function entryForNode(

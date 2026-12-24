@@ -140,7 +140,7 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({ method, head
 function seedOffer(sdb: SqliteDb, name: string): { offer_id: number; placement_id: number } {
   const offerPublic = mintPublicId("offer");
   sdb
-    .prepare("INSERT INTO leadgen_offers (public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type, status) VALUES (?, ?, 'quote_funnel', 'life', 's2s_postback', 'cpl', 'active')")
+    .prepare("INSERT INTO leadgen_offers (public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type, status, static_bid_value) VALUES (?, ?, 'quote_funnel', 'life', 's2s_postback', 'cpl', 'active', 5)")
     .run(offerPublic, name);
   const offer = sdb.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(offerPublic) as { id: number };
   const placementPublic = mintPublicId("offer_placement");

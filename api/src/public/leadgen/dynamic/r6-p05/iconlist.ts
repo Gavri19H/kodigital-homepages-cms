@@ -1,5 +1,4 @@
-import { escapeHtml } from "../../../../editor/sanitize";
-import { mediaHtml, type PublicMediaItem } from "../l2/shared/media-markup";
+import type { PublicMediaItem } from "../l2/shared/media-markup";
 import { iconListOption, type IconListOptions } from "../l3/options";
 import { registerDynOptionGroup, type DynIssue } from "../registry";
 import { iconListCss } from "../iconlist/client/css";
@@ -60,24 +59,14 @@ export function previewIconList(node: Fields, html: string): string {
   const style = readStyle(dyn.icon_list_style, node);
   if (!options?.items && !style) return html;
 
-  // Keep the renderer's theme-coloured fallback tick and the legacy highlighted text intact.
-  const cap = style?.max ?? 50;
+  // The rows are ready (presets.ts iconListText): only cap them and time their entrance.
   const rows = html.match(/<span class="lg-text-li"[^>]*>[\s\S]*?(?=<span class="lg-text-li"|<\/p>)/g);
   if (!rows?.length) return html;
-  const first = rows[0]!.match(/^(<span class="lg-text-li"[^>]*>)(<svg\b[^>]*>[\s\S]*?<\/svg>)/);
-  if (!first) return html;
-  const rowHtml = options?.items
-    ? options.items.slice(0, cap).map(row => {
-      const media = row.icon && mediaHtml(row.icon, "s");
-      const line = row.line ? `<br><span>${escapeHtml(row.line)}</span>` : "";
-      return `${first[1]}${media || first[2]}<span><strong>${escapeHtml(row.title)}</strong>${line}</span></span>`;
-    })
-    : rows.slice(0, cap);
   const reveal = style?.items_appear === "one_by_one";
   const gap = style?.gap_s ?? 0.3;
-  const contents = rowHtml.map((row, i) => reveal ? row.replace('style="', `style="--lg-p05-item:${i};--lg-p05-gap:${gap}s;`) : row).join("");
+  const contents = rows.slice(0, style?.max ?? 50).map((row, i) => reveal ? row.replace('style="', `style="--lg-p05-item:${i};--lg-p05-gap:${gap}s;`) : row).join("");
   const attrs = reveal ? "data-p05-list-preview data-p05-item-reveal data-p05-reveal-active" : "data-p05-list-preview";
-  const list = html.replace(rows.join(""), contents).replace('<p class="lg-text-body lg-text-list"', `<p ${attrs} class="lg-text-body lg-text-list"`);
+  const list = html.replace(rows.join(""), () => contents).replace('<p class="lg-text-body lg-text-list"', `<p ${attrs} class="lg-text-body lg-text-list"`);
   return '<style>' + iconListCss() + iconlistStyleCss + '</style>' + list;
 }
 

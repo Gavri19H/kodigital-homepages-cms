@@ -6,14 +6,14 @@ const visits = screen(entry);
 const { bindings, pendingReasons, bind } = collector();
 
 function flowScalar(tab: string, label: string, path: string,
-  options: Pick<ScalarBinding, "presence" | "number" | "valueMap">) {
+  options: Pick<ScalarBinding, "presence" | "number" | "valueMap" | "absentOption">) {
   bindings[visits(tab, label)[0]!] = { kind: "scalar", owner: "quote-area:flow", path, key: "existing:" + path, ...options };
 }
 
 // flow-tab.ts:150–167 and :517. Switching on an absent setting uses the form's own initial value.
 // Presence preserves a saved day count or click-ID list when the switch is already on.
 flowScalar("Progress", "Remember progress", "remember", { presence: { on: { days: 30 } } });
-flowScalar("Progress", "Keep progress for", "remember.days", { number: { min: 1, max: 365, step: 1 } });
+flowScalar("Progress", "Keep progress for", "remember.days", { absentOption: "", number: { min: 1, max: 365, step: 1 } });
 flowScalar("From the link", "Keep ad details for 90 days", "ads", { presence: { on: {} } });
 flowScalar("From the link", "Apply codes from the link (promo, coupon, ref)", "codes", { presence: { on: true } });
 

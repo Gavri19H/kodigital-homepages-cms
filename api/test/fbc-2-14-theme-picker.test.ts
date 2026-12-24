@@ -12,7 +12,7 @@ import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/re
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 const api = "/api/admin/leadgen";
 const themes = [
@@ -93,6 +93,7 @@ describe.skipIf(!hasSqlite)("L2-14 saved-funnel previews", () => {
       const quote = await request<Quote>("POST", "/quotes", { quote_name: theme.name, funnel_name: theme.name + " plan",
         activity: "quote_funnel", verticals: ["finance"] }, 201);
       const funnel = quote.funnels[0]!;
+      await markOlderEngine(db, funnel.public_id); // only the counter theme's funnel is a newer-engine one here; a new funnel is born there
       const variant = funnel.variants[0]!;
       const shared = await section(slug, "Welcome to " + theme.name);
       await request("POST", "/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: shared.id }] }, 201);

@@ -38,14 +38,17 @@ export type HeaderScreen = {
 // SSR starts at the first screen. Static previews can be opened on any later screen.
 export function headerScreenFor(config: {
   sections: readonly { section_public_id: string; display_mode?: string }[];
-  dyn?: { quote?: { flow?: unknown } };
+  dyn?: { quote?: { flow?: unknown; progress?: unknown } };
 } | null, current?: string) {
   const screens = config?.sections.filter(s => s.display_mode !== "popup") ?? [];
   const index = current ? screens.findIndex(s => s.section_public_id === current) : 0;
   const section = screens[index]?.section_public_id;
   if (!section) return;
   const rows = (config?.dyn?.quote?.flow as { screens?: HeaderScreen[] } | undefined)?.screens;
+  const progress = config?.dyn?.quote?.progress as ProgressSettings | undefined;
   return { ...rows?.find(row => row.section === section), section, step: index + 1, staticPreview: current !== undefined,
+    // The list the editor's "Progress: Hide on this screen" writes (flow-settings.ts collectProgress).
+    barHiddenOn: progress?.sections ? progress.sections.hide_on : progress?.counter?.bar_hide_on,
     hasAlignment: rows?.some(row => row.logo_align !== undefined) };
 }
 

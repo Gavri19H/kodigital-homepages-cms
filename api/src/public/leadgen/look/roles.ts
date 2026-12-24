@@ -41,7 +41,7 @@ export interface RoleElement {
   except?: string[];
   /** The element is a box round the tagged field, which is the part's own root: written `<selector>:has(<holds>)`. */
   holds?: string;
-  sizedItem?: "shrink" | "share";
+  sizedItem?: "shrink" | "share" | "pair";
   /** Sibling selector for decorations preceding the first in-flow child. Used only for its parent's top padding. */
   outOfFlowBefore?: string;
   inner?: boolean;
@@ -59,6 +59,9 @@ export interface RoleDef {
    *  '&.lg-selected, &[aria-checked="true"]') or is a complete ancestor-state selector that ends with the element's
    *  own selector (e.g. ".lg-card.lg-selected .lg-check-badge"). */
   states?: Partial<Record<StateName, string>>;
+  /** Fill and text colour are the picked element's only mark: a set colour draws on the others, and the picked one keeps
+   *  its usual look until its own state is set (S0 3281). Answer cards need none: their border and bold text stay. */
+  colourMarksPicked?: boolean;
 }
 
 /** One element a part type draws, with its state selectors resolved ("&" replaced by the element selector; an

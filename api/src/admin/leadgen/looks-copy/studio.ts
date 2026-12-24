@@ -1,6 +1,7 @@
 // S6 Studio modules (CR-S6-12). Copy previews only. Different here saves the selected part via CR-S6-11.
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { declareElements, roleById } from "../../../public/leadgen/look/roles";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
 import { PART_ENTRIES } from "../../../public/leadgen/look/save";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../look-panel/plan-route";
 import { kindsSource } from "../look-panel/kinds/index";
@@ -57,10 +58,12 @@ export const copyLookModule: CopyLookStudioModule = { key: "copy-look", region: 
 const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].map(entry => [
   entry, [...new Set(declareElements(entry).map(e => e.role))].map(role => ({ role, label: roleById(role)!.label })),
 ]));
+// The element a part draws by its kind of text, as its mapped settings say (look/project.ts rowFor).
+const drawnByKind = Object.fromEntries(MAP_ROWS.filter(r => r.role_by_node).map(r => [r.entry, { role: r.role, kinds: r.role_by_node! }]));
 
 function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
   roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
-  older: string, noFunnel: string, kinds?: unknown) {
+  older: string, noFunnel: string, drawn: typeof drawnByKind, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0;
@@ -87,7 +90,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const open = studio.state();
     const targetId = open.public_id;
     const partType = selected.type;
-    const choices = roles[entryOf(types, selected) || ""];
+    const entry = entryOf(types, selected) || "", choices = roles[entry];
     if (!choices?.length || !targetId) return;
 
     // Same pre-order as locatePart, including hidden siblings. Draft nodes may be clones.
@@ -119,7 +122,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (props.choice_source === "vehicle" && (props.vehicle_asks === "model" || /Dropdown/.test(partType)))
       beside.push("answer_card", "answer_text", "answer_tick");
     if (partType === "NumberRangeQuestion" && !["from_to", "radial"].includes(props.slider_type)) beside.push("input");
-    picker.value = (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
+    const text = drawn[entry];
+    picker.value = text ? text.kinds[props.role || "heading"] || text.role
+      : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
     const tabs = add(root, "fieldset");
     const save = add(root, "button", "Save");
     save.setAttribute("type", "button");
@@ -127,11 +132,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
     let changes: Record<string, unknown> = {};
+    let showReminder = false;
     let model: LookPanelRole;
     let funnelId: string | undefined;
     async function plan(edits?: Record<string, unknown>) {
       const data = await call(api + "/looks/plan", "POST", {
-        scope: "part", targetId, part: { partType, partIndex }, funnelId, role: picker.value, changes: edits,
+        scope: "part", targetId, part: { partType, partIndex, questionId: selected.question_id }, funnelId, role: picker.value, changes: edits,
       });
       if (data.engine === "classic") throw new Error(older);
       if (data.engine === null) throw new Error(noFunnel);
@@ -147,10 +153,15 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       draw(tabs, {
         role: picker.value, model, kinds,
         view: { values: data.values, grey: data.grey, dots: Object.keys(data.values) },
+        onTyping(active) { save.disabled = tabs.disabled || (!active && !Object.keys(changes).length); },
         onChange(key, value) {
           changes[key] = value;
           save.disabled = false;
-          status.textContent = "Save before switching parts or elements.";
+          showReminder = true;
+        },
+        onRedraw() {
+          if (showReminder) status.textContent = "Save before switching parts or elements.";
+          showReminder = false;
         },
       }, shell);
       picker.disabled = tabs.hidden = false;
@@ -159,7 +170,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     function fail(error: Error) { status.textContent = error.message; }
     picker.addEventListener("change", () => load().catch(fail));
     save.addEventListener("click", async () => {
-      if (turn !== generation || save.disabled) return;
+      if (turn !== generation || save.disabled || !Object.keys(changes).length) return;
+      showReminder = false;
       save.disabled = picker.disabled = tabs.disabled = true;
       status.textContent = "Saving…";
       try {
@@ -209,6 +221,6 @@ export const differentHereModule = {
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
       ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
-      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${kindsSource()});
+      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${kindsSource()});
   } });`,
 } as const;

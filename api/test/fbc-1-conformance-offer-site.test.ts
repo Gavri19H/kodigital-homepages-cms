@@ -71,7 +71,7 @@ it("accepts card matching version 1 and refuses 0", () => {
   const version = "scr-traffic-split/settings/card-matching-version";
   const probe = (value: number) => check(version, "leadgen_auctions", "carrier_normalization_version", { seed: { value } });
   expect(probe(1)).toEqual([]);
-  expect(probe(0)).toEqual(refusal(version, "carrier_normalization_version must be an integer >= 1"));
+  expect(probe(0)).toEqual(refusal(version, "The card matching version must be a whole number, 1 or more."));
 });
 
 it("refuses fields that the cited offer or split validator would silently ignore", () => {

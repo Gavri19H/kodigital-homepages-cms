@@ -18,11 +18,12 @@
 // key comes through here too). A planner refusal (e.g. the part does not draw the role) keeps today's path for that
 // control. Pure: no I/O.
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
+import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
-import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
+import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
+import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -95,10 +96,11 @@ function* walk(nodes: unknown, path: readonly number[] = []): Generator<[Obj, nu
 }
 const componentsOf = (content: unknown) => isObj(content) ? content.components : undefined;
 
-/** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf). */
+/** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf), each on the element
+ *  this node draws. */
 export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
   const entry = lookEntryOf(PART_ENTRIES, node);
-  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part") : [];
+  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => rowFor(r, node)) : [];
 }
 
 /** S2-B4: what a missing source of `row` shows in `record` for all that source's destinations at the
@@ -140,6 +142,8 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
       if (source) {
         try { trial(JSON.parse(key)); continue; } catch { /* ordinary string */ }
       }
+      // A switch lists no choices, and its key is the JSON text of a boolean: "false" as a text would count as on.
+      if (key === "true" || key === "false") trial(key === "true");
       trial(key);
     }
     for (const e of entries) trial(e.stored, e.path || home);
@@ -195,13 +199,37 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   return undefined;
 }
 
-/** The editor view distinguishes a custom part value from a missing preset (the default). */
-function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
+/** A setting the page draws in its own markup (Content / Full) is out of force while the scope's looks hold a value that
+ *  excludes it (a fixed width): the editor then marks no option, and pressing one, also the stored one, is an edit. */
+function outOfForce(row: MapRow, looks: unknown): boolean {
+  const held = row.binding?.owner === "frame" && row.look_kind === "value" ? roleLooks(looks, row.role) : undefined;
+  return !!held && row.look.some(key => drawnInMarkup(key) && exclusivePartners(key).some(other => held[other] != null));
+}
+
+/** What the page draws in place of a setting that is out of force, in words: every width that is set, then what the
+ *  other screens follow. Shown under the setting, since a value for another screen size has no field of its own. */
+export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undefined {
+  if (!outOfForce(row, looks)) return;
+  const held = roleLooks(looks, row.role)!, key = row.look.find(drawnInMarkup)!;
+  const set = exclusivePartners(key).filter(other => held[other] != null);
+  const words = set.map(other => {
+    const value = held[other], on = other.endsWith("@desktop") ? "desktop" : other.endsWith("@phone") ? "phones" : "every screen";
+    return `${other.startsWith("size.max_width") ? "at most " : ""}${typeof value === "number" ? value + "px" : value} on ${on}`;
+  });
+  const own = held[key] ?? oldFieldOf(row, frame)?.stored;
+  const choice = row.binding.valueMap.find(entry => same(entry.stored, own))?.option ?? "The template's width";
+  return `In force: ${words.join(", ")}.${set.some(other => !other.includes("@")) ? "" : ` ${choice} on other screens.`}`;
+}
+
+/** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
+ *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
+function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {
   const matched = new Set<string>();
-  const candidates: MapRow[] = [];
+  const candidates: MapRow[] = [], hidden = owner === "frame" ? rows.filter(row => outOfForce(row, looks)) : [];
   const shown = controls(rows, record).flatMap(({ row, source }) => {
+    if (hidden.includes(row)) return [];
     const field = shownField(row, record, looks, source);
-    if (row.binding.owner === "part" && row.binding.kind !== "widget" && row.look_kind === "preset") {
+    if (row.binding.owner === owner && row.binding.kind !== "widget" && row.look_kind === "preset") {
       if (field) {
         for (const key of Object.keys(field.look)) matched.add(row.role + ":" + key);
       } else if (!oldFieldOf(row, record)) candidates.push(row);
@@ -209,22 +237,27 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
     return field ?? [];
   });
   // Presets can overlap. A matching border chip alone does not imply a custom background.
-  const unmatched = new Set<string>();
   for (const row of candidates) {
     const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
     if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
     // A partial match cannot select a chip, but one option may still explain every stored key.
     const compatible = Object.values(row.options).some(option => {
       const primary = Object.fromEntries(Object.entries(option).map(([key, value]) => [rowLookKey(row, key), value]));
-      const expected = withCompanions(row, primary, "part");
+      const expected = withCompanions(row, primary, owner === "part" ? "part" : "funnel");
       return stored.every(({ role, key }) => same(expected[role]?.[key], roleLooks(looks, role)?.[key]));
     });
     if (!compatible) unmatched.add(row.control);
   }
-  if (!shown.length && !unmatched.size) return record;
+  for (const row of hidden) unmatched.add(row.control);
+  const flagged = owner === "part" && unmatched.size > 0, stale = hidden.filter(row => oldFieldOf(row, record));
+  if (!shown.length && !flagged && !stale.length) return record;
   const out = structuredClone(record);
+  for (const row of stale) {
+    const segs = bindingHomes(row)[0]!.split(".");
+    delete (at(out, segs.slice(0, -1)) as Obj)[segs.at(-1)!];
+  }
   for (const f of shown) setPath(out, f.path, structuredClone(f.stored));
-  if (unmatched.size) out.unmatched_presets = [...unmatched];
+  if (flagged) out.unmatched_presets = [...unmatched];
   return out;
 }
 
@@ -243,8 +276,9 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
       const parent = at(out, segs.slice(0, n - 1)), leaf = segs[n - 1]!;
       const had = at(stored, segs.slice(0, n));
       // A group below props.dyn that held a setting of its own, cleared in this save, goes too: the part check refuses
-      // an empty one (as save.ts dropEmptiedGroups). A group stored empty stays as stored.
-      const cleared = n > 2 && segs[0] === "props" && segs[1] === "dyn" && isObj(had) && Object.keys(had).length > 0;
+      // an empty one (as save.ts dropEmptiedGroups). A group stored empty stays as stored, and so does one that makes the kind.
+      const cleared = n > 2 && segs[0] === "props" && segs[1] === "dyn" && isObj(had) && Object.keys(had).length > 0
+        && !groupsOfKind(stored).includes(segs.slice(0, n).join("."));
       if (!isObj(parent) || (n < segs.length && (!isObj(parent[leaf]) || Object.keys(parent[leaf] as Obj).length
         || (had !== undefined && !cleared)))) break;
       delete parent[leaf];
@@ -268,8 +302,9 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
       same(roleLooks(looks, role)?.[key], roleLooks(nowLooks, role)?.[key]));
     return kept ? { value: null, selector } : null;
   }
-  const own = stored && oldFieldOf(row, stored);
-  const was = own ?? (stored && shownField(row, stored, looks));
+  const off = outOfForce(row, looks);
+  const own = stored && !off && oldFieldOf(row, stored);
+  const was = own || (stored && !off && shownField(row, stored, looks)) || undefined;
   const next = oldFieldOf(row, now);
   if (next) return same(next.look, was?.look) ? null : { value: next.stored };
   if (!resets || !was || own) return null;
@@ -402,11 +437,24 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
   return out ?? after;
 }
 
+/** True for a number the part's own setting refuses, such as 61 where the box ends at 60. */
+function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): boolean {
+  const [, key, field] = /^props\.dyn\.(\w+)\.(\w+)$/.exec(typeof value === "number" ? row.binding?.path ?? "" : "") ?? [];
+  const stored = key && nodePath && siblingsAt(content, nodePath)[nodePath.at(-1)!];
+  if (!stored) return false;
+  const node = setPath(structuredClone(stored), row.binding.path!, value) as Obj & { props: { dyn: Obj } };
+  const group = dynOptionGroups().find(def => def.key === key && (def.forTypes === "*" || def.forTypes.includes(String(node.type))));
+  return !!group?.validate(node.props.dyn[key], node).some(issue => issue.path === field);
+}
+
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
- *  them); the same object when no edit could be planned. */
+ *  them); the same object when no edit could be planned. A refused number stays in its old field, where the save's own
+ *  check names it. */
 export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: readonly MapRow[] = MAP_ROWS): Obj {
   let out = content;
-  for (const { row, value, nodePath, selector, editedRun, prune } of edits) {
+  for (const edit of edits) {
+    const { row, value, nodePath, selector, editedRun, prune } = edit;
+    if (refusedNumber(out, edit)) continue;
     if (prune && nodePath) {
       out = structuredClone(out);
       const node = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, look = mergedLooks(node.look, prune);
@@ -415,8 +463,9 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       continue;
     }
     const control = { id: row.control, value, ...selector };
+    const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
-      { section: { content_json: out }, nodePath, editedRun }, rows);
+      { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
@@ -425,11 +474,58 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
   return out;
 }
 
+/** A choice of `row` that has no look value ("Medium", "Centre"): saved as a look alone it reads as nothing chosen. */
+export function looklessChoice(row: MapRow, value: unknown): boolean {
+  const key = optionKey(value);
+  return value != null && Object.hasOwn(row.options, key) && !Object.keys(row.options[key]!).length;
+}
+
+/** The frame settings with such a choice: a pick there is not the same as no pick, so they also offer "Follow the
+ *  template" (inspector/render.ts). The editor sends null for it. */
+export const followsTemplate = (row: MapRow): boolean => row.kind === "look" && row.binding?.owner === "frame" &&
+  Object.values(row.options).some(look => !Object.keys(look).length);
+
+/** A control's id in the words of its panel, with its group: "theme-progress/look/thickness" is "Progress thickness",
+ *  "theme-header/header/show-the-header" is "Show the header". The label's help text in brackets is left out. */
+export function settingName(control: string): string {
+  const [entry = "", ...path] = control.split("/").map(slug => slug.replace(/-/g, " "));
+  if (!path.length) return entry;
+  const words = path.at(-1)!.replace(/(?<=.) (e g|from site settings|must contain|icons with) .*$/, "");
+  const area = entry === "theme frame" ? path.at(-2)! : entry.replace("theme ", "");
+  const name = area.split(" ").some(word => word.length > 3 && words.split(" ").includes(word)) ? words
+    : words.startsWith("show the ") ? words.replace("show the ", `show the ${area} `) : `${area} ${words}`;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** The one field of a page-frame setting that is stored as a look. A save that merely lacks it is no reset (the planner
+ *  sends such frames), so the inspector sends null for a setting the person cleared (engine.ts saveOwner). Not the logo
+ *  strip: its layout has a null of its own. */
+export function clearedByNull(row: MapRow): string | undefined {
+  if (row.kind !== "look" || row.binding?.owner !== "frame") return;
+  const homes = bindingHomes(row);
+  return homes.length === 1 && !homes[0]!.includes("$row") && !homes[0]!.startsWith("brand_logos.") ? homes[0] : undefined;
+}
+
+/** Takes those nulls out of the sent frame; each is an edit that also removes the funnel's stored look. */
+export function takeCleared(frame: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+  return rows.flatMap(row => {
+    const segs = clearedByNull(row)?.split(".");
+    if (!segs || at(frame, segs) !== null) return [];
+    for (let n = segs.length; n > 0; n--) { // the field, then the groups it leaves empty
+      const parent = at(frame, segs.slice(0, n - 1)) as Obj, value = parent[segs[n - 1]!];
+      if (isObj(value) && Object.keys(value).length) break;
+      delete parent[segs[n - 1]!];
+    }
+    return [{ row, value: null }];
+  });
+}
+
 const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame");
 
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
- *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`). */
-export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+ *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`).
+ *  `cleared`: the fields a person emptied; any other missing field was only not sent. */
+export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS, cleared: readonly string[] = []): LookEdit[] {
   const local = frameRows(rows), fields = controls(local, after);
   // The planner sends a raw frame after the theme PUT. Its missing echoes are not editor resets.
   const clearing = fields.some(({ source }) => {
@@ -438,27 +534,38 @@ export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows
     return at(before, path) != null && at(after, path) == null;
   });
   return removals(local, before, after, looks).concat(fields.flatMap(({ row, source }) => {
-    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, !clearing && source?.row !== undefined, source);
+    const path = row.binding && "path" in row.binding ? String(row.binding.path) : "";
+    const emptied = cleared.some(c => path === c || path.startsWith(c + "."));
+    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, emptied || (!clearing && source?.row !== undefined), source);
     return edit ? [{ row, ...edit }] : [];
   }));
 }
 
 /** S2-B4: the stored frame config as the editor is shown it with the funnel's own looks (the same object when none). */
-export function frameReadBack(frame: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj {
-  return readBack(frame, frameRows(rows), looks);
+export function frameReadBack(frame: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS, unmatched?: Set<string>): Obj {
+  return readBack(frame, frameRows(rows), looks, "frame", unmatched);
 }
 
 /** S2-B4: the saved frame config without the shown fields the save sent back unchanged (the same object when none). */
 export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj {
-  return withoutEchoes(isObj(before) ? before : {}, after, frameRows(rows), looks);
+  const stored = isObj(before) ? before : {};
+  let out = withoutEchoes(stored, after, frameRows(rows).filter(row => !outOfForce(row, looks)), looks);
+  // The view leaves out a field that is out of force: a save that does not set it keeps what is stored.
+  for (const row of frameRows(rows)) if (outOfForce(row, looks) && !oldFieldOf(row, after)) {
+    const kept = oldFieldOf(row, stored);
+    if (kept) out = setPath(structuredClone(out), bindingHomes(row)[0]!, kept.stored);
+  }
+  return out;
 }
 
 /** The funnel's theme_json and frame config with each frame edit written through its row. A companion may also
- *  clear a field on the funnel's own theme. undefined when no edit could be planned. */
+ *  clear a field on the funnel's own theme. undefined when no edit could be planned. `kept`: the lookless choices that
+ *  something below the funnel contradicts; they stay in their frame field, or the value below would show again. */
 export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits: readonly LookEdit[],
-  rows: readonly MapRow[] = MAP_ROWS): { theme: Obj; frame: Obj } | undefined {
+  rows: readonly MapRow[] = MAP_ROWS, kept: readonly LookEdit[] = []): { theme: Obj; frame: Obj } | undefined {
   let out: { theme: Obj; frame: Obj } | undefined;
-  for (const { row, value, selector, prune } of edits) {
+  for (const edit of edits) {
+    const { row, value, selector, prune } = edit;
     const current = out ?? { theme, frame };
     if (prune) {
       out = { ...current, theme: { ...current.theme, looks: mergedLooks(current.theme.looks, prune) } };
@@ -481,6 +588,7 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       else delete next.looks;
     } else continue;
     out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
+    if (kept.includes(edit)) out.frame = setPath(structuredClone(out.frame), bindingHomes(row)[0]!, value);
   }
   return out;
 }

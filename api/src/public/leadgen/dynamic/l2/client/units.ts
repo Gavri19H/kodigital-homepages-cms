@@ -5,6 +5,7 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import type { answerRefNames } from "../../l1/answer-key";
 import { indexQuestions } from "../../l1/client/resolve";
+import { takeLookMark } from "../../shared/look-mark";
 import { ACTION_UNIT, DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN } from "../../shared/actions";
 import { CHOICE_UNITS_KEY, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "../shared/types";
 import {
@@ -216,6 +217,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   if (live) box.append(live.display);
   box.append(row);
   input.after(box);
+  takeLookMark(input, box);
   input.style.display = "none";
   input.tabIndex = -1;
   input.setAttribute("aria-hidden", "true");
@@ -223,6 +225,12 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   let proxies: HTMLInputElement[] = [];
   let partsShown: string[] = [];
   let lastEdit: { unit: Unit; stored: string; values: string[] } | undefined;
+  // The error mark stands on the stored field, which is hidden: the fields the visitor sees carry it too.
+  function markWrong(): void {
+    const wrong = input.getAttribute("aria-invalid") === "true";
+    for (const proxy of proxies) if (wrong) proxy.setAttribute("aria-invalid", "true"); else proxy.removeAttribute("aria-invalid");
+  }
+  if (typeof MutationObserver !== "undefined") new MutationObserver(markWrong).observe(input, { attributes: true, attributeFilter: ["aria-invalid"] });
   function refresh(): void {
     const stored = input.value;
     if (stored !== lastEdit?.stored) lastEdit = undefined;
@@ -326,6 +334,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
       } else row.append(proxy, part);
       return proxy;
     });
+    markWrong();
     refresh();
     chosen.set(key, label);
     const id = "ready:unit_" + field;
@@ -375,6 +384,7 @@ function mountChoice(el: HTMLElement, units: ChoiceUnits, comp: Component, field
     const headline = units.switch_place === "under_headline" ? el.closest(SECTION_SEL)?.querySelector(".lg-headline") : null;
     if (headline) headline.after(wrap);
     else el.before(wrap);
+    takeLookMark(el, wrap);
   }
   fields.set(comp, { refresh: control.sync, unit: control.unit });
   control.start();

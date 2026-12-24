@@ -11,7 +11,7 @@ import { CHOICE_UNIT_BLOCKS, CHOICE_UNIT_OPTIONS, CHOICE_UNITS_PATH, IDS, PICTUR
 // FULL-INT3: the constants live in the side-effect-free ids module (engine.ts reads PICTURE_LOOK_NEW_PART without
 // registering these widgets out of the widget index order).
 export { PICTURE_LOOK_NEW_PART };
-import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
+import { startUnitEs5, takeLookMarkEs5, unitLabelsEs5 } from "./units-es5";
 
 // P01 answer looks: the catalogue's own picture options for the four look pickers this widget draws.
 // C-12: On phones is the catalogue's chips row (not the older drop-down), on both entries.
@@ -831,7 +831,7 @@ registerInspectorWidget({
 const choiceUnitsCanvasScript = `
   var canvasFrame = document.getElementById('lg-studio-canvas-frame');
   var canvasRegion, canvasObserver, canvasEdit, queuedCanvas = false;
-  var getNames = ${unitLabelsEs5}, getStart = ${startUnitEs5};
+  var getNames = ${unitLabelsEs5}, getStart = ${startUnitEs5}, takeLookMark = ${takeLookMarkEs5};
   function unitsNames(units) {
     if (!units || !['a', 'b', 'country'].includes(units.start)) return null;
     if (units.b_countries !== undefined && !Array.isArray(units.b_countries)) return null;
@@ -921,6 +921,7 @@ const choiceUnitsCanvasScript = `
       var headline = units.switch_place === 'under_headline' && canvasRegion.querySelector('.lg-headline');
       if (headline) headline.parentNode.insertBefore(wrap, headline.nextSibling);
       else el.parentNode.insertBefore(wrap, el);
+      takeLookMark(el, wrap);
     });
   }
   function bindUnitsCanvas() {

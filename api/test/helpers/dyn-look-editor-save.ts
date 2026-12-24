@@ -135,6 +135,10 @@ export function valuesFor(row: MapRow, binding: EditorBinding, colours: readonly
     return { a: { control: colours[colours.length - 1]!, label: colours[colours.length - 1]!, values: { [key]: colours[colours.length - 1]! } },
       b: { [key]: colours[0]! } };
   }
+  const choices = binding.valueMap ?? [], last = choices[choices.length - 1];
+  if (isObj(spec) && (spec.enum ?? spec.enum_per_role?.[row.role]) && last && choices.length > 1) { // a list of words: the stored word is the value
+    return { a: { control: last.option, label: String(last.option), values: { [key]: last.stored as LookValue } }, b: { [key]: choices[0]!.stored as LookValue } };
+  }
   const a = within(spec, binding.number, 0.25), b = within(spec, binding.number, 0.125);
   if (a === undefined || b === undefined || a === b) return `${row.control}: no number range for ${key}`;
   const stored = isObj(spec) && spec.stored !== undefined ? (v: number) => `${v}px` : (v: number) => v;

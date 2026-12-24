@@ -43,7 +43,7 @@ import { rowsForKey } from "./map/index";
 import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
-  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
+  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook,
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
@@ -54,6 +54,8 @@ export interface LookCssOptions {
   roles?: readonly RoleDef[];
   /** The same resolved design as the chrome sheet. */
   design?: EffectiveFunnelDesign;
+  /** X41 only removes the design's default question-card fill. */
+  hasCardBackground?: boolean;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
 export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
@@ -80,7 +82,7 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext;
+type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground">;
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -254,12 +256,16 @@ export const LOOK_CSS_TABLE: {
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
     {
-      // A field's own width never makes it wider than its place; the same cap as for the older setting (l2/answer-cards.ts).
+      // The own width of a field or an answer list never makes it wider than its place.
       // A maximum width of its own decides instead, also one stored for every screen beside a width for the phone.
+      // A set size beats the lowest size of the unit buttons (r6-p03 appearance.ts: 5rem wide, 36px high).
       keys: ["size.width"],
       write: c => {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
-        return [["width", width], ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []), ...fieldSides(c)];
+        return [["width", width],
+          ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []),
+          ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : []),
+          ...fieldSides(c)];
       },
     },
     {
@@ -268,7 +274,8 @@ export const LOOK_CSS_TABLE: {
       keys: ["size.height"],
       write: c => {
         const height = String(c.get("size.height"));
-        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : [])];
+        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : []),
+          ...(c.role === "unit_switch" ? [["min-height", height === "auto" ? "auto" : "0"] as const] : [])];
       },
     },
     {
@@ -345,6 +352,7 @@ export const LOOK_CSS_TABLE: {
       ? `${px(v.x as number)} ${px(v.y as number)} ${px(v.blur as number)} ${px(v.spread as number)} ${colour(v.colour as LookValue)}`
       : "none"]],
     text_colour: v => [["color", colour(v)]],
+    text_weight: v => [["font-weight", String(v)]],
     opacity: v => [["opacity", String(v)]],
     scale: v => [["transform", `scale(${Number(v)})`]],
     tick: v => [["--lg-look-tick", String(v)]],
@@ -438,7 +446,7 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
-  only?: readonly string[]; except?: readonly string[]; holds?: string; sizedItem?: "shrink" | "share";
+  only?: readonly string[]; except?: readonly string[]; holds?: string; sizedItem?: "shrink" | "share" | "pair";
   outOfFlowBefore?: string;
   listItem?: string;
   layoutBox?: "root" | "slot";
@@ -695,7 +703,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     for (const { only, except } of elements.filter((el, i) => elements.findIndex(o => o.only === el.only && o.except === el.except) === i)) {
       if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
       const els = elements.filter(el => el.only === only && el.except === except);
-      const allows = (k: string) => only ? only.includes(k) : except?.includes(k) ? false : !backdrop || k !== "box.backdrop_blur";
+      const allows = (k: string) => !frameDrawn(role, k) && (only ? only.includes(k) : !except?.includes(k) && (!backdrop || k !== "box.backdrop_blur"));
       const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
       // Keep the registered colour-only drawing where it already paints this host. A tint,
       // custom geometry or responsive change needs the whole image composed below instead.
@@ -709,6 +717,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
+          hasCardBackground: opts.hasCardBackground,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap", layoutPart: opts.layoutPart,
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k) && stored.has(k),
@@ -804,6 +813,12 @@ const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscar
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  // Leave focus and error colours to the field rules without increasing resting specificity.
+  const inputBorder = def.id === "input" ? baseDecls.findIndex(([p]) => p === "border-color") : -1;
+  if (inputBorder >= 0) {
+    const resting = (s: string) => s + ':where(:not(:focus,[aria-invalid="true"]))';
+    out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
+  }
   baseDecls.push(...writeBox(c), ...writePlacement(c));
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
@@ -829,6 +844,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (scale !== 1 && (size.startsWith("var(") || size.endsWith("pt"))) return ["font-size", `calc(${size} * ${scale})`];
     return ["font-size", scale === 1 ? size : scaleCssLength(size, scale)];
   } : undefined;
+  // "auto" at one width takes back the 0 a set size wrote for every width: the look Underline has its lowest size again.
+  const lowest = def.id !== "unit_switch" ? [] : ([["size.width", "min-width", "5rem"], ["size.height", "min-height", "36px"]] as const)
+    .flatMap(([key, prop, value]): Decl[] => c.has(key) && c.get(key) === "auto" ? [[prop, value]] : []);
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
@@ -839,10 +857,16 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
       decls = [...decls, ["flex-shrink", String(c.get("size.width")).endsWith("px") ? "0" : "1"]];
-    } else if (el.sizedItem === "share" && c.get("size.basis") === undefined &&
+    } else if (el.sizedItem === "pair" && c.has("size.width") && c.get("size.basis") === undefined) {
+      // Side by side on one row: each grows to the set width at most.
+      const width = decls.find(([p]) => p === "width")![1];
+      decls = [...decls, ["flex", "1 1 0"], ["max-width", width === "auto" ? "none" : width]];
+    } else if (el.sizedItem && el.sizedItem !== "shrink" && c.get("size.basis") === undefined &&
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
-      // Beside its unit and its twin a box keeps its place in the row.
+    }
+    // Beside its unit and its twin a box keeps its place in the row.
+    if (el.sizedItem === "share" || el.sizedItem === "pair") {
       decls = decls.map(([p, v]): Decl => /^margin-(left|right)$/.test(p) ? [p, `var(--lg-field-${p.slice(7)},0)`] : [p, v]);
     }
     // Only the field itself stands in a line; a box round fields keeps its own flow.
@@ -860,6 +884,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         if (p !== `margin-${edge}` || v.startsWith("-") || v.startsWith("calc(-")) return [];
         return [[edge, `max(${v},env(safe-area-inset-${edge}))`]];
       });
+    }
+    if (def.colourMarksPicked && def.states?.picked) {
+      const isColour = ([p]: Decl) => p === "color" || p.startsWith("background"), colours = decls.filter(isColour);
+      // :where, so a set colour keeps the weight every other value has.
+      const others = `:where(:not(${def.states.picked.replaceAll("&", "")}))`;
+      if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
+      decls = decls.filter(d => !isColour(d));
     }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
@@ -894,6 +925,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       if (fontSize[1] !== scaled(element.sel)[1]) out.push(rule(forms(scope, { ...element, sel }, partScope), [fontSize]));
     }
   }
+  if (lowest.length) out.push(rule(els.flatMap(el => forms(scope, { ...el, sel: el.sel + ':is([data-p03-look="underline"] *)' }, partScope)), lowest));
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
     const s = c.has(key) ? afterScope(before, registry) : null;
@@ -1181,8 +1213,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     inside(me, side, true);
   }
-  // X41 round 5: a column with a stored fill is the box; the design's question card inside it draws no fill of its own.
-  if (fills) out.push(rule([`${scope ? `${scope} ` : ""}:where(${me} ${BLEED})`], [["background", "none"]]));
+  // X41: show the column through the default card. A part's own panel has its own selector.
+  if (fills && !c.hasCardBackground) out.push(rule([`${scope ? `${scope} ` : ""}:where(${me} ${BLEED})`], [["background", "none"]]));
 }
 
 // --- part tag --------------------------------------------------------------------------------------------------------
@@ -1236,7 +1268,7 @@ export function hasStoredLooks({ saved, funnel }: { saved?: Looks; funnel?: Look
 }
 
 /** The saved theme's looks overlaid by the funnel's own, per role and key: the funnel's value wins (owner ruling D9),
- *  custom_styling included. Inputs are not changed. */
+ *  custom_styling included; a null takes the value below it away (precedence.ts, never stored). Inputs are not changed. */
 export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
   const out: Record<string, unknown> = {};
   for (const level of [saved, funnel]) {
@@ -1254,7 +1286,7 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
           for (const other of partners) delete inherited[other];
         }
       }
-      out[role] = { ...(isObj(inherited) ? inherited : {}), ...values };
+      out[role] = Object.fromEntries(Object.entries({ ...(isObj(inherited) ? inherited : {}), ...values }).filter(([, v]) => v !== null));
     }
   }
   return out as Looks;
@@ -1270,10 +1302,13 @@ function withLocalProperties(css: string): string {
 }
 
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
-export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
+export function themeLookSheet(scope: string, looks: LookLevels | undefined,
   breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
-  const theme = { roles: opts.roles, design: opts.design };
+  const own = looks?.funnelTheme;
+  const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
+    || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
+  const theme = { roles: opts.roles, design: opts.design, hasCardBackground };
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 

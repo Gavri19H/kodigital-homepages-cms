@@ -41,3 +41,21 @@ surface only: the test cuts `preview.css` at the first `:root{--lg-dyn-`, assert
 `DYN_DIMMED_BUTTON_CSS` and that the a1019481 css has no such block, then applies the W2-D check to the part before
 it. The variant surface is unchanged (asserted: no `:root{--lg-dyn-` block). Classic and flag-off pins are not
 touched (a classic page is not a dyn page, so it gets no sheet).
+
+## B5 (S0's yes of 24 December, REQUESTS row on test/fbc-8a-14b-preview-counter.test.ts:148)
+
+The variant preview now draws the same `#lg-dyn-theme` sheet as the section surface (the A1 rule above), because it is
+meant to show what the visitor of that version gets. The test asks both surfaces the same two questions; every line after
+them is unchanged. `dyn-look-b5-apply-undo.test.ts` compares the sheet with the visitor page's, letter for letter, and
+shows that a version on the older engine has none.
+
+Measured on all 12 runs: every key except `preview.css` is equal, and the variant surface grows by exactly what the section
+surface grows by: 44 bytes (the W2-D wrap) plus the sheet.
+
+| Scenario | Sheet | Variant, a1019481 / now | Section, a1019481 / now |
+|---|---|---|---|
+| missing table, missing row, invalid placement, invalid sibling setting | 5370 | 92705 / 98178 | 89086 / 94559 |
+| legacy hide_on | 5586 | 92705 / 98397 | 89086 / 94778 |
+| progress label enabled | 5586 | 93120 / 98812 | 90331 / 96023 |
+
+(Whole responses in characters; line ends and quotes inside the sheet count twice there, as JSON writes them.)

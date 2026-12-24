@@ -60,7 +60,8 @@ it("SC14 keeps every unresolved catalogue id in G2 and catches a visual control 
   const parity = i5.checkParity(all, rows, shapeKeys, "G2");
   const unresolved = census.unclassified.map(c => "not mapped (G2): " + c.control);
   console.log(`SC14 census listed=${parity.listed} mapped=${parity.mapped} G2_unresolved=${unresolved.length}`);
-  expect(parity.listed).toBe(1714);
+  // 1,716: Width on desktop (S0 row 3153) and the icon list's gap (3147) are controls of their own.
+  expect(parity.listed).toBe(1716);
   expect(parity.mapped + unresolved.length).toBe(parity.listed);
   expect(parity.problems.slice().sort()).toEqual(unresolved.sort());
   const list = find("theme-frame/footer/selected-block-list/list-style").row!;

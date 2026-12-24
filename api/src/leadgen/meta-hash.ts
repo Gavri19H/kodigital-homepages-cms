@@ -8,8 +8,10 @@
 // event stream, the auction's persisted meta_user_data and the Meta senders
 // hash the SAME normalised value — a mismatch would silently break matching.
 //
-// Pure: no imports, no I/O. crypto.subtle + TextEncoder exist in workerd, Node
+// Pure: no I/O. crypto.subtle + TextEncoder exist in workerd, Node
 // and browsers, so any caller (server or a bundled script) can import it.
+
+import { originalName } from "./copy-name";
 
 // Lowercase hex SHA-256 of the exact string given (callers normalise first).
 export async function sha256Hex(value: string): Promise<string> {
@@ -198,8 +200,9 @@ export const META_CONTACT_FIELD_PATTERNS: ReadonlyArray<readonly [RegExp, MetaCo
 // The Meta key an answer's internal field name stands for, or null.
 export function metaKeyForFieldName(field: unknown): MetaContactFieldKey | null {
   if (typeof field !== "string") return null;
-  const name = field.trim();
-  if (name === "" || name.length > 64) return null;
+  const trimmed = field.trim();
+  if (trimmed === "" || trimmed.length > 64) return null;
+  const name = originalName(trimmed).trim();
   for (const [re, key] of META_CONTACT_FIELD_PATTERNS) {
     if (re.test(name)) return key;
   }

@@ -460,10 +460,14 @@ describe("score.ts: four counts that add up (S0 row 1400)", () => {
     const rows = rowsIn(), look = rows.filter(r => r.kind === "look");
     const refiled = [GUARDED, ...PENDING].length;
     expect(refiled).toBe(rows.filter(r => r.kind === "behaviour" && [GUARDED, ...PENDING].includes(r.control)).length);
-    const listed = rows.filter(r => r.kind === "").length;
+    // S0: the eight question-card defaults have a proven save outside the look totals.
+    const own = rows.filter(r => r.kind === "" && r.control.startsWith("part-defaults/cards/")).length;
+    expect(own).toBe(8);
+    const listed = rows.filter(r => r.kind === "").length - own;
     const all = Object.fromEntries(look.map(r => [r.control, rowHash(r)]));
     land(all);
-    expect(counts(ok("score"))).toMatchObject({ p05_looks: look.length + listed + refiled, p05_proven: look.length, p05_listed: listed, p05_refiled: refiled });
+    expect(counts(ok("score"))).toMatchObject({ p05_looks: look.length + listed + refiled, p05_proven: look.length,
+      p05_listed: listed, p05_refiled: refiled, p05_own_save: own });
     // A mapped row nothing proves: neither proven, listed nor refiled.
     land({ ...all, [look[0]!.control]: "not-this-row" });
     const r = run("score");

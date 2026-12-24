@@ -21,6 +21,7 @@ import {
   type LookValue, type LookValues, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
+import { frameDrawn } from "../../src/public/leadgen/look/shape";
 import { bindingFields, indexedField, isRowMembership } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { bindingHomes, itemMembers } from "../../src/public/leadgen/look/project";
@@ -108,11 +109,14 @@ export interface Measured {
   sel: string;
   /** Keys this particular element of the role draws, if restricted by its declaration. */
   only?: readonly string[];
+  /** The role marks this element as standing inside another element of the role: whether one is drawn around it here. */
+  inside?: boolean;
   /** The element's number in this page (data-check7). */
   n: number;
   /** Authored row, independent of the order of the frame's slots. */
   item?: number;
   pseudo: string;
+  picked?: boolean;
   visible: boolean;
   /** Hidden by its own `hidden` attribute or an inline display:none (stays hidden whatever its look, by design). */
   selfHidden: boolean;
@@ -411,14 +415,20 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     markup: true, props: ["drawing kind"], samples: [...new Set(Object.values(variants).flat())],
     want: (v, el) => el.role === "progress_track" ? String(v) : variantDrawings[String(v)],
   },
+  // The frame's own code draws these two; the extras strip below the logo keeps its own height.
+  "size.row_height": { props: ["min-height"], samples: [48, 64], want: (v, el) => /extras/.test(el.sel) ? undefined : px(v) },
+  "size.row_width": { props: ["max-width"], samples: ["content", "full"],
+    drawn: css => css["max-width"] === "100%" ? "full" : pixels(css["max-width"]) ? "content" : css["max-width"] ?? "", want: String },
   "place.segment_count": { markup: true, props: ["cells per track"], samples: [5, 7], want: String },
   "place.content_align": {
     props: ["justify-content", "align-items", "text-align", "flex-direction"], samples: ["right", "left", "center"],
     drawn: (css, el) => {
+      if (el?.role === "header_row") return css["justify-content"] ?? "";
       const card = el?.role ? el.role.endsWith("_card") && !el.sel.includes(".lg-btn") : css["flex-direction"]?.startsWith("column");
       return `${css[card ? "align-items" : "justify-content"]} ${css["text-align"]}`;
     },
-    want: v => `${v === "left" ? "flex-start" : v === "right" ? "flex-end" : "center"} ${v}`,
+    // The header's frame moves the logo in its own box, not the text.
+    want: (v, el) => (v === "left" ? "flex-start" : v === "right" ? "flex-end" : "center") + (el.role === "header_row" ? "" : ` ${v}`),
   },
   "place.bleed": {
     props: ["width", "padding-left", "padding-right", "margin-left", "margin-right", "min-width"],
@@ -581,9 +591,10 @@ interface DomWindow {
 
 interface MeasureArg {
   role: string;
+  picked?: Record<string, string[]>;
   scope: string;
   elements: { part: string; selector: string; pseudo: string; container?: string; list?: string; fixedEdge?: FixedEdge;
-    only?: readonly string[]; props?: string[]; items?: { index: number; id: unknown }[] }[];
+    only?: readonly string[]; props?: string[]; items?: { index: number; id: unknown }[]; inner?: boolean }[];
   roles: { role: string; selectors: string[] }[];
   props: string[];
   inline?: Record<string, { type: string; writer: string; name: string; value: string; target: "root" | "space" | "media" | "image" }[]>;
@@ -1120,6 +1131,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     const visible = layer ? shown(el) && cs.getPropertyValue("visibility") !== "hidden" && cs.getPropertyValue("opacity") !== "0" &&
       (!pseudo || !["none", "normal"].includes(cs.getPropertyValue("content"))) : el.getClientRects().length > 0;
     out.push({ role: arg.role, sel: sel + pseudo, n, pseudo, ...(only && { only }), ...(item !== undefined && { item }),
+      picked: arg.picked?.[sel]?.some(pattern => el.matches(pattern)),
       delayedPin: el.getAttribute("data-lg-pin") === "bottom_after_first",
       part: section && question ? `${section}/${question}` : undefined,
       ...(Object.keys(important).length && { important }),
@@ -1128,6 +1140,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       selfHidden: el.hidden || el.style.display === "none", after, sib, css, roles });
   };
   const media = new Set<DomEl>();
+  const around = arg.elements.filter(e => !e.inner && !e.pseudo && !e.only).map(e => e.container ? `${e.container} ${e.selector}` : e.selector).join(",");
   for (const e of arg.elements) {
     if (e.props && !e.props.some(p => arg.props.includes(p))) continue;
     let ordinal = 0;
@@ -1136,7 +1149,9 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       // Lists keep block order, including gaps in the stored indices. Pictures can move between slots.
       const id = e.items && el.getAttribute("data-image-id");
       const item = e.items && (id == null ? e.items[ordinal++] : e.items.find(m => m.id === id));
+      const found = out.length;
       read(el, e.selector, e.pseudo, e.only, e.props, e.items && (item?.index ?? -1));
+      if (e.inner && out[found]) out[found]!.inside = !!around && !!el.parentElement?.closest(around);
       // A wrapper can own a direct image or video. Never use object-fit on a placeholder or a nested part.
       if (!e.pseudo && arg.props.includes("object-fit") && (!e.only || e.only.includes("box.fit"))) {
         for (const child of Array.from(el.children)) if (child.matches("img,video")) media.add(child);
@@ -1313,6 +1328,7 @@ export function measureArgs(role: RoleDef, props: string[]): MeasureArg {
   if (props.includes("box-shadow")) props = [...props, ...SHADOW_STEPS.map(step => `--lg-shadow-${step}`)];
   return {
     role: role.id, scope: LOOK_SCOPE, elements,
+    picked: role.colourMarksPicked ? Object.fromEntries(statePatterns(role, "picked")) : undefined,
     roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements
       .filter(e => !e.pseudo && !("only" in e && e.only) && !("inner" in e && e.inner)).map(e => e.selector) })),
     props,
@@ -1529,15 +1545,41 @@ async function measurePin(page: Page, arg: MeasureArg, el: Measured, parts?: str
   }
 }
 
+/** Space around and the move: an element inside another element of its role draws none of its own, for the element around
+ *  it carries them (card 009). Drawn on both, they count twice. */
+const AROUND = /^place\.(?:above|below|left|right|offset_x|offset_y)(?:@|$)/;
+
 /** Compares one key on the elements it can show on: ok, or expected vs drawn in plain words. */
-function compare(role: string, key: string, check: Check, v: LookValue, els: readonly Measured[], c: Context,
+export function compare(role: string, key: string, check: Check, v: LookValue, els: readonly Measured[], c: Context,
   before: readonly Measured[], partLooks: LoadInput["partLooks"]): KeyResult {
   const saved = `${key} = ${show(v)}`;
   const what = check.props.join(" / ");
+  if (!key.startsWith("state.") && (what === "color" || what.startsWith("background")) && roleById(role)?.colourMarksPicked) {
+    const picked = els.filter(el => el.picked);
+    if (picked.length && picked.length === els.length)
+      return { ok: false, message: `saved ${saved}, but all ${role} elements are picked` };
+    if (!picked.length)
+      return { ok: false, message: `saved ${saved}, but no ${role} element is picked after the save. This case needs at least one picked element.` };
+    for (const el of picked) {
+      const old = before.find(m => m.n === el.n && m.pseudo === el.pseudo);
+      if (!old) return { ok: false, message: `The picked ${role} element has no before reading for ${what}.` };
+      const want = drawnOf(check, old, v), drawn = drawnOf(check, el, v);
+      if (drawn !== want) return { ok: false, message: `The picked ${role} element should keep ${what} "${want}", but draws "${drawn}" after saving ${saved}.` };
+    }
+    els = els.filter(el => !el.picked);
+  }
   const prop = what === "--x29-above" ? "margin-top" : what === "--x29-below" ? "margin-bottom"
     : !check.markup && key.startsWith("box.corners.") ? "border-radius" : what;
   const partLevel: Record<string, string> = {};
+  const inner = AROUND.test(key) ? els.filter(el => el.inside !== undefined) : [];
+  if (inner.length) {
+    const alone = inner.filter(el => !el.inside).length;
+    if (alone) return { ok: false, message: `saved ${saved}, but ${alone} of ${inner.length} inner ${role} element(s) have no ${role} element around them, so the value is lost there` };
+    // The visitor page holds pictures of later screens only: there none is visible without the look either.
+    if (before.some(el => el.visible) && !els.some(el => !inner.includes(el) && el.visible)) return { ok: false, message: `saved ${saved}, but no ${role} element around the inner ones is visible` };
+  }
   const rows = els.flatMap(el => {
+    if (inner.includes(el)) return [{ el, want: prop === "translate" ? "none" : "0px", drawn: drawnOf(check, el, v) }];
     let want = check.want(v, el, c);
     if (want === undefined) return [];
     const id = `${el.n}${el.pseudo}`;
@@ -1584,6 +1626,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
   if (typeof targets === "string") return targets;
   return targets.filter(el => {
     if (el.only && !el.only.includes(key)) return false;
+    if (key === "place.content_align" && el.role && frameDrawn(el.role, key)) return !!el.only;
     if (el.role && indexedField(el.role, key)?.scope === "funnel") return el.item !== undefined;
     if (key === "box.fit") return Object.hasOwn(el.css, "object-fit");
     if (key === "box.overlay.height" || key === "box.overlay.stop") return !!el.only && el.pseudo === "::before";
@@ -1613,6 +1656,9 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     results.set(key, { ok: false, message: previous?.ok === false ? previous.message + " / " + message : message });
   };
   const arg = measureArgs(role, [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))].filter(p => !markupProps.includes(p)));
+  if (frameDrawn(role.id, "place.content_align")) {
+    arg.elements.push({ part: "frame", selector: ".lg-frame-header .lg-header-inner", pseudo: "", only: ["place.content_align"], props: ["justify-content"] });
+  }
   const variantPart = arg.elements.find(e => e.only?.includes("place.variant"))?.part;
   for (const key of markupKeys) {
     const field = indexedField(role.id, key), check = checkOf(key)!;
@@ -1733,6 +1779,8 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     ["state.stuck.above", "state.stuck.min_height", "state.stuck.pad_y", "state.stuck.left", "state.stuck.right",
       "state.stuck.below", "state.stuck.max_width"],
     ["box.visible"],
+    // The frame writes these on the properties of size.min_height and size.max_width.
+    ["size.row_height", "size.row_width"],
     ["state.no_step.visible"],
     ...markupKeys.map(key => [key]),
     ...keys.filter(key => checkOf(key)?.needs).map(key => [key]),
@@ -1866,6 +1914,11 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
       // A successful redraw cannot prove a change if the state was unreachable on the original page.
       const before = elementsFor(key, original);
       if (typeof before === "string") { fail(key, `${missing}saved ${what}, but on the baseline ${before}`); continue; }
+      if (key === "box.visible" && v === false && frameDrawn(role.id, key) && !els.length) { // the frame leaves the element out
+        if (before.some(el => el.visible)) results.set(key, { ok: true, message: `${what}: ${before.length} element(s) gone from the page` });
+        else fail(key, `${what}: not visible without the look either, so the check proves nothing`);
+        continue;
+      }
       const members = frameItems(key);
       if (members && (before.length !== members.length || !members.every(m => before.some(el => el.item === m.index)) ||
         before.some((el, i) => el.item !== els[i]?.item || !drawnOf(check, el, v) || !drawnOf(check, els[i]!, v)))) {

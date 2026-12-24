@@ -1201,11 +1201,18 @@ registerInspectorWidget({
       var search = document.querySelector('[data-part-search]');
       if (inside && search) button(host, 'Add a part inside', 'Add a part inside', function () {
         if (studio.selected() !== record && record.question_id) studio.select(record.question_id);
+        var add = document.querySelector('[data-rail-tab="add"]');
+        if (add) add.click(); // the list of parts stands behind this tab
         document.getElementById('lg-add-parts-tab').click();
         inside.click();
         search.value = '';
         search.dispatchEvent(new Event('input', { bubbles: true }));
         search.focus();
+        // The Studio's own list has no search field: its first part is ready instead.
+        if (document.activeElement !== search) {
+          var first = Array.prototype.filter.call(document.querySelectorAll('.studio-parts [data-part-id]'), function (part) { return part.offsetParent; })[0];
+          if (first) first.focus();
+        }
       });
     }
   }
