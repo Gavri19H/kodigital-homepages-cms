@@ -1,6 +1,6 @@
 // Slice B1, hard limit: a frame's look values are written back into its settings before the page is built, so a funnel
-// that stores no such value must come out byte for byte as from the code before the change. BASE is release 1, or the
-// commit named in LOOKS_BASE, built from git; TODAY is this worktree.
+// that stores no such value must come out byte for byte as from release 1, built from git;
+// TODAY is this worktree.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderers, type Renderer } from "./helpers/dyn-look-base";
 import { FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
@@ -8,7 +8,7 @@ import { env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
 let db: SqliteDb, base: Renderer, today: Renderer;
-beforeAll(async () => { db = seed(); ({ base, today } = await renderers({ sha: process.env.LOOKS_BASE ?? "adc461aa" })); }, 120_000);
+beforeAll(async () => { db = seed(); ({ base, today } = await renderers({ sha: "adc461aaeb92f6a53c038849ededb61fa08498bf" /* release 1, whatever LOOKS_BASE the run has */ })); }, 120_000);
 afterAll(() => db.close());
 
 const LOGO = { logo_source: "manual", logo_media_id: "b1-logo" };

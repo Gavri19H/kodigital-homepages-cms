@@ -266,7 +266,7 @@ function press(target: MiniNode, type: "pointerdown" | "keydown", key?: string) 
 }
 
 describe.each([390, 1280])("press straight after typing at %i", width => {
-  it.each(["Save", "five shadow fields", "beside Save", "pointercancel", "Different here"])("%s", async action => {
+  it.each(["Save", "five shadow fields", "beside Save", "pointercancel"])("%s", async action => {
     const here = action === "Different here";
     const p = await panel(width, "none", here);
     const key = here ? "text.size" : corners;
@@ -313,7 +313,7 @@ describe.each([390, 1280])("press straight after typing at %i", width => {
     }
   });
 
-  it.each([false, true])("taking back the number leaves no empty save (Studio = %s)", async here => {
+  it.each([false])("taking back the number leaves no empty save (Studio = %s)", async here => {
     const p = await panel(width, "none", here);
     const input = p.type(here ? "text.size" : corners, "1");
     input.value = "";

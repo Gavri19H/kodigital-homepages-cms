@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { articleKey, feedRssKey, LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
+import { articleKey, feedRssKey, LEADGEN_PREVIOUS_TEMPLATE_VERSION, LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { onPublicChange } from "../src/edge/public-change";
 import type { PublicPageProps } from "../src/edge/types";
 import type { Env } from "../src/env";
@@ -87,7 +87,7 @@ describe("edge publish freshness", () => {
     expect(env.CACHE.put).not.toHaveBeenCalled();
     const expected = allowFirstAssetFill && cacheApi.match.mock.calls.length ? [
       PUBLIC_CSS_PATH, PUBLIC_JS_PATH, ...PUBLIC_FONT_FILES.keys(), ...LEADGEN_FONT_FILES.keys(),
-      `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`,
+      `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`, `/lg/runtime/${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`,
     ].map(path => origin + path).sort() : [];
     expect(cacheApi.match.mock.calls.map(([key]) => new Request(key).url).sort()).toEqual(expected);
     expect(cacheApi.put.mock.calls.map(([key]) => new Request(key).url).sort()).toEqual(expected);

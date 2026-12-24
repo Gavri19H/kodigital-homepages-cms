@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -182,9 +183,9 @@ describe("pre-L8a-40 bytes", () => {
 
   it.each([...liveThemes, { id: "null theme", theme_json: null, frame_config_json: null }])(
     "matches the complete visitor HTML and dynamic stylesheet for $id", async fixture => {
-      const before = await shell(originalShell, fixture);
+      const before = withoutLogoChip(await shell(originalShell, fixture)).replaceAll("/lg/runtime/23.js", "/lg/runtime/24.js"); // v24 moved the number
       const after = await shell(serveFunnelShell, fixture);
-      expect(after).toContain("/lg/runtime/23.js");
+      expect(after).toContain("/lg/runtime/24.js");
       expect(after).toBe(before);
       const inline = fixture.theme_json === null ? null : JSON.parse(fixture.theme_json);
       const { roles } = resolveTokens(base, inline);

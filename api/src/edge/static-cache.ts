@@ -1,21 +1,20 @@
-import { LEADGEN_TEMPLATE_VERSION } from "../cache/cache-keys";
 import type { Env } from "../env";
 import { PUBLIC_FONT_FILES } from "../public/assets/public-fonts.generated";
 import { sha256Hex } from "../public/leadgen/auction/parse";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../public/leadgen/dynamic/packs.generated";
 import { LEADGEN_FONT_FILES } from "../public/leadgen/designs/fonts.generated";
-import { LEADGEN_RUNTIME_JS } from "../public/leadgen/runtime/engine-bundle.generated";
-import { leadgenPublicRouter } from "../public/leadgen/runtime-routes";
+import { leadgenPublicRouter, RUNTIME_FILES } from "../public/leadgen/runtime-routes";
 import publicRouter from "../public/router";
 import { currentPublicAssetPath, PUBLIC_CSS_PATH, PUBLIC_JS_PATH } from "../public/templates/layout";
 import { isAdminHost } from "../site/site-context";
 
 type HonoFetch = (request: Request, env: Env, ctx?: ExecutionContext) => Response | Promise<Response>;
 
-const runtimePath = `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`;
+// The page script of this release and of the one before it.
+const runtimeFiles = new Map(Object.entries(RUNTIME_FILES).map(([file, js]) => ["/lg/runtime/" + file, js] as const));
 const assetPaths = [
-  runtimePath, PUBLIC_CSS_PATH, PUBLIC_JS_PATH, ...PUBLIC_FONT_FILES.keys(), ...LEADGEN_FONT_FILES.keys(),
+  ...runtimeFiles.keys(), PUBLIC_CSS_PATH, PUBLIC_JS_PATH, ...PUBLIC_FONT_FILES.keys(), ...LEADGEN_FONT_FILES.keys(),
 ];
 const assetSetHash = sha256Hex(assetPaths.join("\n"));
 const hostAssetFills = new Map<string, Promise<void> | true>();
@@ -54,7 +53,8 @@ export function seedStaticAssets(origin: string, env: Env): Promise<void> | unde
     // The font and public bundle handlers are local and run before site lookup.
     // Build the quote runtime directly to avoid its site-specific middleware.
     const router = LEADGEN_FONT_FILES.has(path) ? leadgenPublicRouter : publicRouter;
-    const response = path === runtimePath ? new Response(LEADGEN_RUNTIME_JS, { headers: scriptHeaders }) : await router.request(key, undefined, env);
+    const script = runtimeFiles.get(path);
+    const response = script !== undefined ? new Response(script, { headers: scriptHeaders }) : await router.request(key, undefined, env);
     if (response.status !== 200) throw new Error("Missing static asset " + path);
     await cache.put(key, response);
   })).then(results => {

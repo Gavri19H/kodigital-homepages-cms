@@ -975,6 +975,56 @@ function pausedOfferWarning(path: string): Problem {
   };
 }
 
+interface Destination { path: string; key: string; id: string; says: string }
+
+/** Every place in a part that leads to a screen or pop-up. The settings keep it in the same few names, at any depth
+ *  (dynamic/check/popups.ts reads the pop-ups the same way): answers, buttons, scratch cards, linked words. */
+function destinationsOf(components: unknown): Destination[] {
+  const found: Destination[] = [];
+  const parts = (nodes: unknown, base: string) => {
+    if (!Array.isArray(nodes)) return;
+    nodes.forEach((node, i) => {
+      if (!isRecord(node)) return;
+      const at = `${base}[${i}]`, dyn = isRecord(node.props) ? node.props.dyn : undefined;
+      const settings = (value: unknown, path: string, key: string) => {
+        if (typeof value !== "object" || value === null) return;
+        const list = Array.isArray(value), answers = key.endsWith(".go_to");
+        for (const [name, entry] of Object.entries(value)) {
+          const here = list ? `${path}[${name}]` : `${path}.${name}`;
+          // The answers of a question and the entries of a list share a key: a renamed or moved one is still the stored one.
+          const same = list || answers ? key : `${key}.${name}`;
+          if (typeof entry !== "string") { settings(entry, here, same); continue; }
+          const popup = name === "popup" || name === "then_popup";
+          if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
+          const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
+          found.push({ path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
+            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
+        }
+      };
+      settings(dyn, `${at}.props.dyn`, "");
+      parts(node.children, `${at}.children`);
+    });
+  };
+  parts(components, "components");
+  return found;
+}
+
+/** Destinations that were deleted: a visitor would get stuck there. A new one is refused. One the part already had is
+ *  only named after the save, so that it doesn't stop every other edit of the section. */
+async function missingDestinations(db: D1Database, content: LeadgenSectionContent, before?: unknown): Promise<{ refused: FieldErrors; kept: Problem[] }> {
+  const uses = destinationsOf(content.components);
+  if (!uses.length) return { refused: {}, kept: [] };
+  const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
+  const there = new Set(found.results.map(row => row.public_id));
+  const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
+  const missing = uses.filter(use => !there.has(use.id));
+  return {
+    refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
+    kept: missing.filter(use => stored.has(use.key)).map(use => ({ path: use.path, scope: "component", severity: "warning", message: use.says })),
+  };
+}
+
 // Both create and PATCH validate the whole submitted graph before any writes.
 async function prepareSave(
   c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
@@ -1066,6 +1116,8 @@ async function prepareSectionCreate(c: AdminContext) {
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  const { refused } = await missingDestinations(c.env.DB, prepared.value.content);
+  if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
   return prepared;
 }
 
@@ -1601,6 +1653,12 @@ async function prepareSectionPatch(c: AdminContext) {
   }
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
+  // A save that leaves the content alone (a new name, the status) isn't stopped by a destination deleted since.
+  if (provided.some(field => field === "content" || field === "content_json")) {
+    const { refused, kept } = await missingDestinations(c.env.DB, prepared.value.content, parseJsonColumn(existing.content_json));
+    if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
+    prepared.problems.push(...kept);
+  }
   return { existing, body, stored, merged, prepared, guardParts };
 }
 
@@ -1625,6 +1683,13 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   if ((!edits.length && kept === after && partCountsInField(before, after) === after) || !(await sectionOnNewerEngine(c, existing))) return;
   const next = partCountsInField(before, writePartEdits(kept, edits));
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+}
+
+/** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
+export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow, content: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { content_json: content };
+  await writeLooksThrough(c, section, merged, true);
+  return merged["content_json"] as Record<string, unknown>;
 }
 
 /** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
@@ -3002,6 +3067,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
+    if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
       header = await loadPreviewHeader(c.env.DB, frame.headerSource.dyn, frame.headerSource.sections.map(row => row.section));
       // The canvas sends the edited id even when it omits display_mode.

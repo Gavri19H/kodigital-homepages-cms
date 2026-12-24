@@ -115,6 +115,10 @@ describe("M3: Under the cover › Picture waits for a picture", () => {
     expect(edited.record.props!.dyn.scratch.under_cover).toBe("picture");
     expect(edited.record.children).toHaveLength(node.children!.length + 1);
     expect(edited.record.children!.at(-1)).toMatchObject({ type: "ImageBlock", props: { logoMediaId: "2026/12/11/prize.png" } });
+    // The pop-up this card opens after the scratch: the snapshot's own row.
+    const reward = sections.find(r => r.public_id === node.props!.dyn.scratch.popup)!;
+    db.prepare(`INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json, display_mode)
+      VALUES (?, ?, 'quote_funnel', 'life', 'Reward', ?, 'popup')`).run(reward.public_id, reward.section_name, reward.content_json);
     const saved = await save("WF P2 scratch_gift", [edited.record]);
     expect(saved.status, JSON.stringify(saved.json)).toBe(201);
   });

@@ -52,6 +52,9 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
       expect(res.status, JSON.stringify(res.json)).toBe(200);
     }
     both.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 64").run(JSON.stringify({ components: [text("q_d", "Screen d"), next("q_on_d")] }));
+    // The site has a logo: without one a visitor sees nothing there, and the case would say nothing about that area.
+    both.db.prepare("DELETE FROM site_settings WHERE key = 'site_logo_url'").run();
+    both.db.prepare("INSERT INTO site_settings (site_id, key, value) SELECT DISTINCT site_id, 'site_logo_url', '/media/site-logo.png' FROM leadgen_site_quotes").run();
     const saved = await call(both.db, "PUT", `/api/admin/leadgen/funnels/${FUNNEL}/frame`, { frame_config_json: FRAME });
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
     await (engine === "older" ? markOlderEngine : markNewerEngine)(both.db, FUNNEL);
@@ -79,7 +82,7 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
       expect(page.map(a => a.name), "the page shows it, or this case says nothing").toContain(name);
     }
     expect(page.filter(a => a.name === "free_text").map(a => a.words)).toEqual(["Words top", "Words one", "Words low"]);
-    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined), where);
+    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.a, "visitor"), where);
   }, 180_000);
   it.each(WIDTHS)("Play and Preview started on the second screen: its own areas, its progress step and Back, %s", async width => {
     await both.measure("page", width, read, undefined);
@@ -91,6 +94,6 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
     const page = (await both.page.evaluate(read))! as Area[];
     expect(page.filter(a => a.name === "free_text").map(a => a.words)).toEqual(["Words top", "Words two", "Words late", "Words low"]);
     expect(page.find(a => a.name === "progress")!.step).toBe("2 of 4");
-    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.b), where);
+    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.b, "visitor"), where);
   }, 180_000);
 });

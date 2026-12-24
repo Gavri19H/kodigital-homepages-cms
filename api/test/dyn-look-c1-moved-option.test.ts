@@ -10,7 +10,7 @@ import { decideEngine } from "../src/public/leadgen/look/engine";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/save";
 
-const ITEMS = [{ title: "Walk", icon: { kind: "emoji", emoji: "🚶" } }, { title: "Sleep", line: "Eight hours" }];
+const ITEMS = [{ title: "Swim", icon: { kind: "emoji", emoji: "🏊" } }, { title: "Sleep", line: "Eight hours" }];
 const list = (icon_list: Record<string, unknown>, style: Record<string, unknown> = {}) => ({ type: "TextBlock", question_id: "q_1",
   props: { role: "body", text: "One\nTwo", dyn: { icon_list, ...(Object.keys(style).length && { icon_list_style: style }) } } });
 const press = (part: unknown, value: unknown) => {

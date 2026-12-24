@@ -19,7 +19,7 @@ import { part } from "./helpers/dyn-look-p05-draw";
 
 const BASE = "/lg/runtime/dyn/", MARKERS = "/__edge/page-files/", VARIANT = "lgn_00000000000000000000000001";
 /** The list for every page today: runtime, public style and script, fonts. */
-const EVERY_PAGE = 3 + PUBLIC_FONT_FILES.size + LEADGEN_FONT_FILES.size;
+const EVERY_PAGE = 4 + PUBLIC_FONT_FILES.size + LEADGEN_FONT_FILES.size;
 /** The payment replies name these (l10/index.ts, l10/server/intent.ts); no page does. */
 const PAYMENT = ["l10-checkout", "l10-form", "l10-stripe", "l10-paypro", "l10-addons", "l10-paypro-addons"];
 const pack = (name: string) => BASE + LG_DYN_PACKS[name]!.file, ENGINE = BASE + LG_DYN_ENGINE_FILE;

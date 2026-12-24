@@ -1,6 +1,7 @@
 // SC14. Keep the original inventory even after a proposal supplies a missing path or owner.
 import { beforeAll, expect, it } from "vitest";
 import { bindingCensus, censusKey } from "../scripts/dyn-look/binding-census";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import { bindingEvidence } from "../scripts/dyn-look/binding-evidence";
 import { REMOVE_FROM_ROW_ACTION } from "../src/admin/leadgen/inspector/spec/std/M03";
 import { MAP_ROWS, type MapBinding, type MapRow } from "../src/public/leadgen/look/map/index";
@@ -58,11 +59,12 @@ it("SC14 checks every original and discovered member independently of unresolved
 it("SC14 keeps every unresolved catalogue id in G2 and catches a visual control refiled with a reason", () => {
   const { rows, shapeKeys } = i5.loadLook();
   const parity = i5.checkParity(all, rows, shapeKeys, "G2");
-  const unresolved = census.unclassified.map(c => "not mapped (G2): " + c.control);
+  const own = census.unclassified.filter(c => keepsOwnSave(c.row as unknown as Parameters<typeof keepsOwnSave>[0]));
+  const unresolved = census.unclassified.filter(c => !own.includes(c)).map(c => "not mapped (G2): " + c.control);
   console.log(`SC14 census listed=${parity.listed} mapped=${parity.mapped} G2_unresolved=${unresolved.length}`);
   // 1,717: Width on desktop (S0 row 3153) and the icon list's gap (3147) are controls of their own.
   expect(parity.listed).toBe(1717);
-  expect(parity.mapped + unresolved.length).toBe(parity.listed);
+  expect(parity.mapped + own.length + unresolved.length).toBe(parity.listed);
   expect(parity.problems.slice().sort()).toEqual(unresolved.sort());
   const list = find("theme-frame/footer/selected-block-list/list-style").row!;
   for (const visual of [list, change(list, { fields: undefined })]) for (const kind of ["behaviour", "content"] as const)

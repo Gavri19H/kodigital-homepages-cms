@@ -6,6 +6,7 @@
 //   G1 = every universe control listed + every row of the four G1 mapping files mapped; G2 = every row mapped.
 // Mapped keys use shape.v2.json. Only the historical X57 absence claims use shape.v1.json.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -136,6 +137,8 @@ export function checkParity(
     }
     if ((r.kind === "behaviour" || r.kind === "content") && !r.why?.trim()) problems.push(`${r.kind} row without why: ${id}`);
     if (isMapped(r)) { if (known.has(id)) { mapped.add(id); if (g1Unmapped.has(id)) problems.push(`listed in i5-g1-unmapped but mapped: ${id}`); } }
+    // S0: a proven own save is complete without a look; the proof is of this very row (its hash).
+    else if (keepsOwnSave(r as unknown as Parameters<typeof keepsOwnSave>[0])) continue;
     // X57 (S0): at G1 an unmapped G1-file row is resolved by (b) a why naming v1 keys the shape lacks, a §6 rule 2
     // shortcut (it writes existing mapped values), or (c)/(x) its exact id in interface/i5-g1-unmapped.txt.
     else if (phase === "G1" && mustMap.has(r.entry ?? "") && absentKeys(r.why, X57_V1_KEYS)) unmappedG1.absentKey++;
@@ -312,6 +315,14 @@ describe("planted", () => {
     const parity = planted(rows => { rows.push({ ...rows[at(rows)]! }); });
     expect(parity.problems).toEqual([`duplicate row: ${target} (2 rows)`]);
     expect(parity.listed).toBe(UNIVERSE_SIZE);
+  });
+
+  it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+    const own = MAP_ROWS.find(r => r.control === "part-choice/style/more-style/width-in-its-row") as unknown as MapRow;
+    const problems = (at: string, row: MapRow) => checkParity(universe, full().map(r => r.control === at ? row : r), shapeKeys, "G2").problems;
+    expect(problems(own.control, own)).toEqual([]);
+    expect(problems(own.control, { ...own, binding: { ...own.binding, path: "props.dyn.another" } as MapRow["binding"] })).toEqual([`not mapped (G2): ${own.control}`]);
+    expect(problems(target, { ...own, control: target })).toEqual([`not mapped (G2): ${target}`]);
   });
 
   it("X57: v2 additions still count as absent in v1 at G1, but one remaining unmapped row fails G2", () => {

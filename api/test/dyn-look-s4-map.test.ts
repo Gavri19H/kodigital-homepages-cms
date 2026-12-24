@@ -9,6 +9,7 @@
 // helper marked `// M3:` below: which scope and record hold each binding owner, the `current` each scope takes, and
 // what each save request leaves stored.
 import { existsSync, readFileSync } from "node:fs";
+import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -272,7 +273,8 @@ export function parityProblems(rows: Row[], controls: string[], roles: string[])
         || r.why !== "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.") {
         out.push(`invalid card own save: ${r.control}`);
       }
-    } else if (!x20 && !owned && !["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
+    // S0: a proven own save is complete without a look; the proof is of this very row (its hash).
+    } else if (!x20 && !owned && !keepsOwnSave(r as unknown as Parameters<typeof keepsOwnSave>[0]) && !["look", "behaviour", "content"].includes(r.kind ?? "")) out.push(`row without kind: ${r.control}`);
     if (r.kind === "look") {
       if (!["value", "preset", "state", "motion"].includes(r.look_kind ?? "")) out.push(`look row without look_kind: ${r.control}`);
       if (!r.role || !roles.includes(r.role)) out.push(`look row without a look-shape role: ${r.control} (${r.role})`);
@@ -364,6 +366,13 @@ describe("dyn-look-s4-map", () => {
       const row = { control: "a", kind: "", role: "", why: "Changes the width. Not mapped yet. Owner: P03." };
       expect(parityProblems([row, good[1]!], u, ["button"])).toEqual([]);
       for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "button" }]) expect(parityProblems([{ ...row, ...bad }, good[1]!], u, ["button"]), JSON.stringify(bad)).toEqual(["row without kind: a"]);
+    });
+    it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+      const control = "part-button/style/more-style/width-in-its-row", other = "part-button/style/alignment";
+      const row = (JSON.parse(readFileSync(join(LOOK_DIR, "map/part-button.json"), "utf8")) as Row[]).find(r => r.control === control)!;
+      expect(parityProblems([row], [control], ["button"])).toEqual([]);
+      expect(parityProblems([{ ...row, binding: { ...row.binding, path: "props.dyn.another" } as Row["binding"] }], [control], ["button"])).toEqual([`row without kind: ${control}`]);
+      expect(parityProblems([{ ...row, control: other }], [other], ["button"])).toEqual([`row without kind: ${other}`]);
     });
     it("planted: only a card with the exact own-save reason and no look destination passes", () => {
       const control = "part-defaults/cards/background";

@@ -548,7 +548,7 @@ function stopMatrix(elapsedMs: number, budgetMs: number, ordersRun: number, prob
   return false;
 }
 
-async function apply(h: Harness, l: Loaded, c: Case, op: Op, seeds: readonly Seed[]): Promise<string[]> {
+async function apply(h: Harness, l: Loaded, c: Case, op: Op, stays: Set<string>): Promise<string[]> {
   const where = `${c.scope} ${c.role} ${c.key} after ${op}`;
   const stored = readStored(h, c);
   const target = c.scope === "theme" ? { targetId: h.themeId, current: stored.theme }
@@ -570,13 +570,28 @@ async function apply(h: Harness, l: Loaded, c: Case, op: Op, seeds: readonly See
     return [`${where}: ${(e as Error).message}`];
   }
   const after = readStored(h, c);
+  const field = countField(c);
   // An old control still leaves exactly one place, whatever stood there before (X66 (c)).
-  if (op === "control") return checkOneOwner(after, l.rows, c.role, c.key, c.scope, op);
+  if (field || op === "control") return field ? checkCount(after, c, field, op) : checkOneOwner(after, l.rows, c.role, c.key, c.scope, op);
   const { problems, kept } = checkOnePlaceCounts(stored, after, l.rows, c.role, c.key, c.scope, op, op === "preset" ? Object.keys(c.preset!) : [c.key]);
   keptChoices.set(op, (keptChoices.get(op) ?? 0) + (kept.length ? 1 : 0));
   const nodeType = after.part?.node.type;
-  const own = new Set(kept.flatMap(row => [...seedPathsOf(row, c.scope, typeof nodeType === "string" ? nodeType : undefined).map(s => s.path), ...oldPaths(row, c.scope)]));
-  return problems.length ? problems : seedsLeft(after, c.scope, seeds.filter(s => !own.has(s.path)), where);
+  for (const row of kept) for (const path of [...seedPathsOf(row, c.scope, typeof nodeType === "string" ? nodeType : undefined).map(s => s.path), ...oldPaths(row, c.scope)]) stays.add(path);
+  return problems;
+}
+
+/** S0-0075 (1eb2f73a): how a headline counts has one place too, the part's own count_up, which is also the switch; the look keeps none.
+ *  Here the save gets seconds in place of the look's milliseconds. */
+const COUNT_FIELDS: Readonly<Record<string, string>> = { "motion.count.from": "from", "motion.count.duration_ms": "seconds", "motion.count.in_turn": "in_turn" };
+/** The headline alone: every other role keeps its count in the look. */
+const countField = (c: Case) => c.scope === "part" && c.role === "headline" ? COUNT_FIELDS[c.key] : undefined;
+function checkCount(s: StoredRecords, c: Case, field: string, op: Op): string[] {
+  const node = s.part!.node, own = valuesAt(node, `props.dyn.count_up.${field}`);
+  const want = op === "reset" ? [] : [field === "seconds" ? Number(c.value) / 1000 : c.value];
+  const problems: string[] = [];
+  if (JSON.stringify(own) !== JSON.stringify(want)) problems.push(`part ${c.role} ${c.key} after ${op}: count_up.${field} holds ${JSON.stringify(own)}, want ${JSON.stringify(want)}`);
+  if (has(((node.look as Obj | undefined)?.[c.role] as Obj | undefined)?.[c.key])) problems.push(`part ${c.role} ${c.key} after ${op}: also stored in the look`);
+  return problems;
 }
 /** Saves after which an old choice stayed for its other values, by operation: shows that X66 was really met here. */
 const keptChoices = new Map<Op, number>();
@@ -667,14 +682,14 @@ function plantOld(h: Harness, l: Loaded, { row, scope, part, stored, path, keys 
 /** Two of its values in ONE save, as a control with two fields sends them: the choice stays for the others, as they are. */
 async function typeTwoAtOnce(h: Harness, l: Loaded, one: Walk): Promise<string[]> {
   const { name, at, read } = plantOld(h, l, one), [first, second] = one.keys as [string, string], c = at(first);
-  const found = await apply(h, l, { ...c, preset: { [first]: c.value, [second]: at(second).value } }, "preset", []);
+  const found = await apply(h, l, { ...c, preset: { [first]: c.value, [second]: at(second).value } }, "preset", new Set());
   if (!read().length) found.push("gone while it still supplies " + one.keys.slice(2).join(", "));
   return found.map(problem => `${name}, ${first} and ${second} in one save: ${problem}`);
 }
 async function typeEveryValue(h: Harness, l: Loaded, one: Walk): Promise<string[]> {
   const { name, at, read } = plantOld(h, l, one), { keys } = one;
   for (const [i, key] of keys.entries()) {
-    const found = await apply(h, l, at(key), "exact", []);
+    const found = await apply(h, l, at(key), "exact", new Set());
     const open = keys.slice(i + 1).filter(k => !exclusivePartners(k).some(partner => keys.slice(0, i + 1).includes(partner)));
     if (open.length && !read().length) found.push(`gone while it still supplies ${open.join(", ")}`);
     if (!open.length && read().length) found.push("left although a look covers every value");
@@ -764,7 +779,9 @@ describe("real save plans on the fixture", async () => {
             for (const s of seeds) seeded[s.kind]++;
             for (const op of order) {
               n.ops++;
-              const found = await apply(h, l, c, op, seeds);
+              const stays = new Set<string>();
+              const found = await apply(h, l, c, op, stays);
+              if (!found.length && op !== "control") found.push(...seedsLeft(readStored(h, c), c.scope, seeds.filter(x => !stays.has(x.path) && !(countField(c) && x.path.startsWith("props.dyn.count_up."))), `${c.scope} ${c.role} ${c.key} after ${op}`));
               problems.push(...found.map(p => `${p} (order ${order.join(">")})`));
               if (found.length) break;
             }

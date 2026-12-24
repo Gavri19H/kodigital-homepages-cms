@@ -45,7 +45,7 @@ const nearer: Record<string, [string, string]> = {
   background: ["background-color:#326478", "background-color:var(--lg-dyn-role-accent)"],
   border: ["border-color:#486273", "border-color:var(--lg-dyn-role-accent)"],
   corners: ["border-radius:11px", "border-radius:var(--lg-radius-xl)"],
-  shadow: ["box-shadow:0px 0px 13px 0px", "box-shadow:0px 0px 0px 0px"],
+  shadow: ["box-shadow:0px 0px 13px 0px currentColor", "box-shadow:0px 0px 0px 0px #00000000"],
   "exact-sizes/padding": ["padding-top:19px", "padding-top:23px"],
   "exact-sizes/margin": ["margin-top:9px", "margin-top:17px"],
   "exact-sizes/border-thickness": ["border-width:3px", "border-width:5px"],
@@ -200,11 +200,13 @@ describe.each(["funnel", "theme"] as const)("%s · Cards", scope => {
     expect.soft(proposed[scope].card_defaults).toEqual(card_defaults);
     expect(proposed.funnel.looks).toEqual({ column });
     const bytes = JSON.stringify(proposed.funnel.looks);
-    expect((await editor.draw()).slot).toEqual(boxBeside(page.slot, name, false));
+    // One number over the funnel's own Cards None draws no shadow until a whole one is chosen.
+    const sameLevel = boxBeside(page.slot, name, false).map(rule => name === "shadow" && !saved ? rule.replace("13px 0px currentColor", "13px 0px #00000000") : rule);
+    expect((await editor.draw()).slot).toEqual(sameLevel);
     const cleared = await editor.press(id, null);
     expect(JSON.stringify(cleared.funnel.looks)).toBe(bytes);
     expect(await editor.draw()).toEqual(page);
     expect(JSON.stringify((await editor.press(id, value)).funnel.looks)).toBe(bytes);
-    expect((await editor.draw()).slot).toEqual(boxBeside(page.slot, name, false));
+    expect((await editor.draw()).slot).toEqual(sameLevel);
   });
 });

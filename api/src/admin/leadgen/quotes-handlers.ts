@@ -1564,6 +1564,9 @@ function equalSplitBp(n: number): number[] {
 // Σ==10000 for allowed live allocation edits) is unchanged.
 const RUNNING_TEST_ARM_LOCK_MESSAGE =
   "stop the running A/B test before changing its variants/labels";
+/** A write that checks once more puts no share (or name) where the check fails, so its whole batch fails with this. */
+const SHARE_REFUSED = /NOT NULL constraint failed: leadgen_funnel_variants\.(traffic_allocation_bp|variant_label)\b/;
+const LAST_ACTIVE_VARIANT_MESSAGE = "Can't delete this variant: a funnel must have at least one active variant.";
 
 // Rework M1 (§4.3-10): "with no running test a funnel has exactly one active
 // variant (validation enforces this)." A second active variant is legal ONLY
@@ -1963,9 +1966,9 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
   }
 
   const quoteWrite = c.env.DB.prepare(
-    `UPDATE leadgen_quotes SET quote_name = ?, activity = ?, verticals_json = ?, status = ?, updated_at = unixepoch()
+    `UPDATE leadgen_quotes SET quote_name = ?, activity = ?, verticals_json = ?, ${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch()
      WHERE id = ?`,
-  ).bind(quoteName, activity, verticalsJson, status, existing.id);
+  ).bind(quoteName, activity, verticalsJson, ...(body["status"] === undefined ? [] : [status]), existing.id);
   if (templateWrite) await c.env.DB.batch([templateWrite, quoteWrite]);
   else await quoteWrite.run();
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [existing.id], reason: "leadgen.quote.update" });
@@ -2600,8 +2603,8 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   if (refused) return c.json(refused, 409);
 
   const funnelWrite = c.env.DB.prepare(
-    "UPDATE leadgen_funnels SET funnel_name = ?, status = ?, updated_at = unixepoch() WHERE id = ?",
-  ).bind(funnelName, status, existing.id);
+    `UPDATE leadgen_funnels SET funnel_name = ?, ${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch() WHERE id = ?`,
+  ).bind(funnelName, ...(body["status"] === undefined ? [] : [status]), existing.id); // a rename never writes back a status read earlier
   if (metaPixelId !== priorPixel || botCheck !== priorBotCheck || showPrior !== priorShow) {
     // Publish the shell's pixel / bot check / the setting and its legacy cache version together.
     await c.env.DB.batch([
@@ -3512,13 +3515,15 @@ async function createVariantUnderFunnel(
     lander_body_json: null, lander_hero_media_id: null, lander_hero_media_url: null, lander_cta_json: null, content_version: 1,
     status: "active", created_at: 0, frame_overrides_json: null, frame_template_id: null } }] });
   if (refused) return c.json(refused, 409);
-  await c.env.DB.prepare(
+  // Still no active version at the write: one made in another window meanwhile would share its visitors with this one.
+  const created = await c.env.DB.prepare(
     `INSERT INTO leadgen_funnel_variants
        (public_id, funnel_id, variant_label, traffic_allocation_bp, funnel_design_id, status)
-     VALUES (?, ?, ?, ?, ?, 'active')`,
+     SELECT ?, ?, ?, ?, ?, 'active' WHERE NOT EXISTS (SELECT 1 FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active')`,
   )
-    .bind(variantPublicId, funnel.id, label, 10000, designId)
+    .bind(variantPublicId, funnel.id, label, 10000, designId, funnel.id)
     .run();
+  if (!created.meta.changes) return c.json({ error: SINGLE_ACTIVE_VARIANT_MESSAGE }, 409);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [funnel.quote_id], reason: "leadgen.variant.create" });
   const variant = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ? LIMIT 1")
     .bind(variantPublicId)
@@ -5098,10 +5103,15 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     versionArgs.push(variant.funnel_id, s.id, s.activity, s.vertical, s.content_version, s.section_mapping_version,
       s.section_name, owner.quote.id, owner.quote.activity, owner.quote.verticals_json);
   }
-  const scalarUpdate = placement ? "" : `variant_label = ?, traffic_allocation_bp = ?, funnel_design_id = ?, auction_id = ?,
+  // Name and share are written only when this save sent them: another window may have stored new ones since this request read the version.
+  // A change of either in a running test fails the whole save (no value = NOT NULL), also when the test started meanwhile.
+  const armFields = ([["variant_label", variantLabel], ["traffic_allocation_bp", trafficBp]] as const).filter(([field]) => body[field] !== undefined);
+  const armUpdate = armFields.map(([field]) => `${field} = CASE WHEN ${field} = ? OR status <> 'active'
+         OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, `).join("");
+  const scalarUpdate = placement ? "" : `${armUpdate}funnel_design_id = ?, auction_id = ?,
          lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
          lander_hero_media_url = ?, lander_cta_json = ?, `;
-  const scalarArgs = placement ? [] : [variantLabel, trafficBp, designId, auctionId,
+  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), designId, auctionId,
     landerEnabled, landerHeadline, landerSub, landerBody, landerHeroUrl, landerCta];
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
@@ -5223,7 +5233,12 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
       }
     }
   }
-  await c.env.DB.batch(statements);
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    if (!SHARE_REFUSED.test(String(error))) throw error;
+    return c.json({ error: RUNNING_TEST_ARM_LOCK_MESSAGE }, 409);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [owner.quote.id], reason: "leadgen.variant.update" });
 
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE id = ? LIMIT 1")
@@ -5271,10 +5286,13 @@ function jsonStringOrNull(value: unknown): string | null {
 // active variant — see the guard below). The running-allocation lifecycle
 // remains the P8 seam.
 export async function forkVariantHandler(c: AdminContext): Promise<Response> {
-  return retryCloneIdConflict(c, () => forkVariant(c));
+  const arm = (await readJsonBody(c))?.["arm"];
+  return retryCloneIdConflict(c, () => forkVariant(c, isRecord(arm) ? arm : null));
 }
 
-async function forkVariant(c: AdminContext): Promise<Response> {
+// `arm` { share_bp, start?, frame_template_id?, theme_id? }: the new version with its own share, template or theme, and with
+// start: true the test itself, all in the ONE batch below. Whatever fails, no visitor gets an unfinished version.
+async function forkVariant(c: AdminContext, arm: Record<string, unknown> | null): Promise<Response> {
   const source = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
   if (source === null) return c.json({ error: "Not Found" }, 404);
 
@@ -5298,13 +5316,27 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   // A funnel with ZERO active variants (all archived) forks freely — unaffected
   // legacy path (e.g. leadgen-quotes-api.test.ts's clone-mechanics fork, which
   // archives the source first).
-  const canBootstrapArm = runningTest !== null && activeExisting.length === 1;
-  if (activeExisting.length > 0 && !canBootstrapArm) {
+  const starts = arm?.["start"] === true && runningTest === null;
+  const canBootstrapArm = (runningTest !== null || starts) && activeExisting.length === 1;
+  if ((activeExisting.length > 0 || starts) && !canBootstrapArm) {
     return c.json({ error: SINGLE_ACTIVE_VARIANT_MESSAGE }, 409);
   }
+  const share = arm?.["share_bp"], templateId = arm?.["frame_template_id"], themeId = arm?.["theme_id"];
+  if (arm !== null) {
+    const refuse = (error: string) => c.json({ error }, 400);
+    if (typeof share !== "number" || !Number.isInteger(share) || share < 0 || share > 10000) return refuse("The new version's share must be between 0 and 100 %.");
+    if (templateId !== undefined && !(Number.isInteger(templateId)
+      && await c.env.DB.prepare("SELECT id FROM leadgen_frame_templates WHERE id = ? LIMIT 1").bind(templateId).first())) return refuse(describeMissingReference("Template"));
+    if (themeId !== undefined && !(typeof themeId === "string" && themeId.trim() !== "" && await themeRecordExists(c.env.CACHE, themeId))) return refuse(describeMissingReference("Theme"));
+  }
+  const armTemplate = (templateId as number | undefined) ?? source.frame_template_id;
+  const armOverrides = themeId === undefined ? source.frame_overrides_json ?? null : JSON.stringify({ theme_id: themeId });
   // Slice 3.1e: the fork is a new active version drawn as its source is; with a running test it is an arm visitors get,
   // so a source drawn with another engine is refused (a funnel with no active version has no page to switch).
-  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: source.funnel_id, copyOf: source.id }] });
+  // The arm is its source with another template or theme: would the source change engine with them, so does the arm.
+  const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: source.funnel_id, copyOf: source.id }] })
+    ?? (templateId === undefined && themeId === undefined ? null
+      : await engineSwitchRefusal(c.env, { variants: [rowAfterSave(source, { frame_template_id: armTemplate, frame_overrides_json: armOverrides })] }));
   if (refused) return c.json(refused, 409);
 
   // §4.3-10 "equal arms, Σbp=10000": bootstrapping the 2nd arm rebalances BOTH
@@ -5315,18 +5347,34 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   // revision and cleanly re-buckets" philosophy — the SAME idiom
   // startExperimentHandler already uses when Σ is re-gated at start).
   const rebalanceStatements: D1PreparedStatement[] = [];
-  let newVariantBp = source.traffic_allocation_bp;
+  let newVariantBp = typeof share === "number" ? share : source.traffic_allocation_bp;
   if (canBootstrapArm) {
-    const shares = equalSplitBp(activeExisting.length + 1);
+    const shares = typeof share === "number" ? [10000 - share, share] : equalSplitBp(activeExisting.length + 1);
     activeExisting.forEach((v, i) => {
       rebalanceStatements.push(
         c.env.DB.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE id = ?").bind(shares[i], v.id),
       );
     });
     newVariantBp = shares[shares.length - 1]!;
+    // A test made on the A/B tab and not started yet is the one that starts. No revision = the whole batch fails: a version
+    // added or a test started or stopped in another window meanwhile never leaves a third version or a half one.
+    const draft = runningTest ?? await c.env.DB.prepare("SELECT id FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1")
+      .bind(source.funnel_id).first<{ id: number }>();
+    const revision = (next: string, status: string) => `CASE WHEN (SELECT COUNT(*) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') = 2${status} THEN ${next} END`;
     rebalanceStatements.push(
-      c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET revision = revision + 1 WHERE id = ?").bind(runningTest!.id),
+      runningTest !== null
+        ? c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET revision = ${revision("revision + 1", " AND status = 'running'")} WHERE id = ?1`).bind(runningTest.id, source.funnel_id)
+        : draft !== null
+          ? c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET revision = ${revision("revision + 1", " AND status = 'draft'")}, status = 'running', started_at = unixepoch() WHERE id = ?1`).bind(draft.id, source.funnel_id)
+          : c.env.DB.prepare(`INSERT INTO leadgen_funnel_ab_tests (public_id, funnel_id, name, revision, status, started_at)
+              SELECT ?1, id, funnel_name || ' A/B', ${revision("1", "")}, 'running', unixepoch() FROM leadgen_funnels WHERE id = ?2`)
+            .bind(mintPublicId("funnel_ab_test"), source.funnel_id),
     );
+  } else {
+    // Without a test the copy is the only active version, also when another window made one meanwhile.
+    rebalanceStatements.push(c.env.DB.prepare(`UPDATE leadgen_funnel_variants SET traffic_allocation_bp = CASE WHEN
+        (SELECT COUNT(*) FROM leadgen_funnel_variants WHERE funnel_id = ?1 AND status = 'active') = 1 THEN traffic_allocation_bp END
+      WHERE funnel_id = ?1 AND status = 'active'`).bind(source.funnel_id));
   }
 
   // Rework M1 ("Labels A/B/C"): the SAME deterministic-letter scheme
@@ -5349,7 +5397,6 @@ async function forkVariant(c: AdminContext): Promise<Response> {
   // value (`?? null` = pre-0041 rows/harnesses without the column), so the
   // legacy statement below stays byte-identical for legacy databases and a
   // NULL source clones to the column's NULL default either way.
-  const sourceFrameOverrides: string | null = source.frame_overrides_json ?? null;
   ensureDynamicRegistered();
   const toVariantId = dynCloneSteps().some(step => step.onVariantFork)
     ? await nextCloneId(c.env.DB, "leadgen_funnel_variants") : null;
@@ -5375,7 +5422,7 @@ async function forkVariant(c: AdminContext): Promise<Response> {
       variantPublicId, toVariantId, "leadgen_funnel_variants", source.funnel_id, newLabel, newVariantBp, source.funnel_design_id,
       source.auction_id, source.lander_enabled, source.lander_headline, source.lander_subheadline, source.lander_body_json,
       source.lander_hero_media_id, source.lander_hero_media_url, source.lander_cta_json,
-      sourceFrameOverrides, source.frame_template_id,
+      armOverrides, armTemplate,
     ),
   ];
   // Round-4 P3a review round (minor-3): clone the source's REAL page/slot
@@ -5421,7 +5468,12 @@ async function forkVariant(c: AdminContext): Promise<Response> {
       if (step.onVariantFork) statements.push(...await step.onVariantFork(c.env.DB, { fromVariantId: source.id, toVariantId }));
     }
   }
-  await c.env.DB.batch(statements);
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    if (!SHARE_REFUSED.test(String(error)) && !/constraint failed: (leadgen_funnel_ab_tests\.(revision|funnel_id)|index 'uq_leadgen_abtest_running')/.test(String(error))) throw error;
+    return c.json({ error: "This funnel's versions changed in another window. Reload the page and look at its A/B test." }, 409);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [source.funnel_id], reason: "leadgen.variant.fork" });
 
   const forked = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ? LIMIT 1")
@@ -5460,10 +5512,7 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
     }
     const activeSiblings = await readActiveFunnelVariants(c.env.DB, variant.funnel_id);
     if (activeSiblings.length <= 1) {
-      return c.json(
-        { error: "Can't delete this variant: a funnel must have at least one active variant." },
-        409,
-      );
+      return c.json({ error: LAST_ACTIVE_VARIANT_MESSAGE }, 409);
     }
     // Slice 3.1e: with no running test the page serves the first active version (resolver.ts
     // getControlVariantForFunnel); deleting it serves the next one, refused when that one draws with another engine. A
@@ -5475,15 +5524,25 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
   }
 
   const psub = "(SELECT id FROM leadgen_funnel_pages WHERE variant_id = ?)";
-  await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM leadgen_funnel_page_slots WHERE page_id IN ${psub}`).bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_rules WHERE variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("UPDATE leadgen_funnel_rules SET target_funnel_variant_id = NULL WHERE target_funnel_variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("UPDATE leadgen_auctions SET funnel_variant_id = NULL WHERE funnel_variant_id = ?").bind(variant.id),
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_variants WHERE id = ?").bind(variant.id),
-  ]);
+  try {
+    await c.env.DB.batch([
+      // The checks above once more, first in the batch: a test started, or the other version deleted, in another window since then.
+      c.env.DB.prepare(`UPDATE leadgen_funnel_variants SET traffic_allocation_bp = CASE WHEN status <> 'active' OR (
+          NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests WHERE funnel_id = ?2 AND status = 'running')
+          AND (SELECT COUNT(*) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') > 1) THEN traffic_allocation_bp END
+        WHERE id = ?1`).bind(variant.id, variant.funnel_id),
+      c.env.DB.prepare(`DELETE FROM leadgen_funnel_page_slots WHERE page_id IN ${psub}`).bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_rules WHERE variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("UPDATE leadgen_funnel_rules SET target_funnel_variant_id = NULL WHERE target_funnel_variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("UPDATE leadgen_auctions SET funnel_variant_id = NULL WHERE funnel_variant_id = ?").bind(variant.id),
+      c.env.DB.prepare("DELETE FROM leadgen_funnel_variants WHERE id = ?").bind(variant.id),
+    ]);
+  } catch (error) {
+    if (!SHARE_REFUSED.test(String(error))) throw error;
+    return c.json({ error: await funnelHasRunningTest(c.env.DB, variant.funnel_id) ? RUNNING_TEST_ARM_LOCK_MESSAGE : LAST_ACTIVE_VARIANT_MESSAGE }, 409);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [variant.funnel_id], reason: "leadgen.variant.delete" });
   return c.json({ ok: true, id: variant.id, public_id: variant.public_id, deleted: true });
 }
@@ -9169,6 +9228,13 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     );
   }
   const slug = body["slug"] === undefined ? null : trimmedString(body["slug"]);
+  const siteRows = await readSiteQuotesForSite(c.env.DB, siteId);
+  const existingForQuote = siteRows.find((r) => r.quote_id === quote.id) ?? null;
+  // R7-262: /lg/dyn/* is the visitor API (runtime-routes.ts mounts it before /lg/:quote_slug), so a funnel at
+  // /lg/dyn never opens. Refused only when a save adds it: a funnel that already has it stays editable.
+  if (slug?.toLowerCase() === "dyn" && existingForQuote?.slug !== "dyn") {
+    return c.json({ error: "The address \u201cdyn\u201d is reserved. Choose another one." }, 400);
+  }
   // §28 cache-key safety: the slug is a SEGMENT of the lg-shell: cache key
   // (lg-shell:{site}:{slug}:{funnel}:…), so it MUST be URL-safe and colon-free —
   // a ':' (or other metachar) would misalign the funnel-narrowed invalidation
@@ -9188,8 +9254,6 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // §17.1 validation via the Stage-A engine: at most ONE enabled root (NULL
   // slug) per site; UNIQUE(site_id, quote_id) (self = the row being updated);
   // UNIQUE(site_id, slug). A second enabled root while one is enabled errors.
-  const siteRows = await readSiteQuotesForSite(c.env.DB, siteId);
-  const existingForQuote = siteRows.find((r) => r.quote_id === quote.id) ?? null;
   const existingRows: ActivationRowInput[] = siteRows.map((r) => ({
     id: r.id, site_id: r.site_id, quote_id: r.quote_id, enabled: r.enabled, slug: r.slug,
   }));
@@ -9385,6 +9449,46 @@ export async function createFunnelExperimentHandler(c: AdminContext): Promise<Re
   return createAbTest(c, funnel, body);
 }
 
+const SHARES_NOT_100 = "The shares must add up to 100 %.";
+
+// PUT /funnels/:id/traffic { shares: { <version public id>: bp } }: the split of a funnel in ONE write. A running test keeps
+// running: its revision goes up in the same batch, so visitors are re-bucketed cleanly (§16.2) and a page closed half way
+// never leaves the test stopped or half changed.
+export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response> {
+  const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
+  if (funnel === null) return c.json({ error: "Not Found" }, 404);
+  const shares = (await readJsonBody(c))?.["shares"];
+  const { results: versions } = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY variant_label ASC, id ASC")
+    .bind(funnel.id).all<LeadgenFunnelVariantRow>();
+  const refuse = (message: string) => c.json({ error: "Validation failed", fields: { traffic_allocation_bp: message } }, 400);
+  if (!isRecord(shares) || Object.keys(shares).length === 0) return refuse("Send the share of each version.");
+  if (Object.keys(shares).some((id) => !versions.some((v) => v.public_id === id))) return refuse("These versions are not all in this funnel. Reload the page and try again.");
+  if (Object.values(shares).some((bp) => typeof bp !== "number" || !Number.isInteger(bp) || bp < 0 || bp > 10000)) return refuse("Each share must be between 0 and 100 %.");
+  const running = await c.env.DB.prepare("SELECT id FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id).first<{ id: number }>();
+  const next = versions.map((v) => ({ ...v, traffic_allocation_bp: (shares[v.public_id] as number | undefined) ?? v.traffic_allocation_bp }));
+  if (running) {
+    if (!validateAbAllocations(next.filter((v) => v.status === "active")).ok) return refuse(SHARES_NOT_100);
+  }
+  const changed = next.filter((v, i) => v.traffic_allocation_bp !== versions[i]!.traffic_allocation_bp);
+  if (changed.length > 0) {
+    // The sum is checked once more inside the batch (no revision = the whole batch fails): a test started in another window
+    // meanwhile never runs on shares that miss 100 %.
+    const missed = await c.env.DB.batch([
+      ...changed.map((v) => c.env.DB.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE id = ?").bind(v.traffic_allocation_bp, v.id)),
+      c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET started_at = unixepoch(), revision = CASE WHEN (SELECT SUM(traffic_allocation_bp) FROM leadgen_funnel_variants WHERE funnel_id = ?1 AND status = 'active') = 10000 THEN revision + 1 END WHERE funnel_id = ?1 AND status = 'running'").bind(funnel.id),
+    ]).then(() => false, (error: unknown) => {
+      if (/NOT NULL constraint failed: leadgen_funnel_ab_tests\.revision\b/.test(String(error))) return true;
+      throw error;
+    });
+    if (missed) return refuse(SHARES_NOT_100);
+    await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [funnel.id], reason: "leadgen.experiment.shares" });
+  }
+  const test = await c.env.DB.prepare("SELECT revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id).first<{ revision: number }>();
+  return c.json({ ok: true, running_revision: test?.revision ?? null });
+}
+
 export async function startExperimentHandler(c: AdminContext): Promise<Response> {
   const test = await resolveAbTestRow(c.env.DB, c.req.param("id") ?? "");
   if (test === null) return c.json({ error: "Not Found" }, 404);
@@ -9414,11 +9518,17 @@ export async function startExperimentHandler(c: AdminContext): Promise<Response>
 
   // Starting bumps the revision (§16.2: the revision is part of the ab-hash input,
   // so a fresh run cleanly re-buckets every session) + stamps started_at.
-  await c.env.DB.prepare(
-    "UPDATE leadgen_funnel_ab_tests SET status = 'running', started_at = unixepoch(), revision = revision + 1 WHERE id = ?",
-  )
-    .bind(test.id)
+  // Both checks again in the write itself: another window may have stored other shares, or started a test, since they were read.
+  const started = await c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET status = 'running', started_at = unixepoch(), revision = revision + 1
+      WHERE id = ?1 AND (SELECT SUM(traffic_allocation_bp) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') = 10000
+        AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests WHERE funnel_id = ?2 AND status = 'running')`)
+    .bind(test.id, test.funnel_id)
     .run();
+  if (!started.meta.changes) {
+    return await getRunningAbTest(c.env.DB, test.funnel_id)
+      ? c.json({ error: "A test was started on this funnel in another window. Reload the page." }, 409)
+      : c.json({ error: "Validation failed", fields: { traffic_allocation_bp: SHARES_NOT_100 } }, 400);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [test.funnel_id], reason: "leadgen.experiment.start" });
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_ab_tests WHERE id = ? LIMIT 1")
     .bind(test.id)
