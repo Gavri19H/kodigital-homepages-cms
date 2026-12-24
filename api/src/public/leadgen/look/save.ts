@@ -429,6 +429,16 @@ export function lookSavePlanner(deps: {
       throw new Error(`"${String(role)}" is not a page element that has a look.`);
     }
     const stored = storedLooksAt(scope, records);
+    const motion = "control" in input && scope === "part" ? parseObj(records.node?.props?.dyn?.motion) : {}, pressed = "control" in input ? input.control : undefined;
+    // The older movement fields depend on each other: a wait needs a start and a pulse time needs Pulse, or the save refuses the part. So a
+    // press that takes the start or the loop out of them takes the wait or the pulse time along (p05-motion.json).
+    if (pressed?.id.endsWith("/animation/starts") && motion.delay_s !== undefined) {
+      looks[role] = { ...looks[role], "motion.in.delay_ms": pressed.value == null ? null : Number(motion.delay_s) * 1000 };
+    }
+    const loop = pressed?.id.endsWith("/animation/keeps-drawing-attention");
+    if (loop && (motion.pulse_s !== undefined || (pressed!.value !== "pulse" && Object.hasOwn(parseObj(stored[role]), "motion.loop.duration_ms")))) {
+      looks[role] = { ...looks[role], "motion.loop.duration_ms": pressed!.value === "pulse" ? Number(motion.pulse_s) * 1000 : null };
+    }
     const original = { old: { [scope]: oldSource(records) }, rows };
     const itemPaths = new Map<string, string[]>();
     for (const [dest, changes] of Object.entries(looks)) {
@@ -508,6 +518,9 @@ export function lookSavePlanner(deps: {
       }
       if (!carried) break;
     }
+    if (loop && motion.pulse_s !== undefined) clear = [...clear, { owner: "part", path: "props.dyn.motion.pulse_s", control: pressed!.id }];
+    // The older Slide comes from the side, no look does: the press takes the look away and the choice stays in its own field.
+    if (pressed?.id.endsWith("/animation/how-it-appears") && pressed.value === "slide") clear = clear.filter(c => c.path !== "props.dyn.motion.enter");
     // A reset takes the setting that supplies the value as a whole, nothing of it is carried over. A key that only makes
     // way for another choice of the same save is no reset.
     if ("changes" in input) for (const [key, value] of Object.entries(input.changes)) {

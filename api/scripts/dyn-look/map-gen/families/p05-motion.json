@@ -1,0 +1,248 @@
+{
+ "plan": "P05",
+ "family": "motion",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "How it appears; the older Slide comes from the side, the look's Slide from below: it stays in its old field"
+   ],
+   "match": {
+    "control": "^(part-address|part-amount|part-beforeafter|part-button|part-card|part-choice|part-date|part-divider|part-dropdown|part-email|part-foldout|part-free-text|part-group|part-headline|part-legal|part-multi-select|part-name|part-number|part-phone|part-picture|part-picture-answers|part-question-group|part-sticky|part-subheadline|part-text|part-yes-no|part-zip)\\/animation\\/how-it-appears$"
+   },
+   "role_by_node": {
+    "part-address": "input",
+    "part-amount": "input",
+    "part-beforeafter": "picture",
+    "part-button": "button",
+    "part-card": "info_card",
+    "part-choice": "answer_list",
+    "part-date": "input",
+    "part-divider": "divider",
+    "part-dropdown": "input",
+    "part-email": "input",
+    "part-foldout": "group_box",
+    "part-free-text": "input",
+    "part-group": "group_box",
+    "part-headline": "headline",
+    "part-legal": "legal_text",
+    "part-multi-select": "answer_list",
+    "part-name": "input",
+    "part-number": "input",
+    "part-phone": "input",
+    "part-picture": "picture",
+    "part-picture-answers": "answer_list",
+    "part-question-group": "group_box",
+    "part-sticky": "pinned_bar",
+    "part-subheadline": "sub_line",
+    "part-text": "body_text",
+    "part-yes-no": "answer_list",
+    "part-zip": "input"
+   },
+   "look_kind": "motion",
+   "look": [
+    "motion.in.type"
+   ],
+   "options": {
+    "none": {
+     "motion.in.type": "none"
+    },
+    "fade": {
+     "motion.in.type": "fade"
+    },
+    "fade_up": {
+     "motion.in.type": "fade_up"
+    },
+    "fade_down": {
+     "motion.in.type": "fade_down"
+    },
+    "pop": {
+     "motion.in.type": "pop"
+    },
+    "slide": {}
+   },
+   "desktop": false,
+   "old_writes": {
+    "none": {
+     "props.dyn.motion.enter": "none"
+    },
+    "fade": {
+     "props.dyn.motion.enter": "fade"
+    },
+    "fade_up": {
+     "props.dyn.motion.enter": "fade_up"
+    },
+    "fade_down": {
+     "props.dyn.motion.enter": "fade_down"
+    },
+    "pop": {
+     "props.dyn.motion.enter": "pop"
+    },
+    "slide": {
+     "props.dyn.motion.enter": "slide"
+    }
+   }
+  },
+  {
+   "items": [
+    "Starts"
+   ],
+   "match": {
+    "control": "^(part-address|part-amount|part-beforeafter|part-button|part-card|part-choice|part-date|part-divider|part-dropdown|part-email|part-foldout|part-free-text|part-group|part-legal|part-multi-select|part-name|part-number|part-phone|part-picture|part-picture-answers|part-question-group|part-sticky|part-subheadline|part-text|part-yes-no|part-zip)\\/animation\\/starts$"
+   },
+   "role_by_node": {
+    "part-address": "input",
+    "part-amount": "input",
+    "part-beforeafter": "picture",
+    "part-button": "button",
+    "part-card": "info_card",
+    "part-choice": "answer_list",
+    "part-date": "input",
+    "part-divider": "divider",
+    "part-dropdown": "input",
+    "part-email": "input",
+    "part-foldout": "group_box",
+    "part-free-text": "input",
+    "part-group": "group_box",
+    "part-legal": "legal_text",
+    "part-multi-select": "answer_list",
+    "part-name": "input",
+    "part-number": "input",
+    "part-phone": "input",
+    "part-picture": "picture",
+    "part-picture-answers": "answer_list",
+    "part-question-group": "group_box",
+    "part-sticky": "pinned_bar",
+    "part-subheadline": "sub_line",
+    "part-text": "body_text",
+    "part-yes-no": "answer_list",
+    "part-zip": "input"
+   },
+   "look_kind": "motion",
+   "look": [
+    "motion.in.start"
+   ],
+   "options": {
+    "delay": {
+     "motion.in.start": "delay"
+    },
+    "after_prev": {
+     "motion.in.start": "after_prev"
+    },
+    "scroll": {
+     "motion.in.start": "scroll"
+    }
+   },
+   "desktop": false,
+   "old_writes": {
+    "delay": {
+     "props.dyn.motion.start": "delay"
+    },
+    "after_prev": {
+     "props.dyn.motion.start": "after_prev"
+    },
+    "scroll": {
+     "props.dyn.motion.start": "scroll"
+    }
+   }
+  },
+  {
+   "items": [
+    "Extra wait"
+   ],
+   "match": {
+    "control": "^(part-address|part-amount|part-date|part-divider|part-dropdown|part-foldout|part-free-text|part-headline|part-legal|part-name|part-number|part-question-group|part-subheadline|part-zip)\\/animation\\/extra-wait-before-it-starts$"
+   },
+   "role_by_node": {
+    "part-address": "input",
+    "part-amount": "input",
+    "part-date": "input",
+    "part-divider": "divider",
+    "part-dropdown": "input",
+    "part-foldout": "group_box",
+    "part-free-text": "input",
+    "part-headline": "headline",
+    "part-legal": "legal_text",
+    "part-name": "input",
+    "part-number": "input",
+    "part-question-group": "group_box",
+    "part-subheadline": "sub_line",
+    "part-zip": "input"
+   },
+   "look_kind": "motion",
+   "look": [
+    "motion.in.delay_ms"
+   ],
+   "desktop": false,
+   "factor": 1000,
+   "old_writes": {
+    "2": {
+     "props.dyn.motion.delay_s": 2
+    }
+   }
+  },
+  {
+   "items": [
+    "Keeps drawing attention"
+   ],
+   "match": {
+    "control": "^(part-address|part-amount|part-beforeafter|part-button|part-card|part-choice|part-date|part-divider|part-dropdown|part-email|part-foldout|part-free-text|part-group|part-legal|part-multi-select|part-name|part-number|part-phone|part-picture|part-picture-answers|part-question-group|part-sticky|part-subheadline|part-text|part-yes-no|part-zip)\\/animation\\/keeps-drawing-attention$"
+   },
+   "role_by_node": {
+    "part-address": "input",
+    "part-amount": "input",
+    "part-beforeafter": "picture",
+    "part-button": "button",
+    "part-card": "info_card",
+    "part-choice": "answer_list",
+    "part-date": "input",
+    "part-divider": "divider",
+    "part-dropdown": "input",
+    "part-email": "input",
+    "part-foldout": "group_box",
+    "part-free-text": "input",
+    "part-group": "group_box",
+    "part-legal": "legal_text",
+    "part-multi-select": "answer_list",
+    "part-name": "input",
+    "part-number": "input",
+    "part-phone": "input",
+    "part-picture": "picture",
+    "part-picture-answers": "answer_list",
+    "part-question-group": "group_box",
+    "part-sticky": "pinned_bar",
+    "part-subheadline": "sub_line",
+    "part-text": "body_text",
+    "part-yes-no": "answer_list",
+    "part-zip": "input"
+   },
+   "look_kind": "motion",
+   "look": [
+    "motion.loop.effect"
+   ],
+   "options": {
+    "pulse": {
+     "motion.loop.effect": "pulse"
+    },
+    "shine": {
+     "motion.loop.effect": "shine"
+    },
+    "float": {
+     "motion.loop.effect": "float"
+    }
+   },
+   "desktop": false,
+   "old_writes": {
+    "pulse": {
+     "props.dyn.motion.loop": "pulse"
+    },
+    "shine": {
+     "props.dyn.motion.loop": "shine"
+    },
+    "float": {
+     "props.dyn.motion.loop": "float"
+    }
+   }
+  }
+ ]
+}
