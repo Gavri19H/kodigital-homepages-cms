@@ -6,7 +6,7 @@ import { unmatchedLoopsTestEndings } from "../../../../public/leadgen/dynamic/l1
 import { validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
 import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
-import { dynLibraryTiles } from "../slots";
+import { CATALOGUE } from "../../inspector/catalogue.generated";
 import { jsonForScriptTag, renderConnectorControls } from "./connectors-ui";
 import { connectorAnswerNames, hiddenAnswersForSave, popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
 
@@ -58,9 +58,16 @@ export async function renderConnectorsPanel(
     return [{ id: connector.id, key, value: key === "script_url" ? connector.pixel.script_url : connector.pixel.call[key as "global"],
       message: text[0]!.toUpperCase() + text.slice(1) }];
   });
-  const tileLabels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
+  // Loaded here: the inspector itself imports this lane's scripts.
+  const { entryForNode } = await import("../../inspector/engine");
+  // A part is called what the editor's panel calls it (inspector/engine.ts partName); an older type has only its own name.
+  const editorName = (type: string) => {
+    const entry = entryForNode({ type });
+    return entry === "part-older" ? leadgenComponentName(type) : CATALOGUE.find(item => item.id === entry)?.name;
+  };
   // R7-033: the report name, with the name the event carries beside it (client/parts.ts partName).
-  const partNames: Record<string, string> = {};
+  // By screen, then part: two screens can use the same part id.
+  const partNames: Record<string, Record<string, string>> = {};
   const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
     public_id, name,
     ...(display_mode === "popup" && { popup: true }),
@@ -69,13 +76,13 @@ export async function renderConnectorsPanel(
       const props = node.props ?? {};
       const label = [props.label, props.name, props.title, props.text].find((text): text is string =>
         typeof text === "string" && text.trim().length > 0);
-      const typeLabel = tileLabels.get(node.type) ??
+      const typeLabel = editorName(node.type) ??
         (Object.hasOwn(COMPONENT_CATALOG, node.type) ? leadgenComponentName(node.type) : `Part ${index + 1}`);
       const id = dynPartId(node, index);
       const report = node.question_key?.trim();
       const text = label?.trim() ?? (report || id);
       const sent = text.includes("{{") ? "sent as its text on the page" : `sent as "${text.length > 60 ? text.slice(0, 59).trimEnd() + "…" : text}"`;
-      partNames[id] ??= report === text ? text : `${report || typeLabel} · ${sent}`;
+      (partNames[public_id] ??= {})[id] ??= report === text ? text : `${report || typeLabel} · ${sent}`;
       return [{ id, label: label ?? typeLabel }];
     }),
   }));

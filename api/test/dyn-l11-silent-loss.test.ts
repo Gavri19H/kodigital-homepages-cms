@@ -12,6 +12,11 @@ import { readConnectorsArea, ROUTES } from "../src/admin/leadgen/dynamic/l11/rou
 import { renderConnectorsPanel } from "../src/admin/leadgen/dynamic/l11/tab";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { PIXEL_PRESET_KEYS, type Cell, type CellField, type Connector, type ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { entryForNode } from "../src/admin/leadgen/inspector/engine";
+import { leadgenComponentName } from "../src/public/leadgen/components/content-schema";
+import { dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
+import { COMPONENT_CATALOG } from "../src/public/leadgen/components/registry";
 import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
 import { PIXEL_PRESETS } from "../src/public/leadgen/dynamic/l11/shared/pixel-presets";
 import { validateConnectorsArea, validateConnectorsForSave } from "../src/public/leadgen/dynamic/l11/shared/validate";
@@ -461,6 +466,9 @@ describe("R7-078 a whole column at once", () => {
       expect(item.rules.screens).toBeUndefined();
     }
     expect(JSON.stringify(cells)).not.toMatch(/funnel_version|join_b_flat|predicted_value|answer:last_name/);
+    // Review: nothing written for the one saved funnel these cells come from.
+    expect(JSON.stringify(cells)).not.toMatch(/google_conversion|not_eligible|Join-funnel|"paywall"/);
+    expect(cells.flatMap(item => item.fields.filter(entry => "const" in (entry.source as object)))).toEqual([]);
     const bought = cells.find(item => item.event === "purchase")!.fields;
     expect(bought.find(entry => entry.name === "value")!.source).toEqual(bought.find(entry => entry.name === "amount")!.source);
     expect(ui.access.get().plan.find(row => row.moment === "purchase")!.cells[0]).toEqual(other);
@@ -469,5 +477,46 @@ describe("R7-078 a whole column at once", () => {
     ui.document.querySelector("[data-l11-save]")!.click();
     await vi.waitFor(() => expect(ui.document.querySelector("[data-l11-status]")!.textContent).toBe("Saved"));
     expect((await mount()).access.get().plan).toEqual(ui.access.get().plan);
+  });
+});
+
+// Review of R7-033: the filter names a part as the editor does, and a name belongs to its screen.
+describe("R7-033 part names after review", () => {
+  const partOptions = async (screens?: string[]) => {
+    const partner = hook(), ui = await mount();
+    ui.access.set({ v: 1, connectors: [partner], plan: [] });
+    ui.open("part_seen", partner);
+    if (screens) {
+      const list = field(ui.editor, "screens");
+      for (const option of list.querySelectorAll("option")) Object.assign(option, { selected: screens.includes(option.value) });
+      list.fire("change");
+    }
+    return field(ui.editor, "parts").querySelectorAll("option").map(node => [node.value, node.textContent]);
+  };
+  // The editor's own heading of each part (inspector/engine.ts partName: the catalogue entry; an older type by its own name).
+  it("names every part type as the editor does", async () => {
+    const types = [...new Set([...Object.keys(COMPONENT_CATALOG), ...dynLibraryTiles().map(tile => tile.defaultType)])];
+    expect(types).toEqual(expect.arrayContaining(["TextBlock", "Rating", "Story", "BigNumber"]));
+    section(74, types.map((type, i) => ({ type, question_id: "t" + i, props: {} })));
+    const names = new Map((await partOptions(["lgs_74"])).map(([id, name]) => [id, name]));
+    // A container is no part of its own: its children are listed.
+    expect(types.filter((_, i) => !names.has("t" + i))).toEqual(["QuestionGrid", "Stack", "GridContainer", "Columns", "CardPanel", "BackgroundPanel"]);
+    const wrong = types.flatMap((type, i) => {
+      if (!names.has("t" + i)) return [];
+      const entry = CATALOGUE.find(item => item.id === entryForNode({ type }));
+      const expected = !entry || entry.id === "part-older" ? leadgenComponentName(type) : entry.name;
+      const shown = names.get("t" + i)?.split(" · ")[0];
+      return shown === expected ? [] : [`${type}: ${shown}, not ${expected}`];
+    });
+    expect(wrong).toEqual([]);
+    expect(names.get("t" + types.indexOf("TextBlock"))).toMatch(/^Text · /);
+  });
+  it("shows the name from the chosen screen when two screens use the same part id, and both names when both are shown", async () => {
+    section(80, [{ type: "TextBlock", dyn_id: "p0", props: { text: "Welcome" } }]);
+    section(81, [{ type: "TextBlock", dyn_id: "p0", props: { text: "Goodbye" } }]);
+    const name = async (screens?: string[]) => (await partOptions(screens)).filter(([id]) => id === "p0").map(([, text]) => text);
+    expect(await name(["lgs_80"])).toEqual(['Text · sent as "Welcome"']);
+    expect(await name(["lgs_81"])).toEqual(['Text · sent as "Goodbye"']);
+    expect(await name()).toEqual(['Text · sent as "Welcome" / Text · sent as "Goodbye"']);
   });
 });

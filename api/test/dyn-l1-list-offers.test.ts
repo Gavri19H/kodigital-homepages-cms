@@ -109,6 +109,28 @@ describe("R6B-29 lists leave out what is always empty there", () => {
     editor.mount(body, { id: "c1", tree: { op: "if", cond: { groups: [] }, args: [{ var: "answer:pin" }, { num: 1 }] } });
     expect(body.querySelector("[data-l1-then] select")!.value).toBe("answer:pin");
   });
+
+  it("says in one line why a calculation's If has nothing to compare, until there is a field", async () => {
+    const line = "Nothing to compare yet: add a question to this funnel first.";
+    const open = async (now: object[], later: object[]) => {
+      const document = miniDocument('<body><div id="calc"></div></body>'), body = document.getElementById("calc")!;
+      const window = {
+        __L1_VARS__: { settings: { calcs: [], timers: [] }, quoteId: 9, editors: {} as Record<string, { mount(body: MiniNode, calc: object | null): void }>, excludedCalcIds: () => new Set(), updateExample() {},
+          data: { rule_fields: now, ready: [], answers: [] } },
+        lgRulesBuilder: { mount: () => ({}) },
+      };
+      runInContext(L1_IF_EDITOR_SCRIPT, createContext({ window, document, Event, fetch: async () => Response.json({ rule_fields: later }) }));
+      window.__L1_VARS__.editors.ifelse!.mount(body, null);
+      const at = body.querySelector("[data-l1-if-cond]")!, first = at.textContent;
+      await new Promise(done => setTimeout(done, 20));
+      return [first.includes(line), at.textContent.includes(line)];
+    };
+    const field = { internal_field: "nick", label: "Nickname", group: "question" };
+    expect(await open([], [])).toEqual([true, true]);
+    expect(await open([], [field])).toEqual([true, false]);
+    expect(await open([field], [field])).toEqual([false, false]);
+    expect(await open([{ ...field, hidden: true }], [{ ...field, hidden: true }])).toEqual([true, true]);
+  });
 });
 
 // R6B-30 "some examples wrong": an untouched example stands for its own question, never for an instruction or a nameless text.

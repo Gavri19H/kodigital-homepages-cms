@@ -760,7 +760,14 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var filter = selected(screen);
       var choices = new Map();
       sections.forEach(function (section) {
-        if (!filter.length || filter.includes(section.public_id)) section.parts.forEach(function (p) { choices.set(p.id, partNames[p.id]); });
+        if (!filter.length || filter.includes(section.public_id)) section.parts.forEach(function (p) {
+          // The rule holds the part id alone, so an id on several shown screens lists each name once.
+          var name = partNames[section.public_id][p.id], names = choices.get(p.id) || [];
+          choices.set(p.id, names.indexOf(name) < 0 ? names.concat(name) : names);
+        });
+      });
+      choices.forEach(function (names, id) {
+        choices.set(id, names.slice(0, 2).join(' / ') + (names.length > 2 ? ' / and ' + (names.length - 2) + ' more' : ''));
       });
       fillFilter(part, choices, ids, keepMissing);
     }
