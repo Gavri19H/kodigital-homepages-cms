@@ -1034,7 +1034,8 @@ describe("save paths", () => {
     ["quote Flow PUT (dyn l12)", "older -> newer (the quote's first Flow setting)", () => refusedQuote(older, "older", () =>
       dynCall("PUT", "l12/flow?quote_id=" + quoteOf(older).public_id, { v: 1, remember: { days: 30 } }))],
     ["quote pop-ups PUT (dyn l7)", "newer -> older (the quote's pop-up settings removed)", async () => {
-      storeQuoteArea(older, "popups", { rules: [], note: "stored by an older editor" });
+      // A real rule: a record the product could never store is refused earlier, before the engine guard is asked (R7-341).
+      storeQuoteArea(older, "popups", { rules: [{ id: "offer", popup: "lgs_00000000000000000000000099", trigger: { kind: "leave" }, where: [], once: true }] });
       return refusedQuote(older, "newer", () => dynCall("PUT", "l7/settings?quote=" + quoteOf(older).public_id, { rules: [] }));
     }],
     ["quote part looks PUT (dyn r6-m02)", "older -> newer (the quote's first funnel look)", () => refusedQuote(older, "older", () =>
