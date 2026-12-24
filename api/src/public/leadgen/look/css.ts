@@ -56,6 +56,8 @@ export interface LookCssOptions {
   design?: EffectiveFunnelDesign;
   /** X41 only removes the design's default question-card fill. */
   hasCardBackground?: boolean;
+  /** Every look level of the page (chartBox). */
+  page?: LookLevels;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
 export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
@@ -70,6 +72,8 @@ export interface LookCssContext {
   textBase?(selector: string): string;
   /** Phone writers can reset a base value even when this pass has no stored twins. */
   phone?: true;
+  /** The box around a chart is painted in the area colour (chartBox). */
+  chartBox?: boolean;
   /** The part has a maximum width of its own, also on an element that draws only the width. */
   ownMaxWidth?: boolean;
   /** A row or stack must cancel wrapping set by the base layout. */
@@ -158,8 +162,9 @@ export const LOOK_CSS_TABLE: {
         const out: Decl[] = [];
         if (c.has("box.fill.colour")) {
           const fill = colour(c.get("box.fill.colour"), "transparent", CARD_BASE);
-          // A chart draws its area in this colour; the box around the drawing keeps its own background.
-          out.push(c.role === "chart_drawing" ? ["--lg-dyn-visuals-fill", fill] : ["background-color", fill]);
+          // A chart draws its area in this colour; the box around the drawing takes it only where chartBox says so.
+          if (c.role !== "chart_drawing" || c.chartBox) out.push(["background-color", fill]);
+          out.push(...visual(c, "chart_drawing", "--lg-dyn-visuals-fill", fill));
         }
         if (c.get("box.fill.type") === "gradient") {
           const card = c.role === "info_card" && c.get("box.fill.colour2") !== undefined && c.get("box.fill.colour") === undefined;
@@ -621,7 +626,7 @@ export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakp
 }
 
 // `extras`: the registered role and sheet extras go with lookCss only (lookSideCss draws spacing, never an extra).
-function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean },
+function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean; chartBox?: boolean },
   write: typeof roleRules, extras = false, levels?: LookLevels): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
@@ -705,6 +710,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       return themeTextSize(design, role, selector, phone);
     };
     const elements = drawnElements(def, registry, opts.partScope, opts.layoutPart);
+    const paintsBox = role === "chart_drawing" && (opts.chartBox || chartBox(looks, opts.page));
     // A separate backdrop owns blur instead of the surface. Other keys (e.g. gap) can draw on both.
     const backdrop = elements.some(el => el.only?.includes("box.backdrop_blur"));
     const overlays = extras ? elements.filter(el => el.pseudo && el.only?.includes("box.overlay.stop")) : [];
@@ -729,7 +735,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
-          hasCardBackground: opts.hasCardBackground,
+          hasCardBackground: opts.hasCardBackground, chartBox: paintsBox,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k, stored) && stored.has(k),
@@ -872,8 +878,6 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
     if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
     if (def.id === "list_icon" && el.sel.endsWith("> svg")) decls = tickDrawing(decls);
-    // The box around a chart only hands the label colour to the drawing: other words in it keep their own colour.
-    if (def.id === "chart_label" && /^div\.lg-dyn-visual--\w+$/.test(el.sel)) decls = decls.filter(([p]) => p !== "color");
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
@@ -1342,11 +1346,12 @@ export function themeLookSheet(scope: string, looks: LookLevels | undefined,
   const own = looks?.funnelTheme;
   const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
     || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
-  const theme = { roles: opts.roles, design: opts.design, hasCardBackground };
+  const theme = { roles: opts.roles, design: opts.design, hasCardBackground, page: looks };
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
-export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };
+/** `dyn`: the theme's older settings where the record itself is not at hand (the Studio's first canvas). */
+export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown; dyn?: unknown };
 
 /** At the width of this pass the card's colour and a gradient without a start colour come from different levels (the part's
  *  look, the theme's or the funnel's): the gradient lets the colour through. */
@@ -1357,6 +1362,28 @@ function showsCard({ saved, funnel }: LookLevels, c: Ctx, suffix: string): boole
   // The page's colour for every width counts again only where this pass wrote the start anew.
   return (suffix !== "" && page[`box.fill.colour${suffix}`] !== undefined) ||
     (page["box.fill.colour"] !== undefined && FILL_KEYS.some(k => c.has(k)));
+}
+
+/** Words over a chart were chosen for the colour behind them, and a gradient lets its first colour through: then the box around the
+ *  chart stays painted in the area colour (S0-0167). Otherwise the area colour reaches the drawing alone. Any level and any width
+ *  counts, and so does the theme's older Charts > Labels. */
+function chartBox(looks: Looks, page?: LookLevels): boolean {
+  const oldLabels = [page?.theme, page?.funnelTheme, { dyn: page?.dyn }].some(theme => {
+    const dyn = isObj(theme) ? theme.dyn : undefined, visuals = isObj(dyn) ? dyn.visuals : undefined;
+    return isObj(visuals) && visuals.labels != null;
+  });
+  return oldLabels || [looks, page?.saved, page?.funnel].some(level => {
+    const has = (role: RoleId, base: string, value?: LookValue) => Object.entries(level?.[role] ?? {})
+      .some(([key, v]) => v != null && (value === undefined || v === value) && parseLookKey(key)?.base === base);
+    return has("chart_label", "text.colour") || has("chart_drawing", "text.colour") || has("chart_drawing", "box.fill.type", "gradient");
+  });
+}
+
+/** The page's area colour for a part that keeps its box while the page's own rule left it unpainted. */
+function chartBoxLooks(look: Looks, levels: LookLevels | undefined): Looks | undefined {
+  if (!levels || chartBox({}, levels) || !chartBox(look) || look.chart_drawing?.["box.fill.colour"] != null) return;
+  const fills = Object.entries(mergeThemeLooks(levels.saved, levels.funnel).chart_drawing ?? {}).filter(([key]) => parseLookKey(key)?.base === "box.fill.colour");
+  return fills.length ? { chart_drawing: Object.fromEntries(fills) } as Looks : undefined;
 }
 
 /** A stored look competes only in its own pass. A mapped default applies at every width
@@ -1394,7 +1421,9 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   for (const [id, { node, layoutPart }] of parts) {
     const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
-    css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
+    const box = chartBoxLooks(node.look as Looks, levels);
+    if (box) css += drawLooks(scope, box, breakpoints, { ...part, chartBox: true }, roleRules);
+    css += drawLooks(scope, node.look as Looks, breakpoints, { ...part, page: levels }, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
   }
   return withLocalProperties(css);

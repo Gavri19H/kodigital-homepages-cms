@@ -25,9 +25,9 @@ beforeAll(async () => {
 }, TIMEOUT);
 afterAll(async () => { await browser?.close(); await teardown(); });
 
-async function all(part: Obj, selector: string, width: number, funnelLooks?: Looks, saved?: Looks, place: "page" | "canvas" = "page") {
+async function all(part: Obj, selector: string, width: number, funnelLooks?: Looks, saved?: Looks, place: "page" | "canvas" = "page", dyn?: Obj) {
   await page.setViewportSize({ width, height: 900 });
-  html = (await drawFourPlaces(lookFixture({ parts: [part], funnelLooks, ...(saved && { theme: { looks: saved } }) }), width))[place];
+  html = (await drawFourPlaces(lookFixture({ parts: [part], funnelLooks, ...((saved || dyn) && { theme: { ...(saved && { looks: saved }), ...(dyn && { dyn }) } }) }), width))[place];
   await page.goto("https://item71.invalid/", { waitUntil: "load" });
   await page.waitForTimeout(500);
   const found = await page.locator(selector).evaluateAll(els => els.map(el => {
@@ -52,16 +52,38 @@ async function styles(...args: Parameters<typeof all>) {
 }
 
 describe.each([390, 1280])("at %i px", width => {
-  it.each([["part-line-chart", "line"], ["part-bars-chart", "bars"], ["part-scale", "scale"]])("%s: the colours reach the drawing, the box stays as it was", async (entry, kind) => {
+  it.each([["part-line-chart", "line"], ["part-bars-chart", "bars"], ["part-scale", "scale"]])("%s: the area colour reaches the drawing, the box stays as it was", async (entry, kind) => {
     const part = { ...makePart(entry, 1) } as Obj, host = `div.lg-dyn-visual--${kind}`;
     delete part.look;
     // The page can hold charts of other screens: the one that carries the look, and the same one without it.
-    const before = await all(part, host, width), after = await all({ ...part, look: { chart_drawing: { "box.fill.colour": "#12AB34" }, chart_label: { "text.colour": "#AB1234" } } }, host, width);
+    const before = await all(part, host, width), after = await all({ ...part, look: { chart_drawing: { "box.fill.colour": "#12AB34" } } }, host, width);
     const at = after.findIndex(el => el.own), drawn = after[at]!, plain = before[at]!;
     expect(after.filter(el => el.own)).toHaveLength(1);
     expect(after).toHaveLength(before.length);
-    expect([drawn.area, drawn.labels]).toEqual(["rgb(18, 171, 52)", "rgb(171, 18, 52)"]);
+    expect(drawn.area).toBe("rgb(18, 171, 52)");
     expect([drawn.box, drawn.words]).toEqual([plain.box, plain.words]);
+  }, TIMEOUT);
+
+  // S0-0167: words over a chart were chosen for the colour behind them, and a gradient lets its first colour through.
+  const AREA = { "box.fill.colour": "#12AB34" };
+  it.each<[string, Obj, Obj?, Obj?]>([
+    ["the chart's own label colour", { chart_drawing: AREA, chart_label: { "text.colour": "#FFFFFF" } }],
+    ["the theme's Charts > Labels", { chart_drawing: AREA }, undefined, { visuals: { labels: "card_background" } }],
+    ["the drawing's own text colour", { chart_drawing: { ...AREA, "text.colour": "#FFFFFF" } }],
+    ["a gradient without a second colour", { chart_drawing: { ...AREA, "box.fill.type": "gradient" } }],
+    ["a gradient with a see-through second colour", { chart_drawing: { ...AREA, "box.fill.type": "gradient", "box.fill.colour2": { colour: "accent", strength: "light" } } }],
+    ["a label colour of the part over the funnel's area colour", { chart_label: { "text.colour": "#FFFFFF" } }, { chart_drawing: AREA }],
+  ])("the box keeps the area colour behind it: %s", async (_name, look, funnel, dyn) => {
+    for (const place of ["page", "canvas"] as const) {
+      const drawn = (await all({ ...makePart("part-line-chart", 1) as Obj, look }, "div.lg-dyn-visual--line", width, funnel as Looks | undefined, undefined, place, dyn)).filter(el => el.own);
+      expect(drawn.map(el => el.box), place).toEqual(["rgb(18, 171, 52)"]);
+    }
+  }, TIMEOUT);
+
+  it("a label background with a label colour stays", async () => {
+    const look = { chart_label: { "box.fill.colour": "#12AB34", "text.colour": "#FFFFFF" } };
+    const drawn = (await all({ ...makePart("part-line-chart", 1) as Obj, look }, "div.lg-dyn-visual--line", width)).filter(el => el.own);
+    expect(drawn.map(el => [el.box, el.words])).toEqual([["rgb(18, 171, 52)", "rgb(255, 255, 255)"]]);
   }, TIMEOUT);
 
   const card = (dyn: Obj, more: Obj = {}): Obj => ({ type: "CardPanel", question_id: "c1", props: { ...more, dyn }, children: [{ type: "TextBlock", question_id: "t1", props: { role: "body", text: "Words" } }] });
