@@ -2014,6 +2014,14 @@ ${inspectorHost ? `        sent = deepClone(collectPayload());
   var workingOverrides = deepClone(lgData.overrides || {});
 ${inspectorHost ? `  // This version's own look as last read or saved here. Another window's newer one is never replaced.
   var openedOverrides = lgData.overrides ? deepClone(lgData.overrides) : null;
+  // This person picked a theme for the version on the Themes screen: the next save here keeps it and is not refused.
+  // When somebody else changed the version before that, the opened state stays and the save says so.
+  document.addEventListener('lg:version-themed', function (event) {
+    var now = event.detail;
+    if (now.version !== variantPublicId || JSON.stringify(openedOverrides) !== JSON.stringify(now.before)) { return; }
+    openedOverrides = now.after;
+    if (now.after && now.after.theme_id) { workingOverrides.theme_id = now.after.theme_id; } else { delete workingOverrides.theme_id; }
+  });
 ` : ""}  var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
   // over the Page frame response so a later Save keeps its width and margins.

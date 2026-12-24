@@ -193,7 +193,7 @@ it("shared first page: an older board is told, and never removes a section added
   page.off("response", watch);
 }, 90_000);
 
-it("Pop-ups, one person: the settings panel and the table save in turn, both count", async () => {
+it.each(["strong", "weak"])("Pop-ups, one person: the settings panel and the table save in turn, both count (%s version tags)", async kind => {
   const path = `/dyn/l7/settings?quote=${quote}`, status = page.locator("[data-l7-status]"), once = '[data-l7-rows] select[name="once"]';
   const rule = async () => (await api("GET", path)).rules[0] as Obj;
   const panel = '[data-insp-control="fn-popups/where-and-how-often/if-another-pop-up-is-open"]';
@@ -204,6 +204,11 @@ it("Pop-ups, one person: the settings panel and the table save in turn, both cou
   await open("dyn-popups");
   await page.locator(once).first().waitFor({ state: "attached" });
   await page.locator(panel).waitFor({ state: "attached" });
+  // A server on the way may mark the tag of an answer as weak; here it does so for the saves only.
+  if (kind === "weak") await page.evaluate(`(function () { var real = window.fetch; window.fetch = function (url, init) { return real.apply(this, arguments).then(function (reply) {
+    var tag = reply.headers.get('ETag'); if (!tag || !init || init.method !== 'PUT') return reply;
+    var headers = new Headers(reply.headers); headers.set('ETag', 'W/' + tag);
+    return reply.text().then(function (text) { return new Response(text, { status: reply.status, headers: headers }); }); }); }; }())`);
   const table = async (value: string, stored: unknown) => {
     await fill(once, value);
     await click("[data-l7-save]");
@@ -265,4 +270,67 @@ it("funnel order: two quick presses make one move and never a refusal; an older 
   await shot("order");
   expect(order()).toEqual([c, b, a]);
   page.off("response", watch);
+}, 90_000);
+
+it("one person: a theme for this version only, then the version's own colours: all count, and somebody else's change is not lost", async () => {
+  const version = "lgn_01MAAAAAAAAAAAAAAAAAAAAAAA";
+  const columns = (editor.db.prepare("SELECT name FROM pragma_table_info('leadgen_funnel_variants') WHERE name NOT IN ('id', 'public_id', 'variant_label', 'frame_overrides_json')").all() as Obj[]).map(c => c.name).join(", ");
+  editor.db.prepare(`INSERT INTO leadgen_funnel_variants (public_id, variant_label, ${columns}) SELECT ?, 'B', ${columns} FROM leadgen_funnel_variants WHERE funnel_id = (SELECT f.id FROM leadgen_funnels f JOIN leadgen_quotes q ON q.id = f.quote_id WHERE q.public_id = ? LIMIT 1) LIMIT 1`).run(version, quote);
+  const look = () => JSON.parse((editor.db.prepare("SELECT frame_overrides_json AS o FROM leadgen_funnel_variants WHERE public_id = ?").get(version) as Obj).o as string ?? "null");
+  const theme = (await api("GET", "/themes")).items[0].id as string;
+  const colour = async (role: string) => {
+    await click(`[data-harmony-role="${role}"][data-harmony-step]:nth-of-type(2)`);
+    await click("#lg-variant-save");
+    const ok = page.locator("#lg-quote-ok:visible"), error = page.locator("#lg-quote-error:visible");
+    await ok.or(error).first().waitFor();
+    expect(await ok.or(error).first().innerText()).toMatch(/^Saved/);
+  };
+  await page.goto(`${ORIGIN}/quotes/${quote}/edit?variant=${version}#tab=themes`);
+  const box = page.locator('[data-insp-entry="theme-library"]');
+  await box.waitFor({ state: "attached" });
+  const control = page.locator('[data-insp-control="theme-library/this-funnel/theme"] select');
+  await click('[data-insp-screen="theme-library"]');
+  await expect.poll(() => control.locator(`option[value="${theme}"]`).count()).toBe(1);
+  await page.locator('[data-insp-control="theme-library/this-funnel/applies-to"]').getByText("This version only").evaluate(el => (el as unknown as { click(): void }).click());
+  await control.evaluate((el, id) => { const field = el as unknown as { value: string; dispatchEvent(e: unknown): void }; field.value = id; field.dispatchEvent(new Event("change", { bubbles: true })); }, theme);
+  await expect.poll(look).toEqual({ theme_id: theme });
+  await box.getByText("Theme applied.").waitFor({ state: "attached" });
+  await click('[data-override-group="theme"][value="override"]');
+  await colour("brand_primary");
+  const first = look();
+  expect(first).toMatchObject({ theme_id: theme, theme: { palette: { brand_primary: expect.any(String) } } });
+  await colour("accent"); // and once more, straight away
+  expect(look()).toMatchObject({ theme_id: theme, theme: { palette: { brand_primary: first.theme.palette.brand_primary, accent: expect.any(String) } } });
+  await shot("version-theme");
+  // Somebody else changes the version, then this person picks another theme: their colour is kept and the save says so.
+  await api("PUT", `/variants/${version}`, { frame_overrides_json: { ...look(), progress: { thickness: "l" } } });
+  await control.evaluate(el => { const field = el as unknown as { value: string; dispatchEvent(e: unknown): void }; field.value = ""; field.dispatchEvent(new Event("change", { bubbles: true })); });
+  await expect.poll(() => look().theme_id).toBeUndefined();
+  await click('[data-harmony-role="accent"][data-harmony-step]:nth-of-type(3)');
+  await click("#lg-variant-save");
+  await expect.poll(() => page.locator("#lg-quote-error").innerText()).toMatch(/Someone else/);
+  expect(look().progress).toEqual({ thickness: "l" });
+}, 90_000);
+
+it("one person: a theme for this version and its Undo, then the version's own colour: not refused", async () => {
+  const version = "lgn_01MAAAAAAAAAAAAAAAAAAAAAAA", theme = (await api("GET", "/themes")).items[0].id as string;
+  editor.db.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = NULL WHERE public_id = ?").run(version);
+  const look = () => JSON.parse((editor.db.prepare("SELECT frame_overrides_json AS o FROM leadgen_funnel_variants WHERE public_id = ?").get(version) as Obj).o as string ?? "null");
+  await page.goto(`${ORIGIN}/quotes/${quote}/edit?variant=${version}#tab=themes`);
+  await page.reload();
+  const box = page.locator('[data-insp-entry="theme-library"]'), control = page.locator('[data-insp-control="theme-library/this-funnel/theme"] select');
+  await click('[data-insp-screen="theme-library"]');
+  await expect.poll(() => control.locator(`option[value="${theme}"]`).count()).toBe(1);
+  await page.locator('[data-insp-control="theme-library/this-funnel/applies-to"]').getByText("This version only").evaluate(el => (el as unknown as { click(): void }).click());
+  await control.evaluate((el, id) => { const field = el as unknown as { value: string; dispatchEvent(e: unknown): void }; field.value = id; field.dispatchEvent(new Event("change", { bubbles: true })); }, theme);
+  await box.locator("[data-lg-theme-undo]").waitFor({ state: "attached" });
+  await page.waitForTimeout(300);
+  await box.locator("[data-lg-theme-undo]").evaluate(el => (el as unknown as { click(): void }).click());
+  await box.getByText("Undone.").waitFor({ state: "attached" });
+  expect(look()).toBeNull();
+  await click('[data-override-group="theme"][value="override"]');
+  await click('[data-harmony-role="accent"][data-harmony-step]:nth-of-type(2)');
+  await click("#lg-variant-save");
+  await expect.poll(() => look()?.theme?.palette?.accent).toEqual(expect.any(String));
+  expect(look().theme_id).toBeUndefined();
 }, 90_000);
