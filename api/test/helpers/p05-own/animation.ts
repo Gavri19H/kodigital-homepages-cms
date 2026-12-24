@@ -1,5 +1,5 @@
 // Own saves of the settings on an Animation tab.
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import type { Obj, OwnFamily } from "../dyn-look-p05-asold";
 
 /** How a movement is started and how long it is watched. The clock of the page is stopped: `wait` is page time, not real time. */
@@ -25,10 +25,20 @@ export function recorded(html: string, root: string): string {
 
 const inside = (root: string, what: string) => `:is(${root}) :is(${what}), :is(${root}):is(${what})`;
 const look = (page: Page) => page.evaluate("window.__p05look()");
-const press = (what: string): Play => ({ act: async (page, root) => { await page.locator(inside(root, what)).locator("visible=true").first().click({ timeout: 5_000 }); await look(page); } });
+/** A press that fails says what stood there. */
+async function hit(page: Page, target: Locator): Promise<void> {
+  try { await target.locator("visible=true").first().click({ timeout: 5_000 }); } catch {
+    const all = await target.evaluateAll(els => (els as any[]).slice(0, 3).map(e => { const b = e.getBoundingClientRect(), top = (globalThis as any).document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      return `${e.outerHTML.slice(0, 160)} ${b.width}x${b.height} at ${b.y}, on top ${top?.outerHTML.slice(0, 80)}`; }));
+    throw new Error(`the visitor can't press it: ${all.join(" ; ") || "it is not on the page"}`);
+  }
+  await look(page);
+}
+const press = (what: string): Play => ({ act: (page, root) => hit(page, page.locator(inside(root, what))) });
 /** Continue is pressed with nothing answered. */
-const unanswered: Play = { act: async page => { await page.locator("[data-lg-continue]").locator("visible=true").first().click({ timeout: 5_000 }); await look(page); } };
-const typed = (value: string): Play => ({ act: async (page, root) => { const box = page.locator(inside(root, "input")).locator("visible=true").first();
+const unanswered: Play = { act: page => hit(page, page.locator("[data-lg-continue]")) };
+/** The first box a visitor can type in: a number with units hides its own field and shows others beside it. */
+const typed = (value: string): Play => ({ act: async page => { const box = page.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio])").locator("visible=true").first();
   await box.fill(value, { timeout: 5_000 }); await box.press("Tab"); await look(page); } });
 
 const QUESTION = /Question$|FieldsGroup$|Grid$|Group$|^TwoButton/;
@@ -46,11 +56,13 @@ export const animation: OwnFamily = {
     [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "It is noted" } } } }],
   ],
   prepare: [
-    [/\/when-the-answer-is-wrong$/, mustAnswer],
+    [/^part-(?!tick-box).*\/when-the-answer-is-wrong$/, mustAnswer],
     [/^part-tick-box\//, part => { dyn(part, { tick_box: { must_tick: true } }); delete part.props.defaultValue; }],
     [/^part-bars-chart\//, part => chart(part, { bars: { items: BARS }, fill: { show: "number" } })],
     [/^part-highlight\/animation\/(count-up-(from|time)|several-numbers|speed)$/, part => dyn(part, { count_up: {} })],
     [/^part-highlight\/animation\/gap-between-tiles$/, part => dyn(part, { highlight_style: { tiles_appear: "one_by_one" } })],
+    [/^part-highlight\/animation\/several-numbers$/, part => chart(part, { number: { num: 50 }, number_mode: "range", number_to: { num: 150 } })],
+    [/^part-plan-cards\/animation\/most-popular-ribbon$/, part => { part.props.most_popular = "plan_a"; }],
     [/^part-iconlist\/animation\/gap-between-items$/, part => dyn(part, { icon_list_style: { ...part.props?.dyn?.icon_list_style, items_appear: "one_by_one" } })],
     [/^part-card\/animation\/gap-between-them$/, part => dyn(part, { limit: { reveal: "one_by_one" } })],
     [/^part-cycle\/animation\/(gap-between-words|lines|lit-words)$/, part => chart(part, { cycle: { reveal: "one_by_one", arrows: true } })],
@@ -58,22 +70,33 @@ export const animation: OwnFamily = {
     [/^part-line-chart\/animation\/callout$/, part => chart(part, { line: { callout: { point: "end", text: "Goal" } } })],
     [/^part-rating\/animation\/score-counts-up$/, part => { part.props.score = "4.8"; }],
     [/^part-rating\/animation\/takes$/, part => { part.props.stars_fill = "one_by_one"; }],
-    [/^part-reviews\/animation\/more-motion\//, part => { part.props.layout = "carousel"; dyn(part, { show_as: { mode: "slides" } }); }],
-    [/^part-subheadline\/animation\//, part => { part.props = { ...part.props, text: "Join 1,250 people" }; }],
+    [/^part-reviews\/animation\/more-motion\//, part => { part.props.layout = "carousel"; dyn(part, { show_as: { mode: "slides", autoplay_s: 1 } }); }],
+    [/^part-reviews\/animation\/more-motion\/slide-change-takes$/, part => { part.props.dyn.show_as.transition = "fade"; }],
+    // The second question of the group appears once the first is answered.
+    [/^part-question-group\/animation\/when-a-hidden-question-appears$/, part => { const [a, b] = part.children as Obj[]; b!.conditional = { when: a!.internal_field, op: "eq", value: true }; }],
+    [/^part-subheadline\/animation\//, part => { delete part.bind; part.props = { ...part.props, text: "Join 1,250 people" }; }],
     [/^part-subheadline\/animation\/count-up-time$/, part => dyn(part, { count_up: {} })],
-    [/^part-ring-loader\/animation\/at-100$/, part => chart(part, { end: { num: 100 }, max: { num: 100 }, fill: { show: "number" } })],
+    [/^part-ring-loader\/animation\/at-100$/, part => chart(part, { end: { num: 100 }, max: { num: 100 }, fill: { show: "number" }, ring: { size: "large" } })], // an empty ring group is an older layout nobody can store
     [/^part-timer\/animation\/bar-that-empties$/, part => { part.props.digits_look = "bar_empties"; }],
   ],
   values: [
+    // The gap beside "One by one" stands at 0.3 on the panel, and a press stores what the panel shows.
+    [/^part-card\/animation\/parts-inside-appear$/, { "One by one": [{ path: "props.dyn.limit.reveal", value: "one_by_one" }, { path: "props.dyn.limit.gap_s", value: 0.3 }],
+      "All at once": [{ path: "props.dyn.limit.reveal", value: null }, { path: "props.dyn.limit.gap_s", value: null }] }],
+    [/^part-reviews\/animation\/more-motion\/slide-change$/, { "Funnel default": [{ path: "props.dyn.show_as.transition", value: null }], Fade: [{ path: "props.dyn.show_as.transition", value: "fade" }],
+      "Slide across": [{ path: "props.dyn.show_as.transition", value: "across" }], "Leave upward": [{ path: "props.dyn.show_as.transition", value: "up" }] }],
+    [/^part-reviews\/animation\/more-motion\/slide-change-takes$/, { 2: [{ path: "props.dyn.show_as.transition_s", value: 0.5 }], 32: [{ path: "props.dyn.show_as.transition_s", value: 1 }] }],
+    [/^part-reviews\/animation\/more-motion\/next-card-peeks-in$/, { on: [{ path: "props.dyn.show_as.peek", value: true }], off: [{ path: "props.dyn.show_as.peek", value: null }] }],
     [/\/(count-up-when-shown|numbers-count-up-with-the-bars|number-counts-up-with-the-marker|score-counts-up)$/, onOff("props.dyn.count_up")],
   ],
-  set: [[/^part-highlight\/animation\/count-up-when-shown$/, async (at, option) => { const box = at.locator("input[type=checkbox]").first(), want = option === "on";
+  set: [[/^part-(highlight\/animation\/count-up-when-shown|reviews\/animation\/more-motion\/next-card-peeks-in)$/, async (at, option) => { const box = at.locator("input[type=checkbox]").first(), want = option === "on";
     if (await box.isChecked() === want) return null;
     await box.setChecked(want, { force: true });
     return async () => await box.isChecked() === want ? null : "the switch shows the other value"; }]],
   plays: [
     [/\/when-the-answer-is-wrong$/, unanswered],
     [/^part-number\/.*live-line/, typed("50")],
+    [/^part-question-group\/animation\/when-a-hidden-question-appears$/, press('[data-lg-choice="true"]')],
     [/^part-car\/animation\/when-an-answer-is-picked$/, press("[data-lg-choice]")],
     [/^part-tick-box\/animation\/when-ticked$/, press("[data-l2-tick],[data-lg-choice],label,input")],
     [/^part-plan-cards\/animation\/when-a-plan-is-picked$/, press('[data-l9-plan][aria-checked="false"]')],

@@ -56,13 +56,13 @@ async function lastColumn(at: Locator, option: string): Promise<Shows> {
   return async () => await now() ? null : `${option} is not what the control shows`;
 }
 const visual = (part: Obj, add: Obj) => { for (const [k, v] of Object.entries(structuredClone(add))) part.props[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...part.props[k], ...v } : v; };
-const BARS = [25, 50, 100].map((n, i) => ({ label: `Bar ${i + 1}`, value: { num: n }, icon: "\u2605" }));
+const BARS = [25, 50, 100].map((n, i) => ({ label: `Bar ${i + 1}`, value: { num: n }, icon: "\u{1F6B6}" }));
 
 export const charts: OwnFamily = {
   controls: /^(theme-charts|part-(line-chart|bars-chart|scale|cycle|ring-loader|table))\//,
   prepare: [
     [/^part-bars-chart\//, part => visual(part, { bars: { items: BARS }, fill: { show: "number" } })],
-    [/^part-ring-loader\/style\/number-size$/, part => visual(part, { fill: { show: "number" } })],
+    [/^part-ring-loader\/style\/number-size$/, part => visual(part, { fill: { show: "number" }, ring: { size: "large" } })],
     [/^part-line-chart\/style\/point-tag-colour$/, part => visual(part, { line: { points: 4, labels: "every", point_labels: "bubble" } })],
     [/^part-line-chart\/style\/smooth-/, part => visual(part, { line: { points: 4 } })],
   ],

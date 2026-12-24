@@ -59,6 +59,11 @@
   "run": "github-51572600651",
   "why": "it plays when an answer becomes valid, and no element has such a state"
  },
+ "part-amount/animation/when-the-answer-is-wrong": {
+  "hash": "b3dbf9b36967f2420588352f15625ab37e794128ace572767cf299d7e253caf1",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
+ },
  "part-amount/style/look": {
   "hash": "21d34cdd6e1eccbb95cb0c3e794c6c2e7658efa5efae5542c5814d55fe3d47c9",
   "run": "github-51572600651",
@@ -92,6 +97,11 @@
  "part-bars-chart/animation/each-bar-takes": {
   "hash": "15ffadb494088f08f1b136b99f1dd4a3a08d0d42dd965fbdd2b4af98586e4b35",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-bars-chart/animation/numbers-count-up-with-the-bars": {
+  "hash": "c2c86beba51961cddc9eb36b04271516d781cff61fcfb3d95047c8525391c1e5",
+  "run": "github-51595126316",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-bars-chart/style/direction": {
@@ -178,6 +188,16 @@
   "hash": "1d4e85d75f15360e314d26766348f013a603a0d0c57e4f0f0a1d293e51ad2a01",
   "run": "github-51587088967",
   "why": "it says in which order the things inside the part come, which no single element holds"
+ },
+ "part-car/animation/when-an-answer-is-picked": {
+  "hash": "82ab915b701ffda2d91596f5a4226f314516d179520d6d1ba22c6932d738c534",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
+ },
+ "part-car/animation/when-the-answer-is-wrong": {
+  "hash": "5f3118c64f6a3930590730141a6956388a13f869b044112fd6a288c71fd81a51",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
  },
  "part-car/style/more-style/answer-text-colour": {
   "hash": "c3b3ea7da2bb45ca74ddc62f4f0a30011bbd28cb7fb4d80f41c7ea591710d509",
@@ -309,6 +329,11 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-contact/animation/when-the-answer-is-wrong": {
+  "hash": "5dadf1d57bb6d81b9634677f5764d2010cae72c320e210d9696e9f6f1243ce2a",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
+ },
  "part-contact/style/direction": {
   "hash": "7278844c09eaa7bdef68178ae8c3245a7d4b4599907aae9bea675c09281dbf65",
   "run": "github-51572196208",
@@ -344,9 +369,29 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-cycle/animation/gap-between-words": {
+  "hash": "9a0c3d11c918c22f7ce8dd1bf353315b01cbdd41179c1b4071e48f9536393b56",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/animation/lines": {
+  "hash": "a36335a8f9ae5abaf6ac709fde6da9048b778a56a98b875204cf8be28f217d00",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/animation/lit-words": {
+  "hash": "24dd36bb6c2117a03471930e1c8e8dd63736ab87a2c9a9833cff98b20080c4cb",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
  "part-cycle/animation/repeat": {
   "hash": "827b60e00c935637bf913823b4da8b593bb9ad056bbc2b58cc6d8a2a1b051701",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/animation/words-appear": {
+  "hash": "d016ab9962cdd3011afb32d51f70a89b69466f36fb2bfadd31b722d2bebd0cb4",
+  "run": "github-51595126316",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-cycle/style/arrows": {
@@ -484,6 +529,11 @@
   "run": "github-51572600651",
   "why": "it plays when an answer becomes valid, and no element has such a state"
  },
+ "part-email/animation/when-the-answer-is-wrong": {
+  "hash": "0c0c935665819f3923dd7774dfc39cc6979085461d9100c72a3d071ad3eb208b",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
+ },
  "part-email/style/border-opacity": {
   "hash": "2621dece192f9f7444ac525a4e341a8755ed21d1ead31ff50b505f2eea8bc951",
   "run": "github-51572600651",
@@ -548,6 +598,11 @@
   "hash": "2ef75e97f7ac83959e8fe8e1b7d896e4923517292583cf7e18b068cb80ccfbe4",
   "run": "github-51572600651",
   "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-free-text/animation/when-the-answer-is-wrong": {
+  "hash": "18639b8248256da42124db30d52b13b439657f8fbb9dcc1fe7d96c2d522f405d",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
  },
  "part-free-text/style/border-opacity": {
   "hash": "77ab9ea7a3275bc8014d00fe7120d043b9606da5426d73323eee7d1dfaa79693",
@@ -659,6 +714,21 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-highlight/animation/count-up-time": {
+  "hash": "77ed7ec86950108f7336141156ecbd6b6ceb3b4a44bc24d2c339f85f46ce52e7",
+  "run": "github-51595126316",
+  "why": "the figure counts and its tiles come in by the clock of the part, and no element of a look holds that"
+ },
+ "part-highlight/animation/gap-between-tiles": {
+  "hash": "aed31c9765b96e4ba8de9fc412e032ca2c9cf3bea1e1fb9460bb2461b46f4ae7",
+  "run": "github-51595126316",
+  "why": "the figure counts and its tiles come in by the clock of the part, and no element of a look holds that"
+ },
+ "part-highlight/animation/speed": {
+  "hash": "1ea6630969efea9ba8c9a41b5e73fde06e3ebe986c44063da3d47451fb256529",
+  "run": "github-51595126316",
+  "why": "the figure counts and its tiles come in by the clock of the part, and no element of a look holds that"
+ },
  "part-highlight/animation/tiles-appear": {
   "hash": "c6376d8087386c0cff33075357c3049c6253342e3e2147aaa46bad87dc29900c",
   "run": "github-51587088967",
@@ -719,10 +789,20 @@
   "run": "github-51572196208",
   "why": "the label, the tiles and the panel of the figure have no element of their own"
  },
+ "part-iconlist/animation/gap-between-items": {
+  "hash": "e4805756c7dbcb48a335d25d6659624627911a71a34332bdf2924c2b2a1756dc",
+  "run": "github-51595126316",
+  "why": "the ticks of the list are drawn one after the other, which no single element holds"
+ },
  "part-iconlist/animation/items-appear": {
   "hash": "5db0338cb10803ac48c6574982a3172dc0278a538da5f209304386490cc6aa13",
   "run": "github-51587088967",
   "why": "it says in which order the things inside the part come, which no single element holds"
+ },
+ "part-iconlist/animation/ticks": {
+  "hash": "e9edf89a353ed71d66dd1395a04aa62057894f40968a43132e66ccc4c6078635",
+  "run": "github-51595126316",
+  "why": "the ticks of the list are drawn one after the other, which no single element holds"
  },
  "part-iconlist/style/columns-on-phones": {
   "hash": "c1cca7a4ebabcd8fe3becb05a64cc5c527dd72ac8b945ba2d41ef795ee6e9908",
@@ -819,6 +899,16 @@
   "run": "github-51587088967",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
+ "part-line-chart/animation/callout": {
+  "hash": "2d42849f17b06d0826fa4f358205ff22b249c96d05c323db8fd46289546e4709",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/animation/hide-running-value-after": {
+  "hash": "95360d9fc37bea7a83de7278dae98249a8cf13fd48a9cfe1b9b191a675d5bf3f",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
  "part-line-chart/animation/points-and-labels": {
   "hash": "938519e274cd9fde62d74c03174ce04f4c61f6cb1dda19a90702177bb28e0a62",
   "run": "github-51587088967",
@@ -827,6 +917,11 @@
  "part-line-chart/animation/running-value-label": {
   "hash": "31b71369effdac11795250e9658d3559a5f85d68e8f7f1017929b882bbc2b831",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/animation/speed": {
+  "hash": "8d1d945c419cdebb34f6688bb231384623f6816ce065babf1526f5cee2a80a2d",
+  "run": "github-51595126316",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-line-chart/style/colour-changes-from-start-to-end": {
@@ -919,9 +1014,19 @@
   "run": "github-51587088967",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
+ "part-line-chart/style/point-tag-colour": {
+  "hash": "0532e094dc8171cb7c01135802dd448eb0b4f43fad01859cccd1dc847b90e00b",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
  "part-line-chart/style/running-value-position": {
   "hash": "c14a059bffd866170f311b9fe55ab1f9a47a2dd72a363f760564cc8562dff3d6",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/smooth-through-evenly-spaced-values": {
+  "hash": "f48c47a22fffb6c071100454feb7a544f42661b7ae79f6c1f88d0e471560a585",
+  "run": "github-51595126316",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-loading-steps/animation/bars-fill": {
@@ -989,6 +1094,11 @@
   "run": "github-51572600651",
   "why": "it plays when an answer becomes valid, and no element has such a state"
  },
+ "part-name/animation/when-the-answer-is-wrong": {
+  "hash": "7fbbf2f2ca1ea50885aa5feb39cf927ea77ec4763a58fe0a6395ff8930bfaad6",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
+ },
  "part-name/style/layout": {
   "hash": "7fe88939b1ff30ef1bea162f2455486a49c973b60f38cc47373be7bbdb647ebd",
   "run": "github-51572600651",
@@ -1023,6 +1133,11 @@
   "hash": "4ec44e4ff5725b87d78563dc3e4d8accb24e64dfa76235caa29c2834f985a438",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-number/animation/when-the-answer-is-wrong": {
+  "hash": "da78f8522c89d9c6b11b254fcc5d85f224633e09f57c7c4ac436fce53f69d9ec",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
  },
  "part-number/style/live-line-look": {
   "hash": "9d41b095bc39b7fcad5f4d58b297d449373d3fca8f2b438c6a0052d685083ea1",
@@ -1128,6 +1243,11 @@
   "hash": "d4514185b71279d9078a7b49c5c32725f0eafa5193d23736824456643286472d",
   "run": "github-51572600651",
   "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-phone/animation/when-the-answer-is-wrong": {
+  "hash": "6d4f76e93cb95006a86ee4c2189ae01cf3b0f3eb8cd988d7c87126e9223c5b7c",
+  "run": "github-51595126316",
+  "why": "it plays at one event of the part, and no element has such a state"
  },
  "part-phone/style/look": {
   "hash": "31b5aea73d6e532ce4d0ed94e97f318782843d73939b6954c15909a489bfaf31",
@@ -1289,9 +1409,19 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-rating/animation/score-counts-up": {
+  "hash": "c0f5dffe9f98b3429adec5307bc6420d1b3b525c6c2c7181dcb4df54f33db7d9",
+  "run": "github-51595126316",
+  "why": "it plays on the stars and the score as they are filled, which no element of its own holds"
+ },
  "part-rating/animation/stars-fill": {
   "hash": "7b7c96809c08326c36aaba4ea93ef11fdaee5def15765f12ad8c44b8e4fcec4a",
   "run": "github-51587088967",
+  "why": "it plays on the stars and the score as they are filled, which no element of its own holds"
+ },
+ "part-rating/animation/takes": {
+  "hash": "c5935d8f2e193892f137c78bdc7d51b835413f59e726d1eef4eb863fcb47edb6",
+  "run": "github-51595126316",
   "why": "it plays on the stars and the score as they are filled, which no element of its own holds"
  },
  "part-rating/style/alignment": {
@@ -1419,6 +1549,11 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-ring-loader/style/number-size": {
+  "hash": "30fb9f3cb24bc475d148e2ef6b9f2611b5888ef0b1e6fe230934d974712239ac",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
  "part-ring-loader/style/ring-ends": {
   "hash": "a93995a21c76476161493567ff021f9c653f6b9a6663f04fcb8a810b7d6b6539",
   "run": "github-51587088967",
@@ -1442,6 +1577,11 @@
  "part-scale/animation/bubble": {
   "hash": "3967223daa259483636d2989825467dcc0bfcb5391614903f8d0e78fe9871c70",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-scale/animation/number-counts-up-with-the-marker": {
+  "hash": "92ba5ef4ada8b112d624a4110b2aa97f9fc1e0de60521f163eb912dd83c3ee0f",
+  "run": "github-51595126316",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-scale/animation/takes": {
@@ -1659,6 +1799,11 @@
   "run": "github-51587088967",
   "why": "it says in which order the things inside the part come, which no single element holds"
  },
+ "part-table/style/last-column": {
+  "hash": "6e753fff288650c5aede6719a6e486d5e7be71eb92b062504c4da8c98026032c",
+  "run": "github-51595126316",
+  "why": "it decides how one column is drawn, and a look reaches every cell"
+ },
  "part-table/style/look": {
   "hash": "02162664727ab1b83c58ebbcf93236e01f2b5f70a4e0d81ecf0fc60d0082357d",
   "run": "github-51587088967",
@@ -1728,6 +1873,11 @@
   "hash": "75f7279caee6eac03f9ff8a9e5c1310f00e38b30f3205dac115557e9f5aafa7b",
   "run": "github-51572196208",
   "why": "the words beside the box belong to no element, so no answer look can reach a consent text"
+ },
+ "part-timer/animation/bar-that-empties": {
+  "hash": "7d0d8fc45e683b6c61e2f2decc30d9834f3f596be0f2abc40d790af1dcbdff84",
+  "run": "github-51595126316",
+  "why": "it follows the clock of the part, and no element has such a state"
  },
  "part-timer/animation/digits-change": {
   "hash": "9920553a318614550c1d7e6193f413f4297403a673f692fa46c9e77490be3c1b",
