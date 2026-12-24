@@ -7,6 +7,8 @@ import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import type { Problem } from "../../../../public/leadgen/designs/theme";
 import { groups as mediaGroups } from "../../../../public/leadgen/dynamic/l2/media";
 import { MEDIA_SIZE_PX, TILE_SIZE_PX, type PublicAnswerMedia } from "../../../../public/leadgen/dynamic/l2/shared/media-markup";
+import { isHiddenPart } from "../../../../public/leadgen/dynamic/f/hidden-option";
+import { isUnfinished, partGaps } from "../../../../public/leadgen/dynamic/shared/unfinished";
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { checkoutTimedListWarning } from "../../../../public/leadgen/dynamic/l9/rules";
 import { fixedSlotSection, loadSharedPages, loadVariantPages } from "../../../../public/leadgen/resolver";
@@ -180,6 +182,24 @@ export const timerWaiting: CheckRule = model => {
   return findings;
 };
 
+/** A part nobody has filled in yet: the page leaves it (or its empty rows) out. */
+export const unfinishedParts: CheckRule = model => {
+  const findings: CheckFinding[] = [];
+  for (const [section, screen] of new Map(model.screens.map(screen => [screen.section, screen]))) {
+    let ordinal = 0;
+    walkNodes(screen.nodes, node => {
+      ordinal++;
+      if (isHiddenPart(node)) return;
+      const gaps = partGaps(node), whole = isUnfinished(node); // a plain Text without words could always be published
+      gaps?.says.forEach((message, line) => findings.push({
+        rule: "unfinished_part", key: `unfinished_part.${section}.${node.question_id || `#${ordinal}`}.${line}`,
+        level: whole && line === 0 ? "block" : "warning", message, section, qid: node.question_id, tab: "content",
+      }));
+    });
+  }
+  return findings;
+};
+
 type PictureUse = { ref: string; slot: string; box: PictureBox };
 const answerMedia = mediaGroups.find(group => group.key === L2_KEYS.media)!;
 // Width presets from presets.ts:2971; the full-width image request uses the design column at :5527.
@@ -294,7 +314,7 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 };
 
 export const CHECK_RULES: readonly CheckRule[] = [
-  ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
+  ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting, unfinishedParts,
   ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
 ];
 

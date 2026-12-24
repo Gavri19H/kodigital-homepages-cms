@@ -46,6 +46,7 @@ export function register(): void {
   registerDynLibraryTile({
     lane: "story", label: "Story slides", dataName: "slides auto advancing journey story slideshow photos captions",
     defaultType: "Story", defaultProps: { slides: [{ text: "First slide", time: 3 }, { text: "Second slide", time: 3 }] },
+    addedProps: { slides: [] },
     svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="5" width="15" height="14" rx="2"/><path d="M21 8v8M9 9l5 3-5 3z"/></svg>',
   });
 }

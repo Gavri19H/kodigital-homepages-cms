@@ -25,6 +25,7 @@
 // mappingCompleteness() returns the §12.11 semantic; the DDL-storable value is
 // toMappingStatusColumn() (missing_required → incomplete).
 
+import { withoutGaps } from "../public/leadgen/dynamic/shared/unfinished";
 import {
   CURATED_DESIGN_OVERRIDE_KEYS,
   LEADGEN_THEME_ROLES,
@@ -301,7 +302,8 @@ function parseContentJson(raw: unknown): { content: unknown } | string {
 // body that passes the Stage-A validateSectionContent (≥1 component, each
 // question well-formed). PURE — Offer referential checks are
 // validateMappingReferences's job.
-export function validateSection(raw: unknown): LeadgenSectionValidationResult {
+/** `stored`: the section's stored content, when it has one: a part that is finished there can't be saved emptied (unfinished.ts). */
+export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionValidationResult {
   const errors: FieldErrors = {};
   const problems: Problem[] = [];
   if (!isRecord(raw)) {
@@ -421,7 +423,8 @@ export function validateSection(raw: unknown): LeadgenSectionValidationResult {
   } else {
     // P4a (PC-A1): pass the section's continue_mode so the validator can reject
     // an auto_advance composition the engine could never advance (stuck funnel).
-    const verdict = validateSectionContent(parsedContent.content, continueMode);
+    // A part somebody added and has not filled in yet is saved as it is; the page leaves it out.
+    const verdict = validateSectionContent(withoutGaps(parsedContent.content, stored), continueMode);
     if (!verdict.ok) {
       // Surface each content error under its field path so the editor can pin
       // it to the offending component.

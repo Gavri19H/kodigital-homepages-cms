@@ -86,6 +86,7 @@
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
+import { partGaps } from "../../public/leadgen/dynamic/shared/unfinished";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
@@ -7991,7 +7992,7 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     for (i = 0; i < list.length; i++) {
       k = list[i];
       if (!node.props) { node.props = {}; }
-      if (trimStr(node.props[k]) === '') { node.props[k] = defaultTextFor(type, k); }
+      if (trimStr(node.props[k]) === '') { node.props[k] = ${inspector ? "type === 'LegalNote' ? '' : " : ""}defaultTextFor(type, k); }
     }
     list = req.numeric_props || [];
     for (i = 0; i < list.length; i++) {
@@ -8008,7 +8009,7 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     if (type === 'TextBlock') {
       if (!node.props) { node.props = {}; }
       if (trimStr(node.props.role) === '') { node.props.role = 'heading'; }
-      if (trimStr(node.props.text) === '') { node.props.text = 'New text'; }
+      if (trimStr(node.props.text) === '') { node.props.text = '${inspector ? "" : "New text"}'; }
     }
     return node;
   }
@@ -8701,7 +8702,15 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         }
       }
       var i, k, props = node.props || {};
-      var tp = req.text_props || [];
+      var tp = req.text_props || [];${inspector ? `
+      // The same sentences as Funnel checks (dynamic/shared/unfinished.ts).
+      if (!(props.dyn && props.dyn.hidden === true)) {
+        var gaps = ${embedFn(partGaps)}(node);
+        if (gaps) {
+          for (i = 0; i < gaps.says.length; i++) { issues.push({ qid: node.question_id, message: gaps.says[i] }); }
+          tp = [];
+        }
+      }` : ""}
       for (i = 0; i < tp.length; i++) {
         k = tp[i];
         // §3.4/§5.2: a BOUND node's text IS the Section column — the required-

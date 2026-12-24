@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 it("registers one searchable Body text tile with the catalogue's four editable rows", () => {
-  const tiles = studioDynLibraryGroups().flatMap(group => group.tiles);
+  const tiles = studioDynLibraryGroups(true).flatMap(group => group.tiles);
   const tile = tiles.find(entry => entry.label === "Icon list");
   expect(tile).toBeDefined();
   for (const term of ["benefits", "checklist"]) {

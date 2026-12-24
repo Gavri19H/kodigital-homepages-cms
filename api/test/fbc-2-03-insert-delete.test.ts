@@ -117,6 +117,23 @@ describe("contract C11, L2-03 — part placement and selection shortcuts", () =>
     expect(ui.content().components).toEqual(expected);
   });
 
+  // S0-0090, S0-0095: a new part starts without words or rows, is saved like that, and Checks says what it needs.
+  it("adds Text and Fine print empty, names each in Checks and saves them", async () => {
+    const ui = mount(), list = ui.document.createElement("ul");
+    list.setAttribute("data-studio-validation-list", "");
+    ui.document.body!.appendChild(list);
+    ui.chip("end").click();
+    const text = ui.add("Text"), legal = ui.add("Legal");
+    expect([text.props?.text, legal.type, legal.props?.html]).toEqual(["", "LegalNote", ""]);
+    const said = list.querySelectorAll("button").map(button => [button.getAttribute("data-focus-qid"), button.textContent]);
+    for (const row of [[text.question_id, "This Text has no words yet. Type them, or remove it."],
+      [legal.question_id, "This Fine print has no words yet. The page leaves it out until you type them."]]) expect(said).toContainEqual(row);
+    expect(said.filter(([qid]) => qid === legal.question_id), "said once").toHaveLength(1);
+    const saved = await call(db, "POST", sections, { ...fields, content_json: ui.content() });
+    expect(saved.status, JSON.stringify(saved.json.fields)).toBe(201);
+    expect(saved.json.content_json).toEqual(ui.content());
+  });
+
   it("places siblings before and after nested parts and sends End to the section root", () => {
     const ui = mount();
     const group = ui.content().components.find(part => part.type === "Stack")!;

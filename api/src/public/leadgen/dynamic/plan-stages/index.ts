@@ -31,5 +31,6 @@ export function register(): void {
       { tab: "Stage 1", title: "First stage", text: "Introduce the first step of your plan." },
       { tab: "Stage 2", title: "Second stage", text: "Describe the next step of your plan." },
     ] },
+    addedProps: { stages: [] },
   });
 }

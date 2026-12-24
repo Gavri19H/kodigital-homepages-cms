@@ -977,10 +977,10 @@ function pausedOfferWarning(path: string): Problem {
 
 // Both create and PATCH validate the whole submitted graph before any writes.
 async function prepareSave(
-  c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
+  c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] }, storedContent?: unknown,
 ): Promise<SaveOutcome> {
   ensureDynamicRegistered();
-  const { errors, value, problems } = validateSection(body);
+  const { errors, value, problems } = validateSection(body, storedContent);
   const dyn = parseDynamicSectionFields(body, errors, value?.content);
   if (value === null || Object.keys(errors).length > 0) {
     return { errors };
@@ -1580,7 +1580,7 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
   await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
 
-  const prepared = await prepareSave(c, merged, stored);
+  const prepared = await prepareSave(c, merged, stored, parseJsonColumn(existing.content_json));
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
   const mode = prepared.value.display_mode === undefined ? existing.display_mode : prepared.value.display_mode;
   if (mode === "header") {

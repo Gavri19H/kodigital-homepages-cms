@@ -70,8 +70,11 @@ it("groups every registered dynamic tile under its real catalogue entry while ke
     expect(ADD_PART_TYPES[entry.id]!.type).toBe(tile.defaultType);
     expect(groups[entry.group]).toContain(tile);
   }
+  // S0-0090: the full editor adds a list without rows (addedProps); the classic palette and page below keep the filled example.
+  const added = dynLibraryTiles().map(tile => tile.addedProps ? { ...tile, defaultProps: tile.addedProps } : tile);
+  expect(added.filter((tile, i) => tile !== dynLibraryTiles()[i]).map(tile => tile.label)).toEqual(expect.arrayContaining(["Icon list", "Reviews", "Story slides", "Plan stages", "Loading steps"]));
   expect(legacy).toEqual([{ key: "dynamic", label: "Dynamic", defaultOpen: false,
-    subcopy: "Animations, visuals, checkout and more — styled by the theme", tiles: dynLibraryTiles() }]);
+    subcopy: "Animations, visuals, checkout and more — styled by the theme", tiles: added }]);
   expect(renderSectionStudio(view, summary, "", false, 0)).toBe(classic);
   expect(SECTION_STUDIO_SCRIPT).toBe(script);
   expect(classic).toContain('id="lg-dependency-answers"');

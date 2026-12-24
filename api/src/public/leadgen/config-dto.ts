@@ -23,6 +23,7 @@
 // by the resolver, so none can leak here. The auction runs server-side; the
 // client posts only collected answers + the signed binding (§30.4).
 
+import { finishedPart, isUnfinished } from "./dynamic/shared/unfinished";
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
 import { projectHeaderArea, type HeaderArea } from "./dynamic/header-area/model";
@@ -607,7 +608,8 @@ function projectInSection(
 ): PublicSectionComponent | PublicDynamicPart {
   ensureDynamicRegistered();
   const dynamicPart = dynComponents().find(def => def.type === storedNode.type);
-  const node = dynamicPart ? withoutOutlineName(storedNode, { omitEmptyOptions: true }) : storedNode;
+  const whole = finishedPart(storedNode);
+  const node = dynamicPart ? withoutOutlineName(whole, { omitEmptyOptions: true }) : whole;
   const component: PublicSectionComponent | PublicDynamicPart = dynamicPart
     ? {
         type: node.type,
@@ -872,6 +874,7 @@ export function projectSectionComponents(
     for (const node of nodes) {
       const type =
         typeof node === "object" && node !== null ? (node as { type?: unknown }).type : undefined;
+      if (isUnfinished(node)) continue; // the page leaves it out
       if (isQuestionGridType(type)) {
         push(projectInSection(node, claims, partId), inherited);
         continue;

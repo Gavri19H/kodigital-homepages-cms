@@ -6,8 +6,10 @@ import { ADD_PART_TYPES, searchParts } from "../studio/add-part";
 
 // classic = the flag-off Studio palette (slots.ts classicDefaultProps).
 export function studioDynLibraryGroups(classic = false) {
-  const tiles = dynLibraryTiles().map(tile => classic && tile.classicDefaultProps !== undefined
-    ? { ...tile, defaultProps: tile.classicDefaultProps } : tile);
+  const tiles = dynLibraryTiles().map(tile => {
+    const own = classic ? tile.classicDefaultProps : tile.addedProps;
+    return own === undefined ? tile : { ...tile, defaultProps: own };
+  });
   return tiles.length ? [{
     key: "dynamic", label: "Dynamic", defaultOpen: false,
     subcopy: "Animations, visuals, checkout and more — styled by the theme", tiles,

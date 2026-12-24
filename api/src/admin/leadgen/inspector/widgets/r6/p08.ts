@@ -144,8 +144,7 @@ const rowEditor = `
     });
     var addLabel = view.story ? '+ Add slide' : '+ Add stage';
     button(slot, addLabel, addLabel, function () {
-      var n = rows.length + 1;
-      rows.push(view.story ? { text: 'Slide ' + n } : { tab: 'Stage ' + n, title: 'Stage ' + n, text: '' });
+      rows.push(view.story ? { text: '' } : { tab: '', title: '', text: '' });
       changeRows(rows.length - 1);
     }).disabled = rows.length >= (view.story ? 50 : 8);
     if (focusIndex !== undefined) {

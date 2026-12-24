@@ -13,6 +13,8 @@ export interface DynLibraryTile {
   // X5 (M5 red line): what the flag-off (classic) Studio palette inserts, when the full editor's defaultProps
   // changed after it (the classic palette keeps its bytes).
   classicDefaultProps?: Record<string, unknown>;
+  /** What the full editor stores for a newly added part: without rows (shared/unfinished.ts). `defaultProps` stays the filled example. */
+  addedProps?: Record<string, unknown>;
 }
 
 export interface DynInspectorGroup {

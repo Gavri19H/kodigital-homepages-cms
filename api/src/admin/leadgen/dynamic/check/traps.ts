@@ -1,6 +1,8 @@
 import type { Env } from "../../../../env";
 import { autoAdvanceEligibility, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { isHiddenPart } from "../../../../public/leadgen/dynamic/f/hidden-option";
 import { groups as afterAnswerGroups } from "../../../../public/leadgen/dynamic/l2/after-answer";
+import { partGaps } from "../../../../public/leadgen/dynamic/shared/unfinished";
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { parseTiming } from "../../../../public/leadgen/dynamic/l4/shared/timing-plan";
 
@@ -129,6 +131,27 @@ export function afterAnswerOf(node: CheckNode): AfterAnswer | undefined {
   if (isRecord(action)) return action as AfterAnswer;
 }
 
+/** The screen goes on when a part of it finishes (Loading steps, slides) and that part isn't on the page yet: nobody has filled it in, so
+ *  its end never comes. The sentence says which one. Undefined where a finished part still leads on, and where nothing is unfinished. */
+function waitsForUnfinished(screen: CheckScreen): string | undefined {
+  const timing = parseTiming(screen.timing);
+  if (!timing || (timing.mode !== "visual" && timing.mode !== "slides")) return undefined;
+  const picked = timing.mode === "visual" ? timing.part : undefined, slides = timing.mode === "slides";
+  let missing: string | undefined, leads = false;
+  walkContent(screen.nodes, node => {
+    if (picked !== undefined && node.question_id !== picked) return;
+    const dyn = isRecord(node.props?.dyn) ? node.props.dyn : {};
+    // Who tells the screen it has finished: l6/client/core.ts and loading-steps/client/pack.ts, l3/client/scratch.ts, l3/client/slides.ts.
+    const ends = slides ? node.type === "Story" || (isRecord(dyn.show_as) && dyn.show_as.mode === "slides")
+      : node.type === "Visual" || node.type === "LoadingSteps" || dyn.scratch !== undefined;
+    if (!ends || isHiddenPart(node)) return;
+    const gaps = partGaps(node);
+    if (gaps?.unfinished) missing ??= gaps.says[0];
+    else leads = true;
+  });
+  return leads ? undefined : missing;
+}
+
 function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
   if (!Array.isArray(screen.nodes)) return false;
   if (screen.continueMode === "auto_advance") {
@@ -143,7 +166,10 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
     // l4/shared/timing-plan.ts:13-25 and l4/client/timing.ts:60-64,157-162.
     const timing = parseTiming(screen.timing);
     // C-20: slides can also hold Continue until they finish ({ mode: "slides", after: "unlock" }).
-    if (!timing || (timing.mode !== "visual" && timing.mode !== "slides") || timing.after !== "unlock") return false;
+    if (!timing || (timing.mode !== "visual" && timing.mode !== "slides") || timing.after !== "unlock") {
+      // A part nobody has filled in is nothing to wait for.
+      if (waitsForUnfinished(screen) === undefined) return false;
+    }
   }
   let forward = false;
   const complete = walkContent(screen.nodes, node => {
@@ -167,7 +193,9 @@ export const deadEnds: CheckRule = model => {
     const occurrence = (occurrences.get(base) ?? 0) + 1;
     occurrences.set(base, occurrence);
     if (page.every(screen => lacksAdvance(screen, page.length === 1))) {
-      findings.push({ rule: "dead_end", level: "block", message: `Screen ${number} has no way forward`,
+      const waits = page.map(waitsForUnfinished).find(sentence => sentence !== undefined);
+      findings.push({ rule: "dead_end", level: "block", message: `Screen ${number} has no way forward` +
+        (waits === undefined ? "" : `: it goes on when a part finishes, and that part isn't filled in. ${waits} Fill it in or add a Continue button.`),
         section: first.section, tab: "timing", key: occurrence === 1 ? base : `${base}.${occurrence}` });
     }
   }
