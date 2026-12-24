@@ -50,6 +50,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))("from one shadow number 
         await page.keyboard.press("ControlOrMeta+a"); // the field may show a number filled in with the first one
         await page.keyboard.type(String(value));
       }
+      // Leave the field first: a press on Save straight after a number is lost at times, a fault with its own cases in dyn-look-p01-type-over.
+      await box.locator('[data-look-key="box.shadow.spread"] input[type="number"]').blur();
       await panel.locator("[data-look-save]").click();
       await expect.poll(() => panel.locator("[data-look-status]").innerText(), { timeout: 10_000 }).toMatch(/^Saved/);
       const row = db.prepare("SELECT theme_json AS stored FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as { stored: string };
