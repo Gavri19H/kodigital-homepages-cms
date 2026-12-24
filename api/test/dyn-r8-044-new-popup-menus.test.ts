@@ -439,7 +439,9 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
     editor.db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(id);
     await button(width);
     await editor.page.locator('[data-insp-control="part-button/content/label"] input, [data-insp-control="part-button/content/label"] textarea').first().fill("Another label");
-    await editor.save();
+    // Stored, and the page stays to name the dead link: no reload to wait for.
+    await editor.page.locator("#lg-section-save").click();
+    await editor.page.getByText("worth checking:").first().waitFor();
     expect(editor.part("part-button").props).toMatchObject({ label: "Another label", dyn: { button_action: { popup: id } } });
   }, 90_000);
 
@@ -536,11 +538,12 @@ describe.each([1280, 390])("the Exit offer's settings and a new pop-up, at %i", 
     const before = await rules(), mine = before.find(rule => rule.popup === id)!;
     expect(mine).toBeTruthy();
     await editor.open("part-exit-offer", width);
-    const often = editor.page.locator('[data-insp-control="part-exit-offer/action/how-often"] select').first();
-    await often.waitFor({ state: "attached" });
-    await editor.page.waitForFunction(sel => !(globalThis as any).document.querySelector(sel)?.disabled, '[data-insp-control="part-exit-offer/action/how-often"] select');
-    if (!await often.isVisible()) await editor.tab("Action");
-    await often.selectOption({ label: "Once per screen visit" });
+    const often = editor.page.locator('[data-insp-control="part-exit-offer/action/how-often"] [data-insp-option="Once per screen visit"]');
+    await editor.tab("Content");
+    // It stands in a group that can be folded.
+    await often.evaluate((el: any) => { for (let up = el.closest("details"); up; up = up.parentElement.closest("details")) up.open = true; });
+    await often.click(); // waits until the rules are read and the choice is enabled
+    await expect.poll(() => often.getAttribute("aria-pressed")).toBe("true");
     await editor.page.evaluate(qid => { (globalThis as any).__LG_INSPECTOR__.studio.select(qid); }, more);
     await editor.tab("Content");
     await pick("Open scratch card");
