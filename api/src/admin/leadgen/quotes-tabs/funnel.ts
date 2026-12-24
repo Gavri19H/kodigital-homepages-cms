@@ -5404,14 +5404,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       showMsg(id, text);
     }
-    // Settings of a tab that were changed in the settings panel. Connections go first: they are saved through their tab.
+    // Settings of a tab that were changed in the settings panel. They go first: connections and pop-ups are saved through their tab.
     function saveQuoteAreas(refuse) {
       var areas = changedOwners().filter(function (owner) { return PANEL_AREAS.indexOf(owner) !== -1; });
       if (!areas.length) return Promise.resolve();
-      if (areas.indexOf(POPUP_AREA) !== -1) refuse(ownerLabels[POPUP_AREA], 'Press Save in the settings panel to save “If another pop-up is open”.');
       var others = changedOwners().filter(function (owner) { return areas.indexOf(owner) === -1; });
       return inspector.saveOwners({ except: except.filter(function (owner) { return PANEL_AREAS.indexOf(owner) === -1; })
-        .concat(others, ['frame', 'theme', 'funnel-theme', 'quote-area:check_preferences', POPUP_AREA]) }).then(function (report) {
+        .concat(others, ['frame', 'theme', 'funnel-theme', 'quote-area:check_preferences']) }).then(function (report) {
         report.failed.forEach(function (failure) { refuse(ownerLabels[failure.owner] || 'Settings', failure.message); });
       }).catch(function (error) { refuse('Settings', error.message); });
     }
@@ -5554,8 +5553,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   topSave.tabs.activation = { label: 'Activation', dirty: function () {
     return Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited)${publish ? " || hasSiteActivationDraft()" : ""};
   }, save: function () { return Promise.resolve('Press Save beside the site. You are asked before the funnel goes live there.'); } };
-  var POPUP_AREA = 'quote-area:popups';
-  var PANEL_AREAS = ['quote-area:connectors', 'quote-area:progress', 'quote-area:flow', POPUP_AREA];
+  var PANEL_AREAS = ['quote-area:connectors', 'quote-area:progress', 'quote-area:flow', 'quote-area:popups'];
   var ownerLabels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
     'quote-area:check_preferences': 'Check before publishing', 'quote-area:connectors': 'Connectors',
     'quote-area:progress': 'Progress', 'quote-area:flow': 'Flow', 'quote-area:popups': 'Pop-ups' };
