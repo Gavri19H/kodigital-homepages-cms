@@ -617,7 +617,7 @@ const pictureLibraryScript = String.raw`
       page = 0;
       load();
     };
-    function addFiles(files, target) {
+    function addFiles(files, target, showChecks) {
       if (!session || session.uploading || !files || !files.length) return;
       var current = session, list = Array.prototype.slice.call(files);
       var receive = slot.reviewLibraryFiles(list);
@@ -634,13 +634,20 @@ const pictureLibraryScript = String.raw`
         var bytes = result.ok && Number.isFinite(result.item.size_bytes) ? ' · ' + result.item.size_bytes + ' bytes' : '';
         lines[index].textContent = list[index].name + ' — ' + (result.ok ? 'Uploaded' + bytes : result.error);
         if (receive) receive(result, index);
+        else if (result.ok && (list.length > 1 || !target) && typeof mediaPickTarget !== 'undefined' && mediaPickTarget) {
+          // In the library only: say so, or it looks as if the setting had it.
+          lines[index].textContent += list.length > 1 ? '. Choose one of them below.' : '. Choose it below to use it.';
+        }
         // Upload on an answer row, or Upload my own on one AI tile, already names
         // a destination. A single explicit pick retains Studio's applyMediaPick semantics.
         if (result.ok && list.length === 1 && target && target === mediaPickTarget) {
           inspector.studio.applyMediaPick(result.item.storage_key);
           // FIX-X8 (C-30 "Sizes are checked and pictures are cropped to their box"): the uploaded picture is now the
           // row's picture. Show its stored size against its box and its crop, as for a picture already in place.
-          if (slot.showPictureChecks) slot.showPictureChecks(target);
+          // An upload inside the window closes it, as a pick from the library does.
+          if (showChecks) {
+            if (slot.showPictureChecks) slot.showPictureChecks(target);
+          }
         }
       }).then(function () {
         if (current === session) current.uploading = upload.disabled = drop.disabled = false;
@@ -664,7 +671,9 @@ const pictureLibraryScript = String.raw`
     file.addEventListener('input', function (event) { event.stopPropagation(); });
     file.addEventListener('change', function (event) {
       event.stopPropagation();
-      addFiles(file.files, singleTarget);
+      // Upload pressed inside the window: the picture is for the setting the window was opened from, as a pick from
+      // the library is. Kept for the library only, Save would store nothing.
+      addFiles(file.files, singleTarget || (typeof mediaPickTarget !== 'undefined' && mediaPickTarget), !!singleTarget);
       singleTarget = null;
     });
     slot.resetPictureLibrary = function (site) {
