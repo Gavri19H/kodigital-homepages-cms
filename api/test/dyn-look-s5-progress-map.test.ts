@@ -94,7 +94,8 @@ it("projects pinned and label states while the script owns weight and the chart 
   expect(lookKeyOffered("progress_label", "text.weight")).toBe(false);
   expect(effectiveLook("progress_label", { rows })).toEqual({});
   expect(markupRecord({ progress: { style: frame.progress.style } }, { progress_row: row, progress_label: label }, rows)).toEqual({
-    progress: { style: "dyn_sections", position: "in_card", show_label: false, width: "full" }, mobile: frame.mobile,
+    // The Full width takes the place of a number the page template may hold (header piece, S0 rows 3052 and 3053).
+    progress: { style: "dyn_sections", position: "in_card", show_label: false, width: "full", width_desktop_px: null }, mobile: frame.mobile,
   });
   expect(effectiveLook("progress_fill", src)).toEqual({ "box.fill.colour": "#345678" });
   expect(rows.find(r => r.binding.path === "dyn.visuals.track")).toMatchObject({
