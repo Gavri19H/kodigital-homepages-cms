@@ -72,6 +72,7 @@ type Variables = {
   data: ReturnType<typeof fixture>;
   settings: L1Settings;
   editors: Partial<Record<"arith" | "ifelse", Editor>>;
+  refresh(): void;
 };
 
 async function boot(overrides: Partial<L1Settings> = {}, editors: Variables["editors"] = {}) {
@@ -452,6 +453,72 @@ it("sends the removal when a new timer takes the old timer's ID before Save vari
   const put = fetch.mock.calls.find(([, init]) => init.method === "PUT")![1];
   expect(new Headers(put.headers).get("X-L1-Removed-Variables")).toBe("timer:t1");
   expect(status.textContent).toBe(message);
+});
+
+it("puts refused rows back where they stood, keeps the other edits, and names why", async () => {
+  const calcs = ["c1", "c2", "c3", "c4"].map(id => ({ id, label: "Row " + id, tree: weight })), timers = [{ id: "t1", label: "Clock", start: "offer", seconds: 60 }];
+  const { root, vars, fetch, status } = await boot({ calcs, timers });
+  for (const ref of ["calc:c2", "calc:c3", "calc:c4", "timer:t1"]) click(row(root, ref), "Remove");
+  expect(vars.settings.calcs.map(({ id }) => id)).toEqual(["c1"]);
+  // c4 may go; the other three are in use.
+  fetch.mockResolvedValueOnce(Response.json({ issues: ["calc:c3", "calc:c2", "timer:t1"].map(path => ({ path, code: "variable_in_use", message: path + " is used" })) }, { status: 409 }));
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(vars.settings.calcs.map(({ id }) => id)).toEqual(["c1", "c2", "c3"]);
+  expect(vars.settings.timers.map(({ id }) => id)).toEqual(["t1"]);
+  for (const ref of ["calc:c2", "calc:c3", "timer:t1"]) expect(row(root, ref)).toBeTruthy();
+  expect(status.textContent).toContain("calc:c3 is used");
+  // The next save sends the one removal that is left, and no other.
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  const put = fetch.mock.calls.filter(([, init]) => init.method === "PUT").at(-1)![1];
+  expect(JSON.parse(String(put.body)).calcs.map(({ id }: { id: string }) => id)).toEqual(["c1", "c2", "c3"]);
+  expect(status.textContent).toBe("Saved");
+});
+
+it.each(["calcs", "timers"] as const)("a new row that took a removed one's id and is removed too never comes back in its place (%s)", async kind => {
+  const calc = kind === "calcs", ref = calc ? "calc:c4" : "timer:t1";
+  const old = calc ? { id: "c4", label: "Weeks", tree: weight } : { id: "t1", label: "Weeks", start: "welcome", seconds: 90 };
+  const arith = { mount() {}, read: () => ({ num: 7 }) } as Editor;
+  const { root, vars, fetch, status } = await boot({ calcs: [], timers: [], [kind]: [old] }, { arith });
+  const add = () => {
+    const editor = root.querySelector(calc ? "[data-l1-calc-editor]" : "[data-l1-timer-editor]")!;
+    click(root, calc ? "New calculation" : "New timer");
+    if (calc) click(editor, "Arithmetic");
+    edit(field(editor, calc ? "Calculation name" : "Timer name"), "Score");
+    if (!calc) { field(editor, "Starts when").value = "offer"; field(editor, "Seconds").value = "45"; }
+    click(editor, calc ? "Save calculation" : "Save timer");
+    // The free id is given again; that is what makes this dangerous.
+    vars.settings[kind][0]!.id = old.id;
+    vars.refresh();
+    expect(vars.settings[kind].map(({ id, label }) => [id, label])).toEqual([[old.id, "Score"]]);
+  };
+  const refuse = async () => {
+    fetch.mockResolvedValueOnce(Response.json({ issues: [{ path: ref, code: "variable_in_use", message: "Weeks is used in: Results screen text" }] }, { status: 409 }));
+    click(root, "Save variables");
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  click(row(root, ref), "Remove");
+  add();
+  // While the new row holds the id, the old one can't come back, and the page says why.
+  await refuse();
+  expect(vars.settings[kind].map(({ label }) => label)).toEqual(["Score"]);
+  expect(status.textContent).toBe("Weeks is used in: Results screen text. It can’t come back while “Score” has its place. Remove that one and save again.");
+  click(row(root, ref), "Remove");
+  await refuse();
+  expect(vars.settings[kind]).toEqual([old]);
+  expect(status.textContent).toBe("Weeks is used in: Results screen text");
+});
+
+it("with nothing else changed there is nothing left to save after a refused removal", async () => {
+  const { root, vars, fetch } = await boot();
+  const before = JSON.stringify(vars.settings);
+  click(row(root, "timer:t3"), "Remove");
+  fetch.mockResolvedValueOnce(Response.json({ issues: [{ path: "timer:t3", code: "variable_in_use", message: "used" }] }, { status: 409 }));
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(JSON.stringify(vars.settings)).toBe(before);
+  expect(root.querySelectorAll("button").find(button => button.textContent.trim() === "Save variables")!.disabled).toBe(true);
 });
 
 it("keeps an unavailable calculation kind incomplete and cancellable", async () => {
