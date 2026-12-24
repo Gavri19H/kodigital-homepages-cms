@@ -1578,7 +1578,10 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
-  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
+  // An undo (look/save.ts) puts the opened content back exactly, old fields included. Only with the version it goes back from.
+  if (!guardParts || c.req.header("X-Lg-Look-Undo") !== "1") {
+    await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
+  }
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);

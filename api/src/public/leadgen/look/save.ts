@@ -1099,7 +1099,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         if (!sameVersion((await read(kind, url, undo)).version, version)) return 412;
       } catch (error) { throw readFailure(error); }
     }
-    const headers = writeHeaders(record);
+    const headers = { ...writeHeaders(record), ...(undo && kind === "part" && { "X-Lg-Look-Undo": "1" }) };
     q.headers = headers;
     let response: Response | undefined;
     try {
@@ -1110,6 +1110,8 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       if (response) o.onResponse?.({ ...q, headers }, status, undo);
       // Read only for accounting. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
+      // Every section save counts its version up, the undo too: compare what the undo would still have to put back.
+      if (undo && kind === "part") return stored && !restoreRecord({ ...record, current: stored.body }).length ? 200 : status;
       if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
       if (!sameVersion(stored?.version, version)) {
         // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
