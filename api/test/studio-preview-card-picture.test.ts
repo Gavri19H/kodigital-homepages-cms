@@ -93,12 +93,17 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
   it.each(kinds)("%s", async kind => {
     const context = await open(kind);
     const editor = await context.newPage(), blank = await context.newPage();
-    expect((await editor.goto(`https://editor.invalid/admin/leadgen/sections/${SEC.a}/edit?quote_id=61&funnel=${FUNNEL}`))?.status()).toBe(200);
+    // The way from the quote's board carries the funnel, the way from the quote alone doesn't.
+    expect((await editor.goto(`https://editor.invalid/admin/leadgen/sections/${SEC.a}/edit?quote_id=61${kind === "own frame, Card" ? "&funnel=" + FUNNEL : ""}`))?.status()).toBe(200);
     await editor.locator("[data-preview-show]").click();
     for (const key of ["phone", "desktop"] as const) {
       const size = sizes[key], label = `${kind} at ${size.width}`;
       const shown = editor.frameLocator(`[data-overlay-page="${key}"] iframe:visible`);
-      await shown.locator(headline).first().waitFor({ state: "visible" });
+      await shown.locator(headline).first().waitFor({ state: "visible" }).catch(async error => {
+        const says = await editor.locator("[data-overlay-note], [data-overlay-theme]").allInnerTexts(), frames = editor.locator(`[data-overlay-page="${key}"] iframe`);
+        const inside = await frames.count() ? await shown.locator("body").evaluate((b: any) => b.innerHTML.slice(0, 1500)).catch(String) : "no page";
+        throw new Error(`${label}: ${error}\n${says.join(" | ")}\n${inside}`);
+      });
       const visitor = await context.newPage();
       await visitor.setViewportSize(size);
       expect((await visitor.goto(VISITOR))?.status()).toBe(200);

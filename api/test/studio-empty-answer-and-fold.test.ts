@@ -77,7 +77,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const d = (globalThis as any).document, el = d.activeElement, line = el?.closest?.("[data-choice-row],[data-other-row]");
     if (!line) return null;
     const r = el.getBoundingClientRect(), top = d.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { field: el.getAttribute("data-choice-field") ?? el.getAttribute("data-other-field"), row: Array.from(line.parentNode.children).indexOf(line), free: top === el };
+    return { field: el.getAttribute("data-choice-field") ?? el.getAttribute("data-other-field"), row: Array.from(line.parentNode.children).indexOf(line), free: top === el || `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} under ${top?.outerHTML?.slice(0, 160)}` };
   });
   const checks = async () => {
     await page.locator("[data-studio-validation-chip]:visible, [data-studio-check-chip]:visible").first().click();
@@ -96,7 +96,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(stored(), "nothing is stored").toEqual(before);
     await row("first").click();
     await problems(page).first().click();
-    expect(await cursor()).toEqual({ field: "label", row: 2, free: true });
+    await expect.poll(cursor, { timeout: 5_000 }).toEqual({ field: "label", row: 2, free: true });
     await page.keyboard.type("Three");
     await press();
     await expect.poll(() => stored()[1]!.children[0].choices.length).toBe(3);
@@ -114,7 +114,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.waitForResponse(r => r.url().endsWith("/check-save"), { timeout: 5_000 }).catch(() => {}); // the server's own answer joins the list
     await expect.poll(async () => (await lines.allInnerTexts()).filter(t => /Label|Saved value|Analytics ID|choice missing|invalid value/.test(t)).length).toBe(1);
     await lines.filter({ hasText: NO_NAME }).locator("[data-check-fix]").click();
-    expect(await cursor()).toEqual({ field: "label", row: 2, free: true });
+    await expect.poll(cursor, { timeout: 5_000 }).toEqual({ field: "label", row: 2, free: true });
     await page.locator('[data-choice-row] [data-choice-field="value"]').nth(2).evaluate(el => { (el as any).value = "three"; el.dispatchEvent(new (globalThis as any).Event("input", { bubbles: true })); });
     await press();
     await expect.poll(() => problems(page).allInnerTexts()).toEqual([expect.stringContaining("'Label' is required")]);
@@ -131,7 +131,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.waitForResponse(r => r.url().endsWith("/check-save"), { timeout: 5_000 }).catch(() => {});
     await expect.poll(() => empty.allInnerTexts().then(all => all.map(t => /Choice \d/.exec(t)?.[0]))).toEqual(["Choice 3", "Choice 4"]);
     await empty.nth(1).locator("[data-check-fix]").click();
-    expect(await cursor()).toEqual({ field: "label", row: 3, free: true });
+    await expect.poll(cursor, { timeout: 5_000 }).toEqual({ field: "label", row: 3, free: true });
   }, 120_000);
 
   it("an Other value without a name", async () => {
@@ -144,7 +144,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await problems(page).first().waitFor();
     expect(await problems(page).allInnerTexts()).toEqual(["Other value 2: This Other value has no name yet. Type one in Label."]);
     await problems(page).first().click();
-    expect(await cursor()).toEqual({ field: "label", row: 1, free: true });
+    await expect.poll(cursor, { timeout: 5_000 }).toEqual({ field: "label", row: 1, free: true });
   }, 120_000);
 
   const FOLD = { dyn: { show_as: { mode: "collapsible" } } };
@@ -174,7 +174,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     for (const [part, inside] of [["t", 1], ["b", 2]] as const) {
       await row(part).click();
       await page.locator("[data-outline-move-into]").first().selectOption("fold", { force: true });
-      await expect.poll(() => page.locator('[data-outline-qid="fold"] [data-outline-qid]').count()).toBe(inside);
+      await expect.poll(() => page.evaluate(() => (globalThis as any).window.__LG_INSPECTOR__.studio.state().content.components.find((n: any) => n.question_id === "fold").children.length as number)).toBe(inside);
       expect(await note().count(), part).toBe(0);
     }
   }, 120_000);

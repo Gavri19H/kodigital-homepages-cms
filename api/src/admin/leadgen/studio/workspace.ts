@@ -240,8 +240,10 @@ window.__studio.more = { add: function (entry) {
     });
   }
   function closeWork() {
+    // "Fix" in Checks has put the cursor in the field it leads to: it stays there. Else it goes back to the button that opened this.
+    var at = document.activeElement, led = at && at !== document.body && !work.contains(at);
     work.hidden = true;
-    if (last) last.focus();
+    if (last && !led) last.focus();
   }
   function closeMenus(except) {
     Array.prototype.forEach.call(shell.querySelectorAll('.builder-menu[open]'), function (menu) {

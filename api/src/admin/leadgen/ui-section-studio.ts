@@ -22250,8 +22250,11 @@ ${inspector ? `  // Goes to the field a message is about: the part, its Content 
     var box = row && (row.querySelector('[data-' + kind + '-field="' + (at[3] || 'label') + '"]') || row.querySelector('input'));
     if (!box) { return false; }
     for (var up = box; up; up = up.parentElement) { if (up.tagName === 'DETAILS') { up.open = true; } }
-    if (box.scrollIntoView) { box.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+    function show() { if (box.scrollIntoView) { box.scrollIntoView({ block: 'center', inline: 'nearest' }); } }
+    show();
     box.focus({ preventScroll: true });
+    // The panel lays itself out again after a group has opened: the field stays in sight.
+    [0, 150].forEach(function (wait) { setTimeout(function () { if (document.activeElement === box) { show(); } }, wait); });
     return true;
   }
   inspectorApi.studio.leadToField = leadToField;
