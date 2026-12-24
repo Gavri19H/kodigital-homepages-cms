@@ -4865,7 +4865,7 @@ function payloadBuilderScript(builder: boolean) {
         finish(true);
         return;
       }
-      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time. Your edits are still here. It may still arrive: reload and look at the version before you save again.' }];
+      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time. Your edits are still here. It may still arrive: copy your changes, then reload and look at the version before you save again.' }];
       refreshValidation();
       if (window.showToast) { window.showToast('No answer yet \\u2014 the save may still arrive', 'error'); }
       finish(false);

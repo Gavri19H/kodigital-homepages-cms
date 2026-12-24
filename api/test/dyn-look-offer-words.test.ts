@@ -140,7 +140,7 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
     const before = versions();
     await page.route(post, route => route.request().method() === "POST" ? route.abort() : route.fallback());
     await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
-    await expect.poll(issues, { timeout: 15_000 }).toContain("Your edits are still here. It may still arrive: reload and look at the version before you save again.");
+    await expect.poll(issues, { timeout: 15_000 }).toContain("Your edits are still here. It may still arrive: copy your changes, then reload and look at the version before you save again.");
     expect(await issues()).not.toMatch(/nothing was written/i);
     expect(versions()).toBe(before);
     // The answer gets lost, the version doesn't.

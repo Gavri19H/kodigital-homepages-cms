@@ -3373,7 +3373,7 @@ describeDb("payload builder — a lost response is verified, never called a fail
     expect(ok).toBe(false);
     expect(errors[0]?.["code"]).toBe("save_timeout");
     // Ordered 24 December: after 20 s the save still runs (it once took 30.4 s and was written).
-    expect(String(errors[0]?.["message"])).toContain("It may still arrive: reload and look at the version before you save again.");
+    expect(String(errors[0]?.["message"])).toContain("It may still arrive: copy your changes, then reload and look at the version before you save again.");
     expect(String(errors[0]?.["message"])).not.toContain("nothing was written");
     expect(String(errors[0]?.["message"])).toContain("still here");
     expect(toasts.join(" ")).toContain("may still arrive");
