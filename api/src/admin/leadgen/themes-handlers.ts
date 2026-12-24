@@ -14,7 +14,7 @@
 // (§10 defines no such gate), so plain field errors are the right shape here.
 
 import { readJsonBody, type AdminContext } from "./offers-handlers";
-import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
+import { guardRecord, recordJson, staleRecord, undoesTo, wantsLookVersion } from "./record-etag";
 import {
   THEME_BUTTON_LAYOUTS,
   THEME_BUTTON_SELECTED_STYLES,
@@ -292,9 +292,11 @@ export function looksForCopy(looks: unknown): Looks | undefined {
 // of the body). On update, validate the merged base theme and only the dynamic
 // groups supplied by this caller. Other groups keep their stored values. Looks
 // merge per element and key (mergeLooks); a body without looks keeps them.
+// `held`: the look values that are no new choice (mergeLooks), the stored ones by default.
 export function validateThemeBody(
   body: unknown,
   current?: ThemeRecord & ThemeRecordDyn,
+  held: unknown = current?.looks,
 ): { value: (Omit<ThemeRecord, "id"> & ThemeRecordDyn) | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
   if (!isRecord(body)) {
@@ -302,7 +304,7 @@ export function validateThemeBody(
   }
   const raw = current ? mergeThemeBody(current, body) : body;
   const dyn = mergeThemeDyn(body.dyn, current, errors);
-  const looks = mergeLooks(body.looks, current?.looks, "theme", errors);
+  const looks = mergeLooks(body.looks, current?.looks, "theme", errors, held);
 
   const name = raw["name"];
   if (typeof name !== "string" || name.trim() === "") {
@@ -824,7 +826,13 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const guarded = wantsLookVersion(c) && await guardRecord(c, current);
   if (guarded instanceof Response) return guarded;
 
-  const { value, errors } = validateThemeBody(body, current);
+  const { value: checked, errors } = validateThemeBody(body, current);
+  let value = checked;
+  if (value === null) {
+    // A batch that takes its own save back may bring back the looks it read, also ones a new save can't choose any more.
+    const before = validateThemeBody(body, current, body.looks).value;
+    if (before !== null && await undoesTo(c, { id, ...before })) value = before;
+  }
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
   const record: ThemeRecord = Object.keys(body).length === 1 && body.name !== undefined

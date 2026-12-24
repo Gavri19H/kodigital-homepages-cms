@@ -55,7 +55,7 @@ import { stateToken } from "./looks-move/token";
 // projection's effective_tokens.
 import { getThemeRecord, looksForCopy, mergeLooks, mergeThemeDyn, ownValueWords, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
-import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
+import { guardRecord, recordJson, staleRecord, undoesTo, wantsLookVersion } from "./record-etag";
 
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/css";
@@ -242,12 +242,14 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     if ((frame !== null && typeof frame !== "string") || (theme !== null && typeof theme !== "string")) {
       return c.json({ error: "Validation failed" }, 400);
     }
-    // A text that stays as stored is not judged again: refusing it would leave the other half of the undo undone.
-    if (theme !== null && theme !== funnel.theme_json) {
+    // A text that stays as stored is not judged again, nor are the two a batch read before the save it takes back: refusing
+    // either would leave half of that save behind.
+    const undo = await undoesTo(c, { frame_config_json: frame, theme_json: theme });
+    if (!undo && theme !== null && theme !== funnel.theme_json) {
       const refused = await restoredThemeRefusal(c, parsedJsonRecord(theme), parsedJsonRecord(funnel.theme_json));
       if (refused) return refused;
     }
-    if (frame !== null && frame !== funnel.frame_config_json) {
+    if (!undo && frame !== null && frame !== funnel.frame_config_json) {
       const stored = parsedJsonRecord(frame);
       const validation = validateFrameConfig(stored && frameForValidation(stored, theme));
       if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
