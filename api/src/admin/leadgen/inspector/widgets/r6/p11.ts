@@ -253,6 +253,9 @@ const TOAST_LOOK_FIELDS = ["look", "corners", "position", "width", "height", "he
   "appear", "stays_s", "leave", ...Object.keys(TOAST_COLOUR_ROWS), "text_size_px"];
 // The theme's Short messages (dynamic/l5/looks.ts TOAST_OPTIONS) that a toast look can become the funnel default for.
 const THEME_TOAST = { look: "style", corners: "corner", position: "place", appear: "appear", leave: "leave" };
+// What the press can't give to the funnel, by the names the person sees.
+const TOAST_STAYS_HERE = { icon_colour: "Icon colour", text_size_px: "Text size", width: "Width in its row", height: "Height", height_px: "Height",
+  beside_next: "Side by side", nudge: "Fine-tune position", pull_up: "Pull up", space: "Space above and below", stays_s: "Stays for" };
 // The question types whose after_answer editor draws the toast's messages (spec/motion/part-answer-toast.ts toastViewOf).
 function toastTypes(): readonly string[] {
   const target = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
@@ -275,6 +278,7 @@ registerInspectorWidget({
   var toastSizeRow = ${JSON.stringify(TOAST_TEXT_SIZE_ROW)};
   var toastLookFields = ${JSON.stringify(TOAST_LOOK_FIELDS)};
   var themeToast = ${JSON.stringify(THEME_TOAST)};
+  var toastStays = ${JSON.stringify(TOAST_STAYS_HERE)};
   var toastLimits = { nudge: ${TOAST_NUDGE_MAX}, heightMin: ${TOAST_HEIGHT_PX.min}, heightMax: ${TOAST_HEIGHT_PX.max},
     staysMin: ${TOAST_STAYS.min}, staysMax: ${TOAST_STAYS.max}, text: ${JSON.stringify(TOAST_TEXT_PX)} };
   var T = ${JSON.stringify(T)};
@@ -648,7 +652,11 @@ registerInspectorWidget({
       return;
     }
     var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
-    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.'); return; }
+    // Only the bar colour of the rest has a place in the funnel (its own look for Pop-up, which draws messages too).
+    var colour = toast.bar_colour, left = Object.keys(toastStays).filter(function (key) { return toast[key] !== undefined; })
+      .map(function (key) { return toastStays[key]; }).filter(function (name, at, all) { return all.indexOf(name) === at; });
+    var stays = left.length ? ' Only on this message: ' + left.join(', ') + '.' : '';
+    if (!picked.length && !colour) { tSay(view, 'Pick a look, bar colour, corners, position or motion first.' + stays); return; }
     var values = {};
     picked.forEach(function (key) { values[themeToast[key]] = toast[key]; });
     // The funnel default is the theme's Short messages (dyn.toast), kept on the one funnel open in Studio (S0 rows 896
@@ -658,12 +666,13 @@ registerInspectorWidget({
     (context ? context() : Promise.resolve(null)).then(function (funnel) {
       if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
       var name = funnel.funnel_name || funnel.public_id;
-      if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
+      if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.'
+        + (colour ? ' The bar colour also colours pop-ups and exit offers that have no colour of their own.' : ''))) { tSay(view, ''); return null; }
       tSay(view, 'Saving…');
       var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
       // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
       var version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
-      return libraryCall(themeUrl, { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
+      return libraryCall(themeUrl + (colour ? '?looks=1' : ''), { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
         var id = reply.theme && reply.theme.theme_id;
         // Only a deleted saved theme (404) counts as none: any other failure must not drop the funnel's theme.
         var saved = id ? fetch('/api/admin/leadgen/themes/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (response) {
@@ -672,15 +681,19 @@ registerInspectorWidget({
           return response.json().then(function (body) { return body.item; });
         }) : Promise.resolve(null);
         return saved.then(function (record) {
+          var body = funnelOwnBody(reply, record, picked.length ? { dyn: { toast: values } } : {});
+          // One save: the look stands beside the message's own settings in the funnel's theme.
+          if (colour) body.theme_json.looks = Object.assign({}, reply.looks, { popup: Object.assign({}, (reply.looks || {}).popup,
+            { 'box.fill.colour': /^own_/.test(colour) ? '#' + colour.slice(4) : colour, 'text.colour': 'auto' }) });
           return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
             headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
-            body: JSON.stringify(funnelOwnBody(reply, record, { dyn: { toast: values } })) });
+            body: JSON.stringify(body) });
         });
       }).then(function () { return name; });
     }).then(function (name) {
       if (!name) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
-      tSay(view, 'Saved for the whole funnel.');
+      tSay(view, 'Saved for the whole funnel.' + stays);
     }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {

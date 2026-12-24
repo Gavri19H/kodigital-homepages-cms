@@ -765,6 +765,12 @@ const script = String.raw`
     lookFields.forEach(function (field) { if (part && p09Own(part, field)) look[field] = p09Clone(part[field]); });
     return look;
   }
+  // The open pop-up's rule as it stands now, an unsaved Panel colour or Shape included.
+  function p09PanelRule() {
+    var session = inputSessions['part-popup/style/panel-colour'], record;
+    try { record = session ? draftRecord(session) : ruleState.record; } catch (_) { record = ruleState.record; }
+    return (record && record.rule) || {};
+  }
   var heightChoices = [['Auto', undefined], ['Small', 's'], ['Medium', 'm'], ['Large', 'l'], ['Custom (drag the edge)', 'custom']];
   widget(P09.look, {
     populate: function (record, slot, ctx) {
@@ -874,18 +880,24 @@ const script = String.raw`
           var look = {};
           var own = p09CurrentLook(record);
           Object.keys(own).forEach(function (field) { look['dyn.popup_part.' + field] = own[field]; });
-          if (!Object.keys(look).length) { note.textContent = 'Set this pop-up’s look first, then use it for the whole funnel.'; return; }
+          var rule = p09PanelRule(), colour = rule.panel;
+          if (!Object.keys(look).length && !colour) {
+            note.textContent = rule.shape ? 'The shape stays on this pop-up only. Set another part of its look first.' : 'Set this pop-up’s look first, then use it for the whole funnel.';
+            return;
+          }
           var label = target.name || ('Funnel ' + target.quote_id);
-          if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.')) return;
+          if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.'
+            + (colour ? ' The panel colour also colours exit offers and messages after an answer that have no colour of their own.' : ''))) return;
           note.textContent = 'Saving…';
-          p09Request('/dyn/r6-m02/part-looks?quote=' + encodeURIComponent(target.quote_id), {
-            method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ entry: 'part-popup', look: look })
+          // The panel colour stands in the pop-up's rule: it is stored as the funnel's own look, in one save with the rest.
+          p09Request('/dyn/r6-m02/' + (colour ? 'popup-press' : 'part-looks') + '?quote=' + encodeURIComponent(target.quote_id), {
+            method: colour ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(colour ? { look: look, colour: colour } : { entry: 'part-popup', look: look })
           }).then(function (body) {
             var saved = body && body.funnels && body.funnels[0];
             if (saved) target.looks = saved.looks;
             showDefault();
-            note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.';
+            note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.' + (rule.shape ? ' The shape stays on this pop-up only.' : '');
           }).catch(function (error) { note.textContent = 'Could not save the funnel default. ' + error.message; });
         }
         useLook.addEventListener('click', function () {

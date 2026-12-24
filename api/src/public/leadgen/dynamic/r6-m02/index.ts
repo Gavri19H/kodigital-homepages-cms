@@ -3,6 +3,7 @@
 // (looks.ts applyQuotePartLooks) — no visitor pack.
 import { registerDynAdminRoute, registerDynCloneStep, registerDynQuoteArea } from "../registry";
 import { PART_LOOKS_AREA, projectPartLooks, validatePartLooks } from "./looks";
+import { popupPressRoute } from "./popup-press";
 import { funnelLookRoute } from "./press-route";
 import { partLooksGetRoute, partLooksPutRoute } from "./routes";
 
@@ -15,6 +16,7 @@ export function register(): void {
   registerDynAdminRoute(partLooksGetRoute);
   registerDynAdminRoute(partLooksPutRoute);
   registerDynAdminRoute(funnelLookRoute);
+  registerDynAdminRoute(popupPressRoute);
   registerDynCloneStep({
     lane: "r6-m02", name: "r6-m02-part-looks",
     // The looks name kinds of parts, never sections: a copied funnel keeps them as they are.
