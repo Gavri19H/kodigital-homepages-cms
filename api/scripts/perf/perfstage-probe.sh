@@ -150,7 +150,7 @@ patch_row() {
     [[ $(<"$tmp/$name.code") == 200 ]] &&
     jq -e --argjson id "${route##*/}" --slurpfile want "$payload" '
       (.article // .) as $row | $row.id == $id and
-      all($want[0] | to_entries[]; $row[.key] == .value)
+      all($want[0] | del(.opened) | to_entries[]; $row[.key] == .value)
     ' "$tmp/$name.body" >/dev/null
 }
 rule_route="leadgen/routing-rules/$rule_id"
@@ -368,7 +368,7 @@ check=quote-routing
 admin_get rules "leadgen/quotes/$quote_id/routing-rules"
 jq -e --argjson id "$rule_id" '
   .items[] | select(.id == $id and .status == "disabled" and .redirect_pct == 100 and
-    (.target_offer_id != null or .redirect_url_allowlisted == true)) | {status}
+    (.target_offer_id != null or .redirect_url_allowlisted == true)) | {status, opened: {status: "active"}}
 ' "$tmp/rules.body" > "$tmp/rule-original.json" || fail "expected a disabled 100% redirect on quote $quote_id"
 routing_path="$quote?utm_source=perfstage-probe"
 public_get before-rule "$tenant" "$routing_path" --cookie "$tmp/quote.jar"
@@ -376,7 +376,7 @@ status_is before-rule 200
 # Article invalidation can have evicted the snapshot. Establish a HIT immediately before the edit.
 require_repeat_hit before-rule warm-rule "$tenant" "$routing_path" --cookie "$tmp/quote.jar"
 ln "$tmp/rule-original.json" "$tmp/undo/rule.json"
-printf '%s\n' '{"status":"active"}' > "$tmp/enable.json"
+printf '%s\n' '{"status":"active","opened":{"status":"disabled"}}' > "$tmp/enable.json"
 patch_row enable "$rule_route" "$tmp/enable.json" || fail "PATCH rule $rule_id failed"
 public_get after-rule "$tenant" "$routing_path" --cookie "$tmp/quote.jar"
 status_is after-rule 302

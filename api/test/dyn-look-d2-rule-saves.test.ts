@@ -9,7 +9,7 @@ import { withOpened } from "./helpers/rule-opened";
 import { env } from "./helpers/x06-a2-sqlite";
 
 const ORIGIN = "https://studio.test/admin/leadgen";
-const CLASH = "Someone else changed this setting. Save again to use yours.";
+const clash = (what: string) => `Someone else changed ${what}. Save again to use yours.`; // by name and new value, as decided for X86
 const LOST = "The server did not answer. Reload to see what is stored.";
 const SINCE = "Rule saved. What you typed since then is not saved yet.";
 let editor: Editor, page: Page, quote: string, variant: string, auction: string;
@@ -91,7 +91,7 @@ describe.each(Object.keys(kinds) as (keyof typeof kinds)[])("%s", name => {
     await api("PATCH", kind.one(id), { rule_name: "Theirs" });
     await fill(kind.name, "Mine");
     await press(kind.save);
-    await expect.poll(() => words(kind)).toContain(CLASH);
+    await expect.poll(() => words(kind)).toContain(clash("“Rule name” to “Theirs”"));
     expect((await stored(kind, id)).rule_name).toBe("Theirs");
     await fill(kind.name, "Rule");
     await press(kind.save);
@@ -125,7 +125,7 @@ describe.each(Object.keys(kinds) as (keyof typeof kinds)[])("%s", name => {
       await openRule(kind, id); // the dialog's own values, then as a new rule
       await press(kind.add);
       await page.locator(kind.name).waitFor();
-      await fill(kind.name, "New " + how);
+      await fill(kind.name, "New " + how + " "); // the server stores it without the space
       if (name === "routing rule") {
         const row = page.locator(`${kind.modal} [data-qr-action="value_multiplier"]`);
         if (!/\bon\b/.test(await row.locator("[data-qr-action-toggle]").getAttribute("class") ?? "")) await press(`${kind.modal} [data-qr-action="value_multiplier"] [data-qr-action-toggle]`);
@@ -187,7 +187,7 @@ it("point 3: their redirect goes to a URL, mine to another offer: told once, the
   editor.db.prepare("UPDATE leadgen_quote_routing_rules SET target_offer_id = NULL, redirect_url = 'https://partner.example.com/x', redirect_url_allowlisted = 1 WHERE public_id = ?").run(id);
   await page.locator("[data-qr-target-offer]").selectOption(String(offers[1]));
   await press(kind.save);
-  await expect.poll(() => words(kind)).toContain(CLASH);
+  await expect.poll(() => words(kind)).toContain(clash("“Redirect to offer” to empty and “Redirect URL”")); // an address by its name alone
   await press(kind.save);
   await expect.poll(async () => { const now = await stored(kind, id); return [now.target_offer_id, now.redirect_url]; }).toEqual([offers[1], null]);
 }, 60_000);

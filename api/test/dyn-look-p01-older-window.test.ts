@@ -92,7 +92,7 @@ it("routing rule: an older window saves its name and keeps the newer order and m
 }, 60_000);
 
 it("routing rule and funnel rule, the same setting in two windows, both ways round: told once, then the save counts", async () => {
-  const CLASH = "Someone else changed this setting. Save again to use yours.";
+  const clash = (value: string) => `Someone else changed “Rule name” to “${value}”. Save again to use yours.`; // X86: by name and new value (before: "this setting")
   const other = await page.context().newPage();
   const press = (w: Page, selector: string) => w.locator(selector).first().evaluate(el => (el as unknown as { click(): void }).click());
   async function both(name: string, load: (w: Page) => Promise<void>, edit: string, modal: string, field: string, save: string, stored: () => Promise<string>) {
@@ -101,7 +101,7 @@ it("routing rule and funnel rule, the same setting in two windows, both ways rou
     await put(page, name + " A");
     await expect.poll(stored).toBe(name + " A");
     await put(other, name + " B");
-    await expect.poll(() => other.locator(modal).innerText()).toContain(CLASH);
+    await expect.poll(() => other.locator(modal).innerText()).toContain(clash(name + " A"));
     if (SHOTS) await other.screenshot({ path: `${SHOTS}/older-${name.replace(" ", "-")}.png` });
     expect(await stored()).toBe(name + " A");
     expect(await other.locator(field).inputValue()).toBe(name + " B");
@@ -111,7 +111,7 @@ it("routing rule and funnel rule, the same setting in two windows, both ways rou
     await press(other, save);
     await expect.poll(stored).toBe(name + " B");
     await put(page, name + " C");
-    await expect.poll(() => page.locator(modal).innerText()).toContain(CLASH);
+    await expect.poll(() => page.locator(modal).innerText()).toContain(clash(name + " B"));
     expect(await stored()).toBe(name + " B");
     await press(page, save);
     await expect.poll(stored).toBe(name + " C");

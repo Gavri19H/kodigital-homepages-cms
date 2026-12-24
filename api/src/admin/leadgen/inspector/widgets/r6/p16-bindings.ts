@@ -1,4 +1,5 @@
 import { embedFn } from "../../../embed-fn";
+import { RULE_OPENED, RULE_TOLD } from "../../../record-etag";
 import { rulePatch } from "../../../../../public/leadgen/dynamic/r6-p16/rule-edit";
 
 // Standalone pages and inspector slots share the same dependencies and form handlers.
@@ -29,7 +30,9 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
       });
     });
   }
-  var touched = new Set(), busy = false;
+  ${RULE_OPENED}
+  ${RULE_TOLD}
+  var touched = new Set(), busy = false, lost = null;
   function input(key) { return form.elements.namedItem(key); }
   function after() { return input('timing').value === 'after'; }
   function candidate() {
@@ -78,13 +81,31 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   form.addEventListener('input',change);
   form.addEventListener('change',change);
   form.addEventListener('lg:rules-builder-change',function () { identifyConditions(); refresh(); });
-  function write(method, body) {
-    if (busy) return;
+  // Refused as outdated: what changed since is said by name and new value, and the next save counts. A change of our own whose
+  // answer was lost, or one that isn't sent, is nobody's clash.
+  function changedSince(body, before, refusal) {
+    return fetch(url, {credentials:'same-origin'}).then(function (reply) { return reply.json(); }).then(function (list) {
+      var now = (list.items || []).filter(function (rule) { return rule.public_id === id; })[0], was = saved;
+      if (!now) throw new Error(refusal);
+      saved = now;
+      var keys = Object.keys(body).filter(function (key) {
+        return key !== 'opened' && !lgRuleSame(key,now[key],was[key]) && !lgRuleSame(key,now[key],body[key]) && !(before && key in before && lgRuleSame(key,now[key],before[key]));
+      });
+      if (keys.length) throw new Error(lgRuleTold(keys,now,function (key) { return key === 'target_offer_id' ? input(key) : null; }) + ' Save again to use yours.');
+      write('PATCH', lgWithOpened(patch(saved,candidate()),saved), true);
+    });
+  }
+  function write(method, body, again) {
+    if (busy && !again) return;
+    var before = lost;
+    lost = id && body || null;
     busy = true; form.inert = true; status.textContent = 'Saving…';
     fetch(url + (id ? '/' + encodeURIComponent(id) : ''), {method:method, credentials:'same-origin',
       headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)})
       .then(async function (reply) {
         var result = await reply.json();
+        if (reply.status < 500) lost = null;
+        if (reply.status === 412 && !again) return changedSince(body, before, result.error);
         if (!reply.ok) {
           Object.entries(result.fields || {}).forEach(function (entry) {
             var control = form.querySelector('[name="' + entry[0] + '"]');
@@ -108,7 +129,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
     form.querySelectorAll('[aria-invalid]').forEach(function (control) { control.removeAttribute('aria-invalid'); });
     var next = candidate(), body = patch(saved,next);
     if (${panel ? "" : "id && "}!Object.keys(body).length) { status.textContent = 'No changes to save.'; return; }
-    write(id ? 'PATCH' : 'POST', id ? body : Object.assign({},saved,body));
+    write(id ? 'PATCH' : 'POST', id ? lgWithOpened(body, saved) : Object.assign({},saved,body));
   });
   var remove = form.querySelector('[data-delete]');
   if (remove) remove.addEventListener('click',function () { if (window.confirm('Delete this rule?')) write('DELETE'); });
