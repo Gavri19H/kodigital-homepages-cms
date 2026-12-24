@@ -58,7 +58,7 @@ import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
-import { fieldPaths, linkChanges, readRenames } from "./payload-renames";
+import { fieldPaths, followFields, followRenames, readFieldNames, readRenames, type Rename } from "./payload-renames";
 import { staleRecord } from "./record-etag";
 import {
   inferSchemaFromExample,
@@ -2926,7 +2926,7 @@ export async function listPayloadSchemasHandler(c: AdminContext): Promise<Respon
 // stored once. null = a sender that does not say (a tab opened before this
 // existed): saved as before. The version, the links of renamed fields and the
 // offer's pointer are ONE batch: all of it, or nothing.
-/** A question that was linked to a deleted field whose name another field has now. */
+/** A question whose field was deleted: its link went with it. */
 interface RemovedLink { section_name: string; question_key: string; internal_field: string; field: string }
 
 async function createSchemaVersion(
@@ -2936,9 +2936,10 @@ async function createSchemaVersion(
   carrierParseJson: string | null | undefined,
   source: LeadgenPayloadSchemaSource,
   expected: number | null,
-  renamedPaths?: unknown,
-): Promise<{ created: LeadgenOfferPayloadSchemaRow; moved: number; removed: RemovedLink[] } | "newer" | null> {
-  const renames = readRenames(renamedPaths);
+  // What became of the fields: the page's own word (names), or an older page's list of renames.
+  fields: { names?: ReadonlyMap<string, string>; renames?: readonly Rename[] } = {},
+): Promise<{ created: LeadgenOfferPayloadSchemaRow; moved: number; removed: RemovedLink[] } | "newer" | { refused: string } | null> {
+  const { names, renames = [] } = fields, follows = names !== undefined || renames.length > 0;
   // A question can be linked, or unlinked, between the read and the write. The links are compared inside the INSERT as well, so nothing
   // is written on old facts; then it is all read again.
   const LINKS = `(SELECT json_group_array(json_array(id, offer_payload_field_path)) FROM
@@ -2952,17 +2953,26 @@ async function createSchemaVersion(
                 CASE WHEN ?1 THEN ${LINKS} END AS links
          FROM leadgen_offers o LEFT JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?2`,
       )
-      .bind(renames.length > 0 ? 1 : 0, offer.id)
+      .bind(follows ? 1 : 0, offer.id)
       .first<{ v: number; used: number; schema_json: string | null; carrier_parse_json: string | null; carrier_parse_version: number | null; links: string | null }>();
     if (!pre) return null;
     if (expected !== null && pre.used !== expected) return "newer";
     const carried = carrierParseJson === undefined;
     const links = (JSON.parse(pre.links ?? "[]") as [number, string][]).map(([id, path]) => ({ id, path }));
-    const { moved, gone } = linkChanges(links, renames, fieldPaths(parseJsonColumn(pre.schema_json)) ?? [], fieldPaths(rawSchema) ?? []);
+    const used = parseJsonColumn(pre.schema_json);
+    // An older page that got no answer sends its list, and its renames, once more: when that list is in use already, they are done.
+    const done = !names && isRecord(used) && JSON.stringify(used["root"]) === JSON.stringify(rawSchema["root"]);
+    const changes = names ? followFields(links, names)
+      : followRenames(links, done ? [] : renames, fieldPaths(used) ?? [], fieldPaths(rawSchema) ?? []);
+    if ("both" in changes) {
+      return { refused: `Nothing was saved: the questions of “${changes.both.join("” and “")}” would both fill “${changes.name}”. Copy your changes and reload this page. ` +
+        "Then delete the field, save, and only then rename the other one." };
+    }
+    const { moved, gone } = changes;
     const removed = gone.length === 0 ? [] : (await db
       .prepare(`SELECT s.section_name, m.question_key, m.internal_field, m.offer_payload_field_path AS field FROM leadgen_section_answer_maps m
         JOIN leadgen_sections s ON s.id = m.section_id WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.id`)
-      .bind(JSON.stringify(gone.map(link => link.id)))
+      .bind(JSON.stringify(gone))
       .all<RemovedLink>()).results;
     const publicId = mintPublicId("payload_schema_version");
     const written = "EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?1)";
@@ -2996,7 +3006,7 @@ async function createSchemaVersion(
         .bind(publicId, JSON.stringify(moved))]),
       ...(gone.length === 0 ? [] : [db
         .prepare(`DELETE FROM leadgen_section_answer_maps WHERE id IN (SELECT value FROM json_each(?2)) AND ${written}`)
-        .bind(publicId, JSON.stringify(gone.map(link => link.id)))]),
+        .bind(publicId, JSON.stringify(gone))]),
     ]);
     if (results[0]?.meta.changes === 0) continue;
     const created = await db
@@ -3092,6 +3102,10 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
   // question that maps it and the field would silently go empty on the money
   // path. The builder sends the session's renames with the save; the rows follow
   // the field. Prefix-aware: renaming a GROUP moves its children's mappings too.
+  const names = readFieldNames(body["previous_paths"], fieldPaths(rawSchema) ?? []);
+  if (typeof names === "string" || (names && expected === null)) {
+    return c.json({ error: typeof names === "string" ? names : "The page has to say which version it was made from. Reload it and make the change again." }, 400);
+  }
   const saved = await createSchemaVersion(
     c.env.DB,
     row,
@@ -3099,9 +3113,10 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
     carrierParseJson,
     "manual",
     expected,
-    body["renamed_paths"],
+    names ? { names } : { renames: readRenames(body["renamed_paths"]) },
   );
   if (saved === "newer") return newerVersionResponse(c, row.id);
+  if (saved && "refused" in saved) return c.json({ error: saved.refused }, 409);
   if (saved === null) return c.json({ error: "Insert failed" }, 500);
   // Additive B7 field: ALWAYS present (empty when clean) so the §6.11 panel
   // footer reads one stable shape.
@@ -3162,6 +3177,7 @@ export async function createPayloadSchemaFromExampleHandler(c: AdminContext): Pr
     expected,
   );
   if (saved === "newer") return newerVersionResponse(c, row.id);
+  if (saved && "refused" in saved) return c.json({ error: saved.refused }, 409);
   if (saved === null) return c.json({ error: "Insert failed" }, 500);
   return c.json(schemaRowToApi(saved.created), 201);
 }
