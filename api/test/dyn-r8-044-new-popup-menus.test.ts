@@ -424,6 +424,16 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
     expect([linked === id, cards().map(card => card.status)]).toEqual([false, ["archived", "active"]]);
   }, 90_000);
 
+  it("a dead link stored before this visit stops no other edit", async () => {
+    const id = await made();
+    await editor.save();
+    editor.db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(id);
+    await button(width);
+    await editor.page.locator('[data-insp-control="part-button/content/label"] input, [data-insp-control="part-button/content/label"] textarea').first().fill("Another label");
+    await editor.save();
+    expect(editor.part("part-button").props).toMatchObject({ label: "Another label", dyn: { button_action: { popup: id } } });
+  }, 90_000);
+
   it("Remove it while a save runs: nothing is removed under the save", async () => {
     const id = await made();
     let go = () => {};

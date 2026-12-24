@@ -316,12 +316,24 @@ export const newPopupScript = String.raw`
   inspectorApi.studio.on('select', function () {
     if (running && running.cancel && !here(running.part, running.host)) running.cancel();
   });
-  // Undo can bring back the link to a pop-up that is gone, also of a part that isn't shown now.
+  // The parts of a section that name the pop-up themselves.
+  function openers(content, id) {
+    var parts = [];
+    walkTree((content && content.components) || [], 1, function (node) {
+      if (JSON.stringify(node.props || {}).indexOf(id) !== -1) parts.push(node.question_id);
+    });
+    return parts;
+  }
+  // Undo can bring back the link to a pop-up that is gone, also of a part that isn't shown now. Only a link that isn't
+  // stored yet stops the save: one that is stored stops no other edit (sections-handlers.ts missingDestinations).
   inspectorApi.studio.on('before-save', function (save) {
+    var stored = (savedSectionBody && savedSectionBody.content_json) || null, draft = inspectorApi.studio.draftSection().content;
+    if (typeof stored === 'string') stored = JSON.parse(stored);
     [[gone, 'was removed'], [leaving, 'may be gone: the server has not answered yet']].forEach(function (list) {
       Object.keys(list[0]).forEach(function (key) {
         var popup = list[0][key];
-        if (inDraft(popup.id)) save.cancel('This section opens “' + popup.name + '”, which ' + list[1] + '. Pick that action once more, then save.');
+        var had = openers(stored, popup.id);
+        if (openers(draft, popup.id).some(function (part) { return had.indexOf(part) === -1; })) save.cancel('This section opens “' + popup.name + '”, which ' + list[1] + '. Pick that action once more, then save.');
       });
     });
   });

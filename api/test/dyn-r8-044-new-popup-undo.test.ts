@@ -32,6 +32,7 @@ function studio() {
   let ids = 0, saving = false;
   const link = (popup: string | null, id = "b1") => ({ type: "ContinueButton", question_id: id, props: popup ? { dyn: { button_action: { do: "popup_open", popup } } } : {} });
   const state: Obj = { public_id: screen, content: { components: [link(null), link(null, "b2")] } };
+  const stored: Obj = { content_json: JSON.stringify(state.content) };
   let picked: string | null = "b1";
   const api: Obj = { studio: {
     draftSection: () => ({ content: state.content, activity: "quote_funnel", vertical: "life" }),
@@ -46,12 +47,12 @@ function studio() {
     const take = () => server(path, init as RequestInit);
     return instead?.(path, init.method ?? "GET", take) ?? take();
   };
-  new Function("inspectorApi", "document", "window", "fetch", "state", "walkTree", "makeInspectorNode", "studioSaveButton", "saveBusy", newPopupScript)(
-    api, doc, window, fetchHere, state, walk, (type: string) => ({ type, question_id: "q_new_" + ++ids, props: {} }), {}, () => saving);
+  new Function("inspectorApi", "document", "window", "fetch", "state", "walkTree", "makeInspectorNode", "studioSaveButton", "saveBusy", "savedSectionBody", newPopupScript)(
+    api, doc, window, fetchHere, state, walk, (type: string) => ({ type, question_id: "q_new_" + ++ids, props: {} }), {}, () => saving, stored);
   const line = () => { const host = doc.createElement("p"); return Object.assign(host, { isConnected: true }) as MiniNode & { isConnected: boolean }; };
   const host = line();
   return {
-    host, line, state, api: api.studio, reloads: () => reloads,
+    host, line, state, stored, api: api.studio, reloads: () => reloads,
     pick: (kind: string, part = "b1", at = host) => api.studio.newPopup(kind, part, quote, at) as Promise<Obj | null>,
     /** The menu's own next step: the part opens the pop-up. */
     link: (popup: Obj | null, part = "b1") => { state.content = { components: state.content.components.map((node: Obj) => node.question_id === part ? link(popup && popup.id, part) : node) }; },
@@ -134,6 +135,21 @@ it("Undo after it was removed: the line says so and Save is refused until the ac
   expect(s.save()).toEqual(["This section opens “Scratch card”, which was removed. Pick that action once more, then save."]);
   const next = await made(s);
   expect([next.id === popup.id, s.save(), popups()]).toEqual([false, [], ["Scratch card archived", "Scratch card active"]]);
+});
+
+it("a dead link that is stored already stops no other edit; the same link on one more part does", async () => {
+  const s = studio(), popup = await made(s);
+  s.stored.content_json = JSON.stringify(s.state.content);
+  db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(popup.id); // deleted elsewhere
+  s.link(null);
+  await s.select("b1");
+  button(s.host, "Remove it").click();
+  await settle();
+  s.link(popup); // Undo
+  await s.select("b1");
+  expect([s.save(), s.host.textContent]).toEqual([[], "Scratch card was removed. This section opens it again: pick the action once more. "]);
+  s.link(popup, "b2");
+  expect(s.save()).toHaveLength(1);
 });
 
 it("leaving without saving takes it back with its rule", async () => {
