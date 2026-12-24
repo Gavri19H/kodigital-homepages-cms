@@ -153,7 +153,7 @@ export const newPopupScript = String.raw`
         });
       });
     }).then(function (section) {
-      return { id: section.public_id, name: section.section_name, quote: quote };
+      return { id: section.public_id, name: section.section_name, quote: quote, shape: kinds[kind].shape };
     });
   }
   function hasRule(popup) {
@@ -191,7 +191,7 @@ export const newPopupScript = String.raw`
       });
     });
   }
-  function removal(popup) { return { quote: popup.quote, popup: popup.id, section: state.public_id }; }
+  function removal(popup) { return { quote: popup.quote, popup: popup.id, section: state.public_id, shape: popup.shape }; }
   function remove(popup) { return request('dyn/l7/new-popup/remove', 'POST', removal(popup)); }
   // Gives true when it is gone, false when the server keeps it (409). Any other answer says nothing about the pop-up.
   // sure: the person was asked. Otherwise the server keeps what somebody changed since it was made.
@@ -273,8 +273,9 @@ export const newPopupScript = String.raw`
     say(host, popup.name + ' made. ' + (popup.saved ? '' : 'Save this section to keep the link. '));
     host.lgLink = 'made';
     var link = add(host, 'a', 'Fill it in ›');
-    // Whoever opens it may be writing in it: from here on it is taken back only when asked.
-    ['click', 'auxclick'].forEach(function (type) { link.addEventListener(type, function () { popup.opened = true; }); });
+    // Whoever opens it may be writing in it: from here on it is taken back only when asked. The right button's menu and
+    // dragging the link can open it too, unseen: in doubt it stays.
+    ['click', 'auxclick', 'contextmenu', 'dragstart'].forEach(function (type) { link.addEventListener(type, function () { popup.opened = true; }); });
     link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(popup.id) + '/edit?quote_id=' + encodeURIComponent(popup.quote));
     link.setAttribute('target', '_blank');
     link.setAttribute('rel', 'noopener');

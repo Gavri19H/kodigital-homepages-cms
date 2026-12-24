@@ -2675,7 +2675,7 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
     const live = await c.env.DB.prepare("SELECT 1 FROM leadgen_site_quotes WHERE quote_id = ? AND enabled = 1 LIMIT 1").bind(quote.id).first();
     const served = live && selectQuoteEntryFunnel(await getActiveFunnelsForQuote(c.env.DB, quote.id), quote.default_funnel_id, null);
     if (served && served.funnel.id === funnel.id) {
-      blockers.push(`Can't delete '${funnel.funnel_name}': visitors get it now, because no default funnel is set. Set another funnel as default first.`);
+      blockers.push(`Can't delete '${funnel.funnel_name}': visitors get it now, because ${quote.default_funnel_id == null ? "no default funnel is set" : "the default funnel isn't active"}. Set another funnel as default first.`);
     }
   }
   if (blockers.length > 0) {

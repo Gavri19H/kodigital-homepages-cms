@@ -391,7 +391,8 @@ export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
     var none = function () {};
     var api = window.__LG_INSPECTOR__ = { failed: true, canSave: function () { return false; },
       changes: function () { return []; }, collect: function () { return { changed: false }; },
-      collectOwners: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); } };
+      collectOwners: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); },
+      saving: function () { return Promise.resolve(); } };
     ['widget', 'select', 'populate', 'openView', 'back', 'onInput', 'clearPaths', 'records', 'openPopupRule', 'seedNewPart',
       'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf', 'overtake'
     ].forEach(function (name) { api[name] = none; });
@@ -1266,18 +1267,30 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     return startSession(owner);
   }
+  // A pop-up rule's setting goes with its rule, found by id: the list may have changed. Undefined: the rule is gone.
+  function rulePath(path, from, to) {
+    var keys = path.split('.'), was = from.rules[keys[1]];
+    keys[1] = to.rules.findIndex(function (rule) { return rule.id === was.id && rule.popup === was.popup; });
+    return keys[1] === -1 ? undefined : keys.join('.');
+  }
+  // Answers true when a change waiting here was dropped with its pop-up rule.
   function records(name, provider, saved) {
     var prior = providers[name];
     var session = sessions[name];
+    var dropped = false;
     // Re-registering a page provider must retain edits already made through it.
     if (session && session !== primary) flushSession(session);
     // A second panel may have just saved the same record. Show its changes
     // alongside local edits (e.g. Templates' card and Page frame's width).
     if (saved && prior && prior.paths.size && !prior.saving && name !== primaryOwner) {
-      var draft = cloneRecord(saved);
-      changedPaths(prior, prior.record, prior.record, prior.paths).forEach(function (_, path) {
-        writePath(draft, path, readPath(prior.record, path), saved);
+      var draft = cloneRecord(saved), moved = new Map();
+      changedPaths(prior, prior.record, prior.record, prior.paths).forEach(function (write, path) {
+        var to = name === popupOwner ? rulePath(path, prior.record, saved) : path;
+        if (to === undefined) { dropped = true; return; }
+        moved.set(to, { control: write.control, path: to });
+        writePath(draft, to, readPath(prior.record, path), saved);
       });
+      if (name === popupOwner) prior.paths = moved;
       prior.snapshot = cloneRecord(saved);
       prior.record = draft;
     }
@@ -1289,6 +1302,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       initialPopupRule = null;
       window.__LG_INSPECTOR__.openPopupRule(ruleId);
     }
+    return dropped;
   }
   function popupRuleNotFound() {
     populate(null, null);
@@ -2296,7 +2310,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     draftInPlace: draftInPlace, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
+    collectOwners: collectOwners, saveOwners: saveOwners, saving: function () { return saveQueue; }, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };

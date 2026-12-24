@@ -54,7 +54,10 @@ export const removeNewPopupRoute: DynAdminRoute = {
     }
     if (!drops && popup.status === "archived") return c.json({ removed: true });
     const untouched = body?.["untouched"] === true;
-    if (untouched && popup.updated_at !== popup.created_at) {
+    // As studio/new-popup.ts storeRule writes it; the page sends the shape it gave. Anything else on the rule was set by a person.
+    const made = { popup: popup.public_id, trigger: { kind: "manual" }, where: [], once: false, shape: body?.["shape"] };
+    const ruleChanged = rules.some(({ id: _id, ...rule }) => rule.popup === popup.public_id && JSON.stringify({ ...made, shape: undefined, ...rule }) !== JSON.stringify(made));
+    if (untouched && (ruleChanged || popup.updated_at !== popup.created_at)) {
       // "changed": the page can ask the person and send it again without "untouched".
       return c.json({ error: `“${popup.section_name}” stays. Somebody changed it since it was made.`, changed: true }, 409);
     }

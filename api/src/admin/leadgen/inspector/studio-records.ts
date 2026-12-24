@@ -375,6 +375,7 @@ export function studioRecordsScript(): string {
   var quoteEditor = document.getElementById('lg-quote-editor');
   var assignmentChanged = 'The assigned theme changed. Reload the page to review it.';
   var couldNotLoad = 'These settings could not be loaded. Reload the page to try again.';
+  var ruleGone = 'The pop-up rule you changed here was removed, so that change was not saved.';
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
   // them and says so once at the top of each of those groups (never a disabled row per control).
@@ -699,7 +700,14 @@ export function studioRecordsScript(): string {
         // frame PUT leaves those paths unconfirmed even alongside a new edit.
         if (failedFramePaths) paths = Array.from(new Set(paths.concat(failedFramePaths)));
         var next = JSON.parse(snapshot);
-        paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+        paths.forEach(function (path) {
+          var keys = path.split('.'), rule = popupRules && record.rules[keys[1]];
+          if (!rule) return copyPath(next, record, keys, 0);
+          // The table beside this panel may have saved another list since: the rule is found by its id, never by its place.
+          var stored = next.rules.find(function (item) { return item.id === rule.id && item.popup === rule.popup; });
+          if (!stored) throw new Error(ruleGone);
+          copyPath(stored, rule, keys.slice(2), 0);
+        });
         if (!failedFramePaths && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
@@ -1678,10 +1686,17 @@ export function studioRecordsScript(): string {
     },
     saved: function (reply, submitted) { return submitted; }
   });
-  // The table on the same tab saved the rules: read them again before the next edit here.
+  // The table on the same tab saved the rules: read them again, after a Save of this panel that is on its way.
+  // A change waiting here stays with its rule. One whose rule is gone is dropped, and the person is told.
   if (quoteEditor) document.addEventListener('lg:popup-rules-saved', function () {
-    popupSettings.forget();
-    inspector.records('quote-area:popups', popupSettings);
+    inspector.saving().then(function () { popupSettings.forget(); return popupSettings.read(); }).then(inspector.saving).then(function () {
+      return popupSettings.read();
+    }).then(function (stored) {
+      var status = document.querySelector('[data-insp-host-status]');
+      if (!inspector.records('quote-area:popups', popupSettings, stored) || !status) return;
+      status.textContent = ruleGone;
+      status.hidden = false;
+    }).catch(function () {}); // not read: the next edit or Save reads them
   });
   register('quote-area:progress', {
     label: 'Progress settings',
