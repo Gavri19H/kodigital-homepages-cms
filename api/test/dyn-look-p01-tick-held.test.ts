@@ -1,9 +1,14 @@
 // Item 76, review: a tick on a role that draws none was offered before, so it can be stored. Stored, it stays savable as it
 // is beside every other edit, a rename and an undo, and can be cleared; a new or changed one is refused.
-import { describe, expect, it } from "vitest";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, vi } from "vitest";
+import admin from "../src/admin/router";
 import { initialIssueCount } from "../src/admin/leadgen/ui-section-studio";
-import { call, db, funnelTheme, LG, pair, putSaved, putTheme, restore, saved, savedTheme, sentences } from "./helpers/dyn-look-d2-saves";
+import { snapshotVersion } from "../src/admin/leadgen/record-etag";
+import { call, db, environment, funnelTheme, LG, pair, putSaved, putTheme, restore, saved, savedTheme, sentences } from "./helpers/dyn-look-d2-saves";
 import { SEC } from "./helpers/dyn-look-s6-apply";
+import { miniDocument } from "./helpers/mini-dom";
+import { page } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
 const section = `${LG}/sections/${SEC.a}`;
@@ -86,4 +91,60 @@ describe.each(["hover", "pressed", "off", "picked"])("a stored tick for %s on a 
       expect([again.status, refusal(state).test(sentences(again))]).toEqual([400, true]);
     }
   });
+});
+
+describe("an undo brings back a part whose removal was saved", () => {
+  const old = { button: { "state.hover.tick": "show" } };
+  /** The section with a second part that carries the stored tick, and the same section without that part. */
+  const withPart = () => {
+    const plain = content(), extra = { type: "TextBlock", question_id: "q_tick_held", props: { role: "body", text: "Words" }, look: old };
+    return { plain, before: { ...plain, components: [...plain.components, extra] } };
+  };
+
+  it("the server takes back a look the editor names as stored before, and nothing else", async () => {
+    const { plain, before } = withPart();
+    put(plain);
+    expect((await call("PATCH", section, { content_json: before })).status).toBe(400);
+    expect((await call("PATCH", section, { content_json: before, restored_looks: [{ button: { "state.pressed.tick": "show" } }] })).status).toBe(400);
+    expect(content()).toEqual(plain);
+    const reply = await call("PATCH", section, { content_json: before, restored_looks: [old] });
+    expect([reply.status, sentences(reply)]).toEqual([200, ""]);
+    expect(content()).toEqual(before);
+  });
+
+  it("a batch that takes its own save back puts the section back as it was", async () => {
+    const { plain, before } = withPart();
+    put(plain);
+    const body = { content_json: before }, mark = await snapshotVersion(body);
+    expect((await call("PATCH", section, { content_json: withLook(before, old) }, { "X-Look-Undo": mark })).status).toBe(400);
+    expect((await call("PATCH", section, body, { "X-Look-Undo": mark })).status).toBe(200);
+    expect(content()).toEqual(before);
+  });
+
+  it("the editor: delete the part, save, undo beside another edit, save", async () => {
+    const { plain, before } = withPart();
+    put(before);
+    const document = miniDocument(await page(db, `/admin/leadgen/sections/${SEC.a}/edit?inspector=2`));
+    const script = document.querySelectorAll("script").at(-1)!.textContent;
+    const start = script.indexOf("(function () {\n  var dataEl ="), end = script.indexOf("  // --- first paint", start);
+    const fetch = vi.fn((path: string, init: RequestInit) => admin.request(path, init, environment));
+    const ui = runInNewContext(`${script.slice(start, end)}populateSectionOverrides(); return { state: state, submit: submitInspectorSection }; }());`, {
+      document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+      window: { location: { search: "?inspector=2", href: `https://admin.test/admin/leadgen/sections/${SEC.a}/edit?inspector=2` }, addEventListener() {} },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const save = async () => { const reply = await ui.submit(section, { method: "PATCH", headers: { "Content-Type": "application/json" } }); return [reply.status, reply.status === 200 ? "" : await reply.clone().text()]; };
+    const last = () => JSON.parse(String(fetch.mock.calls.filter(([, init]) => init?.method === "PATCH").at(-1)![1].body));
+    const [removed] = ui.state.content.components.splice(-1, 1);
+    expect(await save()).toEqual([200, ""]);
+    expect(last()).not.toHaveProperty("restored_looks");
+    expect(content().components).toHaveLength(plain.components.length);
+
+    ui.state.content.components.push(removed);
+    ui.state.content.components[0].look = { headline: { "text.size": 31 } };
+    expect(await save()).toEqual([200, ""]);
+    expect(last().restored_looks).toEqual([old]);
+    expect(content().components.at(-1).look).toEqual(old);
+    expect(content().components[0].look).toMatchObject({ headline: { "text.size": 31 } });
+  }, 120_000);
 });

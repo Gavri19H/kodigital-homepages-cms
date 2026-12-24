@@ -5474,6 +5474,30 @@ ${ENGINE_WAY_SCRIPT}
       if (selectedNode()) { inspectorApi.select(selectedNode()); }
     });
   }
+  // Undo can bring back a part whose removal is saved already. Its look was no choice made today: the save says which looks this
+  // editor opened or stored before, so the server does not judge one of them as new.
+  var storedLooks = [];
+  function looksIn(contentJson) {
+    var looks = [];
+    (function visit(nodes) {
+      (nodes || []).forEach(function (node) {
+        if (node && node.look) { looks.push(JSON.stringify(node.look)); }
+        if (node) { visit(node.children); }
+      });
+    }(JSON.parse(contentJson).components));
+    return looks;
+  }
+  function rememberStoredLooks() {
+    looksIn(savedSectionBody.content_json).forEach(function (look) {
+      if (storedLooks.indexOf(look) === -1) { storedLooks.push(look); }
+    });
+  }
+  function restoredLooks(contentJson) {
+    var now = looksIn(savedSectionBody.content_json);
+    return looksIn(contentJson).filter(function (look, i, all) {
+      return now.indexOf(look) === -1 && storedLooks.indexOf(look) !== -1 && all.indexOf(look) === i;
+    }).map(function (look) { return JSON.parse(look); });
+  }
   var saveInFlight = false;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
@@ -5506,14 +5530,17 @@ ${ENGINE_WAY_SCRIPT}
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
         if (body.content_json !== undefined) {
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
+          rememberStoredLooks();
+          var restored = restoredLooks(body.content_json);
         }
       }
-      options.body = JSON.stringify(body);
+      var sent = JSON.stringify(body);
+      options.body = restored && restored.length ? JSON.stringify(Object.assign({}, body, { restored_looks: restored })) : sent;
       return fetch(url, options).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
-          Object.assign(savedSectionBody, JSON.parse(options.body));
+          Object.assign(savedSectionBody, JSON.parse(sent));
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
           return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {

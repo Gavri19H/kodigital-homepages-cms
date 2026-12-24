@@ -56,6 +56,7 @@ import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
 import { copyNames, isCopyId, partsOf, questionNames, renamedColumns, type CopyNames } from "./section-copy-identity";
+import { undoesTo } from "./record-etag";
 import { SECTION_CHANGED_MESSAGE, sectionGuardColumns, sectionPartsFor, sectionPartsMatch, sectionRevision } from "./section-revision";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
@@ -1534,6 +1535,18 @@ async function patchMappingStatements(
   return statements;
 }
 
+/** The parts whose looks are no new choice in this save: the stored ones, those the editor's undo brings back
+ *  (`restored_looks`), and all of them when a batch takes its own save back (record-etag.ts undoesTo). */
+async function heldContent(c: AdminContext, existing: LeadgenSectionRow, body: Record<string, unknown>) {
+  const partsOf = (value: unknown): unknown[] => {
+    const content = typeof value === "string" ? parseObjectColumn(value) : value;
+    return isRecord(content) && Array.isArray(content.components) ? content.components : [];
+  };
+  const restored = Array.isArray(body.restored_looks) ? body.restored_looks.map(look => ({ look })) : [];
+  return { components: [...partsOf(existing.content_json), ...restored,
+    ...(await undoesTo(c, body) ? partsOf(body.content_json ?? body.content) : [])] };
+}
+
 async function prepareSectionPatch(c: AdminContext) {
   const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
@@ -1581,7 +1594,7 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
   await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
 
-  const prepared = await prepareSave(c, merged, stored, parseObjectColumn(existing.content_json));
+  const prepared = await prepareSave(c, merged, stored, await heldContent(c, existing, body));
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
   const mode = prepared.value.display_mode === undefined ? existing.display_mode : prepared.value.display_mode;
   if (mode === "header") {
