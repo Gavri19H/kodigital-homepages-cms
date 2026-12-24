@@ -22,6 +22,7 @@ import {
 } from "../src/public/leadgen/components/content-schema";
 import { renderComponent, renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 
 const DESIGN = defaultFunnelDesign;
 
@@ -218,9 +219,10 @@ describe("v3.1 §5.3 — ImageBlock source=auto_logo matches the existing auto-s
     expect(html).toContain('alt="Acme logo"');
   });
 
-  it("source=media with no logoMediaId renders an empty (but valid, hydrated) shell", () => {
+  it("source=media with no logoMediaId renders an empty (but valid, hydrated) shell in the editor, nothing for a visitor (O28)", () => {
     const node: LeadgenComponentNode = { type: "ImageBlock", question_id: "q5", props: { source: "media" } };
-    const html = renderComponent(node, DESIGN);
+    expect(renderComponent(node, DESIGN)).toBe("");
+    const html = withPlainMediaUrls(() => renderComponent(node, DESIGN));
     expect(html).toContain('data-source="media"');
     expect(html).not.toContain("<img");
   });

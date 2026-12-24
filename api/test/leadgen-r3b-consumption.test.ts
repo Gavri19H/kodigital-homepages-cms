@@ -18,6 +18,7 @@ import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { renderComponent } from "../src/public/leadgen/components/presets";
+import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 import {
   validateSectionContent,
   rewriteRetiredNodeToPrimitive,
@@ -136,8 +137,10 @@ describe("R3b E1-NEW-7 — NameFieldsGroup: firstLabel/lastLabel (already consum
 });
 
 describe("R3b deliverable 4 — ImageBlock: an honest labeled placeholder instead of an invisible box", () => {
+  // O28: the box is for the editor and its previews (withPlainMediaUrls). A visitor sees nothing there.
   it("auto_logo with NEITHER logoUrl nor siteName renders a labeled placeholder (previously an empty <span>)", () => {
-    const html = render("ImageBlock", { props: { source: "auto_logo" } });
+    expect(render("ImageBlock", { props: { source: "auto_logo" } })).toBe("");
+    const html = withPlainMediaUrls(() => render("ImageBlock", { props: { source: "auto_logo" } }));
     expect(html).toContain("data-placeholder=\"true\"");
     expect(html).toContain("Site logo");
   });
@@ -147,7 +150,8 @@ describe("R3b deliverable 4 — ImageBlock: an honest labeled placeholder instea
     expect(html).toContain("Acme");
   });
   it("media source with NO logoMediaId renders a labeled placeholder", () => {
-    const html = render("ImageBlock", { props: { source: "media" } });
+    expect(render("ImageBlock", { props: { source: "media" } })).toBe("");
+    const html = withPlainMediaUrls(() => render("ImageBlock", { props: { source: "media" } }));
     expect(html).toContain("data-placeholder=\"true\"");
     expect(html).toContain(">Image<");
   });

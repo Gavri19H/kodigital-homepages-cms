@@ -174,16 +174,19 @@ it("sends the Picture through engine Continue, including validation and the norm
     .toEqual(["continue_click", "validation_error", "continue_click", "section_continue"]);
 });
 
-it("keeps Nothing on the classic runtime and leaves unconfigured Pictures, placeholders and a neighbouring Continue untouched", async () => {
+it("keeps Nothing on the classic runtime and leaves unconfigured Pictures and a neighbouring Continue untouched; an empty Picture isn't on the page", async () => {
   const plain = picture();
   const button: LeadgenComponentNode = { type: "ContinueButton", question_id: "next-button", props: { label: "Continue", dyn: { button_action: next } } };
   const config = configFor([plain, button]);
   expect(config.sections[0]!.components.every(part => part.dyn === undefined)).toBe(true);
   expect(usesDynamic(config)).toBe(false);
   expect(packsFor(config)).toEqual({ first: [], later: [] });
-  const parts = [plain, { ...picture(link, false), question_id: "empty" }, button];
+  const parts = [plain, button];
   const initial = miniDocument(renderSectionComponents(parts, defaultFunnelDesign));
-  const page = await visit(parts);
+  // O28: a visitor sees nothing where no picture is chosen, so there is nothing to tap either.
+  const empty = { ...picture(link, false), question_id: "empty" };
+  expect(renderSectionComponents([plain, empty, button], defaultFunnelDesign)).toBe(renderSectionComponents(parts, defaultFunnelDesign));
+  const page = await visit([plain, empty, button]);
   for (const part of parts) {
     const selector = `[data-question-id="${part.question_id}"]`;
     const host = page.find(selector), original = initial.querySelector(selector)!;

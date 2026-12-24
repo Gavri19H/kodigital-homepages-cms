@@ -56,8 +56,8 @@ function part(type: string, conditional: Rule): LeadgenComponentNode {
       return { type, question_id: "part", conditional, props: defaultVisualProps("bars") } as unknown as LeadgenComponentNode;
     case "Rating":
       return { type, question_id: "part", conditional, props: { stars: 5 } } as unknown as LeadgenComponentNode;
-    case "ImageBlock":
-      return { type, question_id: "part", conditional, props: { source: "media", logoMediaId: "", alt: "walk" } } as unknown as LeadgenComponentNode;
+    case "ImageBlock": // a chosen picture: an empty one isn't on a visitor's page at all (O28)
+      return { type, question_id: "part", conditional, props: { source: "media", logoMediaId: "walk.webp", alt: "walk" } } as unknown as LeadgenComponentNode;
     default:
       return { ...text("part", "Shown on Spain"), conditional } as unknown as LeadgenComponentNode;
   }
