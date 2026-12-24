@@ -47,7 +47,7 @@ import { clearedByNull } from "../../../public/leadgen/look/write-through";
 // this island's own one-Save theme path (normalizedThemePut) resolves a
 // preset into inline values too, instead of the older theme_id-drop-only
 // shape. See that module's header for why this is a source-text export.
-import { themePresetResolveSnippet } from "./theme-preset-resolve";
+import { themePresetResolveSnippet, themeToApplySnippet } from "./theme-preset-resolve";
 import {
   // P3b S3b.1 follow-up: the funnel-tab RIGHT rail is S3b.2's (§8.2 RIGHT,
   // MOUNT CONTRACT documented at renderQuoteRulesRail's own doc comment). The
@@ -940,20 +940,26 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
      Storage access is wrapped exactly like the studio precedent, so a
      storage-denied browser degrades to the old silence instead of throwing. */
   var FLASH_KEY = 'lg-quote-flash';
-  function flashAfterReload(id, text) {
-    try { window.sessionStorage.setItem(FLASH_KEY, id + '|' + text); } catch (eFlashSet) {}
+  function flashAfterReload(id, text, step) {
+    try {
+      window.sessionStorage.setItem(FLASH_KEY, id + '|' + text);
+      if (step) window.sessionStorage.setItem(FLASH_KEY + '-undo', JSON.stringify(step));
+    } catch (eFlashSet) {}
   }
   function drainFlash() {
-    var raw = '';
+    var raw = '', step = null;
     try {
       raw = window.sessionStorage.getItem(FLASH_KEY) || '';
       window.sessionStorage.removeItem(FLASH_KEY);
+      step = JSON.parse(window.sessionStorage.getItem(FLASH_KEY + '-undo') || 'null');
+      window.sessionStorage.removeItem(FLASH_KEY + '-undo');
     } catch (eFlashGet) { raw = ''; }
     var cut = raw.indexOf('|');
     if (cut < 1) { return; }
     var slot = raw.substring(0, cut);
     if (slot !== 'lg-quote-ok' && slot !== 'lg-quote-error') { return; }
     showMsg(slot, raw.substring(cut + 1));
+    offerUndo(byId(slot), step, function () { flashAfterReload('lg-quote-ok', 'Undone.'); window.location.reload(); });
   }
 
   // --- 05 5.2 activation-preflight panel (server-verdict-driven re-render) --
@@ -1674,6 +1680,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // tabs/themes.ts's THEMES_TAB_SCRIPT uses (MINOR-1), via the shared
   // theme-preset-resolve snippet (see that module's header).
   ${themePresetResolveSnippet()}
+  ${themeToApplySnippet()}
 
   // R2 P2 tail (item 2) — closes the R7 residual quotes-tabs/themes.ts's own
   // header explicitly flagged as open: this ONE-Save theme path used to drop
@@ -4639,26 +4646,32 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         // (it REPLACES the whole theme_json of a funnel nobody is looking at).
         // Both legs now resolve the same target the rest of the chain does.
         var useOverride = themeOverrideActive();
+        var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
-          ? fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
-              method: 'PUT', credentials: 'same-origin',
-              headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify({ frame_overrides_json: { theme_id: themeId } })
+          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId).then(function (save) {
+              return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(save)
+              });
             })
-          : fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme', {
-              method: 'PUT', credentials: 'same-origin',
-              headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify({ theme_json: { theme_id: themeId } })
+          : themeToApply(themeUrl, themeId).then(function (theme) {
+              return theme && fetch(themeUrl, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ theme_json: theme })
+              });
             });
-        req.then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (res) {
+        req.then(function (r) { return r && r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (res) {
+          if (!res) { applyBtn.disabled = false; return; }
           // P8-6 N8 class sweep: r.ok was already read here, but the SUCCESS
           // path still reloaded with nothing said.
-          if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.'); window.location.reload(); return; }
+          if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.' + themeStep.note, themeStep); window.location.reload(); return; }
           applyBtn.disabled = false;
           showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Apply failed.');
-        }).catch(function () {
+        }).catch(function (error) {
           applyBtn.disabled = false;
-          showMsg('lg-quote-error', 'Network error while applying the preset.');
+          showMsg('lg-quote-error', error && error.refused ? error.message : 'Network error while applying the preset.');
         });
       });
     }

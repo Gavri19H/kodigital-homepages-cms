@@ -53,7 +53,7 @@ import { stateToken } from "./looks-move/token";
 // "theme_id must exist in the store" check (theme.ts's validateTheme stays
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
-import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
+import { getThemeRecord, mergeLooks, mergeThemeDyn, ownValueWords, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
 import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
@@ -63,7 +63,7 @@ import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation, funnelLooksWithOldFields } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
 import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
-import type { Looks } from "../../public/leadgen/look/shape";
+import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
   controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
@@ -543,6 +543,26 @@ async function themeProjection(
   return { theme: stored, effective_tokens: tokens.roles, problems, ...(own !== null && { own }) };
 }
 
+/** What "Save as a new theme" takes along of a funnel's own: its looks over those of its saved theme, and its own theme
+ *  values inside that theme's record. `left` names, in words, what only a funnel can hold. Absent when it has neither. */
+async function asNewTheme(cache: KVNamespace, saved: Record<string, unknown> | null): Promise<Record<string, unknown> | undefined> {
+  const own: Record<string, unknown> = {}, left = new Set<string>();
+  for (const [role, values] of Object.entries(funnelLooksOf(saved) ?? {})) {
+    if (!isRecord(values)) { own[role] = values; continue; }
+    const kept = Object.entries(values).filter(([key, value]) => {
+      const [issue] = validateLook({ [role]: { [key]: value } }, "theme");
+      if (issue) left.add(issue.message);
+      return !issue;
+    });
+    if (kept.length) own[role] = Object.fromEntries(kept);
+  }
+  if (!Object.keys(own).length && !left.size && funnelOwnThemeValues(saved) === null) return;
+  const themeId = saved?.["theme_id"];
+  const record = typeof themeId === "string" ? await getThemeRecord(cache, themeId) : null;
+  const looks = mergeThemeLooks(record?.looks, own as Looks);
+  return { looks, left: [...left], ...(record && { record: { ...withFunnelOwnValues(record, saved), looks } }) };
+}
+
 export async function getFunnelThemeHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
@@ -550,6 +570,10 @@ export async function getFunnelThemeHandler(c: AdminContext): Promise<Response> 
   const projection = await themeProjection(c.env.DB, funnel, saved, c.env.CACHE);
   // CR-S6-6: only ?looks=1 adds the funnel's own looks for undo. Both views share the stored revision.
   if (c.req.query("looks") === "1") projection["looks"] = isRecord(saved?.["looks"]) ? saved["looks"] : {};
+  const next = await asNewTheme(c.env.CACHE, saved);
+  if (next) projection["as_new_theme"] = next;
+  const own = funnelOwnThemeValues(saved);
+  if (own) projection["own_words"] = ownValueWords(own);
   return recordJson(c, funnel.theme_json, projection);
 }
 
