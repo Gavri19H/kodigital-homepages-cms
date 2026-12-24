@@ -64,6 +64,44 @@
      "layout.nudge_y": 8
     }
    }
+  },
+  {
+   "match": {
+    "control": "^(part-addon-offer|part-bars-chart|part-beforeafter|part-choice|part-columns|part-cycle|part-divider|part-foldout|part-grid|part-group|part-highlight|part-iconlist|part-in-page-progress|part-legal|part-line-chart|part-loading-steps|part-picture|part-plan-cards|part-plan-stages|part-rating|part-reviews|part-ring-loader|part-scale|part-scratch|part-slides|part-sticky|part-story|part-subheadline|part-table|part-tick-box|part-timer|part-trust)\\/style\\/more-(placement|style)\\/space-above-and-below-overrides-the-section-gap$"
+   },
+   "role": "slot",
+   "look_kind": "preset",
+   "look": [
+    "place.above",
+    "place.below"
+   ],
+   "options": {
+    "none": {
+     "place.above": 0,
+     "place.below": 0
+    },
+    "xs": {
+     "place.above": "xs",
+     "place.below": "xs"
+    },
+    "s": {
+     "place.above": "sm",
+     "place.below": "sm"
+    },
+    "m": {
+     "place.above": "md",
+     "place.below": "md"
+    },
+    "l": {
+     "place.above": "lg",
+     "place.below": "lg"
+    },
+    "xl": {
+     "place.above": "xl",
+     "place.below": "xl"
+    }
+   },
+   "desktop": false
   }
  ]
 }
