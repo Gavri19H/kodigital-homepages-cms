@@ -52,7 +52,7 @@ async function open() {
   const host = one(card, "data-look-tabs").parentNode as Element;
   const field = (key = blur) => walk(one(card, "data-look-key", key)).find(n => n.tagName === "INPUT") as Element;
   function down(target: Element, pointerType = "mouse") {
-    host.onpointerdown({ type: "pointerdown", target, pointerType, button: 0, clientX: 10, clientY: 10 });
+    (host.parentNode as Element).onpointerdown({ type: "pointerdown", target, pointerType, button: 0, clientX: 10, clientY: 10 });
     target.focus();
   }
   function send(type: string, clientX = 10) {
