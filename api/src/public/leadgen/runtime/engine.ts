@@ -870,6 +870,8 @@ export class LgEngine {
       } = {
         config,
         answers: () => store.answerValues(),
+        notes: () => store.notes ??= {},
+        recheck: () => this.afterAnswerMutation(),
         recordAnswer: (field, value, questionId, host) => {
           // Named answers share the question field namespace (content-schema.ts, reserved_internal_field).
           if (!field.trim() || field.startsWith("__")) return;
@@ -985,6 +987,7 @@ export class LgEngine {
       for (const key of staleKeys) storage.remove(key);
     } else {
       state.back_stack = [];
+      /*LG_DYN*/ if (__LG_DYN__) store.notes = undefined; /*END_LG_DYN*/
       // Drop the saved choices painted before the failure. enterPage below
       // repaints the fallback page with this visit's edits and defaults.
       if (hit) render.applySelectionClasses(root, []);

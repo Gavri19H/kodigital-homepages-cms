@@ -28,6 +28,10 @@ export interface LgDynHooks {
 export interface LgDynEngineApi {
   config: LgPublicConfig;
   answers(): Record<string, unknown>;
+  /** What a part keeps about this visit beside its answers (runtime/state.ts, notes): never sent, gone when the answers are. */
+  notes?(): Record<string, unknown>;
+  /** A note changed: rules on the page are read again and the visit is saved, without an answer. */
+  recheck?(): void;
   /** Record a visitor action under its authored answer name, attributed to the part's own section. */
   recordAnswer?(field: string, value: unknown, questionId: string, host: HTMLElement): void;
   goTo(index: number): void;

@@ -2,7 +2,7 @@ import { parseMapsConfig } from "../../../runtime/maps";
 import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
-import { keepNoDate, noDateAsked, noDateBoot, noDateValue, wasNoDate } from "./no-date";
+import { keepNoDate, noDateAsked, noDateBoot, noDateChanged, noDateValue, wasNoDate } from "./no-date";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import type { Units } from "../../l2/shared/types";
 import { EVENT_DYN_VARS } from "../../shared/actions";
@@ -372,14 +372,14 @@ function mountNoSpecificDate(input: HTMLInputElement, label: string, field: stri
   let clearing = false;
   checkbox.addEventListener("change", () => {
     sync(checkbox.checked);
-    // Taking the tick away changes no answer either, but a rule on this screen may read it: the date says "changed" both times.
+    if (!checkbox.checked) { noDateChanged(); return; }
     clearing = true;
     input.value = "";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     clearing = false;
   });
-  const editDate = () => { if (checkbox.checked && !clearing) sync(false); };
+  const editDate = () => { if (!clearing && (checkbox.checked || input.value)) sync(false); };
   input.addEventListener("input", editDate);
   input.addEventListener("change", editDate);
 }
@@ -855,12 +855,15 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; emailChecks.clear(); noDateBoot(api); },
-  answer() { noDateAsked(); },
+  beforeNext() {
+    const stop = checkEmailEndings();
+    if (stop !== false) noDateAsked();
+    return stop;
+  },
+  screenLeave(index) { noDateAsked(index); },
   ruleValue: noDateValue,
-  beforeNext: checkEmailEndings,
-  screenEnter(index, section) {
+  screenEnter(_index, section) {
     for (const part of section.components) inputRefresh.get(part)?.();
-    noDateAsked(index);
   },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.

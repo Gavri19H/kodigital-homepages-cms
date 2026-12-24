@@ -1,53 +1,44 @@
 // The tick "No specific date" as a rule reads it (l1/no-date.ts): "yes", "no", or nothing at all while its date question was not asked
-// or is skipped. The date answer itself stays empty. The ticks are kept like the visit's answers: in this tab, and with "Remember
-// progress" for the days it names.
+// or is skipped. While its screen is open and untouched it is not answered yet: "no" begins with a date, or when the screen is left
+// (noDateAsked is the one place that says so). The date answer itself stays empty. The ticks are notes of the visit: kept, renewed and dropped with its answers.
 import { isConditionGroup, type LgConditionGroup } from "../../../runtime/dependencies";
 import type { LgComponentConfig, LgConditional } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
-import { readEnv, safeStorage, writeEnv } from "../../l12/client/store";
 import { matchShowWhen } from "../cond";
 import { NO_DATE_PREFIX } from "../no-date";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 type DatePart = LgComponentConfig & { dyn?: { date_look?: { add_no_specific?: boolean } } };
-type Kept = { k: string; v: Record<string, boolean> };
 
 let engine: LgDynEngineApi | undefined;
-/** Only questions that were asked have an entry. */
-let ticks: Record<string, boolean> = {};
+let starting = false;
 const reading = new Set<string>();
+const NOTE = "no_date";
 
-const shapeOf = ({ config }: LgDynEngineApi) => config.section_order_hash + ":" + config.content_version;
-const daysOf = ({ config }: LgDynEngineApi) =>
-  (config as { dyn?: { quote?: { flow?: { remember?: { days?: number } } } } }).dyn?.quote?.flow?.remember;
-const keyOf = ({ config }: LgDynEngineApi) => "lgd:nd:" + config.quote_id;
-/** A preview keeps no answers either (engine.ts, persist). */
-const previewed = () => !!document.getElementById("lg-funnel-root")?.hasAttribute("data-lg-preview");
+/** Only questions that were asked have an entry. */
+function ticks(): Record<string, boolean> {
+  const notes = engine?.notes?.() ?? {};
+  const kept = notes[NOTE];
+  return kept && typeof kept === "object" ? kept as Record<string, boolean> : notes[NOTE] = {} as Record<string, boolean>;
+}
 
 export function noDateBoot(api: LgDynEngineApi): void {
-  ticks = {};
   engine = api;
   // Only a page that has such a question reads or keeps anything.
   if (!api.config?.sections?.some((_section, i) => dates(i).length)) engine = undefined;
-  if (!engine || previewed()) return;
-  const now = Date.now();
-  const kept = readEnv<Kept>(safeStorage("sessionStorage"), keyOf(api), now)
-    ?? (daysOf(api) ? readEnv<Kept>(safeStorage("localStorage"), keyOf(api), now) : undefined);
-  if (kept?.k === shapeOf(api) && kept.v && typeof kept.v === "object") ticks = { ...kept.v };
-}
-
-function keep(field: string, ticked: boolean): void {
-  if (!engine || ticks[field] === ticked) return;
-  ticks[field] = ticked;
-  if (previewed()) return;
-  const kept: Kept = { k: shapeOf(engine), v: ticks }, remember = daysOf(engine), day = 86_400_000;
-  writeEnv(safeStorage("sessionStorage"), keyOf(engine), kept, Date.now() + 365 * day);
-  if (remember) writeEnv(safeStorage("localStorage"), keyOf(engine), kept, Date.now() + (remember.days ?? 30) * day);
+  if (!engine) return;
+  // The engine leaves the screen the server drew when this visit is on a later one (l11/client/pack.ts): nobody was asked there.
+  starting = true;
+  void Promise.resolve().then(() => { starting = false; });
 }
 
 /** The tick was set or taken away, or a date was given. */
 export function keepNoDate(field: string | undefined, ticked: boolean): void {
-  if (field) keep(field, ticked);
+  if (engine && field) ticks()[field] = ticked;
+}
+/** Taking the tick away changes no answer, so nothing else tells the rules. */
+export function noDateChanged(): void {
+  engine?.recheck?.();
 }
 
 const dated = (field: string) => {
@@ -55,7 +46,7 @@ const dated = (field: string) => {
   return answer !== undefined && answer !== null && answer !== "";
 };
 export function wasNoDate(field: string | undefined): boolean {
-  return !!engine && !!field && ticks[field] === true && !dated(field);
+  return !!engine && !!field && ticks()[field] === true && !dated(field);
 }
 
 function fieldsOf(condition: LgConditional | LgConditionGroup): string[] {
@@ -72,26 +63,29 @@ function shown(part: DatePart): boolean {
 const dates = (index: number) => (engine?.config.sections[index]?.components as DatePart[] | undefined ?? [])
   .filter(part => part.type === "DateQuestion" && part.dyn?.date_look?.add_no_specific === true && part.internal_field);
 
-/** The date questions on the screen now have been asked. `entered`: the screen that is just being shown. */
-export function noDateAsked(entered?: number): void {
-  engine?.config.sections.forEach((_section, i) => {
-    if (i !== entered && engine!.sectionEl(i)?.hidden !== false) return;
+/** The date question was put to the visitor and left without the tick: from now on it is "No". */
+export function noDateAsked(left?: number): void {
+  if (!engine || starting) return;
+  const asked = ticks();
+  engine.config.sections.forEach((_section, i) => {
+    // Going on leaves every screen shown together.
+    if (left === undefined ? engine!.sectionEl(i)?.hidden !== false : i !== left) return;
     for (const part of dates(i)) {
-      if (ticks[part.internal_field!] === undefined && shown(part)) keep(part.internal_field!, false);
+      if (asked[part.internal_field!] === undefined && shown(part)) asked[part.internal_field!] = false;
     }
   });
 }
 
 export function noDateValue(id: string): "yes" | "no" | undefined {
   if (!engine || !id.startsWith(NO_DATE_PREFIX)) return undefined;
-  const field = id.slice(NO_DATE_PREFIX.length);
+  const field = id.slice(NO_DATE_PREFIX.length), ticked = ticks()[field];
   // A date question whose own rule reads its own tick has no answer to give.
-  if (ticks[field] === undefined || reading.has(field)) return undefined;
+  if (ticked === undefined || reading.has(field)) return undefined;
   reading.add(field);
   try {
     if (!engine.config.sections.some((_section, i) => dates(i).some(part => part.internal_field === field && shown(part)))) return undefined;
   } finally {
     reading.delete(field);
   }
-  return ticks[field] && !dated(field) ? "yes" : "no";
+  return ticked && !dated(field) ? "yes" : "no";
 }

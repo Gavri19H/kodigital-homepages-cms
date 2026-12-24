@@ -10,6 +10,7 @@ import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { packsFor } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
+import { parseSnapshot } from "../src/public/leadgen/runtime/state";
 import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
 import { ctxCapture, makeKvStub, makeResolved } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
@@ -31,7 +32,7 @@ beforeAll(async () => {
   assets = await buildDynamicRuntime();
 });
 
-async function visit(screens: Obj[][]) {
+async function visit(screens: Obj[][], { hideFirst = false } = {}) {
   const resolved = makeResolved(screens.map((_s, i) => ({ public_id: "s" + i, content_version: 1 })));
   resolved.quote.public_id = "lgq_01JF100000000000000000000Q";
   resolved.funnel.public_id = "lgf_01JF100000000000000000000F";
@@ -59,9 +60,15 @@ async function visit(screens: Obj[][]) {
   const packs = packsFor(config);
   for (const name of [...packs.first, ...packs.later]) if (/^l1(-|$)/.test(name)) runInContext(assets.packs[name]!.js, sandbox);
   document.root.fire("DOMContentLoaded");
+  if (hideFirst) document.querySelector('[data-lg-section-id="s0"]')!.hidden = true; // as the engine does for a restored or linked screen, before anything else can run
   await tick();
+  // The packs read and write the notes through the engine; a small pack of the test's own reads them here.
+  let engine: any;
+  window.__LG_DYN__.register("test", { boot(api: unknown) { engine = api; } });
+  const sandboxNotes = () => JSON.parse(JSON.stringify(engine.notes())) as Obj;
   const section = (i: number) => document.querySelector(`[data-lg-section-id="s${i}"]`)!;
   return {
+    notes: () => sandboxNotes(),
     rule: (id = FIELD) => window.__LG_DYN__.c("ruleValue", id) as unknown,
     answers: () => window.__LG_ENGINE__!.getAnswers(), at: () => window.__LG_ENGINE__!.getState().section_index,
     next(i: number) { section(i).querySelector("[data-lg-continue]")!.click(); }, back(i: number) { section(i).querySelector("[data-lg-back]")!.click(); },
@@ -83,7 +90,7 @@ describe("on the page", () => {
 
   it("tick = Yes with an empty date; a date after it = No; the tick again = Yes; taken away = No", async () => {
     const page = await visit([[date(), next("n0")], [words("end")]]);
-    expect(page.rule(), "asked, not ticked").toBe("no");
+    expect(page.rule(), "open and untouched: neither").toBeUndefined();
     page.tick(true);
     expect([page.rule(), page.answers()]).toEqual(["yes", { target: "" }]);
     page.type("2027-07-01");
@@ -117,15 +124,38 @@ describe("on the page", () => {
     page.back(2);
     page.choose("true");
     if (page.at() === 0) page.next(0);
-    expect([page.at(), page.rule()]).toEqual([1, "no"]);
+    expect([page.at(), page.rule()], "open and untouched").toEqual([1, undefined]);
     page.tick(true);
     expect(page.rule()).toBe("yes");
+  });
+
+  it("the server draws the first screen before a link shows a later one: its date was never asked", async () => {
+    const page = await visit([[date(), next("n0")], [words("end")]], { hideFirst: true });
+    expect(page.rule()).toBeUndefined();
+  });
+
+  it("the tick is a note of the visit's own record, beside the answers, and an unknown tick is not a tick", async () => {
+    const page = await visit([[date(), next("n0")], [words("end")]]);
+    page.tick(true);
+    expect(page.notes()).toEqual({ no_date: { target: true } });
+    expect(page.answers()).toEqual({ target: "" });
+    const saved = { v: 1, tuple: { funnel_variant_id: "a", section_order_hash: "b", content_version: 1 }, section_index: 0, back_stack: [], answers: {}, saved_at: 5 };
+    expect(parseSnapshot(JSON.stringify({ ...saved, notes: page.notes() }))).toEqual({ ...saved, notes: { no_date: { target: true } } });
+    expect(parseSnapshot(JSON.stringify(saved)), "a record from before").toEqual(saved);
+  });
+
+  it("left without the tick and without a date (it may stay empty): No, on the next screen already", async () => {
+    const page = await visit([[date(), next("n0")], [words("no"), next("n1")].map(part => ({ ...part, conditional: { when: FIELD, op: "eq", value: "no" } })), [words("end")]]);
+    page.next(0);
+    expect([page.at(), page.rule(), page.answers()]).toEqual([1, "no", {}]);
   });
 
   it("two date questions on one screen each have their own", async () => {
     const page = await visit([[date(), date("second"), next("n0")], [words("end")]]);
     page.tick(true, "second");
-    expect([page.rule(), page.rule("dyn:l1:no_date_second")]).toEqual(["no", "yes"]);
+    expect([page.rule(), page.rule("dyn:l1:no_date_second")]).toEqual([undefined, "yes"]);
+    page.type("2027-08-01");
+    expect(page.rule()).toBe("no");
     page.tick(true);
     page.type("2027-07-01", "second");
     expect([page.rule(), page.rule("dyn:l1:no_date_second")]).toEqual(["yes", "no"]);
@@ -180,6 +210,8 @@ describe("in the editor", () => {
     for (const parts of [[date("target", {}, null)], [words("gone")]]) {
       expect((await send("PATCH", "/sections/" + screens[1]!.public_id, { content_json: { components: [...parts, next("n")] } })).status).toBe(200);
       expect(await fields()).toEqual([]);
+      const found = (await send("GET", `/dyn/check/section/${screens[2]!.public_id}?scope=quotes`)).json;
+      expect(JSON.stringify(found), "the publish check has no code in its words").not.toContain("dyn:l1:no_date_");
       expect((await send("GET", flow)).json.settings.screens[0].show_when.conditions[0].when, "the rule itself stays").toBe(FIELD);
       expect(JSON.stringify((await send("PUT", flow, { ...rule, codes: true })).json), "a save says which condition").toContain("Choose a field from the list for condition 1.");
     }

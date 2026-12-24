@@ -43,7 +43,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
     const section = async (name: string, components: Obj[]) => send("POST", "/sections", { section_name: name, activity: "quote_funnel", vertical: "finance", headline_text: name,
       status: "active", continue_mode: "button", content_json: { components } });
     const when = await section("When", [date(true), next("n0")]), only = await section("Only without a date", [words("only"), next("n1"), { type: "BackButton", question_id: "b1", props: { label: "Back" } }]);
-    const end = await section("End", [words("end"), { type: "BackButton", question_id: "b2", props: { label: "Back" } }]);
+    const end = await section("End", [words("end"), next("n2"), { type: "BackButton", question_id: "b2", props: { label: "Back" } }]);
     const quote = await send("POST", "/quotes", { quote_name: "Q", funnel_name: "F", activity: "quote_funnel", verticals: ["finance"], status: "active" });
     await send("PUT", `/variants/${quote.funnels[0].variants[0].id}`, { sections: [when, only, end].map(s => ({ section_id: s.id })) });
     db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
@@ -60,6 +60,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
       }
       if (url.origin !== "https://visitor.example") return route.abort();
       if (url.pathname === "/lg/attempt") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ funnel_attempt_id: "visit-" + ++visits }) });
+      if (url.pathname === "/lg/auction") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ filled: false, banners_html: "", impressions: [], auction_result_id: "a", banner_render_id: "b" }) });
       if (url.pathname !== "/lg" && !url.pathname.startsWith("/lg/runtime/")) return route.fulfill({ status: 204, body: "" });
       const { ctx, promises } = ctxCapture();
       Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
@@ -113,6 +114,63 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
     await expect.poll(() => shown(end), { message: "with a date the screen is skipped" }).toBe(true);
     await page.reload();
     await expect.poll(() => shown(end), { message: "and stays skipped after a reload" }).toBe(true);
+  });
+
+  const RULE = (section: string): Obj => ({ section, show_when: { match: "all", conditions: [{ when: "dyn:l1:no_date_target", op: "eq", value: "yes" }] } });
+  const reads = (page: Page) => page.evaluate(() => (globalThis as any).window.__LG_DYN__.c("ruleValue", "dyn:l1:no_date_target") ?? null);
+  const visit = (page: Page) => {
+    const at = (s: Obj) => page.locator(`[data-lg-section-id="${s.public_id}"]`);
+    return { at, box: (s: Obj) => at(s).locator('input[type="checkbox"]'), go: (s: Obj) => at(s).locator("[data-lg-continue]").click(), sees: (s: Obj) => expect.poll(() => at(s).isVisible(), { timeout: 15_000 }).toBe(true) };
+  };
+
+  it("a finished visit leaves no tick for the next one, in the same tab and on the same device", async () => {
+    const { send, context, quote, when, only, end } = await funnel();
+    await send("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, remember: { days: 30 }, screens: [RULE(only.public_id)] });
+    const page = await context.newPage(), v = visit(page);
+    await page.goto(VISITOR);
+    await v.box(when).check();
+    await v.go(when); await v.sees(only); await v.go(only); await v.sees(end);
+    const done = page.waitForRequest(r => r.url().includes("/lg/auction"));
+    await v.go(end); await done;
+    await page.waitForTimeout(1_000); // the answer is taken in, and the visit's record is dropped
+    for (const next of [page, await context.newPage()]) {
+      const w = visit(next);
+      await next.goto(VISITOR);
+      await w.sees(when);
+      expect(await w.box(when).isChecked(), "nobody ticked this time").toBe(false);
+      expect(await reads(next), "open and untouched").toBeNull();
+      await w.go(when);
+      expect(await w.at(when).isVisible(), "the date is asked for again").toBe(true);
+    }
+  });
+
+  it("a link straight to a later screen: the date was never asked", async () => {
+    const { send, context, quote, only, end } = await funnel();
+    await send("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, links: [{ id: "later", section: end.public_id, who: "anyone" }], screens: [RULE(only.public_id)] });
+    const page = await context.newPage();
+    await page.goto(`${VISITOR}?lg_screen=${end.public_id}`);
+    await visit(page).sees(end);
+    expect(await reads(page)).toBeNull();
+  });
+
+  it("Remember progress: the tick lasts as long as the answers, and every visit renews both", async () => {
+    const { send, context, quote, when, only } = await funnel();
+    await send("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, remember: { days: 30 }, screens: [RULE(only.public_id)] });
+    const day = 86_400_000, start = Date.now();
+    for (const [on, first] of [[0, true], [20, false], [40, false]] as const) {
+      const page = await context.newPage(), v = visit(page); // a tab of its own: only the device remembers
+      await page.clock.setFixedTime(start + on * day);
+      await page.goto(VISITOR);
+      if (first) { await v.box(when).check(); await v.go(when); }
+      await v.sees(only);
+      expect(await reads(page), `day ${on}`).toBe("yes");
+      await page.locator(`[data-lg-section-id="${only.public_id}"] [data-lg-back]`).click();
+      await v.sees(when);
+      expect(await v.box(when).isChecked(), `day ${on}`).toBe(true);
+      await v.go(when); await v.sees(only);
+      await page.close({ runBeforeUnload: true });
+      await page.waitForEvent("close").catch(() => {});
+    }
   });
 
   it("the tick switched off while the rule reads it: Flow says the field is gone", async () => {
