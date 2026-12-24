@@ -24,18 +24,16 @@ it.each(CONTROLS.flatMap(([id, first, pick]) => [390, 1280].map(width => ({ id, 
   await w.stored(row.entry, start, async () => {
     const save = async (from: Stored, option: string) => {
       const page = await press.openControl(row, from, qid);
-      await page.setViewportSize({ width, height: 2000 });
+      await page.setViewportSize({ width, height: 2000 }); // one page is used again for all
       const shows = await press.setValue(page, row, { option, writes: [] });
       if (!shows) return null;
       const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), page.locator("#lg-section-save").first().click()]);
       const said = `${reply.status()} ${reply.ok() ? "" : (await reply.text()).slice(0, 300)}`.trim();
-      await page.context().close();
       return said;
     };
     expect(await save(w.read(row.entry), first), first).toBe("200");
     expect(await save(w.read(row.entry), pick), pick).toBe("200");
     const again = await press.openControl(row, w.read(row.entry), qid);
     expect(await press.setValue(again, row, { option: pick, writes: [] }), `${pick} is what the panel shows after a reload`).toBeNull();
-    await again.context().close();
   });
 }, 90_000);

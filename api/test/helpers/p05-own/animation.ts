@@ -27,13 +27,15 @@ export function recorded(html: string, root: string): string {
 
 const inside = (root: string, what: string) => `:is(${root}) :is(${what}), :is(${root}):is(${what})`;
 const look = (page: Page) => page.evaluate("window.__p05look()");
-/** A press that fails says what stood there. */
+/** A press where the visitor sees the thing, with nothing over it. Playwright's own wait for a thing to stand still needs the clock that is stopped here. */
 async function hit(page: Page, target: Locator): Promise<void> {
-  try { await target.locator("visible=true").first().click({ timeout: 5_000 }); } catch {
-    const all = await target.evaluateAll(els => (els as any[]).slice(0, 3).map(e => { const b = e.getBoundingClientRect(), top = (globalThis as any).document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-      return `${e.outerHTML.slice(0, 160)} ${b.width}x${b.height} at ${b.y}, on top ${top?.outerHTML.slice(0, 80)}`; }));
-    throw new Error(`the visitor can't press it: ${all.join(" ; ") || "it is not on the page"}`);
-  }
+  const seen = target.locator("visible=true").first();
+  if (!await seen.count()) throw new Error("the visitor can't press it: it is not on the page");
+  await seen.scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {});
+  const over = await seen.evaluate(e => { const el = e as any, b = el.getBoundingClientRect(), top = (globalThis as any).document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+    return el.disabled ? "it is switched off" : top && (el.contains(top) || top.contains(el)) ? "" : `over it stands ${top?.outerHTML.slice(0, 120)}`; });
+  if (over) throw new Error(`the visitor can't press it: ${over}`);
+  await seen.click({ force: true, timeout: 5_000 });
   await look(page);
 }
 const press = (what: string): Play => ({ act: (page, root) => hit(page, page.locator(inside(root, what))) });
@@ -55,7 +57,7 @@ const onOff = (path: string) => ({ on: [{ path, value: {} }], off: [{ path, valu
 export const animation: OwnFamily = {
   controls: /\/animation\//,
   content: [
-    [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "It is noted" } } } }],
+    [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "Day 120 of 200" } } } }],
   ],
   prepare: [
     [/^part-(?!tick-box).*\/when-the-answer-is-wrong$/, mustAnswer],
