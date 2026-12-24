@@ -1837,7 +1837,7 @@ export const LEADGEN_PANEL_BACKGROUNDS = ["card", "wash", "ghost", "transparent"
 const STICKY_AREA_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "fade"] as const;
 export const LEADGEN_CARD_PANEL_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "outline"] as const;
 export const LEADGEN_PANEL_SHADOWS = ["none", "sm", "md", "lg", "xl"] as const;
-export const LEADGEN_PANEL_RADII = ["sm", "md", "lg", "xl"] as const;
+export const LEADGEN_PANEL_RADII = ["none", "sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_PADDINGS = ["s", "m", "l"] as const;
 const CARD_PANEL_PADDINGS = ["none", ...LEADGEN_PANEL_PADDINGS] as const;
 export const LEADGEN_BG_PANEL_BACKGROUNDS = ["card", "wash", "ghost", "page", "primary"] as const;
@@ -1990,6 +1990,7 @@ const PANEL_SHADOW_LABELS: Record<(typeof LEADGEN_PANEL_SHADOWS)[number], string
   xl: "Extra large",
 };
 const PANEL_RADIUS_LABELS: Record<(typeof LEADGEN_PANEL_RADII)[number], string> = {
+  none: "None",
   sm: "Small",
   md: "Medium",
   lg: "Large",

@@ -5592,6 +5592,7 @@ function cardPanelShadowValue(design: DefaultFunnelDesign, token: string | undef
 function cardPanelRadiusValue(design: DefaultFunnelDesign, token: string | undefined): string {
   const p = design.cardPanel;
   switch (token) {
+    case "none": return "0";
     case "sm": return p.radiusSm;
     case "md": return p.radiusMd;
     case "xl": return p.radiusXl;

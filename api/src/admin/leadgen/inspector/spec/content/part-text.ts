@@ -90,7 +90,7 @@ export const bindings: Record<ControlId, Binding> = {
     clears: { None: boxFields, Role: boxFields },
   },
   "part-text/style/box-colour": textLookField("box_colour", {
-    ...boxOnly, colour: "theme-role", absentOption: "Automatic",
+    ...boxOnly, colour: "theme-role", absentOption: "Automatic", noneColour: true,
   }),
   "part-text/style/box-strength": textLookField("box_strength", {
     ...boxOnly, absentOption: "Light tint", valueMap: [{ option: "Solid", stored: "solid" }],

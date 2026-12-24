@@ -474,7 +474,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
 
   it("a refused value says its reason: the server names it per field, as for a pop-up that is too wide", async () => {
     const refusal = await admin.request(api + "/themes", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Wide pop-up", dyn: { popups: { width_desktop: 900 } } }) }, environment);
+      body: JSON.stringify({ name: "Wide pop-up", dyn: { popups: { width_desktop: 5000 } } }) }, environment);
     expect(refusal.status).toBe(400);
     expect(await refusal.clone().json()).toMatchObject({ error: "Validation failed" });
     const ui = await open();
@@ -482,7 +482,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     vi.spyOn(admin, "request").mockResolvedValueOnce(refusal);
     const { failed } = await ui.client.saveOwners();
     expect(failed).toHaveLength(1);
-    expect(failed[0]!.message).toContain("Enter a whole number between 280 and 720 pixels for the desktop width.");
+    expect(failed[0]!.message).toContain("Enter a whole number between 200 and 1600 pixels for the desktop width.");
     expect(failed[0]!.message).not.toContain("Validation failed");
   });
 

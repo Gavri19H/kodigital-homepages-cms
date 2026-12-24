@@ -1,3 +1,4 @@
+import { POPUP_WIDTH_PX } from "../../../../public/leadgen/dynamic/l7/theme-popups";
 import { LEADGEN_PERSONAS } from "../../../../ai/generators/image";
 import { DEFAULT_FRAME_TEMPLATE_ID, FRAME_TEMPLATES, HEADER_ROW_MIN_PX } from "../../../../public/leadgen/designs/frames";
 import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
@@ -249,7 +250,7 @@ const themeDetailBindings: Record<string, Binding> = {
   [popupTab + "backdrop-darkness"]: savedField("dyn.popups.backdrop", { absentOption: "", pruneEmpty: true, number: { min: 0, max: 90, step: 1 } }),
   [popupTab + "close-button"]: savedKey("K7b-27", { valueMap: choices({ None: "none", "× top right": "top_right" }) }),
   ...switchBindings,
-  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { absentOption: "", pruneEmpty: true, number: { min: 280, max: 720, step: 1 } }),
+  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { absentOption: "", pruneEmpty: true, number: { min: POPUP_WIDTH_PX.min, max: POPUP_WIDTH_PX.max, step: 1 } }),
   [popupTab + "sheet-font"]: savedField("dyn.popups.font", {
     absentOption: "Theme", pruneEmpty: true, valueMap: choices({ Lexend: "lexend", Roboto: "roboto", Poppins: "poppins" }),
   }),

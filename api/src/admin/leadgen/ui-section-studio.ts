@@ -2233,6 +2233,7 @@ const PANEL_SHADOW_LABELS: Record<(typeof LEADGEN_PANEL_SHADOWS)[number], string
   xl: "Extra large",
 };
 const PANEL_RADIUS_LABELS: Record<(typeof LEADGEN_PANEL_RADII)[number], string> = {
+  none: "None",
   sm: "Small",
   md: "Medium",
   lg: "Large",

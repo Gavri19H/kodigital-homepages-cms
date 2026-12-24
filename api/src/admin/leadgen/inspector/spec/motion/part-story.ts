@@ -1,3 +1,4 @@
+import { TEXT_SIZE_PX } from "../../../../../public/leadgen/components/typography";
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry, WidgetBinding } from "../../types";
@@ -26,6 +27,11 @@ function single(suffix: string, path: string, options: Record<string, string | n
   return { ...storyWidget(suffix, "single", owns), config: { mode: "single", path, options, clears } };
 }
 
+// R7-175 #7: a size of the person's own beside the named ones.
+function withPixels(binding: WidgetBinding): WidgetBinding {
+  return { ...binding, config: { ...binding.config, pixels: TEXT_SIZE_PX } };
+}
+
 function storyKey(id: string, valueMap: ValueMapEntry[], absentOption?: string): ScalarBinding {
   const key = KEYS_7A.find(def => def.id === id);
   if (!key || key.record !== "part-type:Story") throw new Error("Missing Story key " + id);
@@ -40,7 +46,7 @@ export const part: EntrySpecPart = {
     [slides]: { kind: "widget", widget: "r6-p08", owner: "part", forTypes: ["Story"],
       covers: [slides], owns: ["props.slides"], config: { mode: "story-rows" } },
     [entry + "/style/shows-progress-with"]: storyWidget("/style/shows-progress-with", "progress", ["props.story_bars", deck]),
-    [entry + "/style/text-size"]: single("/style/text-size", settings + ".text_size", { Large: "large", "Extra large": "extra_large" }),
+    [entry + "/style/text-size"]: withPixels(single("/style/text-size", settings + ".text_size", { Large: "large", "Extra large": "extra_large" })),
     [entry + "/animation/each-slide-stays"]: {
       kind: "scalar", owner: "part", forTypes: ["Story"], path: deck + ".autoplay_s", key: "existing:" + deck + ".autoplay_s",
       absentOption: "3", number: { min: 1, max: 30, step: 0.1 }, parent: { path: deck, value: { mode: "slides" } },

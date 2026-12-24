@@ -2,7 +2,7 @@
 // Register only the ids listed in ./m05-ids.ts, in that order.
 import { registerInspectorWidget } from "../../adapter";
 import { IDS } from "./m05-ids";
-import { CANVAS_DRAG_TYPES, CUSTOM_OPTION, EDGE_OPTION, PRESET_PX, WIDTH_PRESETS, WIDTH_PX, WIDTH_WIDGET_ID } from "../../spec/std/M05";
+import { CANVAS_DRAG_TYPES, COLUMN_PATHS, CUSTOM_OPTION, EDGE_OPTION, PRESET_PX, WIDTH_PRESETS, WIDTH_PX, WIDTH_WIDGET_ID } from "../../spec/std/M05";
 
 if (IDS[0] !== WIDTH_WIDGET_ID) throw new Error("widgets/r6/m05-ids.ts must list " + WIDTH_WIDGET_ID + " first");
 
@@ -23,6 +23,7 @@ registerInspectorWidget({
   var M05_PRESET_PX = ${JSON.stringify(PRESET_PX)};
   var M05_CUSTOM = ${JSON.stringify(CUSTOM_OPTION)};
   var M05_EDGE = ${JSON.stringify(EDGE_OPTION)};
+  var M05_COLUMN = ${JSON.stringify(COLUMN_PATHS)};
   function m05Same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   function m05Custom(width) {
     return width !== null && typeof width === 'object' && typeof width.custom_px === 'number' ? width.custom_px : null;
@@ -193,6 +194,7 @@ registerInspectorWidget({
       view.width = view.loaded = width === undefined ? undefined : cloneRecord(width);
       view.nodeSeen = width === undefined ? undefined : cloneRecord(width);
       view.edge = view.loadedEdge = view.edgePath ? readPath(record, view.edgePath) : undefined;
+      view.column = M05_COLUMN.map(function (path) { return readPath(record, path); });
       view.loadedOnce = true;
       m05Draw(slot);
       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
@@ -204,7 +206,15 @@ registerInspectorWidget({
     collect: function (scratch, slot) {
       var view = slot.r6m05;
       if (!m05Same(view.width, view.loaded)) writePath(scratch, view.path, view.width);
-      if (view.edgePath && !m05Same(view.edge, view.loadedEdge)) writePath(scratch, view.edgePath, view.edge);
+      if (view.edgePath && !m05Same(view.edge, view.loadedEdge)) {
+        writePath(scratch, view.edgePath, view.edge);
+        // R7-175 #9: a column width is drawn before Edge to edge (l2/media.ts), so a kept one would hide this pick.
+        // One picked after it, in the same visit, stays.
+        if (view.edge) M05_COLUMN.forEach(function (path, i) {
+          var now = readPath(scratch, path);
+          if (now !== undefined && m05Same(now, view.column[i])) writePath(scratch, path, undefined);
+        });
+      }
     }
   });`,
   },

@@ -1,6 +1,7 @@
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
 import { renderInspectorV2 } from "./engine";
+import { spec as themeSpec } from "./spec/screens-theme";
 import type { InspectorContext } from "./types";
 
 // C2 screen hosts (ENGINE-EXT §2 C2): a page renders catalogue SCREEN entries with
@@ -195,12 +196,29 @@ export function screenHostScript(inStudio: boolean): string {
 // PATCH shallow-merges each group (themes-handlers.ts validateThemeBody); send only the
 // groups the edited paths touch, with explicit nulls for fields the edit removed.
 export function savedThemeProviderScript(themeId: string): string {
+  // R7-175 #10: the refusal names stored paths; its reason belongs at the control that holds the path.
+  const controls = Object.fromEntries(Object.entries(themeSpec.bindings).flatMap(([id, binding]) =>
+    binding.kind === "scalar" && binding.owner === "theme" && binding.path.startsWith("dyn.") ? [[binding.path, id]] : []));
   return `
 (function () {
   var inspector = window.__LG_INSPECTOR__;
   if (!inspector || !inspector.records) return;
   var url = '/api/admin/leadgen/themes/' + encodeURIComponent(${JSON.stringify(themeId).replace(/</g, "\\u003c")});
   var loaded = null;
+  var controls = ${JSON.stringify(controls)};
+  function showReasons(reasons) {
+    Array.prototype.forEach.call(document.querySelectorAll ? document.querySelectorAll('[data-insp-refused]') : [], function (line) { line.parentNode.removeChild(line); });
+    Object.keys(reasons || {}).forEach(function (path) {
+      var field = own(controls, path) && document.querySelector('[data-insp-control="' + controls[path] + '"]');
+      if (!field) return;
+      var line = document.createElement('p');
+      line.className = 'form-help';
+      line.setAttribute('role', 'alert');
+      line.setAttribute('data-insp-refused', '');
+      line.textContent = reasons[path];
+      field.appendChild(line);
+    });
+  }
   function own(object, key) { return object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key); }
   function request(options) {
     return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, options || {}))
@@ -210,6 +228,7 @@ export function savedThemeProviderScript(themeId: string): string {
           try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
           // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
           var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
+          if (options) showReasons(reply.ok ? null : body && body.fields);
           if (!reply.ok) throw new Error(reasons || (body && body.error) || ('HTTP ' + reply.status));
           return body;
         });
