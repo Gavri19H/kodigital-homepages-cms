@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../../templates/layout";
 import { vaultList } from "../../../../leadgen/dyn-vault";
-import { PRODUCT_OFFER_KEY_SLOTS, productOfferKeyName, type OfferDoc } from "../../../../public/leadgen/dynamic/l8/model";
+import { isOwnKey, OWN_KEY_NOTE, PRODUCT_OFFER_KEY_SLOTS, productOfferKeyName, type OfferDoc } from "../../../../public/leadgen/dynamic/l8/model";
 import type { OfferControls } from "./ui-offers";
 
 export async function renderOfferKeys(db: D1Database, { id, provider, mode }: OfferDoc, ui: OfferControls): Promise<string> {
@@ -9,12 +9,13 @@ export async function renderOfferKeys(db: D1Database, { id, provider, mode }: Of
 
   const keys = await vaultList(db, { kind: "product_offer", id });
   const rows = PRODUCT_OFFER_KEY_SLOTS[provider].map(({ slot, label }) => {
-    const name = productOfferKeyName(provider, slot);
+    const name = productOfferKeyName(provider, slot), own = isOwnKey(slot);
     const info = keys.find(entry => entry.name === name);
     const status = info?.last4 ? `Set · ends in ${info.last4} · updated ${info.updated_at}` : info ? "Set" : "Not set";
     return `<div class="l8-entry" data-l8-key="${name}">
       <label class="form-group"><span class="form-label">${escapeHtml(label)} (${mode})</span>
-        <input class="form-input" type="password" autocomplete="off" spellcheck="false"></label>
+        <input class="form-input" type="password" autocomplete="off" spellcheck="false"${own ? ` aria-describedby="l8-own-${name}"` : ""}></label>${own ? `
+      <p class="form-help" id="l8-own-${name}" data-own-key>${OWN_KEY_NOTE}</p>` : ""}
       <p data-l8-key-status role="status">${escapeHtml(status)}</p>
       <div class="l8-actions">${ui.button("Save key", "save-key")}${ui.button("Remove key", "remove-key")}</div>
     </div>`;
