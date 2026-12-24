@@ -170,7 +170,7 @@ describe("OL-07 a pixel name or address that can never work is refused", () => {
   const area = (connector: Connector): ConnectorsArea => ({ v: 1, connectors: [connector], plan: [] });
 
   // client/pixels.ts customPixel never takes a name the page already has.
-  it.each(["fetch", "name", "event", "status", "history", "crypto", "onload", "JSON", "Image", "Map", "toString", "undefined", "__LG_DYN__"])(
+  it.each(["fetch", "name", "event", "status", "history", "crypto", "onload", "when", "JSON", "Image", "Map", "toString", "undefined", "__LG_DYN__"])(
     "refuses the taken name %s with the connection and the name in the message, and stores nothing", async global => {
       const response = await save(area(custom({ global })));
       expect(response.status).toBe(400);
@@ -204,7 +204,7 @@ describe("OL-07 a pixel name or address that can never work is refused", () => {
       expect(validateConnectorsForSave(area({ id: randomUUID(), name: key, kind: "pixel",
         pixel: { preset: key, script_url: PIXEL_PRESETS[key].script_url, pixel_id: "PX_1", call: PIXEL_PRESETS[key].call } })), key).toEqual([]);
     }
-    for (const global of ["myq", "_hsq", "Intercom", "$zopim", "onesignal"]) expect(validateConnectorsForSave(area(custom({ global }))), global).toEqual([]);
+    for (const global of ["myq", "_hsq", "Intercom", "$zopim", "onesignal", "Report"]) expect(validateConnectorsForSave(area(custom({ global }))), global).toEqual([]);
     expect(validateConnectorsForSave(area(custom({ script_url: "http://localhost:8787/tag.js" })))).toEqual([]);
     expect(validateConnectorsArea(area(custom({ global: "fetch" })))).toEqual([]);
   });
