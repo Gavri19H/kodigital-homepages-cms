@@ -98,7 +98,9 @@ describe("dynamic section storage and copy actions", () => {
     await markNewerEngine(sqlite, other.public_id); // CR-S2-8: the second funnel places the same pop-up screen
     await json("PUT", `/variants/${other.variants[0]!.id}`, { pages: [{ slots: [{ kind: "fixed", section_id: a.id }] }] });
     const put = sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at) VALUES (?, ?, ?, ?)");
-    put.run(quote.id, "variables", '{"items":[1]}', "2026-12-01");
+    // A real record with a spelling of its own: this fixture held a made-up one ({"items":[1]}) that the visitor's page can't read either, and
+    // since 24 December a copy is refused when the stored values can't be understood. What is expected of the copy is unchanged.
+    put.run(quote.id, "variables", '{ "v":1, "calcs":[], "timers":[], "samples":{"ready:visitor_city":"Lyon"} }', "2026-12-01");
     put.run(quote.id, "flow", '{"enabled":false}', "2026-12-02");
     return { quote, variant, a, b, shared };
   }
