@@ -35,7 +35,7 @@ import {
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
 import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
-import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookCssOptions, type Looks } from "../../public/leadgen/look/index";
 import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
@@ -2790,9 +2790,10 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // parts alone did. `visitorSheet`: this css already carries the newer-engine visitor page's own dyn sheet (serve.ts
 // dynamicPageCss: its role colours inside dynThemeCss, its packs' rules, its looks), so the framed preview
 // adds only the draft's pack rules in the inspector. Standalone canvases supply their own looks here.
+type LookSheetPlace = Required<Pick<LookCssOptions, "place" | "reduce">>;
 function previewDynRoleCss(
   nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector: boolean, page: PreviewPageEngine,
-  looks?: { levels: LookLevels; parts: LeadgenComponentNode[]; design: EffectiveTokens["design"] }, visitorSheet = false,
+  looks?: { levels: LookLevels; parts: LeadgenComponentNode[]; design: EffectiveTokens["design"]; at: LookSheetPlace }, visitorSheet = false,
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
@@ -2801,9 +2802,9 @@ function previewDynRoleCss(
   const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) +
     (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
   if (!looks) return css;
-  const { levels, parts, design } = looks;
-  return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design })) +
-    partLookSheet(LOOK_SCOPE, parts, design.breakpoints, { design, levels });
+  const { levels, parts, design, at } = looks;
+  return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design, ...at })) +
+    partLookSheet(LOOK_SCOPE, parts, design.breakpoints, { design, levels, ...at });
 }
 
 async function previewRuntimeScripts(
@@ -3172,6 +3173,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let rendered: string;
   let componentCount: number;
   // Still previews may prune parts against sample answers. In Play the next answer can reveal them.
+  // RQ-P04-32: what a look writer may know about this drawing. Only the canvas names its picture_quote (ui-section-studio.ts studioCanvasDraftFetch).
+  const at: LookSheetPlace = { place: body.runtime === true ? "play" : body.picture_quote !== undefined ? "canvas" : "preview",
+    reduce: sectionCtx.preview.theme?.motion?.reduce !== false };
   const interactivePlay = sectionCtx.preview.runtime && body["play_screen"] === true;
   if (hasAnswerBasis || sim.state === "dependency") {
     const normalized = normalizeAnswers(content, mergedRawAnswers as LeadgenRawAnswers);
@@ -3348,7 +3352,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...liveConfig, header: projectedHeader } : liveConfig,
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign, { ...levels, parts: [] }, undefined, pageEngine.marker) : "";
+      frame.funnelDyn, renderDesign, { ...levels, parts: [], place: at.place }, undefined, pageEngine.marker) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
@@ -3359,7 +3363,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           undefined, framePageDyn)) +
         // Write header and draft looks once, together, after the draft pack's pin rules.
         (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
-          renderDesign.breakpoints, { design: renderDesign, levels }) : "") +
+          renderDesign.breakpoints, { design: renderDesign, levels, ...at }) : "") +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
@@ -3409,7 +3413,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       answerMediaPreviewCss(renderNodes, !inspector && !dynPage, unitDesign, sectionCtx.preview.theme,
         inspector ? pickedTick(levels.saved, levels.funnel) : undefined) +
       previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, pageEngine, inspector
-        ? { levels, parts: lookNodes, design: unitDesign }
+        ? { levels, parts: lookNodes, design: unitDesign, at }
         : undefined) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
@@ -3519,7 +3523,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
       ? dynamicPageCss(previewConfig, pickedThemeRecord,
-        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, { ...levels, parts: renderNodes },
+        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, { ...levels, parts: renderNodes, place: at.place },
         drawn ? [{ nodes: renderNodes, answers: drawn.components }] : undefined, themeEngineMarker)
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
