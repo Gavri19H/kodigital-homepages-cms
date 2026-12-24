@@ -76,7 +76,9 @@ async function studio() {
   await page.getByText("1 funnel").first().waitFor({ state: "attached" });
   return { page, id, section: async () => JSON.parse((await editor.call("GET", `/sections/${id}`)).text),
     patch: async (body: object) => { const res = await editor.call("PATCH", `/sections/${id}`, body); expect(res.status, res.text).toBe(200); },
-    move: async () => (await find())!.evaluate(el => (el as unknown as { click(): void }).click()),
+    // Pressed as a person does it. A script's click has no pointer: the canvas can't hold back its next drawing for it, and
+    // the click went to a button that had just been replaced (seen in 7 and 8 of the cases on a slow machine, 24 December).
+    move: async () => { await (await find())!.click(); },
     note: () => page.locator("[data-studio-drop-refusal]").innerText(),
     async headline(value: string) {
       await page.locator("#lg-section-headline").fill(value);
