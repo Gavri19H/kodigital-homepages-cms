@@ -581,7 +581,7 @@ interface DomWindow {
     querySelector(selector: string): DomEl | null;
     createElement(tag: string): DomEl;
     elementFromPoint(x: number, y: number): DomEl | null;
-    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string } } | null }[];
+    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number } } | null }[];
   };
   getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
   setTimeout(run: () => void, ms: number): unknown;
@@ -1180,8 +1180,10 @@ export function measureInPage(arg: MeasureArg): Measured[] {
 export function settleInPage(ms: number): Promise<void> {
   const w = globalThis as unknown as DomWindow;
   const running = w.document.getAnimations().filter(a => {
-    const end = a.effect?.getComputedTiming().endTime;
-    return typeof end === "number" && Number.isFinite(end);
+    const time = a.effect?.getComputedTiming();
+    // One that starts only after the limit (the page's 10 s failsafe) can't change anything we measure: don't wait for it.
+    if (Number(time?.delay ?? 0) >= ms) return false;
+    return typeof time?.endTime === "number" && Number.isFinite(time.endTime);
   });
   return Promise.race([
     Promise.all(running.map(a => a.finished.catch(() => undefined))).then(() => undefined),
