@@ -33,7 +33,7 @@ import {
 // the SAME serve-owned pieces as the live /lg frame path and the variant
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
-import { DYN_DIMMED_BUTTON_CSS, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
+import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -2667,8 +2667,8 @@ export async function loadPreviewHeader(
 // the section's answer claims and positional ids, even across different slots.
 export function renderPreviewHeader(
   section: LeadgenSectionRow, slots: HeaderArea["slots"], tokens: EffectiveTokens, branding?: SiteBranding | null,
+  nodes = parseSectionComponents(section.content_json),
 ) {
-  const nodes = parseSectionComponents(section.content_json);
   const partId = sectionDynPartId(nodes);
   const answerKeyClaims = collectAnswerKeyClaims(nodes);
   const ctx: LeadgenSectionRenderCtx = {
@@ -2765,8 +2765,8 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // R-h′: the page's engine, over its screens and inputs with the draft's parts beside them, so a newer-engine page draws
 // an unsaved part look; usesDynamic only adds up, so a classic page (and a standalone preview) decides as the draft
 // parts alone did. `visitorSheet`: this css already carries the newer-engine visitor page's own dyn sheet (serve.ts
-// dynamicPageCss: its role colours inside dynThemeCss, its packs' rules, its looks), so the preview adds what that sheet
-// draws for the parts, over the draft's: their packs' rules (in the inspector) and their look sheet.
+// dynamicPageCss: its role colours inside dynThemeCss, its packs' rules, its looks), so the framed preview
+// adds only the draft's pack rules in the inspector. Standalone canvases supply their own looks here.
 function previewDynRoleCss(
   nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector: boolean, page: PreviewPageEngine,
   looks?: { levels: LookLevels; parts: LeadgenComponentNode[]; design: EffectiveTokens["design"] }, visitorSheet = false,
@@ -3073,6 +3073,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const levels = { saved: theme?.looks, funnel: pageFrame?.funnelLooks, theme, funnelTheme: pageFrame?.funnelTheme };
   const lookNodes = dynPage || (frame === null && inspector) ? nodesWithOldLooks(nodes, levels) : nodes;
   let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
+  let headerNodes: LeadgenComponentNode[] = [];
   let projectedHeader: LeadgenPublicConfig["header"];
   if (framePageDyn && frame?.composition?.frame.header.enabled && frame.headerSource && header?.[0]) {
     const tokens = themeTokens ?? frame.composition.effectiveTokens;
@@ -3091,7 +3092,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       { themeDyn: pageEngine.themeDyn, framePacks: framePacks.length, headerEnabled: true }, pageEngine.marker).header;
     if (projectedHeader) {
       const { slots } = projectedHeader;
-      headerSlots = withPlainMediaUrls(() => renderPreviewHeader(section, slots, tokens, frame.branding));
+      headerNodes = parseSectionComponents(section.content_json);
+      headerSlots = withPlainMediaUrls(() => renderPreviewHeader(section, slots, tokens, frame.branding, headerNodes));
     }
   }
   const draftInHeader = editingHeader && !!projectedHeader;
@@ -3298,14 +3300,12 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const liveConfig = frame.liveConfig ?? ({ sections: [] } as unknown as LeadgenPublicConfig);
     // C-37: the funnel's own dyn group never makes a page dynamic by itself (serve.ts renderFunnelShell). dynPage and
     // framePacks: decided above (S2-B2), over the same inputs.
-    // P15 A1: the canvas draws the same #lg-dyn-theme sheet a visitor's dynamic page loads (serve.ts dynamicPageCss):
-    // saved-theme toast, motion, button corners, Stays for and link colour. A classic page gets nothing new.
+    // P15 A1: use the visitor's dynamic theme sheet, deferring part looks until after the draft packs.
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
     const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...liveConfig, header: projectedHeader } : liveConfig,
-      theme ?? null,
-      canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
+      theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign, levels, undefined, pageEngine.marker) : "";
+      frame.funnelDyn, renderDesign, { ...levels, parts: [] }, undefined, pageEngine.marker) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
@@ -3313,7 +3313,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
         (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
-          dynPage ? { levels, parts: lookNodes, design: renderDesign } : undefined, framePageDyn)) +
+          undefined, framePageDyn)) +
+        // Write header and draft looks once, together, after the draft pack's pin rules.
+        (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
+          renderDesign.breakpoints, { design: renderDesign, levels }) : "") +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
       desktop: drawn,
       mobile: drawn,
@@ -3469,7 +3472,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")
       ? dynamicPageCss(previewConfig, pickedThemeRecord,
-        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, levels,
+        themeTokens?.roles ?? resolveTokens(design).roles, [], "", pickedFunnelDyn, unitDesign, { ...levels, parts: renderNodes },
         drawn ? [{ nodes: renderNodes, answers: drawn.components }] : undefined, themeEngineMarker)
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
