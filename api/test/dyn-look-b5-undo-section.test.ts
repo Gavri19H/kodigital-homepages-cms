@@ -77,3 +77,34 @@ it("the undo header alone, without the version it goes back from, saves as any o
   expect(reply.status).toBe(200);
   expect(JSON.parse(stored(SEC.c)).components[0].look).toEqual({ headline: { "text.size": 31 } });
 });
+
+// Every old size of a part: each has a look of the same name, and the undo used to store that instead.
+const OLD = { size: { height: "large", width: "l" }, corners: "rounded" };
+it.each([
+  ["a button's height and corners", { type: "ContinueButton", props: { label: "Continue" }, design_overrides: { size: { height: "large" }, corners: "rounded" } }, "button", { "size.min_height": 48, "box.corners.all": 3 }],
+  ["an e-mail box's height, width and corners", { type: "EmailInputQuestion", internal_field: "mail", answer_type: "string", design_overrides: OLD }, "input", { "size.min_height": 48, "box.corners.all": 3 }],
+  ["an answer list's height, width and corners", { type: "ButtonAnswerGroup", internal_field: "kind", answer_type: "enum", choices: [{ label: "One", value: "one", analytics_id: "one" }, { label: "Two", value: "two", analytics_id: "two" }], design_overrides: OLD }, "answer_card", { "size.min_height": 48, "box.corners.all": 3 }],
+] as [string, Record<string, any>, string, Record<string, unknown>][])("%s come back in their own form, each beside a look stored before", async (_, part, role, changes) => {
+  for (const look of [undefined, { [role]: { "text.weight": 700 } }]) {
+    const node = { ...part, id: "sa1", question_id: "sa1", ...(look && { look }) };
+    db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: [node] }), SEC.a);
+    const was = stored(SEC.a);
+    let writes = 0, between = was;
+    const change = { scope: "part", targetId: SEC.a, part: { partType: part.type, partIndex: 0 }, role, changes } as LookChange;
+    const result = await saveLooks([change, size(SEC.b)], { scope: "part", admin: ADMIN, async fetch(input, init) {
+      if (init?.method === "GET") return send(input, init);
+      if (++writes === 2) { between = stored(SEC.a); return new Response("{}", { status: 409 }); }
+      return send(input, init);
+    } });
+    expect(between, "the first save was stored: " + JSON.stringify(result)).not.toBe(was);
+    expect(stored(SEC.a)).toBe(was);
+    expect(result).toMatchObject({ written: [], conflict: { restored: 1 } });
+  }
+});
+
+it("a second save of the same change after the undo stores it once", async () => {
+  await save();
+  const result = await saveLooks([size(SEC.a), size(SEC.b)], { scope: "part", admin: ADMIN, fetch: send });
+  expect(result.ok, JSON.stringify(result)).toBe(true);
+  expect([SEC.a, SEC.b].map(id => JSON.parse(stored(id)).components[0].look)).toEqual([{ headline: { "text.size": 24 } }, { headline: { "text.size": 24 } }]);
+});
