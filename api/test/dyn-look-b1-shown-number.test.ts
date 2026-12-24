@@ -1,4 +1,4 @@
-// S0, 24 Dec (REQUESTS 3238): a number box of the page frame shows what the page draws. A funnel's own number wins, then
+// A number box of the page frame shows what the page draws. A funnel's own number wins, then
 // the saved theme's, then the page template's; a theme that sets the same thing in another way leaves the box empty.
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { savedThemeSample } from "../src/admin/leadgen/inspector/conformance";
