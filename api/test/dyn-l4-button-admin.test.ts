@@ -26,8 +26,8 @@ const noPrices = "No price lists found — add an extra price list to the produc
 type Button = { type?: string; children?: Button[]; props?: { label?: string; dyn?: { button_action?: ButtonAction; sibling?: boolean } } };
 type Handler = (node: Button, root: MiniNode) => void;
 
-function studio(search = "") {
-  const { html, script } = definition();
+function studio(search = "", full = false) {
+  const { html, script: older, v2Script } = definition(), script = full ? v2Script! : older;
   const document = miniDocument(`<body><select data-frame-pick-quote>
     <option value=""></option><option value="preview">Preview</option></select>
     <main><div data-dyn-group="button_action">${html()}</div></main></body>`);
@@ -207,6 +207,16 @@ it("explains why another plain Continue is hidden and clears the notice when its
   ui.collect(second);
   expect(note.hidden).toBe(true);
   expect(second.props!.dyn!.button_action).toEqual({ do: "skip" });
+});
+
+it("says nothing about being hidden on the only or first button when the panel holds a copy of it", () => {
+  const ui = studio("", true);
+  ui.state.content.components = [{ type: "ContinueButton", question_id: "one" }, { type: "ContinueButton", question_id: "two" }] as Button[];
+  const note = ui.root.querySelector("[data-l4-extra-continue]")!;
+  ui.populate({ type: "ContinueButton", question_id: "one" } as Button);
+  expect(note.hidden).toBe(true);
+  ui.populate({ type: "ContinueButton", question_id: "two" } as Button);
+  expect(note.hidden).toBe(false);
 });
 
 it.each([false, true])("M3 rejects an invalid inspector link on Save with a previously valid link of %s", async savedLink => {
