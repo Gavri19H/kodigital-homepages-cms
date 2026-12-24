@@ -3,12 +3,12 @@
 import { buildSectionFacts } from "../../../../../analytics/leadgen-enrich";
 import { flattenComponents, type LeadgenComponentNode } from "../../../components/content-schema";
 import { parseSectionComponents } from "../../../config-dto";
+import { personalAddressCleaner } from "../../../personal-address";
 import { answerRefNames } from "../../l1/answer-key";
 import { readL1Settings, type L1Calc } from "../../l1/area";
 import { projectPopups } from "../../l7/popups-model";
 import type { Cell, CellField, Connector, ConnectorsArea } from "../shared/model";
 import { isGoogleAnalytics, isGoogleHash } from "../shared/google";
-import { addressForGoogle } from "./address";
 import type { EventContext } from "./build";
 
 const CALC_FIELD = "dyn:l1:calc_";
@@ -113,25 +113,27 @@ export function personalParameters(flow: string | null, values: PersonalValues |
       ? [row.param.toLowerCase()] : []);
 }
 
-function cleaned(value: unknown, filled: ReadonlySet<string>): unknown {
-  if (typeof value === "string") return /^https?:/i.test(value) ? addressForGoogle(value, filled) : value;
+type Clean = (address: string) => string;
+
+function cleaned(value: unknown, clean: Clean): unknown {
+  if (typeof value === "string") return /^https?:/i.test(value) ? clean(value) : value;
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map(item => cleaned(item, filled));
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleaned(item, filled)]));
+  if (Array.isArray(value)) return value.map(item => cleaned(item, clean));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleaned(item, clean)]));
 }
 
-/** The event as Google Analytics may have it: every address in it without its personal parameters. */
+/** The event as a partner may have it: the page address and where the visitor came from without their personal parameters
+ *  (S0-0193). For Google Analytics every other address in it too. */
 export function withoutPersonalAddresses(connector: Connector, ctx: EventContext, parameters: readonly string[] = []): EventContext {
-  if (!isGoogleAnalytics(connector)) return ctx;
-  const filled = new Set(parameters);
-  const values = cleaned(ctx.values, filled) as EventContext["values"];
+  const clean = personalAddressCleaner(parameters), google = isGoogleAnalytics(connector);
+  const values = (google ? cleaned(ctx.values, clean) : { ...ctx.values }) as EventContext["values"];
   for (const ref of ["ready:page_url", "ready:referrer"]) {
     const value = values[ref];
-    if (typeof value === "string") values[ref] = addressForGoogle(value, filled);
+    if (typeof value === "string") values[ref] = clean(value);
   }
   const { url, referrer } = ctx.page;
   return {
-    ...ctx, values, envelope: { ...ctx.envelope, props: cleaned(ctx.envelope.props, filled) as typeof ctx.envelope.props },
-    page: { ...ctx.page, ...(url !== undefined && { url: addressForGoogle(url, filled) }), ...(referrer !== undefined && { referrer: addressForGoogle(referrer, filled) }) },
+    ...ctx, values, ...(google && { envelope: { ...ctx.envelope, props: cleaned(ctx.envelope.props, clean) as typeof ctx.envelope.props } }),
+    page: { ...ctx.page, ...(url !== undefined && { url: clean(url) }), ...(referrer !== undefined && { referrer: clean(referrer) }) },
   };
 }

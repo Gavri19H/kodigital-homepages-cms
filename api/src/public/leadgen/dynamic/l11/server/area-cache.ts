@@ -6,7 +6,7 @@ interface LoadedArea {
   quoteId: number;
   area: ConnectorsArea;
   testAll: boolean;
-  /** Only where Google Analytics is connected; null when the screens could not be read. */
+  /** Only where Google Analytics is connected or links fill answers; null when the screens could not be read. */
   personal?: PersonalValues | null;
   personalParameters?: string[];
 }
@@ -63,11 +63,12 @@ export async function loadConnectorsArea(db: D1Database, quotePublicId: string):
       cache.delete(quotePublicId);
       return null;
     }
-    const google = usesGoogleAnalytics(area as ConnectorsArea);
-    const personal = google ? await loadPersonalValues(db, row.id).catch(() => null) : null;
+    // With no screens read (null) this names every link parameter that fills an answer.
+    const reads = usesGoogleAnalytics(area as ConnectorsArea) || personalParameters(row.flow_json, null).length > 0;
+    const personal = reads ? await loadPersonalValues(db, row.id).catch(() => null) : null;
     const loaded = {
       quoteId: row.id, area: area as ConnectorsArea, testAll: marksEveryVisit(row.flow_json),
-      ...(google && { personal, personalParameters: personalParameters(row.flow_json, personal) }),
+      ...(reads && { personal, personalParameters: personalParameters(row.flow_json, personal) }),
     };
     // Two concurrent misses can have loaded the same quote.
     cache.delete(quotePublicId);
