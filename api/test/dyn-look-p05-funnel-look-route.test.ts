@@ -238,6 +238,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
   });
 
   describe("the save", () => {
+    let third: string; // a funnel of another quote that shows another section
+    beforeAll(async () => {
+      const made = (await send("POST", "/quotes", { ...fixture().quote as Obj, quote_name: "P05 one more quote" })).funnels[0];
+      third = made.public_id;
+      await newer(third);
+      await send("PUT", `/variants/${made.variants[0].public_id}`, { pages: [{ name: "one", slots: [{ kind: "fixed", section_id: editor.ids.sections["part-phone"] }] }] });
+    }, TIMEOUT);
+    afterAll(() => editor.db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id IN (SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?)").run(third));
     const press = (body: Obj) => admin.request(ROUTE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, env(editor.db));
     const funnelLooks = (id: string) => JSON.parse(sql("SELECT theme_json AS j FROM leadgen_funnels WHERE public_id = ?", id)[0]!.j ?? "{}").looks;
     const partLooks = () => JSON.parse(sql("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'part_looks'", quote.id)[0]?.json ?? "{}");
@@ -291,13 +299,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
       expect(await everything() === before, "nothing is stored").toBe(true);
     });
     // (2) Someone else saves between the plan of the press and its first write.
-    it.each(["the open funnel", "another funnel", "the section", "the quote's old store"])("somebody saves %s meanwhile: a conflict, and their value stays", async what => {
+    it.each(["the open funnel", "another funnel", "the section", "the quote's old store", "the section into one more funnel"])("somebody saves %s meanwhile: a conflict, and their value stays", async what => {
       looksOf(second, { input: { [KEY]: "brand_primary" } });
       const body = email({ save: true }), id = editor.ids.sections["part-email"]!;
+      const elsewhere = what.includes("one more funnel") && sql(`SELECT p.id FROM leadgen_funnel_variant_sections p JOIN leadgen_funnel_variants v ON v.id = p.variant_id
+        JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? LIMIT 1`, third)[0]!.id;
       const theirs = () => {
         if (what === "the open funnel") looksOf(first, { input: { [KEY]: "error" } });
         else if (what === "another funnel") looksOf(second, { input: { [KEY]: "error" } });
         else if (what === "the section") { const node = structuredClone(editor.part("part-email")); put(node, BORDER, "error"); editor.setPart("part-email", node); }
+        else if (elsewhere) editor.db.prepare("UPDATE leadgen_funnel_variant_sections SET section_id = (SELECT id FROM leadgen_sections WHERE public_id = ?) WHERE id = ?").run(id, elsewhere);
         else oldStore({ "part-email": { [BORDER]: "error" } });
       };
       let planned = false, after = "";

@@ -66,13 +66,13 @@ export const funnelLookRoute: DynAdminRoute = {
     // which belongs to the quote and so to each of its funnels.
     const { affectedFunnels } = await import("../../look/engine-guard");
     const placed = await affectedFunnels(c.env.DB, { sections: [section] });
-    const showing = async () => (await c.env.DB.prepare(`SELECT * FROM (SELECT id, quote_id, theme_json,
+    const showing = async (places: readonly number[]) => (await c.env.DB.prepare(`SELECT * FROM (SELECT id, quote_id, theme_json,
         id IN (SELECT value FROM json_each(?1)) OR quote_id IN (
           SELECT quote_id FROM leadgen_dyn_quote_settings WHERE area <> ?2 AND instr(json, ?3) > 0) AS shows
       FROM leadgen_funnels) WHERE quote_id = ?4 OR shows`)
-      .bind(JSON.stringify(placed), PART_LOOKS_AREA, JSON.stringify(section.public_id), funnel.quote_id)
+      .bind(JSON.stringify(places), PART_LOOKS_AREA, JSON.stringify(section.public_id), funnel.quote_id)
       .all<{ id: number; quote_id: number; theme_json: string | null; shows: number }>()).results;
-    const funnels = await showing();
+    const funnels = await showing(placed);
     if (!funnels.some(f => f.id === funnel.id && f.shows)) return c.json({ error: "This funnel does not use this section." }, 400);
     const others = funnels.filter(f => f.id !== funnel.id);
     const quote = await quoteRow(c.env.DB, String(funnel.quote_id));
@@ -101,7 +101,7 @@ export const funnelLookRoute: DynAdminRoute = {
     const moved = async () => {
       if (checked) return false;
       checked = true;
-      const [now, stored, old] = await Promise.all([showing(), resolveSectionRow(c.env.DB, sectionRef), quoteRow(c.env.DB, String(funnel.quote_id))]);
+      const [now, stored, old] = await Promise.all([affectedFunnels(c.env.DB, { sections: [section] }).then(showing), resolveSectionRow(c.env.DB, sectionRef), quoteRow(c.env.DB, String(funnel.quote_id))]);
       return JSON.stringify([now, stored?.content_json, old?.json]) !== planned;
     };
     const done = await saveLooks(save.changes, {
