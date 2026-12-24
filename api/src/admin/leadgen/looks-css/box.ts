@@ -113,20 +113,22 @@ save.addEventListener('click', function () {
   var text = String(area.value == null ? '' : area.value);
   save.disabled = true;
   status.textContent = 'Saving…';
-  var tries = 0;
+  var tries = 0, kept = text.trim() === '' ? '' : text; // spaces alone are stored as no styling
   function attempt() {
-    return plan({ customStyling: text.trim() === '' ? null : text }).then(function (reply) {
+    return plan({ customStyling: kept || null }).then(function (reply) {
       if (!reply || !Array.isArray(reply.requests)) throw lost();
       // The box holds one text: somebody else's newer one is said once, and the next Save knowingly keeps this one.
       var now = typeof reply.customStyling === 'string' ? reply.customStyling : '';
-      if (Object.prototype.hasOwnProperty.call(reply, 'customStyling') && now !== seen && now !== text && now !== sent) {
+      if (Object.prototype.hasOwnProperty.call(reply, 'customStyling') && now !== seen && now !== kept && now !== sent) {
         seen = now;
         var clash = new Error('Someone else changed this setting. Save again to use yours.');
         clash.refused = true;
         throw clash;
       }
       return sendAll(reply.requests).catch(function (error) {
-        if (error.stale && tries++ < 3) return attempt(); // saved in between: look again
+        if (!error.stale) throw error;
+        if (tries++ < 3) return attempt(); // saved in between: look again
+        error.message = 'Something else was saved here at the same moment, so nothing was stored. Save again.';
         throw error;
       });
     });
@@ -134,13 +136,14 @@ save.addEventListener('click', function () {
   attempt()
     .then(function () {
       save.disabled = false;
-      stored = seen = text;
+      stored = text;
+      seen = kept;
       sent = undefined;
       status.textContent = area.value === text ? 'Saved.' : 'Saved, but not what you typed since. Save again to keep it.';
     })
     .catch(function (error) {
       save.disabled = false;
-      if (!error.refused) { stored = null; sent = text; }
+      if (!error.refused) { stored = null; sent = kept; }
       status.textContent = error.message;
     });
 });`,

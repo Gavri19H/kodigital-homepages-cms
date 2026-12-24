@@ -240,6 +240,25 @@ describe.each(["funnel", "theme"] as const)("two windows on the styling of a %s"
     const now = (await send("POST", "/looks/plan", { scope, targetId, role: "headline" })).values;
     expect([await stored(), now["text.size"]]).toEqual(["a{color:blue}", 33]);
   });
+  it("spaces only, then a text: one person alone is never told about somebody else", async () => {
+    const a = await box();
+    expect(await a.save("   ")).toBe("Saved.");
+    expect(await stored()).toBe(null);
+    expect(await a.save("a{color:red}")).toBe("Saved.");
+    expect(await a.save("  \n ")).toBe("Saved.");
+    lose = true;
+    expect(await a.save(" ")).toMatch(/^No answer from the server/);
+    expect(await a.save("a{color:blue}")).toBe("Saved.");
+  });
+  it("other settings are saved at every single try: the words don't send the person to a reload, which would lose the text", async () => {
+    const a = await box();
+    let size = 20;
+    const looks = async () => { const body = { looks: { headline: { "text.size": size++ } } }; await (scope === "funnel" ? send("PUT", `/funnels/${targetId}/theme`, body) : send("PATCH", `/themes/${targetId}`, body)); between = looks; };
+    between = looks;
+    expect(await a.save("a{color:red}")).toBe("Something else was saved here at the same moment, so nothing was stored. Save again.");
+    between = null;
+    expect(await a.save()).toBe("Saved.");
+  });
   it("the same text in both, or nothing changed: no word", async () => {
     const a = await box(), b = await box();
     await a.save("a{color:red}");
