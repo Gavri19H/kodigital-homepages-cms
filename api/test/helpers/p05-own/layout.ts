@@ -25,14 +25,14 @@ async function placementSave({ w, openControl, rowOn, drawn }: OwnKit, row: MapR
     : [["← 4 px", none, [{ nudge_x: -4 }, undefined]], ["→ 4 px", none, [{ nudge_x: 4 }, undefined]], ["↑ 4 px", none, [{ nudge_y: -4 }, undefined]], ["↓ 4 px", none, [{ nudge_y: 4 }, undefined]], ["Reset", [{ nudge_x: 8, nudge_y: 8 }, undefined], none]];
   const out: OwnSaveResult[] = [];
   for (const [caption, from, want] of cases) {
+    // The catalogue gives these three no "Keep side by side on phones"; on any other part it must be there.
+    if (caption === "Keep side by side on phones" && ["part-checkout", "part-get-app", "part-plan-cards"].includes(row.entry)) continue;
     const r: OwnSaveResult = { control: row.control, option: caption || "Take out of the row", faults: [], effect: [], apart: [] };
     out.push(r);
     try {
       await w.stored(row.entry, structuredClone(screen(from)), async () => {
         const before = structuredClone(w.read(row.entry)), page = await openControl(row, before, qid), buttons = rowOn(page, row.control).locator("[data-insp-action]");
         const button = caption ? buttons.filter({ hasText: caption }).first() : buttons.first();
-        // Checkout, Get the app and Plan cards have no "Keep side by side on phones" in the catalogue.
-        if (!await button.count() && caption === "Keep side by side on phones" && await buttons.count() === 2) { out.pop(); return; }
         if (await button.isDisabled()) { r.faults.push(`the button is off: ${await button.getAttribute("title")}`); return; }
         await button.click();
         const save = page.locator("#lg-section-save").first();
@@ -101,7 +101,7 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
         const node = nodes(parse(now.section.content_json).components).find(n => String(n.question_id) === qid)!, px = node.design_overrides?.size?.height?.custom_px;
         if (option === "Auto" && partOf(now) !== partOf(withHeight())) r.faults.push(`Auto leaves ${JSON.stringify([node.design_overrides, node.look])}`);
         // What was dragged is what the record holds, to the 4 px of the handle.
-        if (typeof height === "object" && !(Math.abs(px - height.custom_px) <= 8)) r.faults.push(`dragged to 240 px, stored ${JSON.stringify([node.design_overrides, node.look])}`);
+        if (typeof height === "object" && !(Math.abs(px - height.custom_px) <= 4)) r.faults.push(`dragged to 240 px, stored ${JSON.stringify([node.design_overrides, node.look])}`);
         const docs = await w.draw(row.entry, now), old = await w.draw(row.entry, withHeight(typeof height === "object" ? { custom_px: px } : height)), bare = await w.draw(row.entry, withHeight());
         const shoot = async (html: string, width: (typeof WIDTHS)[number]) => { const p = await cam.open(html, width, false); open.push(p);
           await p.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
