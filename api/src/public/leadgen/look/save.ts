@@ -344,8 +344,8 @@ function lineInk(role: RoleId, theme: Obj): LookValue | undefined {
   return role === "info_card" && parseObj(theme.card_defaults).border_role as LookValue || /\bsolid\s+(.+)$/.exec(own)?.[1];
 }
 
-/** What a typed value needs beside it to be drawn over an old choice that stays stored (X66): a border width a line, where the choice has
- *  none ("Filled", "None"); an exact height no lowest height. Stored by the press, so a record saved before draws as it did (X71).
+/** What a typed value needs beside it to be drawn: a border width a line, where the old choice that stays stored (X66) has none
+ *  ("Filled", "None") and on every button without one; an exact height no lowest height. Stored by the press, so a record saved before draws as it did (X71).
  *  A reset takes back what only the reset value needed. */
 function besideTyped(role: RoleId, changes: LookChanges, own: Obj, beneath: StoredLooks, node: Obj | undefined) {
   const WIDTH = "box.border.width", STYLE = "box.border.style", COLOUR = "box.border.colour", HEIGHT = "size.height", LEAST = "size.min_height";
@@ -353,7 +353,10 @@ function besideTyped(role: RoleId, changes: LookChanges, own: Obj, beneath: Stor
   const put = (key: LookKey, value: LookValue | null) => { changes[key] = value; if (value === null) delete own[key]; else own[key] = value; };
   const from = (key: LookKey, end: string) => sources[key + end]?.from ?? sources[key]?.from;
   const props = parseObj(node?.props);
-  const lineOff = from(STYLE, "") === "old" && values[STYLE] === "none"
+  // The design draws no line around a button. One that is off at this level alone (stored so by release 1) goes on too.
+  const button = role === "button", off = (value: unknown) => value === undefined || value === "none";
+  const lineOff = button ? ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix].some(end => off(values[STYLE + end] ?? values[STYLE]))
+    : from(STYLE, "") === "old" && values[STYLE] === "none"
     || role === "info_card" && props.background === "transparent" && parseObj(props.dyn).card_border == null;
   const ink = lineOff ? lineInk(role, parseObj(beneath.old?.theme?.theme)) : undefined;
   const ends = ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix];
@@ -364,8 +367,9 @@ function besideTyped(role: RoleId, changes: LookChanges, own: Obj, beneath: Stor
     if (ink !== undefined && own[COLOUR + end] === ink) put(COLOUR + end, null);
   }
   for (const end of lineOff ? ends : []) {
-    if (!(Number(own[WIDTH + end]) > 0) || from(STYLE, end) !== "old" && from(STYLE, end)) continue;
-    const bare = own[STYLE] === undefined && own[STYLE + end] === undefined && (typed(WIDTH + end) || taken(STYLE) || taken(STYLE + end));
+    if (!(Number(own[WIDTH + end]) > 0) || (button ? !off(values[STYLE + end] ?? values[STYLE]) : from(STYLE, end) !== "old" && from(STYLE, end))) continue;
+    const bare = (button ? off(own[STYLE + end] ?? own[STYLE]) && !typed(STYLE) && !typed(STYLE + end)
+      : own[STYLE] === undefined && own[STYLE + end] === undefined) && (typed(WIDTH + end) || taken(STYLE) || taken(STYLE + end));
     if (bare) put(STYLE + end, "solid");
     if (ink !== undefined && (bare || (own[STYLE + end] ?? own[STYLE] ?? "none") !== "none" && (taken(COLOUR) || taken(COLOUR + end)))
       && own[COLOUR] === undefined && own[COLOUR + end] === undefined && (from(COLOUR, end) ?? "old") === "old") put(COLOUR + end, ink);
