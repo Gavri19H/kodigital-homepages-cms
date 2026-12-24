@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { buildDynamicRuntime } from "../scripts/build-leadgen-runtime";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { mintPublicId } from "../src/leadgen/ids";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { buildPublicConfig } from "../src/public/leadgen/config-dto";

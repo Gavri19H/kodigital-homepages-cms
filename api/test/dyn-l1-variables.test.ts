@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
 import * as l1 from "../src/public/leadgen/dynamic/l1";

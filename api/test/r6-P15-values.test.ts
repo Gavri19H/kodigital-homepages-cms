@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
 import { inspectorClientScript } from "../src/admin/leadgen/inspector/engine";

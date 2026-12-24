@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
 import { PUBLISH_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";

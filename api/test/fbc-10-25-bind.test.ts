@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { resolveDateWindow } from "../src/admin/leadgen/date-window";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";

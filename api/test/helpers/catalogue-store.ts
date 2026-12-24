@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { snapshotToSql } from "../../scripts/dyn-guard/seed-sql";
-import admin from "../../src/admin/router";
+import admin from "./variables-tab-admin";
 import { productOfferSample, quoteAreaSamples, savedThemeSample } from "../../src/admin/leadgen/inspector/conformance";
 import { dynQuoteAreas, dynSectionFields } from "../../src/public/leadgen/dynamic/registry";
 import type { Owner } from "../../src/admin/leadgen/inspector/types";

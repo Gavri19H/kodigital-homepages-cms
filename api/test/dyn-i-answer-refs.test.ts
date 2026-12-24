@@ -1,6 +1,6 @@
 import { createContext, runInContext } from "node:vm";
 import { expect, it, onTestFinished, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { PublicSectionComponent } from "../src/public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";

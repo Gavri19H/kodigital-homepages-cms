@@ -80,9 +80,19 @@ describe("two editors saving Variables", () => {
     expect(await storedLabel()).toBe("Weight to lose (kg)");
   });
 
-  it("keeps saves without a revision working as before", async () => {
-    expect((await save(withCalc("A"))).status).toBe(200);
-    expect((await save(withCalc("B"))).status).toBe(200);
+  // Item 15 (WORK-24DEC), S0's ruling (REQUESTS 1581): a save that doesn't say which version it was made from is refused.
+  it.each([["nothing stored yet", false], ["a stored version", true]])("refuses a save without a revision, and keeps %s", async (_name, stored) => {
+    if (stored) expect((await save(withCalc("A"), await load())).status).toBe(200);
+    const bytes = () => JSON.stringify(sqlite.prepare("SELECT * FROM leadgen_dyn_quote_settings").all());
+    const before = bytes();
+    for (const revision of [undefined, ""]) {
+      const refused = await save(withCalc("B"), revision);
+      expect(refused.status).toBe(428);
+      expect(await refused.json()).toEqual({ error: "This page changed, reload to see the latest" });
+      expect(bytes()).toBe(before);
+    }
+    // The same save goes through once the page is loaded.
+    expect((await save(withCalc("B"), await load())).status).toBe(200);
     expect(await storedLabel()).toBe("B");
   });
 });
