@@ -79,6 +79,17 @@ describe("M02 binding", () => {
     expect(derived).toEqual(M02_LOOK_UNITS);
   });
 
+  it.each([
+    ["its own named size keeps the funnel's exact size out", { number_size: "large" }],
+    ["its own exact size keeps the funnel's named size out", { number_size_px: 22 }],
+  ])("a highlight's number size is one choice: %s", (_name, own) => {
+    const node = { type: "BigNumber", question_id: "note", props: { value: "42", dyn: { highlight_style: own } } };
+    expect(lookEntryOf(M02_TYPE_MAP, node)).toBe("part-highlight");
+    const funnel = { "part-highlight": { "props.dyn.highlight_style.number_size": "small", "props.dyn.highlight_style.number_size_px": 40 } };
+    const [drawn] = applyPartLooksToNodes([node], funnel) as (typeof node)[];
+    expect(drawn!.props.dyn.highlight_style).toEqual(own);
+  });
+
   it("resolves a part to the same entry as the editor's type map", () => {
     const merged: Record<string, string> = Object.assign({}, ...TYPE_MAPS);
     const bases = new Set(Object.entries(merged).filter(([, entry]) => M02_LOOK_ENTRIES.includes(entry as never))

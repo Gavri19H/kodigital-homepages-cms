@@ -244,6 +244,7 @@ export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[]
   "part-beforeafter": [pictureColumn],
   "part-group": [["props.gap", "props.gap_px"]],
   "part-headline": [["props.dyn.text_look.look", "props.dyn.title_appearance.line"]],
+  "part-highlight": [["props.dyn.highlight_style.number_size", "props.dyn.highlight_style.number_size_px"]],
   "part-loading-steps": [["props.fill.show", "props.bars.tick"]],
   "part-picture": [["design_overrides.size.width", "props.dyn.picture.edge_to_edge"], pictureColumn],
   "part-reviews": [["props.layout", "props.dyn.show_as"]],
