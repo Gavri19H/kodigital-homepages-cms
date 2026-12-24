@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { setImmediate as settle } from "node:timers/promises";
+import { setImmediate as turn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
@@ -18,6 +18,11 @@ import { createDb, env } from "./helpers/x06-a2-sqlite";
 // The r6 in-memory editor runs against a fresh database per test. Reopening
 // creates a new document and new client state over the same admin routes.
 const seed = snapshotToSql(PROD_CONFIG_DIR);
+/** The page is quiet: no request is open for a few turns. A version tag is a hash, so an answer takes more than one turn. */
+let openRequests = 0;
+async function settle() {
+  for (let quiet = 0; quiet < 5; quiet = openRequests ? 0 : quiet + 1) await turn();
+}
 const properties: PropertyDescriptorMap = {
   firstElementChild: { get(this: MiniNode) { return this.children[0] ?? null; } },
   options: { get(this: MiniNode) { return this.querySelectorAll("option"); } },
@@ -70,6 +75,10 @@ function fixture(emptyFrameReply = false) {
   const themeWrites: (string | undefined)[] = [];
   const frameReplies: number[] = [];
   async function request(url: string, init?: RequestInit) {
+    openRequests++;
+    try { return await answer(url, init); } finally { openRequests--; }
+  }
+  async function answer(url: string, init?: RequestInit) {
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
     const response = await admin.request(url, init, environment, ctx);
