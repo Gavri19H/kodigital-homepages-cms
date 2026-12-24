@@ -117,7 +117,14 @@ const colour = (v: LookValue | undefined, missing = "currentColor", base = "tran
     : typeof v !== "string" ? missing : isFunnelColour(v) ? funnelColourCss(v) : v;
 // The card and its border use the same backing colour as cardTint in dynamic/l3/options.ts.
 const CARD_BASE = "var(--lg-dyn-role-card_background,#fff)";
+// A card gradient with only an end colour starts as the old card does (r6-p08/containers.ts cardDetails): with the theme's card
+// colour. A card with a colour of its own (l3/options.ts card_colour names its text box colours, or a look: showsCard below)
+// shows that one through. The gradient rule names the start on each card itself, so a card never gets it from the card around it.
+const CARD_START_NAME = "--lg-look-card-start";
+const CARD_START = "var(--lg-dyn-role-card_background,var(--lg-card))";
+const OWN_CARD_COLOUR = ':where([style*="--lg-text-box-base"])';
 const curve = (v: LookValue) => Array.isArray(v) ? `cubic-bezier(${v.join(",")})` : String(v);
+const FILL_KEYS = ["box.fill.type", "box.fill.colour", "box.fill.colour2", "box.fill.angle"];
 const font = (v: LookValue) => isThemeRecordFontName(v) ? THEME_RECORD_FONT_STACKS[v] : "inherit";
 const one = (key: string, property: string, css: (v: LookValue) => string): Entry =>
   ({ keys: [key], write: c => [[property, css(c.get(key)!)]] });
@@ -146,16 +153,20 @@ export const LOOK_CSS_TABLE: {
 } = {
   values: [
     {
-      keys: ["box.fill.type", "box.fill.colour", "box.fill.colour2", "box.fill.angle"],
+      keys: FILL_KEYS,
       write: c => {
         const out: Decl[] = [];
         if (c.has("box.fill.colour")) {
           const fill = colour(c.get("box.fill.colour"), "transparent", CARD_BASE);
-          out.push(["background-color", fill], ...visual(c, "chart_drawing", "--lg-dyn-visuals-fill", fill));
+          // A chart draws its area in this colour; the box around the drawing keeps its own background.
+          out.push(c.role === "chart_drawing" ? ["--lg-dyn-visuals-fill", fill] : ["background-color", fill]);
         }
         if (c.get("box.fill.type") === "gradient") {
+          const card = c.role === "info_card" && c.get("box.fill.colour2") !== undefined && c.get("box.fill.colour") === undefined;
+          const start = card ? `var(${CARD_START_NAME})` : "transparent";
+          if (card) out.push([CARD_START_NAME, CARD_START]);
           out.push(["background-image", `linear-gradient(${Number(c.get("box.fill.angle") ?? 180)}deg, `
-            + `${colour(c.get("box.fill.colour"), "transparent", CARD_BASE)}, ${colour(c.get("box.fill.colour2"), "transparent", CARD_BASE)})`]);
+            + `${colour(c.get("box.fill.colour"), start, CARD_BASE)}, ${colour(c.get("box.fill.colour2"), "transparent", CARD_BASE)})`]);
         }
         return out;
       },
@@ -725,6 +736,10 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           get: k => allows(k, stored) ? stored.get(k) ?? base.get(k) : undefined,
         };
         write(out, scope, def, registry, opts.partScope, els, c);
+        if (levels && role === "info_card" && allows("box.fill.colour", stored) &&
+            showsCard(levels, c, mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "")) {
+          out.push(rule(els.flatMap(el => forms(scope, el, opts.partScope)), [[CARD_START_NAME, "transparent"]]));
+        }
         if (levels && c.has("size.height") !== c.has("size.min_height")) {
           const suffix = mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "";
           const own = c.has("size.height") ? "size.height" : "size.min_height";
@@ -857,6 +872,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
     if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
     if (def.id === "list_icon" && el.sel.endsWith("> svg")) decls = tickDrawing(decls);
+    // The box around a chart only hands the label colour to the drawing: other words in it keep their own colour.
+    if (def.id === "chart_label" && /^div\.lg-dyn-visual--\w+$/.test(el.sel)) decls = decls.filter(([p]) => p !== "color");
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
@@ -898,7 +915,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       out.push(rule(forms(scope, row, partScope), [["--lg-progress-marker", marker]]));
     }
     const above = el.list === undefined ? undefined : decls.find(([p]) => p === "margin-top");
-    if (!above) { out.push(rule(forms(scope, el, partScope), decls)); continue; }
+    if (!above) {
+      out.push(rule(forms(scope, el, partScope), decls));
+      if (decls.some(([p]) => p === CARD_START_NAME)) {
+        out.push(rule(forms(scope, { ...el, sel: el.sel + OWN_CARD_COLOUR }, partScope), [[CARD_START_NAME, "transparent"]]));
+      }
+      continue;
+    }
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
     // rows); the item keeps none, so an after value drawn on the container replaces it instead of adding to it.
     out.push(rule(forms(scope, el, partScope), decls.map(([p, v]) => [p, p === "margin-top" ? "0" : v] as const)));
@@ -1324,6 +1347,17 @@ export function themeLookSheet(scope: string, looks: LookLevels | undefined,
 }
 
 export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };
+
+/** At the width of this pass the card's colour and a gradient without a start colour come from different levels (the part's
+ *  look, the theme's or the funnel's): the gradient lets the colour through. */
+function showsCard({ saved, funnel }: LookLevels, c: Ctx, suffix: string): boolean {
+  const page = mergeThemeLooks(saved, funnel).info_card ?? {};
+  if (c.has("box.fill.colour")) return page["box.fill.type"] === "gradient" && page["box.fill.colour"] === undefined;
+  if (c.get("box.fill.type") !== "gradient" || c.get("box.fill.colour") !== undefined) return false;
+  // The page's colour for every width counts again only where this pass wrote the start anew.
+  return (suffix !== "" && page[`box.fill.colour${suffix}`] !== undefined) ||
+    (page["box.fill.colour"] !== undefined && FILL_KEYS.some(k => c.has(k)));
+}
 
 /** A stored look competes only in its own pass. A mapped default applies at every width
  *  until a stored height choice replaces it. The design's built-in size never competes. */
