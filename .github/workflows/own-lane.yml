@@ -1,0 +1,43 @@
+name: Own lane align-pin-d65c597a
+# Throwaway, never merged: one test on three commits.
+on:
+  push:
+    branches: ['ci/align-pin-d65c597a']
+permissions:
+  contents: read
+jobs:
+  pin:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: old names put back on d65c597a
+            ref: ''
+            file: test/dyn-look-zz-pin.test.ts
+          - what: untouched test on 6f6aedcc, before the piece
+            ref: 6f6aedcc8f4d4cabd78cd14acb7b91ae8e5ce66f
+            file: test/dyn-look-p01-layout-look.test.ts
+          - what: untouched test on 4f2c8f33
+            ref: 4f2c8f33aae6cc33272c642e9fa466717b55ddf0
+            file: test/dyn-look-p01-layout-look.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: ${{ matrix.ref != '' }}
+        run: git checkout --quiet ${{ matrix.ref }} && git log -1 --format=%H
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx vitest run ${{ matrix.file }} --maxWorkers=2 -t whole.HTML.of.every.committed
