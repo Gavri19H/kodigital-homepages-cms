@@ -102,7 +102,7 @@ const settingsFields: Record<string, ScalarBinding> = {
   [settings("When a card is clicked")]: auctionField("click_behavior", { valueMap: choices({
     "Keep the page as it is": "keep", "Open the partner in a new tab and hide that card": "new_tab_hide",
   }) }),
-  [settings("Card matching version")]: auctionField("carrier_normalization_version", { number: { min: 1, step: 1 } }), // :840
+  [settings("Card matching version")]: auctionField("carrier_normalization_version", { absentOption: "", number: { min: 1, step: 1 } }), // :840
   [settings("Card design")]: auctionField("banner_design_id"), // :823, bannerDesignOptions also keeps the saved design
 };
 

@@ -3502,19 +3502,22 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
       if (cv !== '') { config[ck] = cv; }
     }
     payload.banner_config_json = config;
-    fetch(apiBase + '/banner', {
+    // Resolves with '' once the server has said yes, else with the reason (native-host.ts).
+    return fetch(apiBase + '/banner', {
       method: 'PUT', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(payload)
     }).then(function (r) { return r.json().then(function (j2) { return { ok: r.ok, body: j2 }; }); })
       .then(function (res) {
         var el3 = byId('lg-a-banner-msg');
-        if (el3) { el3.hidden = false; el3.textContent = res.ok ? 'Banner saved.' : ((res.body && res.body.error) ? res.body.error : 'Save failed.'); }
+        var reason = res.ok ? '' : ((res.body && res.body.error) ? res.body.error : 'Save failed.');
+        if (el3) { el3.hidden = false; el3.textContent = reason || 'Banner saved.'; }
         if (res.ok) { dirty = false; }
-      });
+        return reason;
+      }, function () { return 'Save failed.'; });
   }
   var bannerSave = byId('lg-a-banner-save');
-  if (bannerSave) { bannerSave.addEventListener('click', saveBanner); }
+  if (bannerSave) { bannerSave.lgSave = saveBanner; bannerSave.addEventListener('click', saveBanner); }
 
   // --- Analytics load (§18.9) -----------------------------------------------
   var analyticsLoaded = false;

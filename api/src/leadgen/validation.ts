@@ -563,7 +563,7 @@ export function validateOfferCapFields(raw: LeadgenCapFieldsInput): FieldErrors 
   if (capEnabled) {
     const amount = raw.cap_amount;
     if (typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0) {
-      errors["cap_amount"] = "cap_enabled requires cap_amount to be a positive integer";
+      errors["cap_amount"] = "The daily cap needs a whole number, 1 or more. Type it, or switch the daily cap off.";
     }
     const tz = trimmedString(raw.cap_timezone);
     if (tz === null) {
