@@ -1,6 +1,6 @@
 // R7-225: a saved theme's looks show in both theme previews (the Themes page and the Themes tab of a funnel) as a page with this theme draws
 // them, also for a theme no funnel uses yet. Expected values: the visitor's page of a funnel with the same theme and parts.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
 import { startBoth, text, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { LEADGEN_FONT_FACE_CSS } from "../src/public/leadgen/designs/fonts.generated";
@@ -8,7 +8,7 @@ import { call } from "./helpers/x06-a2-sqlite";
 
 const LOOKS = (size: number, corners: number): Obj => ({ headline: { "text.size": size, "text.colour": "#7C2D12" }, button: { "box.fill.colour": "#123456", "box.corners.all": corners }, answer_card: { "box.corners.all": corners, "box.fill.colour": "accent" } });
 const THEME: Obj = { name: "Preview looks", roles: { brand_primary: "#1D4ED8", accent: "#0EA5E9", page_bg: "#FFFFFF", card: "#FFFFFF", text: "#111827", success: "#15803D", error: "#B91C1C" },
-  typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" }, looks: LOOKS(41, 3) };
+  typography: { headline_font: "Poppins", body_font: "Poppins", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" }, looks: LOOKS(41, 3) };
 const TITLE = "The title of this screen";
 const PARTS: Obj[] = [{ type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" }, text("q_words", "Some words"),
   // The parts of the sample the Themes page shows for a theme no funnel uses.
@@ -25,10 +25,14 @@ const read = (title: string | null) => {
   return { ...(head && { title: look(head, head) }), answer: look(answer, answer.closest("button")), button: look(button, button.closest("button")) };
 };
 
+const files = (family: string) => [...LEADGEN_FONT_FACE_CSS[family]!.matchAll(/url\("([^"]+)"\)/g)].map(m => m[1]!);
+
 describe("the looks of a saved theme in the theme previews", () => {
+  const asked: string[] = []; // font files the editor's page and its previews asked for
   let both: Both, used = "", unused = "";
   beforeAll(async () => {
     both = await startBoth();
+    both.editor.on("request", req => { if (/\.woff2/.test(req.url())) asked.push(new URL(req.url()).pathname); });
     const saved = await call(both.db, "PATCH", "/api/admin/leadgen/sections/" + SEC.a, { headline_text: TITLE, status: "active", section_name: "Aaa first", content_json: { components: PARTS } });
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
     used = await both.theme(THEME);
@@ -37,6 +41,7 @@ describe("the looks of a saved theme in the theme previews", () => {
   }, 120_000);
   afterAll(async () => { await both?.stop(); });
 
+  beforeEach(() => { asked.length = 0; });
   const themesPage = async (theme: string, title: string | null) => {
     await both.editor.setViewportSize({ width: 1600, height: 1000 });
     await both.editor.goto(`https://editor.invalid/admin/leadgen/themes?theme=${theme}`);
@@ -45,9 +50,19 @@ describe("the looks of a saved theme in the theme previews", () => {
   const drawn = async (selector: string, title: string | null) => {
     const el = await both.editor.waitForSelector(selector, { state: "attached" });
     // The Themes page shows the page scaled down, which rounds a 2 px line. Read it at its own size, as wide as the visitor's screen.
+    // By a rule of the page: the Themes page writes the zoom into the element again whenever the room for it changes.
+    await both.editor.addStyleTag({ content: ".tm-canvas-frame{zoom:1!important}" });
     await el.evaluate((node: any) => { for (let up = node; up; up = up.parentElement) if ((globalThis as any).getComputedStyle(up).zoom !== "1") up.style.setProperty("zoom", "1", "important"); for (const [name, value] of [["width", "1280px"], ["max-width", "none"], ["min-width", "1280px"]]) node.style.setProperty(name, value, "important"); });
+    await both.editor.addStyleTag({ content: selector + "{zoom:1!important;width:1280px!important;min-width:1280px!important;max-width:none!important}" });
     let seen: ReturnType<typeof read> = null;
     await expect.poll(async () => (seen = await (await el.contentFrame())!.evaluate(read, title).catch(() => null)), { timeout: 15_000 }).toBeTruthy();
+    // The name of a font says nothing about its file: the preview has to ask for it, get it and use it.
+    const used = await (await el.contentFrame())!.evaluate(async () => { const { fonts } = (globalThis as any).document; await fonts.ready;
+      return { loaded: [...fonts].filter((f: any) => f.status === "loaded").map((f: any) => f.family.replace(/["']/g, "")), failed: [...fonts].filter((f: any) => f.status === "error").length }; });
+    console.log("C theme preview fonts", selector, JSON.stringify({ asked, used }));
+    expect(new Set(used.loaded), "the theme's font has arrived in the preview").toEqual(new Set(["Poppins"]));
+    expect(used.failed, "a font file that never came").toBe(0);
+    expect(asked.filter(file => files("Poppins").includes(file)).length, "its file was asked for").toBeGreaterThan(0);
     return seen!;
   };
 
@@ -78,9 +93,8 @@ describe("the looks of a saved theme in the theme previews", () => {
     expect(preview).toEqual(page);
   }, 120_000);
   it("fonts: the first and the second visit ask only for the theme's own font", async () => {
-    const own = await both.theme({ ...THEME, name: "Another font", typography: { headline_font: "Poppins", body_font: "Poppins", base_px: 16 }, looks: LOOKS(41, 3) });
+    const own = await both.theme({ ...THEME, name: "Another font", typography: { headline_font: "Newsreader", body_font: "Newsreader", base_px: 16 }, looks: LOOKS(41, 3) });
     const db = both.db, use = (id: string) => db.prepare("UPDATE leadgen_funnels SET theme_json = json_set(theme_json, '$.theme_id', ?) WHERE public_id = ?").run(id, FUNNEL);
-    const files = (family: string) => [...LEADGEN_FONT_FACE_CSS[family]!.matchAll(/url\("([^"]+)"\)/g)].map(m => m[1]!);
     const asked: string[] = [], hear = (req: { url(): string }) => { if (/\.woff2/.test(req.url())) asked.push(new URL(req.url()).pathname); };
     use(own);
     both.page.on("request", hear);
@@ -90,9 +104,9 @@ describe("the looks of a saved theme in the theme previews", () => {
         const page = (await both.measure("page", 1280, read, TITLE))!;
         await both.page.evaluate(() => (globalThis as any).document.fonts.ready.then(() => null));
         console.log("C theme fonts", visit, JSON.stringify(asked));
-        expect(page.title!.font).toBe("Poppins");
+        expect(page.title!.font).toBe("Newsreader");
         expect(asked.length, `${visit} visit loads the font, or this case says nothing`).toBeGreaterThan(0);
-        expect(asked.filter(file => !files("Poppins").includes(file)), `${visit} visit: a font the theme doesn't use`).toEqual([]);
+        expect(asked.filter(file => !files("Newsreader").includes(file)), `${visit} visit: a font the theme doesn't use`).toEqual([]);
       }
     } finally { both.page.off("request", hear); use(used); }
   }, 120_000);

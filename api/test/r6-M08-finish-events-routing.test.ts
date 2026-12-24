@@ -98,8 +98,11 @@ describe("bindings", () => {
       });
       expect(created.status, JSON.stringify(created.json)).toBe(201);
       const id = created.json.public_id as string;
+      // The screen it goes to has to exist (dyn-look-b6-destinations).
+      db.prepare(`INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json)
+        VALUES ('lgs_00000000000000000000000001', 'Next', 'quote_funnel', 'life', 'Next', '{"components":[]}')`).run();
       const ok = await call(db, "PATCH", "/api/admin/leadgen/sections/" + id,
-        { dyn: { finish_then: { part: "plain", then: "screen", screen: "lgs_01M99H687FYVVG9S2C2EXZNAE2" } } });
+        { dyn: { finish_then: { part: "plain", then: "screen", screen: "lgs_00000000000000000000000001" } } });
       expect(ok.status, JSON.stringify(ok.json)).toBe(200);
       const bad = await call(db, "PATCH", "/api/admin/leadgen/sections/" + id, { dyn: { finish_then: { part: "plain", then: "fly" } } });
       expect(bad.status).toBe(400);

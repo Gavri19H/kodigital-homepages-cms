@@ -33,7 +33,7 @@ import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
-import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
+import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
 type Obj = Record<string, unknown>;
 /** One role's changes: a value sets the key, null removes it. */
@@ -712,6 +712,17 @@ function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope, dire
     if (parseLookKey(key) && !validateLook({ [role]: {} }, scope).length) kept[key] = null;
     else checked.refused.push({ role, key, reason: "This setting is unavailable here." });
   }
+  // The save brings a whole shadow and one of its numbers is refused: the others alone would draw another shadow.
+  for (const issue of direct ? [...checked.refused] : []) {
+    const [name, size] = issue.key.split("@"), end = size === undefined ? "" : `@${size}`;
+    if (!SHADOW_NUMBERS.includes(name!) || kept[`box.shadow.step${end}`] !== "own") continue;
+    issue.reason += " The shadow stays as it was.";
+    for (const key of ["box.shadow.step", ...SHADOW_NUMBERS].map(part => part + end)) {
+      if (!Object.hasOwn(kept, key)) continue;
+      delete kept[key];
+      checked.refused.push({ role, key, reason: issue.reason, held: true });
+    }
+  }
   // Two forms of one choice in one save: nobody can tell which one was meant, so neither is stored.
   if (direct) {
     const valid = { ...kept };
@@ -1100,7 +1111,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         if (!sameVersion((await read(kind, url, undo)).version, version)) return 412;
       } catch (error) { throw readFailure(error); }
     }
-    const headers = writeHeaders(record);
+    const headers = { ...writeHeaders(record), ...(undo && kind === "part" && { "X-Lg-Look-Undo": "1" }) };
     q.headers = headers;
     let response: Response | undefined;
     try {
@@ -1111,6 +1122,8 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       if (response) o.onResponse?.({ ...q, headers }, status, undo);
       // Read only for accounting. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
+      // Every section save counts its version up, the undo too: compare what the undo would still have to put back.
+      if (undo && kind === "part") return stored && !restoreRecord({ ...record, current: stored.body }).length ? 200 : status;
       if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
       if (!sameVersion(stored?.version, version)) {
         // A lost frame PUT may have committed both columns. Report each without undoing just its theme.

@@ -99,7 +99,9 @@ function answer(type: string, fields: object, dyn: object, look?: Looks, dir = "
     return root;
   };
   const group = dom(withPlainMediaUrls(render));
-  return { node, group, button: group.querySelector("button[data-lg-choice]")!, visitor: () => dom(render()) };
+  // Contract O28: a visitor's page leaves the slot of a picture nobody chose out, so its place is read where the editor draws it.
+  const empty = "imageMediaId" in fields && fields.imageMediaId === MEDIA_PENDING_REF;
+  return { node, group, button: group.querySelector("button[data-lg-choice]")!, visitor: () => dom(empty ? withPlainMediaUrls(render) : render()) };
 }
 
 const placed = (place: string, items?: object) => ({ answer_media: { place, size: "m", items } });

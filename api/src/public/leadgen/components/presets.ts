@@ -338,6 +338,8 @@ export interface LeadgenSectionRenderCtx {
   inheritCardInk?: boolean;
   /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
   picture_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
+  /** The older engine's page: its site, for a picture that shows the site's logo. Nothing else reads it. */
+  auto_logo_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
   /** Read-only Studio previews can price a Checkout before the visitor packs run. */
   studio_checkout?: (part: Record<string, unknown>) => string | undefined;
   // §3.4 canonical text — the Section row's headline/subheadline columns. A
@@ -2125,7 +2127,7 @@ function renderCardGrid(
         ? vh.media(c)
         : kind === "image"
         ? imagePending
-          ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>`
+          ? inPlainMediaScope() ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>` : "" // O28
           : !hasImage
           ? iconSlot(emoji ?? c.icon)
           : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, imagePixels, imagePixels, tileSize === undefined ? "height" : "width")}` +
@@ -5450,6 +5452,7 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
   const siteName = siteNameRaw !== undefined && siteNameRaw !== "" ? siteNameRaw : undefined;
   const accent = propStr(node, "accent");
   if (logoRef === undefined && siteName === undefined) {
+    if (!inPlainMediaScope()) return ""; // O28: the box is for the editor and its previews, a visitor sees nothing
     return (
       `<div class="lg-image-block lg-image-block-logo lg-image-block-placeholder"${hydration(node)} data-source="auto_logo" data-placeholder="true"` +
       style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor,
@@ -5487,6 +5490,10 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   // MEDIA_PENDING_REF (it must seed something — logoMediaId is a required field),
   // so "not picked yet" and "empty" are one branch from here on.
   if (url === null || isPendingMediaRef(mediaId)) {
+    // O28: a visitor sees nothing where no picture is chosen. A video of its own needs the box: it is drawn into it (renderAuthoredPicture).
+    const media = (node.props?.dyn as { media?: { kind?: unknown; video?: unknown } } | undefined)?.media;
+    const video = media?.kind === "video" && typeof media.video === "string" && mediaUrl(media.video) !== null;
+    if (!video && !inPlainMediaScope()) return "";
     // v3.1 R3b deliverable 4: an honest labeled placeholder (same token-only
     // treatment as the auto_logo branch above) instead of an invisible box —
     // the operator sees exactly where a chosen image will render.
@@ -5955,10 +5962,11 @@ export function renderHeaderBar(node: ShellLogoNode, design: DefaultFunnelDesign
   const url = mediaUrl(logoMediaId);
   const height = funnelImagePixels(design.headerBar.logoMaxHeight, 32);
   // OWNER RULING (2026-08-11): "not picked yet" (MEDIA_PENDING_REF, what the
-  // studio seeds for a freshly added header) shows a labelled slot; a genuinely
+  // studio seeds for a freshly added header) shows a labelled slot in the editor
+  // and its previews, and nothing to a visitor (O28); a genuinely
   // ABSENT logo still renders nothing at all, exactly as before.
   const logo = isPendingMediaRef(logoMediaId)
-    ? `<span class="lg-image-block-placeholder lg-headerbar-logo-placeholder" data-placeholder="true"` +
+    ? !inPlainMediaScope() ? "" : `<span class="lg-image-block-placeholder lg-headerbar-logo-placeholder" data-placeholder="true"` +
       style({ border: design.input.border, color: design.page.textLightColor }) +
       `>Logo</span>`
     : url !== null
@@ -6115,6 +6123,26 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
   });
 }
 
+// A scratch card covered by a picture and a group with a picture behind its parts take their FIRST picture (l3/client/scratch.ts, picture.ts).
+// Where nobody chose that one (O28) nothing of it is drawn, and the container says so: else the next picture, the prize itself, would take its place.
+function sayEmptyFirstPicture(node: DynamicComponentNode, html: string, design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx): string {
+  const dyn = node.props?.dyn as { scratch?: { cover?: unknown }; over_picture?: { picture?: unknown } } | undefined;
+  if (!html || (dyn?.scratch?.cover !== "picture" && dyn?.over_picture?.picture !== "first")) return html;
+  const first = (node as LeadgenComponentNode).children?.find(child => child.type === "ImageBlock" && !isHiddenPart(child));
+  return first && renderPicturePart(first, design, ctx) === "" ? html.replace(/<[a-z]+(?=[^<>]* data-component-type=)/, tag => tag + ' data-lg-first-picture="empty"') : html;
+}
+
+function renderPicturePart(node: LeadgenComponentNode, design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx): string {
+  // The older engine: the site's logo, or nothing. Its name as a picture stays what the newer engine draws.
+  const brand = ctx?.picture_branding === undefined ? ctx?.auto_logo_branding?.logo_url ? ctx.auto_logo_branding : undefined : ctx.picture_branding;
+  const picture = brand && node.props?.source === "auto_logo"
+    ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
+    : node;
+  if (ctx?.picture_branding === undefined) return renderImageBlock(picture, design);
+  const appearance = appearanceStyleEntries(picture, design);
+  return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
+}
+
 function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState): string {
   if (state?.ctx?.studio_hidden_buttons !== true) return "";
   const text = [node.props?.text, node.props?.label, node.props?.title].find(value => typeof value === "string" && value.trim());
@@ -6169,7 +6197,7 @@ export function renderComponent(
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
   const marker = state?.partMarkers?.get(raw);
   const node = raw as LeadgenComponentNode;
-  const markup = renderComponentMarkup(raw, design, depth, state, partId, placement === "row");
+  const markup = sayEmptyFirstPicture(raw, renderComponentMarkup(raw, design, depth, state, partId, placement === "row"), design, state?.ctx);
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
   // cap it again with field sizes or snap a typed pixel value to the drag grid.
   const picture = raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined;
@@ -6345,16 +6373,8 @@ function renderComponentMarkup(
       return renderLegalNote(node, design, state?.ctx);
     case "TextBlock":
       return renderTextBlock(node, design, state?.ctx);
-    case "ImageBlock": {
-      const ctx = state?.ctx;
-      if (ctx?.picture_branding === undefined) return renderImageBlock(node, design);
-      const brand = ctx.picture_branding;
-      const picture = brand && node.props?.source === "auto_logo"
-        ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
-        : node;
-      const appearance = appearanceStyleEntries(picture, design);
-      return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
-    }
+    case "ImageBlock":
+      return renderPicturePart(node, design, state?.ctx);
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.
     case "Stack":

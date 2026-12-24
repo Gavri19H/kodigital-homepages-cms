@@ -9,6 +9,8 @@ import { require as requireTypeScript } from "tsx/cjs/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
+import { renderComponent } from "../src/public/leadgen/components/presets";
+import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens, type ThemeRecord } from "../src/public/leadgen/designs/theme";
@@ -93,7 +95,7 @@ const parts: LeadgenComponentNode[] = [
 ];
 
 type Fixture = { theme_json: string | null; frame_config_json: string | null };
-async function shell(render: typeof serveFunnelShell, fixture: Fixture, record: ThemeRecord | null = null) {
+async function shell(render: typeof serveFunnelShell, fixture: Fixture, record: ThemeRecord | null = null, drawn = parts) {
   const ulid = "0".repeat(26);
   const resolved = makeResolved([{ public_id: "lgs_" + ulid, content_version: 1 }]);
   resolved.funnel.public_id = "lgf_" + ulid;
@@ -103,7 +105,7 @@ async function shell(render: typeof serveFunnelShell, fixture: Fixture, record: 
   resolved.funnel.theme_json = fixture.theme_json;
   const section = resolved.sections[0]!.section;
   section.headline_text = "Shape";
-  section.content_json = JSON.stringify({ components: parts });
+  section.content_json = JSON.stringify({ components: drawn });
   const app = new Hono<{ Bindings: Env; Variables: PublicSiteVariables }>();
   app.get("/lg", c => {
     c.set("siteContext", { siteId: "site-1", site_id: "site-1", hostname: "shape.example", status: "active",
@@ -129,7 +131,10 @@ it("uses the shape on rendered parts and preserves explicit field and CardPanel 
   const shapeRules = (dynamic.match(/[^{}]+\{[^{}]*\}/g) ?? [])
     .filter(rule => rule.includes("--lg-dyn-shape-")).map(rule => rule.replace(/^:root\{/, "html{"));
   const body = html.slice(html.indexOf('<div id="lg-funnel-root"'), html.indexOf('<script type="application/json" id="lg-config">'));
-  const { visible } = visiblePage([...shapeRules, chrome].join("\n"), "<html>" + body + "</html>");
+  // The box of a picture nobody chose is the editor's alone (contract O28): drawn as the editor draws it, it takes the same shape.
+  const box = withPlainMediaUrls(() => renderComponent(parts.find(part => part.question_id === "placeholder")!, base));
+  expect(box).toContain("lg-image-block-placeholder");
+  const { visible } = visiblePage([...shapeRules, chrome].join("\n"), "<html>" + body.replace("</section>", box + "</section>") + "</html>");
   for (const name of ["lg-input", "lg-btn-answer", "lg-card", "lg-image-block-img", "lg-image-block-placeholder", "lg-continue", "lg-card-panel"]) {
     const part = visible.find(({ el }) => el.classes.has(name));
     expect(part?.style.get("border-radius")?.value, name).toBe("23px");
@@ -183,9 +188,12 @@ describe("pre-L8a-40 bytes", () => {
 
   it.each([...liveThemes, { id: "null theme", theme_json: null, frame_config_json: null }])(
     "matches the complete visitor HTML and dynamic stylesheet for $id", async fixture => {
-      const before = withoutLogoChip(await shell(originalShell, fixture));
-      const after = await shell(serveFunnelShell, fixture);
-      expect(after).toContain("/lg/runtime/23.js");
+      // Contract O28: a picture nobody chose is no longer drawn for a visitor. Everything else keeps its bytes.
+      const chosen = parts.filter(part => part.question_id !== "placeholder");
+      const before = withoutLogoChip(await shell(originalShell, fixture, null, chosen)).replaceAll("/lg/runtime/23.js", "/lg/runtime/24.js"); // v24 moved the number
+      const after = await shell(serveFunnelShell, fixture, null, chosen);
+      expect(await shell(serveFunnelShell, fixture)).not.toContain("lg-image-block-placeholder\"");
+      expect(after).toContain("/lg/runtime/24.js");
       expect(after).toBe(before);
       const inline = fixture.theme_json === null ? null : JSON.parse(fixture.theme_json);
       const { roles } = resolveTokens(base, inline);

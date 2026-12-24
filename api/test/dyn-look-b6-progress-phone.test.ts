@@ -27,7 +27,7 @@ function draw(engine: "dyn" | undefined, position: string, phone?: string, progr
     disclosure: { enabled: true, location: "top_bar", text: "Ad disclosure" }, footer: { enabled: true, blocks: [{ type: "about_paragraph", text: "x" }] },
     ...(phone && { mobile: { progress_position: phone } }) });
   funnel.theme_json = JSON.stringify({ engine, ...(looks && { looks }) });
-  return `<style>${funnelChromeCss(getFunnelDesign(), undefined, { frameRegions: true })}${looks ? lookCss("#lg-funnel-root", looks as never, { desktopMin: "768px" } as never, {}) : ""}</style>` + renderComposedVariantPreview({ quote, funnel, variant, mode: "frame", adminPreview: true, themeRecord: null,
+  return `<style>${funnelChromeCss(getFunnelDesign(), undefined, { frameRegions: true })}${looks ? lookCss("#lg-funnel-root", looks as never, getFunnelDesign().breakpoints, {}) : ""}</style>` + renderComposedVariantPreview({ quote, funnel, variant, mode: "frame", adminPreview: true, themeRecord: null,
     sections: sections.map(({ section }) => ({ ...section, headline_text: "Question" })) })!.html!;
 }
 async function regions(html: string, width: number) {

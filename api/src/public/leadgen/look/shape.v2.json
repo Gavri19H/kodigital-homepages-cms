@@ -147,7 +147,7 @@
         999
       ]
     },
-    "box.shadow.step": { "enum": ["sm", "md", "lg", "xl"] },
+    "box.shadow.step": { "enum": ["sm", "md", "lg", "xl"], "mark": "own" },
     "box.shadow.x": {
       "px": [
         -100,

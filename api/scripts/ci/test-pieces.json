@@ -15,6 +15,7 @@
     "test/dyn-look-check7-actions.test.ts": {"cuts":[0.26977,0.547604],"shares":[0.335,0.337,0.329]},
     "test/dyn-look-c1-movement.test.ts": {"cuts":[0.235294,0.470588],"shares":[0.328,0.334,0.338]},
     "test/dyn-look-check7-legal.test.ts": {"cuts":[0.332106,0.611693],"shares":[0.321,0.337,0.342]},
+    "test/dyn-look-b5-here-draft.test.ts": {"cuts":[0.5],"shares":[0.5,0.5]},
     "test/dyn-look-p01-shadow-release1.test.ts": {"cuts":[0.493956],"shares":[0.5,0.5]},
     "test/dyn-look-p05-box.test.ts": {"cuts":[0.08],"shares":[0.337,0.669]},
     "test/dyn-look-p05-item-breaks.test.ts": {"cuts":[0.459677],"shares":[0.481,0.522]},

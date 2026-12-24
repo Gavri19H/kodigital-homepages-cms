@@ -465,7 +465,8 @@ const matchingSet = String.raw`
     // A missing or throwing fetch is a failed request (the row's own message), never a broken panel.
     return new Promise(function (resolve) { resolve(fetch(url, init)); }).then(function (res) {
       return res.json().then(function (data) {
-        if (!res.ok) throw new Error(data.error || 'The picture request failed.');
+        // The server's own words for a fault nobody expected (src/index.ts onError) say nothing to a person.
+        if (!res.ok) throw new Error(data.error && data.error !== 'Internal Server Error' ? data.error : 'The picture request failed. Try again.');
         return data;
       });
     });
@@ -577,15 +578,37 @@ const matchingSet = String.raw`
       return page + 1 <= data.pagination.total_pages ? loadStyles(styles, page + 1) : styles;
     });
   }
+  function listStyles(view, preset) {
+    var styles = view.styles, savedStyle = view.savedStyle;
+    preset.textContent = '';
+    styles.forEach(function (item) { option(preset, item.id, item.name || item.slug); });
+    if (savedStyle && !styles.some(function (item) { return String(item.id) === String(savedStyle); })) {
+      option(preset, savedStyle, 'Saved image style #' + savedStyle);
+    }
+    var studioPhoto = styles.find(function (item) { return String(item.name || '').toLowerCase() === 'studio photo'; });
+    if (savedStyle || styles.length) preset.value = String(savedStyle || (studioPhoto || styles[0]).id);
+    if (!view.changes.has('preset_id')) view.initial.preset_id = Number(preset.value) || undefined;
+  }
   function loadOptions(view) {
     if (view.options) return view.options;
     var slot = view.slot;
-    view.options = Promise.all([request('/api/admin/sites'), loadStyles([], 1)]).then(function (result) {
+    var missing = function () { return null; };
+    // One list that doesn't come leaves the other one usable. The next click in a field asks for the missing one again.
+    view.options = Promise.all([request('/api/admin/sites').catch(missing), view.styles || loadStyles([], 1).catch(missing)]).then(function (result) {
       if (slot.setView !== view) return false;
-      var sites = result[0].resource, styles = result[1];
-      var site = slot.querySelector('[data-set-site]'), preset = setField(slot, 'style');
-      preset.textContent = site.textContent = '';
-      styles.forEach(function (item) { option(preset, item.id, item.name || item.slug); });
+      var styles = result[1], site = slot.querySelector('[data-set-site]'), preset = setField(slot, 'style');
+      if (styles && !view.styles) {
+        view.styles = styles;
+        listStyles(view, preset);
+      }
+      if (!styles || !result[0]) {
+        view.options = null;
+        view.failed = true;
+        notify(view, 'The list of ' + (styles ? 'sites' : 'styles') + ' could not be loaded. Click a field here to try again.');
+        return false;
+      }
+      var sites = result[0].resource;
+      site.textContent = '';
       option(site, '', 'Choose a site');
       sites.forEach(function (item) { option(site, item.id, item.name || item.id); });
       var frame = document.querySelector('[data-frame-pick-site]');
@@ -593,13 +616,8 @@ const matchingSet = String.raw`
       site.value = siteId ? String(siteId) : '';
       if (!site.value && sites.length === 1) site.value = String(sites[0].id);
       slot.querySelector('[data-set-site-field]').hidden = sites.length === 1 && !!site.value;
-      var savedStyle = view.savedStyle;
-      if (savedStyle && !styles.some(function (item) { return String(item.id) === String(savedStyle); })) {
-        option(preset, savedStyle, 'Saved image style #' + savedStyle);
-      }
-      var studioPhoto = styles.find(function (item) { return String(item.name || '').toLowerCase() === 'studio photo'; });
-      if (savedStyle || styles.length) preset.value = String(savedStyle || (studioPhoto || styles[0]).id);
-      if (!view.changes.has('preset_id')) view.initial.preset_id = Number(preset.value) || undefined;
+      if (view.failed) notify(view, '');
+      view.failed = false;
       if (!styles.length || !sites.length) notify(view, !styles.length ? 'No active CMS image presets are available.' : 'No site is available for the monthly AI quota.');
       return true;
     }).catch(function (error) { view.options = null; notify(view, error.message); return false; });

@@ -108,6 +108,8 @@ import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
+import { endSlot, placeAtHeight } from "./studio/end-slot";
+import { looseFoldParts } from "./studio/loose-fold-parts";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
 import { module as preview } from "./studio/preview";
@@ -133,6 +135,8 @@ import {
   LEADGEN_GRID_SIZINGS,
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
+  EMPTY_ANSWER,
+  EMPTY_OTHER_VALUE,
   LEADGEN_NODE_CORNERS,
   LEADGEN_PANEL_BACKGROUNDS,
   LEADGEN_PANEL_PADDINGS,
@@ -4874,6 +4878,11 @@ ${ENGINE_WAY_SCRIPT}
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
+  var saveWaits = false;
+  function sayWaiting(message) {
+    var status = document.querySelector('[data-insp-save-status]');
+    if (status) { status.textContent = message; status.hidden = !message; }
+  }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
@@ -4882,6 +4891,16 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
         if (error) { error.textContent = message; error.hidden = false; }
+        sayWaiting('');
+      }, wait: function (work, message) {
+        // Something is still on its way into the section: this Save goes on by itself when it is there.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (saveWaits) { return; }
+        saveWaits = true;
+        sayWaiting(message);
+        function go() { saveWaits = false; sayWaiting(''); studioSaveButton.click(); }
+        work.then(go, go);
       } });
     }, true);
   }
@@ -5053,8 +5072,16 @@ ${ENGINE_WAY_SCRIPT}
       status.textContent = message;
       status.hidden = !message;
     }
+    // The page loads again after a good save: the new page says so, until the next change.
+    var justSaved = '';
+    try {
+      if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) { justSaved = 'Saved.'; }
+      window.sessionStorage.removeItem('lg-section-saved');
+    } catch (storageError) { /* the word is only a courtesy */ }
+    if (justSaved) { feedback(justSaved); }
     function paint(changes) {
-      var off = changes.length === 0;
+      var off = changes.length === 0 && !typingHere;
+      if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
@@ -5066,8 +5093,21 @@ ${ENGINE_WAY_SCRIPT}
         cancel.hidden = picker.hidden;
       }
     }
+    var copyWaits = false;
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
+      // The copy takes the edits along, so it asks what Save asks first.
+      var ready = true;
+      emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message); },
+        wait: function (work, message) {
+          ready = false;
+          if (copyWaits) { return; }
+          copyWaits = true;
+          feedback(message);
+          function go() { copyWaits = false; feedback(''); editCopy(row); }
+          work.then(go, go);
+        } });
+      if (!ready) { return; }
       copying = true;
       picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
       feedback('');
@@ -5167,7 +5207,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          feedback('');
+          feedback(justSaved);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
         });
       }).catch(function (error) {
@@ -5475,12 +5515,13 @@ ${ENGINE_WAY_SCRIPT}
       if (selectedNode()) { inspectorApi.select(selectedNode()); }
     });
   }
-  var saveInFlight = false;
+  var saveInFlight = false, saveEnds;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
-    return submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+    saveEnds = submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
       function (error) { settled(); throw error; });
+    return saveEnds;
   }
   function submitInspectorSectionNow(url, options) {
     var sectionEdit = pendingSectionEdit();
@@ -5571,6 +5612,8 @@ ${ENGINE_WAY_SCRIPT}
     });
     return out;
   }
+  var typingHere = false;
+  var hereWaiting = [];
   inspectorApi.studio = {
     state: function () {
       var open = studioSectionState();
@@ -5606,6 +5649,41 @@ ${ENGINE_WAY_SCRIPT}
     partCopies: function () { return regenerateIds.copies; },
     selected: selectedNode,
     select: selectComponent,
+    nameOf: function (node) { return typeof typeLabel === 'function' ? typeLabel(node.type) : node.type; },
+    // A value is being typed that is not in the section yet: Save is offered for it, and leaving asks.
+    typing: function (active) {
+      if (typingHere === active) { return; }
+      typingHere = active;
+      updateHistoryButtons();
+      if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(); }
+      emitStudioEvent('change');
+    },
+    // Values typed in a panel that the server has not worked out yet, or refused. They are part of the page's history: one
+    // step at the moment they are typed ("join": the same step as the one before), and the answer is no step of its own.
+    waiting: function () { return hereWaiting; },
+    // Over when the running Save has its answer and the stored parts are taken over, or when it was refused or lost.
+    saving: function () { return saveInFlight ? saveEnds.catch(function () {}) : undefined; },
+    hold: function (list, join) {
+      hereWaiting = list;
+      if (join) { inspectorApi.draftInPlace(historyAbsorb, true); return; }
+      hideUndoToast(); // its Undo would take this value back, not the deleted part
+      lastPushFocus = null; // a finished value is a step, also in the box used before
+      inspectorApi.draftInPlace(historyPush, true);
+    },
+    // A part as the panel worked it out from draftSection (its pending edits included), and what still waits after it.
+    settle: function (list, qid, part) {
+      hereWaiting = list;
+      var ref = findRef(qid);
+      if (ref) {
+        Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
+        Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
+        if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
+      }
+      inspectorApi.draftInPlace(historyAbsorb, true);
+      markDirty();
+      renderIssues();
+      scheduleCanvasRender();
+    },
     undo: function () { return historyUndo(); },
     redo: function () { return historyRedo(); },
     duplicate: function (qid) {
@@ -5736,7 +5814,10 @@ ${ENGINE_WAY_SCRIPT}
         return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
       }
       if (target.where === 'inside' && target.ref) { return addComponentAt(type, target.ref, null, childTypes, defaultProps); }
-      if (target.where === 'end') { return addComponentAt(type, null, null, childTypes, defaultProps); }
+      // "At the end of the section", asked for by name, is the very end. No place named at all: before the last button.
+      if (target.where === 'end') {
+        return addComponentAt(type, null, target.very_end ? state.content.components.length : null, childTypes, defaultProps);
+      }
       return null;
     },
     remove: deleteSelectedWithUndo,
@@ -5801,7 +5882,7 @@ ${ENGINE_WAY_SCRIPT}
     if (!inspectorApi.saveOwners) { return; }
     ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
-      if (!result.failed.length && !inspectorApi.collectOwners().length && !(savedSectionBody && inspectorApi.canSave())) { return true; }
+      if (!result.failed.length && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
@@ -6075,7 +6156,7 @@ const SECTION_STUDIO_SCRIPT = (
   function updateHistoryButtons() {
     var u = document.querySelector('[data-studio-act="undo"]');
     var r = document.querySelector('[data-studio-act="redo"]');
-    if (u) { u.disabled = undoStack.length === 0; }
+    if (u) { u.disabled = undoStack.length === 0${inspector ? " && !typingHere" : ""}; }
     if (r) { r.disabled = redoStack.length === 0; }
   }
   // Called AFTER every model mutation (afterModelChange): pushes the PREVIOUS
@@ -6092,7 +6173,7 @@ const SECTION_STUDIO_SCRIPT = (
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : []" : ""}
     });
   }
   // the "now uses …" repair notes as they stand (review 4: a Redo of the part
@@ -6178,7 +6259,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;
+    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -8035,7 +8116,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
   // (5th param, optional, m2): shallow-merged onto the new node's props
   // BEFORE afterModelChange — the Divider tile's variant:"line" is the first
   // consumer.
-  function addComponentAt(type, parentQid, index, childTypes, defaultProps) {
+  function addComponentAt(type, parentQid, index, childTypes, defaultProps) {${inspector ? `
+    var endSlotOf = ${embedFn(endSlot)};` : ""}
     // §5.2: at most ONE bound node per bind value — a second insert is refused
     // with the exact palette tooltip copy (the palette item is also disabled;
     // this guard covers drag-drop and container drops too).
@@ -8079,8 +8161,16 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
         if (Object.prototype.hasOwnProperty.call(defaultProps, dpKey)) { node.props[dpKey] = defaultProps[dpKey]; }
       }
     }
-    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;
-    target.splice(at, 0, node);
+    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;${inspector ? `
+    if (typeof index !== 'number') {
+      // No exact place was named: before the button that ends the screen (or the group), not behind it.
+      var holds = isContainerType(type) || typeMeta(type).question_group === true;
+      // A new Card is a box beside the one that holds the screen, not inside it.
+      var slot = endSlotOf(target, parentQid ? ref.node : null, parentQid || type === 'CardPanel' ? 0 : holds ? MAX_DEPTH - depth : MAX_DEPTH);
+      target = slot.list; at = slot.index;
+    }` : ""}
+    target.splice(at, 0, node);${inspector ? `
+    if (typeof showAddedQid !== 'undefined') { showAddedQid = node.question_id; }` : ""}
     afterModelChange();
     return node;
   }
@@ -8122,7 +8212,9 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var at = (typeof index === 'number' && index >= 0) ? index : target.length;
     if (target === ref.list && ref.index < at) { at -= 1; }
     ref.list.splice(ref.index, 1);
-    if (at > target.length) { at = target.length; }
+    if (at > target.length) { at = target.length; }${inspector ? `
+    // Moved into a group without an exact place: before the button that ends the group, like a new part.
+    if (pref && typeof index !== 'number') { at = (${embedFn(endSlot)})(target, pref.node, 0).index; }` : ""}
     target.splice(at, 0, ref.node);
     afterModelChange();
     return true;
@@ -8536,7 +8628,15 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (meta.container && depth > MAX_DEPTH) {
         issues.push({ qid: node.question_id, message: label + ' exceeds the max container depth of ' + MAX_DEPTH });
       }
-      if (req.internal_field && trimStr(node.internal_field) === '') {
+${inspector ? `      if (meta.container && node.props && node.props.dyn && node.props.dyn.show_as && node.props.dyn.show_as.mode === 'collapsible') {
+        (${embedFn(looseFoldParts)})(node).forEach(function (loose) {
+          var words = trimStr(String(loose.props && (loose.props.text || loose.props.label) || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' '));
+          if (words.length > 28) { words = words.slice(0, 27) + '\\u2026'; }
+          issues.push({ qid: loose.question_id, open_in_fold: true, message: (words ? '"' + words + '"' : typeLabel(loose.type)) +
+            ' stays open in the Fold-out. To fold it, put a title and this part together in one group inside the Fold-out.' });
+        });
+      }
+` : ""}      if (req.internal_field && trimStr(node.internal_field) === '') {
         issues.push({ qid: node.question_id, message: label + ' needs an internal field' });
       }
       var f = trimStr(node.internal_field);
@@ -8634,7 +8734,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           dupKey = trimStr(choice.label).toLowerCase();
           if (dupKey !== '' && seenChoiceLabel[dupKey] === 1) { issues.push({ qid: node.question_id, message: label + ' has more than one choice labelled "' + trimStr(choice.label) + '"' }); }
           if (dupKey !== '') { seenChoiceLabel[dupKey] = (seenChoiceLabel[dupKey] || 0) + 1; }
-          if (trimStr(choice.label) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its label' }); }
+${inspector ? `          // Only added, nothing typed yet: one sentence, the server's own, so Checks shows it once.
+          if (trimStr(choice.label) === '' && (choice.value === undefined || choice.value === '') && trimStr(choice.analytics_id) === '') {
+            issues.push({ qid: node.question_id, choice: 'Choice ' + (ci + 1), field: '.choices[' + ci + '].label', message: ${JSON.stringify(EMPTY_ANSWER)} });
+            continue;
+          }
+` : ""}          if (trimStr(choice.label) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its label' }); }
           vt = typeof choice.value;
           if (vt !== 'string' && vt !== 'number' && vt !== 'boolean') { issues.push({ qid: node.question_id, message: label + ' has a choice with an invalid value' }); }
           if (trimStr(choice.analytics_id) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its analytics id' }); }
@@ -8672,7 +8777,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           for (oi = 0; oi < otherChoices.length; oi++) {
             oc = otherChoices[oi];
             if (!oc || typeof oc !== 'object') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value that is not valid' }); continue; }
-            if (trimStr(oc.label) === '') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value missing its label' }); }
+${inspector ? `            if (trimStr(oc.label) === '' && (oc.value === undefined || oc.value === '') && trimStr(oc.analytics_id) === '') {
+              issues.push({ qid: node.question_id, choice: 'Choice ' + (oi + 1), field: '.props.other.choices[' + oi + '].label', message: ${JSON.stringify(EMPTY_OTHER_VALUE)} });
+              continue;
+            }
+` : ""}            if (trimStr(oc.label) === '') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value missing its label' }); }
             ovt = typeof oc.value;
             if (ovt !== 'string' && ovt !== 'number' && ovt !== 'boolean') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value with an invalid value' }); }
             else if (otherBaseValues[String(oc.value)]) { issues.push({ qid: node.question_id, message: label + ' has an "Other" value that duplicates a base choice' }); }
@@ -8735,8 +8844,17 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function issueFocusHandler(qid) {
     return function () { if (qid) { selectComponent(qid); } };
   }
-  function renderIssues() {
-    var issues = computeIssues();
+${inspector ? `  // A part that just came to stand open in a Fold-out is said at once, however it got there; Checks keeps the line.
+  var openInFold = null;
+  function sayOpenInFold(issues) {
+    var open = issues.filter(function (issue) { return issue.open_in_fold; });
+    var fresh = openInFold && open.filter(function (issue) { return openInFold.indexOf(issue.qid) === -1; })[0];
+    openInFold = open.map(function (issue) { return issue.qid; });
+    if (fresh) { showRefusal(fresh.message); }
+  }
+` : ""}  function renderIssues() {
+    var issues = computeIssues();${inspector ? `
+    if (typeof sayOpenInFold !== 'undefined') { sayOpenInFold(issues); }` : ""}
     var chip = document.querySelector('[data-studio-validation-chip]');
     if (chip) {
       chip.setAttribute('data-issue-count', String(issues.length));
@@ -10450,7 +10568,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       reopenAnchorEl = selEl;
       if (typeof keepReopenAnchor !== 'undefined') { keepReopenAnchor(); }
     }
-    if (typeof centerCanvasSelection !== 'undefined') { centerCanvasSelection(selAny, selectedQuestionId); }
+${inspector ? `    if (typeof showAddedQid !== 'undefined' && showAddedQid && selAny && showAddedQid === selectedQuestionId && selAny.scrollIntoView) {
+      showAddedQid = null;
+      selAny.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (typeof reopenAnchorEl !== 'undefined') { reopenAnchorEl = selAny; } // pictures above it may still load
+    }
+` : ""}    if (typeof centerCanvasSelection !== 'undefined') { centerCanvasSelection(selAny, selectedQuestionId); }
     // R2 P8 M6/R4: the canvas now paints the RESTING state, so a question a
     // dependency hides is not on it. Keep it reachable to AUTHOR — outside the
     // previewed surface (see updateCanvasHiddenList). typeof-guarded like
@@ -10940,7 +11063,9 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   }` : ""}
   // Set at boot when the link reopened a question: the first canvas paint
   // that shows it scrolls it into view (review m3).
-  var reopenScrollPending = false;
+  var reopenScrollPending = false;${inspector ? `
+  // A part that was just added is brought into view by the first canvas paint that shows it.
+  var showAddedQid = null;` : ""}
   // review 8 F8-3: that scroll runs on the first paint, but the frame's
   // pictures finish loading after it, and each one above the question pushed
   // the question down (on a phone, off the screen). Until the operator first
@@ -18395,7 +18520,12 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         var sref = findRef(selectedQuestionId);
         if (sref && !sref.parent) { gridAt = sref.index + 1; }
       }
-      list.splice(gridAt, 0, grid);
+${inspector ? `      if (gridAt === list.length) {
+        var endSlotOf = ${embedFn(endSlot)}, slot = endSlotOf(list, null, MAX_DEPTH - 1);
+        list = slot.list; gridAt = slot.index;
+      }
+      if (typeof showAddedQid !== 'undefined') { showAddedQid = focusQid; }
+` : ""}      list.splice(gridAt, 0, grid);
     }
     target.splice(at, 0, q1, q2);
     afterModelChange();
@@ -18771,7 +18901,17 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       ev.preventDefault();
       clearDropClasses();
       var el = ev.target && ev.target.closest ? ev.target.closest('[data-question-id]') : null;
-      if (!el || !canvasOwns(el)) { dropHint = { qid: null, mode: 'append' }; return; }
+      if (!el || !canvasOwns(el)) { dropHint = { qid: null, mode: 'append' }; ${inspector ? `
+        // Beside the parts the height of the mouse says where, below the last one too.
+        var root = ev.target && ev.target.ownerDocument, tops = [];
+        state.content.components.forEach(function (node) {
+          var drawn = root && root.querySelector && root.querySelector('[data-question-id="' + node.question_id + '"]');
+          var at = drawn && canvasOwns(drawn) && drawn.getBoundingClientRect();
+          if (at && at.height) { tops.push({ ref: node.question_id, row: node.layout && node.layout.row, middle: at.top + at.height / 2 }); }
+        });
+        var spot = (${embedFn(placeAtHeight)})(tops, ev.clientY);
+        if (spot) { dropHint = { qid: spot.ref, mode: spot.where }; }
+        ` : ""}return; }
       var qid = el.getAttribute('data-question-id');
       var type = el.getAttribute('data-component-type');
       var rect = el.getBoundingClientRect();
@@ -22098,8 +22238,28 @@ ${inspector ? "" : `
     }
     return node;
   }
-  function saveProblemFocusHandler(path) {
-    return function () {
+${inspector ? `  // Goes to the field a message is about: the part, its Content tab, the answer's row, and the cursor in the box.
+  function leadToField(qid, field) {
+    if (!qid) { return false; }
+    selectComponent(qid);
+    var at = String(field || '').match(/\\.(props\\.other\\.)?choices\\[(\\d+)\\](?:\\.(\\w+))?$/);
+    if (!at) { return false; }
+    inspectorApi.studio.openTab('content');
+    var entry = visibleInspectorEntry(), kind = at[1] ? 'other' : 'choice';
+    var row = entry && entry.querySelectorAll('[data-' + kind + '-row]')[Number(at[2])];
+    var box = row && (row.querySelector('[data-' + kind + '-field="' + (at[3] || 'label') + '"]') || row.querySelector('input'));
+    if (!box) { return false; }
+    for (var up = box; up; up = up.parentElement) { if (up.tagName === 'DETAILS') { up.open = true; } }
+    if (box.scrollIntoView) { box.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+    box.focus({ preventScroll: true });
+    return true;
+  }
+  inspectorApi.studio.leadToField = leadToField;
+` : ""}  function saveProblemFocusHandler(path) {
+    return function () {${inspector ? `
+      // A refused save names the fields as "content.components[…]…".
+      var part = componentByProblemPath(String(path).replace(/^content\\./, ''));
+      if (part && part.question_id && typeof leadToField !== 'undefined') { leadToField(part.question_id, path); return; }` : ""}
       var node = componentByProblemPath(path);
       if (node && node.question_id) { selectComponent(node.question_id); }
     };
@@ -22410,6 +22570,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
+        try { window.sessionStorage.setItem('lg-section-saved', String(res.body && res.body.public_id)); } catch (storageError) { /* as above */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question
@@ -22456,7 +22617,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (dirty${inspector ? " || typingHere" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;
@@ -22499,7 +22660,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
-    saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
+    saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');
@@ -22576,7 +22737,7 @@ ${inspector ? "" : `
   if (reopenScrollPending) {
     try { if (window.history && 'scrollRestoration' in window.history) { window.history.scrollRestoration = 'manual'; } } catch (eScroll) { /* keep the browser's */ }
     releaseReopenAnchorOnTouch(document);
-  }
+  }${inspector ? " else { releaseReopenAnchorOnTouch(document); }" : ""}
   selectComponent(reopenedSelectionId() || findDefaultSelectionId());
   // OWNER 2026-09-28 (open item 1, review F3): on a phone the canvas opens in
   // the Mobile preview; the 1280 desktop frame is mostly off a 375 screen.

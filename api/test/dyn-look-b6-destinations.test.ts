@@ -50,7 +50,7 @@ it.each([
   expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
   const refused = await send("POST", "/sections", { ...base, section_name: "Goal 2", content_json: content(gone) });
   expect(refused.status).toBe(400);
-  expect(refused.body.fields).toEqual({ [`content.components[0].${path}`]: `${says} that no longer exists. Choose another one.` });
+  expect(refused.body.fields).toEqual({ [`content.components[0].${path}`]: `${says} that ${says.endsWith("pop-up") ? "is archived or " : ""}no longer exists. Choose another one.` });
 });
 
 // Changed by order of 24 December (the neighbour rule of tapOrderProblems): a dead destination that was stored stops no other edit.
@@ -98,5 +98,66 @@ describe("a destination deleted since", () => {
     const repaired = await change(question({ then: "move_after", delay_ms: 500 }));
     expect([repaired.status, warnings(repaired.body)]).toEqual([200, []]);
     expect((await change(goal({ yes: there }))).status).toBe(400);
+  });
+});
+
+// Two windows: one removes a pop-up from the menu (that archives it), the other still offers it. A page never shows an archived pop-up;
+// an archived screen that stands in a funnel is still shown there.
+describe("an archived destination", () => {
+  const archive = (mode: "popup" | "screen") => db.prepare("UPDATE leadgen_sections SET status = 'archived', display_mode = ? WHERE public_id = ?").run(mode === "popup" ? "popup" : null, there);
+  const says = "An answer opens a pop-up that is archived or no longer exists. Choose another one.", at = "components[0].props.dyn.after_answer.popup";
+  const stored = () => db.prepare("SELECT public_id, content_json, dyn_json FROM leadgen_sections WHERE section_name = 'Goal'").get() as { public_id: string; content_json: string; dyn_json: string | null };
+  const change = (body: object) => send("PATCH", `/sections/${stored().public_id}`, body);
+  const problems = (body: object) => (body as { problems?: { path: string; message: string }[] }).problems ?? [];
+
+  it("a pop-up archived before this window saves its link: refused, nothing written", async () => {
+    await send("POST", "/sections", { ...base, section_name: "Goal", content_json: question({ then: "move_after", delay_ms: 500 }) });
+    const before = stored();
+    archive("popup");
+    const saved = await change({ content_json: question({ then: "popup", popup: there }) });
+    expect([saved.status, saved.body.fields]).toEqual([400, { ["content." + at]: says }]);
+    expect(stored()).toEqual(before);
+  });
+  it("a link stored before the pop-up was archived: other edits are saved and it is named", async () => {
+    await send("POST", "/sections", { ...base, section_name: "Goal", content_json: question({ then: "popup", popup: there }) });
+    archive("popup");
+    const saved = await change({ content_json: { components: [...question({ then: "popup", popup: there }).components, { type: "TextBlock", question_id: "q_text", props: { role: "body", text: "New" } }] } });
+    expect([saved.status, problems(saved.body).map(({ path, message }) => [path, message])]).toEqual([200, [[at, says]]]);
+  });
+  it("an archived screen is still a screen", async () => {
+    archive("screen");
+    const made = await send("POST", "/sections", { ...base, section_name: "Goal", content_json: question({ then: "go_to", go_to: { yes: there } }) });
+    expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+  });
+});
+
+describe("what a part leads to when it finishes", () => {
+  const parts = { components: [{ type: "TextBlock", question_id: "q_text", props: { role: "body", text: "Words" } }, { type: "LoadingSteps", question_id: "q_load", props: { steps: ["One", "Two"] } }] };
+  const row = () => db.prepare("SELECT public_id, content_json, dyn_json FROM leadgen_sections WHERE section_name = 'Goal'").get() as { public_id: string; content_json: string; dyn_json: string | null };
+  const finish = (then: "screen" | "popup", id: string) => ({ dyn: { finish_then: { part: "q_load", then, [then]: id } } });
+  const make = (more: object = {}) => send("POST", "/sections", { ...base, section_name: "Goal", content_json: parts, ...more });
+
+  it.each([["screen", "goes to a screen that"], ["popup", "opens a pop-up that is archived or"]] as const)("a %s that is gone is refused at that part, one that exists is saved", async (then, words) => {
+    if (then === "popup") db.prepare("UPDATE leadgen_sections SET display_mode = 'popup' WHERE public_id = ?").run(there);
+    const made = await make(finish(then, there));
+    expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+    const before = row(), refused = await send("PATCH", `/sections/${before.public_id}`, finish(then, gone));
+    expect([refused.status, refused.body.fields]).toEqual([400, { [`content.components[1].finish_then.${then}`]: `When this part finishes, it ${words} no longer exists. Choose another one.` }]);
+    expect(row()).toEqual(before);
+  });
+  it("a pop-up picked and archived elsewhere, then the finishing part itself deleted: saved, nobody is led there any more", async () => {
+    await make();
+    db.prepare("UPDATE leadgen_sections SET display_mode = 'popup', status = 'archived' WHERE public_id = ?").run(there);
+    const saved = await send("PATCH", `/sections/${row().public_id}`, { content_json: { components: [parts.components[0]] }, ...finish("popup", there) });
+    expect([saved.status, saved.body.fields, (saved.body as { problems?: unknown[] }).problems]).toEqual([200, undefined, []]);
+  });
+  it("stored before it was deleted: another edit is saved, named, and the setting stays", async () => {
+    await make(finish("screen", there));
+    db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(there);
+    const saved = await send("PATCH", `/sections/${row().public_id}`, { content_json: { components: [...parts.components].reverse() } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect((saved.body as { problems: { path: string; message: string }[] }).problems.map(p => [p.path, p.message])).toEqual(
+      [["components[0].finish_then.screen", "When this part finishes, it goes to a screen that no longer exists. Choose another one."]]);
+    expect(JSON.parse(row().dyn_json!)).toEqual(finish("screen", there).dyn);
   });
 });

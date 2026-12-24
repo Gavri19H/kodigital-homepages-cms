@@ -761,6 +761,7 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
   }));
   const scripts = Array.from(new Set(tabs.map(tab => tab.script)), script => script ? `\n;\n${script}\n` : "").join("");
   return {
+    keys: tabs.map(tab => "dyn-" + tab.key),
     buttons: tabs.map(tab => `\n  <button type="button" class="lg-qtab" data-tab="dyn-${escapeHtml(tab.key)}">${escapeHtml(tab.label)}</button>`).join(""),
     panels: panels.join(""),
     // The tab scripts fetch their data as they start. Start them when a
@@ -785,6 +786,95 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
 }());\n` : "",
   };
 }
+
+// Two levels of tabs (design F23, proto-1280-quote.png): the areas in build order, and under them the tabs of the chosen one.
+// The tabs keep their keys, buttons and panels, so every #tab= link and every jump still opens them.
+const TAB_AREAS: ReadonlyArray<{ key: string; label: string; tabs: readonly string[] }> = [
+  { key: "screens", label: "Screens", tabs: ["builder"] },
+  { key: "look", label: "Look", tabs: ["templates", "themes"] },
+  { key: "logic", label: "Logic", tabs: ["dyn-variables", "dyn-flow", "dyn-popups"] },
+  { key: "data", label: "Data", tabs: ["dyn-connectors"] },
+  { key: "launch", label: "Launch", tabs: ["ab", "activation", "analytics"] },
+];
+
+/** `buttons`: today's tab buttons, one per line. A tab nobody placed stands under Launch, never nowhere. */
+function renderTabAreas(buttons: string, keys: readonly string[]): string {
+  const placed = new Set(TAB_AREAS.flatMap(area => area.tabs));
+  const areas = TAB_AREAS.map(area => ({ ...area,
+    tabs: [...area.tabs.filter(key => keys.includes(key)), ...(area.key === "launch" ? keys.filter(key => !placed.has(key)) : [])] }))
+    .filter(area => area.tabs.length > 0);
+  const button = new Map(buttons.split("\n").map(line => [/data-tab="([^"]+)"/.exec(line)?.[1] ?? "", line]));
+  return `<style>
+    [data-builder] nav.lg-qareas{display:flex;flex-wrap:wrap;gap:0;margin:0;padding:0 12px;background:#fff;border-bottom:1px solid var(--a-line)}
+    [data-builder] .lg-qareas button{flex:none;min-height:36px;padding:8px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;
+      color:var(--a-muted);font:600 13px/1.45 var(--a-font);cursor:pointer;outline-offset:-2px}
+    [data-builder] .lg-qareas button[aria-current=true]{color:var(--a-navy);border-bottom-color:var(--a-navy)}
+    [data-builder] nav.lg-qtabs[hidden],[data-builder] .lg-qtabs .lg-qtab[hidden],[data-studio-embed] [data-builder] nav.lg-qareas{display:none}
+    @media (max-width:420px){[data-builder] nav.lg-qareas{padding:0 4px}[data-builder] .lg-qareas button{padding:8px}}
+  </style>
+  <nav class="lg-qareas" aria-label="Funnel editor areas">${areas.map(area =>
+    `<button type="button" data-tab-area="${area.key}" data-tabs="${escapeHtml(area.tabs.join(" "))}">${area.label}</button>`).join("")}</nav>
+  <nav class="lg-qtabs" aria-label="Funnel editor tabs">
+${areas.flatMap(area => area.tabs.map(key => button.get(key) ?? "")).join("\n")}
+</nav>`;
+}
+
+// Shows the area of the open tab, however it was opened.
+const TAB_AREAS_SCRIPT = `
+(function () {
+  var editor = document.getElementById('lg-quote-editor'), areas = editor && editor.querySelector('.lg-qareas');
+  if (!areas) { return; }
+  var row = editor.querySelector('.lg-qtabs');
+  var tabs = Array.prototype.slice.call(row.querySelectorAll('.lg-qtab'));
+  var buttons = Array.prototype.slice.call(areas.querySelectorAll('[data-tab-area]'));
+  var last = {};
+  function keyOf(tab) { return tab.getAttribute('data-tab'); }
+  function areaOf(key) { return buttons.filter(function (b) { return b.getAttribute('data-tabs').split(' ').indexOf(key) >= 0; })[0]; }
+  function set(el, name, value) {
+    if (value === null) { if (el.hasAttribute(name)) { el.removeAttribute(name); } }
+    else if (el.getAttribute(name) !== value) { el.setAttribute(name, value); }
+  }
+  function openTab() { return tabs.filter(function (tab) { return tab.classList.contains('active'); })[0]; }
+  // pressed = an area whose tab did not open (A/B asks to load the page with another funnel, and the person stays): its
+  // tabs are shown all the same, so the others can be reached.
+  function showArea(pressed) {
+    var open = openTab();
+    if (!open) { return; }
+    var area = pressed || areaOf(keyOf(open)), inside = 0;
+    if (!pressed) { last[area.getAttribute('data-tab-area')] = open; }
+    buttons.forEach(function (b) { set(b, 'aria-current', b === area ? 'true' : null); });
+    tabs.forEach(function (tab) {
+      var shown = areaOf(keyOf(tab)) === area;
+      if (shown) { inside++; }
+      set(tab, 'hidden', shown ? null : '');
+      set(tab, 'aria-current', tab === open ? 'page' : null);
+    });
+    set(row, 'hidden', inside > 1 || pressed ? null : '');
+  }
+  areas.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-tab-area]');
+    if (!button) { return; }
+    if (areaOf(keyOf(openTab())) === button) { showArea(); return; }
+    var first = button.getAttribute('data-tabs').split(' ')[0];
+    (last[button.getAttribute('data-tab-area')] || tabs.filter(function (tab) { return keyOf(tab) === first; })[0]).click();
+    if (areaOf(keyOf(openTab())) !== button) { showArea(button); }
+  });
+
+  // At once, for whoever moves the focus to the tab it just pressed. Pressed again in a row that is shown for a tab that
+  // did not open, that row stays.
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var area = areaOf(keyOf(tab)), stays = area.getAttribute('aria-current') === 'true' && areaOf(keyOf(openTab())) !== area;
+      showArea(stays ? area : undefined);
+    });
+  });
+  if (typeof MutationObserver !== 'undefined') {
+    var opened = new MutationObserver(function () { showArea(); });
+    tabs.forEach(function (tab) { opened.observe(tab, { attributes: true, attributeFilter: ['class'] }); });
+  }
+  showArea();
+}());
+`;
 
 // The activation GET parses JSON for the editor. Keep the occasional value
 // that cannot make a lossless round trip through JSON.parse / JSON.stringify.
@@ -958,14 +1048,16 @@ function quoteEditorHtml(
   // confirmed zero real callers anywhere; the board's own §8.2 M5 per-
   // funnel-column template picker is the current, live mechanism (quotes-
   // tabs/funnel.ts's `data-template-picker` pickchip).
-  const subtabs = `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
+  const tabButtons = `
   <button type="button" class="lg-qtab active" data-tab="builder">${inspectorV2 ? "Board" : "Funnel builder"}</button>
   <button type="button" class="lg-qtab" data-tab="templates">Templates</button>
   <button type="button" class="lg-qtab" data-tab="themes">Themes</button>
   <button type="button" class="lg-qtab" data-tab="ab">A/B</button>
   <button type="button" class="lg-qtab" data-tab="activation">Activation</button>
   <button type="button" class="lg-qtab" data-tab="analytics">Analytics</button>${dynamicTabs.buttons}
-</nav>`;
+`;
+  const subtabs = inspectorV2 ? renderTabAreas(tabButtons, ["builder", "templates", "themes", "ab", "activation", "analytics", ...dynamicTabs.keys])
+    : `<nav class="lg-qtabs" aria-label="Funnel editor tabs">${tabButtons}</nav>`;
 
   const content = `${inspectorV2 ? "" : renderLeadgenTabs("quotes")}
 <div id="lg-quote-editor" data-quote-id="${q.id}" data-quote-public-id="${escapeHtml(q.public_id)}" data-variant-public-id="${escapeHtml(selected.public_id)}" data-variant-funnel-id="${escapeHtml(selected.funnel_id)}" data-variant-funnel-variant-id="${escapeHtml(selected.funnel_variant_id)}" data-funnel-public-id="${escapeHtml(funnelPublicId)}">
@@ -1007,7 +1099,8 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false)
+        + "\n;\n" + TAB_AREAS_SCRIPT : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }

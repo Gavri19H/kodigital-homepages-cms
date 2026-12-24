@@ -415,6 +415,8 @@ export const scratchHooks: Partial<LgDynHooks> = {
     }
     let coverPicture: HTMLElement | undefined;
     if (options.cover === "picture") {
+      // Nobody chose the cover (presets.ts sayEmptyFirstPicture): no cover, the prize is seen.
+      if (host.hasAttribute("data-lg-first-picture")) return;
       const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
         .find(el => el.parentElement?.closest(part) === host);
       const image = picture?.querySelector("img");

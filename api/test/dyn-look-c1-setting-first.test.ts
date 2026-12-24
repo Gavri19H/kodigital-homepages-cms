@@ -33,7 +33,7 @@ describe.each(Object.keys(LEVELS) as (keyof typeof LEVELS)[])("a look on the %s"
       expect(drawn(plans({}, part), levels)).toEqual(part ?? {});
     });
   // "Different here" for phones, or for every screen, on any level: the setting speaks of the desktop alone.
-  it.each([[{ "place.layout@phone": "row" }], ...(level === "part" ? [[{ "place.layout": "row" }]] : []), [{ "place.layout": "stack", "place.layout@phone": "row", "place.layout@desktop": "stack" }]])("plan columns leave the phone to %j", look => {
+  it.each([[{ "place.layout@phone": "row" }], ...(level === "part" ? [[{ "place.layout": "row" }]] : []), [{ "place.layout": "stack", "place.layout@phone": "row", "place.layout@desktop": "stack" }]] as [Obj][])("plan columns leave the phone to %j", look => {
     const [part, levels] = LEVELS[level](look);
     for (const own of ["side_side", "one_under_another"]) {
       const list = drawn(plans({ columns_desktop: own }, part), levels), at = (key: string) => list[key] ?? (look as Obj)[key];

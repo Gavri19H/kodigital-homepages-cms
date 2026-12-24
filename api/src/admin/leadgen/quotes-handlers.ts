@@ -58,6 +58,7 @@ import {
   // section composition. No query is duplicated here.
   dedupeSharedFirstPage,
   loadSharedPages,
+  resolvePagePlan,
   sectionsFromPages,
   // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge
   // composeResolvedBundle (resolver.ts) uses to find a footer's picked
@@ -1564,8 +1565,8 @@ function equalSplitBp(n: number): number[] {
 // Σ==10000 for allowed live allocation edits) is unchanged.
 const RUNNING_TEST_ARM_LOCK_MESSAGE =
   "stop the running A/B test before changing its variants/labels";
-/** A write that checks once more puts no share where the check fails, so its whole batch fails with this. */
-const SHARE_REFUSED = /NOT NULL constraint failed: leadgen_funnel_variants\.traffic_allocation_bp\b/;
+/** A write that checks once more puts no share (or name) where the check fails, so its whole batch fails with this. */
+const SHARE_REFUSED = /NOT NULL constraint failed: leadgen_funnel_variants\.(traffic_allocation_bp|variant_label)\b/;
 const LAST_ACTIVE_VARIANT_MESSAGE = "Can't delete this variant: a funnel must have at least one active variant.";
 
 // Rework M1 (§4.3-10): "with no running test a funnel has exactly one active
@@ -5103,15 +5104,15 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     versionArgs.push(variant.funnel_id, s.id, s.activity, s.vertical, s.content_version, s.section_mapping_version,
       s.section_name, owner.quote.id, owner.quote.activity, owner.quote.verticals_json);
   }
-  // The share is written only when this save sent it: another window may have stored a new split since this request read the version.
-  // A changed share of a version in a running test fails the whole save (no value = NOT NULL), also when the test started meanwhile.
-  const shareSent = body["traffic_allocation_bp"] !== undefined;
-  const shareUpdate = shareSent ? `traffic_allocation_bp = CASE WHEN traffic_allocation_bp = ? OR status <> 'active'
-         OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, ` : "";
-  const scalarUpdate = placement ? "" : `variant_label = ?, ${shareUpdate}funnel_design_id = ?, auction_id = ?,
+  // Name and share are written only when this save sent them: another window may have stored new ones since this request read the version.
+  // A change of either in a running test fails the whole save (no value = NOT NULL), also when the test started meanwhile.
+  const armFields = ([["variant_label", variantLabel], ["traffic_allocation_bp", trafficBp]] as const).filter(([field]) => body[field] !== undefined);
+  const armUpdate = armFields.map(([field]) => `${field} = CASE WHEN ${field} = ? OR status <> 'active'
+         OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, `).join("");
+  const scalarUpdate = placement ? "" : `${armUpdate}funnel_design_id = ?, auction_id = ?,
          lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
          lander_hero_media_url = ?, lander_cta_json = ?, `;
-  const scalarArgs = placement ? [] : [variantLabel, ...(shareSent ? [trafficBp, trafficBp] : []), designId, auctionId,
+  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), designId, auctionId,
     landerEnabled, landerHeadline, landerSub, landerBody, landerHeroUrl, landerCta];
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
@@ -6494,6 +6495,8 @@ export function renderComposedVariantPreview(
     input.vehicle ?? null,
     dynamicPage ? input.siteBranding ?? null : undefined,
     markup,
+    false,
+    input.siteBranding,
   );
 
   if (input.mode === "all") {
@@ -6807,7 +6810,8 @@ async function composedVariantPreviewResponse(
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
   // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
   // scripts followed the hidden second one, so an answer's message lost its own look.
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
+  const visitorPages = dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length);
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages(visitorPages).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
@@ -6923,6 +6927,13 @@ async function composedVariantPreviewResponse(
     if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
+    // A visitor's page counts pages: questions stored on one page share its number, and a place with several candidates shows one.
+    const now = new Date();
+    const { winners } = resolvePagePlan(visitorPages, { hour: now.getUTCHours(), weekday: now.getUTCDay() }, "");
+    payload.play_pages = visitorPages.map(page => page.slots.filter(slot => slot.candidates.length).map(slot => ({
+      shown: winners.find(won => won.page_id === page.public_id && won.slot_id === slot.id)!.section_public_id,
+      others: slot.candidates.map(one => one.section.public_id),
+    }))).filter(slots => slots.length);
     if (preview.pageMargin) payload.page_margin = true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the

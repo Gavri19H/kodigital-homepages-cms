@@ -1,3 +1,4 @@
+import { withNumber23 } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -47,7 +48,7 @@ const liveAssets = {
   "reviews.5b0519ce.js": "reviews.b2d2d34a.js",
   "l1-calc.26157d97.js": "l1-calc.2892f1cc.js",
   "l1-inputs.04a4eabb.js": "l1-inputs.c2cff0db.js",
-  "l3-picture.6b51d095.js": "l3-picture.9f32cc55.js",
+  "l3-picture.45625274.js": "l3-picture.9f32cc55.js",
   "l9.81e3ecc2.js": "l9.540fc791.js",
   "timer.70450ab3.js": "timer.456bef4c.js",
   "highlight.5b7a116d.js": "highlight.c2d56779.js",
@@ -69,9 +70,9 @@ const liveAssets = {
   "timer.41c23ad7.js": "timer.39fb92e4.js",
   "l1-phone.d5812590.js": "l1-phone.199d65da.js",
   "l3-compare.c416f229.js": "l3-compare.f77816ec.js",
-  "l3-scratch.b44edb24.js": "l3-scratch.d0b2b14c.js",
+  "l3-scratch.3774b435.js": "l3-scratch.d0b2b14c.js",
   "story.94208c92.js": "story.8935c182.js",
-  "engine.be260538.js": "engine.bbd5ca1c.js",
+  "engine.921ca1d6.js": "engine.bbd5ca1c.js",
   "highlight.9f8691e8.js": "highlight.c2d56779.js",
   "l1.bbd57fa7.js": "l1.6caa1ef8.js",
   "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",
@@ -271,7 +272,7 @@ function checkHashes(pages: Rendered) {
   const hashes: Record<string, { html: string; css: string }> = {};
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
-    const html = themed ? today : withLogoChip(today); // a page with a saved theme never had the chip
+    const html = withNumber23(themed ? today : withLogoChip(today)); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;

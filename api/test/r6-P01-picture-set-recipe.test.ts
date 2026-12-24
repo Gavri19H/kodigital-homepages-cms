@@ -9,7 +9,9 @@ import { part } from "../src/admin/leadgen/inspector/spec/questions/part-picture
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
+import admin from "../src/admin/router";
 import { miniDocument } from "./helpers/mini-dom";
+import { call, createDb, env } from "./helpers/x06-a2-sqlite";
 
 // Shared machine under load: the real-editor harness needs more than the 5 s default.
 vi.setConfig({ testTimeout: 120_000 });
@@ -31,7 +33,7 @@ const cases = [
   ["background", "background", "keep", "remove", "cutout"],
 ] as const;
 
-function open(node: LeadgenComponentNode) {
+function open(node: LeadgenComponentNode, broken: { sites?: boolean; styles?: boolean } = {}) {
   const binding = part.bindings[action];
   const show = createControlRenderer(binding ? { [action]: binding } : {});
   const spec = inspectorWidgets().find(def => def.id === "r6-p01-2")!;
@@ -42,6 +44,8 @@ function open(node: LeadgenComponentNode) {
   const document = miniDocument('<div data-ai-image-available="true"><div data-insp-root><section data-insp-entry="' + entry + '">' +
     rendered + '</section></div><script id="lg-inspector-bootstrap">' + cfg + '</script></div>');
   const fetch = vi.fn(async (url: string) => {
+    // What src/index.ts answers when a handler throws.
+    if (url === "/api/admin/sites" ? broken.sites : broken.styles) return Response.json({ error: "Internal Server Error" }, { status: 500 });
     if (url === "/api/admin/sites") return Response.json({ resource: [{ id: "walk", name: "Walk" }] });
     if (url.startsWith("/api/admin/ai/presets?")) return Response.json({ items: [
       { id: 3, name: "Studio photo" }, { id: 9, name: "Illustration" },
@@ -52,7 +56,7 @@ function open(node: LeadgenComponentNode) {
     document, window: {}, fetch, URLSearchParams, setTimeout, clearTimeout });
   api.studio = { selected: () => node };
   api.select(node);
-  return { api, fetch, field: (suffix: string) => document.querySelector('[data-insp-control="' + groupId + '/' + suffix + '"]')! };
+  return { api, fetch, broken, document, field: (suffix: string) => document.querySelector('[data-insp-control="' + groupId + '/' + suffix + '"]')! };
 }
 
 it.each(cases)("stores only the edited matching-set %s before generation and excludes it from the visitor", async (suffix, key, initial, next, bad) => {
@@ -85,4 +89,32 @@ it.each(cases)("stores only the edited matching-set %s before generation and exc
   (broken.props!.dyn as Record<string, unknown>).picture_set = { [key]: bad };
   expect(validateSectionContent({ ...section, components: [broken] }).errors.some(error => error.path.includes(key))).toBe(true);
   expect(editor.fetch.mock.calls.every(([url]) => url === "/api/admin/sites" || url.startsWith("/api/admin/ai/presets?"))).toBe(true);
+});
+
+// P01-REG-PICTURESET-500. The failing request was GET /api/admin/sites: its reading needs the column of migration 0098, which an older copy of
+// the data lacks. The box showed the server's own words and lost its style list, which had arrived.
+it.each([
+  ["the sites", { sites: true }, "The list of sites could not be loaded. Click a field here to try again.", ["Studio photo", "Illustration"]],
+  ["the styles", { styles: true }, "The list of styles could not be loaded. Click a field here to try again.", []],
+] as const)("%s can't be loaded: a plain sentence, what did arrive is shown, and the next click tries again", async (_name, broken, sentence, listed) => {
+  const editor = open(structuredClone(picture), { ...broken }), status = editor.document.querySelector("[data-set-status]")!, style = editor.field("ai-style").querySelector("select")!;
+  const names = () => style.querySelectorAll("option").map(option => option.textContent);
+  style.fire("focus");
+  await vi.waitFor(() => expect(status.textContent).toBe(sentence));
+  expect(names()).toEqual(listed);
+  if (listed.length) { style.value = "9"; style.fire("change"); }
+  editor.broken.sites = editor.broken.styles = false;
+  style.fire("focus");
+  await vi.waitFor(() => expect(status.textContent).toBe(""));
+  expect(names()).toEqual(["Studio photo", "Illustration"]);
+  if (listed.length) expect(style.value, "the style picked meanwhile stays").toBe("9");
+});
+
+it("the list of sites: an answer on today's data, an error on data without migration 0098", async () => {
+  const today = createDb(), older = createDb("0097");
+  try {
+    expect((await call(today, "GET", "/api/admin/sites")).status).toBe(200);
+    // The router alone answers in text; src/index.ts makes it {"error":"Internal Server Error"}.
+    expect((await admin.request("/api/admin/sites", {}, env(older))).status).toBe(500);
+  } finally { today.close(); older.close(); }
 });
