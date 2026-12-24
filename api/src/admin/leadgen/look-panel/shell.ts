@@ -144,6 +144,17 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     // An old step supplies only the missing colour. Missing desktop lengths draw as zero.
     if (phone.step !== undefined && broken(step, DESKTOP)) prior = { "box.shadow.colour": drawn[step]![phone.step]?.["box.shadow.colour"] };
     function clearNumbers(at: string): void { names.forEach(function (name) { delete own[name + at]; }); }
+    // Compare both desktop lines over the shared values below. A step supplies no individual lengths or colour.
+    function sameDesktop(): boolean {
+      var shared = form(step, "", true).numbers;
+      function picture(underneath: boolean) {
+        var line = counts(step, DESKTOP, underneath);
+        const numbers = line.numbers || drawn[step]![line.step];
+        if (!numbers) return line.step;
+        return names.map(function (name) { return numbers[name] ?? shared?.[name] ?? (/\.colour$/.test(name) ? undefined : 0); });
+      }
+      return same(picture(false), picture(true));
+    }
     function takeBack(): void {
       clearNumbers(end);
       if (replaced[step + end] !== undefined) own[step + end] = replaced[step + end];
@@ -152,6 +163,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     delete refusable[key];
     if (outside(base, value)) refusable[key] = value;
     else if (value === null || value === undefined) {
+      var shared: Form = end ? form(step, "") : {};
       var under = counts(step, end, true), from: any = replaced[step + end] ?? under.step, draws = drawn[step]![from];
       var left = names.filter(function (name) { return name !== base && own[name + end] !== undefined; });
       var sizes = left.filter(function (name) { return !/\.colour$/.test(name); });
@@ -159,7 +171,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       // Resetting the last different desktop size takes the colour with it, even if the colour differs.
       var resetSize = end === DESKTOP && base !== step && own[key] !== undefined && !/\.colour$/.test(base);
       follow = resetSize && sizes.every(function (name) {
-        return own[name + end] === (draws?.[name] ?? under.numbers?.[name] ?? form(step, "").numbers?.[name] ?? 0);
+        return own[name + end] === (draws?.[name] ?? under.numbers?.[name] ?? shared.numbers?.[name] ?? drawn[step]![shared.step as string]?.[name] ?? 0);
       });
       delete own[key];
       if (follow) takeBack();
@@ -177,6 +189,15 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       else if (draws && !none && left.length === names.length - 1 && left.some(function (name) { return !same(own[name + end], draws![name]); })) own[key] = draws[base];
       else takeBack();
       if (whole && broken(step, end)) takeBack();
+      // After the last shared Reset, keep or remove the desktop line as a whole.
+      if (!end && ![step].concat(names).some(function (name) { return own[name] !== undefined; })) {
+        if (sameDesktop()) {
+          clearNumbers(DESKTOP);
+          delete own[step + DESKTOP];
+          delete replaced[step + DESKTOP];
+          desktop = undefined;
+        }
+      }
     } else if (base === step) {
       clearNumbers(end);
       names.forEach(function (name) { delete refusable[name + end]; });
@@ -191,8 +212,18 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       own[key] = value;
     }
     if (refusable[key] === undefined) {
-      if (!follow && (end || !chip || base === step)) complete(step, end);
-      if (desktop) {
+      // Reset adds nothing to a line where this level has no number left.
+      var adds = function (at: string): boolean { return (value !== null && value !== undefined) || names.some(function (name) { return own[name + at] !== undefined; }); };
+      if (!follow && (end || !chip || base === step) && adds(end)) complete(step, end);
+      var inherited = desktop && below[step] !== undefined ? form(step, DESKTOP, true).numbers : undefined;
+      if (inherited && Object.keys(inherited).length < names.length && sameDesktop()) {
+        // Release 1's partial desktop line follows the typed field and colour. Keep its other missing lengths at zero.
+        clearNumbers(DESKTOP);
+        const line = form(step, "").numbers;
+        if (!chip && line) names.forEach(function (name) {
+          if (name !== base && !/\.colour$/.test(name) && inherited![name] === undefined && line[name]) own[name + DESKTOP] = 0;
+        });
+      } else if (desktop && adds(DESKTOP)) {
         // A desktop box-shadow reads base numbers, not the base step. Missing lengths draw as zero.
         var after = form(step, "").numbers || {};
         names.forEach(function (name) {

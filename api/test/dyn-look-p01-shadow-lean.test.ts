@@ -244,11 +244,16 @@ describe.each(["themes", "editor"] as const)("%s shadow", page => {
         if (base === five) expect(Object.keys(previous).filter(k => k.endsWith(desk))).toEqual([blur + desk]);
       }
       const independent = Object.keys(previous).some(k => k.endsWith(desk));
-      async function verify() {
+      async function verify(afterReset = false) {
         const own = await p.save(), picture = drawn(f.below, own);
         check(own, picture);
         if (independent) expect(picture.desktop).toEqual(start.desktop);
         else expect(picture.desktop).toEqual(Object.keys(base).some(k => k.endsWith(desk)) ? start.desktop : picture.phone);
+        // The last shared Reset removes the duplicate desktop shadow because the theme draws it unchanged.
+        if (afterReset && page === "editor" && line === "five" && base === full) {
+          expect(deskKeys(own)).toEqual([]);
+          return picture.phone;
+        }
         for (const key of [step, ...keys].map(k => k + desk)) {
           if (!independent || key in previous) expect(own[key], key).toEqual(previous[key]);
           else if (key in own) {
@@ -267,7 +272,7 @@ describe.each(["themes", "editor"] as const)("%s shadow", page => {
       else expect(phone?.[name]).toBe(picks[name]);
       p = await f.openKind();
       edit(p.card, name, true);
-      const reset = await verify();
+      const reset = await verify(true);
       expect(reset).toEqual(page === "editor" ? start.phone : undefined);
     });
   });
@@ -354,8 +359,9 @@ it.each([{ [blur + desk]: 35 }, four])("F1: Reset a saved editor colour with onl
   const p = await f.openKind();
   edit(p.card, colour, true);
   const own = await p.save();
-  expect(drawn(f.below, own)).toEqual({ phone: five, desktop: start.desktop });
-  expect(own).toEqual({ [colour + desk]: picks[colour] });
+  // The last shared Reset restores the theme at both widths without copying the discarded colour to desktop.
+  expect(drawn(f.below, own)).toEqual({ phone: five, desktop: { ...start.desktop, [colour]: five[colour] } });
+  expect(own).toEqual({});
 });
 
 function shadowField(card: FakeNode, key: typeof x | typeof blur | typeof step, value: number | string, desktop = false) {
