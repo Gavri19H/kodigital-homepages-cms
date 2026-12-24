@@ -1,7 +1,8 @@
-import { conditionsMatch, type LeadgenRuleConditions } from "../../../../leadgen/auction-rules";
+import { conditionsMatch } from "../../../../leadgen/auction-rules";
 import { ENTRY_KNOWN_ROUTING_FIELDS, TRAFFIC_SHARE_ROUTING_FIELD } from "../../../../leadgen/rule-checkpoint";
 import { matchShowWhen } from "../../../../public/leadgen/dynamic/l1/cond";
 import { OPENED_WITH_BACK } from "../../../../public/leadgen/dynamic/l12/client/back";
+import type { LeadgenRuleConditions } from "../../db-types";
 import { ruleFieldEntriesOfContent } from "../../ui-quotes";
 import { isRecord, type CheckNode } from "./traps";
 
