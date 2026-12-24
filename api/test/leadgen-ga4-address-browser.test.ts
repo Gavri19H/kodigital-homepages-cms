@@ -35,7 +35,7 @@ function fakeGoogle(measurementId: string) {
     const original = history[name];
     history[name] = function (this: unknown, ...args: unknown[]) { original.apply(this, args); moved(); };
   }
-  addEventListener("popstate", moved);
+  addEventListener("popstate" as any, moved);
   w.googleRuns = true;
 }
 

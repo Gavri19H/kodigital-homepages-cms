@@ -56,7 +56,7 @@ describe("L11 event-plan browser pixels", () => {
     const config = document.createElement("script");
     config.setAttribute("id", "lg-config");
     config.textContent = JSON.stringify({ dyn: { quote: { flow: { prefill: [{ param: "Who", question: "answer:reach" }, { param: "g", question: "answer:goal", personal: false }] } } } });
-    document.head.appendChild(config);
+    document.head!.appendChild(config);
     b.win.location = new URL(site + from);
     Object.assign(b.vars, { "ready:page_url": site + from, "ready:referrer": site + "/before" + from });
     b.run(cell("fb", "Lead", [{ n: "page", s: { event: "page_url" } }, pick("ready_page", "ready:page_url"), pick("came", "ready:referrer")]));
