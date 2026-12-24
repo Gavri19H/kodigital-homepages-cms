@@ -26,7 +26,7 @@ import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_ME
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { dropEmptiedGroups, groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
-import { validateLook, widthsUnder, type LookValues } from "./shape";
+import { frameDrawn, validateLook, widthsUnder, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -309,22 +309,27 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   return found;
 }
 
-/** Where the header is shown, when the funnel's looks have it otherwise on computers or phones than its switch says. The switch then shows
- *  "on" where it is shown anywhere. undefined: the switch tells all (a header switched off in the frame itself is not drawn at all). */
-export function shownAt(row: MapRow, frame: unknown, looks: unknown): { computers: boolean; phones: boolean } | undefined {
+/** Where these looks and this frame show the header; undefined when the looks say nothing about it. `row`: the header's switch, or it is
+ *  undefined too. A header that is off in the frame itself is drawn only by an "on" for every width with no value for one width beside it
+ *  (frameDrawn, reader.ts markupRecord). */
+export function shownAt(row: MapRow, frame: unknown, looks: unknown): { all: boolean; computers: boolean; phones: boolean } | undefined {
   const held = row.binding?.owner === "frame" && row.role === "header_row" ? roleLooks(looks, row.role) : undefined, key = "box.visible";
-  if (!held || !row.look.includes(key)) return;
-  const all = held[key] ?? oldFieldOf(row, frame)?.look[key] ?? true;
-  if (typeof all !== "boolean" || (!all && held[key] == null)) return;
-  const [computers, phones] = ["@desktop", "@phone"].map(width => typeof held[key + width] === "boolean" ? held[key + width] as boolean : all) as [boolean, boolean];
-  return computers === all && phones === all ? undefined : { computers, phones };
+  if (!held || !row.look.includes(key) || ![key, ...widthsUnder(row.role, key)].some(k => typeof held[k] === "boolean")) return;
+  const off = oldFieldOf(row, frame)?.look[key] === false, all = typeof held[key] === "boolean" ? held[key] as boolean : !off;
+  if (off && !frameDrawn(row.role, key, held)) return { all, computers: false, phones: false };
+  const at = (width: string) => typeof held[key + width] === "boolean" ? held[key + width] as boolean : all;
+  return { all, computers: at("@desktop"), phones: at("@phone") };
 }
+/** The line beside that switch when computers and phones differ. */
+export const shownLine = (at: { computers: boolean; phones: boolean }): string | undefined => at.computers === at.phones ? undefined
+  : `${at.computers ? "Shown on computers, hidden on phones" : "Shown on phones, hidden on computers"}. Off, then On shows it everywhere.`;
 
 /** A setting the page draws in its own markup (Content / Full) is out of force while the scope's looks hold a value that
  *  excludes it (a fixed width): the editor then marks no option, and pressing one, also the stored one, is an edit.
- *  The same for the header's switch beside a value for computers or phones (shownAt). */
+ *  The same for the header's switch beside a value of the funnel's own for computers or phones (shownAt). */
 function outOfForce(row: MapRow, looks: unknown, frame: unknown): boolean {
-  if (shownAt(row, frame, looks)) return true;
+  const at = shownAt(row, frame, looks);
+  if (at && (at.computers !== at.all || at.phones !== at.all)) return true;
   const held = row.binding?.owner === "frame" && row.look_kind === "value" ? roleLooks(looks, row.role) : undefined;
   return !!held && row.look.some(key => drawnInMarkup(key) && exclusivePartners(key).some(other => held[other] != null));
 }
@@ -332,9 +337,7 @@ function outOfForce(row: MapRow, looks: unknown, frame: unknown): boolean {
 /** What the page draws in place of a setting that is out of force, in words: every width that is set, then what the
  *  other screens follow. Shown under the setting, since a value for another screen size has no field of its own. */
 export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undefined {
-  const at = shownAt(row, frame, looks);
-  if (at) return at.computers === at.phones ? undefined : at.computers ? "Shown on computers, hidden on phones." : "Shown on phones, hidden on computers.";
-  if (!outOfForce(row, looks, frame)) return;
+  if (shownAt(row, frame, looks) || !outOfForce(row, looks, frame)) return;
   const held = roleLooks(looks, row.role)!, key = row.look.find(drawnInMarkup)!;
   const set = exclusivePartners(key).filter(other => held[other] != null);
   const words = set.map(other => {
