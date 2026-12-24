@@ -94,11 +94,17 @@ const WIDE_S: [string, unknown] = ["design_overrides.size.width", "s"];
 const carButtons = (n: Obj) => { Object.assign(n, { type: "ButtonAnswerGroup", answer_type: "enum", choices: CARS }); n.props.vehicle_featured_makes = [448, 474]; };
 const other = (n: Obj) => { n.props.other = { enabled: true, label: "Other", choices: [{ label: "More", value: "more", analytics_id: "more" }] }; };
 const checkIcons = (n: Obj) => { n.props.dyn = { answer_media: { place: "left", size: "m", items: Object.fromEntries(n.choices.map((c: Obj) => [c.value, { kind: "icon", icon: "check" }])) } }; };
+const badge = (n: Obj) => { for (const key of n.props.products as string[]) put(n, `props.items.${key}.badge`, "Popular"); };
 const CASES: Case[] = [
   // The wrapper around the box: the look moves the inner box only.
   ...[["address", ".lg-address"], ["amount", ".lg-currency"]].map(([kind, selector]): Case => ({ name: `${kind}, Alignment Right`, entry: `part-${kind}`, on: small, old: RIGHT, look: TO_THE_RIGHT, selector: selector!, css: "left" })),
   // An inline box: the look gives it a width, but side margins of "auto" do not place it.
   ...["email", "free-text", "phone", "zip", "date"].map((kind): Case => ({ name: `${kind}, Width Small stands in the middle`, entry: `part-${kind}`, old: WIDE_S, look: { input: { "size.width": "300px" } }, selector: ".lg-input", css: "left" })),
+  // The same width where another box carries it: the fields' own box, the box of an icon, the row of the country picker; and beside an older Alignment.
+  ...([["address", undefined], ["amount", undefined], ["name", undefined], ["email with an icon", n => put(n, "props.icon", "mail")],
+    ["phone with a country picker", n => put(n, "props.dyn.phone_country", { country: { picker: "flag_and_code", starts_in: "united_states", countries_offered: [{ iso: "US", pattern: "nanp" }, { iso: "IL", pattern: "il" }] } })],
+    ["zip with an older Alignment Right", n => put(n, "layout.align", "end")]] as [string, Case["on"]][]).map(([name, on]): Case =>
+    ({ name: `${name}, Width Small stands as before`, entry: `part-${name.split(" ")[0]}`, on, old: WIDE_S, look: { input: { "size.width": "300px" } }, selector: name === "name" ? ".lg-name-group" : name === "amount" ? ".lg-currency" : name === "address" ? ".lg-address" : ".lg-input", css: "left" })),
   { name: "add-on offer, Button width stands in the middle", entry: "part-addon-offer", old: ["props.addon_look.button_width_px", 120], look: { button: { "size.width": "fill", "size.box_sizing": "border", "place.left": "auto", "place.right": "auto", "size.max_width": 120 } }, selector: "button.lg-btn", css: "left", prices: true },
   { name: "car as a list, Width Small", entry: "part-car", old: WIDE_S, look: { answer_list: { "size.width": "300px" } }, selector: ".lg-vehicle-dropdown", css: "width" },
   { name: "tick box, Ticked colour", entry: "part-tick-box", old: ["props.dyn.binary_look.tick_role", "accent"], look: { answer_tick: { "state.picked.fill": "accent" } }, selector: "[data-l2-tick]", css: "pixels" },
@@ -106,6 +112,7 @@ const CASES: Case[] = [
   // The "Other" answer is no [data-lg-choice].
   ...([["car", carButtons], ["choice", undefined], ["picture-answers", undefined]] as const).map(([kind, first]): Case => ({ name: `${kind}, Card colour on the Other answer`, entry: `part-${kind}`, on: n => { first?.(n); other(n); }, old: ["props.dyn.choice_look.card_colour", "accent"], look: { answer_card: { "box.fill.colour": "accent" } }, selector: "[data-lg-other-trigger]", css: "background-color" })),
   { name: "plan cards, Plans come in one after another", entry: "part-plan-cards", old: ["props.plan_cards_look.plans_in", "one_by_one"], look: { answer_list: { "motion.in.stagger_ms": 120 } }, selector: "[data-l9-plan]:nth-of-type(2)", css: "animation-delay", prices: true },
+  { name: "plan cards, Badge colour changes its words too", entry: "part-plan-cards", on: badge, old: ["props.plan_cards_look.badge_colour", "accent"], look: { chip: { "box.fill.colour": "accent" } }, selector: "[data-l9-badge]", css: "color", prices: true },
   { name: "plan cards, Side by side on a computer", entry: "part-plan-cards", old: ["props.plan_cards_look.columns_desktop", "side_side"], look: { answer_list: { "place.layout@desktop": "row" } }, selector: "[data-l9-plan]:nth-of-type(2)", css: "left", prices: true, only: 1280 },
 ];
 describe.each(CASES)("$name", c => {
