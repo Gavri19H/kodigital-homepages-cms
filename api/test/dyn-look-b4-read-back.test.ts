@@ -14,7 +14,7 @@ import { createDb, env, page } from "./helpers/x06-a2-sqlite";
 import { PART_LOOK_TYPES, lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
-import { oldFieldOf } from "../src/public/leadgen/look/project";
+import { oldFieldOf, rowFor } from "../src/public/leadgen/look/project";
 import { validateLook } from "../src/public/leadgen/look/index";
 import {
   frameLookEdits, frameReadBack, frameWithoutEchoes, partLookEdits, partReadBack, partWithoutEchoes, shownField,
@@ -65,6 +65,15 @@ function newKeysOf(row: MapRow, node: Obj = {}, scope: "part" | "funnel"): Obj |
   return undefined;
 }
 
+/** The row on each element its part can draw: a Text part's kind picks the element (role_by_node), without a kind it is a heading. */
+function onEachKind(mapped: MapRow, skeleton: Obj): { row: MapRow; node: Obj; kind: string }[] {
+  if (!mapped.role_by_node) return [{ row: mapped, node: skeleton, kind: "" }];
+  return [undefined, "body", ...Object.keys(mapped.role_by_node)].map(kind => {
+    const node = kind ? setPath(structuredClone(skeleton), "props.role", kind) : skeleton;
+    return { row: rowFor(mapped, node), node, kind: kind ? `, kind ${kind}` : ", no kind" };
+  });
+}
+
 const partRows = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "part" && r.binding.path);
 const frameRows = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "frame" && r.binding.path);
 
@@ -74,13 +83,12 @@ describe("S2-B4 read-back: the view shows the new key and a save of it stores th
     expect(partRows.length + frameRows.length).toBeGreaterThan(0);
   });
 
-  for (const row of partRows) {
-    it(`part ${row.control}${oneValuePreset(row) ? " (one preset value: stored and read back unchanged)" : ""}`, () => {
-      const skeleton = nodeOf(row.entry);
+  for (const { row, node: skeleton, kind } of partRows.flatMap(r => onEachKind(r, nodeOf(r.entry)))) {
+    it(`part ${row.control}${kind}${oneValuePreset(row) ? " (one preset value: stored and read back unchanged)" : ""}`, () => {
       expect(skeleton, `a node type for ${row.entry}`).toBeDefined();
       const look = newKeysOf(row, skeleton, "part");
       expect(look, `a valid stored value of ${row.control}`).toBeDefined();
-      const content = { components: [{ ...skeleton, question_id: "q1", props: { ...skeleton?.props, text: "x" }, look: { [row.role]: look } }] };
+      const content = { components: [{ ...skeleton, question_id: "q1", props: { ...skeleton.props as Obj, text: "x" }, look: { [row.role]: look } }] };
       const stored = JSON.stringify(content);
       const view = partReadBack(content) as typeof content;
       const node = view.components[0]! as Obj;

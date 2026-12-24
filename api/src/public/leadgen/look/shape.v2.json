@@ -1266,6 +1266,7 @@
       "<look key> or <role>:<look key>": "<constant look value written with the row's value (X64: may name another role), so every CSS property the old field set has one owner>"
     },
     "factor?": "X64: a number the old stored value is multiplied by to give the look value (e.g. 1000: seconds -> ms); the read back divides; must round-trip exactly",
+    "role_by_node?": "a Text part draws another element for each kind of text: {\"<props.role>\": \"<role id>\"}; `role` stands for every kind not named; a part without a kind is a heading (look/project.ts rowFor)",
     "binding_paths_v2": "X64: a look row whose binding has no path reads and writes through the binding's owns paths (or a valueMap option's path); each must be a real stored path the reader resolves and round-trips"
   },
   "field_forms": {

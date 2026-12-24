@@ -38,7 +38,7 @@ import type {
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
-import { rowRoles } from "../../../public/leadgen/look/project";
+import { rowFor, rowRoles } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -741,7 +741,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function dropUnmatchedLook(record, id) {
     if (!unmatchedPreset(record, id)) return;
-    var roles = data.presetLooks[id] || {};
+    var roles = data.presetLooks[id + '@' + ((record.props || {}).role || 'heading')] || data.presetLooks[id] || {};
     Object.keys(roles).forEach(function (role) {
       if (!own(record, 'look') || !own(record.look, role)) return;
       roles[role].forEach(function (key) { delete record.look[role][key]; });
@@ -2246,12 +2246,15 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
-/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). */
+/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). A kind of text
+ *  with an element of its own (role_by_node) has its own entry, "<control>@<kind>". */
 function presetLooks(): Record<string, Record<string, string[]>> {
   const out: Record<string, Record<string, string[]>> = {};
   for (const row of MAP_ROWS) {
     if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
-    for (const role of rowRoles(row)) (out[row.control] ??= {})[role] = rowKeys(row, role);
+    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role)]));
+    out[row.control] = { ...out[row.control], ...keysOf(row) };
+    for (const kind of Object.keys(row.role_by_node ?? {})) out[`${row.control}@${kind}`] = keysOf(rowFor(row, { type: "TextBlock", props: { role: kind } }));
   }
   return out;
 }

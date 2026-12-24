@@ -1,7 +1,7 @@
 // The press of "Look for the whole funnel" (D-75; PLAN-P05 W20, S0 rows 896, 1397, 1398): it writes only the funnel
 // open in Studio, never a saved theme, which other funnels share.
 // Pure: no I/O. funnelOwnBody is ES5, it is embedded in the editor (widgets/r6/p11.ts).
-import { bindingHomes, effectiveLook, rowRoles } from "../../look/project";
+import { bindingHomes, effectiveLook, rowFor, rowRoles } from "../../look/project";
 import type { MapRow } from "../../look/map/index";
 import { declareElements } from "../../look/roles";
 import type { LookValues, Looks, RoleId } from "../../look/shape";
@@ -118,7 +118,7 @@ export function planFunnelLookPress(input: {
   const { node, look, rows, partLooks, others } = input;
   const entry = lookEntryOf(PART_LOOK_TYPES, node);
   if (!entry) throw new Error("This kind of part has no funnel look.");
-  const own = rows.filter(r => r.entry === entry && r.binding?.owner === "part");
+  const own = rows.filter(r => r.entry === entry && r.binding?.owner === "part").map(r => rowFor(r, node));
   // Only what the press takes today: a part's place and its words are never the funnel's look (look-units.ts).
   const taken = (row: MapRow) => oldHomesOf(row).some(home => Object.keys(look).some(path => home === path || home.startsWith(path + ".")));
   const carried: Looks = {};
