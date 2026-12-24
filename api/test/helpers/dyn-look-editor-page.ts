@@ -105,6 +105,8 @@ export async function startBoth({ cars = false } = {}) {
     async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false, open: string = SEC.a): Promise<T> {
       if (where === "page") {
         await page.setViewportSize({ width, height: HEIGHT });
+        // Each reading is a new visit: a visit with a page plan goes on where the last one stopped.
+        if (page.url().startsWith(VISITOR)) await page.evaluate(() => (globalThis as any).sessionStorage.clear());
         const res = await page.goto(VISITOR + "/lg");
         if (res?.status() !== 200) throw new Error("visitor page: " + res?.status());
         await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });

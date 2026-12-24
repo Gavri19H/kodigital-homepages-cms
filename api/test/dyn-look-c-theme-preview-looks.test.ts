@@ -45,7 +45,7 @@ describe("the looks of a saved theme in the theme previews", () => {
   const drawn = async (selector: string, title: string | null) => {
     const el = await both.editor.waitForSelector(selector, { state: "attached" });
     // The Themes page shows the page scaled down, which rounds a 2 px line. Read it at its own size, as wide as the visitor's screen.
-    await el.evaluate((node: any) => { for (let up = node; up; up = up.parentElement) if ((globalThis as any).getComputedStyle(up).zoom !== "1") up.style.setProperty("zoom", "1", "important"); for (const [name, value] of [["width", "1280px"], ["max-width", "none"], ["min-width", "1280px"]]) node.style.setProperty(name, value, "important"); });
+    await both.editor.addStyleTag({ content: selector + "{zoom:1!important;width:1280px!important;min-width:1280px!important;max-width:none!important}" });
     let seen: ReturnType<typeof read> = null;
     await expect.poll(async () => (seen = await (await el.contentFrame())!.evaluate(read, title).catch(() => null)), { timeout: 15_000 }).toBeTruthy();
     return seen!;
