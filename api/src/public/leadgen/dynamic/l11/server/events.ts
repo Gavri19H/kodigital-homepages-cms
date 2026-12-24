@@ -14,7 +14,7 @@ import { PRESETS } from "../shared/presets";
 import { loadConnectorsArea } from "./area-cache";
 import { buildCellRequests, resolveSource, setPath, type BuiltRequest, type EventContext } from "./build";
 import { markSeen, recordFailure } from "./outbox";
-import { withoutPersonal } from "./personal";
+import { withoutPersonal, withoutPersonalAddresses } from "./personal";
 import { sendBuilt } from "./send";
 import { LOCAL_REASONS, logSend, outcomeOf } from "./send-log";
 import { applyTransforms } from "./transforms";
@@ -325,7 +325,8 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
       if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
     }
   }
-  const work = queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx), ctx));
+  const work = queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx),
+    withoutPersonalAddresses(connector, ctx, loaded.personalParameters)));
   // D11: one log row per note whose cell key is a browser cell of that moment in the stored area; others are ignored.
   for (const note of body.notes ?? []) {
     const cell = area.plan.flatMap(row => row.moment === note.m ? row.cells : []).find(item => item.key === note.k);

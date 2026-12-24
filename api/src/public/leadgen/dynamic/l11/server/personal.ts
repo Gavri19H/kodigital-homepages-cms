@@ -8,6 +8,7 @@ import { readL1Settings, type L1Calc } from "../../l1/area";
 import { projectPopups } from "../../l7/popups-model";
 import type { Cell, CellField, Connector, ConnectorsArea } from "../shared/model";
 import { isGoogleAnalytics, isGoogleHash } from "../shared/google";
+import { addressForGoogle } from "./address";
 import type { EventContext } from "./build";
 
 const CALC_FIELD = "dyn:l1:calc_";
@@ -100,4 +101,37 @@ export function withoutPersonal(connector: Connector, cell: Cell, values: Person
   const fields = cell.fields.filter(field => values ? !isPersonal(field, values, ctx)
     : !("template" in field.source) || Object.values(field.source.spans).every(({ var: ref }) => ref.startsWith("ready:") && !PERSONAL_READY.includes(ref) && !GIVEN_ANSWER.has(ref)));
   return fields.length === cell.fields.length ? cell : { ...cell, fields };
+}
+
+/** The link parameters, in lower case, that fill a personal answer (Flow > "Fill answers from the link"). */
+export function personalParameters(flow: string | null, values: PersonalValues | null): string[] {
+  let rows: unknown;
+  // The page reads the same settings: unreadable ones fill nothing.
+  try { rows = flow && JSON.parse(flow)?.prefill; } catch { return []; }
+  return (Array.isArray(rows) ? rows : []).flatMap((row: { param?: unknown; question?: unknown } | null) =>
+    typeof row?.param === "string" && (!values || typeof row.question !== "string" || values.personal.has(row.question) || !values.known.has(row.question))
+      ? [row.param.toLowerCase()] : []);
+}
+
+function cleaned(value: unknown, filled: ReadonlySet<string>): unknown {
+  if (typeof value === "string") return /^https?:/i.test(value) ? addressForGoogle(value, filled) : value;
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(item => cleaned(item, filled));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleaned(item, filled)]));
+}
+
+/** The event as Google Analytics may have it: every address in it without its personal parameters. */
+export function withoutPersonalAddresses(connector: Connector, ctx: EventContext, parameters: readonly string[] = []): EventContext {
+  if (!isGoogleAnalytics(connector)) return ctx;
+  const filled = new Set(parameters);
+  const values = cleaned(ctx.values, filled) as EventContext["values"];
+  for (const ref of ["ready:page_url", "ready:referrer"]) {
+    const value = values[ref];
+    if (typeof value === "string") values[ref] = addressForGoogle(value, filled);
+  }
+  const { url, referrer } = ctx.page;
+  return {
+    ...ctx, values, envelope: { ...ctx.envelope, props: cleaned(ctx.envelope.props, filled) as typeof ctx.envelope.props },
+    page: { ...ctx.page, ...(url !== undefined && { url: addressForGoogle(url, filled) }), ...(referrer !== undefined && { referrer: addressForGoogle(referrer, filled) }) },
+  };
 }
