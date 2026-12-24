@@ -2530,11 +2530,11 @@ export async function createQuoteFunnelHandler(c: AdminContext): Promise<Respons
 export async function getFunnelHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
-  const [variants, liveSites] = await Promise.all([
-    readFunnelVariants(c.env.DB, funnel.id),
+  const variants = await readFunnelVariants(c.env.DB, funnel.id), counted = c.req.query("page_count") === "1"; // the pages of every variant, as a delete takes them
+  const [liveSites, pages] = await Promise.all([
     c.req.query("live_sites") === "1" ? liveSiteLabels(c.env.DB, funnel.quote_id, funnel.id) : undefined,
-  ]);
-  return c.json({ ...funnelRowToApi(funnel), variants: variants.map(variantRowToApi),
+    counted ? Promise.all(variants.map((variant) => loadVariantPages(c.env.DB, variant.id))) : undefined]);
+  return c.json({ ...funnelRowToApi(funnel), variants: variants.map(variantRowToApi), ...(pages && { page_count: pages.flat().length }),
     ...(liveSites !== undefined && { live_sites: liveSites }) });
 }
 

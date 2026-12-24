@@ -6147,12 +6147,41 @@ ${ENGINE_WAY_SCRIPT}
     show(guard);
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
+  // The question names what goes. The server counts the pages at that moment, of every variant: the board shows one variant only.
+  var deletingFunnel = false;
   function deleteFunnel(pub) {
-    req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
-      if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
-      reloadPage();
-    });
+    if (deletingFunnel) { return; }
+    deletingFunnel = true;
+    var path = API + '/funnels/' + encodeURIComponent(pub);
+    var done = function () { deletingFunnel = false; };
+    var unread = function () { showInlineErr(null, 'Could not read this funnel, so nothing was deleted. Try again.'); };
+    // Without an answer nobody knows whether it was deleted: look at what is there.
+    var look = function (name) {
+      return req('GET', path).then(function (now) {
+        if (now.status === 404) { reloadPage(); return; }
+        if (!now.ok) { throw new Error('no answer'); }
+        showInlineErr(null, 'The server did not answer, and "' + name + '" is still here. Try again.');
+      }).catch(function () { showInlineErr(null, 'The server did not answer. Reload the page to see whether "' + name + '" is still here.'); });
+    };
+    req('GET', path + '?page_count=1').then(function (now) {
+      if (now.status === 404) { reloadPage(); return; } // somebody else deleted it
+      var funnel = now.body;
+      if (!now.ok || !funnel || typeof funnel.page_count !== 'number') { unread(); return; }
+      var name = funnel.funnel_name, count = funnel.page_count, versions = (funnel.variants || []).length;
+      var what = count === 0 ? '"? It has no pages.' : '" and its ' + count + (count === 1 ? ' page' : ' pages') +
+        (versions > 1 ? ' in ' + versions + ' variants' : '') + '?';
+      if (!window.confirm('Delete the funnel "' + name + what + ' This can\\u2019t be undone.')) {
+        var kebab = document.querySelector('[data-funnel-col][data-funnel-public-id="' + pub + '"] [data-funnel-kebab]');
+        if (kebab) { kebab.focus(); }
+        return;
+      }
+      return req('DELETE', path).then(function (res) {
+        if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
+        if (res.status === 404 || !res.body) { return look(name); }
+        if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+        reloadPage();
+      }, function () { return look(name); });
+    }, unread).then(done, done);
   }
 
   /* ===== FUNNEL SETTINGS DIALOG (relocated §8.2) ===== */
