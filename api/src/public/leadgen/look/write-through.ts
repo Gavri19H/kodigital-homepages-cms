@@ -130,10 +130,10 @@ function countsInField(node: Obj, rows: readonly MapRow[], was?: Obj): Obj {
 const componentsOf = (content: unknown) => isObj(content) ? content.components : undefined;
 
 /** The rows of "Height" beside Small / Medium / Large where a drag sizes the very box the look sizes. The name, the address and the amount
- *  stretch as a whole when their edge is dragged, and a car question drawn as a dropdown has no answer card: a drag stays in the old field there. */
+ *  stretch as a whole when their edge is dragged, and a car question drawn as a dropdown (each one that asks the model is) has no answer card: a drag stays in the old field there. */
 const dragged = (row: MapRow, node: unknown) => row.kind === "look" && row.binding.path === "design_overrides.size.height" && row.look[0] === "size.min_height"
   && !["part-address", "part-amount", "part-name"].includes(row.entry)
-  && !(row.role === "answer_card" && isObj(node) && ["DropdownQuestion", "SearchableDropdownQuestion"].includes(String(node.type)));
+  && !(row.role === "answer_card" && isObj(node) && (["DropdownQuestion", "SearchableDropdownQuestion"].includes(String(node.type)) || at(node, ["props", "vehicle_asks"]) === "model"));
 /** A height dragged to its own pixels is one more choice of such a row, for the pixels `node` holds: what a step of that height would
  *  store, the text's own space above and below included (designs/theme.ts fieldPaddingBlockForPx). */
 function withDragged(row: MapRow, node: unknown): MapRow {
