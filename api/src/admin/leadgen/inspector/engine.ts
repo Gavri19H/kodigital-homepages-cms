@@ -391,7 +391,7 @@ export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
     var none = function () {};
     var api = window.__LG_INSPECTOR__ = { failed: true, canSave: function () { return false; },
       changes: function () { return []; }, collect: function () { return { changed: false }; },
-      collectOwners: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); } };
+      collectOwners: function () { return []; }, sentPaths: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); } };
     ['widget', 'select', 'populate', 'openView', 'back', 'onInput', 'clearPaths', 'records', 'openPopupRule', 'seedNewPart',
       'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf', 'overtake'
     ].forEach(function (name) { api[name] = none; });
@@ -1845,6 +1845,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var paths = Array.from(changedPaths(owner, owner.record, record, owner.paths).keys()).sort();
     if (paths.length) return { owner: owner.name, record: cloneRecord(record), changed: true, paths: paths };
   }
+  // Pressed, and not answered yet.
+  function sentPaths(name) {
+    return [].concat.apply([], ((providers[name] || {}).saves || []).map(function (slot) { return slot.sent; }));
+  }
   function collectOwners() {
     var changed = [];
     Object.keys(providers).forEach(function (name) {
@@ -2322,7 +2326,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
+    collectOwners: collectOwners, sentPaths: sentPaths, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };

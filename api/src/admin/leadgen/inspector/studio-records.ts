@@ -705,7 +705,8 @@ export function studioRecordsScript(): string {
         if (stepsSaved && paths.some(ofSteps)) {
           // One list, changed on both sides: never put together by guess. Everything else of this record is still saved.
           var clash = new Error('The steps were changed on Templates and here. Those on Templates are saved. Take the change here back, then make it again.');
-          return Promise.resolve(write(record, paths.filter(function (path) { return !ofSteps(path); }))).then(function () { throw clash; });
+          var rest = paths.filter(function (path) { return !ofSteps(path); });
+          return Promise.resolve(write(record, rest)).then(function () { clash.stored = { record: record, paths: rest }; throw clash; });
         }
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
         var through = def.through && def.through(next, paths);
@@ -848,8 +849,9 @@ export function studioRecordsScript(): string {
       remember(def.read(saved));
       inspector.records(owner, provider, cached);
     };
+    // A step list changed here that isn't stored yet, whether its Save was pressed or not.
     function stepsWait() {
-      return inspector.collectOwners().some(function (change) { return change.owner === owner && change.paths.some(ofSteps); });
+      return inspector.sentPaths(owner).some(ofSteps) || inspector.collectOwners().some(function (change) { return change.owner === owner && change.paths.some(ofSteps); });
     }
     // The change was taken back: now the list from Templates is shown.
     if (progress && inspector.on) inspector.on('changes', function () {

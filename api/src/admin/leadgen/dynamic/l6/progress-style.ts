@@ -44,11 +44,14 @@ const editorScript = String.raw`
   var quoteId = decodeURIComponent(match[1]);
   var url = '/api/admin/leadgen/dyn/l6/progress?quote=' + encodeURIComponent(quoteId);
   var pending = Promise.resolve();
+  // The page's one queue for saves; a page without it saves here alone.
+  function queue() { return window.__LG_LOOK_SAVES__; }
   ${visualFormatScript}
 
   function request(options) {
     var fallback = 'Try again.';
-    return fetch(url, options).then(function (response) {
+    var saves = queue();
+    return (saves ? saves.fetch(url, options) : fetch(url, options)).then(function (response) {
       return response.json().catch(function () { return null; }).then(function (body) {
         if (response.ok && body) {
           if (!options) body.etag = response.headers.get('ETag');
@@ -60,7 +63,7 @@ const editorScript = String.raw`
         error.status = response.status;
         throw error;
       });
-    }, function () { throw new Error(fallback); });
+    }, function (error) { throw new Error(saves && error.message === saves.unconfirmed ? error.message : fallback); });
   }
 
   function nodes(parent, selector) {
@@ -324,7 +327,8 @@ const editorScript = String.raw`
     }
     function save() {
       // Each PUT replaces both styles. Read the current sibling inside the queue.
-      if (!busy) run('save', function () { return request().then(function (data) { return apply(data, 2); }); });
+      function send() { return request().then(function (data) { return apply(data, 2); }); }
+      if (!busy) run('save', function () { return queue() ? queue().enqueue(send) : send(); });
       return pending.then(function () { return dirty ? status.textContent : ''; });
     }
     // The same list as dynamic/slots.ts joinTopSave: this block sits on the Templates tab.

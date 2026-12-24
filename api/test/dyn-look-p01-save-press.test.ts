@@ -40,7 +40,7 @@ function press(button: MiniNode) {
   button.click();
 }
 
-interface Opts { assigned?: boolean; funnels?: number; own?: object; path?: string }
+interface Opts { assigned?: boolean; funnels?: number; own?: object; path?: string; progress?: object }
 /** A served page: the quote editor with its board, rail, panels and main Save, or the Themes page. */
 async function page(which: "Quote" | "Themes", opts: Opts = {}) {
   const db = seed();
@@ -58,6 +58,10 @@ async function page(which: "Quote" | "Themes", opts: Opts = {}) {
   }
   db.prepare("INSERT INTO leadgen_frame_templates (id,public_id,name,frame_json) VALUES (81,?,?,?)")
     .run("lgt_" + "8".repeat(26), "Alternate", JSON.stringify({ version: 1, template: "centered" }));
+  if (opts.progress) {
+    const put = await admin.request(API + "/dyn/l6/progress?quote=" + QUOTE, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts.progress) }, bindings, ctxCapture().ctx);
+    expect(put.status, await put.clone().text()).toBe(200);
+  }
   const path = opts.path ?? (which === "Themes" ? "/admin/leadgen/themes?theme=sample&funnel=" + FUNNEL : "/admin/leadgen/quotes/61/edit?screen=part-defaults");
   const res = await admin.request(path, {}, bindings, ctxCapture().ctx);
   expect(res.status).toBe(200);
@@ -109,9 +113,9 @@ async function page(which: "Quote" | "Themes", opts: Opts = {}) {
   async function settle() { do { await setImmediate(); } while (active > waiting); }
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   onTestFinished(() => { vi.clearAllTimers(); vi.useRealTimers(); useDocument(miniDocument("")); });
-  const elements = new Map<string, unknown>(), session = new Map<string, string>(), leaving: ((e: object) => unknown)[] = [];
+  const elements = new Map<string, unknown>(), session = new Map<string, string>(), leaving: ((e: object) => unknown)[] = [], watching: [unknown, () => void][] = [];
   const window = {
-    document, location, MutationObserver: class { observe() {} disconnect() {} }, HTMLElement: MiniNode,
+    document, location, MutationObserver: class { constructor(private seen: () => void) {} observe(el: unknown) { watching.push([el, this.seen]); } disconnect() {} }, HTMLElement: MiniNode,
     sessionStorage: { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, value: string) => session.set(key, value), removeItem: (key: string) => session.delete(key) },
     customElements: { get: (tag: string) => elements.get(tag), define: (tag: string, cls: unknown) => elements.set(tag, cls) },
     innerWidth: 1280, addEventListener(type: string, fn: (e: object) => unknown) { if (type === "beforeunload") leaving.push(fn); }, fetch, setTimeout, clearTimeout,
@@ -132,6 +136,12 @@ async function page(which: "Quote" | "Themes", opts: Opts = {}) {
   const inspector = (window as unknown as { __LG_INSPECTOR__: Inspector & Record<string, any> }).__LG_INSPECTOR__;
   const open = async (id: string) => { inspector.screens.open(id); await settle(); };
   await open("part-defaults");
+  if (opts.progress) { // "Named steps" picked on Templates: its block is drawn and reads the steps
+    const block = get('[data-dyn-progress-controls="dyn_sections"]');
+    block.hidden = false;
+    watching.filter(([el]) => el === block).forEach(([, seen]) => seen());
+    await settle();
+  }
   /** The look of an element: a save of the same page that takes its turn first. */
   async function element(role = "answer_card") {
     const root = get('[data-look-kind="' + role + '"]');
@@ -900,5 +910,123 @@ describe("10 · The Section editor's Save", { timeout: 30_000 }, () => {
     press(s.save);
     await s.settle();
     expect(s.row().section_name).toBe("LATER");
+  });
+});
+
+describe("The step list, changed on Templates and in the settings panel", () => {
+  const STEPS = "theme-progress/style/step-names-named-steps", GAP = "theme-progress/style/segment-gap";
+  const CLASH = "The steps were changed on Templates and here. Those on Templates are saved. Take the change here back, then make it again.";
+  const step = (label: string, screens: string[]) => ({ label, screens });
+  const FIRST = [step("One", [SEC.a]), step("Two", [SEC.b])];
+  async function steps() {
+    const p = await page("Quote", { path: "/admin/leadgen/quotes/" + QUOTE + "/edit?screen=part-defaults", progress: { sections: { segments: FIRST, hide_on: [], hide_unmapped: false } } });
+    await p.open("theme-progress");
+    const panel = () => p.get(p.control(STEPS)).querySelectorAll("input").filter(i => (i.getAttribute("type") ?? "text") === "text");
+    const templates = () => p.document.querySelectorAll('[data-dyn-progress-controls="dyn_sections"] [data-l6-segment] [data-l6-label]');
+    const stored = () => JSON.parse((p.db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE area='progress'").get() as { json: string }).json).sections;
+    expect([panel().map(i => i.value), templates().map(i => i.value)]).toEqual([["One", "Two"], ["One", "Two"]]);
+    return { ...p, panel, templates, stored, names: () => stored().segments.map((s: any) => s.label),
+      gap: () => p.get(p.control(GAP)).querySelector("input")! };
+  }
+  const shown = (p: Awaited<ReturnType<typeof steps>>) => [p.templates().map(i => i.value), p.panel().map(i => i.value)];
+
+  it.each([["the same step", 0], ["another step", 1]] as const)("both changed, %s: Templates' list is stored, the panel's is refused aloud and stays marked; everything else is stored", async (_, at) => {
+    const p = await steps();
+    change(p.templates()[0]!, "On Templates");
+    change(p.panel()[at]!, "In the panel");
+    change(p.gap(), "7");
+    change(p.tagline(), "NEW LINE");
+    p.save();
+    await p.settle();
+    expect.soft([p.names(), p.stored().gap_px], p.writes().join("\n")).toEqual([["On Templates", "Two"], 7]);
+    expect.soft(JSON.parse((p.db.prepare("SELECT frame_config_json f FROM leadgen_funnels WHERE id=61").get() as any).f).header.tagline).toBe("NEW LINE");
+    expect.soft(p.main()).toContain(CLASH);
+    expect.soft(shown(p)).toEqual([["On Templates", "Two"], at ? ["One", "In the panel"] : ["In the panel", "Two"]]);
+    expect.soft(p.asksBeforeLeaving()).toBe(true);
+    expect(p.left()).toEqual(["quote-area:progress: sections.segments"]);
+  });
+  it.each(["templates", "panel"] as const)("only %s changed: it is stored and both show it", async side => {
+    const p = await steps();
+    change(p[side]()[0]!, "Changed");
+    p.save();
+    await p.settle();
+    expect.soft(p.main()).toBe("Saved.");
+    expect.soft(p.stored().segments).toEqual([step("Changed", [SEC.a]), FIRST[1]]);
+    expect.soft(p.left()).toEqual([]);
+    expect(shown(p)).toEqual([["Changed", "Two"], ["Changed", "Two"]]);
+  });
+  it("twice, then put back in the panel: it shows the stored list, and a new change is stored; and back again", async () => {
+    const p = await steps();
+    change(p.templates()[1]!, "On Templates");
+    change(p.panel()[0]!, "In the panel");
+    for (let n = 0; n < 2; n++) {
+      p.save();
+      await p.settle();
+      expect.soft(p.main(), "press " + n).toContain(CLASH);
+      expect.soft(p.names()).toEqual(["One", "On Templates"]);
+    }
+    change(p.panel()[0]!, "One");
+    await p.advance(0);
+    expect.soft(shown(p)).toEqual([["One", "On Templates"], ["One", "On Templates"]]);
+    for (const name of ["In the panel", "One"]) {
+      change(p.panel()[0]!, name);
+      p.save();
+      await p.settle();
+      expect.soft([p.main(), p.names()]).toEqual(["Saved.", [name, "On Templates"]]);
+    }
+    expect(p.asksBeforeLeaving()).toBe(false);
+  });
+  it("refused by the server: both lists and the rest stay; the next Save says the clash and stores the rest", async () => {
+    const p = await steps();
+    let lose = true;
+    p.on.before = async call => { if (lose && call.startsWith("PUT dyn/l6/progress")) throw new Error(LOST); };
+    change(p.templates()[0]!, "On Templates");
+    change(p.panel()[0]!, "In the panel");
+    change(p.gap(), "7");
+    p.save();
+    await p.settle();
+    expect.soft([p.stored().segments, p.stored().gap_px]).toEqual([FIRST, undefined]);
+    expect.soft(shown(p)).toEqual([["On Templates", "Two"], ["In the panel", "Two"]]);
+    expect.soft(p.left()).toEqual(["quote-area:progress: sections.gap_px, sections.segments"]);
+    lose = false;
+    p.save();
+    await p.settle();
+    expect.soft([p.names(), p.stored().gap_px]).toEqual([["On Templates", "Two"], 7]);
+    expect.soft(p.main()).toContain(CLASH);
+    expect(p.left()).toEqual(["quote-area:progress: sections.segments"]);
+  });
+  it.each([["another step", 1], ["the same step", 0]] as const)("Templates' list is on its way, %s changed and saved in the panel: nothing is overwritten", async (_, at) => {
+    const p = await steps();
+    let first = true;
+    p.on.before = async call => { if (first && call.startsWith("PUT dyn/l6/progress")) { first = false; await p.hold(); } };
+    change(p.templates()[0]!, "On Templates");
+    p.save();
+    await p.settle();
+    expect(p.held()).toBe(1);
+    change(p.panel()[at]!, "In the panel");
+    press(p.header());
+    await p.settle();
+    await p.release();
+    expect.soft(p.names(), p.said()).toEqual(["On Templates", "Two"]);
+    expect.soft(p.said()).toContain(CLASH);
+    expect.soft(p.panel()[at]!.value).toBe("In the panel");
+    expect(p.left()).toEqual(["quote-area:progress: sections.segments"]);
+  });
+  it("the panel's list is on its way, another one typed on Templates and saved: nothing is overwritten, both stay", async () => {
+    const p = await steps();
+    let first = true;
+    p.on.before = async call => { if (first && call.startsWith("PUT dyn/l6/progress")) { first = false; await p.hold(); } };
+    change(p.panel()[0]!, "In the panel");
+    press(p.header());
+    await p.settle();
+    expect(p.held()).toBe(1);
+    change(p.templates()[1]!, "On Templates");
+    p.save();
+    await p.settle();
+    await p.release();
+    expect.soft(p.names()).toEqual(["In the panel", "Two"]);
+    expect.soft(p.main()).toContain("Unsaved changes in Progress.");
+    expect.soft(p.templates()[1]!.value).toBe("On Templates");
+    expect(p.asksBeforeLeaving()).toBe(true);
   });
 });
