@@ -144,6 +144,7 @@ import { buildPublicConfig, hasPublicDynamicValue, parseDynamicJson, type Leadge
 import { parseSectionComponents, expandPublicComponents } from "../../public/leadgen/config-dto";
 import { headerScreenFor, type HeaderScreen, type ProgressSettings } from "../../public/leadgen/dynamic/l6/progress-types";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
+import { screenBackgroundCss } from "./studio/screen-background";
 // v2.5 A7 (13 §13.1/§13.3 + 14 §14.1): the composed-variant preview renders
 // through the SAME serve-owned pieces as the live /lg frame path
 // (resolveFrameComposition + renderVariantSectionsHtml + renderQuoteFrame —
@@ -6832,6 +6833,8 @@ async function composedVariantPreviewResponse(
     const backgrounds = flow?.screens?.flatMap(({ section, background, background_role }) =>
       background === "role" && background_role ? [{ section, background, background_role }] : []);
     if (backgrounds?.length) payload.play_backgrounds = backgrounds;
+    const screenCss = body.play_header ? screenBackgroundCss(flow) : "";
+    if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
   }

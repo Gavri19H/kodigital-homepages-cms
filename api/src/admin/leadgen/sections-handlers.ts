@@ -18,6 +18,7 @@ import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types"
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
 import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
+import { screenBackgroundCss } from "./studio/screen-background";
 import {
   collectAnswerKeyClaims,
   foreignAnswerKeysIn,
@@ -3329,6 +3330,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
           renderDesign.breakpoints, { design: renderDesign, levels }) : "") +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
+        (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
+          ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
         (inspector && frame.composition !== null && followTheme(themeTokens ?? frame.composition.effectiveTokens) ? logoHintCss : ""),
       desktop: drawn,
       mobile: drawn,
