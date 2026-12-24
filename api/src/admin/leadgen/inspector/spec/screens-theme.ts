@@ -1341,8 +1341,8 @@ function themeLibraryClientScript(): string {
           try { if (value) window.sessionStorage.setItem(key, value); else window.sessionStorage.removeItem(key); } catch (e) { /* as above */ }
         }
         if (draft.undo_after) park(JSON.stringify({ funnel: funnel.public_id, undo: draft.undo_after, unsure: true }));
-        function offerUndo(text, undo) {
-          return Promise.resolve(refresh()).catch(function () {}).then(function () {
+        function offerUndo(text, undo, failed) {
+          return Promise.resolve(refresh()).catch(function (e) { if (!failed) throw e; }).then(function () {
             if (JSON.stringify(target()) !== identity) return;
             if (text) status(templatesPage, text);
             if (undo) addButton(templatesPage.querySelector('[data-theme-screen-status]'), 'Undo', function () {
@@ -1355,7 +1355,8 @@ function themeLibraryClientScript(): string {
           return offerUndo(saved && saved.undo && 'Template applied. ', saved && saved.undo);
         }, function (error) {
           if (error.refused) { park(earlier); throw error; }
-          return offerUndo('The answer did not arrive, so the template may or may not be applied. ', draft.undo_after);
+          // The page may not be readable now either; the sentence and the way back stand all the same.
+          return offerUndo('The answer did not arrive, so the template may or may not be applied. ', draft.undo_after, true);
         });
       }).finally(paintTemplates);
     }
