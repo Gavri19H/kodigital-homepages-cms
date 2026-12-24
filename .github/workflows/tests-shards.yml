@@ -1,127 +1,46 @@
-name: Tests (shards)
-
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+name: Trial of one piece
+# Trial branch looks/ci/c-play-1a only, never merged.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
-
+    branches: ['looks/ci/c-play-1a']
 permissions:
   contents: read
-
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/16
+  types:
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 20
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+  trial:
+    name: Trial (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    defaults:
-      run:
-        working-directory: api
+        include:
+          - part: areas
+            run: 'test/dyn-look-c-play-frame-areas.test.ts'
+          - part: play
+            run: 'test/dyn-r7-x1-preview.test.ts test/dyn-r7-livefix-14.test.ts test/fbc-2-15-tiles-samples.test.ts test/dyn-look-editor-extension-points.test.ts test/fbc-2-14-theme-picker.test.ts test/full-fe-play-samples.test.ts test/fbc-2-12-rename-answers-mode.test.ts test/p07-developer-page.test.ts test/dyn-look-hydrate-play.test.ts test/fbc-2-13-play-timing.test.ts test/r7-k8-editor.test.ts test/dyn-r7-k9-frame.test.ts test/int-name-embedded-scripts-keep-names.test.ts test/dyn-look-play-regions.test.ts test/dyn-r7-x4-play.test.ts test/fbc-3-15-preview-values.test.ts'
+          - part: frame
+            run: 'test/dyn-look-b3-preview-frame.test.ts test/dyn-look-b5-screen-background.test.ts test/dyn-look-b5-no-logo-strip-page.test.ts test/dyn-look-p07-topbar-preview.test.ts test/dyn-look-sc4-progress-preview.test.ts test/dyn-w2i-preview-progress.test.ts test/fbc-8a-14b-preview-counter.test.ts test/dyn-r7-k5-routes.test.ts test/dyn-look-b1-preview-keeps-looks.test.ts test/dyn-look-i2-engine.test.ts test/dyn-look-sc4-header-places.test.ts'
+          - part: inspector
+            run: 'test/inspector-engine-catalogue.test.ts test/inspector-engine-studio-modules.test.ts test/inspector-engine-studio-hook.test.ts test/p07-preview-second-quote-theme.test.ts test/dyn-look-preview-smoke.test.ts test/dyn-look-p01-layout-look.test.ts'
+          - part: check7
+            run: 'test/dyn-look-check7-legal.test.ts test/dyn-look-check7-indicators.test.ts test/dyn-look-check7-surfaces.test.ts test/dyn-look-slot-row-check7.test.ts test/dyn-look-check7-rows.test.ts'
+
+    defaults: { run: { working-directory: api } }
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Tests (shard ${{ matrix.shard }}/16)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-16
-          mkdir -p .vitest-reports
-          code=0
-          # Parts 1 to 15: packed by measured seconds, two files at a time. Part 16: files that touch the source folder, one by one.
-          if [ "${{ matrix.shard }}" = 16 ]; then part=alone; workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
-          node scripts/ci/pack.mjs "$part" 15 > /tmp/files.txt
-          mapfile -t files < /tmp/files.txt
-          test "${#files[@]}" -gt 0
-          npx vitest run "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]}" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: node scripts/ci/known-red.mjs
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run ${{ matrix.run }} --reporter=verbose
