@@ -135,6 +135,10 @@ function answerDefault(
   if (valueType === "date") return typeof authored === "string" && isoDateMillis(authored) !== undefined ? authored : today;
   if (valueType === "bool") return authored === true;
   if (typeof authored === "string" && authored.trim()) return authored;
+  if (node.type === "EmailInputQuestion") return "name@example.com";
+  // The hint in the box is mostly an instruction ("Type here"), so the question's own label stands first.
+  const label = node.props?.label;
+  if (typeof label === "string" && label.trim()) return `[${label.trim()}]`;
   return typeof placeholder === "string" && placeholder.trim() ? placeholder : "Example answer";
 }
 

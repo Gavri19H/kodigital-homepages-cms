@@ -8,6 +8,7 @@ import { L1_IF_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l1/if-editor-s
 import { questionRuleFields } from "../src/admin/leadgen/rule-fields";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { readVariableSamples } from "../src/public/leadgen/dynamic/l1/samples";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -108,4 +109,23 @@ describe("R6B-29 lists leave out what is always empty there", () => {
     editor.mount(body, { id: "c1", tree: { op: "if", cond: { groups: [] }, args: [{ var: "answer:pin" }, { num: 1 }] } });
     expect(body.querySelector("[data-l1-then] select")!.value).toBe("answer:pin");
   });
+});
+
+// R6B-30 "some examples wrong": an untouched example stands for its own question, never for an instruction or a nameless text.
+describe("R6B-30 example answers come from the question's own text", () => {
+  const sample = async (node: object) => {
+    const db = createDb("0098");
+    db.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json) VALUES (9, 'lgq_9', 'Quote', 'quote_funnel', '[]')").run();
+    db.prepare("INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json) VALUES (71, 'lgs_71', 'Screen', 'quote_funnel', 'life', 'Screen', ?)")
+      .run(JSON.stringify({ components: [{ question_id: "p1", question_key: "a", internal_field: "a", ...node }] }));
+    db.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (9, 71, 1)").run();
+    try { return (await readVariableSamples(env(db).DB, 9, { v: 1, calcs: [], timers: [], samples: {} }, 0)).answers[0]!.example; } finally { db.close(); }
+  };
+  it.each([
+    ["the label", { type: "FreeTextQuestion", props: { label: "Nickname" } }, "[Nickname]"],
+    ["the label, not the hint in the box", { type: "FreeTextQuestion", props: { label: "Nickname", placeholder: "Type here" } }, "[Nickname]"],
+    ["an address for an email question", { type: "EmailInputQuestion", props: { label: "Your email", placeholder: "Enter your email" } }, "name@example.com"],
+    ["the hint when there is no label", { type: "FreeTextQuestion", props: { placeholder: "Alex" } }, "Alex"],
+    ["a filled-in answer first", { type: "FreeTextQuestion", props: { label: "Nickname", defaultValue: "Sam" } }, "Sam"],
+  ])("uses %s", async (_what, node, expected) => { expect(await sample(node)).toBe(expected); });
 });
