@@ -48,7 +48,7 @@ describe.skipIf(!hasSqlite)("a refused engine switch names the funnel that is in
     expect(status).toBe(409);
     expect(json.error).toContain('"Harbour · Car" still runs the older engine');
     expect(json.error).toContain(PLACE);
-    expect(json.error).not.toContain("copy");
+    expect(json.error).not.toMatch(/copy/i);
     expect(json).not.toHaveProperty("copy_for");
     expect(json.fix_url).toBe(`/admin/leadgen/quotes/${q.public_id}/edit?screen=part-defaults&move=engine#tab=templates&funnel=${q.funnels[0].public_id}`);
   });
@@ -62,7 +62,7 @@ describe.skipIf(!hasSqlite)("a refused engine switch names the funnel that is in
     expect(status).toBe(409);
     expect(json.error).toContain('"Harbour · Old one" still runs');
     expect(json.error).not.toContain("New one");
-    expect(json.error).not.toContain("copy");
+    expect(json.error).not.toMatch(/copy/i);
     expect(json.fix_url).toContain("funnel=" + old.public_id);
   });
 
@@ -75,7 +75,7 @@ describe.skipIf(!hasSqlite)("a refused engine switch names the funnel that is in
     const { status, json } = await call("PATCH", `/sections/${shared.public_id}`, { content_json: newer });
     expect(status).toBe(409);
     expect(json.error).toContain('"Harbour · Old one" still runs');
-    expect(json.error).not.toContain("copy");
+    expect(json.error).not.toMatch(/copy/i);
   });
 
   it("a section an old funnel of another quote uses too: that funnel is named, and a copy is offered", async () => {
@@ -87,7 +87,7 @@ describe.skipIf(!hasSqlite)("a refused engine switch names the funnel that is in
     expect(status).toBe(409);
     expect(json.error).toContain('"Mill" still runs');
     expect(json.error).not.toContain("Harbour");
-    expect(json.error).toContain("edit a copy for your funnel, or move it to the new engine first");
+    expect(json.error).toContain("so press Edit a copy, or Move to the new engine there first (" + PLACE + ").");
     expect(json.error, "one sentence, no raw id").not.toMatch(/\. |lgf_|lgq_|lgv_/);
     expect(json.copy_for, "only the new funnel gets a copy").toEqual([{ variant_public_id: expect.any(String), variant_label: expect.any(String),
       funnel_public_id: here.funnels[0].public_id, funnel_name: "Car", quote_public_id: here.public_id, quote_name: "Harbour" }]);
@@ -103,7 +103,7 @@ describe.skipIf(!hasSqlite)("a refused engine switch names the funnel that is in
     const before = stored(), { status, json } = await call("PATCH", `/sections/${s.public_id}`, { content_json: newer });
     expect(status).toBe(409);
     expect(json.error).toContain('"Harbour · A1", "Harbour · A2", "Harbour · A3" and 2 more still run the older engine');
-    expect(json.error, "a copy would stand in an old funnel too").not.toContain("copy");
+    expect(json.error, "a copy would stand in an old funnel too").not.toMatch(/copy/i);
     expect(json.funnels).toHaveLength(5);
     expect(stored()).toEqual(before);
   });

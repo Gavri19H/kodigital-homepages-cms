@@ -576,13 +576,13 @@ it("shows the server's own reason for every refused save, not somebody else's sa
 });
 
 it("an older funnel in the way: the sentence, one button, and the typed timer stays in its fields (B5, S0 row 2870 (4))", async () => {
-  const { root, status, fetch, bodies } = await boot({ timers: [] });
+  const { root, status, fetch, bodies } = await boot({ timers: [], calcs: [] }); // no calculation: its example would ask the server first
   const timer = root.querySelector("[data-l1-timer-editor]")!;
   click(root, "New timer");
   edit(field(timer, "Timer name"), "Harbour offer");
   edit(field(timer, "Starts when"), "offer");
   edit(field(timer, "Seconds"), "45");
-  const error = 'This save would switch the funnel\'s engine: "Harbour" still runs the older engine, so move it to the new engine first.';
+  const error = 'This save would switch the funnel\'s engine: "Harbour" still runs the older engine, so press Move to the new engine there first.';
   fetch.mockResolvedValueOnce(Response.json({ error, funnels: ["lgf_1"], how: "Use Move to the new engine", fix_url: "/admin/leadgen/quotes/q/edit" }, { status: 409 }));
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);

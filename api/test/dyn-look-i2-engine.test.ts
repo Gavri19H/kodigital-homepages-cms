@@ -806,7 +806,7 @@ describe("save paths", () => {
     else {
       const { funnel_name: name } = funnelRow(f), { quote_name: quote } = quoteOf(f);
       expect(reply.json).toMatchObject({ error: "This save would switch the funnel's engine" + (from === "newer" ? ""
-        : `: "${quote === name ? name : `${quote} · ${name}`}" still runs the older engine, so move it to the new engine first`
+        : `: "${quote === name ? name : `${quote} · ${name}`}" still runs the older engine, so press Move to the new engine there first`
           + " (Templates › Settings › Part and motion defaults › Answers)."), how: "Use Move to the new engine" });
       if (!(reply.json.funnels as string[]).includes(f.publicId)) problems.push(`409 does not name ${f.publicId}`);
     }

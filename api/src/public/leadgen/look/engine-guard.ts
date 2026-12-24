@@ -191,8 +191,8 @@ async function explainRefusal(
   const rest = names.length > 3 ? `${names.length - 3} more` : names.length > 1 ? names.pop()! : "";
   const who = names.slice(0, 3).join(", ") + (rest && ` and ${rest}`), one = rows.length === 1;
   return { ...refusal,
-    error: `${refusal.error}: ${who} still ${one ? "runs" : "run"} the older engine, so ${copies.length ? "edit a copy for your funnel, or " : ""}`
-      + `move ${one ? "it" : "each of them"} to the new engine first (Templates › Settings › Part and motion defaults › Answers).`,
+    error: `${refusal.error}: ${who} still ${one ? "runs" : "run"} the older engine, so press ${copies.length ? "Edit a copy, or " : ""}`
+      + "Move to the new engine there first (Templates › Settings › Part and motion defaults › Answers).",
     ...(copies.length && { copy_for: copies }),
     fix_url: `/admin/leadgen/quotes/${encodeURIComponent(first.quote)}/edit?screen=part-defaults&move=engine#tab=templates&funnel=${encodeURIComponent(first.public_id)}` };
 }

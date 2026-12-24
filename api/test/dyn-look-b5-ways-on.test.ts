@@ -16,7 +16,7 @@ const ORIGIN = "https://studio.test";
 type Obj = Record<string, any>;
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("the editor says how to go on, at %i", width => {
-  let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, quote: Obj, screen = "";
+  let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, quote: Obj, screen = "", firstScreen = "";
   const asked: string[] = [];
   let ask: (path: string, init: RequestInit) => Promise<Response>;
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
@@ -46,7 +46,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
         { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" },
         { type: "CardPanel", question_id: "q_card", children: [{ type: "TextBlock", question_id: "q_in", props: { text: "In the card" } }] },
         { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }] } });
-    const first = await section("First screen"), here = await section("Your day");
+    const shared = await section("First screen"); firstScreen = shared.public_id;
+    const first = shared, here = await section("Your day");
     screen = here.public_id;
     quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "quote_funnel", verticals: ["finance"], status: "active" });
     await send("PUT", `/quotes/${quote.id}/shared-page`, { sections: [{ section_id: first.id }] });
@@ -66,9 +67,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   const funnel = () => quote.funnels[0].public_id as string;
   const move = async () => { const { token } = await send("GET", `/dyn/looks-move/${funnel()}/compare`); await send("POST", `/dyn/looks-move/${funnel()}`, { token }); };
   const live = () => send("PUT", `/quotes/${quote.id}/activation/main`, { enabled: true, slug: "harbour" });
-  const open = async () => {
+  const open = async (id = screen) => {
     page = await context.newPage();
-    await page.goto(`${ORIGIN}/admin/leadgen/sections/${screen}/edit?quote_id=${quote.public_id}`);
+    await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit?quote_id=${quote.public_id}`);
     await page.locator("[data-outline-path]").first().waitFor();
     await page.waitForTimeout(1_500); // the panels read their records first
   };
@@ -131,6 +132,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const text = await page.evaluate(() => (globalThis as any).document.body.innerText as string);
     expect.soft(text.split("This save would switch the funnel's engine").length - 1, "the sentence once").toBe(1);
     expect.soft(text, "the older funnel by its name").toContain(NAMED);
+    expect.soft(await way.first().locator("xpath=..").evaluate(box => (box as any).firstChild.textContent as string), "the sentence names the button by its own label").toContain("press " + word);
     expect.soft(await way.first().locator("xpath=..").innerText(), "no raw id").not.toMatch(/lg[a-z]_|[0-9a-f]{12}/);
     expect.soft(await page.locator("#lg-quote-ok:visible").count(), "no green Saved").toBe(0);
     await way.first().scrollIntoViewIfNeeded();
@@ -169,14 +171,67 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?`).all(funnel()).map(row => (row as Obj).public_id)).toContain(copy);
   }, 60_000);
 
+  it("old and new funnel in one quote, both live, a newer value in a part of the shared first page: no Edit a copy anywhere, the server refuses copies there", async () => {
+    const old = await twoFunnels();
+    await live();
+    await open(firstScreen);
+    await page.locator("[data-insp-live-text]").filter({ hasText: "2 live funnels" }).waitFor({ state: "attached" });
+    const copies = page.locator("button:visible").filter({ hasText: "Edit a copy" });
+    expect.soft(await copies.count(), "not drawn before the save").toBe(0);
+    await exactSize();
+    await page.locator("#lg-section-save").click();
+    await page.locator("[data-insp-save-all]").click();
+    const way = await refusal("Move to the new engine");
+    expect.soft(await copies.count(), "nor after it").toBe(0);
+    await movesOld(way, old);
+    await page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first().waitFor({ state: "attached" });
+    expect.soft(await page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first().inputValue(), "what was typed stays").toBe("31");
+  }, 60_000);
+
+  /** The Variables tab's Save, with the server's own answer. */
+  const saveVariables = async () => {
+    const [reply] = await Promise.all([page.waitForResponse(res => res.request().method() === "PUT" && res.url().includes("/dyn/l1/variables")), page.locator("[data-l1-save]").click()]);
+    return { status: reply.status(), body: await reply.json() as Obj };
+  };
+  const typeTimer = async (name: string) => {
+    await page.locator("[data-l1-new-timer]").click();
+    const form = page.locator("[data-l1-timer-editor]");
+    await form.getByLabel("Timer name").fill(name);
+    await form.getByLabel("Starts when").selectOption({ index: 1 });
+    await form.getByLabel("Seconds").fill("45");
+  };
+
+  it("Variables: a real newer save says so; a value still in use says its own reason", async () => {
+    await move();
+    await quotePage("dyn-variables");
+    const mine = page;
+    await quotePage("dyn-variables");
+    await typeTimer("The other person's");
+    expect((await saveVariables()).status).toBe(200);
+    page = mine;
+    await page.bringToFront();
+    await typeTimer("Mine");
+    const newer = await saveVariables(), said = page.locator("[data-l1-status]");
+    expect(newer.status).toBe(409);
+    expect(newer.body.error, "the route itself").toBe("Someone else saved this funnel. Reload to see their changes.");
+    await expect.poll(() => said.innerText()).toBe(newer.body.error);
+    expect.soft(await page.locator("[data-l1-timer-editor]").getByLabel("Timer name").inputValue(), "typed timer stays").toBe("Mine");
+
+    await send("PUT", `/dyn/l1/variables?quote_id=${quote.public_id}`, { v: 1, timers: [], samples: {}, calcs: [
+      { id: "c1", label: "Kilos", tree: { num: 4 } }, { id: "c2", label: "Weeks", tree: { op: "add", args: [{ var: "calc:c1" }, { num: 1 }] } }] });
+    await quotePage("dyn-variables");
+    await page.locator('[data-l1-row="calc:c1"]').getByRole("button", { name: "Remove" }).click();
+    const used = await saveVariables();
+    expect(used.status).toBe(409);
+    await expect.poll(() => page.locator("[data-l1-status]").innerText()).toBe(used.body.issues.map((issue: Obj) => issue.message).join("\n"));
+    expect.soft(await page.locator("[data-l1-status]").innerText()).not.toContain("Someone else");
+  }, 60_000);
+
   it("old and new funnel in one quote, the quote's timer: the reason with one button, the typed timer stays in its fields", async () => {
     const old = await twoFunnels();
     await quotePage("dyn-variables");
-    await page.locator("[data-l1-new-timer]").click();
+    await typeTimer("Harbour offer");
     const form = page.locator("[data-l1-timer-editor]");
-    await form.getByLabel("Timer name").fill("Harbour offer");
-    await form.getByLabel("Starts when").selectOption({ index: 1 });
-    await form.getByLabel("Seconds").fill("45");
     await page.locator("[data-l1-save]").click();
     const way = await refusal("Move to the new engine");
     expect.soft(await page.locator("[data-l1-status]").innerText()).not.toContain("Someone else");

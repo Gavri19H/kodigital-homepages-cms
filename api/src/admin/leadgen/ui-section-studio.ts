@@ -5145,10 +5145,13 @@ ${ENGINE_WAY_SCRIPT}
           notice.hidden = !liveCount;
           if (liveCount) {
             var names = new Map();
-            rows.forEach(function (row) {
-              names.set(row.funnel_public_id, row.funnel_name);
-              addCopyChoice(row);
+            // The server copies only a section on a version's own page; on a quote's shared first page there is no such button.
+            var own = rows.filter(function (row) {
+              return usageRows.some(function (used) { return used.variant_public_id === row.variant_public_id; });
             });
+            copy.hidden = !own.length;
+            rows.forEach(function (row) { names.set(row.funnel_public_id, row.funnel_name); });
+            (own.length ? own : rows).forEach(addCopyChoice);
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
