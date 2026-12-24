@@ -235,6 +235,7 @@ const ruleScript = `
         // Only answers already given when this screen shows (known_on): never the
         // screen's own answers or answers asked only on later screens.
         if (field.screens && (field.known_on || []).indexOf(screen.public_id) === -1) return;
+        if (field.hidden && field.internal_field !== (saved && saved.when)) return;
         addOption(field.screens ? answers : dynamic, field.internal_field, field.label);
       });
       fieldSelect.appendChild(answers);

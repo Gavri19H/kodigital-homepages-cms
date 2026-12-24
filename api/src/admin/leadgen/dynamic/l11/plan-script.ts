@@ -563,6 +563,8 @@ export const PLAN_SCRIPT = String.raw`(function () {
     }
     function showSource() {
       hiddenNote.hidden = mayReadHidden() || !readsHidden();
+      if (mayReadHidden()) picker.setAttribute('data-dyn-var-hidden-answers', '');
+      else picker.removeAttribute('data-dyn-var-hidden-answers');
       find('[data-l11-variable]').hidden = mode.value !== 'variable';
       find('[data-l11-fixed]').hidden = mode.value !== 'fixed';
       find('[data-l11-event-detail]').hidden = mode.value !== 'event';

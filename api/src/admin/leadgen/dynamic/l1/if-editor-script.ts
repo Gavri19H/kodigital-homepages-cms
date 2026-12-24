@@ -43,10 +43,11 @@ export const L1_IF_EDITOR_SCRIPT = `
     return fields;
   }
 
-  function fillPicker(picker, calcs) {
+  // A hidden answer gives a calculation no value. A stored one stays until another value is picked.
+  function fillPicker(picker, calcs, kept) {
     picker.textContent = '';
     option(picker, '', 'Choose a value');
-    choices(picker, 'Answers', vars.data.answers);
+    choices(picker, 'Answers', vars.data.answers.filter(function (answer) { return !answer.readOnly || answer.id === kept; }));
     choices(picker, 'Ready-made', vars.data.ready);
     choices(picker, 'Calculations', calcs, 'calc:');
     choices(picker, 'Timers', vars.settings.timers, 'timer:');
@@ -60,7 +61,7 @@ export const L1_IF_EDITOR_SCRIPT = `
     for (var i = 0; i < groups.length; i++) {
       var picker = groups[i].querySelector('select');
       var selected = picker.value;
-      fillPicker(picker, calcs);
+      fillPicker(picker, calcs, selected);
       picker.value = selected;
       if (selected && !picker.value) {
         picker.value = '';
@@ -110,7 +111,7 @@ export const L1_IF_EDITOR_SCRIPT = `
     if (builder) {
       var rawJson = JSON.stringify(tree && tree.cond || { groups: [] });
       var fields = currentRuleFields(vars.data.rule_fields, editingId);
-      var mounted = builder.mount(condEl, rawJson, outEl, { fields: fields, match: 'all' });
+      var mounted = builder.mount(condEl, rawJson, outEl, { fields: fields, match: 'all', listedFieldsOnly: true });
       // Mount can name and reorder legacy OR clusters. Keep the stored JSON
       // until a condition edit, including when only a result changes.
       outEl.value = rawJson;
@@ -143,7 +144,7 @@ export const L1_IF_EDITOR_SCRIPT = `
       var group = section(attribute, label);
       var picker = append(group, 'select');
       picker.setAttribute('aria-label', 'Value');
-      fillPicker(picker, calcs);
+      fillPicker(picker, calcs, node && node['var']);
       if (node) {
         if ('var' in node) picker.value = node.var;
         else if ('num' in node) picker.value = 'number';
