@@ -6299,17 +6299,22 @@ export function renderComposedVariantPreview(
   const composition = shownFrame === storedFrame ? plainComposition
     : resolveFrameComposition({ ...frameSource, frame_config_json: shownFrame }, design, input.themeRecord ?? null);
   let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
+  let headerNodes: LeadgenComponentNode[] = [];
   if (dynamicPage && composition?.frame.header.enabled && header?.[0] && liveConfig.header) {
     config.header = liveConfig.header;
-    headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding);
+    headerNodes = parseSectionComponents(header[0].section.content_json);
+    headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding, headerNodes);
   }
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
+  const markup = dynamicPage
+    ? resolved.sections.map(({ section }) => ({ nodes: parseSectionComponents(section.content_json) })) : undefined;
   // A page on the newer engine carries the visitor's own sheet (serve.ts dynamicPageCss), with or without header parts:
   // the saved looks, the dimmed Continue, the flat phone background and the sticky-area columns are drawn there.
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) +
     dynamicPageCss(liveConfig, input.themeRecord ?? null, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
       dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints),
-      funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
+      funnelOwnDyn(frameSource.theme_json), effectiveDesign,
+      { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 
@@ -6400,6 +6405,7 @@ export function renderComposedVariantPreview(
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
     input.vehicle ?? null,
     dynamicPage ? input.siteBranding ?? null : undefined,
+    markup,
   );
 
   if (input.mode === "all") {
