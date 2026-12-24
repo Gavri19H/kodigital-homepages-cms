@@ -24,7 +24,7 @@ import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_ME
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
-import { frameDrawn, LOOK_TWINS, validateLook, type LookValues } from "./shape";
+import { validateLook, widthsUnder, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -698,10 +698,11 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       else delete next.looks;
     } else continue;
     // The frame's own settings know one value for every width: the pick also takes the value stored for one width.
-    const twins = row.look.filter(key => frameDrawn(row.role, key)).flatMap(key => LOOK_TWINS.map(suffix => key + suffix));
-    if (row.role === "header_row" && isObj(next.looks) && isObj(next.looks.header_row)) {
-      next = structuredClone(next);
-      for (const key of twins) delete ((next.looks as Obj).header_row as Obj)[key];
+    const widths = row.look.flatMap(key => widthsUnder(row.role, key));
+    if (widths.length) {
+      const looks = mergedLooks(next.looks, { [row.role]: Object.fromEntries(widths.map(key => [key, null])) });
+      next = { ...next, looks };
+      if (!looks) delete next.looks;
     }
     out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
     if (kept.includes(edit)) out.frame = setPath(structuredClone(out.frame), bindingHomes(row)[0]!, value);
