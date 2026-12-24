@@ -32,8 +32,8 @@ import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, nestedPaths,
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import {
-  bindingHomes, companionTargets, drawnTargets, effectiveLook, exclusivePartners, itemMembers, legacyValues, lookSpecOf, oldToLook, rowLookKey, rowRoles, secondIn,
-  withTargets, type LookTarget, type OldFieldSource,
+  bindingHomes, companionTargets, drawnTargets, effectiveLook, exclusivePartners, itemMembers, legacyValues, lookSpecOf, oldToLook, rowFor, rowLookKey, rowRoles,
+  secondIn, withTargets, type LookTarget, type OldFieldSource,
 } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
@@ -428,7 +428,7 @@ export function lookSavePlanner(deps: {
     }
     const records = recordsOf(scope, input.current);
     const entry = records.entry ?? (records.node && lookEntryOf(PART_ENTRIES, records.node));
-    const rows = scope === "part" ? input.rows.filter(r => r.binding?.owner !== "part" || r.entry === entry) : input.rows;
+    const rows = scope === "part" ? input.rows.filter(r => r.binding?.owner !== "part" || r.entry === entry).map(r => rowFor(r, records.node)) : input.rows;
 
     let role: RoleId;
     let looks: ChangesByRole;

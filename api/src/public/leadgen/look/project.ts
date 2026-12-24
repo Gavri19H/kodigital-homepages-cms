@@ -18,6 +18,7 @@
 // Every value (new key or projected) is checked with validateLook at its level; a failing value is dropped (never
 // drawn, no throw) and the next source in precedence order may supply the key.
 // Pure: no I/O; runs in the Worker, the editor and tests.
+import { isTextSizePx } from "../components/typography";
 import { isFunnelColour, ownColourHex } from "../designs/colour";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey, withDestination } from "./binding-fields";
@@ -251,6 +252,8 @@ export function rowRoles(row: MapRow): RoleId[] {
 }
 
 export function legacyValues(row: MapRow, stored: unknown): LookTarget[] {
+  // A stored number the page never drew as the text's size (dynamic/l3/options.ts) is none here either.
+  if (row.control === "part-text/style/exact-size" && !isTextSizePx(stored)) return [];
   const key = optionKey(stored);
   const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
   const pairs: [LookKey, unknown][] = option ? Object.entries(option)
