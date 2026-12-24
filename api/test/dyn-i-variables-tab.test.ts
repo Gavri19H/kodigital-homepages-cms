@@ -10,6 +10,7 @@ import {
   __resetDynamicRegistryForTests, registerDynReadyVariable, type DynReadyVariable,
 } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import setupAdmin from "./helpers/variables-tab-admin";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const quoteId = 17;
@@ -44,10 +45,10 @@ async function tabData() {
   };
 }
 
-async function openTab() {
+async function openTab(send = request, change = (script: string) => script) {
   const tab = dynQuoteTabs().find(entry => entry.key === "variables")!;
   const document = miniDocument(await tab.render({ db: bindings.DB, quoteId }));
-  runInNewContext(tab.script!, { document, window: {}, fetch: request, setTimeout, clearTimeout, Event });
+  runInNewContext(change(tab.script!), { document, window: {}, fetch: send, setTimeout, clearTimeout, Event });
   await vi.waitFor(() => expect(document.querySelector('[data-l1-row="ready:today"]')).not.toBeNull());
   return document;
 }
@@ -169,4 +170,39 @@ it("omits hidden-typing rule fields and shared storage aliases while retaining p
       .bind(quoteId, section.meta.last_row_id, position).run();
   }
   expect((await tabData()).rule_fields.map(field => field.internal_field)).toEqual(["first_name"]);
+});
+
+// Item 15 (WORK-24DEC): the server refuses a save that doesn't say what it was made from. This tab is the one script that saves
+// variables. Its saves go to the real route; a copy that forgets the header is refused, also through the tests' setup helper.
+const savedTimers = () => (sqlite.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'variables'")
+  .all(quoteId) as { json: string }[]).flatMap(row => JSON.parse(row.json).timers.map((timer: { label: string }) => timer.label));
+async function saveTimer(document: Awaited<ReturnType<typeof openTab>>, name: string) {
+  document.querySelector("[data-l1-new-timer]")!.click();
+  const set = (label: string, value: string) => {
+    const field = document.querySelector(`[data-l1-timer-editor] [aria-label="${label}"]`)!;
+    field.value = value;
+    field.fire("input");
+  };
+  set("Timer name", name);
+  set("Starts when", "@price_list");
+  set("Minutes", "10");
+  document.querySelector("[data-l1-save]")!.click();
+}
+it("the tab's saves say what they were made from, the second one too", async () => {
+  const document = await openTab();
+  await saveTimer(document, "First");
+  await vi.waitFor(() => expect(savedTimers()).toEqual(["First"]));
+  await vi.waitFor(() => expect(document.querySelector("[data-l1-status]")!.textContent).toBe("Saved"));
+  await saveTimer(document, "Second");
+  await vi.waitFor(() => expect(savedTimers()).toEqual(["First", "Second"]));
+});
+it.each([["the route", admin], ["the setup helper", setupAdmin]])("a tab that forgets the header is refused and says so (%s)", async (_name, router) => {
+  const document = await openTab((url, init) => router.request(url, init, bindings), script => {
+    const without = script.replace(/if \(method === 'PUT' && savedRevision\)[^\n]*/, "");
+    expect(without).not.toBe(script);
+    return without;
+  });
+  await saveTimer(document, "First");
+  await vi.waitFor(() => expect(document.querySelector("[data-l1-status]")!.textContent).toBe("This page changed, reload to see the latest"));
+  expect(savedTimers()).toEqual([]);
 });
