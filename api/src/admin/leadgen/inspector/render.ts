@@ -497,7 +497,7 @@ const displayScript = `
         if (!leaf || !leaf.when) return '';
         var node = findSource(content.components, leaf.when) || {};
         var props = node.props || {};
-        var dynamic = (meta.dyn_rule_fields || []).find(function (field) { return field.internal_field === leaf.when; });
+        var dynamic = (inspector.ruleFields || meta.dyn_rule_fields || []).find(function (field) { return field.internal_field === leaf.when; });
         var field = (dynamic && dynamic.label) || optionLabel(when, leaf.when) || props.label || leaf.when;
         var op = leaf.op || 'eq';
         var operator = optionLabel(ops, op) || op;

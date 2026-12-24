@@ -87,7 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, STUDIO_DYN_RULE_FUNNEL, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
 import { fillSectionView, sectionViewCss, timingBar } from "./studio/section-view";
 import { selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
@@ -5840,7 +5840,7 @@ const SECTION_STUDIO_SCRIPT = (
   var studioMeta = { max_depth: 4, types: {} };
   var metaEl = document.getElementById('lg-studio-meta');
   if (metaEl) { try { studioMeta = JSON.parse(metaEl.textContent || '{}'); } catch (e3) { studioMeta = { max_depth: 4, types: {} }; } }
-  if (!studioMeta.types) { studioMeta.types = {}; }${hasRuleFields ? STUDIO_DYN_RULE_FIELDS : ""}
+  if (!studioMeta.types) { studioMeta.types = {}; }${hasRuleFields ? STUDIO_DYN_RULE_FIELDS + (inspector ? STUDIO_DYN_RULE_FUNNEL : "") : ""}
   var MAX_DEPTH = studioMeta.max_depth || 4;
   // §9.1/§9.4: role → resolved default-design value (swatch chips + the
   // legacy-hex Convert exact match) and role → operator label.

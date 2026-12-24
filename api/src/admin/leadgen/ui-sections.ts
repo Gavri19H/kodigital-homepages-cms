@@ -80,7 +80,7 @@ import { STUDIO_GEOMETRY } from "./studio-tokens";
 import { resolveBrowserMapsKey } from "../../leadgen/maps";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynRuleFieldProviders } from "../../public/leadgen/dynamic/registry";
-import { questionRuleFields, type RuleBuilderField } from "./rule-fields";
+import { quoteQuestionFields, showWhenFields } from "./rule-fields";
 import { studioSectionBootstrap } from "./inspector/studio-records";
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { STUDIO_LIBRARY_SCRIPT } from "./inspector/studio-library";
@@ -626,21 +626,6 @@ async function sectionOnlyQuoteId(db: D1Database, sectionId: number): Promise<nu
   return ids.length === 1 && Number.isSafeInteger(ids[0]!.quote_id) ? ids[0]!.quote_id : 0;
 }
 
-// A ZIP part's "Also fill these questions" picker offers the other screens' questions too: every question of
-// every screen the quote shows, with the plain labels the rule pickers use (#14 D1).
-async function quoteQuestionFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
-  if (quoteId <= 0) return [];
-  const { results } = await db.prepare(
-    `SELECT DISTINCT s.id AS id, s.section_name AS section_name, s.content_json AS content_json
-     FROM leadgen_funnel_variant_sections fvs
-     JOIN leadgen_sections s ON s.id = fvs.section_id
-     LEFT JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
-     LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
-     WHERE fvs.quote_id = ?1 OR f.quote_id = ?1`,
-  ).bind(quoteId).all<{ id: number; section_name: string; content_json: string | null }>();
-  return questionRuleFields(results ?? []);
-}
-
 async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string> {
   ensureDynamicRegistered();
   const providers = dynRuleFieldProviders();
@@ -650,7 +635,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // requests it makes, stay those of the link that opened it.
   const ruleQuoteId = inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined
     ? await sectionOnlyQuoteId(c.env.DB, data.section.id) : quoteId;
-  const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId: ruleQuoteId })))).flat();
+  const ruleFields = await showWhenFields(c.env.DB, ruleQuoteId);
   // #14: the default editor only; the classic ?inspector=1 editor makes no extra query and keeps its bytes (X5).
   const mapsFillFields = inspectorEnabled ? await quoteQuestionFields(c.env.DB, ruleQuoteId).catch(() => []) : [];
   const ruleQuoteAttr = ruleQuoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${ruleQuoteId}"` : "";
