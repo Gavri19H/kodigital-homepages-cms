@@ -15,6 +15,8 @@ function open(node: any) {
   const shown = () => select.querySelectorAll("option").find((o: any) => o.value === select.value)?.textContent;
   const pick = (value: string) => { select.value = value; select.fire("input"); select.fire("change"); return client.collect(node); };
   const theme = select.querySelectorAll("option").find((o: any) => o.textContent === "Theme").value;
+  // The Studio's own script (render.ts populateUnmapped) fills every list with this mark after the panel, from the stored field alone.
+  expect(select.hasAttribute("data-insp-unmapped-path"), "the panel's own choice is not filled over").toBe(false);
   return { says: () => at.querySelector("[data-insp-taken]")?.textContent, shown, pick, theme };
 }
 
