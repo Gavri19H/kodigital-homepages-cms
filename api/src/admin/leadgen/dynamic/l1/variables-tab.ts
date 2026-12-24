@@ -308,9 +308,38 @@ ${ENGINE_WAY_SCRIPT}
       if (editingCalc === variable) closeCalc();
       if (editingTimer === variable) timerEditor.hidden = true;
       vars.markDirty();
-      removedRows.set(item.getAttribute('data-l1-row'), revision);
+      // The first row removed under an id is the stored one, which texts and rules use. A new row that took the id and is
+      // removed as well must never come back in its place: it would show another value there.
+      var ref = item.getAttribute('data-l1-row'), first = removedRows.get(ref);
+      removedRows.set(ref, { at: revision, variable: first ? first.variable : variable });
       vars.refresh();
     });
+  }
+
+  // A removal the server refuses because the variable is in use: the row comes back where it stood, as it was when it was
+  // removed. Everything else that was changed stays. A new row that took its id in the meantime stays too.
+  function putBack(issues) {
+    var back = false, held = {};
+    issues.forEach(function (issue) {
+      var removed = issue.code === 'variable_in_use' && removedRows.get(issue.path);
+      if (!removed) return;
+      var kind = issue.path.indexOf('calc:') === 0 ? 'calcs' : 'timers';
+      var list = vars.settings[kind], saved = vars.data.settings[kind].map(function (row) { return row.id; });
+      function at(id) { return list.findIndex(function (row) { return row.id === id; }); }
+      if (at(removed.variable.id) !== -1) { held[issue.path] = list[at(removed.variable.id)].label; return; }
+      // Behind the nearest row that stood before it and is still there.
+      var place = -1;
+      for (var i = saved.indexOf(removed.variable.id) - 1; i >= 0 && place === -1; i--) place = at(saved[i]);
+      list.splice(place + 1, 0, removed.variable);
+      removedRows.delete(issue.path);
+      back = true;
+    });
+    if (back) {
+      vars.refresh();
+      // Nothing else was changed: there is nothing left to save.
+      if (JSON.stringify(vars.settings) === JSON.stringify(vars.data.settings)) cleanRevision = revision;
+    }
+    return held;
   }
 
   function refresh(initial) {
@@ -610,8 +639,11 @@ ${ENGINE_WAY_SCRIPT}
     request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
-        removedRows.forEach(function (removedAt, ref) {
-          if (removedAt <= savingRevision) removedRows.delete(ref);
+        removedRows.forEach(function (removed, ref) {
+          if (removed.at <= savingRevision) { removedRows.delete(ref); return; }
+          // Removed while this save ran: what is stored under the id now is the row that was just saved.
+          var stored = submitted[ref.indexOf('calc:') === 0 ? 'calcs' : 'timers'].find(function (row) { return row.id === ref.slice(ref.indexOf(':') + 1); });
+          if (stored) removed.variable = stored;
         });
         vars.data.settings = submitted;
         cleanRevision = savingRevision;
@@ -619,7 +651,12 @@ ${ENGINE_WAY_SCRIPT}
         return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
-        if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
+        if (result.issues && result.issues.length) {
+          var held = putBack(result.issues);
+          return result.issues.map(function (issue) {
+            return issue.message + (held[issue.path] ? '. It can\\u2019t come back while \\u201c' + held[issue.path] + '\\u201d has its place. Remove that one and save again.' : '');
+          });
+        }
         // The server says why: a newer save, an older funnel in the way, or something else.
         way = engineWay(result);
         return [result.error || 'Could not save variables.'];
@@ -645,7 +682,10 @@ ${ENGINE_WAY_SCRIPT}
   });
 
   request('GET', '').then(function (response) {
-    if (!response.ok) throw new Error('Variables unavailable');
+    if (!response.ok) return response.json().then(function (result) {
+      // Only these three carry a sentence written for a person; any other failure answers with a bare code word.
+      throw { says: [503, 409, 404].indexOf(response.status) !== -1 && result.error };
+    });
     savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}');
     return response.json();
   }).then(function (data) {
@@ -655,8 +695,9 @@ ${ENGINE_WAY_SCRIPT}
     vars.refresh(true);
     [newCalc, newTimer].forEach(function (button) { button.disabled = false; });
     syncSave();
-  }).catch(function () {
-    status.textContent = 'Could not load variables.';
+  }).catch(function (error) {
+    // The server says why. Nothing can be added or saved on a list that isn't there.
+    status.textContent = error && error.says || 'Could not load variables.';
   });
 })();
 `;

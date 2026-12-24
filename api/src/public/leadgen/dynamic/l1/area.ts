@@ -233,6 +233,26 @@ export function l1RuleFields(settings: L1Settings): RuleBuilderField[] {
   return fields;
 }
 
+export class L1ReadFailed extends Error {}
+
+/** For the editor and for copying a funnel: the stored row in ONE read, its bytes and what they hold (null = it can't be
+ *  understood). Only a missing row or table means "nothing stored"; an empty list in place of a failed read would be saved,
+ *  or copied, over everything stored. The visitor's page has the forgiving reader below. */
+export async function readStoredL1(db: D1Database, quoteId: number): Promise<{ json: string | null; settings: L1Settings | null }> {
+  let row: { json: string } | null;
+  try {
+    row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+      .bind(quoteId, L1_AREA).first<{ json: string }>();
+  } catch (error) {
+    if (!/no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i.test(String(error))) throw new L1ReadFailed(String(error));
+    row = null; // a database from before this table
+  }
+  if (!row) return { json: null, settings: { v: 1, calcs: [], timers: [], samples: {} } };
+  let settings: unknown = null;
+  try { settings = JSON.parse(row.json); } catch { /* it can't be understood */ }
+  return { json: row.json, settings: validSettings(settings, []) ? settings : null };
+}
+
 export async function readL1Settings(db: D1Database, quoteId: number): Promise<L1Settings> {
   try {
     const row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
