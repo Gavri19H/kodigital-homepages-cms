@@ -396,14 +396,23 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
     await reveal.getByText("Reward sheet removed.").waitFor();
   }, 90_000);
 
-  it("typed text, then the pick, then Undo: the text stays, the offer comes", async () => {
+  it("typed text, then the pick, then Undo and Redo: the text goes and comes as with every other pick, the offer comes", async () => {
     await button(width);
     const label = editor.page.locator('[data-insp-control="part-button/content/label"] input, [data-insp-control="part-button/content/label"] textarea').first();
+    const plain = await label.inputValue();
     await label.fill("See my card");
+    await pick("Open a link");
+    await history("undo");
+    await expect.poll(() => menu().evaluate((el: any) => el.selectedOptions[0].textContent)).not.toBe("Open a link");
+    const kept = await label.inputValue();
+    if (kept === plain) await label.fill("See my card");
     await pick("Open scratch card");
     await madeLine().getByText("Scratch card made").waitFor();
     await history("undo");
     await madeLine().getByText("Scratch card is still in this funnel.").waitFor();
+    expect(await label.inputValue()).toBe(kept);
+    await history("redo");
+    await madeLine().getByText("Scratch card made").waitFor();
     expect(await label.inputValue()).toBe("See my card");
   }, 90_000);
 
@@ -439,13 +448,14 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
     let go = () => {};
     await editor.page.route(`**/sections/${editor.ids.sections["part-button"]}`, route => route.request().method() !== "PATCH" ? route.fallback()
       : new Promise<void>(end => { go = () => { void route.fallback().then(end); }; }));
-    const saved = editor.save();
+    await editor.page.locator("#lg-section-save").click();
     await expect.poll(() => editor.page.locator("#lg-section-save").isDisabled()).toBe(true);
     await pick("Go to the next screen");
     await madeLine().getByRole("button", { name: "Remove it" }).click();
     await madeLine().getByText("Scratch card stays while this section is being saved. Press again after that.").waitFor();
     go();
-    await saved;
+    // The page doesn't load again after this save: the pick made meanwhile is still unsaved on it.
+    await expect.poll(() => editor.part("part-button").props.dyn?.button_action?.popup).toBe(id);
     expect([editor.part("part-button").props.dyn.button_action.popup, cards()]).toEqual([id, [{ public_id: id, status: "active" }]]);
   }, 90_000);
 
