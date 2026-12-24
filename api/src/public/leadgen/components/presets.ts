@@ -3156,6 +3156,15 @@ function widthCenteringEntries(
   };
 }
 
+// A field's width stored as the part's own look: the look sheet draws it
+// (look/css.ts), and a fixed one stands where the same older width stands. The
+// sheet's own margins (a stored Alignment) win over these inline ones.
+function lookFieldWidth(node: LeadgenComponentNode): string | undefined {
+  const input = node.look?.input;
+  return ["size.width", "size.width@desktop", "size.width@phone"].map((key) => input?.[key])
+    .find((width): width is string => typeof width === "string" && /^[\d.]/.test(width) && width !== "100%");
+}
+
 // PURE-per-call inline style for a node's design_overrides.size — unchanged
 // public shape/behavior (still node,ctx -> "" | ` style="…"`), now a thin
 // wrapper over sizeStyleEntries so the ONE resolution rule lives in ONE
@@ -3176,7 +3185,7 @@ function fieldSizeStyle(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx
   return style({
     width: sz.width,
     "min-height": sz.height,
-    ...widthCenteringEntries(sz.width, { align: node.layout?.align }),
+    ...widthCenteringEntries(lookFieldWidth(node) ?? sz.width, { align: node.layout?.align }),
   });
 }
 
@@ -3309,7 +3318,7 @@ function fieldStyleAttr(
     "padding-top": sz.paddingBlock,
     "padding-bottom": sz.paddingBlock,
     ...appearanceStyleEntries(node, design),
-    ...widthCenteringEntries(sz.width, { block: true, align: node.layout?.align }),
+    ...widthCenteringEntries(lookFieldWidth(node) ?? sz.width, { block: true, align: node.layout?.align }),
   });
 }
 
@@ -3789,7 +3798,8 @@ function renderTextInput(
     icon === ""
       ? input
       : '<span class="lg-field-box" style="position:relative;display:block' +
-        (iconWidthFixed ? ";width:" + sz.width + ";margin-left:auto;margin-right:auto" : "") +
+        (iconWidthFixed ? ";width:" + sz.width : "") +
+        (iconWidthFixed || lookFieldWidth(node) !== undefined ? ";margin-left:auto;margin-right:auto" : "") +
         '">' +
         // audit-round G MINOR-1 (surfaced by adding real baseline-pin
         // coverage): the Studio's own selection decoration wraps the field's
@@ -4092,7 +4102,7 @@ export function renderNameFieldsGroup(node: LeadgenComponentNode, design: Defaul
     return `<label class="lg-field"><span class="lg-label">${esc(label)}</span>${boxedInput}${helper}</label>`;
   };
   return (
-    `<div class="lg-name-group"${hydration(node)}>` +
+    `<div class="lg-name-group"${hydration(node)}${style(widthCenteringEntries(lookFieldWidth(node)))}>` +
     field(first, "first", "given-name", propStr(node, "firstPlaceholder"), fieldLeadingIcon(node, "firstIcon"), firstHelper) +
     field(last, "last", "family-name", propStr(node, "lastPlaceholder"), fieldLeadingIcon(node, "lastIcon"), lastHelper) +
     // CONDUCTOR FIX (P4b regression): the auto error slot (keyed on the
@@ -6191,6 +6201,8 @@ function withOwnWidth(node: DynamicComponentNode, html: string): string {
   if (!html || !OWN_WIDTH_TYPES.has(node.type)) return html;
   const leaf = node as LeadgenComponentNode;
   if (leaf.design_overrides?.size?.width === undefined) return html;
+  // Name: its width stored as the part's own look takes the place of the older one.
+  if (leaf.type === "NameFieldsGroup" && leaf.look?.input?.["size.width"] !== undefined) return html;
   const width = sizeAxisCssValue(resolveFieldSize({ width: leaf.design_overrides.size.width }, DEFAULT_SIZE_THEME_CONTROLS).width, "width");
   if (width === undefined || width === "100%") return html;
   const css = `max-width:${width};margin-inline:auto`;

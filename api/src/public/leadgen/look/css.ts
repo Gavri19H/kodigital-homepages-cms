@@ -823,13 +823,21 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
 /** The boxes presets.ts draws around a question's fields: they are the part, so its own width and place are theirs. */
 const FIELD = ".lg-input";
 const FIELD_BOXES = ":is(.lg-currency,.lg-address,.lg-name-group)";
-/** A part's own width and place, on the box around its fields. The fields fill that box, also past a theme's margins. */
+const PICKER = ".l1-phone-country";
+/** A part's own width and place, on the box around its fields, or around its field and icon. The fields fill that box,
+ *  also past a theme's margins. */
 function fieldBoxRules(out: string[], scope: string, partScope: string, decls: readonly Decl[]): void {
   const own = decls.filter(([p]) => /^(?:width|max-width|margin-(?:top|bottom|left|right|inline))$/.test(p));
   if (!own.length) return;
-  out.push(rule(forms(scope, { sel: FIELD_BOXES, pseudo: "" }, partScope), own));
-  out.push(rule(forms(scope, { sel: `${FIELD}:where(${FIELD_BOXES} *)`, pseudo: "" }, partScope),
-    own.map(([p]) => [p, p.endsWith("width") ? "100%" : "0"] as const)));
+  const on = (sel: string) => forms(scope, { sel, pseudo: "" }, partScope);
+  const icon = `.lg-field-box:where(:not(${PICKER} *))`;
+  out.push(rule([...on(FIELD_BOXES), scoped(scope, `${icon}:has(${partScope})`), scoped(scope, `${partScope} ${icon}:has([data-component-type])`)], own));
+  // A width in px already ends at the box; a share counts once, on the box.
+  const inside = own.flatMap(([p, v]): Decl[] => !p.endsWith("width") ? [[p, "0"]] : v.endsWith("%") && v !== "100%" ? [[p, "100%"]] : []);
+  if (inside.length) out.push(rule(on(`${FIELD}:where(:is(${FIELD_BOXES},${icon}) *)`), inside));
+  // Country picker and field stand in one row: an alignment moves the row, a side space in px stays on the two (shared/look-mark.ts).
+  const row = own.flatMap(([p, v]): Decl[] => /^margin-(?:left|right)$/.test(p) ? [[p, v === "auto" ? v : "0"]] : []);
+  if (row.length) out.push(rule(on(PICKER), row));
 }
 
 /** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
@@ -898,6 +906,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
     }
+    // The add-on's button is a block when its width is set (l9/plan-css.ts addonActionStyles): only a block stands in the middle.
+    if (partScope && el.sel === ".lg-btn[data-l9-add]" && (c.has("size.width") || c.has("size.max_width"))) decls = [...decls, ["display", "block"]];
     const edge = el.fixedEdge;
     if (edge && (c.has("place.above") || c.has("place.below"))) {
       // A fixed element measures from its viewport edge, with no flow margin on either side.
