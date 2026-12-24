@@ -419,6 +419,8 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] .lg-board-shell .lg-page-num{font:600 11px/1.45 var(--a-font);text-transform:none;letter-spacing:0;color:var(--a-muted)}
 [data-builder] .lg-board-shell .lg-sec-chip{gap:5px;border:1px solid var(--a-line);padding:4px 6px;margin-bottom:5px;background:#f8fafc;border-radius:6px}
 [data-builder] .lg-board-shell .lg-sc-name{font-size:12px;font-weight:500;color:var(--a-ink)}
+[data-builder] .lg-board-shell .lg-chip-edit{flex:0 0 24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--a-navy);font-size:13px;line-height:1;text-decoration:none;cursor:pointer}
+[data-builder] .lg-board-shell .lg-chip-edit:is(:hover,:focus-visible){background:var(--a-tint)}
 [data-builder] .lg-board-shell :is(.lg-add-page,.lg-add-section,.lg-col-preview){padding:3px 5px;font:600 11.5px/1.45 var(--a-font);color:var(--a-navy)}
 [data-builder] .lg-board-shell :is(.lg-add-page,.lg-add-section,.lg-col-preview) svg{display:none}
 [data-builder] .lg-board-shell .lg-stub-col{min-height:100px;align-self:flex-start;width:150px;flex-basis:150px;border-radius:9px;gap:4px}

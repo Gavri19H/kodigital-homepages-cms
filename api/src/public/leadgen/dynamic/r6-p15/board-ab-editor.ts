@@ -129,8 +129,13 @@ inspector.action('p15-board-navigation', function(ctx) {
     return c.getAttribute('data-funnel-public-id') === funnelId;
   });
   if (ctx.caption === 'Open in the editor') {
-    var screen = boot.sections && boot.sections[0];
-    window.location.href = studioUrl(screen && screen.public_id, variantId);
+    // The page's own list is as old as the page. The board is drawn again after every change, so ask it first (it shows the
+    // main version); a funnel with nothing but the shared first page opens that one.
+    var main = column && column.getAttribute('data-funnel-active-variant');
+    var placed = column && (!main || main === variantId) && column.querySelector('[data-sec-chip]');
+    var screen = boot.sections && boot.sections[0], shared = document.querySelector('[data-shared-col] [data-sec-chip]');
+    window.location.href = studioUrl(placed && placed.getAttribute('data-section-public-id') || screen && screen.public_id ||
+      shared && shared.getAttribute('data-section-public-id'), variantId);
   } else if (ctx.caption === 'Preview') {
     var preview = column && column.querySelector('[data-preview]');
     var primary = column && column.getAttribute('data-funnel-active-variant');
