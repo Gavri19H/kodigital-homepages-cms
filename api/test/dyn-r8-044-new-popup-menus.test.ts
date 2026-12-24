@@ -525,3 +525,33 @@ describe.each([1280, 390])("Which offer does it sell?, at %i", width => {
     expect(await editor.page.locator("[data-new-popup-offer]").count()).toBe(0);
   }, 90_000);
 });
+
+describe.each([1280, 390])("the Exit offer's settings and a new pop-up, at %i", width => {
+  // The reader's case of 12-24: the settings read the rules first, then a menu adds one, then one Save stores both.
+  it("“How often” changed, a scratch card made from its button, one Save: both rules stand and the button names the card", async () => {
+    const id = editor.ids.sections["part-exit-offer"]!, more = "q_more_here";
+    const content = (await popup(id)).content_json;
+    content.components.push({ ...editor.part("part-button"), question_id: more });
+    editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), id);
+    const before = await rules(), mine = before.find(rule => rule.popup === id)!;
+    expect(mine).toBeTruthy();
+    await editor.open("part-exit-offer", width);
+    const often = editor.page.locator('[data-insp-control="part-exit-offer/action/how-often"] select').first();
+    await often.waitFor({ state: "attached" });
+    await editor.page.waitForFunction(sel => !(globalThis as any).document.querySelector(sel)?.disabled, '[data-insp-control="part-exit-offer/action/how-often"] select');
+    if (!await often.isVisible()) await editor.tab("Action");
+    await often.selectOption({ label: "Once per screen visit" });
+    await editor.page.evaluate(qid => { (globalThis as any).__LG_INSPECTOR__.studio.select(qid); }, more);
+    await editor.tab("Content");
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    await shot(`exit-offer-both-${width}`);
+    await editor.save();
+    const now = await rules(), card = now.at(-1)!;
+    expect(now.slice(0, -1)).toEqual(before.map(rule => rule.id === mine.id ? { ...rule, once: "screen_visit" } : rule));
+    expect(card).toMatchObject({ trigger: { kind: "manual" } });
+    const saved = (await popup(id)).content_json.components as Obj[];
+    expect(saved.find(part => part.question_id === more)!.props.dyn.button_action).toMatchObject({ do: "popup_open", popup: card.popup });
+    expect(editor.errors).toEqual([]);
+  }, 90_000);
+});
