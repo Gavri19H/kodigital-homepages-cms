@@ -49,13 +49,13 @@ describe("motion custom properties", () => {
       const funnel = { headline: { [key]: value } };
       const part = { headline: { [key]: override, [key + "@phone"]: value } };
       const places = sheets(saved, funnel, part);
-      const property = `--lg-look-motion-${phase}-${field}`;
+      const property = `--lg-look-play-${phase}-${field}`;
       const registration = `@property ${property}{syntax:"*";inherits:false}`;
       const base = `${property}:${value}${unit}!important`;
       const other = `${property}:${override}${unit}!important`;
       const maps = Object.fromEntries(Object.entries(places).map(([place, css]) => {
         // The normalized cascade alone would hide duplicate writers.
-        const motion = css.match(/@property [^{]+\{[^}]*\}|--lg-look-motion-[^;}]+/g) ?? [];
+        const motion = css.match(/@property [^{]+\{[^}]*\}|--lg-look-play-[^;}]+/g) ?? [];
         expect(motion.filter(rule => !rule.startsWith("@property ")), place).toEqual([base, other, other, base]);
         // The theme and part sheets each register the name before their two declarations.
         expect(motion, place).toEqual([registration, base, other, registration, other, base]);
@@ -102,7 +102,7 @@ describe("motion custom properties", () => {
           continue;
         }
         expect(parseLookKey(key)?.phase, key).toBe(phase);
-        const decl = `--lg-look-motion-${phase}-${field}:${css}!important`;
+        const decl = `--lg-look-play-${phase}-${field}:${css}!important`;
         expect(draw({ [key]: value }), key).toBe(`${target}{${decl}}` + (key === "motion.loop.repeat" ? repeatRule : ""));
         legal[key] = value;
         declarations.push(decl);

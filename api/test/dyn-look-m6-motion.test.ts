@@ -21,10 +21,11 @@ const from = "--lg-dyn-motion-from";
 const ms = "--lg-dyn-motion-ms";
 const ease = "--lg-dyn-motion-ease";
 
+// The pack l5-look hands each --lg-look-play-* value over as --lg-look-motion-* (RQ-P04-31).
 // Mini DOM has no cascade. Supply the declarations drawn by the real writer on each headline.
 function declarations(values: LookValues) {
-  return Object.fromEntries(Array.from(sheet(values).matchAll(/(--lg-look-motion-[\w-]+):([^!]+)!important/g),
-    match => [match[1]!, match[2]!]));
+  return Object.fromEntries(Array.from(sheet(values).matchAll(/--lg-look-play-([\w-]+):([^!]+)!important/g),
+    match => ["--lg-look-motion-" + match[1]!, match[2]!]));
 }
 
 async function open(items: { look?: LookValues; motion?: Record<string, unknown> }[],
@@ -208,7 +209,8 @@ it.skipIf(!existsSync(chromium.executablePath()))("Chromium draws the stored key
     await page.setContent(`<!doctype html><style>:root{${vars}}${motionThemeCss({})}${firstScreenMotionCss(components)}${sheet(slide)}</style>
       <section id="lg-funnel-root" data-lg-index="0"><h1 class="lg-headline" data-question-id="title" data-lg-motion="pending">Title</h1></section>`);
     const bundle = buildSync({
-      stdin: { contents: 'import "./src/public/leadgen/dynamic/client/registry";import "./src/public/leadgen/dynamic/l5/client/pack";',
+      stdin: { contents: 'import "./src/public/leadgen/dynamic/client/registry";' +
+        'import "./src/public/leadgen/dynamic/l5/client/pack-look";import "./src/public/leadgen/dynamic/l5/client/pack";',
         resolveDir: process.cwd() },
       bundle: true, write: false, platform: "browser",
     });

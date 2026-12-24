@@ -38,10 +38,11 @@ function page(edge: Edge | Edge[], values: LookValues, reduced = false, triggers
   const screen = Object.assign(new EventTarget(), {
     innerHeight: 600, scrollY: 0, matchMedia: (q: string) => q === "(prefers-reduced-motion: reduce)" ? preference : undefined,
   });
+  // The pack l5-look hands each --lg-look-play-* value over as --lg-look-motion-* (RQ-P04-31).
   // Mini DOM has no cascade. Expose the real writer's declarations only on the decorated pin.
   const sheet = lookCss(LOOK_SCOPE, { pinned_bar: values }, { desktopMin: "640px" });
-  const properties = new Map(Array.from(sheet.matchAll(/(--lg-look-motion-[\w-]+):([^!]+)!important/g),
-    m => [m[1]!, m[2]!] as const));
+  const properties = new Map(Array.from(sheet.matchAll(/--lg-look-play-([\w-]+):([^!]+)!important/g),
+    m => ["--lg-look-motion-" + m[1]!, m[2]!] as const));
   for (const el of doc.root.all()) {
     Object.assign(el, {
       parentElement: el.parentNode,

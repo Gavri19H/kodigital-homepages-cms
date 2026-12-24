@@ -503,11 +503,11 @@ function saveProblem(row: LookRow, scope: LookScope, source: Partial<Record<keyo
       for (const [key, value] of Object.entries(changes)) {
         const info = parseLookKey(key)!;
         if (!info.phase || !info.base.endsWith("_ms")) continue;
-        const declaration = `--lg-look-motion-${info.phase}-${info.base.split(".")[2]}:${value}ms!important`;
+        const declaration = `--lg-look-play-${info.phase}-${info.base.split(".")[2]}:${value}ms!important`;
         // Isolate this destination so another role or breakpoint cannot supply the declaration.
         const css = lookCss(LOOK_SCOPE, { [role]: { [key]: saved[role]![key]! } }, { desktopMin: "900px", mobileMax: "899px" },
           scope === "part" ? { partScope: "[data-lg-look]" } : {});
-        const drawn = css.match(/--lg-look-motion-[\w-]+:[^;}]+/g) ?? [];
+        const drawn = css.match(/--lg-look-play-[\w-]+:[^;}]+/g) ?? [];
         if (!isDeepStrictEqual(drawn, [declaration]) || info.desktop !== css.includes("@container lg-page (min-width:")
           || !!info.phone !== css.includes("@container lg-page (max-width:")) {
           return `${role} ${key} drew ${JSON.stringify(drawn)}, want ${declaration}`;
@@ -1114,7 +1114,7 @@ export function lookWriterDeclarations(): LookCssDecl[] {
   // Preserve the full table sweep, including the properties it already checks on loop and count.
   for (const phase of LOOK_SHAPE.motion.phases) {
     for (const [name, css] of Object.entries(LOOK_CSS_TABLE.motion)) {
-      add([[`--lg-look-motion-${phase}-${name}`, css(sampleOf(LOOK_SHAPE.motion.values[name]) as LookValue)]]);
+      add([[`--lg-look-play-${phase}-${name}`, css(sampleOf(LOOK_SHAPE.motion.values[name]) as LookValue)]]);
     }
   }
 
@@ -1185,7 +1185,7 @@ describe("I5 look writer inventory", () => {
     const expected: LookCssDecl[] = [];
     const { states, motion } = LOOK_SHAPE;
     const motionProperties = new Set(motion.phases.flatMap(phase =>
-      Object.keys(LOOK_CSS_TABLE.motion).map(field => `--lg-look-motion-${phase}-${field}`)));
+      Object.keys(LOOK_CSS_TABLE.motion).map(field => `--lg-look-play-${phase}-${field}`)));
     for (const [group, names, fields, write] of [
       ["state", states.names, states.values, writeStates],
       ["motion", motion.phases, motion.values, writeMotion],
@@ -1193,14 +1193,14 @@ describe("I5 look writer inventory", () => {
       for (const name of names) for (const [field, spec] of Object.entries(fields)) {
         const key = `${group}.${name}.${field}`;
         for (const role of LOOK_ROLES) for (const value of samples(role, key, spec)) {
-          if (group === "motion") motionProperties.add(`--lg-look-motion-${name}-${field}`);
+          if (group === "motion") motionProperties.add(`--lg-look-play-${name}-${field}`);
           expected.push(...write(writerContext(role, { [key]: value }), name));
         }
       }
     }
     const inventory = lookWriterDeclarations();
     expect(missing(inventory, expected)).toEqual([]);
-    expect(new Set(inventory.map(([p]) => p).filter(p => p.startsWith("--lg-look-motion-")))).toEqual(motionProperties);
+    expect(new Set(inventory.map(([p]) => p).filter(p => p.startsWith("--lg-look-play-")))).toEqual(motionProperties);
   });
 
   it("planted: dropping a placement property reports exactly the missing property", () => {

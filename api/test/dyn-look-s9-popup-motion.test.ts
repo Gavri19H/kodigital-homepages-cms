@@ -46,11 +46,12 @@ async function page() {
   function show(shape: string, values: LookValues = {}, settings: Record<string, unknown> = {}, reduce = false) {
     reduced = reduce;
     theme = popupsThemeGroup.cssVars({ shape, ...settings });
+    // The pack l5-look hands each --lg-look-play-* value over as --lg-look-motion-* (RQ-P04-31).
     // Mini DOM has no cascade. Supply the real writer's declarations on the mounted panel only.
     const css = lookCss(LOOK_SCOPE, { popup: values }, { desktopMin: "640px" }, {
       roles: [{ id: "popup", owner: "S5", label: "Pop-up", elements: [{ part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]" }] }],
     });
-    properties = new Map(Array.from(css.matchAll(/(--lg-look-motion-[\w-]+):([^!]+)!important/g), m => [m[1]!, m[2]!] as const));
+    properties = new Map(Array.from(css.matchAll(/--lg-look-play-([\w-]+):([^!]+)!important/g), m => ["--lg-look-motion-" + m[1]!, m[2]!] as const));
     expect(open("notice", "button")).toBe(true);
     const host = panel.parentNode!;
     const rules = () => host.querySelectorAll("style").map(node => node.textContent).join("")
