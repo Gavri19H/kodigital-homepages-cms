@@ -555,7 +555,20 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     return running;
   }
   save.addEventListener('click', saveRules);
-  ${joinTopSave("dyn-popups", "Pop-ups")} { dirty: unsaved, save: saveRules });
+  // "If another pop-up is open" is set in the settings panel, on the same stored list. It goes into this list and is sent
+  // with it (inspector/studio-records.ts), or the later of two Saves would take the other one's change back.
+  function setOverlaps(list) {
+    if (!data) return 'The pop-up rules are still loading. Try again.';
+    for (var i = 0; i < list.length; i++) {
+      var rule = data.rules.filter(function (item) { return item.id === list[i].id; })[0];
+      if (!rule) return 'This pop-up rule was removed. Reload the page.';
+      if (list[i].value === undefined) delete rule.if_another_open;
+      else rule.if_another_open = list[i].value;
+    }
+    syncSave();
+    return '';
+  }
+  ${joinTopSave("dyn-popups", "Pop-ups")} { dirty: unsaved, save: saveRules, setOverlaps: setOverlaps });
 
   setBusy(true);
   fetch(url).then(function (response) {

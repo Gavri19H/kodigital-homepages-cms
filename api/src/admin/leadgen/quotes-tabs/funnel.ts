@@ -1876,7 +1876,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var page = pageSave(funnelBase);
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       var sentVariant;
-      ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
+      ` : ""}var step1 = ${inspectorHost ? `Promise.resolve().then(page.settings).then(function () {
         return frameDirty
           ? page.frame()
           : { ok: true, body: null };
@@ -1923,7 +1923,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (res3.body && res3.body.activation_preflight) { renderPreflight(res3.body.activation_preflight); }
       }).catch(function (err) {
         ${inspectorHost ? "" : "saveBtn.disabled = false;\n        "}showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
-      })${inspectorHost ? ".then(page.tabs).then(function () { saveBtn.disabled = false; })" : ""};
+      })${inspectorHost ? ".then(page.tabs).catch(page.broken).then(function () { saveBtn.disabled = false; })" : ""};
     });
   }
 
@@ -4826,7 +4826,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     ${inspectorHost ? "var allocRunning = null;\n    function saveAllocations() {" : "saveAllocBtn.addEventListener('click', function () {"}
       var inputs = allocInputs();
       var edits = [];
-      var i;
+      var i;${inspectorHost ? `
+      for (i = 0; i < inputs.length; i++) {
+        var share = parseFloat(inputs[i].value);
+        if (!(share >= 0 && share <= 100)) {
+          showMsg('lg-quote-error', 'Enter a number between 0 and 100.');
+          return Promise.resolve();
+        }
+      }
+      // A running test is stopped for the change, and can't start again until the shares add up.
+      if (findRunningExperimentId() && recomputeAllocSum() !== 10000) {
+        showMsg('lg-quote-error', 'The traffic shares must add up to 100 %.');
+        return Promise.resolve();
+      }` : ""}
       for (i = 0; i < inputs.length; i++) {
         var vid = inputs[i].getAttribute('data-variant-id');
         var pct = parseFloat(inputs[i].value);
@@ -5370,15 +5382,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         refused.push({ name: name, text: name + ': ' + text + (/[.!?]$/.test(text) ? '' : '.') });
         if (said.way) ways.push(said.way);
       }
-      return saveQuoteAreas(refuse).then(function () {
-        return Object.keys(topSave.tabs).reduce(function (previous, key) {
+      function saveTabs(some) {
+        return Object.keys(topSave.tabs).filter(some).reduce(function (previous, key) {
           return previous.then(function () {
             var tab = topSave.tabs[key];
-            if (!tab.save || !tab.dirty() || refused.some(function (item) { return item.name === tab.label; })) return;
-            return tab.save().then(function (said) { if (said) refuse(tab.label, said); },
-              function () { refuse(tab.label, 'Could not save. Try again.'); });
-          });
+            if (!tab.save || refused.some(function (item) { return item.name === tab.label; }) || !tab.dirty()) return;
+            return tab.save().then(function (said) { if (said) refuse(tab.label, said); });
+          }).catch(function () { refuse(topSave.tabs[key].label, NOT_SAVED); }); // one tab's fault never stops the others
         }, Promise.resolve());
+      }
+      // The step names on Templates first: the settings panel adds its own settings of the same record to them.
+      function ofTemplates(key) { return key.indexOf('templates/') === 0; }
+      return saveTabs(ofTemplates).then(function () { return saveQuoteAreas(refuse); }).then(function () {
+        return saveTabs(function (key) { return !ofTemplates(key); });
       }).then(function () {
         var left = unsavedNames(), lost = own.id === 'lg-quote-error';
         if (!lost && !refused.length) {
@@ -5399,19 +5415,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         ways.forEach(function (way) { byId('lg-quote-error').appendChild(way); });
       });
     }
+    function broken() { showOutcome('lg-quote-error', 'Not everything could be saved. ' + NOT_SAVED); }
     // A tab's Save may have written its own line here meanwhile: one line stays.
     function showOutcome(id, text) {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       showMsg(id, text);
     }
-    // Settings of a tab that were changed in the settings panel. Connections go first: they are saved through their tab.
+    // Settings of a tab that were changed in the settings panel. They go first: connections and pop-ups are saved through their tab.
     function saveQuoteAreas(refuse) {
       var areas = changedOwners().filter(function (owner) { return PANEL_AREAS.indexOf(owner) !== -1; });
       if (!areas.length) return Promise.resolve();
-      if (areas.indexOf(POPUP_AREA) !== -1) refuse(ownerLabels[POPUP_AREA], 'Press Save in the settings panel to save “If another pop-up is open”.');
       var others = changedOwners().filter(function (owner) { return areas.indexOf(owner) === -1; });
       return inspector.saveOwners({ except: except.filter(function (owner) { return PANEL_AREAS.indexOf(owner) === -1; })
-        .concat(others, ['frame', 'theme', 'funnel-theme', 'quote-area:check_preferences', POPUP_AREA]) }).then(function (report) {
+        .concat(others, ['frame', 'theme', 'funnel-theme', 'quote-area:check_preferences']) }).then(function (report) {
         report.failed.forEach(function (failure) { refuse(ownerLabels[failure.owner] || 'Settings', failure.message); });
       }).catch(function (error) { refuse('Settings', error.message); });
     }
@@ -5534,7 +5550,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });
       });
     }
-    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice, tabs: tabs, frameSaved: frameSaved,
+    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice, tabs: tabs, broken: broken, frameSaved: frameSaved,
       themeSaved: themeSaved, typedMeanwhile: function () { return edits !== sentEdits; } };
   }
   // --- the top Save and the tabs (dynamic/slots.ts joinTopSave) -------------
@@ -5546,31 +5562,33 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   topSave.tabs.templates = { label: 'Templates layout', dirty: function () { return frameDirty; } };
   topSave.tabs.themes = { label: 'Templates theme', dirty: function () { return themeDirty; } };
   topSave.tabs.ab = { label: 'A/B', dirty: allocEdited, save: function () {
-    // A running test is stopped for the change, and can't start again until the shares add up.
-    if (findRunningExperimentId() && recomputeAllocSum() !== 10000) { return Promise.resolve('The traffic shares must add up to 100 %.'); }
     return root.saveAllocations().then(function () { return allocEdited() ? byId('lg-quote-error').textContent : ''; });
   } };
   // Going live is asked about beside the site, so the top Save names it and leaves the press to that Save.
   topSave.tabs.activation = { label: 'Activation', dirty: function () {
     return Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited)${publish ? " || hasSiteActivationDraft()" : ""};
   }, save: function () { return Promise.resolve('Press Save beside the site. You are asked before the funnel goes live there.'); } };
-  var POPUP_AREA = 'quote-area:popups';
-  var PANEL_AREAS = ['quote-area:connectors', 'quote-area:progress', 'quote-area:flow', POPUP_AREA];
+  var PANEL_AREAS = ['quote-area:connectors', 'quote-area:progress', 'quote-area:flow', 'quote-area:popups'];
   var ownerLabels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
     'quote-area:check_preferences': 'Check before publishing', 'quote-area:connectors': 'Connectors',
     'quote-area:progress': 'Progress', 'quote-area:flow': 'Flow', 'quote-area:popups': 'Pop-ups' };
+  // An unexpected fault inside a tab: what was typed is still in its fields.
+  var NOT_SAVED = 'Copy what you typed there, reload the page and save again.';
+  function tabDirty(key) { try { return topSave.tabs[key].dirty(); } catch (error) { return true; } }
   function addName(names, name) { if (names.indexOf(name) === -1) names.push(name); }
   // The settings panel's changed records. "site" and "section" only show values on this page.
   function changedOwners() {
     var inspector = window.__LG_INSPECTOR__;
-    return inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return change.owner; })
-      .filter(function (owner) { return owner !== 'site' && owner !== 'section'; }) : [];
+    try {
+      return inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return change.owner; })
+        .filter(function (owner) { return owner !== 'site' && owner !== 'section'; }) : [];
+    } catch (error) { return ['settings']; }
   }
   function unsavedNames() {
     var names = [];
     changedOwners().forEach(function (owner) { addName(names, ownerLabels[owner] || 'Settings'); });
     ['templates', 'themes', 'builder'].concat(Object.keys(topSave.tabs)).forEach(function (key) {
-      if (topSave.tabs[key].dirty()) addName(names, topSave.tabs[key].label);
+      if (tabDirty(key)) addName(names, topSave.tabs[key].label);
     });
     return names;
   }
