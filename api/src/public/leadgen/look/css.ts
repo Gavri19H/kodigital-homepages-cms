@@ -842,6 +842,7 @@ function fieldBoxRules(out: string[], scope: string, partScope: string, decls: r
 
 /** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
 const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
+const PLANS = ".l9-plans";
 /** One role's rules for one pass (base, desktop or phone), appended to `out`. */
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
@@ -906,6 +907,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
     }
+    // A plan badge's words follow its colour, as with the older colour (l9/badge.ts badgeColours).
+    const badge = partScope && el.sel.endsWith("[data-l9-badge]") && c.has("box.fill.colour") ? c.get("box.fill.colour") : undefined;
+    if (badge !== undefined) decls = [...decls, ["--lg-dyn-ink-checkout-badge", ownColourInk(String(badge).replace(/^#/, "own_")) ?? "initial"]];
     // The add-on's button is a block when its width is set (l9/plan-css.ts addonActionStyles): only a block stands in the middle.
     if (partScope && el.sel === ".lg-btn[data-l9-add]" && (c.has("size.width") || c.has("size.max_width"))) decls = [...decls, ["display", "block"]];
     const edge = el.fixedEdge;
@@ -923,6 +927,16 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       const others = `:where(:not(${def.states.picked.replaceAll("&", "")}))`;
       if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
       decls = decls.filter(d => !isColour(d));
+    }
+    // Plans side by side are equal columns, each heading above its plan (l9/client/style.ts installPlanCardStyle).
+    if (partScope && el.sel === PLANS && c.has("place.layout") && c.get("place.layout") === "row") {
+      decls = [...decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none")),
+        ["display", "grid"], ["grid-template-columns", "none"], ["grid-auto-flow", "column"], ["grid-auto-columns", "minmax(0,1fr)"]];
+      const inside = (sel: string, own: Decl[]) => out.push(rule(forms(scope, { sel, pseudo: "" }, partScope), own));
+      inside(`${PLANS} > [data-l9-heading]`, [["grid-row", "1"], ["grid-column", "auto"]]);
+      inside(`${PLANS}:where(:has(> [data-l9-heading])) > [data-l9-plan]`, [["grid-row", "2"]]);
+      inside(`${PLANS}:where(.l9-cards) .l9-row`, [["grid-template-columns", "minmax(0,1fr)"]]);
+      inside(`${PLANS}:where(.l9-cards) [data-l9-popular]`, [["max-width", "100%"], ["box-sizing", "border-box"], ["overflow-wrap", "anywhere"]]);
     }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
