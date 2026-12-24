@@ -1787,6 +1787,7 @@ ${inspectorV2 ? `  var saveSaid = { draft: '', text: '' };
   ['lg:target-funnel-theme', 'lg:target-funnel-frame', 'lg:theme-autosaved'].forEach(function (name) {
     document.addEventListener(name, function () { saveSaid = { draft: '', text: '' }; });
   });
+  document.addEventListener('lg:engine-moved', function () { saveSaid = { draft: '', text: '' }; scheduleCanvasPreview(); });
 ` : ""}  function renderCanvasPreview() {
     // P8-1 S1.6 (B3/R6-1): target the carried variant when a Template chip
     // click set one, the editor-default otherwise.

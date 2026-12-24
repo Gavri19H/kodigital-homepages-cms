@@ -4,6 +4,7 @@
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { looksMoveCompareScript } from "../src/admin/leadgen/looks-move/compare-view";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
 import { renderThemesTabPanel } from "../src/admin/leadgen/quotes-tabs/themes";
 import { DYN_THEME, PLAIN_THEME, storedInputs, world, type Row, type World } from "./helpers/dyn-look-i2-writers";
@@ -181,6 +182,29 @@ describe("the canvases of the full editor", () => {
     await vi.waitFor(() => expect(ui.asked).toEqual([false, true]));
     await settle();
     expect(ui.status()).toBe(said);
+    // The funnel is moved to the new engine: the same theme is asked about again.
+    ui.document.root.fire("lg:engine-moved");
+    await vi.waitFor(() => expect(ui.asked).toEqual([false, true, true]));
     release({ theme: {} });
+  }, 120_000);
+
+  it("Templates: after the move to the new engine the sentence goes, without a reload", async () => {
+    const ui = await canvas("templates", frame);
+    const radios = ui.document.querySelectorAll('[data-frame-key="progress.style"]');
+    for (const radio of radios) radio.checked = radio.value === "dyn_sections";
+    radios.find(radio => radio.checked)!.fire("change");
+    await ui.draw();
+    expect(ui.status()).toContain(said);
+    // The real move: the comparison screen's own two requests, then what its button announces.
+    const path = "/dyn/looks-move/" + funnel.public_id;
+    const shown = await w.call("GET", path + "/compare");
+    expect(shown.status, JSON.stringify(shown.json).slice(0, 300)).toBe(200);
+    const moved = await w.call("POST", path, { token: shown.json.token });
+    expect(moved.status, JSON.stringify(moved.json).slice(0, 300)).toBe(200);
+    expect(looksMoveCompareScript).toContain("new CustomEvent('lg:engine-moved'");
+    ui.document.root.fire("lg:engine-moved");
+    await ui.draw();
+    expect(ui.asked.at(-1)).toBe(true);
+    expect(ui.status()).not.toContain(said);
   }, 120_000);
 });

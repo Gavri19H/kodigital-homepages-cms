@@ -1318,7 +1318,9 @@ const THEMES_TAB_SCRIPT = (inspectorV2: boolean) => `
     if (window.setTimeout) { window.setTimeout(run, 250); }
   }
 
-${inspectorV2 ? "  var saveSaid = { draft: '', text: '' };\n" : ""}  function refreshCanvas() {
+${inspectorV2 ? `  var saveSaid = { draft: '', text: '' };
+  document.addEventListener('lg:engine-moved', function () { saveSaid = { draft: '', text: '' }; refreshCanvas(); });
+` : ""}  function refreshCanvas() {
     var frame = byId('lg-theme-canvas-frame');
     if (!frame || chosenSection === null) { return; }
     canvasSeq += 1;
