@@ -4789,7 +4789,10 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   // persisted); warnings persist WITH the save.
   const overridesProvided = body["frame_overrides_json"] !== undefined;
   if (overridesProvided) {
-    const stale = staleOpened(c, body["opened_frame_overrides"], parseJsonColumn(variant.frame_overrides_json ?? null));
+    const stored = parseJsonColumn(variant.frame_overrides_json ?? null) ?? null;
+    // Stored exactly as sent: this page's own earlier save, whose answer got lost. Nothing of anybody else is replaced.
+    const stale = JSON.stringify(stored) === JSON.stringify(body["frame_overrides_json"]) ? null
+      : staleOpened(c, body["opened_frame_overrides"], stored);
     if (stale) return stale;
   }
   let overridesJson: string | null = null;

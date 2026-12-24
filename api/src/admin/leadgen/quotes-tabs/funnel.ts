@@ -1927,6 +1927,25 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
     delete sent.frame_overrides_json; delete sent.opened_frame_overrides;
     openedPayload = sent;
   }
+  // The version's look went out and no answer came: the next Save first reads whether it was stored.
+  var unanswered;
+  function putVersion(put, url, sent) {
+    var look = sent.frame_overrides_json;
+    var known = unanswered === undefined || look === undefined ? Promise.resolve()
+      : pageWrites().fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (reply) { return reply.ok ? reply.json() : null; }).then(function (quote) {
+          var now = quote && [].concat.apply([], quote.funnels.map(function (f) { return f.variants || []; })).filter(function (v) { return v.public_id === variantPublicId; })[0];
+          if (!now) return;
+          if (JSON.stringify(now.frame_overrides_json || null) === JSON.stringify(unanswered)) { openedOverrides = unanswered; }
+          unanswered = undefined;
+        });
+    return known.then(function () {
+      return put(url, changedVersion(sent)).catch(function (error) {
+        if (look !== undefined && !error.refused && !(error.status < 500)) { unanswered = look; }
+        throw error;
+      });
+    });
+  }
 ` : ""}  if (saveBtn) {
     saveBtn.addEventListener('click', function () {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
@@ -1979,7 +1998,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
           }
           if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
           return pressed.variant
-            ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "changedVersion(pressed.variant)" : "pressed.variant"})
+            ? ${inspectorHost ? "putVersion(putJson, " : "putJson("}'/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), pressed.variant)
             : Promise.resolve({ ok: true, body: null });
         }).then(function (res3) {
           ${inspectorHost ? "" : "saveBtn.disabled = false;\n          "}if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }

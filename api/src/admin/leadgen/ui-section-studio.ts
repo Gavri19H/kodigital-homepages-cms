@@ -18114,17 +18114,23 @@ ${inspector ? `    fetch('/api/admin/leadgen/component-presets', { credentials: 
       return;
     }
 ${inspector ? `    var sent = JSON.stringify(inspectorApi.studio.draftSection().content);
-    // The answer got lost: read what is stored. Our own content there means the save counted.
+    var opened = state.revision;
+    function holds(nodes) {
+      return (nodes || []).some(function (node) { return node.question_id === qid || holds(node.children); });
+    }
+    // The answer got lost: the content's version says whether anything was stored. The text can't: a look that is shown
+    // in an older control reads back differently.
     function lost(tries) {
       return send('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
         credentials: 'same-origin', headers: { 'Accept': 'application/json' }
       }).then(function (r) {
         if (!r.ok) { throw new Error('read'); }
         var tag = r.headers && r.headers.get('ETag');
+        if (!tag) { throw new Error('read'); }
         return r.json().then(function (j) {
-          var stored = typeof j.content_json === 'string' ? j.content_json : JSON.stringify(j.content_json);
-          if (stored !== sent) { return refused('The section could not be saved.'); }
-          if (tag) { state.revision = lgContentTag(state.revision, tag); }
+          var stored = typeof j.content_json === 'string' ? JSON.parse(j.content_json) : j.content_json;
+          if (lgContentTag(opened, tag) === opened || holds(stored && stored.components)) { return refused('The section could not be saved.'); }
+          state.revision = lgContentTag(opened, tag);
           if (!wasDirty) { dirty = false; }
           showMoveNote('Moved into the funnel layout of “' + funnel.name + '” — the Section was saved without the element.');
         });
@@ -18190,6 +18196,28 @@ ${inspector ? `      // Only the content was compared and saved, so only its par
     function send(url, init) {
       return saves.request ? saves.request(function (signal) { return fetch(url, Object.assign({ signal: signal }, init)); }) : fetch(url, init);
     }
+    function readLayout(tries) {
+      return send('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+        credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Look-Version': '1' }
+      }).then(function (r) {
+        if (!r.ok) { throw new Error('unknown'); }
+        return r.json();
+      }).catch(function () {
+        if (tries < 2) { throw new Error('unknown'); }
+        return new Promise(function (again) { window.setTimeout(again, 1500); }).then(function () { return readLayout(tries - 1); });
+      });
+    }
+    // The answer of the layout's save got lost: its version says whether anything was stored, and the layout whether the
+    // element is in it. It goes back later only when nothing else was changed in it.
+    function layoutLanded(before, merged) {
+      return readLayout(3).then(function (now) {
+        if (now.frame_version === before.frame_version) { return { ok: false, body: { error: 'no connection' } }; }
+        if (JSON.stringify(mergeFrameGroups(now.frame_config, group)) !== JSON.stringify(now.frame_config)) { throw new Error('unknown'); }
+        var alone = JSON.stringify(now.frame_config) === JSON.stringify(merged) &&
+          now.frame_record.theme_json === before.frame_record.theme_json;
+        return { ok: true, body: { frame_version: alone ? now.frame_version : null } };
+      });
+    }
     // The section first: when somebody else changed its content, nothing is written.
     saves.enqueue(function () { return (state.public_id && state.revision ? send('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
       credentials: 'same-origin', headers: { 'Accept': 'application/json' }
@@ -18220,22 +18248,30 @@ ${inspector ? `      // Only the content was compared and saved, so only its par
         body: JSON.stringify({ frame_config_json: merged })
       }).then(function (r2) {
         return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; });
-      }).then(function (putRes) {
+      })${inspector ? ".catch(function () { return layoutLanded(res.body, merged); })" : ""}.then(function (putRes) {
         if (!putRes.ok) {
           showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
           return;
         }
-        ${inspector ? "return " : ""}finishMoveToFrame(qid, funnel, wasDirty${inspector ? `, function () {
+        ${inspector ? "return " : ""}finishMoveToFrame(qid, funnel, wasDirty${inspector ? `, putRes.body.frame_version && function () {
           return send('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
             method: 'PUT', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1', 'If-Match': putRes.body.frame_version },
             body: JSON.stringify({ restore: res.body.frame_record })
-          }).then(function (r3) { return r3.ok; });
+          }).then(function (r3) { return r3.ok; }, function () {
+            return readLayout(3).then(function (now) {
+              return now.frame_version !== putRes.body.frame_version && now.frame_record.frame_config_json === res.body.frame_record.frame_config_json;
+            });
+          });
         }, send` : ""});
       });
     })${inspector ? "; })" : ""}.catch(function (${inspector ? "error" : ""}) {${inspector ? `
       if (error && error.message === 'section') {
         showRefusal(${JSON.stringify(SECTION_CHANGED_MESSAGE)} + ' Nothing was moved.');
+        return;
+      }
+      if (error && error.message === 'unknown') {
+        showRefusal('No connection, so the move may or may not be saved. Reload to see what is stored.');
         return;
       }` : ""}
       showRefusal('Funnel-layout save failed — the element stays in this Section.');

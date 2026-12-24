@@ -40,7 +40,8 @@ function press(button: MiniNode) {
   button.click();
 }
 
-interface Opts { assigned?: boolean; funnels?: number; own?: object; path?: string; progress?: object }
+const VERSION = "lgn_" + "B".repeat(26);
+interface Opts { assigned?: boolean; funnels?: number; own?: object; path?: string; progress?: object; version?: boolean }
 /** A served page: the quote editor with its board, rail, panels and main Save, or the Themes page. */
 async function page(which: "Quote" | "Themes", opts: Opts = {}) {
   const db = seed();
@@ -58,11 +59,12 @@ async function page(which: "Quote" | "Themes", opts: Opts = {}) {
   }
   db.prepare("INSERT INTO leadgen_frame_templates (id,public_id,name,frame_json) VALUES (81,?,?,?)")
     .run("lgt_" + "8".repeat(26), "Alternate", JSON.stringify({ version: 1, template: "centered" }));
+  if (opts.version) db.prepare("INSERT INTO leadgen_funnel_variants (id,public_id,funnel_id,variant_label,traffic_allocation_bp) VALUES (62,?,61,'B',0)").run(VERSION);
   if (opts.progress) {
     const put = await admin.request(API + "/dyn/l6/progress?quote=" + QUOTE, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts.progress) }, bindings, ctxCapture().ctx);
     expect(put.status, await put.clone().text()).toBe(200);
   }
-  const path = opts.path ?? (which === "Themes" ? "/admin/leadgen/themes?theme=sample&funnel=" + FUNNEL : "/admin/leadgen/quotes/61/edit?screen=part-defaults");
+  const path = opts.path ?? (which === "Themes" ? "/admin/leadgen/themes?theme=sample&funnel=" + FUNNEL : "/admin/leadgen/quotes/61/edit?screen=part-defaults" + (opts.version ? "&variant=" + VERSION : ""));
   const res = await admin.request(path, {}, bindings, ctxCapture().ctx);
   expect(res.status).toBe(200);
   const html = await res.text();
@@ -120,6 +122,7 @@ async function page(which: "Quote" | "Themes", opts: Opts = {}) {
     customElements: { get: (tag: string) => elements.get(tag), define: (tag: string, cls: unknown) => elements.set(tag, cls) },
     innerWidth: 1280, addEventListener(type: string, fn: (e: object) => unknown) { if (type === "beforeunload") leaving.push(fn); }, fetch, setTimeout, clearTimeout,
     confirm: () => true, prompt: () => "Another", console, URL, URLSearchParams, Event, FormData, AbortController,
+    CustomEvent: class { constructor(type: string, init?: object) { Object.assign(this, { type }, init); } },
   };
   const context = createContext({ ...window, window });
   const run = (script: string) => { expect(html.indexOf(script)).toBeGreaterThanOrEqual(0); runInContext(script, context); };
@@ -760,11 +763,12 @@ describe("11 · A look typed while its save runs", () => {
 });
 
 /** The Section editor of the served page. */
-async function studio(isNew = false) {
+async function studio(isNew = false, parts?: object[]) {
   const db = seed();
   onTestFinished(() => db.close());
   const { kv } = makeKvStub(), bindings = { ...env(db), CACHE: kv };
   db.prepare("UPDATE leadgen_funnels SET theme_json=?, frame_config_json=? WHERE public_id=?").run('{"engine":"dyn"}', JSON.stringify(frame), FUNNEL);
+  if (parts) db.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?").run(JSON.stringify({ components: parts }), SEC.a);
   const address = isNew ? "/admin/leadgen/sections/new" : "/admin/leadgen/sections/" + SEC.a + "/edit";
   const html = await (await admin.request(address, {}, bindings, ctxCapture().ctx)).text();
   const document = miniDocument(html), calls: string[] = [], bodies: Record<string, any>[] = [];
@@ -792,7 +796,8 @@ async function studio(isNew = false) {
   expect(start).toBeGreaterThanOrEqual(0);
   const location = { search: "", href: "https://admin.test" + address, pathname: address, reload() {} };
   const chunk = await servedWidgetChunk(document, env(db));
-  const window: Record<string, any> = { location, addEventListener() {}, confirm: () => true };
+  const window: Record<string, any> = { location, addEventListener() {}, confirm: () => true,
+    setTimeout: (run: () => void, ms: number) => { if (ms === 1500) { active++; void setImmediate().then(() => { active--; run(); }); } return 0; } };
   const api = runInNewContext(chunk + "\n;" + script.slice(start, end)
     + "studioBooted = true; mountStudioModule('different-here'); return { dirty: function () { return dirty; }, move: doMoveToFrame, node: function () { return state.content.components; } }; }());", {
     document, fetch, URL, URLSearchParams, setTimeout: () => 0, clearTimeout() {}, window, console,
@@ -827,6 +832,132 @@ describe("7 · Move to funnel layout", { timeout: 30_000 }, () => {
     const why = s.calls.join("\n");
     expect.soft(s.frame().header.tagline, why).toBe("NEW");
     expect(s.frame().back, why).toEqual({ style: "text", label: "Go back" });
+  });
+});
+
+describe("7 · Move to funnel layout, an answer gets lost", { timeout: 30_000 }, () => {
+  const heading = { type: "QuestionHeadline", question_id: "head", props: { text: "Stay" }, look: { headline: { "text.size": 20 } } };
+  const part = { type: "BackButton", question_id: "foot", props: { label: "Go back" } };
+  const PATCH = "PATCH sections/" + SEC.a, PUT = "PUT funnels/" + FUNNEL + "/frame", LAYOUT = { style: "text", label: "Go back" };
+  const STAYS = "The element stays in this Section.", UNKNOWN = "No connection, so the move may or may not be saved. Reload to see what is stored.";
+  async function editor() {
+    const s = await studio(false, [heading, part]);
+    // The heading's look is shown in its older control, so the text on the page never equals the stored text.
+    expect(s.api.node()[0].props.dyn?.title_appearance?.size_px).toBe(20);
+    const record = () => s.db.prepare("SELECT frame_config_json f, theme_json t FROM leadgen_funnels WHERE public_id=?").get(FUNNEL);
+    const before = JSON.stringify(record());
+    return { ...s, stored: () => JSON.parse(s.row().content_json).components.map((c: any) => c.question_id), ids: () => s.api.node().map((n: any) => n.question_id),
+      untouched: () => JSON.stringify(record()) === before,
+      said: () => s.document.querySelector("[data-studio-drop-refusal]")?.textContent ?? "", note: () => s.document.querySelector("[data-studio-pending-note]")?.textContent ?? "",
+      /** The nth request of this kind gets no answer: before it reaches the server, or after it was stored. */
+      lose(call: string, when: "before" | "after", n = 1) {
+        const was = s.on[when];
+        let seen = 0;
+        s.on[when] = async (now, init) => { await was(now, init); if (now === call && ++seen === n) throw new Error(LOST); };
+      },
+      async move() { s.api.move("foot", { public_id: FUNNEL, name: "Synthetic" }); await s.settle(); },
+      async rename(name: string) { change(s.name, name); press(s.save); await s.settle(); return s.row().section_name; } };
+  }
+  it("the section's, after it was stored: the move counts, and the next Save too", async () => {
+    const s = await editor();
+    s.lose(PATCH, "after");
+    await s.move();
+    expect.soft(s.stored(), s.calls.join("\n")).toEqual(["head"]);
+    expect.soft(s.frame().back, s.said()).toEqual(LAYOUT);
+    expect.soft(s.note()).toContain("was saved without the element");
+    expect.soft(s.ids()).toEqual(["head"]);
+    expect.soft(s.api.dirty()).toBe(false);
+    expect(await s.rename("Renamed")).toBe("Renamed");
+    expect(JSON.parse(s.row().content_json).components[0]).toEqual(heading);
+  });
+  it("the section's, and the first read after it too: the same", async () => {
+    const s = await editor();
+    s.lose(PATCH, "after");
+    s.lose("GET sections/" + SEC.a, "before", 2);
+    await s.move();
+    expect.soft([s.stored(), s.frame().back], s.said()).toEqual([["head"], LAYOUT]);
+    expect(s.note()).toContain("was saved without the element");
+  });
+  it("the section's, before it was stored: both are as before; pressed again, it counts", async () => {
+    const s = await editor();
+    s.lose(PATCH, "before");
+    await s.move();
+    expect.soft(s.said()).toContain(STAYS);
+    expect.soft([s.stored(), s.ids(), s.untouched()], s.calls.join("\n")).toEqual([["head", "foot"], ["head", "foot"], true]);
+    await s.move();
+    expect([s.stored(), s.ids(), s.frame().back]).toEqual([["head"], ["head"], LAYOUT]);
+  });
+  it("the section's, while somebody else stored other content: theirs stays, the layout goes back", async () => {
+    const s = await editor(), theirs = JSON.stringify({ components: [{ ...heading, props: { text: "Theirs" } }, part] });
+    s.on.before = async call => {
+      if (call !== PATCH) return;
+      s.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?").run(theirs, SEC.a);
+      throw new Error(LOST);
+    };
+    await s.move();
+    expect.soft(s.said()).toContain(STAYS);
+    expect([s.row().content_json, s.untouched()]).toEqual([theirs, true]);
+  });
+  it("the section refuses: both are as before", async () => {
+    const s = await editor();
+    s.on.before = async (call, init) => { if (call === PATCH) init.body = "{"; };
+    await s.move();
+    expect.soft(s.said()).toContain(STAYS);
+    expect([s.stored(), s.ids(), s.untouched()]).toEqual([["head", "foot"], ["head", "foot"], true]);
+  });
+  it("the layout's, after it was stored: the move goes on and stands in one place", async () => {
+    const s = await editor();
+    s.lose(PUT, "after");
+    await s.move();
+    expect.soft([s.stored(), s.ids(), s.frame().back], s.said()).toEqual([["head"], ["head"], LAYOUT]);
+    expect(s.note()).toContain("was saved without the element");
+  });
+  it("the layout's, before it was stored: nothing moved; pressed again, it counts", async () => {
+    const s = await editor();
+    s.lose(PUT, "before");
+    await s.move();
+    expect.soft(s.said()).toContain("the element stays in this Section.");
+    expect.soft([s.stored(), s.ids(), s.untouched()]).toEqual([["head", "foot"], ["head", "foot"], true]);
+    await s.move();
+    expect([s.stored(), s.frame().back]).toEqual([["head"], LAYOUT]);
+  });
+  it("the layout's, after it was stored, and then the section refuses: both are as before", async () => {
+    const s = await editor();
+    s.on.before = async (call, init) => { if (call === PATCH) init.body = "{"; };
+    s.lose(PUT, "after");
+    await s.move();
+    expect.soft(s.said()).toContain(STAYS);
+    expect([s.stored(), s.ids(), s.untouched()]).toEqual([["head", "foot"], ["head", "foot"], true]);
+  });
+  it("the layout's, somebody else changed the layout right after, and the section refuses: theirs stays, and it says the part stands twice", async () => {
+    const s = await editor();
+    s.on.before = async (call, init) => { if (call === PATCH) init.body = "{"; };
+    let first = true;
+    s.on.after = async call => {
+      if (call !== PUT || !first) return;
+      first = false;
+      s.db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE public_id=?").run(JSON.stringify({ ...s.frame(), mobile: { side_margin_px: 23 } }), FUNNEL);
+      throw new Error(LOST);
+    };
+    await s.move();
+    expect.soft(s.said()).toContain("The element now stands in both places. Remove one of them.");
+    expect([s.stored(), s.frame().back, s.frame().mobile]).toEqual([["head", "foot"], LAYOUT, { side_margin_px: 23 }]);
+  });
+  it("the answer to putting the layout back: it is read, and said as it is", async () => {
+    const s = await editor();
+    s.on.before = async (call, init) => { if (call === PATCH) init.body = "{"; };
+    s.lose(PUT, "after", 2);
+    await s.move();
+    expect.soft(s.said()).toContain(STAYS);
+    expect([s.stored(), s.untouched()]).toEqual([["head", "foot"], true]);
+  });
+  it.each([PATCH, PUT])("%s, and nothing answers any more: it says that it is not known", async call => {
+    const s = await editor();
+    let down = false;
+    s.on.before = async now => { if (down) throw new Error(LOST); if (now === call) down = true; };
+    s.lose(call, "after");
+    await s.move();
+    expect(s.said()).toBe(UNKNOWN);
   });
 });
 
@@ -1028,5 +1159,111 @@ describe("The step list, changed on Templates and in the settings panel", () => 
     expect.soft(p.main()).toContain("Unsaved changes in Progress.");
     expect.soft(p.templates()[1]!.value).toBe("On Templates");
     expect(p.asksBeforeLeaving()).toBe(true);
+  });
+});
+
+describe("A version's own look", () => {
+  const swatches = (p: Page) => p.document.querySelectorAll('[data-harmony-role="accent"][data-harmony-step]');
+  const look = (p: Page) => JSON.parse((p.db.prepare("SELECT frame_overrides_json f FROM leadgen_funnel_variants WHERE id=62").get() as any).f ?? "null");
+  const accent = (p: Page) => look(p)?.theme?.palette?.accent;
+  async function version() {
+    const p = await page("Quote", { version: true });
+    const own = p.get('[data-override-group="theme"][value="override"]');
+    own.checked = true;
+    own.fire("change");
+    return p;
+  }
+  /** Picks the nth shade of the version's accent colour. */
+  function shade(p: Page, n: number) { swatches(p)[n]!.click(); }
+  function lose(p: Page, when: "before" | "after") {
+    let first = true;
+    p.on[when] = async call => { if (first && call === "PUT variants/" + VERSION) { first = false; throw new Error(LOST); } };
+  }
+  async function save(p: Page) { p.save(); await p.settle(); return p.main(); }
+
+  it("its answer got lost after it was stored: the next Save counts, nobody else is blamed", async () => {
+    const p = await version();
+    shade(p, 1);
+    lose(p, "after");
+    expect.soft(await save(p)).not.toContain("Saved.");
+    const stored = accent(p);
+    expect(stored).toBeTruthy();
+    expect.soft(p.asksBeforeLeaving()).toBe(true);
+    expect.soft(await save(p)).toBe("Saved.");
+    expect.soft(accent(p)).toBe(stored);
+    expect(p.asksBeforeLeaving()).toBe(false);
+  });
+  it("the same, with another colour picked before the next Save; and once more", async () => {
+    const p = await version();
+    shade(p, 1);
+    lose(p, "after");
+    await save(p);
+    const seen = [accent(p)];
+    for (const n of [2, 1]) {
+      shade(p, n);
+      expect.soft(await save(p)).toBe("Saved.");
+      seen.push(accent(p));
+    }
+    expect(new Set(seen).size).toBe(2);
+    expect(seen[2]).toBe(seen[0]);
+  });
+  it("lost before it was stored, and somebody else changed the version: it is said, theirs stays", async () => {
+    const p = await version(), theirs = { progress: { thickness: "l" } };
+    shade(p, 1);
+    lose(p, "before");
+    await save(p);
+    p.db.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json=? WHERE id=62").run(JSON.stringify(theirs));
+    expect.soft(await save(p)).toContain("Someone else made changes");
+    expect(look(p)).toEqual(theirs);
+  });
+  it("a theme for this version only, its answer lost after it was stored: applied, and the next Save keeps it", async () => {
+    const p = await version();
+    await p.open("theme-library");
+    const entry = p.get('[data-insp-entry="theme-library"]');
+    press(entry.querySelectorAll("button").find(b => b.textContent.trim() === "This version only")!);
+    lose(p, "after");
+    change(p.get(p.control("theme-library/this-funnel/theme") + " select"), "second");
+    await p.settle();
+    await p.advance(0);
+    expect.soft(entry.querySelector("[data-theme-screen-status]")?.textContent).toContain("Theme applied.");
+    expect(look(p)).toEqual({ theme_id: "second" });
+    shade(p, 1);
+    expect.soft(await save(p)).toBe("Saved.");
+    expect.soft(look(p).theme_id).toBe("second");
+    expect(accent(p)).toBeTruthy();
+  });
+  it("a theme picked for this version, a colour and Save right after: both are stored", async () => {
+    const p = await version();
+    await p.open("theme-library");
+    press(p.get('[data-insp-entry="theme-library"]').querySelectorAll("button").find(b => b.textContent.trim() === "This version only")!);
+    let first = true;
+    p.on.before = async call => { if (first && call.startsWith("PUT ")) { first = false; await p.hold(); } };
+    change(p.get(p.control("theme-library/this-funnel/theme") + " select"), "second");
+    await p.settle();
+    expect(p.held()).toBe(1);
+    shade(p, 1);
+    p.save();
+    await p.settle();
+    await p.release();
+    expect.soft(p.main()).toBe("Saved.");
+    expect.soft(look(p).theme_id).toBe("second");
+    expect(accent(p)).toBeTruthy();
+  });
+  it("a colour changed while its Save runs stays unsaved and goes with the next one", async () => {
+    const p = await version();
+    shade(p, 1);
+    let first = true;
+    p.on.before = async call => { if (first && call.startsWith("PUT variants/")) { first = false; await p.hold(); } };
+    p.save();
+    await p.settle();
+    expect(p.held()).toBe(1);
+    shade(p, 2);
+    await p.release();
+    const pressed = accent(p);
+    expect.soft(pressed).toBeTruthy();
+    expect.soft(p.asksBeforeLeaving(), "marked unsaved").toBe(true);
+    expect.soft(await save(p)).toBe("Saved.");
+    expect.soft(accent(p)).not.toBe(pressed);
+    expect(p.asksBeforeLeaving()).toBe(false);
   });
 });

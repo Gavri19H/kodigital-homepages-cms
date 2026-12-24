@@ -1415,6 +1415,15 @@ function themeLibraryClientScript(): string {
       themed = { version: vid, before: before, after: after };
       if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:version-themed', { detail: themed }));
     }
+    // The answer to a version's save got lost: read whether it was stored.
+    function versionHolds(qid, fid, vid, look, tries) {
+      return request('/quotes/' + encodeURIComponent(qid)).then(function (latest) {
+        return JSON.stringify(byId(byId(latest.funnels, fid).variants, vid).frame_overrides_json || {}) === JSON.stringify(look);
+      }, function (error) {
+        if (tries < 2) throw error;
+        return new Promise(function (again) { setTimeout(again, 1500); }).then(function () { return versionHolds(qid, fid, vid, look, tries - 1); });
+      });
+    }
     // The press keeps the funnel, the version and the scope. The job it gives puts a theme on exactly those.
     function themeAssignment() {
       if (!funnel) return;
@@ -1438,6 +1447,9 @@ function themeLibraryClientScript(): string {
           written = true;
           return request('/variants/' + encodeURIComponent(vid), 'PUT', {
             frame_overrides_json: overrides
+          }).catch(function (error) {
+            if (error.refused) throw error;
+            return versionHolds(qid, fid, vid, overrides, 3).then(function (stored) { if (!stored) throw error; });
           }).then(function () { versionThemed(vid, v.frame_overrides_json || null, overrides); });
         }
         var theme = id ? { theme_id: id } : (inline || {});
