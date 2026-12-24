@@ -234,7 +234,8 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     if (Object.keys(raw.mobile).length === 0) delete raw.mobile;
   }
 
-  const themeJson = await frameLooksThrough(c, funnel, raw);
+  const cleared = Array.isArray(body.cleared) ? body.cleared.filter(path => typeof path === "string") : [];
+  const themeJson = await frameLooksThrough(c, funnel, raw, cleared);
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
@@ -281,10 +282,10 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
 
 // S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
 // and clear the corresponding leaves in raw. Return pending theme_json only when a mapped control changed.
-async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
+async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>, cleared: readonly string[]): Promise<string | undefined> {
   const theme = parsedJsonRecord(funnel.theme_json) ?? {};
   const stored = parsedJsonRecord(funnel.frame_config_json);
-  const edits = frameLookEdits(stored, raw, theme["looks"]);
+  const edits = frameLookEdits(stored, raw, theme["looks"], undefined, cleared);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
   if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
   const through = edits.length ? writeFrameEdits(funnel.public_id, theme, kept, edits) : undefined;

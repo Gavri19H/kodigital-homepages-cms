@@ -424,8 +424,9 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
 const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame");
 
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
- *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`). */
-export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+ *  field changed from `before` (the stored one, as the editor was shown it with the funnel's own looks `looks`).
+ *  `cleared`: the fields a person emptied; any other missing field was only not sent. */
+export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS, cleared: readonly string[] = []): LookEdit[] {
   const local = frameRows(rows), fields = controls(local, after);
   // The planner sends a raw frame after the theme PUT. Its missing echoes are not editor resets.
   const clearing = fields.some(({ source }) => {
@@ -434,7 +435,9 @@ export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows
     return at(before, path) != null && at(after, path) == null;
   });
   return removals(local, before, after, looks).concat(fields.flatMap(({ row, source }) => {
-    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, !clearing && source?.row !== undefined, source);
+    const path = row.binding && "path" in row.binding ? String(row.binding.path) : "";
+    const emptied = cleared.some(c => path === c || path.startsWith(c + "."));
+    const edit = editOf(row, isObj(before) ? before : {}, after, looks, looks, emptied || (!clearing && source?.row !== undefined), source);
     return edit ? [{ row, ...edit }] : [];
   }));
 }
