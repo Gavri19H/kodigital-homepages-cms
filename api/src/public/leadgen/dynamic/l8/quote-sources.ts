@@ -48,7 +48,8 @@ export async function quoteExtraListKeys(db: D1Database, quoteId: number): Promi
     FROM placed JOIN json_tree(CASE WHEN json_valid(placed.c) THEN placed.c END) node
     WHERE node.key = 'list' AND node.type = 'text' AND (
       json_extract(placed.c, node.path || '.do') = 'price_list'
-      OR substr(node.path, -11) = '.timed_list'
+      -- json_tree puts a key with an underscore in quotation marks: ."timed_list".
+      OR substr(replace(node.path, '"', ''), -11) = '.timed_list'
     )
   `).bind(quoteId).all<{ list: string }>();
   return new Set(results.map(row => row.list));
