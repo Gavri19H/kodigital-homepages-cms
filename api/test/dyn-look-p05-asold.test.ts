@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { rowHash } from "../scripts/dyn-look/map-gen/spec";
-import { asoldFiles, isMapped, judge, landedFrom, openAsold, WIDTHS, type Baseline, type EditorResult, type RowResult } from "./helpers/dyn-look-p05-asold";
+import { asoldFiles, isMapped, judge, landedFrom, openAsold, WIDTHS, type Baseline, type EditorResult, type OwnSaveResult, type RowResult } from "./helpers/dyn-look-p05-asold";
 import { PLACES } from "./helpers/dyn-look-check7-pages";
 
 const STATE = process.env.P05_STATE ?? "", FINAL = process.env.P05_FINAL === "1", TIMEOUT = 5_400_000;
@@ -108,6 +108,22 @@ describe("the editor stores the look and shows it again (W01c)", () => {
     edited.push(...results);
     expect(results.flatMap(r => r.faults.map(f => `${r.control}: ${f}`))).toEqual([]);
     expect(ONLY, "a trial over some rows is not a pass").toBeNull();
+  }, TIMEOUT);
+});
+
+/** P05_OWN=<pattern>: the controls that keep their own save (S0-0051), pressed, saved, loaded again and drawn. Nothing else runs then. */
+const OWN = process.env.P05_OWN;
+describe.runIf(OWN)("an own save is stored, shown again and drawn", () => {
+  const kept: OwnSaveResult[] = [];
+  for (const row of OWN ? MAP_ROWS.filter(r => new RegExp(OWN).test(r.control)) : []) it(row.control, async () => {
+    expect(isMapped(row), "a look row is proven above").toBe(false);
+    const results = await (await open()).ownSave(row);
+    kept.push(...results);
+    if (STATE) writeFileSync(join(STATE, `asold-own-${RUN}.json`), JSON.stringify(kept, null, 1) + "\n");
+    for (const r of results) console.log(`own-save ${r.control} | ${r.option} | changes the page: ${r.effect.join(", ") || "no"} | other places differ in ${r.apart.length}${r.faults.length ? ` | ${r.faults.join("; ")}` : ""}`);
+    expect(results.flatMap(r => r.faults.map(f => `${r.option}: ${f}`))).toEqual([]);
+    // One value may change nothing: it is what the part shows with nothing stored.
+    expect(results.filter(r => !r.effect.length).map(r => r.option).slice(1), "values that change nothing").toEqual([]);
   }, TIMEOUT);
 });
 
