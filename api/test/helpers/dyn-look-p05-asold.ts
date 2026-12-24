@@ -901,7 +901,7 @@ export async function openAsold() {
     for (const row of rows) out.push(await editorRow(row, captures));
     return out;
   };
-  return { prove, editorLeg, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
+  return { prove, editorLeg, press: { openControl, rowOn, setValue }, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
 }
 
 // ---- the verdict of a run ------------------------------------------------------------------------------------------------------
