@@ -139,6 +139,8 @@ async function setup(o: { newer: boolean; funnelLooks?: unknown; themeLooks?: un
 }
 const savedTheme = async (f: Fixture) =>
   (await json<{ item: Record<string, unknown> }>(await admin.request(`${API}/themes/${f.themeId}`, req("GET"), f.env), "read theme")).item;
+/** The record itself: the route above shows a look in its old setting too. */
+const storedTheme = async (f: Fixture) => (await readThemeRecords(f.env.CACHE))[f.themeId];
 const storedFunnelTheme = (f: Fixture) => JSON.parse(String((f.sdb.prepare(
   "SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(f.funnel) as { theme_json: string }).theme_json));
 const plan = (f: Fixture, body: unknown) => admin.request(`${API}/looks/plan`, req("POST", body), f.env);
@@ -670,10 +672,11 @@ describe("several picks, one save: only the last one is kept", () => {
         f.sdb.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
           .run(JSON.stringify({ ...storedFunnelTheme(f), dyn: { popups: { shadow: choice } }, looks: { popup: own } }), f.funnel);
       }
-      const now = async () => (page === "themes" ? await savedTheme(f) : storedFunnelTheme(f)) as { looks?: { popup?: object }; dyn?: { popups?: { shadow?: string } } };
+      const now = async () => (page === "themes" ? await storedTheme(f) : storedFunnelTheme(f)) as { looks?: { popup?: object }; dyn?: { popups?: { shadow?: string } } };
       expect((await now()).dyn?.popups?.shadow).toBe(choice);
       const p = await bootPanel(f, page);
-      return { p, popup: await openKind(p, "popup"), now, own };
+      const again = async () => openKind(await bootPanel(f, page), "popup");
+      return { p, popup: await openKind(p, "popup"), now, own, again, f };
     };
     const pressed = (kind: Node) => having(one(kind, "data-look-preset", SHADOW), "data-look-chip")
       .filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.getAttribute("data-look-chip"));
@@ -695,11 +698,14 @@ describe("several picks, one save: only the last one is kept", () => {
       expect((await now()).dyn?.popups?.shadow).toBeUndefined();
     });
     it.each(["none", "soft", "strong"])("%s: a new chip replaces both", async choice => {
-      const { p, popup, now } = await both(choice);
-      chip(popup, SHADOW, choice === "strong" ? "Soft" : "Strong").fire("click");
+      const { p, popup, now, again, f } = await both(choice), picked = choice === "strong" ? "Soft" : "Strong";
+      chip(popup, SHADOW, picked).fire("click");
       await save(p, popup);
       expect((await now()).looks?.popup).toEqual(choice === "strong" ? SOFT : STRONG);
       expect((await now()).dyn?.popups?.shadow).toBeUndefined();
+      // Opened again: the new chip alone is marked, and the older Shadow setting of a saved theme shows the same one.
+      expect(pressed(await again())).toEqual([picked]);
+      if (page === "themes") expect((await savedTheme(f) as { dyn?: { popups?: { shadow?: string } } }).dyn?.popups?.shadow).toBe(picked.toLowerCase());
     });
     it("strong: a save of another setting keeps the numbers", async () => {
       const { p, popup, now } = await both("strong");

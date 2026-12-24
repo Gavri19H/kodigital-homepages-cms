@@ -317,14 +317,21 @@ describe.skipIf(!hasSqlite)("OM2-02 · old theme controls and the look", () => {
     const save = (button_defaults: Obj) => ok("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: themeId, button_defaults } });
     putFunnel({ theme_id: themeId, engine: "dyn", button_defaults: { min_height: "m" } });
     const step = await page();
-    await save({ min_height: "m", min_height_px: 56 });
-    expect(await page()).not.toBe(step);
+    for (const min_height_px of [47, 56]) {
+      await save({ min_height: "m", min_height_px });
+      expect(own().looks.button["size.min_height"]).toBe(min_height_px);
+      expect(await page()).not.toBe(step);
+    }
     const shown = (await ok("GET", `/funnels/${funnel}/theme`)).own.button_defaults;
     expect(shown.min_height_px).toBe(56);
     const { min_height_px: _, ...rest } = shown;
     await ok("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: themeId, ...(Object.keys(rest).length && { button_defaults: rest }) } });
     expect((await ok("GET", `/funnels/${funnel}/theme`)).own?.button_defaults?.min_height).toBe("m");
     expect(own()).toEqual({ theme_id: themeId, engine: "dyn", button_defaults: { min_height: "m" } });
+    // Picked and typed over in one save, before anything was stored.
+    putFunnel({ theme_id: themeId, engine: "dyn" });
+    await save({ min_height: "m", min_height_px: 56 });
+    expect(own().button_defaults).toEqual({ min_height: "m" });
   });
 
   it("an older funnel reads only the old place: its own value and its saved theme's stay there and are drawn", async () => {
