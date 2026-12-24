@@ -1403,6 +1403,25 @@ function availableOfferAfterEdit(
   };
 }
 
+/** A question's new save name for a partner row that still carries the old one; null when this save renamed nothing for it.
+ *  Only the rename is followed: a row that did not fit its question before this save stays as stored, and Checks shows it. */
+function renamedAnswerKey(before: LeadgenSectionContent, after: LeadgenSectionContent) {
+  const questions = (content: LeadgenSectionContent) => {
+    const claims = collectAnswerKeyClaims(content.components);
+    return new Map(flattenComponents(content.components).flatMap(node => typeof node.question_id !== "string" ? [] : [[node.question_id, {
+      name: node.internal_field, keys: new Set(answerFieldsOf(node, foreignAnswerKeysIn(claims, node)).map(spec => spec.field)),
+    }] as const]));
+  };
+  const old = questions(before), now = questions(after);
+  return (row: Pick<LeadgenAnswerMapEdge, "question_id" | "internal_field">): string | null => {
+    const was = old.get(row.question_id), is = now.get(row.question_id);
+    if (!was?.name || !is?.name || was.name === is.name || !was.keys.has(row.internal_field) || is.keys.has(row.internal_field)) return null;
+    // One question can save several answers under its name: size_min, address_zip, make_snapshot.
+    const next = row.internal_field.startsWith(was.name) ? is.name + row.internal_field.slice(was.name.length) : "";
+    return is.keys.has(next) ? next : null;
+  };
+}
+
 async function patchMappingStatements(
   db: D1Database, { maps, removed }: ReturnType<typeof matchAnswerMaps>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
   offerSchemas: Map<number, OfferSchemaInfo>, section: LeadgenSectionRow, stored: StoredSectionMappings,
@@ -1412,6 +1431,17 @@ async function patchMappingStatements(
   ).bind(section.id, row.id));
   const touchedOffers = new Set(removed.map(row => row.offer_id));
   const finalMaps: OfferMapStatus[] = [];
+  const contentChanged = value.content_json !== section.content_json;
+  const renamed = contentChanged ? renamedAnswerKey(parseComponents(section.content_json), value.content) : null;
+  for (const { edge, input, previous } of maps) {
+    if (!renamed || !previous || input.internal_field !== previous.internal_field) continue;
+    const name = renamed(previous);
+    if (name === null) continue;
+    edge.internal_field = name;
+    // Only the name: the row keeps its id, its schema and its status.
+    statements.push(db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = ? WHERE section_id = ? AND id = ?")
+      .bind(name, section.id, previous.id));
+  }
   const edited = maps.filter(map => !map.previous || !sameJsonValue(map.input, storedAnswerMapAsInput(map.previous)));
   const edits = new Set(edited);
   if (edited.length) {
@@ -1430,7 +1460,6 @@ async function patchMappingStatements(
 
   // Changing a question's saved answer values can change type compatibility.
   // Revalidate that input against the binding's own schema, keeping its pin.
-  const contentChanged = value.content_json !== section.content_json;
   const oldValues = contentChanged ? answerValuesFor(parseComponents(section.content_json)) : null;
   const newValues = contentChanged ? answerValuesFor(value.content) : null;
   const revalidate = [];

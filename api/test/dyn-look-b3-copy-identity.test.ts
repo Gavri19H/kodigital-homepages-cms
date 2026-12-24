@@ -251,3 +251,58 @@ describe.skipIf(!hasSqlite)("Checks: two questions of one funnel under one save 
     expect(await shared((await funnel(page(mail), page(note))).quote)).toHaveLength(1);
   });
 });
+
+// REQUESTS row 2986 (4), found in the rehearsal of the live repair: the name alone was saved, and the partner kept getting the old one's answer.
+describe.skipIf(!hasSqlite)("a new name under “Save the answer as”", () => {
+  beforeEach(() => { db = createDb(); });
+  afterEach(() => { db.close(); });
+  const sent = async (offer: Obj) => Object.fromEntries(Object.entries((await readAnswerBindings(env(db).DB, [offer.id])).get(offer.id) ?? {})
+    .map(([path, list]) => [path, list.map(b => b.internal_field)]));
+  /** What the Studio sends: the whole section as it was opened, the partner rows under the name they had. */
+  const rename = async (s: Obj, edit: (part: Obj) => void, withMaps = true) => {
+    const opened = await request("GET", `sections/${s.public_id}`);
+    const content = structuredClone(opened.content_json);
+    edit(content.components[0]);
+    return request("PATCH", `sections/${s.public_id}`, { content_json: content, ...(withMaps && { answer_maps: opened.answer_maps }) });
+  };
+  const lost = async (quote: Obj) => (await runCheck(env(db).DB, { id: quote.id, public_id: quote.public_id, quote_name: "Home" }))
+    .filter(f => f.rule === "lost_partner_field");
+
+  for (const withMaps of [true, false]) {
+    it(`takes its partner fields along ${withMaps ? "when the Studio sends the rows" : "when only the content is sent"}; nothing else in the row changes`, async () => {
+      const { offer, bedrooms } = await mapped();
+      const [before] = maps(bedrooms);
+      await rename(bedrooms, part => { part.internal_field = "number_of_bedrooms"; }, withMaps);
+      expect(await sent(offer)).toEqual({ "data.bedrooms": ["number_of_bedrooms"] });
+      expect(maps(bedrooms)).toEqual([{ ...before, internal_field: "number_of_bedrooms" }]);
+      await rename(bedrooms, part => { part.internal_field = "bedrooms"; }, withMaps); // the way back
+      expect(maps(bedrooms)).toEqual([before]);
+    });
+  }
+
+  it("takes both halves of a from–to question along", async () => {
+    const { offer } = await mapped();
+    const edge = (field: string, path: string) => ({ question_id: "q_size", internal_field: field, offer_id: offer.id,
+      offer_payload_field_path: path, provider_expected_type: "string" });
+    await request("POST", `offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: ["low", "high"].map(name =>
+      ({ path: `data.${name}`, name, type: "string", source: "answer", internal_field: name })) } } }, 201);
+    const size = await section("Size", [{ type: "NumberRangeQuestion", question_id: "q_size", internal_field: "size", answer_type: "number",
+      props: { min: 0, max: 100, step: 1, slider_type: "from_to" } }], { selected_offers: [offer.id], answer_maps: [edge("size_min", "data.low"), edge("size_max", "data.high")] });
+    expect(maps(size).map(m => m.internal_field)).toEqual(["size_min", "size_max"]);
+    await rename(size, part => { part.internal_field = "home_size"; });
+    expect(maps(size).map(m => m.internal_field)).toEqual(["home_size_min", "home_size_max"]);
+  });
+
+  it("a mapping the save did not touch stays as stored, and Checks shows a name the question no longer saves", async () => {
+    const { bedrooms } = await mapped();
+    const { quote } = await funnel(page(bedrooms));
+    expect(await lost(quote)).toEqual([]);
+    db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = 'old_name'").run();
+    await rename(bedrooms, part => { part.choices[0].label = "Uno"; });
+    expect(maps(bedrooms)[0]!.internal_field).toBe("old_name");
+    const found = await lost(quote);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ level: "warning", section: bedrooms.public_id, qid: "q_beds", tab: "action" });
+    for (const word of ["Number of Bedrooms", "Partner", "old_name"]) expect(found[0]!.message).toContain(word);
+  });
+});
