@@ -1113,7 +1113,10 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       if (response) o.onResponse?.({ ...q, headers }, status, undo);
       // Read only for accounting. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
-      if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
+      // A section's version counts its saves, so it never comes back: there the fields themselves say whether they are back.
+      const isBack = kind === "part" && !!stored
+        && Object.entries(parseObj(q.body)).every(([key, value]) => snapshotJson([stored.body[key]]) === snapshotJson([value]));
+      if (undo) return isBack || sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
       if (!sameVersion(stored?.version, version)) {
         // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
         if (record.frameRecord) {
