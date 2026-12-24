@@ -60,8 +60,10 @@ import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/eng
 import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
+import { withoutReplaced } from "../../public/leadgen/look/reader";
+import type { Looks } from "../../public/leadgen/look/shape";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
@@ -354,8 +356,14 @@ async function showFrameLooks(
   view: Record<string, unknown> | null,
 ): Promise<void> {
   const unmatched = new Set<string>();
-  projection["frame_config"] = await frameLooksShown(c, funnel, stored, view, unmatched);
-  if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
+  const shown = projection["frame_config"] = await frameLooksShown(c, funnel, stored, view, unmatched);
+  if (shown === stored && !unmatched.size) return;
+  const looks = parsedJsonRecord(funnel.theme_json)?.["looks"];
+  projection["effective_frame"] = withoutReplaced(projection["effective_frame"], looks as Looks | undefined, otherFrameRows);
+  if (!unmatched.size) return;
+  projection["unmatched_presets"] = [...unmatched];
+  const notes = otherFrameRows.flatMap(row => { const note = inForce(row, stored ?? {}, looks); return note ? [[row.control, note]] : []; });
+  if (notes.length) projection["unmatched_notes"] = Object.fromEntries(notes);
 }
 
 /** The stored frame without the fields a look of the funnel's lies over: there the page draws the look, so a template has

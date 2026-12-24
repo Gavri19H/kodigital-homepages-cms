@@ -41,7 +41,7 @@ function nodeOf(entry: string) {
     for (const clause of path?.split("&") ?? []) {
       if (clause.startsWith("!")) continue;
       const [field, value] = clause.split("=");
-      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
+      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? (field === "props.dyn.icon_list" ? {} : true));
     }
     if (lookEntryOf(PART_ENTRIES, node) === entry) return node;
   }

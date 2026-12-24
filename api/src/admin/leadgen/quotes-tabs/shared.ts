@@ -329,6 +329,7 @@ export interface FrameGetBody {
   frame_config: Record<string, unknown> | null;
   effective_frame: Record<string, unknown>;
   unmatched_presets?: string[];
+  unmatched_notes?: Record<string, string>;
   template_defaults: Record<string, unknown>;
   problems: Problem[];
 }

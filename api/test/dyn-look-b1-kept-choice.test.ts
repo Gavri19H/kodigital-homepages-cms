@@ -155,6 +155,169 @@ describe("newer engine", () => {
   });
 });
 
+// S0, 24 Dec: the same rule for the row's width. The theme's value stands under another key, so the two exclude each other.
+describe("a width chosen on the funnel takes the saved theme's fixed row width away", () => {
+  const theme = { theme_id: THEME, engine: "dyn" };
+  for (const fixed of [{ "size.width": "430px" }, { "size.max_width": 430 }, { "size.width@desktop": "430px" }]) for (const width of ["full", "content"]) {
+    it(`${JSON.stringify(fixed)}, ${width}`, async () => {
+      await savedTheme();
+      store(frameOf({ width }), theme);
+      const plain = await page();
+      await savedTheme({ progress_row: fixed });
+      store(frameOf(), theme);
+      const fromTheme = await page();
+      expect(fromTheme, "nothing chosen: the theme's width stays").toContain("width:430px");
+      expect.soft(await page() === fromTheme).toBe(true);
+      store(frameOf({ width }), theme);
+      expect.soft(await page() === plain, "a width stored before this release").toBe(true);
+      store(frameOf(), theme);
+      const shown = await save(frameOf({ width }));
+      expect.soft(shown.progress.width).toBe(width);
+      expect.soft(await page() === plain, "a width saved now").toBe(true);
+      await save(shown);
+      expect.soft(await page() === plain, "saved again").toBe(true);
+    });
+  }
+
+  it.each(["full", "content"])("a fixed width among the funnel's own looks: replaced by the pick %s, kept by every other save", async width => {
+    const own = { ...theme, looks: { progress_row: { "size.width@desktop": "430px", "box.pad.top": 17 } } };
+    await savedTheme();
+    store(frameOf({ width }), { ...theme, looks: { progress_row: { "box.pad.top": 17 } } });
+    const plain = await page();
+    store(frameOf({ width }), own);
+    const today = await page();
+    expect(today, "stored today, both: draws as today").toContain("width:430px");
+    store(frameOf(), own);
+    await save(frameOf({ width }));
+    expect.soft(stored().looks?.progress_row).toEqual({ "box.pad.top": 17, "size.row_width": width });
+    expect.soft(await page() === plain, "the pick is drawn").toBe(true);
+  });
+
+  // Three ways the funnel can hold a width beside the 430: none, the older field, the look.
+  const FIXED = { "size.width@desktop": "430px", "box.pad.top": 17 };
+  const HELD: [string, Obj, Obj][] = [["no width stored", {}, FIXED], ["Content in the older field", { width: "content" }, FIXED],
+    ["Content as a look", {}, { ...FIXED, "size.row_width": "content" }]];
+  const read = async () => await (await admin.request(url, {}, world)).json() as Obj;
+  describe.each(HELD)("a fixed width of its own is in force: %s", (_name, progress, row) => {
+    beforeEach(async () => { await savedTheme(); store(frameOf(progress), { ...theme, looks: { progress_row: row } }); });
+
+    it("the editor shows the 430, names neither Content nor Full as chosen, and says what is in force", async () => {
+      const shown = await read();
+      expect.soft(shown.unmatched_presets).toEqual(["theme-progress/look/width"]);
+      expect.soft(shown.frame_config.progress).toEqual({ style: "bar", width_desktop_px: 430 });
+      expect.soft(shown.unmatched_notes).toEqual({ "theme-progress/look/width":
+        `In force: 430px on desktop. ${_name === "no width stored" ? "The template's width" : "Content width"} on other screens.` });
+    });
+    it("another setting saved: the 430 stays, and so does everything else that was stored", async () => {
+      const shown = (await read()).frame_config as Obj;
+      await save({ ...shown, progress: { ...shown.progress, thickness: "l" } });
+      expect.soft(stored().looks?.progress_row).toEqual(row);
+      expect.soft(stored().progress).toEqual({ style: "bar", ...progress });
+      expect.soft(await page()).toContain("width:430px");
+    });
+    it.each(["content", "full"])("%s pressed: drawn, and shown as chosen", async width => {
+      const shown = (await read()).frame_config as Obj;
+      const after = await save({ ...shown, progress: { ...shown.progress, width } });
+      expect.soft(stored().looks?.progress_row).toEqual({ "box.pad.top": 17, "size.row_width": width });
+      expect.soft(after.progress.width).toBe(width);
+      expect.soft(await read()).not.toHaveProperty("unmatched_presets");
+      const picked = await page();
+      store(frameOf({ width }), { ...theme, looks: { progress_row: { "box.pad.top": 17 } } });
+      expect.soft(await page() === picked).toBe(true);
+    });
+    it("Undo of the pick: both records byte for byte as before", async () => {
+      const both = () => db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
+      const before = { ...both() }, today = await page(), shown = (await read()).frame_config as Obj;
+      await save({ ...shown, progress: { ...shown.progress, width: "full" } });
+      const headers = { "Content-Type": "application/json", "X-Look-Version": "1" };
+      const tag = (await admin.request(url, { headers }, world)).headers.get("ETag")!;
+      const undo = await admin.request(url, { method: "PUT", headers: { ...headers, "If-Match": tag }, body: JSON.stringify({ restore: before }) }, world);
+      expect(undo.status, await undo.clone().text()).toBe(200);
+      expect.soft({ ...both() }).toEqual(before);
+      expect.soft(await page() === today).toBe(true);
+    });
+  });
+
+  it("another value of the theme's row stays", async () => {
+    await savedTheme({ progress_row: { "size.width": "430px", "box.pad.top": 17 } });
+    store(frameOf({ width: "full" }), theme);
+    const html = await page();
+    expect([html.includes("width:430px"), html.includes("17px")]).toEqual([false, true]);
+  });
+});
+
+// S0, 24 Dec: "Width on desktop" is for the computer only; what a phone draws, and what lies under the number, stay.
+describe("a fixed width typed for the computer", () => {
+  it.each([[{ "size.width": "500px" }, "In force: 500px on every screen."], [{ "size.max_width": 600, "size.width@phone": "90%" }, "In force: 90% on phones, at most 600px on every screen."],
+    [{ "size.width@phone": "300px", "size.row_width": "full" }, "In force: 300px on phones. Full width on other screens."]])("a width the number can't show is named: %j", async (row, note) => {
+    store(frameOf(), { engine: "dyn", looks: { progress_row: row } });
+    const shown = await read();
+    expect.soft(shown.unmatched_notes).toEqual({ "theme-progress/look/width": note });
+    expect.soft(shown.frame_config.progress).not.toHaveProperty("width_desktop_px");
+  });
+  const read = async () => await (await admin.request(url, {}, world)).json() as Obj;
+  const STORED: [string, Obj, Obj | undefined][] = [["nothing stored", {}, undefined], ["Content as a look", {}, { "size.row_width": "content" }],
+    ["Full as a look", {}, { "size.row_width": "full" }], ["Content in the older field", { width: "content" }, undefined], ["Full in the older field", { width: "full" }, undefined]];
+  it.each(STORED)("%s: the phone keeps its page, and the emptied number leaves the page as it was", async (_name, progress, row) => {
+    store(frameOf(progress), { engine: "dyn", looks: { headline: { "text.size": 27 }, ...(row && { progress_row: row }) } });
+    const before = await page(), shown = (await read()).frame_config as Obj;
+    const typed = await save({ ...shown, progress: { ...shown.progress, width_desktop_px: 430 } }), both = await page();
+    expect.soft(typed.progress.width_desktop_px).toBe(430);
+    expect.soft(stored().looks?.progress_row).toEqual({ ...row, "size.width@desktop": "430px" });
+    expect.soft(stored().progress).toEqual({ style: "bar", ...progress });
+    // The one thing the page gains is a rule for wide screens.
+    let from = 0, to = 0;
+    while (both[from] === before[from]) from++;
+    while (to < before.length - from && both.at(-1 - to) === before.at(-1 - to)) to++;
+    expect.soft(before.length - from - to, "nothing of the page is taken away").toBe(0);
+    expect.soft(both.slice(from, both.length - to)).toContain("width:430px");
+    const emptied = await save({ ...typed, progress: { ...typed.progress, width_desktop_px: null } });
+    expect.soft(emptied).toEqual(shown);
+    expect.soft(await page() === before).toBe(true);
+  });
+  it("the pressed Content or Full takes the number away again", async () => {
+    store(frameOf(), { engine: "dyn", looks: { progress_row: { "size.row_width": "content" } } });
+    const typed = await save(frameOf({ width: "content", width_desktop_px: 430 }));
+    const after = await save({ ...typed, progress: { ...typed.progress, width: "full" } });
+    expect.soft(stored().looks?.progress_row).toEqual({ "size.row_width": "full" });
+    expect.soft(after.progress).toEqual({ style: "bar", width: "full" });
+  });
+  // The template's number is part of the same setting: any width of the funnel's own takes its place.
+  describe.each(["leadgen_funnels", "leadgen_funnel_variants"] as const)("the page template holds 430 (template on %s)", on => {
+    const plain = async (progress: Obj, looks?: Obj) => { // the same funnel on the same template without the number
+      db.prepare("UPDATE leadgen_frame_templates SET frame_json = ?").run(JSON.stringify(frameOf()));
+      const now = db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
+      store(frameOf(progress), { engine: "dyn", ...(looks && { looks }) });
+      const html = await page();
+      store(JSON.parse(now.frame_config_json), JSON.parse(now.theme_json));
+      db.prepare("UPDATE leadgen_frame_templates SET frame_json = ?").run(JSON.stringify(frameOf({ width_desktop_px: 430 })));
+      return html;
+    };
+    it("nothing of its own: the template's number is drawn", async () => {
+      template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn" });
+      expect(await page()).toContain('[data-frame-region="progress"]{width:430px}');
+    });
+    it.each(["content", "full"])("%s picked, or stored in the older field", async width => {
+      template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn" });
+      await save(frameOf({ width }));
+      expect.soft(await page() === await plain({}, stored().looks), "picked now").toBe(true);
+      const shown = await read();
+      expect.soft([shown.frame_config.progress.width, shown.effective_frame.progress.width_desktop_px ?? null]).toEqual([width, null]);
+      store(frameOf({ width }), { engine: "dyn" });
+      expect.soft(await page() === await plain({ width }), "older field").toBe(true);
+    });
+    it.each([[{ "size.width@desktop": "500px" }], [{ "size.width": "500px" }], [{ "size.width@desktop": "500px", "size.row_width": "content" }]])("own %j", async row => {
+      template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn", looks: { progress_row: row } });
+      expect(await page() === await plain({}, { progress_row: row })).toBe(true);
+    });
+  });
+  it("a number in the funnel's older field stays beside Content of the saved theme", async () => {
+    await savedTheme({ progress_row: { "size.row_width": "content" } });
+    store(frameOf({ width_desktop_px: 430 }), { theme_id: THEME, engine: "dyn" });
+    expect(await page()).toMatch(/width: ?430px/);
+  });
+});
+
 describe("Follow the template", () => {
   it.each(CASES)("$control: takes back every pick, also one stored as a look", async ({ key, empty, template: below, other }) => {
     template("leadgen_funnels", { [key]: below });

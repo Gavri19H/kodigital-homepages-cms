@@ -114,7 +114,7 @@ it("accounts for every catalogue control and gives each remaining dependency a l
   const pendingReasons = Object.fromEntries(Object.entries(spec.pendingReasons!).filter(([id]) => owned(id)));
   // K5 adds Brand name, Header row height, Counter total and Start offset. K1 adds two progress label colours.
   expect(ids.filter(id => id.startsWith("theme-header/"))).toHaveLength(21);
-  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(25);
+  expect(ids.filter(id => id.startsWith("theme-progress/"))).toHaveLength(26);
   // contract theme-progress Step names, L8b-42: bound to the sections.segments list (conductor ruling round 44).
   // P15 (integrator H2/H3/H4): Logo (incl. No logo) and the logo's screen-reader description have storage now.
   expect(pending).toEqual([]);
@@ -396,6 +396,52 @@ it("says a setting follows the template only while the funnel stores no value of
     const row = ui.document.querySelector(`[data-insp-control="${look}thickness"]`)!;
     expect([...row.querySelectorAll('[aria-pressed="true"]')].map(button => button.getAttribute("data-insp-option"))).toEqual(pressed);
   }
+});
+
+it("under Width, says which fixed width is in force until the person picks a choice; the number for the computer stands below it", () => {
+  const ui = inspector(), id = look + "width", text = "In force: 430px on desktop. Content width on other screens.";
+  const frame = { template: "centered", progress: { style: "bar", width_desktop_px: 430 } } as StoredFrameConfig;
+  const boot = ui.document.createElement("script");
+  boot.setAttribute("id", "lg-quote-data");
+  boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effectiveFrame(frame).frame, unmatched_presets: [id], unmatched_notes: { [id]: text } } });
+  ui.document.body!.appendChild(boot);
+  ui.open("theme-progress", frame);
+  const row = ui.document.querySelector(`[data-insp-control="${id}"]`)!, line = row.querySelector("[data-insp-in-force]")!;
+  expect(row.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
+  expect([line.textContent, line.hidden]).toEqual([text, false]);
+  expect(ui.input(look + "width-on-desktop").value).toBe("430");
+  row.querySelector('[data-insp-option="Content width"]')!.click();
+  expect(line.hidden).toBe(true);
+  expect((ui.client.collect(frame).record as StoredFrameConfig).progress).toMatchObject({ width: "content" });
+});
+
+it("one save, the last pick counts: Content or Full empties the number typed before it, a number typed after it stays", () => {
+  const ui = inspector(), frame = { template: "centered", progress: { style: "bar" } } as StoredFrameConfig;
+  const number = () => ui.input(look + "width-on-desktop"), pick = (option: string) =>
+    ui.document.querySelector(`[data-insp-control="${look}width"] [data-insp-option="${option}"]`)!.click();
+  const type = (value: string) => { const box = number(); box.value = value; box.fire("input"); };
+  const progress = () => (ui.client.collect(frame).record as StoredFrameConfig).progress;
+  ui.open("theme-progress", frame);
+  type("500"); pick("Content width");
+  expect.soft(number().value).toBe("");
+  expect.soft(progress()).toEqual({ style: "bar", width: "content" });
+  type("500");
+  expect.soft(progress()).toEqual({ style: "bar", width: "content", width_desktop_px: 500 });
+  pick("Full width");
+  expect.soft(progress()).toEqual({ style: "bar", width: "full" });
+});
+
+it("a click beside the choices leaves the line about the width in force", () => {
+  const ui = inspector(), id = look + "width";
+  const frame = { template: "centered", progress: { style: "bar", width_desktop_px: 430 } } as StoredFrameConfig;
+  const boot = ui.document.createElement("script");
+  boot.setAttribute("id", "lg-quote-data");
+  boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effectiveFrame(frame).frame, unmatched_presets: [id], unmatched_notes: { [id]: "In force" } } });
+  ui.document.body!.appendChild(boot);
+  ui.open("theme-progress", frame);
+  const row = ui.document.querySelector(`[data-insp-control="${id}"]`)!;
+  row.click();
+  expect(row.querySelector("[data-insp-in-force]")!.hidden).toBe(false);
 });
 
 it("sends null for a setting put back to the theme, and shows the theme's own colour as the theme", async () => {

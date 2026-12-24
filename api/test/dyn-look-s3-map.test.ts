@@ -107,8 +107,8 @@ describe("dyn-look-s3-map", () => {
       expect(parityProblems([row], ["a"])).toEqual([]);
       for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "button" }]) expect(parityProblems([{ ...row, ...bad }], ["a"]), JSON.stringify(bad)).toEqual(["row without kind: a"]);
     });
-    it("universe = 413 part controls + 20 theme controls (recount at 8f862743)", () => {
-      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(413);
+    it("universe = 414 part controls + 20 theme controls (413 at 8f862743, +1 the Icon list's space between icon and words)", () => {
+      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(414);
       expect(THEMES.reduce((n, e) => n + listed(e).length, 0)).toBe(20);
     });
     // X57: ids in i5-g1-unmapped.txt may stay kind-less until S0 empties that list at G2.

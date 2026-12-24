@@ -43,7 +43,7 @@ import { rowsForKey } from "./map/index";
 import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
-  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
+  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook,
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
@@ -661,7 +661,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     for (const only of new Set(elements.map(el => el.only))) {
       if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
       const els = elements.filter(el => el.only === only);
-      const allows = (k: string) => only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur";
+      const allows = (k: string) => !frameDrawn(role, k) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
       const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
       // Keep the registered colour-only drawing where it already paints this host. A tint,
       // custom geometry or responsive change needs the whole image composed below instead.
