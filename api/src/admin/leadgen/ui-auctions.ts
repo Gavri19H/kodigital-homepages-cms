@@ -2665,10 +2665,10 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
             ? (warned > 0
               ? ${builder ? `'Saved · Ineligible offers · ' + warned + ' · Activation blocked'` : `'Saved. ' + warned + ' offer(s) are ineligible for live auction \\u2014 they block QUOTE activation, not this save.'`}
               : 'Participating offers saved.')
-            : ((res.body && res.body.error) ? res.body.error : 'Save failed.');
+            : errorText(res.body, 'Save failed.');
         }
         if (res.ok) { dirty = false; }${builder ? `
-        if (!res.ok) throw new Error((res.body && res.body.error) || 'Could not save offers.');
+        if (!res.ok) throw new Error(errorText(res.body, 'Could not save offers.'));
         savedOffers = submitted;
         return el2 && el2.textContent;
       }).finally(function () {
