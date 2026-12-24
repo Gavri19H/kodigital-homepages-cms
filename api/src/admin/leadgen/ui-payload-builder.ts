@@ -173,7 +173,7 @@ export const PAYLOAD_SOURCE_GROUPS: ReadonlyArray<PayloadSourceGroup> = [
       {
         value: "answer",
         label: "Answer from a funnel question",
-        help: "A visitor's answer fills this field. WHICH question fills it is set in the Section tab (Sections → the Section's Offers tab), the one place answer mapping lives — this only declares the source.",
+        help: "A visitor's answer fills this field. Which question fills it is picked on the question itself: open the section, press the question and choose this field under Where the answer goes.",
       },
     ],
   },
@@ -342,37 +342,37 @@ export const PAYLOAD_CONDITION_OPS: ReadonlyArray<{ value: string; label: string
 // ---------------------------------------------------------------------------
 
 export const PAYLOAD_SCHEMA_ERROR_HINTS: Readonly<Record<string, string>> = {
-  schema_not_object: "The schema JSON must be an object — re-open the Advanced drawer and fix the structure.",
-  version_invalid: "The schema version must be a positive whole number.",
-  root_invalid: "The schema root must be an object with a children list — rebuild from the tree.",
-  node_not_object: "Every field entry must be an object — remove the broken entry.",
+  schema_not_object: "The list of fields can't be read. Open Advanced › Whole list as raw data and correct it.",
+  version_invalid: "The version must be a whole number, 1 or more.",
+  root_invalid: "The list of fields has no beginning. Build it again from the list on the left.",
+  node_not_object: "One field can't be read. Delete it and add it again.",
   path_invalid: "Field names may use letters, digits and underscores only (no spaces or dots).",
   path_duplicate: "Two fields resolved to the same place — rename one of them.",
-  path_prefix_conflict: "A plain field and a nested group share a name — rename one, or change the field's type to object.",
+  path_prefix_conflict: "A plain field and a nested group share a name — rename one, or change the field's type to Group of fields.",
   name_invalid: "Give the field a name (letters, digits, underscores).",
-  name_path_mismatch: "The field name and its tree position disagree — rename the field to fix it.",
+  name_path_mismatch: "The field's name and its place in the list don't match. Rename the field.",
   type_invalid: "Pick one of the supported types for this field.",
   source_invalid: "Pick a value source for this field.",
-  enum_valid_values_required: "A choice-list field needs at least one valid value — add them in the Valid values editor.",
-  valid_values_invalid: "Valid values must be a list — re-add them in the Valid values editor.",
-  enum_value_violation: "The default/fallback/static value must be one of the field's valid values.",
-  answer_not_mapped: "No question maps this field yet — map it in the Section's Offers tab (Sections → the Section that asks it).",
+  enum_valid_values_required: "A choice list needs at least one allowed value. Add it under Allowed values.",
+  valid_values_invalid: "The allowed values can't be read. Add them again under Allowed values.",
+  enum_value_violation: "The value sent instead, or the fixed value, must be one of the field's allowed values.",
+  answer_not_mapped: "No question fills this field yet. Open the section that asks it, press the question and choose this field under Where the answer goes.",
   save_timeout:
     "The save did not answer in time. Nothing here is lost — the panel says whether a version was written; only press Save again if it says nothing was.",
   answer_legacy_binding_ignored:
-    "This field still stores a hand-typed internal_field from before mapping moved to the Section tab. It does nothing — the Section's mapping decides which question fills the field.",
-  value_map_invalid: "The value map must be a set of internal → provider rows — re-open the Value map editor.",
+    "This field still holds an answer name typed by hand long ago. It does nothing: the question picked under Where the answer goes fills the field.",
+  value_map_invalid: "The values per answer can't be read. Open the value list and correct the rows.",
   transform_invalid:
-    "The transform is not a supported pipeline for this field — re-pick the Output format (it sets the transform and the sent type together), or fix it in the Advanced drawer.",
-  static_missing_value: "Type the static value to send.",
-  computed_missing_key: "Pick a computed variable from the list.",
-  computed_unknown_key: "That computed key is not in the registry — pick one from the Computed dropdown.",
-  macro_missing_name: "Pick which macro feeds this field.",
-  macro_unknown: "That macro is not one of the canonical macros — pick one from the source list.",
-  token_node_invalid: "A token field must be a plain string with no mapping — remove the extra settings.",
+    "This change is not possible for the field. Pick another one under Change before sending.",
+  static_missing_value: "Type the fixed value to send.",
+  computed_missing_key: "Pick a value from the list.",
+  computed_unknown_key: "That value doesn't exist. Pick one from the list.",
+  macro_missing_name: "Pick which visit value fills this field.",
+  macro_unknown: "That visit value doesn't exist. Pick one from the list.",
+  token_node_invalid: "The API token is sent as plain text. Remove the other settings of this field.",
   token_node_duplicate: "Only one token field is allowed — delete the extra one.",
   conditional_invalid: "The condition is incomplete — pick a field, an operator and a value.",
-  choice_display_invalid: "The Other-grouping settings reference values outside the field's value map — re-check the Main choices.",
+  choice_display_invalid: "A main choice is missing from the value list. Check the Main choice column.",
   free_text_constraint_invalid:
     "The free-text limits are misconfigured — max length must be a positive whole number and a custom pattern must be a short, valid expression on a free-text field.",
 };
@@ -523,15 +523,15 @@ function renderSourcePicker(): string {
 
 function renderEditorTemplate(): string {
   const typeOptions = [
-    { value: "string", label: "Text (string)" },
+    { value: "string", label: "Text" },
     { value: "number", label: "Number" },
-    { value: "boolean", label: "Yes / No (boolean)" },
+    { value: "boolean", label: "Yes or no" },
     { value: "date", label: "Date" },
-    { value: "object", label: "Object (group of fields)" },
-    { value: "array", label: "List (array)" },
+    { value: "object", label: "Group of fields" },
+    { value: "array", label: "List" },
     // Legacy enum-typed nodes still load + edit; new fields use string +
     // valid values / value map. Hidden unless the node already is one.
-    { value: "enum", label: "Choice list (enum, legacy)" },
+    { value: "enum", label: "Choice list (older fields only)" },
   ]
     .map(
       (t) =>
@@ -563,11 +563,11 @@ function renderEditorTemplate(): string {
   <div class="lg-pb-editor-body" data-pb-editor-body>
     <p class="form-error" data-pb-node-error hidden></p>
     <p class="alert alert-warning" data-pb-rename-impact hidden></p>
-    <span class="badge badge-draft lg-pb-advmanaged" data-pb-advanced-managed hidden title="This field carries raw-JSON settings the visual editor preserves but cannot fully represent.">advanced-managed</span>
+    <span class="badge badge-draft lg-pb-advmanaged" data-pb-advanced-managed hidden title="This field has settings that this screen cannot show. They are kept as they are.">managed in raw data</span>
     <div class="lg-pb-grid">
       <div><label class="form-label">Name *</label>
         <input type="text" class="form-input" data-pb-field="name" aria-label="Field name" />
-        <span class="form-help">The JSON key. The tree position decides the full path — no dotted paths to type.</span></div>
+        <span class="form-help">The name the partner receives. Its place in the list sets the full path.</span></div>
       <div><label class="form-label">Label</label>
         <input type="text" class="form-input" data-pb-field="label" aria-label="Field label" placeholder="Shown in the tree" /></div>
       <div><label class="form-label">Type</label>
@@ -647,7 +647,7 @@ function renderEditorTemplate(): string {
       <h4 data-old-label="Date output format" class="form-label">Date sent as</h4>
       <select class="form-select" data-pb-field="date_format" aria-label="Provider date format">${dateFormatOptions}</select>
       <input type="text" class="form-input" data-pb-field="date_format_custom" placeholder="e.g. YYYY/MM/DD HH:mm" aria-label="Custom date format" hidden />
-      <p class="form-help">Tokens: YYYY MM DD HH mm ss (UTC). Stored as the formatDate transform — no JSON to type.</p>
+      <p class="form-help">Write the format with YYYY MM DD HH mm ss (UTC time).</p>
       <div class="lg-pb-grid-2">
         <div><label data-old-label="Try a sample date" class="form-label">Try a date</label><input type="date" class="form-input" data-pb-date-sample aria-label="Sample date input" /></div>
         <div><label class="form-label">Output preview</label><span class="lg-pb-chip" data-pb-date-preview>&#8212;</span></div>
@@ -709,20 +709,20 @@ function renderEditorTemplate(): string {
         <option value="removeSpecial">Remove special characters and spacing</option>
         <option value="formatPhoneE164">Phone with country code (+17078493710)</option>
       </select>
-      <p class="form-help">Stored as the transform pipeline (formatCurrency / toNumber / toString / removeSpecial / formatPhoneE164) &#8212; no JSON to type. The pick sets the type the provider receives too, so what you choose here is what the auction sends.</p>
+      <p class="form-help">A change that sends a number or text also sets the Type. Pick “As entered” to set the Type yourself.</p>
       <p class="form-help" data-pb-outputformat-type-note hidden></p>
       <div class="lg-pb-grid-2">
         <div><label data-old-label="Try a sample value" class="form-label">Try a value</label><input type="text" inputmode="text" class="form-input" data-pb-outputformat-sample aria-label="Sample input value" /></div>
         <div><label class="form-label">Output preview</label><span class="lg-pb-chip" data-pb-outputformat-preview>&#8212;</span></div>
       </div>
-      <p class="form-help">Sent to the provider as: <span class="lg-pb-chip" data-pb-outputformat-json>&#8212;</span> (exactly these JSON bytes &#8212; quotes mean a string).</p>
+      <p class="form-help">Sent to the provider as: <span class="lg-pb-chip" data-pb-outputformat-json>&#8212;</span> (quotes mean text).</p>
       <p class="form-help" data-pb-outputformat-invalid-note hidden>A sample this format cannot convert is INVALID at runtime &#8658; the field's fallback is sent instead.</p>
     </div>
 
     <div data-pb-panel="object" hidden>
       <p class="form-help">A group of nested fields. Children ride under it in the tree.</p>
       <button data-old-label="+ Add child field" type="button" class="btn btn-secondary btn-sm" data-pb-add-child>+ Add field inside</button>
-      <h4 class="form-label">Generated JSON for this group</h4>
+      <h4 class="form-label">Preview of this group</h4>
       <pre class="lg-json-pre lg-pb-subtree" data-pb-subtree-preview aria-label="Subtree JSON preview"></pre>
     </div>
 
@@ -736,11 +736,11 @@ function renderEditorTemplate(): string {
           </select></div>
         <div><label data-old-label="List source" class="form-label">List comes from</label>
           <select class="form-select" data-pb-field="array_source" aria-label="Array source">
-            <option value="static_list">Static list</option>
-            <option value="multi_answer">Multi-select answer</option>
-            <option value="repeated_group">Repeated answer group</option>
+            <option value="static_list">A fixed list</option>
+            <option value="multi_answer">A multi-choice answer</option>
+            <option value="repeated_group">A repeated group of answers</option>
           </select>
-          <p class="form-help">Computed and split-string lists have no runtime support yet (no computed variable emits a list; no split transform exists), so those options are not offered.</p></div>
+          <p class="form-help">Calculated lists are not offered: they can't be sent.</p></div>
       </div>
       <div data-pb-array-panel="static_list" hidden>
         <div class="lg-pb-chips" data-pb-array-static-chips></div>
@@ -769,7 +769,7 @@ function renderEditorTemplate(): string {
           </div>
           <div data-pb-default-computed-wrap hidden>
             <select class="form-select" data-pb-default-computed aria-label="Default computed variable">${computedValueOptions}</select>
-            <p class="form-help">The computed value is resolved at request time (e.g. today&#39;s date) and sent when the answer is absent.</p>
+            <p class="form-help">The value is worked out when the data is sent (e.g. today&#39;s date), and sent when there is no answer.</p>
           </div>
           <div data-pb-default-copy-wrap hidden>
             <select class="form-select" data-pb-default-copy-from aria-label="Copy default from field"></select>
@@ -789,7 +789,7 @@ function renderEditorTemplate(): string {
           </div>
           <div data-pb-fallback-computed-wrap hidden>
             <select class="form-select" data-pb-fallback-computed aria-label="Fallback computed variable">${computedValueOptions}</select>
-            <p class="form-help">The computed value is resolved at request time and sent when the answer is invalid.</p>
+            <p class="form-help">The value is worked out when the data is sent, and sent when the answer is not valid.</p>
           </div>
           <div data-pb-fallback-copy-wrap hidden>
             <select class="form-select" data-pb-fallback-copy-from aria-label="Copy fallback from field"></select>
@@ -799,7 +799,7 @@ function renderEditorTemplate(): string {
           <p class="form-help" data-pb-fallback-loose hidden></p>
         </div>
       </div>
-      <p class="form-help">Inputs always match the field type — no JSON guessing.</p>
+      <p class="form-help">Inputs always match the type.</p>
     </div>
 
     <div data-pb-panel="condition" hidden>
@@ -808,17 +808,17 @@ function renderEditorTemplate(): string {
       <div data-pb-condition-rows></div>
       <button type="button" class="btn btn-secondary btn-sm" data-pb-condition-add>+ Add condition</button>
       <p class="lg-pb-cond-preview" data-pb-cond-preview hidden></p>
-      <p class="form-help">Need OR (either / or)? Create a second field with its own condition. Conditions on one field combine with AND; today one condition per field is stored.</p>
+      <p class="form-help">One condition per field. For “either / or”, make a second field with its own condition.</p>
     </div>
 
     <div class="form-group" data-pb-panel="notes">
       <label class="form-label">Notes</label>
-      <textarea class="form-textarea" rows="2" data-pb-field="notes" aria-label="Field notes" placeholder="Operator notes (saved with the schema)"></textarea>
+      <textarea class="form-textarea" rows="2" data-pb-field="notes" aria-label="Field notes" placeholder="Notes for your team"></textarea>
     </div>
 
     <details class="lg-advanced-drawer" data-lg-advanced data-pb-advanced>
       <summary data-old-label="Advanced raw JSON (this field)">Raw field data</summary>
-      <p class="form-help">The stored field object — value_map / transform / conditional included. While this drawer is open the Source list also offers the full Advanced-macro groups. Edits round-trip into the visual editors; anything they cannot represent keeps riding the schema untouched and flags the field advanced-managed.</p>
+      <p class="form-help">The only place this field is shown as code. While it is open, Value from offers every visit value. Settings this screen cannot show are kept, and the field is marked “managed in raw data”.</p>
       <textarea class="form-textarea" rows="8" data-pb-field-raw data-raw-json aria-label="Raw field JSON"></textarea>
       <span class="form-error" data-pb-field-raw-error hidden></span>
       <div class="modal-actions"><button data-old-label="Apply raw JSON to this field" type="button" class="btn btn-secondary btn-sm" data-pb-field-raw-apply>Apply to this field</button></div>
@@ -944,8 +944,8 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
   const offer = props.offer;
   const metaText =
     active !== null
-      ? `Active schema: v${active.version} (${active.source})`
-      : "No payload schema yet — build one below.";
+      ? `Version in use: ${active.version}`
+      : "No version saved yet. Build the list below.";
   const loadErrorHtml = props.loadError
     ? `<p class="alert alert-error" role="alert">${escapeHtml(props.loadError)}</p>`
     : "";
@@ -982,14 +982,14 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
     },
   });
   const blockingCodes = PAYLOAD_BLOCKING_ERROR_CODES.map(
-    (c) => `<li><code>${escapeHtml(c)}</code></li>`,
+    (c) => `<li data-code="${escapeHtml(c)}">${escapeHtml(PAYLOAD_SCHEMA_ERROR_HINTS[c] ?? c)}</li>`,
   ).join("");
   return `<section class="lg-editor-panel" data-lg-tab-panel="payload" hidden>
   <div class="card">
     ${loadErrorHtml}
     <div class="card-header"><h3 data-old-label="Payload builder" class="card-title">What it sends</h3>
       <span id="lg-payload-meta" class="form-help">${escapeHtml(metaText)}</span></div>
-    <p class="form-help">Build the provider payload visually — every save creates a NEW immutable schema version and makes it active. No JSON to type; raw JSON lives only behind the Advanced drawers.</p>
+    <p class="form-help">Built field by field, never typed as code. Every save keeps a new numbered version and makes it the one in use; older versions stay.</p>
     <div class="lg-pb-shell" data-pb-shell>
       <div class="lg-pb-pane lg-pb-tree-pane" data-pb-pane="tree">
         <div class="lg-pb-toolbar">
@@ -1001,7 +1001,7 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
         <div id="lg-pb-tree" role="tree" aria-label="Payload tree"></div>
       </div>
       <div class="lg-pb-pane lg-pb-editor-pane" data-pb-pane="editor">
-        <div id="lg-pb-editor"><p class="form-help">Select a field in the tree — or add one — to edit it here.</p></div>
+        <div id="lg-pb-editor"><p class="form-help">Pick a field in the list, or add one, to edit it here.</p></div>
       </div>
       <div class="lg-pb-pane lg-pb-side-pane" data-pb-pane="side">
         <h4 data-old-label="Live JSON preview" class="form-label">Example of what is sent</h4>
@@ -1010,9 +1010,9 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
         <div id="lg-pb-validation" class="lg-validation-panel" data-pb-validation tabindex="-1">
           <p id="lg-pb-validation-summary" data-pb-validation-summary class="form-help">No issues found yet.</p>
           <div id="lg-pb-validation-list" data-pb-validation-list></div>
-          <details id="lg-pb-validation-codes" class="lg-pb-codes"><summary>Blocking error codes (Save and Test stay blocked while any exists)</summary><ul>${blockingCodes}</ul></details>
+          <details id="lg-pb-validation-codes" class="lg-pb-codes"><summary>Problems that block Save and Test</summary><ul>${blockingCodes}</ul></details>
         </div>
-        <h4 class="form-label">Sample payload</h4>
+        <h4 class="form-label">Example with sample answers</h4>
         <pre id="lg-pb-sample" class="lg-json-pre" data-pb-sample aria-label="Generated sample payload"></pre>
         <p id="lg-pb-test-chip" class="lg-pb-test-chip" data-pb-test-chip data-test-status="${escapeHtml(chip.status)}">${escapeHtml(chip.text)} <button type="button" class="btn btn-outline btn-sm" data-pb-open-test>Open Test tab</button></p>
       </div>
@@ -1023,7 +1023,7 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
     </div>
     <details id="lg-schema-advanced" class="lg-advanced-drawer" data-lg-advanced>
       <summary data-old-label="Advanced raw JSON (whole schema)">Whole list as raw data</summary>
-      <p class="form-help">The full schema object. Applying re-loads the visual editor; anything it cannot represent is preserved and flagged advanced-managed.</p>
+      <p class="form-help">The whole list as code. Applying it draws the list again; settings this screen cannot show are kept and marked “managed in raw data”.</p>
       <textarea id="lg-schema-raw" class="form-textarea" rows="10" data-raw-json aria-label="Raw schema JSON"></textarea>
       <span id="lg-schema-raw-error" class="form-error" hidden></span>
       <div class="modal-actions"><button data-old-label="Apply raw JSON to the tree" type="button" id="lg-schema-raw-apply" class="btn btn-secondary">Apply to the list</button></div>
@@ -1035,19 +1035,19 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
       </div>
     </details>
     <details class="lg-advanced-drawer" data-lg-advanced id="lg-dryrun-advanced">
-      <summary>Advanced: dry run with raw JSON answers</summary>
+      <summary>Advanced: try with typed answers</summary>
       <div id="lg-dryrun-panel" class="lg-dryrun-panel">
         <h4 data-old-label="Test with sample answers (dry run)" class="form-label">Try with typed answers (nothing is sent)</h4>
-        <p class="form-help">Builds the payload from the ACTIVE saved schema + your sample answers, with headers/token resolved and masked exactly like the Test tool — no request is sent, nothing is persisted or logged. Save the schema first to test unsaved edits.</p>
-        <label for="lg-dryrun-answers" class="form-label">Sample answers (JSON object)</label>
+        <p class="form-help">Shows what the version in use would send with these answers, with secrets hidden. Nothing is sent or saved. Save a new version first to try your latest changes.</p>
+        <label for="lg-dryrun-answers" class="form-label">Sample answers, as code</label>
         <textarea id="lg-dryrun-answers" class="form-textarea" rows="4" data-raw-json placeholder='{"zip":"10001","homeowner":true}' aria-label="Dry-run sample answers"></textarea>
         <span id="lg-dryrun-answers-error" class="form-error" hidden></span>
         <div class="modal-actions"><button data-old-label="Test with sample answers" type="button" id="lg-dryrun-run" class="btn btn-secondary">Try with these answers</button></div>
         <p id="lg-dryrun-error" class="alert alert-error" hidden role="alert"></p>
         <div id="lg-dryrun-results" hidden>
           <div class="lg-test-grid">
-            <div><h4 class="form-label">Built payload (masked)</h4><pre id="lg-dryrun-payload" class="lg-json-pre"></pre></div>
-            <div><h4 class="form-label">Resolved headers (masked)</h4><pre id="lg-dryrun-headers" class="lg-json-pre"></pre></div>
+            <div><h4 class="form-label">Built data (secrets hidden)</h4><pre id="lg-dryrun-payload" class="lg-json-pre"></pre></div>
+            <div><h4 class="form-label">Headers (secrets hidden)</h4><pre id="lg-dryrun-headers" class="lg-json-pre"></pre></div>
           </div>
           <div id="lg-dryrun-notes"></div>
         </div>
@@ -1334,11 +1334,11 @@ function renderResponseParsingPanel(activeSchema: PayloadBuilderSchemaInfo | nul
               `<button type="button" class="macro-chip" data-parse-chip="${escapeHtml(path)}">${escapeHtml(path)}</button>`,
           )
           .join("")
-      : `<p class="form-help">No sample response saved yet — run the Test tool; a 2xx JSON response is persisted as the sample and its field paths appear here.</p>`;
+      : `<p class="form-help">No sample reply yet. Send a test: a good reply is kept as the sample, and its fields appear here.</p>`;
   return `<div class="card">
     <div class="card-header"><h3 data-old-label="Response parsing" class="card-title">Reading the reply</h3>
-      <span class="form-help">carrier_parse_json versions WITH the payload schema (a column on the schema-version row)</span></div>
-    <p class="form-help">Maps the provider response onto the canonical Carrier fields before the auction/banner layer sees it. Each field takes one or more dotted paths — comma-separated, first match wins. Saving creates the NEXT immutable schema version carrying this parser.</p>
+      <span class="form-help">Saved together with What it sends, as one version</span></div>
+    <p class="form-help">Says where each part of a card stands in the partner’s reply. Use dots for nested fields; with several places, separated by commas, the first one found is used. Saving makes a new version.</p>
     <p class="form-help">A list of carriers is read item by item: with Carriers path empty, when the carrier's id or name and its bid or click URL all run through the same list at item 0 (e.g. <code>response.listingset.listing.0.cpc</code>), each item of that list becomes its own carrier; a field outside any list (e.g. <code>response.listingset.searchid</code>) is shared by all of them. If a field points into a different list, or at a specific item other than 0, the response is read as one carrier — set Carriers path to choose the list explicitly.</p>
     <div class="form-group">
       <label data-old-label="Carriers path" for="lg-parse-carriers-path" class="form-label">Where the list of cards is</label>
@@ -1398,11 +1398,11 @@ export function renderTestPanel(
   return `<section class="lg-editor-panel" data-lg-tab-panel="test" hidden>
   <div class="card">
     <div class="card-header"><h3 class="card-title">Test tool</h3></div>
-    <p class="form-help">Runs server-side so secrets stay masked ([REDACTED]) in everything echoed below. A 2xx JSON response is persisted as the schema's sample response.</p>
+    <p class="form-help">Runs on our server; secrets show as hidden in everything below. A good reply is kept as the sample reply.</p>
     ${eligibilityNote}
     <div class="form-group">
       <h4 data-old-label="Sample answers (generated from the active schema)" class="form-label">Sample answers</h4>
-      <p class="form-help">One input per answer field — dropdowns for choice lists, yes/no pairs for booleans, date pickers for dates. Edits are saved as this Offer's draft.</p>
+      <p class="form-help">One input per answer field — lists for choices, yes or no, and a calendar for dates. Your changes are kept as this offer’s draft.</p>
       <div id="lg-test-form" data-test-form></div>
       <p id="lg-test-form-status" class="form-help" role="status">Loading the answer form&#8230;</p>
       <div class="lg-pb-actions-row">
@@ -1413,7 +1413,7 @@ export function renderTestPanel(
     </div>
     <details id="lg-test-context" class="lg-test-context" data-test-context>
       <summary data-old-label="Simulated visitor context (US defaults)">Pretend visitor (US defaults)</summary>
-      <p class="form-help">These values feed the SAME runtime context builder the live auction uses — Test and runtime cannot drift. Blank fields fall back to the request's real values.</p>
+      <p class="form-help">The live auction reads the same values. An empty box uses the real value of your own visit.</p>
       <div class="lg-pb-grid" data-test-context-grid>${contextInputs}</div>
     </details>
     <div class="form-group" id="lg-test-placement-wrap" data-test-placement-count="${placements.length}"${placementHidden}>
@@ -1435,7 +1435,7 @@ export function renderTestPanel(
     <p id="lg-test-error" class="alert alert-error" hidden role="alert"></p>
     <details class="lg-advanced-drawer" data-lg-advanced id="lg-test-advanced">
       <summary data-old-label="Advanced raw JSON answers">Raw sample answers</summary>
-      <p class="form-help">The generated form is the normal path — this editor round-trips with it: copy the form into JSON, edit, apply back.</p>
+      <p class="form-help">The form above is the usual way. Here you can copy it as code, change it and put it back.</p>
       <div class="lg-pb-actions-row">
         <button data-old-label="Copy form &#8594; JSON" type="button" id="lg-test-form-to-json" class="btn btn-outline btn-sm">Copy form &#8594; raw data</button>
         <button data-old-label="Apply JSON &#8594; form" type="button" id="lg-test-json-to-form" class="btn btn-outline btn-sm">Apply raw data &#8594; form</button>
@@ -2147,15 +2147,14 @@ function payloadBuilderScript(builder: boolean) {
   // --- validation panel (§6.11) ---------------------------------------------------
   function issueRow(entry, jumpHandler) {
     var row = el('div', 'lg-pb-issue');
-    var pathText = entry.path ? entry.path : '(schema)';
+    var pathText = entry.path ? entry.path : 'The whole list';
     var item = entry.path ? itemByPath(entry.path) : null;
     var label = item && item.node.label ? String(item.node.label) : (item ? String(item.node.name || '') : '');
     row.appendChild(el('strong', null, pathText));
     if (label && label !== pathText) { row.appendChild(el('span', null, label)); }
-    row.appendChild(el('code', null, entry.code || ''));
-    row.appendChild(el('span', null, entry.message || ''));
-    var hint = errorHints[entry.code];
-    if (hint) { row.appendChild(el('span', 'lg-pb-issue-hint', hint)); }
+    // The plain sentence stands on the row; the check's own code and words stay reachable on hover.
+    row.title = (entry.code || '') + (entry.message ? ': ' + entry.message : '');
+    row.appendChild(el('span', 'lg-pb-issue-hint', errorHints[entry.code] || entry.message || ''));
     if (entry.path && item) {
       var jump = el('button', 'btn btn-outline btn-sm', 'Jump');
       jump.type = 'button';
@@ -2184,12 +2183,12 @@ function payloadBuilderScript(builder: boolean) {
         var noteCount = (warningsList || []).length;
         summaryBox.appendChild(document.createTextNode(
           noteCount === 0
-            ? '\\u2713 No issues \\u2014 the schema looks good.'
+            ? '\\u2713 No problems found.'
             : '\\u2713 Nothing blocks the save \\u2014 ' + noteCount + ' note' + (noteCount === 1 ? '' : 's') + ' below.'
         ));
       } else {
         summaryBox.className = 'form-error';
-        summaryBox.appendChild(document.createTextNode('Schema has ' + entries.length + ' issue' + (entries.length === 1 ? '' : 's') + '.'));
+        summaryBox.appendChild(document.createTextNode(entries.length + ' problem' + (entries.length === 1 ? '' : 's') + ' to fix.'));
       }
     }
   }
@@ -2261,7 +2260,7 @@ function payloadBuilderScript(builder: boolean) {
       if (msg) {
         msg.hidden = false;
         var hint = errorHints[entry.code];
-        msg.textContent = (entry.message || '') + (hint ? ' \\u2014 ' + hint : '');
+        msg.textContent = hint || entry.message || '';
       }
       var sel = JUMP_CONTROL[entry.code];
       var control = null;
@@ -2797,8 +2796,8 @@ function payloadBuilderScript(builder: boolean) {
     var rows = mappingsForPath(node.path);
     var i, row, line, link;
     if (rows.length === 0) {
-      box.appendChild(el('p', 'alert alert-warning', 'No question maps this field yet \u2014 nothing will be sent for it. Map it in the Section that asks the question: Sections \u2192 open the Section \u2192 Offers tab.'));
-      if (meta) { meta.textContent = 'Only Sections whose activity + vertical match this Offer can map it.'; }
+      box.appendChild(el('p', 'alert alert-warning', 'No question maps this field yet \u2014 nothing will be sent for it. Open the section that asks the question, press the question and choose this field under Where the answer goes.'));
+      if (meta) { meta.textContent = 'Only sections whose activity and vertical match this offer can fill it.'; }
       return;
     }
     for (i = 0; i < rows.length; i++) {
@@ -2922,7 +2921,7 @@ function payloadBuilderScript(builder: boolean) {
     if (!preview) { return; }
     var out = clientFormatDate(sample ? sample.value : '', currentDateFormat(node));
     if (out === null) {
-      preview.textContent = 'invalid date \\u2192 fallback' + (node.fallback !== undefined ? ' (' + displayScalar(node.fallback) + ')' : ' (field omitted)');
+      preview.textContent = 'Not a date. Sent instead: ' + (node.fallback !== undefined ? displayScalar(node.fallback) : 'nothing');
     } else {
       preview.textContent = (sample ? sample.value : '') + ' \\u2192 ' + out;
     }
@@ -3149,9 +3148,8 @@ function payloadBuilderScript(builder: boolean) {
     }
     var out = outputFormatPreviewValue(node, raw);
     if (out === undefined) {
-      var fb = node.fallback !== undefined ? ' (' + outputFormatJsonLiteral(node.fallback) + ')' : ' (field omitted)';
-      preview.textContent = 'invalid \\u2192 fallback' + fb;
-      if (jsonChip) { jsonChip.textContent = node.fallback !== undefined ? outputFormatJsonLiteral(node.fallback) : '(field omitted)'; }
+      preview.textContent = 'Not valid. Sent instead: ' + (node.fallback !== undefined ? outputFormatJsonLiteral(node.fallback) : 'nothing');
+      if (jsonChip) { jsonChip.textContent = node.fallback !== undefined ? outputFormatJsonLiteral(node.fallback) : 'nothing'; }
       if (invalidNote) { invalidNote.textContent = outputFormatInvalidReason(node, raw); invalidNote.hidden = false; }
       return;
     }
@@ -3293,7 +3291,7 @@ function payloadBuilderScript(builder: boolean) {
       var f = trimStr(items[i].node.internal_field);
       if (items[i].node.source === 'answer' && f !== '' && !seenF[f]) {
         seenF[f] = 1;
-        out.push({ value: f, label: f + ' (payload field)', answer_type: '', choices: [] });
+        out.push({ value: f, label: f + ' (a field of this list)', answer_type: '', choices: [] });
       }
     }
     return out;
@@ -3708,7 +3706,7 @@ function payloadBuilderScript(builder: boolean) {
     if (!editorEl) { return; }
     if (!selectedRef) {
       clearChildren(editorEl);
-      textP(editorEl, 'form-help', 'Select a field in the tree \\u2014 or add one \\u2014 to edit it here.');
+      textP(editorEl, 'form-help', 'Pick a field in the list, or add one, to edit it here.');
       return;
     }
     if (selectedRef.kind === 'implicit') { renderImplicitEditor(selectedRef.path); return; }
@@ -4284,14 +4282,14 @@ function payloadBuilderScript(builder: boolean) {
         var parsed = null;
         try { parsed = JSON.parse(ta ? ta.value : ''); } catch (err) { parsed = null; }
         if (!isRecordVal(parsed) || typeof parsed.path !== 'string' || trimStr(parsed.path) === '') {
-          if (errEl) { errEl.hidden = false; errEl.textContent = 'Raw field JSON must be an object with a path.'; }
+          if (errEl) { errEl.hidden = false; errEl.textContent = 'The raw field data must be an object with a path.'; }
           return;
         }
         item.node = parsed;
         refreshAdvReasons(item);
         advOpen[item.uid] = true;
         renderAll();
-        if (window.showToast) { window.showToast('Raw JSON applied to the field', 'success'); }
+        if (window.showToast) { window.showToast('Raw data applied to the field', 'success'); }
         return;
       }
       if (t.closest('[data-pb-duplicate]') && item) { duplicateByPath(item.node.path); return; }
@@ -4505,7 +4503,7 @@ function payloadBuilderScript(builder: boolean) {
       }
       unmapped.hidden = missing.length === 0;
       if (missing.length > 0) {
-        unmapped.textContent = missing.length + ' Section choice value' + (missing.length === 1 ? '' : 's') + ' missing from this map (will fall to default/fallback): ' + missing.join(', ');
+        unmapped.textContent = missing.length + ' Section choice value' + (missing.length === 1 ? '' : 's') + ' not in this list (the “When it is not valid” value is sent): ' + missing.join(', ');
       }
     }
   }
@@ -4846,7 +4844,7 @@ function payloadBuilderScript(builder: boolean) {
         activeVersion = landed;
         renameLog = [];
         savedSchemaJson = JSON.stringify(buildSchemaJson());
-        if (metaEl) { metaEl.textContent = 'Active schema: v' + landed + ' (manual)'; }
+        if (metaEl) { metaEl.textContent = 'Version in use: ' + landed; }
         serverErrors = [];
         refreshValidation();
         if (window.showToast) { window.showToast('Saved as v' + landed + ' \\u2014 the response was slow, so this was verified against the server. Do NOT save again.', 'success'); }
@@ -4868,7 +4866,7 @@ function payloadBuilderScript(builder: boolean) {
     serverErrors = [];
     var split = refreshValidation();
     if (split.blocking.length > 0) {
-      if (window.showToast) { window.showToast('Save is blocked \\u2014 fix the ' + split.blocking.length + ' schema issue' + (split.blocking.length === 1 ? '' : 's') + ' first', 'error'); }
+      if (window.showToast) { window.showToast('Save is blocked \\u2014 fix the ' + split.blocking.length + ' problem' + (split.blocking.length === 1 ? '' : 's') + ' first', 'error'); }
       finish(false);
       return;
     }
@@ -4890,10 +4888,10 @@ function payloadBuilderScript(builder: boolean) {
         activeVersion = res.body.version;
         renameLog = []; // the server moved the mapping rows with this version
         savedSchemaJson = JSON.stringify(buildSchemaJson());
-        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+        if (metaEl) { metaEl.textContent = 'Version in use: ' + res.body.version; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
-        if (window.showToast) { window.showToast('Payload schema v' + res.body.version + ' saved', 'success'); }
+        if (window.showToast) { window.showToast('Version ' + res.body.version + ' saved and in use', 'success'); }
         refreshPreview();
         finish(true);
         return;
@@ -4903,7 +4901,7 @@ function payloadBuilderScript(builder: boolean) {
         serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
         refreshValidation();
       }
-      if (window.showToast) { window.showToast('Schema not saved \\u2014 fix validation errors', 'error'); }
+      if (window.showToast) { window.showToast('Not saved \\u2014 fix the problems listed under Checks', 'error'); }
       finish(false);
     }).catch(function () {
       if (settled) { return; }
@@ -4932,7 +4930,7 @@ function payloadBuilderScript(builder: boolean) {
   var copyBtn = document.getElementById('lg-schema-copy');
   if (copyBtn && builderActive) {
     copyBtn.addEventListener('click', function () {
-      copyText(JSON.stringify(buildSchemaJson(), null, 2), 'Schema JSON copied');
+      copyText(JSON.stringify(buildSchemaJson(), null, 2), 'Copied as code');
     });
   }
   var schemaAdvanced = document.getElementById('lg-schema-advanced');
@@ -4950,14 +4948,14 @@ function payloadBuilderScript(builder: boolean) {
       var parsed = null;
       try { parsed = JSON.parse(rawTa ? rawTa.value : ''); } catch (e) { parsed = null; }
       if (!parsed || !parsed.root || Object.prototype.toString.call(parsed.root.children) !== '[object Array]') {
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Raw JSON must be a schema object with root.children[].'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = 'The raw data must hold the whole list: an object with root and its children.'; }
         return;
       }
       loadItemsFromChildren(parsed.root.children, typeof parsed.version === 'number' ? parsed.version : activeVersion);
       selectedRef = null;
       serverErrors = [];
       renderAll();
-      if (window.showToast) { window.showToast('Raw JSON applied to the tree', 'success'); }
+      if (window.showToast) { window.showToast('Raw data applied to the list', 'success'); }
     });
   }
   var exampleBtn = document.getElementById('lg-example-generate');
@@ -4968,7 +4966,7 @@ function payloadBuilderScript(builder: boolean) {
       var raw = input ? input.value : '';
       if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
       if (trimStr(raw) === '') {
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Paste an example payload first.'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = 'Paste an example from the partner first.'; }
         return;
       }
       exampleBtn.disabled = true;
@@ -4980,8 +4978,8 @@ function payloadBuilderScript(builder: boolean) {
           selectedRef = null;
           serverErrors = [];
           renderAll();
-          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (auto_from_example)'; }
-          if (window.showToast) { window.showToast('Schema generated from example', 'success'); }
+          if (metaEl) { metaEl.textContent = 'Version in use: ' + res.body.version; }
+          if (window.showToast) { window.showToast('List built from the example', 'success'); }
           return;
         }
         var msg = (res.body && res.body.fields && res.body.fields.example) || (res.body && res.body.error) || 'Failed to generate schema';
@@ -5000,7 +4998,7 @@ function payloadBuilderScript(builder: boolean) {
     clearChildren(box);
     var i;
     for (i = 0; i < (notes || []).length; i++) {
-      textP(box, 'alert alert-warning', '[' + notes[i].scope + '/' + notes[i].code + '] ' + (notes[i].message || ''));
+      textP(box, 'alert alert-warning', notes[i].message || notes[i].code);
     }
   }
   function renderPre(id, value) {
@@ -5025,7 +5023,7 @@ function payloadBuilderScript(builder: boolean) {
       if (trimStr(raw) !== '') {
         try { answers = JSON.parse(raw); } catch (e) { answers = null; }
         if (answers === null || typeof answers !== 'object' || Object.prototype.toString.call(answers) === '[object Array]') {
-          if (answersErr) { answersErr.hidden = false; answersErr.textContent = 'Sample answers must be a JSON object.'; }
+          if (answersErr) { answersErr.hidden = false; answersErr.textContent = 'Write the sample answers as one object, in { }.'; }
           return;
         }
       }
@@ -5058,7 +5056,7 @@ function payloadBuilderScript(builder: boolean) {
       }).catch(function () {
         dryrunBtn.disabled = false;
         dryrunBtn.classList.remove('lg-saving');
-        if (topErr) { topErr.hidden = false; topErr.textContent = 'Network error \\u2014 the dry run did not run.'; }
+        if (topErr) { topErr.hidden = false; topErr.textContent = 'Network error \\u2014 the try did not run.'; }
       });
     });
   }
@@ -5194,7 +5192,7 @@ function payloadBuilderScript(builder: boolean) {
     for (i = 0; i < testFields.length; i++) { testForm.appendChild(testFormRow(testFields[i])); }
     if (testFormStatus) {
       testFormStatus.textContent = testFields.length === 0
-        ? 'No answer fields in the active schema \\u2014 save a schema with User-answer fields to generate the form.'
+        ? 'No field is filled by an answer yet. Save a version with such a field to get the form.'
         : '';
       testFormStatus.hidden = testFields.length > 0;
     }
@@ -5211,7 +5209,7 @@ function payloadBuilderScript(builder: boolean) {
       if (testFormStatus) {
         testFormStatus.hidden = false;
         testFormStatus.textContent = res.status === 404
-          ? 'No active payload schema yet \\u2014 save one in the Payload tab first.'
+          ? 'No version saved yet. Save one under What it sends first.'
           : ((res.body && res.body.error) || 'Could not generate the sample-answer form.');
       }
       if (res.body && res.body.schema_errors) { renderTestIssues(res.body.schema_errors); }
@@ -5292,7 +5290,7 @@ function payloadBuilderScript(builder: boolean) {
       var parsed = null;
       try { parsed = JSON.parse(advTa.value); } catch (e) { parsed = null; }
       if (!isRecordVal(parsed)) {
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Sample answers must be a JSON object.'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = 'Write the sample answers as one object, in { }.'; }
         return;
       }
       var rows = testForm ? testForm.querySelectorAll('[data-test-field]') : [];
@@ -5483,12 +5481,12 @@ function payloadBuilderScript(builder: boolean) {
   }
   var replyChoices = document.getElementById('lg-link-reply-values');
   renderResponseChoices(replyChoices, (bootstrap.active_schema || {}).sample_paths || [],
-    'Run a test with a JSON reply to see its values here.');
+    'Send a test to see the values of the reply here.');
 
   // A fresh Test reply replaces the saved sample choices on Card as well.
   // The required-macro warnings still use the same response_field_paths.
   function renderChips(paths) {
-    var emptyMessage = 'No response fields discovered (non-JSON or empty response).';
+    var emptyMessage = 'No values found: the reply is empty or can’t be read.';
     renderResponseChoices(replyChoices, paths, emptyMessage);
     renderResponseChoices(document.getElementById('lg-test-chips'), paths, emptyMessage);
     var flags = document.getElementById('lg-test-macro-flags');
@@ -5506,7 +5504,7 @@ function payloadBuilderScript(builder: boolean) {
     for (i = 0; i < paths.length; i++) { have[paths[i]] = 1; }
     for (i = 0; i < required.length; i++) {
       if (!have[required[i]]) {
-        textP(flags, 'form-error', 'Required response macro {response:' + required[i] + '} has no source in the last test response (\\u00a710.5) \\u2014 the carrier would be dropped at runtime.');
+        textP(flags, 'form-error', 'The click link needs \\u201c' + required[i] + '\\u201d, but the last test reply has no such value. A card without it is not shown.');
       }
     }
   }
@@ -5574,7 +5572,7 @@ function payloadBuilderScript(builder: boolean) {
         try { parsed = JSON.parse(advTa.value); } catch (e) { parsed = null; }
         var answersErr = document.getElementById('lg-test-answers-error');
         if (!isRecordVal(parsed)) {
-          if (answersErr) { answersErr.hidden = false; answersErr.textContent = 'Sample answers must be a JSON object.'; }
+          if (answersErr) { answersErr.hidden = false; answersErr.textContent = 'Write the sample answers as one object, in { }.'; }
           return;
         }
         if (answersErr) { answersErr.hidden = true; answersErr.textContent = ''; }
@@ -5695,7 +5693,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
     var i, e, label;
     for (i = 0; i < (entries || []).length; i++) {
       e = entries[i];
-      label = (e.code ? '[' + e.code + '] ' : '') + (e.path ? e.path + ': ' : '') + (e.message || '');
+      label = (e.path ? e.path + ': ' : '') + (e.message || e.code || '');
       textP(parseErrorsBox, 'form-error', label);
     }
   }
@@ -5732,7 +5730,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
         var split = splitBlocking(allIssues());
         if (split.blocking.length > 0) {
           renderParserSaveErrors(split.blocking);
-          if (window.showToast) { window.showToast('Fix the payload tree first \\u2014 the parser saves WITH the schema version', 'error'); }
+          if (window.showToast) { window.showToast('Fix What it sends first \\u2014 both are saved as one version', 'error'); }
           return;
         }
       }
@@ -5751,10 +5749,10 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
         parseSave.classList.remove('lg-saving');
         if (res.ok && res.body && res.body.version) {
           activeVersion = res.body.version;
-          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+          if (metaEl) { metaEl.textContent = 'Version in use: ' + res.body.version; }
           renderParserSaveErrors([]);
           renderServerOutcome(res.body);
-          if (window.showToast) { window.showToast('Response parser saved with schema v' + res.body.version + ' (now active)', 'success'); }
+          if (window.showToast) { window.showToast('Reading of the reply saved. Version in use: ' + res.body.version, 'success'); }
           refreshPreview();
           return;
         }
@@ -5769,7 +5767,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
         }
         if (entries.length === 0 && res.body && res.body.error) { entries = [{ message: res.body.error }]; }
         renderParserSaveErrors(entries);
-        if (window.showToast) { window.showToast('Response parser not saved \\u2014 fix the errors', 'error'); }
+        if (window.showToast) { window.showToast('Reading of the reply not saved \\u2014 fix the problems', 'error'); }
       }).catch(function () {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
