@@ -46,7 +46,7 @@ it("the editor draws an add-on's real button only when the part has a look for i
 });
 
 it("plan corners reach the plan card the editor draws without prices", () => {
-  expect(css({ answer_card: { "box.corners.all": 0 } })).toContain("[data-l9-preview-plan]{border-radius:0px");
+  expect(css({ answer_card: { "box.corners.all": 0 } })).toContain("[data-l9-plan]{border-radius:0px");
 });
 
 it("a chart's fill colours the drawing and the bubble's words, never the chart's box", () => {

@@ -264,7 +264,8 @@ const scriptFor = (v2: boolean) => `(function () {
   function previewRow(doc, product, props, picked) {
     var item = props.items && Object.prototype.hasOwnProperty.call(props.items, product.key) ? props.items[product.key] : {};
     var row = doc.createElement('div');
-    row.setAttribute('data-l9-preview-plan', '');
+    row.setAttribute('data-l9-preview-plan', '');${v2 ? `
+    row.setAttribute('data-l9-plan', '');` : ""}
     if (product.key === picked) row.setAttribute('data-picked', '');
     var copy = row.appendChild(doc.createElement('span'));
     if (item.heading) copy.appendChild(doc.createElement('small')).textContent = item.heading;

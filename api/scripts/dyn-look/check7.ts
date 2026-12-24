@@ -1035,6 +1035,11 @@ export function measureInPage(arg: MeasureArg): Measured[] {
         css[p] = chart[p] ?? "";
         continue;
       }
+      // A chart's host hands the label colour to its words by a variable and keeps its own colour.
+      if (arg.role === "chart_label" && p === "color" && !pseudo && el.matches(".lg-dyn-visual") && cs.getPropertyValue("--lg-dyn-visuals-labels").trim()) {
+        css[p] = toRgb(cs.getPropertyValue("--lg-dyn-visuals-labels").trim());
+        continue;
+      }
       if (p === "part row") { css[p] = partRow(el); continue; }
       if (p === "position in frame or answer") { css[p] = region(el); continue; }
       if (p === "frame alignment") { css[p] = frameAlign(el); continue; }

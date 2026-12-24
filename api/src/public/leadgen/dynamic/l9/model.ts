@@ -730,7 +730,8 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing, o
     const total = perPeriod ? `<small>${crossed}${escapeHtml(product.total)}</small>` : "";
     const crossedUnit = product?.crossedUnit ? `<s>${escapeHtml(product.crossedUnit)}</s> ` : "";
     const amount = product ? product.price + (perPeriod && unit ? " " + unit : "") : unitPrice;
-    return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}>${image}<span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}${total}</span><span>${perPeriod ? crossedUnit : crossed}${escapeHtml(amount)}</span></div>`;
+    // The look of a plan card is written for data-l9-plan, so a plan without a price list carries it here too.
+    return `<div data-l9-plan data-l9-preview-plan${key === picked ? " data-picked" : ""}>${image}<span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}${total}</span><span>${perPeriod ? crossedUnit : crossed}${escapeHtml(amount)}</span></div>`;
   }).join("");
   const renewal = props.plan_cards_look?.line_under_button;
   const finePrint = renewal && keys.length

@@ -418,7 +418,7 @@ describe("generate.ts is the one writer of the map files (§2.4)", () => {
 
   it("a carried row without a passing hash stays mapped, and --report names it", () => {
     const carried = rowsIn().filter(r => r.kind === "look");
-    expect(carried.length).toBeGreaterThan(300);
+    expect(carried.length).toBeGreaterThan(290); // four settings keep their own save since 24 December
     ok("generate");
     expect(rowsIn().filter(r => r.kind === "look")).toEqual(carried);
     const report = ok("generate", "--report");
