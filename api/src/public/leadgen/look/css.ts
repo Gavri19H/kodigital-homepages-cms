@@ -926,9 +926,9 @@ const BOX_ROLES: readonly RoleId[] = [
   "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "input", "unit_switch",
   "info_card", "info_card_text", "group_box", "review_card",
 ];
-// X32: protect all of these as descendants, but a transparent row, column or label
-// contributes its own padding to a gap it sets unless the look paints a box.
-const DRAWN_BOX_ROLES = BOX_ROLES.filter(id => !["column", "progress_row", "footer_row", "field_label"].includes(id));
+// X30 (a): the column's own padding is structural and counts as part of a gap it sets, unless the look paints a box.
+// Every role stays protected as a descendant. Footer and progress rows can be painted by default, so they are not here.
+const DRAWN_BOX_ROLES = BOX_ROLES.filter(id => id !== "column");
 /** X32 stops at an answer card's own compound. For padding resets inside a wrapper keep the full selectors:
  *  a bare last compound could be any button or span, and these selectors can themselves contain :has(). */
 function boxesOf(registry: ReadonlyMap<string, RoleDef>, padding = false): { box: string; open: string } {
