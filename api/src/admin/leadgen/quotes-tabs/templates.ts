@@ -3157,7 +3157,8 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         body: JSON.stringify({ undo: saved.undo })
       }, saves); }).then(function (res) {
         if (!res.ok) { btn.disabled = false; showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Undo failed.'); return; }
-        window.location.reload();
+        // After the saves that wait behind this one: a reload would cut them off.
+        saves.enqueue(function () { window.location.reload(); });
       }).catch(function () {
         btn.disabled = false;
         showError('lg-tpl-bar-error', 'Undo failed.');
@@ -3245,7 +3246,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
           confirmBtn.disabled = false;
           if (!res.ok) { putBackApplyUndo(parked); showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
           parkApplyUndo(targetFunnel, res.body && res.body.undo);
-          window.location.reload();
+          saves.enqueue(function () { window.location.reload(); });
         }).catch(function (error) {
           if (error.message !== saves.missed) { unsure(); return; }
           confirmBtn.disabled = false;

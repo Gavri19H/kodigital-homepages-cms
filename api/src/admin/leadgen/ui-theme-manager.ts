@@ -2710,7 +2710,8 @@ export const THEME_MGR_SCRIPT = `
       var value = currentQueryParam(key);
       if (value) params.push(key + '=' + encodeURIComponent(value));
     });
-    window.location.href = '/admin/leadgen/themes?' + params.join('&');
+    // After the saves that wait behind this one.
+    pageWrites().enqueue(function () { window.location.href = '/admin/leadgen/themes?' + params.join('&'); });
   }
 
   function wireLibraryActions() {
@@ -2779,7 +2780,7 @@ export const THEME_MGR_SCRIPT = `
           var fromVal = currentQueryParam('from');
           if (embedVal) { qs.push('embed=' + encodeURIComponent(embedVal)); }
           if (fromVal) { qs.push('from=' + encodeURIComponent(fromVal)); }
-          window.location.href = '/admin/leadgen/themes' + (qs.length ? '?' + qs.join('&') : '');
+          saves.enqueue(function () { window.location.href = '/admin/leadgen/themes' + (qs.length ? '?' + qs.join('&') : ''); });
           return null;
         }
         return res.json().catch(function () { return null; }).then(function (data) {

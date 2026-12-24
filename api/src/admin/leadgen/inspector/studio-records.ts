@@ -584,7 +584,7 @@ export function studioRecordsScript(): string {
         if (reply.body.today) return today();
         if (!window.confirm('Use this look for every ' + press.name + ' in ' + (row.funnel_name || row.public_id) + '? Parts that set their own look keep it.')) return;
         press.say('Saving…');
-        return send(true).then(function (stored) {
+        return pageWrites().enqueue(function () { return send(true); }).then(function (stored) {
           if (stored.body.today) return today();
           // The part gave its look up: open the stored section again, on this part and tab, as a section Save does.
           var here = new URL(window.location.href);
@@ -592,7 +592,7 @@ export function studioRecordsScript(): string {
           here.searchParams.set('tab', 'style');
           // Not href: with a # in the address and nothing else new, that would not load the page again.
           window.history.replaceState(null, '', here.href);
-          window.location.reload();
+          pageWrites().enqueue(function () { window.location.reload(); });
         });
       });
     }).catch(function (error) { press.say(error.message || String(error)); });
