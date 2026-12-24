@@ -111,8 +111,9 @@ function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][num
   </div>`;
 }
 
+// R7-314: a warning, never a refusal. The page's script shows it while the name is typed.
 function funnelSourceNote(name?: string): string {
-  return name === "funnel_source" ? `<p class="form-help" data-l8-label-note>${escapeHtml(FUNNEL_SOURCE_LABEL_NOTE)}</p>` : "";
+  return `<p class="form-help" data-l8-label-note role="status"${name === "funnel_source" ? "" : " hidden"}>${escapeHtml(FUNNEL_SOURCE_LABEL_NOTE)}</p>`;
 }
 
 function purchaseLabelRow(ui: OfferControls, label?: OfferLabel): string {

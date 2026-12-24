@@ -57,6 +57,7 @@ export async function seedProductOffer(request: APIRequestContext, spec: OfferSp
 
   const fixedTargets = {
     origin: ["customer", "subscription"],
+    funnel_source: ["customer", "subscription", "payment"],
     appPlatform: ["customer"],
     termsVersion: ["customer"],
     tiktok_event_id: ["subscription"],

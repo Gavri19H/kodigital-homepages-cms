@@ -389,6 +389,10 @@ function offerEditorScript(searchIds: boolean): string {
     edited();
     if (name === 'product_name' || name === 'count') refreshProducts();
     if (name === 'list_name') refreshCodeLists();
+    if (name === 'label_name') {
+      var labelNote = event.target.closest('[data-l8-label],[data-l8-product-label]').querySelector('[data-l8-label-note]');
+      if (labelNote) labelNote.hidden = event.target.value.trim() !== 'funnel_source';
+    }
     if (name === 'currency') {
       field(event.target.closest('[data-l8-rate]'), 'decimals').setAttribute('placeholder', ownDecimals(event.target.value));
     }

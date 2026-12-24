@@ -460,32 +460,31 @@ describe("R7-314 funnel_source in purchase and product labels", () => {
     return { ...doc, products };
   }
 
-  it("refuses a new one at its own field, on a saved offer and on a new one", async () => {
-    const offer = await seed();
-    const doc = draft(offer);
-    const issues = [
-      { path: "settings.labels[2].name", code: "invalid_value", message: note },
-      { path: "products[1].labels[0].name", code: "invalid_value", message: note },
-    ];
-    const before = await loadProductOffer(bindings.DB, offer.id);
-    for (const refused of [await send("PUT", "/" + offer.id, doc), await send("POST", "", doc)]) {
-      expect(refused.status).toBe(400);
-      expect((await refused.json() as { issues: unknown }).issues).toEqual(issues);
-    }
-    expect(await loadProductOffer(bindings.DB, offer.id)).toEqual(before);
+  const shown = (form: MiniNode) => form.querySelectorAll("[data-l8-label-note]").filter(el => !el.hidden && !el.hasAttribute("hidden"));
+
+  it("saves an offer that holds it twice, on creating and on saving, and says so beside each label", async () => {
+    const doc = draft(await seed());
+    const made = await send("POST", "", doc);
+    expect(made.status).toBe(201);
+    const offer = await made.json() as OfferDoc;
+    expect(offer.settings.labels.map(label => label.name)).toContain("funnel_source");
+    const { form } = await openEditor(offer.id!);
+    expect(shown(form).map(el => el.textContent)).toEqual([note, note]);
+    expect(shown(form).map(el => el.parentNode!.querySelector('[name="label_name"]')!.getAttribute("value"))).toEqual(["funnel_source", "funnel_source"]);
+    const again = structuredClone(offer);
+    again.settings.labels.push({ name: "funnel_source", source: { text: "again" }, on: ["customer"] });
+    expect((await send("PUT", "/" + offer.id, again)).status).toBe(200);
   });
 
-  it("says it beside an old one and lets the offer be saved, but not a second one", async () => {
-    const offer = await createProductOffer(bindings.DB, draft(await seed()));
-    const { form } = await openEditor(offer.id!);
-    const notes = form.querySelectorAll("[data-l8-label-note]");
-    expect(notes.map(el => el.textContent)).toEqual([note, note]);
-    expect(notes.map(el => el.parentNode!.querySelector('[name="label_name"]')!.value ||
-      el.parentNode!.querySelector('[name="label_name"]')!.getAttribute("value"))).toEqual(["funnel_source", "funnel_source"]);
-    expect((await send("PUT", "/" + offer.id, { ...offer, name: "Renamed club" })).status).toBe(200);
-    const second = structuredClone(offer);
-    second.settings.labels.push({ name: "funnel_source", source: { text: "again" }, on: ["customer"] });
-    expect((await send("PUT", "/" + offer.id, second)).status).toBe(400);
+  it("says it while the name is typed, and takes it back with another name", async () => {
+    const { form } = await openEditor((await seed()).id);
+    expect(shown(form)).toEqual([]);
+    const name = form.querySelector('[data-l8-label] [name="label_name"]')!;
+    for (const [value, count] of [["funnel_source", 1], ["origin", 0]] as const) {
+      name.value = value;
+      name.fire("input");
+      expect(shown(form), value).toHaveLength(count);
+    }
   });
 });
 

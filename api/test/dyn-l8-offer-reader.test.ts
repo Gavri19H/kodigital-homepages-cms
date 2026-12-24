@@ -52,8 +52,7 @@ function seedDraft(provider: OfferDoc["provider"]): OfferDoc {
     settings: {
       ...DEFAULT_OFFER_SETTINGS, wallets: { apple_pay: true, google_pay: false },
       labels: [
-        // funnel_source belongs to the static labels: a new one among the purchase labels is refused (R7-314).
-        ...labels.filter(([name]) => name !== "funnel_source").map(([name, text, on]) => ({ name, source: { text }, on })),
+        ...labels.map(([name, text, on]) => ({ name, source: { text }, on })),
         { name: "site_host", source: { fact: "site_host" }, on: ["customer", "subscription", "payment"] },
         { name: "ab_variant", source: { fact: "ab_variant" }, on: ["subscription", "payment"] },
       ],
