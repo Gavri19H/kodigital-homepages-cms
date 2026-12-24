@@ -1,122 +1,80 @@
-name: Tests (shards)
+name: Proof of the open layout settings as own saves
 
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+# Trial branch looks/ci/c-layout-3 only, never merged: controls that keep their old field, pressed, saved, loaded again, drawn.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
+    branches: ['looks/ci/c-layout-3']
 
 permissions:
   contents: read
 
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/16
+  proof:
+    name: Layout ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        include:
+          - part: n0
+            own: '^(part-columns/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-columns/style/more-placement/height|part-columns/style/more-placement/side-by-side-with-the-next-part|part-dropdown/style/more-style/fine-tune-position-up-to-48-px-each-way|part-dropdown/style/more-style/height|part-dropdown/style/more-style/pull-up-over-the-part-above|part-dropdown/style/more-style/side-by-side-with-the-next-part|part-dropdown/style/more-style/when-it-sits-in-a-row-with-other-parts|part-dropdown/style/more-style/width-in-its-row|part-name/style/more-style/fine-tune-position-up-to-48-px-each-way|part-name/style/more-style/height|part-name/style/more-style/pull-up-over-the-part-above|part-name/style/more-style/side-by-side-with-the-next-part|part-name/style/more-style/when-it-sits-in-a-row-with-other-parts|part-table/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-table/style/more-placement/height|part-table/style/more-placement/pull-up-over-the-part-above|part-table/style/more-placement/side-by-side-with-the-next-part)$'
+          - part: n1
+            own: '^(part-addon-offer/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-addon-offer/style/more-placement/height|part-addon-offer/style/more-placement/pull-up-over-the-part-above|part-addon-offer/style/more-placement/side-by-side-with-the-next-part|part-addon-offer/style/more-placement/space-above-and-below-overrides-the-section-gap|part-addon-offer/style/more-placement/width-in-its-row|part-checkout/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-checkout/style/more-placement/height|part-checkout/style/more-placement/pull-up-over-the-part-above|part-checkout/style/more-placement/side-by-side-with-the-next-part|part-checkout/style/more-placement/width-in-its-row|part-get-app/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-get-app/style/more-placement/height|part-get-app/style/more-placement/side-by-side-with-the-next-part|part-loading-steps/style/more-style/fine-tune-position-up-to-48-px-each-way|part-loading-steps/style/more-style/height|part-loading-steps/style/more-style/side-by-side-with-the-next-part|part-reviews/style/more-style/fine-tune-position-up-to-48-px-each-way|part-reviews/style/more-style/height|part-reviews/style/more-style/side-by-side-with-the-next-part)$'
+          - part: n2
+            own: '^(part-car/style/more-style/fine-tune-position-up-to-48-px-each-way|part-car/style/more-style/height|part-car/style/more-style/pull-up-over-the-part-above|part-car/style/more-style/side-by-side-with-the-next-part|part-car/style/more-style/when-it-sits-in-a-row-with-other-parts|part-car/style/more-style/width-in-its-row|part-card/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-card/style/more-placement/height|part-card/style/more-placement/side-by-side-with-the-next-part|part-foldout/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-foldout/style/more-placement/height|part-foldout/style/more-placement/side-by-side-with-the-next-part|part-picture-answers/style/more-style/fine-tune-position-up-to-48-px-each-way|part-picture-answers/style/more-style/height|part-picture-answers/style/more-style/pull-up-over-the-part-above|part-picture-answers/style/more-style/side-by-side-with-the-next-part|part-picture-answers/style/more-style/when-it-sits-in-a-row-with-other-parts|part-tick-box/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-tick-box/style/more-placement/pull-up-over-the-part-above|part-tick-box/style/more-placement/side-by-side-with-the-next-part)$'
+          - part: n3
+            own: '^(part-button/style/more-style/fine-tune-position-up-to-48-px-each-way|part-button/style/more-style/height|part-button/style/more-style/pull-up-over-the-part-above|part-button/style/more-style/side-by-side-with-the-next-part|part-button/style/more-style/width-in-its-row|part-cycle/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-cycle/style/more-placement/height|part-cycle/style/more-placement/side-by-side-with-the-next-part|part-date/style/more-style/fine-tune-position-up-to-48-px-each-way|part-date/style/more-style/height|part-date/style/more-style/pull-up-over-the-part-above|part-date/style/more-style/side-by-side-with-the-next-part|part-date/style/more-style/when-it-sits-in-a-row-with-other-parts|part-date/style/more-style/width-in-its-row|part-grid/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-grid/style/more-placement/height|part-grid/style/more-placement/side-by-side-with-the-next-part|part-ring-loader/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-ring-loader/style/more-placement/height|part-ring-loader/style/more-placement/side-by-side-with-the-next-part)$'
+          - part: n4
+            own: '^(part-amount/style/more-style/fine-tune-position-up-to-48-px-each-way|part-amount/style/more-style/height|part-amount/style/more-style/pull-up-over-the-part-above|part-amount/style/more-style/side-by-side-with-the-next-part|part-amount/style/more-style/when-it-sits-in-a-row-with-other-parts|part-plan-cards/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-plan-cards/style/more-placement/height|part-plan-cards/style/more-placement/pull-up-over-the-part-above|part-plan-cards/style/more-placement/side-by-side-with-the-next-part|part-plan-cards/style/more-placement/space-above-and-below-overrides-the-section-gap|part-plan-cards/style/more-placement/width-in-its-row|part-scratch/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-scratch/style/more-placement/height|part-scratch/style/more-placement/side-by-side-with-the-next-part|part-story/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-story/style/more-placement/height|part-story/style/more-placement/side-by-side-with-the-next-part|part-timer/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-timer/style/more-placement/height|part-timer/style/more-placement/side-by-side-with-the-next-part)$'
+          - part: n5
+            own: '^(part-address/style/more-style/fine-tune-position-up-to-48-px-each-way|part-address/style/more-style/height|part-address/style/more-style/pull-up-over-the-part-above|part-address/style/more-style/side-by-side-with-the-next-part|part-address/style/more-style/when-it-sits-in-a-row-with-other-parts|part-bars-chart/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-bars-chart/style/more-placement/height|part-bars-chart/style/more-placement/side-by-side-with-the-next-part|part-divider/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-divider/style/more-placement/pull-up-over-the-part-above|part-divider/style/more-placement/side-by-side-with-the-next-part|part-email/style/more-style/fine-tune-position-up-to-48-px-each-way|part-email/style/more-style/height|part-email/style/more-style/pull-up-over-the-part-above|part-email/style/more-style/side-by-side-with-the-next-part|part-email/style/more-style/when-it-sits-in-a-row-with-other-parts|part-email/style/more-style/width-in-its-row|part-sticky/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-sticky/style/more-placement/height|part-sticky/style/more-placement/width-in-its-row)$'
+          - part: n6
+            own: '^(part-contact/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-contact/style/more-placement/height|part-contact/style/more-placement/side-by-side-with-the-next-part|part-exit-offer/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-exit-offer/style/more-placement/height|part-exit-offer/style/more-placement/pull-up-over-the-part-above|part-exit-offer/style/more-placement/side-by-side-with-the-next-part|part-exit-offer/style/more-placement/space-above-and-below-overrides-the-section-gap|part-exit-offer/style/more-placement/width-in-its-row|part-line-chart/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-line-chart/style/more-placement/side-by-side-with-the-next-part|part-multi-select/style/more-style/fine-tune-position-up-to-48-px-each-way|part-multi-select/style/more-style/height|part-multi-select/style/more-style/pull-up-over-the-part-above|part-multi-select/style/more-style/side-by-side-with-the-next-part|part-multi-select/style/more-style/when-it-sits-in-a-row-with-other-parts|part-scale/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-scale/style/more-placement/height|part-scale/style/more-placement/side-by-side-with-the-next-part)$'
+          - part: n7
+            own: '^(part-group/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-group/style/more-placement/height|part-legal/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-legal/style/more-placement/height|part-legal/style/more-placement/pull-up-over-the-part-above|part-legal/style/more-placement/side-by-side-with-the-next-part|part-number/style/more-style/fine-tune-position-up-to-48-px-each-way|part-number/style/more-style/height|part-number/style/more-style/pull-up-over-the-part-above|part-number/style/more-style/side-by-side-with-the-next-part|part-number/style/more-style/when-it-sits-in-a-row-with-other-parts|part-number/style/more-style/width-in-its-row|part-picture/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-picture/style/more-placement/height|part-picture/style/more-placement/pull-up-over-the-part-above|part-yes-no/style/more-style/fine-tune-position-up-to-48-px-each-way|part-yes-no/style/more-style/height|part-yes-no/style/more-style/pull-up-over-the-part-above|part-yes-no/style/more-style/side-by-side-with-the-next-part)$'
+          - part: n8
+            own: '^(part-beforeafter/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-beforeafter/style/more-placement/height|part-beforeafter/style/more-placement/pull-up-over-the-part-above|part-beforeafter/style/more-placement/side-by-side-with-the-next-part|part-phone/style/more-style/fine-tune-position-up-to-48-px-each-way|part-phone/style/more-style/height|part-phone/style/more-style/pull-up-over-the-part-above|part-phone/style/more-style/side-by-side-with-the-next-part|part-phone/style/more-style/when-it-sits-in-a-row-with-other-parts|part-phone/style/more-style/width-in-its-row|part-rating/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-rating/style/more-placement/height|part-rating/style/more-placement/side-by-side-with-the-next-part|part-text/style/more-placement/pull-up-over-the-part-above|part-trust/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-trust/style/more-placement/height|part-trust/style/more-placement/pull-up-over-the-part-above|part-trust/style/more-placement/side-by-side-with-the-next-part)$'
+          - part: n9
+            own: '^(part-free-text/style/more-style/fine-tune-position-up-to-48-px-each-way|part-free-text/style/more-style/height|part-free-text/style/more-style/pull-up-over-the-part-above|part-free-text/style/more-style/side-by-side-with-the-next-part|part-free-text/style/more-style/when-it-sits-in-a-row-with-other-parts|part-free-text/style/more-style/width-in-its-row|part-iconlist/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-iconlist/style/more-placement/height|part-iconlist/style/more-placement/pull-up-over-the-part-above|part-iconlist/style/more-placement/side-by-side-with-the-next-part|part-plan-stages/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-plan-stages/style/more-placement/height|part-plan-stages/style/more-placement/side-by-side-with-the-next-part|part-slider/style/more-style/fine-tune-position-up-to-48-px-each-way|part-slider/style/more-style/height|part-slider/style/more-style/pull-up-over-the-part-above|part-slider/style/more-style/side-by-side-with-the-next-part)$'
+          - part: n10
+            own: '^(part-highlight/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-highlight/style/more-placement/height|part-highlight/style/more-placement/pull-up-over-the-part-above|part-highlight/style/more-placement/side-by-side-with-the-next-part|part-question-group/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-question-group/style/more-placement/height|part-question-group/style/more-placement/pull-up-over-the-part-above|part-question-group/style/more-placement/side-by-side-with-the-next-part|part-slides/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-slides/style/more-placement/height|part-slides/style/more-placement/side-by-side-with-the-next-part|part-zip/style/more-style/fine-tune-position-up-to-48-px-each-way|part-zip/style/more-style/height|part-zip/style/more-style/pull-up-over-the-part-above|part-zip/style/more-style/side-by-side-with-the-next-part|part-zip/style/more-style/when-it-sits-in-a-row-with-other-parts|part-zip/style/more-style/width-in-its-row)$'
+          - part: n11
+            own: '^(part-choice/style/more-style/fine-tune-position-up-to-48-px-each-way|part-choice/style/more-style/height|part-choice/style/more-style/side-by-side-with-the-next-part|part-choice/style/more-style/when-it-sits-in-a-row-with-other-parts|part-in-page-progress/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-in-page-progress/style/more-placement/height|part-in-page-progress/style/more-placement/side-by-side-with-the-next-part|part-popup/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-popup/style/more-placement/height|part-popup/style/more-placement/pull-up-over-the-part-above|part-popup/style/more-placement/side-by-side-with-the-next-part|part-popup/style/more-placement/space-above-and-below-overrides-the-section-gap|part-popup/style/more-placement/width-in-its-row|part-subheadline/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-subheadline/style/more-placement/height|part-subheadline/style/more-placement/pull-up-over-the-part-above|part-subheadline/style/more-placement/side-by-side-with-the-next-part)$'
+    env:
+      P05_PROOFS: '1'
+      P05_STATE: ${{ github.workspace }}/proof-state
     defaults:
       run:
         working-directory: api
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Tests (shard ${{ matrix.shard }}/16)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-16
-          mkdir -p .vitest-reports
-          code=0
-          npx vitest run --shard=${{ matrix.shard }}/16 --reporter=verbose --reporter=blob --outputFile.blob="$report.json" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p "$P05_STATE" && cp test/fixtures/dyn-look-p05-oldside.json "$P05_STATE/oldside-fixture.json"
+      - if: matrix.rows
+        run: npx tsx scripts/dyn-look/map-gen/generate.ts --candidates
+      - name: As a look
+        if: matrix.rows
+        env:
+          P05_RUN: lay3-${{ matrix.part }}
+          P05_ROWS: ${{ matrix.rows }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts --reporter=verbose || true
+      - if: matrix.own
+        name: As an own save
+        env:
+          P05_RUN: lay3-${{ matrix.part }}
+          P05_OWN: ${{ matrix.own }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts -t "own save" --reporter=verbose || true
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: node scripts/ci/known-red.mjs
+          name: proof-c1-lay-3-${{ matrix.part }}
+          path: proof-state/asold-*
