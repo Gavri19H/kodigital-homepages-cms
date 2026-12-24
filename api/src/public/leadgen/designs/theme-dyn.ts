@@ -12,7 +12,7 @@ import {
   type EffectiveTokens, type FunnelTokenRole, type ThemeRecord,
 } from "./theme";
 
-export type ThemeRecordDyn = Pick<ThemeRecord, "dyn">;
+export type ThemeRecordDyn = Pick<ThemeRecord, "dyn" | "looks">;
 export type ThemeDyn = NonNullable<ThemeRecord["dyn"]>;
 
 const isGroupBag = (value: unknown): value is Record<string, unknown> =>
@@ -32,13 +32,22 @@ export function funnelOwnDyn(themeJson: unknown): ThemeDyn | undefined {
   return dyn as ThemeDyn;
 }
 
+/** The theme's Speed and How parts appear are looks of the page (motion.in.*). The parts are played by the motion group, so it gets them back. */
+function withPageMotion(record: ThemeRecordDyn | null | undefined): ThemeRecord["dyn"] {
+  const page = record?.looks?.page as Record<string, unknown> | undefined;
+  const ms = page?.["motion.in.duration_ms"], type = page?.["motion.in.type"];
+  if (typeof ms !== "number" && typeof type !== "string") return record?.dyn;
+  return { ...record?.dyn, motion: { ...record?.dyn?.motion, ...(typeof ms === "number" && { look_ms: ms }), ...(typeof type === "string" && { enter: type }) } } as ThemeDyn;
+}
+
 // C-34 precedence, per setting: saved theme value > the funnel's own value > the group default (applied by the
 // reader). No funnel value: the saved theme's own dyn object, unchanged (byte-identical for every other funnel).
 export function effectiveThemeDyn(record: ThemeRecordDyn | null | undefined, funnelDyn?: ThemeDyn): ThemeRecord["dyn"] {
-  if (!funnelDyn) return record?.dyn;
+  const own = withPageMotion(record);
+  if (!funnelDyn) return own;
   const merged: Record<string, Record<string, unknown>> = {};
   for (const [key, group] of Object.entries(funnelDyn)) merged[key] = { ...group };
-  for (const [key, group] of Object.entries(record?.dyn ?? {})) {
+  for (const [key, group] of Object.entries(own ?? {})) {
     merged[key] = isGroupBag(group) && merged[key] ? { ...merged[key], ...group } : group as Record<string, unknown>;
   }
   return merged as ThemeDyn;
@@ -46,7 +55,7 @@ export function effectiveThemeDyn(record: ThemeRecordDyn | null | undefined, fun
 
 // The record the dyn readers below look at: the saved theme with the funnel's own settings under it.
 function dynView(record: ThemeRecord | null, funnelDyn?: ThemeDyn): ThemeRecord | null {
-  if (!funnelDyn) return record;
+  if (!funnelDyn && withPageMotion(record) === record?.dyn) return record;
   return { ...(record ?? {}), dyn: effectiveThemeDyn(record, funnelDyn) } as ThemeRecord;
 }
 
@@ -110,6 +119,7 @@ function groupValue(group: DynThemeGroupDef, record: ThemeRecord | null): Record
 // registered group's defaults, and saved records carry only authored settings.
 export function dynThemeCssVars(record: ThemeRecord | null = null): Record<string, string> {
   ensureDynamicRegistered();
+  record = dynView(record);
   const vars: Record<string, string> = {};
   for (const group of dynThemeGroups()) {
     Object.assign(vars, group.cssVars(groupValue(group, record)));
