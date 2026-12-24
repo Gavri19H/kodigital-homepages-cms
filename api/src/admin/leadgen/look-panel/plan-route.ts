@@ -29,7 +29,7 @@ import { locatePart } from "../looks-copy/save-plan";
 import { partReadBack } from "../../../public/leadgen/look/write-through";
 import type { LeadgenFunnelRow } from "../db-types";
 import { frameVersion, prepareFunnelTheme } from "../frame-handlers";
-import { frameThemeTag, LOOK_VERSION } from "../record-etag";
+import { frameThemeTag, LOOK_VERSION, recordTag } from "../record-etag";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
@@ -261,8 +261,10 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (customStyling !== undefined) {
       if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
       try {
+        // The version of the record this plan was made from: the reply names the text stored in it (customStyling), so the box can tell.
+        const tag = opened ? frameThemeTag(frameVersion(opened.frame_config_json, opened.theme_json))! : await recordTag(current as object);
         reply["requests"] = saveLooks([{ scope, targetId: id, customStyling: customStyling as string | null }],
-          { scope, current, dryRun: true }).requests;
+          { scope, current, dryRun: true }).requests.map(request => ({ ...request, headers: { ...LOOK_VERSION, "If-Match": tag } }));
       } catch (error) {
         return c.json({ error: (error as Error).message }, 400);
       }

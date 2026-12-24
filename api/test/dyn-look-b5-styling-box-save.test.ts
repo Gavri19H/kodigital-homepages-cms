@@ -1,13 +1,17 @@
 // B5, P01-REG-CSSBOX-SAVE: text typed while the custom styling box saves. The late answer said "Saved." over text that isn't stored.
 import { runInNewContext } from "node:vm";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import admin from "../src/admin/router";
 import { customStylingPanelMount } from "../src/admin/leadgen/looks-css/box";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { miniDocument } from "./helpers/mini-dom";
+import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 async function open(scope: "funnel" | "theme" = "funnel") {
   const document = miniDocument('<div id="box"></div>');
   const box = document.getElementById("box")!;
-  let stored: string | null = "a{color:red}", release: () => void = () => {}, fail = false, cut: "" | "lost" | "half" | "half a plan" | "server error" = "", saves = 0, leaving: (event: object) => void = () => {};
+  let stored: string | null = "a{color:red}", release: () => void = () => {}, fail = false, cut: "" | "lost" | "half" | "half a plan" | "empty plan" | "server error" = "", saves = 0, leaving: (event: object) => void = () => {};
   const fetch = vi.fn(async (_url: string, init: { body: string }) => {
     const body = JSON.parse(init.body);
     if ("customStyling" in body) {
@@ -18,6 +22,7 @@ async function open(scope: "funnel" | "theme" = "funnel") {
       const half = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"requ')); c.error(new TypeError("network error")); } }));
       if (cut === "lost") throw new TypeError("Failed to fetch");
       if (cut === "half") return half();
+      if (cut === "empty plan") return new Response("");
       if (cut === "half a plan") return new Response('{"requ');
       if (cut === "server error") return new Response(JSON.stringify({ error: "The server had a problem" }), { status: 500 });
       return new Response(JSON.stringify({ requests: [] }));
@@ -118,7 +123,7 @@ it("the answer is lost: the text stays, the box doesn't say saved, and Save work
   expect(box.status.textContent).toBe("No answer from the server, so it isn't sure that this is stored. Save again.");
 });
 
-it.each(["lost", "half", "half a plan", "server error"] as const)("a save without a good answer (%s): what is stored is unknown, so every text counts as unsaved, the old one too", async how => {
+it.each(["lost", "half", "half a plan", "empty plan", "server error"] as const)("a save without a good answer (%s): what is stored is unknown, so every text counts as unsaved, the old one too", async how => {
   const box = await open();
   box.cutAnswer(how);
   box.type("a{color:blue}");
@@ -134,4 +139,128 @@ it.each(["lost", "half", "half a plan", "server error"] as const)("a save withou
   box.answer();
   await vi.waitFor(() => expect(box.status.textContent).toBe("Saved."));
   expect([box.stored(), box.asks()]).toEqual(["a{color:red}", false]);
+});
+
+it("lost, then refused: what is stored stays unknown", async () => {
+  const box = await open();
+  box.cutAnswer();
+  box.type("a{color:blue}");
+  box.save.click();
+  box.answer();
+  await vi.waitFor(() => expect(box.save.disabled).toBe(false));
+  box.cutAnswer("");
+  box.refuse();
+  box.save.click();
+  await vi.waitFor(() => expect(box.status.textContent).toBe("Saving…"));
+  box.answer();
+  await vi.waitFor(() => expect(box.status.textContent).toBe("Refused by this test"));
+  box.type("a{color:red}");
+  expect(box.asks()).toBe(true);
+});
+
+// Two windows, over the real routes: the box holds ONE text, so the later save used to replace the other's whole text without a word.
+describe.each(["funnel", "theme"] as const)("two windows on the styling of a %s", scope => {
+  const TOLD = "Someone else changed this setting. Save again to use yours.";
+  let db: SqliteDb, bindings: Record<string, any>, targetId = "";
+  /** Runs once, just before a request that writes (PUT or PATCH) leaves. */
+  let between: (() => Promise<unknown>) | null = null, lose = false;
+  const request = async (url: string, init: RequestInit = {}) => admin.request(url, init, bindings as never,
+    { waitUntil() {}, passThroughOnException() {}, props: {}, exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
+  const send = async (method: string, path: string, body: unknown) => {
+    const reply = await request("/api/admin/leadgen" + path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), json = await reply.json() as Record<string, any>;
+    if (!reply.ok) throw new Error(`SETUP (not a red): ${method} ${path} ${reply.status} ${JSON.stringify(json).slice(0, 300)}`);
+    return json;
+  };
+  beforeEach(async () => {
+    between = null; lose = false;
+    db = createDb();
+    const { kv } = makeKvStub();
+    kv.list = async () => ({ keys: [], list_complete: true, cacheStatus: null });
+    bindings = { ...env(db), CACHE: kv };
+    const funnel = (await send("POST", "/quotes", { quote_name: "Styling", activity: "quote_funnel", verticals: ["life"] })).funnels[0].public_id;
+    await markNewerEngine(db, funnel);
+    targetId = scope === "funnel" ? funnel : (await send("POST", "/themes", { name: "Styling", roles: { brand_primary: "#135678", accent: "#356782", page_bg: "#ffffff", card: "#eeeeee", text: "#222222", success: "#117755", error: "#990000" },
+      typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" } })).item.id;
+  });
+  afterEach(() => { db.close(); });
+  const stored = async () => (await send("POST", "/looks/plan", { scope, targetId })).customStyling;
+  async function box() {
+    const document = miniDocument('<div id="box"></div>'), host = document.getElementById("box")!;
+    let leaving: (event: object) => void = () => {};
+    const fetch = async (url: string, init: RequestInit) => {
+      const writes = init.method !== "POST";
+      if (writes && between) { const act = between; between = null; await act(); }
+      const reply = await request(url, init);
+      if (writes && lose) { lose = false; throw new TypeError("Failed to fetch"); }
+      return reply;
+    };
+    runInNewContext(`(function (box, ctx) {${customStylingPanelMount.script}\n})(box, ctx)`,
+      { document, fetch, box: host, window: { addEventListener: (_: string, run: typeof leaving) => { leaving = run; } }, ctx: { scope, targetId, engine: "dyn" } });
+    const details = host.querySelector("details")! as any, area = host.querySelector("textarea")!, save = host.querySelector("button")!, status = host.querySelector('[role="status"]')!;
+    details.open = true;
+    details.fire("toggle");
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    return { area, async save(text?: string) {
+      if (text !== undefined) { area.value = text; area.fire("input"); }
+      save.click();
+      await vi.waitFor(() => expect(save.disabled).toBe(false));
+      return status.textContent;
+    } };
+  }
+
+  it("the second one is told, both texts stay, and its next Save is a decision", async () => {
+    const a = await box(), b = await box();
+    expect(await a.save("a{color:red}")).toBe("Saved.");
+    expect(await b.save("a{color:blue}")).toBe(TOLD);
+    expect([await stored(), b.area.value]).toEqual(["a{color:red}", "a{color:blue}"]);
+    expect(await b.save()).toBe("Saved.");
+    expect(await stored()).toBe("a{color:blue}");
+    expect(await a.save("a{color:green}")).toBe(TOLD);
+    expect(await stored()).toBe("a{color:blue}");
+  });
+  it("told, and the other saves yet another text before the next Save: told again", async () => {
+    const a = await box(), b = await box();
+    await a.save("a{color:red}");
+    expect(await b.save("a{color:blue}")).toBe(TOLD);
+    await a.save("a{color:green}");
+    expect(await b.save()).toBe(TOLD);
+    expect(await stored()).toBe("a{color:green}");
+  });
+  it("the other's save lands between this one's plan and its write: told, nothing replaced", async () => {
+    const a = await box(), b = await box();
+    between = async () => { await a.save("a{color:red}"); };
+    expect(await b.save("a{color:blue}")).toBe(TOLD);
+    expect(await stored()).toBe("a{color:red}");
+  });
+  it("another setting saved in between: this text is stored without a word, the other setting stays", async () => {
+    const b = await box();
+    const looks = { headline: { "text.size": 33 } };
+    between = () => scope === "funnel" ? send("PUT", `/funnels/${targetId}/theme`, { looks }) : send("PATCH", `/themes/${targetId}`, { looks });
+    expect(await b.save("a{color:blue}")).toBe("Saved.");
+    const now = (await send("POST", "/looks/plan", { scope, targetId, role: "headline" })).values;
+    expect([await stored(), now["text.size"]]).toEqual(["a{color:blue}", 33]);
+  });
+  it("the same text in both, or nothing changed: no word", async () => {
+    const a = await box(), b = await box();
+    await a.save("a{color:red}");
+    expect(await b.save("a{color:red}")).toBe("Saved.");
+    expect(await b.save()).toBe("Saved.");
+  });
+  it("the own save was stored but its answer lost: not taken for somebody else's", async () => {
+    const b = await box();
+    lose = true;
+    expect(await b.save("a{color:blue}")).toMatch(/^No answer from the server/);
+    expect(await stored()).toBe("a{color:blue}");
+    expect(await b.save("a{color:green}")).toBe("Saved.");
+    expect(await stored()).toBe("a{color:green}");
+  });
+  it("the answer lost, and somebody else saved since: told", async () => {
+    const b = await box();
+    lose = true;
+    await b.save("a{color:blue}");
+    const a = await box();
+    await a.save("a{color:red}");
+    expect(await b.save("a{color:green}")).toBe(TOLD);
+    expect(await stored()).toBe("a{color:red}");
+  });
 });

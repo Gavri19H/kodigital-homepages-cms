@@ -35,6 +35,7 @@ function read(reply) {
     if (!reply.ok) {
       var refusal = new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
       refusal.refused = reply.status < 500;
+      refusal.stale = reply.status === 412;
       throw refusal;
     }
     return body;
@@ -86,8 +87,9 @@ status.setAttribute('style', 'margin:4px 0');
 box.appendChild(details);
 var loaded = false;
 var stored = ''; // the text of the last good answer: anything else in the box is not saved yet. null = unknown, then every text is
+var seen = '', sent; // the stored text this box last knew of, and a text whose save had no good answer: anything else is somebody else's
 function unsaved() { return loaded && area.value !== stored; }
-window.addEventListener('beforeunload', function (event) { if (unsaved()) { event.preventDefault(); event.returnValue = ''; } });
+if (window.addEventListener) window.addEventListener('beforeunload', function (event) { if (unsaved()) { event.preventDefault(); event.returnValue = ''; } });
 function load() {
   loaded = true;
   status.textContent = 'Loading…';
@@ -97,7 +99,7 @@ function load() {
       save.disabled = true;
       return;
     }
-    area.value = stored = typeof reply.customStyling === 'string' ? reply.customStyling : '';
+    area.value = stored = seen = typeof reply.customStyling === 'string' ? reply.customStyling : '';
     status.textContent = '';
     save.disabled = false;
   }).catch(function (error) {
@@ -111,16 +113,34 @@ save.addEventListener('click', function () {
   var text = String(area.value == null ? '' : area.value);
   save.disabled = true;
   status.textContent = 'Saving…';
-  plan({ customStyling: text.trim() === '' ? null : text })
-    .then(function (reply) { return sendAll((reply && reply.requests) || []); })
+  var tries = 0;
+  function attempt() {
+    return plan({ customStyling: text.trim() === '' ? null : text }).then(function (reply) {
+      if (!reply || !Array.isArray(reply.requests)) throw lost();
+      // The box holds one text: somebody else's newer one is said once, and the next Save knowingly keeps this one.
+      var now = typeof reply.customStyling === 'string' ? reply.customStyling : '';
+      if (Object.prototype.hasOwnProperty.call(reply, 'customStyling') && now !== seen && now !== text && now !== sent) {
+        seen = now;
+        var clash = new Error('Someone else changed this setting. Save again to use yours.');
+        clash.refused = true;
+        throw clash;
+      }
+      return sendAll(reply.requests).catch(function (error) {
+        if (error.stale && tries++ < 3) return attempt(); // saved in between: look again
+        throw error;
+      });
+    });
+  }
+  attempt()
     .then(function () {
       save.disabled = false;
-      stored = text;
+      stored = seen = text;
+      sent = undefined;
       status.textContent = area.value === text ? 'Saved.' : 'Saved, but not what you typed since. Save again to keep it.';
     })
     .catch(function (error) {
       save.disabled = false;
-      if (!error.refused) stored = null;
+      if (!error.refused) { stored = null; sent = text; }
       status.textContent = error.message;
     });
 });`,

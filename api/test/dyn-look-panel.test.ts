@@ -1011,7 +1011,9 @@ describe.skipIf(!hasSqlite)("plan route: custom styling (CR-S9-16)", () => {
     const themeBefore = await savedTheme(f);
     const funnelBefore = storedFunnelTheme(f);
     const saved = await json<Record<string, unknown>>(await plan(f, { scope: "funnel", targetId: f.funnel, customStyling: CSS }), "save");
-    expect(saved["requests"]).toEqual([{ method: "PUT", url: `${API}/funnels/${f.funnel}/theme`, body: { looks: { custom_styling: CSS } } }]);
+    expect(saved["requests"]).toEqual([{ method: "PUT", url: `${API}/funnels/${f.funnel}/theme`, body: { looks: { custom_styling: CSS } },
+      // With the version it was planned on, so a second window's newer text is never replaced without a word (T-TWO).
+      headers: { "X-Look-Version": "1", "If-Match": expect.stringMatching(/^"r-[0-9a-f]{64}"$/) } }]);
     expect(saved["customStyling"]).toBe(null);
     const theme = await json<Record<string, unknown>>(await plan(f, { scope: "theme", targetId: f.themeId, customStyling: null }), "clear");
     expect((theme["requests"] as { method: string }[]).map(r => r.method)).toEqual(["PATCH"]);
