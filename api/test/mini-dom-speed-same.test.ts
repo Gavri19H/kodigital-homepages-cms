@@ -102,8 +102,9 @@ it("keeps scoped matching, direct edits and returned arrays independent", () => 
   const attrs = children[0]!.attrs;
   const before = scope.querySelectorAll("#dup");
   expect(scope.querySelector("section b")).toBe(before[0]);
-  // Legacy behaviour at the element just outside the scope.
-  expect(scope.querySelector("missing b")).toBe(before[0]);
+  // An ancestor outside the scope counts, one that isn't there never does.
+  expect(scope.querySelector("div b")).toBe(before[0]);
+  expect(scope.querySelector("missing b")).toBeNull();
   expect(doc.querySelector("missing b")).toBeNull();
   children.reverse();
   expect(doc.getElementById("dup")).toBe(before[1]);

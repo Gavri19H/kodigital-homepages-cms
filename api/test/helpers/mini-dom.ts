@@ -244,16 +244,16 @@ export class MiniNode {
   }
   // Preorder keeps comma lists in document order, including overlapping matches.
   // Without an output array, return as soon as the first match is found.
-  #search(selector: Selector, scope: MiniNode, out?: MiniNode[]): MiniNode | null {
+  #search(selector: Selector, out?: MiniNode[]): MiniNode | null {
     for (const child of this.#children) {
       if (child.nodeType !== 1 || (child.#attributeBits & selector.bits) !== selector.bits ||
           (child.#valueBits & selector.values) !== selector.values) continue;
-      if (matches(child, selector.chains, scope)) {
+      if (matches(child, selector.chains)) {
         if (!out) return child;
         out.push(child);
       }
       if (child.#children.length) {
-        const hit = child.#search(selector, scope, out);
+        const hit = child.#search(selector, out);
         if (hit) return hit;
       }
     }
@@ -261,11 +261,11 @@ export class MiniNode {
   }
   querySelectorAll(selector: string): MiniNode[] {
     const out: MiniNode[] = [];
-    this.#search(parseSelector(selector), this, out);
+    this.#search(parseSelector(selector), out);
     return out;
   }
   querySelector(selector: string): MiniNode | null {
-    return this.#search(parseSelector(selector), this);
+    return this.#search(parseSelector(selector));
   }
   // Some fixtures define their own id property, independent of attrs.
   // Compare it literally, including empty ids and selector punctuation.
@@ -284,7 +284,7 @@ export class MiniNode {
     const { chains } = parseSelector(selector);
     let n: MiniNode | null = this;
     while (n && n.nodeType === 1) {
-      if (matches(n, chains, null)) return n;
+      if (matches(n, chains)) return n;
       n = n.parentNode;
     }
     return null;
@@ -479,14 +479,15 @@ function parseSelector(selector: string): Selector {
   return parsed;
 }
 
-function matches(n: MiniNode, chains: Simple[][], scope: MiniNode | null): boolean {
+// As in a browser: ancestors count up to the top of the page, also outside the node the search starts from.
+function matches(n: MiniNode, chains: Simple[][]): boolean {
   nextChain: for (const chain of chains) {
     const last = chain[chain.length - 1];
     if (!last || !matchesSimple(n, last)) continue;
     let anc = n.parentNode;
     for (let i = chain.length - 2; i >= 0; i--) {
-      while (anc && anc !== scope?.parentNode && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
-      if (!anc || anc.nodeType !== 1) continue nextChain;
+      while (anc && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
+      if (!anc) continue nextChain;
       anc = anc.parentNode;
     }
     return true;
