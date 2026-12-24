@@ -34,6 +34,7 @@ import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
 import { projectScreenReportNames } from "./dynamic/l12/report-name";
+import { personalLinkParameters } from "./personal-answers";
 import type { FunnelDesign } from "./designs/registry";
 // v2.5 09 §9.2: on the FRAME path the config bakes the EFFECTIVE design
 // (resolveTokens(...).design — same structure, widened leaves) so #lg-config
@@ -1167,6 +1168,13 @@ export function buildPublicConfig(
   // Frame progress alone still leaves this projection unchanged.
   const dynamic = decideEngine({ config, marker }) === "dyn";
   if (dynamic) projectScreenReportNames(config, sectionRows);
+  // A partner's pixel keeps the link parameters that fill no personal answer in the page address (l11/client/page-address.ts).
+  const flow = config.dyn?.quote?.flow as { prefill?: { param: string }[] } | undefined;
+  if (dynamic && flow?.prefill?.length && config.dyn?.quote?.connectors) {
+    const personal = personalLinkParameters(config, resolved);
+    const prefill = flow.prefill.map(row => personal.includes(row.param.toLowerCase()) ? row : { ...row, personal: false });
+    config.dyn = { ...config.dyn, quote: { ...config.dyn.quote, flow: { ...flow, prefill } } };
+  }
   const applyRules = (target: PublicSectionConfig[]) => {
     if (dynamic) {
       applyDynamicSectionRules(target, config.dyn);

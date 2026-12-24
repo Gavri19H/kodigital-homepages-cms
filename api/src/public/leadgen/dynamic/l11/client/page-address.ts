@@ -1,11 +1,11 @@
 import { personalRule } from "../../../personal-address";
 import { reportingUrl } from "./core";
 
-/** The page's address or the one before it, as a partner may have it (S0-0193). The page cannot tell which of its questions are
- *  personal, so it leaves out every link parameter that fills an answer. */
+/** The page's address or the one before it, as a partner may have it (S0-0193). The server marks the link parameters that fill
+ *  no personal answer (config-dto.ts); any other one that fills an answer is left out. */
 export function partnerAddress(address: string): string {
   const flow = JSON.parse(document.getElementById("lg-config")?.textContent || "null")?.dyn?.quote?.flow;
-  return personalRule((flow?.prefill ?? []).map((row: { param: string }) => row.param.toLowerCase())).clean(reportingUrl(address));
+  return personalRule((flow?.prefill ?? []).filter((row: { personal?: boolean }) => row.personal !== false).map((row: { param: string }) => row.param.toLowerCase())).clean(reportingUrl(address));
 }
 
 /** The picks "Page address" and "Came from" read the same way. */
