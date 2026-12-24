@@ -6434,6 +6434,8 @@ export function renderComposedVariantPreview(
     input.vehicle ?? null,
     dynamicPage ? input.siteBranding ?? null : undefined,
     markup,
+    false,
+    input.siteBranding,
   );
 
   if (input.mode === "all") {

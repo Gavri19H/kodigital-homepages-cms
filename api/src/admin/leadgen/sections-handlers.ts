@@ -3141,6 +3141,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // the parts are drawn — the same check the frame preview runs below, without the unsaved draft's own parts. A
   // classic page keeps today's drawing; the canvas (picture_editor) keeps its own rule above.
   if (pageFrame !== null && body["picture_editor"] !== true && framePageDyn) sectionCtx.picture_branding = pageFrame.branding ?? null;
+  else if (pageFrame?.branding) sectionCtx.auto_logo_branding = pageFrame.branding;
   sectionCtx.preview = {
     runtime: frame === null && body["runtime"] === true,
     studio: inspector,

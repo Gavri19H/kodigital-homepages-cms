@@ -92,7 +92,7 @@ const parts: LeadgenComponentNode[] = [
 ];
 
 type Fixture = { theme_json: string | null; frame_config_json: string | null };
-async function shell(render: typeof serveFunnelShell, fixture: Fixture, record: ThemeRecord | null = null) {
+async function shell(render: typeof serveFunnelShell, fixture: Fixture, record: ThemeRecord | null = null, drawn = parts) {
   const ulid = "0".repeat(26);
   const resolved = makeResolved([{ public_id: "lgs_" + ulid, content_version: 1 }]);
   resolved.funnel.public_id = "lgf_" + ulid;
@@ -102,7 +102,7 @@ async function shell(render: typeof serveFunnelShell, fixture: Fixture, record: 
   resolved.funnel.theme_json = fixture.theme_json;
   const section = resolved.sections[0]!.section;
   section.headline_text = "Shape";
-  section.content_json = JSON.stringify({ components: parts });
+  section.content_json = JSON.stringify({ components: drawn });
   const app = new Hono<{ Bindings: Env; Variables: PublicSiteVariables }>();
   app.get("/lg", c => {
     c.set("siteContext", { siteId: "site-1", site_id: "site-1", hostname: "shape.example", status: "active",
@@ -129,7 +129,7 @@ it("uses the shape on rendered parts and preserves explicit field and CardPanel 
     .filter(rule => rule.includes("--lg-dyn-shape-")).map(rule => rule.replace(/^:root\{/, "html{"));
   const body = html.slice(html.indexOf('<div id="lg-funnel-root"'), html.indexOf('<script type="application/json" id="lg-config">'));
   const { visible } = visiblePage([...shapeRules, chrome].join("\n"), "<html>" + body + "</html>");
-  for (const name of ["lg-input", "lg-btn-answer", "lg-card", "lg-image-block-img", "lg-image-block-placeholder", "lg-continue", "lg-card-panel"]) {
+  for (const name of ["lg-input", "lg-btn-answer", "lg-card", "lg-image-block-img", "lg-continue", "lg-card-panel"]) {
     const part = visible.find(({ el }) => el.classes.has(name));
     expect(part?.style.get("border-radius")?.value, name).toBe("23px");
     expect(part?.style.get("border-width")?.value, name).toBe("2px");
@@ -182,8 +182,11 @@ describe("pre-L8a-40 bytes", () => {
 
   it.each([...liveThemes, { id: "null theme", theme_json: null, frame_config_json: null }])(
     "matches the complete visitor HTML and dynamic stylesheet for $id", async fixture => {
-      const before = await shell(originalShell, fixture);
-      const after = await shell(serveFunnelShell, fixture);
+      // Contract O28: a picture nobody chose is no longer drawn for a visitor. Everything else keeps its bytes.
+      const chosen = parts.filter(part => part.question_id !== "placeholder");
+      const before = await shell(originalShell, fixture, null, chosen);
+      const after = await shell(serveFunnelShell, fixture, null, chosen);
+      expect(await shell(serveFunnelShell, fixture)).not.toContain("lg-image-block-placeholder\"");
       expect(after).toContain("/lg/runtime/23.js");
       expect(after).toBe(before);
       const inline = fixture.theme_json === null ? null : JSON.parse(fixture.theme_json);

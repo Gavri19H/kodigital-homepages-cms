@@ -1091,6 +1091,7 @@ export function renderVariantSectionsHtml(
   pictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
   markup?: readonly PageMarkup[],
   dynamicVisitor = false,
+  autoLogoBranding?: LeadgenSectionRenderCtx["auto_logo_branding"],
 ): string {
   const presetDesign = design as FunnelDesign;
   return sections
@@ -1121,6 +1122,7 @@ export function renderVariantSectionsHtml(
       const ctx: LeadgenSectionRenderCtx = {
         ...(dynamicVisitor && { dynamicVisitor, storedComponents: nodes }),
         ...(pictureBranding !== undefined && { picture_branding: pictureBranding }),
+        ...(autoLogoBranding && { auto_logo_branding: autoLogoBranding }),
         headline_text: rs.section.headline_text,
         subheadline_text: rs.section.subheadline_text ?? null,
         continue_mode: rs.section.continue_mode,
@@ -1463,6 +1465,7 @@ function renderFunnelShell(
     pictureEnabled ? resolved.site_branding ?? null : undefined,
     markup,
     dynamicPage,
+    resolved.site_branding,
   );
   const header = drawn.header?.[0]?.section;
   let headerNodes: LeadgenComponentNode[] = [];

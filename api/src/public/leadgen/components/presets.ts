@@ -338,6 +338,8 @@ export interface LeadgenSectionRenderCtx {
   inheritCardInk?: boolean;
   /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
   picture_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
+  /** The older engine's page: its site, for a picture that shows the site's logo. Nothing else reads it. */
+  auto_logo_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
   /** Read-only Studio previews can price a Checkout before the visitor packs run. */
   studio_checkout?: (part: Record<string, unknown>) => string | undefined;
   // §3.4 canonical text — the Section row's headline/subheadline columns. A
@@ -2125,7 +2127,7 @@ function renderCardGrid(
         ? vh.media(c)
         : kind === "image"
         ? imagePending
-          ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>`
+          ? inPlainMediaScope() ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>` : "" // O28
           : !hasImage
           ? iconSlot(emoji ?? c.icon)
           : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, imagePixels, imagePixels, tileSize === undefined ? "height" : "width")}` +
@@ -5441,6 +5443,7 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
   const siteName = siteNameRaw !== undefined && siteNameRaw !== "" ? siteNameRaw : undefined;
   const accent = propStr(node, "accent");
   if (logoRef === undefined && siteName === undefined) {
+    if (!inPlainMediaScope()) return ""; // O28: the box is for the editor and its previews, a visitor sees nothing
     return (
       `<div class="lg-image-block lg-image-block-logo lg-image-block-placeholder"${hydration(node)} data-source="auto_logo" data-placeholder="true"` +
       style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor,
@@ -5478,6 +5481,10 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   // MEDIA_PENDING_REF (it must seed something — logoMediaId is a required field),
   // so "not picked yet" and "empty" are one branch from here on.
   if (url === null || isPendingMediaRef(mediaId)) {
+    // O28: a visitor sees nothing where no picture is chosen. A video of its own needs the box: it is drawn into it (renderAuthoredPicture).
+    const media = (node.props?.dyn as { media?: { kind?: unknown; video?: unknown } } | undefined)?.media;
+    const video = media?.kind === "video" && typeof media.video === "string" && mediaUrl(media.video) !== null;
+    if (!video && !inPlainMediaScope()) return "";
     // v3.1 R3b deliverable 4: an honest labeled placeholder (same token-only
     // treatment as the auto_logo branch above) instead of an invisible box —
     // the operator sees exactly where a chosen image will render.
@@ -5946,10 +5953,11 @@ export function renderHeaderBar(node: ShellLogoNode, design: DefaultFunnelDesign
   const url = mediaUrl(logoMediaId);
   const height = funnelImagePixels(design.headerBar.logoMaxHeight, 32);
   // OWNER RULING (2026-08-11): "not picked yet" (MEDIA_PENDING_REF, what the
-  // studio seeds for a freshly added header) shows a labelled slot; a genuinely
+  // studio seeds for a freshly added header) shows a labelled slot in the editor
+  // and its previews, and nothing to a visitor (O28); a genuinely
   // ABSENT logo still renders nothing at all, exactly as before.
   const logo = isPendingMediaRef(logoMediaId)
-    ? `<span class="lg-image-block-placeholder lg-headerbar-logo-placeholder" data-placeholder="true"` +
+    ? !inPlainMediaScope() ? "" : `<span class="lg-image-block-placeholder lg-headerbar-logo-placeholder" data-placeholder="true"` +
       style({ border: design.input.border, color: design.page.textLightColor }) +
       `>Logo</span>`
     : url !== null
@@ -6338,11 +6346,11 @@ function renderComponentMarkup(
       return renderTextBlock(node, design, state?.ctx);
     case "ImageBlock": {
       const ctx = state?.ctx;
-      if (ctx?.picture_branding === undefined) return renderImageBlock(node, design);
-      const brand = ctx.picture_branding;
+      const brand = ctx?.picture_branding === undefined ? ctx?.auto_logo_branding : ctx.picture_branding;
       const picture = brand && node.props?.source === "auto_logo"
         ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
         : node;
+      if (ctx?.picture_branding === undefined) return renderImageBlock(picture, design);
       const appearance = appearanceStyleEntries(picture, design);
       return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
     }
