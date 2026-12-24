@@ -26,6 +26,7 @@ import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/lea
 import { sha256Hex } from "../../../leadgen/meta-hash";
 import { isFunnelColour } from "../designs/colour";
 import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
+import { lookResetKeeps } from "../dynamic/r6-m02/look-units";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
@@ -150,14 +151,18 @@ function removeLeaf(record: unknown, path: string): void {
   for (const parent of parentsOf(record, segs)) delete parent[segs.at(-1)!];
 }
 /** Part validators refuse empty groups below props.dyn. A theme reference likewise accepts only groups holding
- *  a value beside theme_id. Prune just the cleared path, keeping props.dyn and inline theme groups. */
+ *  a value beside theme_id. Prune just the cleared path, keeping props.dyn, inline theme groups and a group that by
+ *  itself makes the part its kind (an empty props.dyn.icon_list still makes a text a list). */
 function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
   const segs = path.split(".");
   if (scope === "part") {
     if (segs[0] !== "props" || segs[1] !== "dyn") return;
   } else if (!isObj(node) || typeof node.theme_id !== "string") return;
   const keep = scope === "part" ? 2 : 0;
+  const entry = scope === "part" ? lookEntryOf(PART_LOOK_TYPES, node as Obj) : null;
+  const kindGroups = entry ? lookResetKeeps(entry, PART_LOOK_TYPES) : [];
   for (let n = segs.length - 1; n > keep; n--) {
+    if (kindGroups.includes(segs.slice(0, n).join("."))) return;
     const key = segs[n - 1]!;
     for (const parent of parentsOf(node, segs.slice(0, n))) {
       const v = parent[key];
