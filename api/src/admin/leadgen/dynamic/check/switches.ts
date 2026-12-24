@@ -51,7 +51,7 @@ export const returningLink: CheckRule = model => {
 export const ruleNeverMatches: CheckRule = async (model, { db }) => {
   const { results } = await db.prepare(`SELECT r.public_id, r.rule_name, r.rule_type, r.conditions_json, f.funnel_name AS funnel
     FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id
-    WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active' AND r.enabled = 1 AND instr(r.conditions_json, '"dyn:') > 0
+    WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active' AND r.enabled = 1 AND (instr(r.conditions_json, '"dyn:') > 0 OR NOT json_valid(r.conditions_json))
     ORDER BY r.id`).bind(model.quote.id).all<{ public_id: string; rule_name: string | null; rule_type: string; conditions_json: string; funnel: string }>();
   if (!results.length) return [];
   ensureDynamicRegistered();
@@ -59,11 +59,18 @@ export const ruleNeverMatches: CheckRule = async (model, { db }) => {
   const labels = new Map(offered.map(field => [field.internal_field, field.label]));
   const findings: CheckFinding[] = [];
   for (const rule of results) {
-    const { groups } = JSON.parse(rule.conditions_json) as { groups?: unknown };
-    const fields = new Set((Array.isArray(groups) ? groups : []).flatMap(group =>
-      isRecord(group) && typeof group.field === "string" && group.field.startsWith("dyn:") ? [group.field] : []));
     const kind = RELOCATED_RULE_TYPE_LABELS[rule.rule_type];
     const name = `the ${kind ? kind + " " : ""}rule${rule.rule_name ? ` “${rule.rule_name}”` : ""}`;
+    // S0-0151 (3): a check that throws stops the publish.
+    let stored: unknown;
+    try { stored = JSON.parse(rule.conditions_json); } catch {
+      findings.push({ rule: "rule_unreadable", key: `rule_unreadable.${rule.public_id}`, level: "warning",
+        message: `“${rule.funnel}”: ${name} can't be read, so it isn't checked. Set its conditions again and save it.` });
+      continue;
+    }
+    const groups = isRecord(stored) ? stored.groups : undefined;
+    const fields = new Set((Array.isArray(groups) ? groups : []).flatMap(group =>
+      isRecord(group) && typeof group.field === "string" && group.field.startsWith("dyn:") ? [group.field] : []));
     for (const field of fields) {
       const label = labels.get(field);
       findings.push({ rule: "rule_never_matches", key: `rule_never_matches.${rule.public_id}.${field}`, level: "warning",

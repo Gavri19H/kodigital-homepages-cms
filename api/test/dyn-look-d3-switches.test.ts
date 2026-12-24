@@ -72,3 +72,18 @@ it.each([["eligibility", "Eligibility"], ["disqualification", "Disqualification"
     expect(found!.message).toContain(`${name} rule`);
     expect(found!.message).not.toContain("dyn:");
   });
+
+// S0-0151 (3): a check that crashes stops a publish, so stored rule text that can't be read is skipped and named.
+it("skips a rule it can't read, says so and still checks the others", async () => {
+  const rule = (rule_name: string) => t.save("POST", `/variants/${t.variant.public_id}/rules`, { rule_name,
+    rule_type: "eligibility", conditions_json: { groups: [{ field: "dyn:l11:already_customer", op: "eq", value: "true" }] },
+  }, 201);
+  const broken = await rule("Broken");
+  const whole = await rule("Whole");
+  for (const stored of ['{"groups":[{"field":"dyn:l11', '{"groups":', 'null']) {
+    t.sqlite.prepare("UPDATE leadgen_funnel_rules SET conditions_json = ? WHERE public_id = ?").run(stored, broken.public_id);
+    expect(await t.rows("unavailable")).toEqual([]);
+    expect(await t.rows("rule_never_matches")).toEqual([row(`rule_never_matches.${whole.public_id}.dyn:l11:already_customer`, "Whole", "never")]);
+    expect(await t.rows("rule_unreadable")).toEqual(stored === "null" ? [] : [row(`rule_unreadable.${broken.public_id}`, "Broken", "can't be read")]);
+  }
+});
