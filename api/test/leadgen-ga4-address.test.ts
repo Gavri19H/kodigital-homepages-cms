@@ -20,6 +20,32 @@ function head(snippet: string, location: object, referrer = "", more: object = {
 }
 
 describe("S0-0189 the Google tag in the head", () => {
+  /** A visit whose history can move after Google's script was asked for. */
+  function visit(rest: string) {
+    const location = { href: site + rest };
+    const history = { pushState(_state: unknown, _title: string, url?: string) { if (url) location.href = site + url; } };
+    const page = head(ga4HeadSnippet(id), location, "https://search.example/?email=pat%40example.com&q=a", { history });
+    return { ...page, go: (url?: string) => history.pushState({}, "", url), off: () => page.window["ga-disable-" + id],
+      last: () => Array.from(page.window.dataLayer as ArrayLike<unknown>[], args => Array.from(args)).at(-1) };
+  }
+  it("gives the clean address and referrer before config, and again with each later address", () => {
+    const page = visit("?email=pat%40example.com&a=1#top"), page_referrer = "https://search.example/?q=a";
+    expect(page.queued).toEqual([["js", expect.anything()], ["set", { page_location: `${site}?a=1`, page_referrer }], ["config", id]]);
+    page.go("?a=2");
+    expect(page.last()).toEqual(["set", { page_location: `${site}?a=2`, page_referrer }]);
+  });
+  it("stays off while a push repeats the address with personal data, and until old and new address are clean", () => {
+    const page = visit("?email=pat%40example.com");
+    for (const [url, off] of [[undefined, true], [undefined, true], ["?a=2", true], ["?a=3", undefined]] as const) { page.go(url); expect(page.off()).toBe(off); }
+  });
+  it("a visitor who opts out while the tag is off stays opted out", () => {
+    const page = visit("?email=pat%40example.com");
+    page.go();
+    page.window["ga-disable-" + id] = true;
+    for (const url of ["?a=2", "?a=3", "?a=4"]) { page.go(url); expect(page.off()).toBe(true); }
+    page.window["ga-disable-" + id] = false;
+    expect(page.off()).toBe(false);
+  });
   it("is not there without a measurement ID", () => {
     for (const none of [null, "", "  "]) expect(ga4HeadSnippet(none, ["who"])).toBe("");
   });

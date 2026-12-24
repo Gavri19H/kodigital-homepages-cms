@@ -2,10 +2,11 @@
 // says so (analytics/leadgen-enrich.ts), so both hide the same ones.
 import { buildSectionFacts } from "../../analytics/leadgen-enrich";
 import { flattenComponents, type LeadgenComponentNode } from "./components/content-schema";
-import { parseSectionComponents } from "./config-dto";
+import { parseSectionComponents, type LeadgenPublicConfig } from "./config-dto";
 import { answerRefNames } from "./dynamic/l1/answer-key";
 import { readL1Settings, type L1Calc } from "./dynamic/l1/area";
 import { projectPopups } from "./dynamic/l7/popups-model";
+import type { ResolvedFunnelSection } from "./resolver";
 
 const CALC_FIELD = "dyn:l1:calc_";
 export const PERSONAL_READY = ["ready:account_email", "ready:m_email", "ready:m_first_name"];
@@ -84,4 +85,13 @@ export function personalParameters(rows: unknown, values: PersonalValues | null)
 /** The rows stored under Flow > "Fill answers from the link"; unreadable settings fill nothing, on the page too. */
 export function linkRows(flow: string | null): unknown {
   try { return flow && JSON.parse(flow)?.prefill; } catch { return undefined; }
+}
+
+type Screens = readonly ResolvedFunnelSection[];
+
+/** The link parameters of this page, in lower case, that fill a personal answer. */
+export function personalLinkParameters(config: Pick<LeadgenPublicConfig, "dyn">, page: { sections: Screens; popups?: Screens; header?: Screens }): string[] {
+  const rows = (config.dyn?.quote?.flow as { prefill?: unknown[] } | undefined)?.prefill;
+  if (!rows?.length) return [];
+  return personalParameters(rows, personalValues([...page.sections, ...(page.popups ?? []), ...(page.header ?? [])].map(row => row.section), []));
 }

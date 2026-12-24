@@ -257,6 +257,18 @@ it.each([true, false, "true", undefined])("suppresses the legacy Facebook script
   expect(html.includes(dynBase + "first.11111111.js")).toBe(owned !== undefined);
 });
 
+// S0-0201: only a link parameter that fills a personal answer, or one nobody knows, is left out of what Google gets.
+it("tells the Google tag which link parameters fill a personal answer", async () => {
+  seedShell("legacy");
+  registerDynQuoteArea({ lane: "l12", area: "flow", validate: () => [], project: value => value, packs: [] });
+  const mail = { type: "EmailInputQuestion", question_id: "q_reach", question_key: "reach", internal_field: "reach", props: { label: "Mail" } };
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 1").run(JSON.stringify({ components: [yesNo, mail] }));
+  db.prepare("UPDATE leadgen_site_quotes SET settings_overrides_json = ? WHERE site_id = ?").run('{"ga4_measurement_id":"G-TEST"}', siteId);
+  const prefill = [{ param: "Who", question: "answer:reach" }, { param: "utm_campaign", question: "answer:f" }, { param: "old", question: "answer:gone" }];
+  db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (1, 'flow', ?)").run(JSON.stringify({ v: 1, prefill }));
+  expect(await pristineShell("legacy")).toContain('(["who","old"]).clean,gtag');
+});
+
 it("merges escaped, allowlisted attributes on the part itself before the first paint", async () => {
   seedShell("legacy");
   const base = { lane: "f" as const, validate: () => [], project: (value: unknown) => value, packs: [] };
