@@ -22510,7 +22510,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (dirty${inspector ? " || typingHere" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;

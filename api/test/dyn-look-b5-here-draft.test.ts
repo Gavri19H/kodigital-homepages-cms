@@ -71,6 +71,9 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     const at = (await save.boundingBox())!;
     const under = () => editor.page.evaluate(([x, y]) => (globalThis as any).document.elementFromPoint(x, y)?.closest("button")?.id, [at.x + at.width / 2, at.y + at.height / 2] as const);
     const plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
+    // Everything in the panel but the row's dot and Reset (S0 4151), with its status line.
+    const drawn = () => panel().evaluate((el: any) => { const copy = el.cloneNode(true); copy.querySelectorAll("[data-here-dot],[data-look-reset]").forEach((x: any) => x.remove()); return copy.innerHTML as string; });
+    const before = await drawn(), said = await panel().locator("[data-look-status]").textContent();
     expect(await save.isEnabled(), "the first press must reach Save").toBe(true);
     await editor.page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
     await editor.page.mouse.down();
@@ -78,6 +81,8 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     // The Save that is left stands in the top bar: it stays where it was, and nothing is worked out or redrawn until it is let go.
     expect([await save.boundingBox(), await under(), plans().length]).toEqual([at, "lg-section-save", 0]);
     expect([await save.isEnabled(), patches().length]).toEqual([true, 0]);
+    expect(await drawn() === before, "nothing but the dot and Reset changed under the pointer").toBe(true);
+    expect([await panel().locator("[data-look-status]").textContent(), await editor.page.evaluate(() => (globalThis as any).document.activeElement?.id)]).toEqual([said, "lg-section-save"]);
     const loaded = editor.page.waitForEvent("load"), all = editor.page.locator("[data-insp-save-all]");
     await editor.page.mouse.up();
     if (await Promise.race([loaded.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
@@ -181,6 +186,8 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await open();
     await type("25");
     await expect.poll(saveOn).toBe(true);
+    const opened = await editor.page.evaluate(async url => (await fetch(url)).headers.get("etag"), `/api/admin/leadgen/sections/${editor.ids.sections[PART]}`);
+    expect(opened).toMatch(/^"s-[0-9a-f.]+"$/);
     const other = editor.part(PART); other.props = { ...other.props, dyn: { ...other.props?.dyn } }; other.look = { [ROLE]: { [KEY]: 19 } };
     editor.setPart(PART, other);
     const sent = editor.page.waitForResponse(res => res.request().method() === "PATCH");
@@ -188,7 +195,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     const all = editor.page.locator("[data-insp-save-all]");
     if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
     const reply = await sent;
-    expect([reply.status(), !!reply.request().headers()["if-match"]]).toEqual([412, true]);
+    expect([reply.status(), reply.request().headers()["if-match"]]).toEqual([412, opened]);
     await editor.page.locator("#lg-section-error").filter({ hasText: SECTION_CHANGED_MESSAGE }).waitFor();
     expect([stored(), await box().inputValue()]).toEqual([19, "25"]);
   }, 90_000);
@@ -200,6 +207,8 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await expect.poll(saveOn).toBe(true);
     await type(was);
     await expect.poll(saveOn).toBe(false);
+    await editor.page.locator("#lg-section-save").evaluate((el: any) => el.click());
+    await editor.page.waitForTimeout(300);
     expect([stored(), editor.writes.filter(w => w.method === "PATCH" || JSON.parse(w.body || "{}").changes)]).toEqual([undefined, []]);
   }, 90_000);
 
@@ -257,5 +266,145 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await expect.poll(saveOn).toBe(true);
     await editor.page.goto("https://studio.test/admin/leadgen/sections").catch(() => {});
     expect([asked, patches()]).toEqual([["beforeunload"], []]);
+  }, 90_000);
+
+  // C-0100, S0 4166. All 15 orders of actions run without a browser in dyn-look-s6-here-studio; here the ones that lost work, by hand.
+  const act = (name: string) => editor.page.locator(`[data-studio-act="${name}"]`).first().evaluate((el: any) => el.click());
+  const rows = () => editor.page.locator("[data-outline-qid]").count();
+  const press = () => editor.page.locator("#lg-section-save").click();
+  const refusedSave = () => editor.page.locator("#lg-section-error").filter({ hasText: /^Different here: / }).waitFor();
+  describe.each(["slow", "broken"])("server %s", server => {
+    let answer = () => {};
+    const cut = async () => {
+      const open = new Promise<void>(done => { answer = done; });
+      await editor.page.route("**/looks/plan", async route => {
+        if (!JSON.parse(route.request().postData() ?? "{}").changes) return route.fallback();
+        if (server === "broken") return route.abort();
+        await open;
+        return route.fallback();
+      });
+    };
+    const mend = async () => { answer(); await editor.page.unroute("**/looks/plan"); };
+    /** Stopped with its reason, or waiting and saying so; stored once the server answers again. */
+    const storedAtLast = async (value: number) => {
+      if (server === "broken") {
+        await press(); await refusedSave();
+        expect([await box().inputValue(), stored(), patches()]).toEqual([String(value), undefined, []]);
+        await mend();
+        await editor.save();
+      } else {
+        const loaded = editor.page.waitForEvent("load"), all = editor.page.locator("[data-insp-save-all]");
+        await press();
+        await editor.page.locator("[data-insp-save-status]").filter({ hasText: /^Waiting for Different here: .+…$/ }).waitFor();
+        expect([stored(), patches()]).toEqual([undefined, []]);
+        await mend();
+        if (await Promise.race([loaded.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
+        await loaded;
+      }
+      expect(stored()).toBe(value);
+    };
+
+    it("a value here, another part changed, Undo: only that change goes, the value stays and is stored", async () => {
+      await open(); await cut();
+      await type("28");
+      await pickPart("last");
+      const was = await rows();
+      await act("duplicate");
+      await expect.poll(rows).toBe(was + 1);
+      await act("undo");
+      await expect.poll(rows).toBe(was);
+      await editor.page.locator(`[data-outline-qid="${editor.part(PART).question_id}"] [data-outline-row]`).first().evaluate((el: any) => el.click());
+      await editor.tab("Style");
+      await expect.poll(() => box().inputValue()).toBe("28");
+      await storedAtLast(28);
+    }, 90_000);
+
+    it("a value here, the part deleted, Undo in the notice: the part is back with its value", async () => {
+      await open(); await cut();
+      await type("28");
+      const was = await rows();
+      await act("delete");
+      await expect.poll(rows).toBe(was - 1);
+      if (server === "slow") { answer(); await editor.page.waitForTimeout(300); }
+      await editor.page.locator("[data-studio-undo-toast] button").click();
+      await expect.poll(rows).toBe(was);
+      await editor.page.locator(`[data-outline-qid="${editor.part(PART).question_id}"] [data-outline-row]`).first().evaluate((el: any) => el.click());
+      await editor.tab("Style");
+      await expect.poll(() => box().inputValue()).toBe("28");
+      if (server === "slow") { await mend(); await editor.save(); expect(stored()).toBe(28); } else await storedAtLast(28);
+    }, 90_000);
+
+    it("a value here, another part and back at once: the field shows the value, before and after the answer", async () => {
+      await open(); await cut();
+      await type("28");
+      await pickPart("last");
+      await editor.page.locator(`[data-outline-qid="${editor.part(PART).question_id}"] [data-outline-row]`).first().evaluate((el: any) => el.click());
+      await editor.tab("Style");
+      await expect.poll(() => box().inputValue()).toBe("28");
+      await storedAtLast(28);
+      await editor.open(PART, width); await editor.tab("Style"); await ready();
+      expect(await box().inputValue()).toBe("28");
+    }, 90_000);
+
+    it("a stopped or waiting value taken back: the red sentence goes and there is nothing to save", async () => {
+      await open(); await cut();
+      const was = await box().inputValue();
+      await type("28");
+      if (server === "broken") { await press(); await refusedSave(); }
+      await act("undo");
+      await expect.poll(() => box().inputValue()).toBe(was);
+      await mend();
+      await editor.page.waitForTimeout(400);
+      expect([await box().inputValue(), stored(), patches(), await editor.page.locator("#lg-section-error").textContent()]).toEqual([was, undefined, [], ""]);
+    }, 90_000);
+  });
+
+  it("a server that never answers: Save gives up after a time, says so and keeps the value", async () => {
+    await open();
+    await editor.page.route("**/looks/plan", route => { if (!JSON.parse(route.request().postData() ?? "{}").changes) return route.fallback(); });
+    await type("28");
+    await press();
+    await editor.page.locator("#lg-section-error").filter({ hasText: "The server gives no answer. Check your connection, then press Save again." }).waitFor({ timeout: 40_000 });
+    expect([await box().inputValue(), await saveOn(), patches()]).toEqual(["28", true, []]);
+    await editor.page.unroute("**/looks/plan");
+    await editor.save();
+    expect(stored()).toBe(28);
+  }, 120_000);
+
+  it("half a colour is named beside the field, kept, stops Save and is asked about when leaving", async () => {
+    await open();
+    const hex = panel().locator('[data-look-key="text.colour"] input[aria-label="Hex colour"]').first();
+    if (!await hex.isVisible()) await panel().locator('[data-look-tab-toggle="text"]').evaluate((el: any) => el.click());
+    await hex.fill("#12");
+    await expect.poll(saveOn).toBe(true);
+    await hex.blur();
+    await panel().locator("[data-look-status]").filter({ hasText: /colour/i }).waitFor();
+    await press(); await refusedSave();
+    expect([await hex.inputValue(), patches()]).toEqual(["#12", []]);
+    await hex.fill("#123456"); await hex.blur();
+    await editor.save();
+    expect(editor.part(PART).look?.[ROLE]?.["text.colour"]).toBe("#123456"); // the rest of the band it wears is written out beside it
+    await open();
+    await hex.fill("#12"); await hex.blur();
+    await editor.page.goto("https://studio.test/admin/leadgen/sections").catch(() => {});
+    expect([asked, patches()]).toEqual([["beforeunload"], []]);
+  }, 120_000);
+
+  it.each(["a list's pick", "a move without a button"])("a press whose release is swallowed ends with %s", async how => {
+    await open();
+    const fire = (name: string, on: string) => editor.page.locator(on).first().evaluate((el: any, type) => {
+      const win = el.ownerDocument.defaultView;
+      el.dispatchEvent(type === "change" ? new win.Event(type, { bubbles: true }) : new win.PointerEvent(type, { bubbles: true, buttons: type === "pointerdown" ? 1 : 0 }));
+    }, name);
+    const sent = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes).length;
+    if (!await box().isVisible()) await panel().locator('[data-look-tab-toggle="text"]').evaluate((el: any) => el.click());
+    await fire("pointerdown", "#lg-section-save");
+    await box().evaluate((el: any) => { el.value = "28"; el.dispatchEvent(new el.ownerDocument.defaultView.Event("input", { bubbles: true })); el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); });
+    await editor.page.waitForTimeout(300);
+    expect(sent()).toBe(0);
+    if (how === "a list's pick") await fire("change", "select:visible"); else await fire("pointermove", "body");
+    await expect.poll(sent).toBe(1);
+    await editor.save();
+    expect(stored()).toBe(28);
   }, 90_000);
 });

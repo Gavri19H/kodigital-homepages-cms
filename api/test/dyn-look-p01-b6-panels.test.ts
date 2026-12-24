@@ -210,7 +210,18 @@ it.each(widths)("B6 · %i px · Button saves the fill, explains the border refus
 it.each(widths)("B6 · %i px · Different here keeps the headline size for correction, and Save says why it stops", async width => {
   const panel = await openPanel("part", width);
   const colour = { "text.colour": "#7A2E9B" };
-  await panel.edit({ ...colour, "text.size": 999 });
+  // Every line that can say "Saved.", also one that stands there only for a moment.
+  const said = await panel.page.evaluateHandle(() => {
+    const doc = (globalThis as any).document, seen: string[] = [];
+    new (globalThis as any).MutationObserver(() => {
+      for (const line of doc.querySelectorAll('[data-studio-module="different-here"] [data-look-status], [data-insp-save-status], #lg-section-error')) seen.push(line.textContent ?? "");
+    }).observe(doc.body, { childList: true, characterData: true, subtree: true });
+    return seen;
+  });
+  await panel.edit(colour);
+  await expect.poll(() => panel.plans.length).toBe(1);
+  await expect.poll(() => panel.status.textContent()).toBe("");
+  await panel.edit({ "text.size": 999 });
   await panel.status.filter({ hasText: /size/i }).waitFor({ state: "visible" });
   await panel.page.locator("#lg-section-save").click();
   await panel.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor({ state: "visible" });
@@ -219,10 +230,18 @@ it.each(widths)("B6 · %i px · Different here keeps the headline size for corre
   expect(await panel.status.innerText()).toBe(reasons);
   expect((await panel.page.locator("#lg-section-error").innerText()).endsWith(": " + reasons)).toBe(true);
   await panel.retained({ "text.size": 999 }, panel.page.locator("#lg-section-save"));
+  // When typed, and once more at Save: only what is refused goes again.
+  const sent = () => panel.plans.map(p => [p.sent.changes, p.status, (p.reply.refused ?? []).map(r => r.key)]);
+  const refusal = [{ "text.size": 999 }, 400, ["text.size"]], stopped = [[colour, 200, []], refusal, refusal];
+  expect(sent()).toEqual(stopped);
+  for (const plan of panel.plans) expect(plan.sent).toMatchObject({ scope: "part", targetId: SEC.a, role: "headline" });
+  expect(await said.evaluate(lines => lines.filter(line => /^Saved/.test(line)))).toEqual([]);
   await panel.edit({ "text.size": 28 });
   await saveSection(panel.page);
   await panel.page.locator("[data-insp-save-status]").filter({ hasText: /^Saved\.$/ }).waitFor({ state: "visible" });
   expect(await panel.stored()).toEqual({ ...colour, "text.size": 28 });
+  expect(sent()).toEqual([...stopped, [{ "text.size": 28 }, 200, []]]);
+  expect(panel.writes).toEqual([{ path: api + "/sections/" + SEC.a, status: 200, values: { ...colour, "text.size": 28 } }]);
 }, 60_000);
 
 it.each(widths)("B6 · %i px · Button shows both reasons in reply order and an unchanged retry sends both refused settings only", async width => {
