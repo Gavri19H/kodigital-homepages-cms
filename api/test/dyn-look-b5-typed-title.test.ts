@@ -44,7 +44,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       continue_mode: "button", content_json: { components: [
         { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" },
         { type: "TextBlock", question_id: "q_text", props: { text: "Saved text" }, look: { body_text: { "text.size": 23 } } },
-        { type: "ButtonAnswerGroup", question_id: "q_pick", question_key: "pick", internal_field: "pick", choices: [{ label: "One", value: "one" }, { label: "Two", value: "two" }] },
+        { type: "ButtonAnswerGroup", question_id: "q_pick", question_key: "pick", internal_field: "pick", choices: [{ label: "One", value: "one", analytics_id: "one" }, { label: "Two", value: "two", analytics_id: "two" }] },
         { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }] } });
     screen = here.public_id;
     const quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "quote_funnel", verticals: ["finance"], status: "active" });
