@@ -23,55 +23,98 @@
 // rejection and dropped the ENTIRE overrides patch at render time.
 //
 // E10/E11 — the producer side of this boundary is REAL: the override key and
-// its payload shape are extracted from the shipped admin editor source (the
-// "A/B this theme" / apply-with-override writers), never hand-typed here. The
-// consumer side is the real validator plus the real serve-side frame
+// its payload shape come from the shipped admin editor source (the "A/B this
+// theme" / apply-with-override requests) and from what the real admin routes
+// store for them, never hand-typed here. The consumer side is the real validator plus the real serve-side frame
 // resolver.
 
-import { describe, it, expect } from "vitest";
+import { afterAll, beforeAll, describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import admin from "../src/admin/router";
 import { validateFrameConfig } from "../src/public/leadgen/designs/frames";
 import { resolveEffectiveFrameOnly } from "../src/public/leadgen/resolver";
 import { winningThemeId } from "../src/public/leadgen/designs/theme";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRODUCER_SRC = join(HERE, "..", "src", "admin", "leadgen", "quotes-tabs", "funnel.ts");
 const VERSION_SRC = join(HERE, "..", "src", "admin", "leadgen", "quotes-tabs", "theme-preset-resolve.ts");
 
-// The REAL producer: the admin editor's per-arm theme writers. Both the
-// "A/B this theme" one-click and the apply-with-override patch build the SAME
-// payload. The override key is READ OUT of that source rather than asserted
-// from memory, so if the product ever renames it this test follows the
-// product instead of silently guarding a stale name.
-function producedOverrideKey(): string {
-  const src = readFileSync(PRODUCER_SRC, "utf8");
-  const writes = [...src.matchAll(/frame_overrides_json(?:\s*=|:)\s*\{\s*([a-z_]+)\s*:/g)].map(
-    (m) => m[1] as string,
-  );
-  // Applying to one version keeps what the version already has beside the theme.
-  const version = readFileSync(VERSION_SRC, "utf8");
-  expect(version).toContain("function versionSave(overrides) { return { frame_overrides_json: overrides }; }");
-  writes.push(...[...version.matchAll(/versionSave\(Object\.assign\(\{\}, before, \{ ([a-z_]+): /g)].map((m) => m[1] as string));
-  // Both known write sites must be present — if the editor stops writing a
-  // per-arm theme override at all, this fixture is no longer real.
-  expect(writes.length).toBeGreaterThanOrEqual(2);
-  expect(new Set(writes).size).toBe(1);
-  return writes[0] as string;
+// The REAL producers, both of them. "A/B this theme" names a theme in its one
+// request and the SERVER writes the new version's column (forkVariant); applying
+// a theme to one version sends the column's content itself. The key each request
+// uses is READ OUT of the shipped editor source, the request goes through the
+// real admin route, and what is judged below is what the database then holds.
+const THEME = {
+  name: "Harbour theme",
+  roles: { brand_primary: "#B00020", accent: "#B00020", page_bg: "#FDE8E8", card: "#EEEEEE", text: "#222222", success: "#4ADE80", error: "#E8604A" },
+  typography: { headline_font: "Poppins", body_font: "Poppins", base_px: 16 },
+  controls: { field_height: "large", button_size: "l", corners: "rounded" },
+};
+let db: SqliteDb;
+let themeId: string;
+let stored: { arm: string | null; version: string | null; source: string | null };
+
+function onlyKey(file: string, pattern: RegExp): string {
+  const keys = [...readFileSync(file, "utf8").matchAll(pattern)].map((m) => m[1] as string);
+  expect(keys, String(pattern)).toHaveLength(1);
+  return keys[0] as string;
 }
 
-// A stored column exactly as the product wrote it during the live drive above.
+beforeAll(async () => {
+  db = createDb();
+  const { kv, store } = makeKvStub();
+  kv.list = async ({ prefix } = {}) => ({ keys: [...store.keys()].filter((n) => n.startsWith(prefix ?? "")).map((name) => ({ name })), list_complete: true, cacheStatus: null });
+  const bindings = { ...env(db), CACHE: kv };
+  const send = async (method: string, path: string, body: unknown): Promise<any> => {
+    const later: Promise<unknown>[] = [];
+    const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, bindings, {
+      waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
+      exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } },
+    } as never);
+    await Promise.all(later);
+    const text = await res.text();
+    expect(res.ok, `${method} ${path}: ${res.status} ${text.slice(0, 300)}`).toBe(true);
+    return JSON.parse(text);
+  };
+  const column = (publicId: string) => (db.prepare("SELECT frame_overrides_json AS doc FROM leadgen_funnel_variants WHERE public_id = ?").get(publicId) as { doc: string | null }).doc;
+
+  addSite(db, "main", "Main", "finance");
+  themeId = (await send("POST", "/themes", THEME)).item.id;
+  const quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "quote_funnel", verticals: ["finance"], status: "active" });
+  const source = quote.funnels[0].variants[0].public_id as string;
+
+  const armKey = onlyKey(PRODUCER_SRC, /addArm\(saveTargetVariantPublicId\(\), \{ share_bp: split, start: true, ([a-z_]+): themeId \}\)/g);
+  await send("POST", `/variants/${source}/fork`, { arm: { share_bp: 5000, start: true, [armKey]: themeId } });
+  const made = db.prepare("SELECT public_id AS id FROM leadgen_funnel_variants WHERE public_id <> ?").all(source) as { id: string }[];
+  expect(made).toHaveLength(1);
+  const arm = column(made[0]!.id);
+  const untouched = column(source);
+
+  // Applying to one version keeps what the version already has beside the theme.
+  expect(readFileSync(VERSION_SRC, "utf8")).toContain("function versionSave(overrides) { return { frame_overrides_json: overrides }; }");
+  const versionKey = onlyKey(VERSION_SRC, /versionSave\(Object\.assign\(\{\}, before, \{ ([a-z_]+): /g);
+  await send("PUT", `/variants/${source}`, { frame_overrides_json: { [versionKey]: themeId } });
+  stored = { arm, version: column(source), source: untouched };
+});
+afterAll(() => db?.close());
+
+// The stored column exactly as the product wrote it, with `extra` riding along.
 function producedOverridesColumn(extra: Record<string, unknown> = {}): string {
-  return JSON.stringify({ [producedOverrideKey()]: "thm_p8-repro", ...extra });
+  return JSON.stringify({ ...(JSON.parse(stored.arm!) as Record<string, unknown>), ...extra });
 }
 
 const UNRECOGNISED = /isn't a recognised frame setting/;
 
 describe("P8-1 F8 — frame_overrides_json.theme_id (v3.1 §10.1) is one contract, not two", () => {
-  it("the real editor writes the per-arm theme override as frame_overrides_json.theme_id", () => {
-    expect(producedOverrideKey()).toBe("theme_id");
+  it("both real writes store the per-arm theme override as frame_overrides_json.theme_id", () => {
+    expect(stored.source).toBeNull(); // the new version's theme is not its source's
+    expect(JSON.parse(stored.arm!)).toEqual({ theme_id: themeId });
+    expect(JSON.parse(stored.version!)).toEqual({ theme_id: themeId });
   });
 
   it("the reader split the preflight/resolver use accepts what the product stored — no problem, no false blocker", () => {
@@ -132,6 +175,6 @@ describe("P8-1 F8 — frame_overrides_json.theme_id (v3.1 §10.1) is one contrac
 
   it("the theme layer still resolves the stored reference (the feature actually runs)", () => {
     const parsed = JSON.parse(producedOverridesColumn()) as Record<string, unknown>;
-    expect(winningThemeId({ theme_id: "thm_funnel_default" }, parsed)).toBe("thm_p8-repro");
+    expect(winningThemeId({ theme_id: "thm_funnel_default" }, parsed)).toBe(themeId);
   });
 });

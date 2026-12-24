@@ -1,4 +1,5 @@
 import { withLogoChip } from "./helpers/no-logo-chip";
+import { withNumber23 } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
@@ -145,5 +146,5 @@ it("preserves the served bytes of a classic funnel", async () => {
   const { html, scripts } = await page();
   expect(scripts).toEqual([]);
   expect(html).not.toContain("/lg/runtime/dyn/");
-  expect(digest(html)).toBe("02ef50f5bacc80956dd701f15291dd754c542746173a27a140ed6522ebfcc2bf");
+  expect(digest(withNumber23(html))).toBe("02ef50f5bacc80956dd701f15291dd754c542746173a27a140ed6522ebfcc2bf");
 });

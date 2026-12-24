@@ -67,7 +67,7 @@ describe.skipIf(!hasSqlite).each(PLACES)("the look panel in the %s", place => {
       const tab = panel.locator(`[data-look-tab-toggle="${group}"]`);
       if (!await tab.count()) continue;
       await tab.click();
-      const seen = await panel.evaluate((root: any) => {
+      const seen = await panel.evaluate((root: any, { style, phone }) => {
         const win = globalThis as any, bad: string[] = [], lefts = new Set<number>(), edge = root.getBoundingClientRect().right + 1;
         const drawn = (el: any) => el && el.getClientRects().length > 0;
         for (const row of root.querySelectorAll("[data-look-tab-body]:not([hidden]) > :is([data-look-key], [data-look-preset])")) {
@@ -81,13 +81,18 @@ describe.skipIf(!hasSqlite).each(PLACES)("the look panel in the %s", place => {
           if (desk && desk.width > 30) bad.push(said + ": a wide desktop switch");
           if (desk && drawn(field) && !chips && desk.top > top.bottom) bad.push(said + ": the desktop switch stands below the field");
         }
-        const save = root.querySelector("[data-look-save]");
+        // The Style tab has no Save of its own: the section's Save in the top bar stores it. On a phone that bar has scrolled
+        // away while the panel is open, so there it is measured where the person scrolls to it.
+        const own = root.querySelector("[data-look-save]"), save = own || win.document.getElementById("lg-section-save");
+        if (!!own === style) bad.push(style ? "a second Save in the panel" : "no Save in the panel");
         root.scrollIntoView({ block: "start" });
+        if (style && phone) save.scrollIntoView({ block: "nearest" });
         const at = save.getBoundingClientRect();
+        if (!drawn(save) || at.left < 0 || at.right > win.innerWidth + 1) bad.push("Save is not drawn on the screen");
         if (at.bottom > win.innerHeight + 1 || at.top < 0) bad.push("Save is out of reach");
         if (root.scrollWidth > root.clientWidth + 1) bad.push("the panel scrolls sideways");
         return { bad, columns: lefts.size };
-      });
+      }, { style: place === "Style tab", phone: width === 390 });
       wrong.push(...seen.bad.map(text => group + " · " + text));
       columns = Math.max(columns, seen.columns);
       if (PICTURES) await page.screenshot({ path: `${PICTURES}/${place.replace(/ /g, "-").toLowerCase()}-${width}-${group}.png` });

@@ -10,13 +10,15 @@ import { serveFunnelShell } from "../src/public/leadgen/serve";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 
 // Exercise the real drawers before these catalogue rows are filled. Only the mapping data is replaced.
+// The real card-shadow row stays: the panel reads its steps while it loads. No sample here uses its role or keys.
 vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
+  const real = await original();
   function row(role: string, key: string, binding: MapBinding, options: MapRow["options"] = {}): MapRow {
     return { control: `${role}/${key}`, entry: binding.owner === "frame" ? "theme-progress" : "part-choice",
       binding, role, kind: "look", look_kind: Object.keys(options).length ? "preset" : "value", look: [key],
       options, desktop: false, why: "", owner: "S2" };
   }
-  return { ...await original(), MAP_ROWS: [
+  return { ...real, MAP_ROWS: [
     row("slot", "place.row", { owner: "part", path: "", owns: ["layout.row"], valueMap: [] },
       { pair: { "place.row": "with_next" }, single: { "place.row": "own" } }),
     row("progress_row", "place.region", { owner: "frame", path: "progress.position", valueMap: [] }),
@@ -29,6 +31,7 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
     ] }, { tall_cards: { "place.variant": "cards" }, pills: { "place.variant": "pills" } }),
     row("answer_card", "state.picked.marker", { owner: "part", path: "props.selected_marker", valueMap: [] },
       { mark: { "state.picked.marker": "tick" }, wash: { "state.picked.marker": "fill" } }),
+    ...real.MAP_ROWS.filter(r => r.control === "part-card/style/shadow"),
   ] };
 });
 
