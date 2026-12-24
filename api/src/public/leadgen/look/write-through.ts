@@ -24,6 +24,7 @@ import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_ME
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
+import { releasedInFields } from "./released";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -402,7 +403,8 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
   let out: Obj | undefined;
   const runs = groups(content, rows);
   for (const [node, nodePath] of walk(componentsOf(content))) {
-    let shown = isObj(node.look) ? readBack(node, partLookRows(node, rows), node.look) : node;
+    const own = releasedInFields(node);
+    let shown = isObj(own.look) ? readBack(own, partLookRows(own, rows), own.look) : own;
     const run = runs.get(node.question_id);
     if (run?.shown) {
       shown = setPath(structuredClone(shown), "layout.row", run.shown);
