@@ -10,8 +10,6 @@ import type { LeadgenComponentNode } from "../src/public/leadgen/components/cont
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
-import { pictureHooks } from "../src/public/leadgen/dynamic/l3/client/picture";
-import { scratchHooks } from "../src/public/leadgen/dynamic/l3/client/scratch";
 import { serveFunnelShell } from "../src/public/leadgen/serve";
 import type { PublicSiteVariables } from "../src/public/middleware";
 import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
@@ -90,7 +88,14 @@ it("a video without a first picture is drawn, without the word Image", () => {
 
 describe("a container that takes its first picture, and nobody chose that one", () => {
   const prize: LeadgenComponentNode = { type: "ImageBlock", question_id: "prize", props: { source: "media", logoMediaId: "prize.png", alt: "Prize" } };
-  const decorate = (dyn: object, hooks: typeof scratchHooks, ...first: LeadgenComponentNode[]) => {
+  // Browser code: loaded like this it stays out of the server's type check.
+  type Hooks = { decorateComponent(comp: object, el: MiniNode): void };
+  let pictureHooks: Hooks, scratchHooks: Hooks;
+  beforeAll(async () => {
+    ({ pictureHooks } = await vi.importActual<{ pictureHooks: Hooks }>("../src/public/leadgen/dynamic/l3/client/picture"));
+    ({ scratchHooks } = await vi.importActual<{ scratchHooks: Hooks }>("../src/public/leadgen/dynamic/l3/client/scratch"));
+  });
+  const decorate = (dyn: object, hooks: Hooks, ...first: LeadgenComponentNode[]) => {
     const document = miniDocument(`<html><head></head><body>${visitor([{ type: "Stack", question_id: "holder", props: { dyn }, children: [...first, prize, words] } as LeadgenComponentNode])}</body></html>`);
     if (first.some(node => (node as { closed?: true }).closed)) document.querySelector('[data-question-id="chosen"]')!.hidden = true; // its condition is off
     const mount = (el: MiniNode) => Object.defineProperty(el, "parentElement", { get: () => el.parentNode, configurable: true });
