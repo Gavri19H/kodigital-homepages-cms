@@ -10,6 +10,20 @@ import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite
 type Obj = Record<string, any>;
 const API = "/api/admin/leadgen";
 const field = (path: string) => ({ path, name: path.split(".").at(-1)!, type: "string", source: "answer" });
+/** D1 refuses a LIKE or GLOB pattern over 50 bytes; the test's own database doesn't. No name is looked for with one here. */
+const likeD1 = (bindings: ReturnType<typeof env>, seen: string[]) => {
+  const prepare = bindings.DB.prepare.bind(bindings.DB);
+  bindings.DB.prepare = ((sql: string) => {
+    seen.push(sql);
+    const statement = prepare(sql), bind = statement.bind.bind(statement);
+    statement.bind = (...values: unknown[]) => {
+      if (/\b(LIKE|GLOB)\b/i.test(sql) && values.some(value => typeof value === "string" && /[%*]/.test(value) && new TextEncoder().encode(value).length > 50)) throw new Error("D1_ERROR: LIKE or GLOB pattern too complex: SQLITE_ERROR");
+      return bind(...values);
+    };
+    return statement;
+  }) as never;
+  return bindings;
+};
 const list = (...paths: string[]) => ({ version: 1, root: { type: "object", children: paths.map(field) } });
 const OLD = list("lead.zip", "lead.city", "state"), NEW = list("person.zip", "person.city", "region");
 const RENAMES = [{ from: "lead", to: "person" }, { from: "state", to: "region" }];
@@ -27,6 +41,17 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
   const all = () => ({ versions: rows("SELECT * FROM leadgen_offer_payload_schemas ORDER BY id"), links: rows("SELECT * FROM leadgen_section_answer_maps ORDER BY id"), offers: rows("SELECT * FROM leadgen_offers ORDER BY id") });
   const paths = () => all().links.map(link => link.offer_payload_field_path);
   const used = () => (rows("SELECT s.version, s.schema_json FROM leadgen_offers o JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id")[0] ?? { version: 0 }) as Obj;
+  /** A question of its own for each field: its link carries the first name of the field as the question's name. */
+  const linkTo = (...fields: string[]) => {
+    const { id, public_id } = rows("SELECT id, public_id FROM leadgen_offer_payload_schemas ORDER BY id DESC")[0]!, offerId = rows("SELECT id FROM leadgen_offers")[0]!.id;
+    db.prepare("DELETE FROM leadgen_section_answer_maps").run();
+    fields.forEach((path, i) => db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id,
+      offer_payload_field_path, provider_expected_type, mapping_status, validation_status) VALUES (?, 1, ?, ?, ?, 'string', ?, ?, ?, ?, 'string', 'complete', 'ok')`).run(`lgm_x${i}`, path, path, path, offerId, id, public_id, path));
+  };
+  /** { question: the field it fills now } */
+  const linked = () => Object.fromEntries(all().links.map(link => [link.question_key, link.offer_payload_field_path]));
+  /** The renames as the page sends them: each field's first and last name (ui-payload-builder.ts, logRename). */
+  const renames = (...pairs: [string, string][]) => pairs.map(([from, to]) => ({ from, to }));
   /** What the partner gets for one visitor, from the version in use and its links. */
   const sent = async () => {
     const id = Number(rows("SELECT id FROM leadgen_offers")[0]!.id);
@@ -106,12 +131,86 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
     expect(all()).toEqual(before);
   });
 
+  it.each([
+    ["two fields that change places", ["a", "b"], ["a", "b"], [["a", "b"], ["b", "a"]], { a: "b", b: "a" }],
+    ["three names in a circle", ["a", "b", "c"], ["a", "b", "c"], [["a", "b"], ["b", "c"], ["c", "a"]], { a: "b", b: "c", c: "a" }],
+    ["three in a circle, sent in another order", ["a", "b", "c"], ["a", "b", "c"], [["a", "b"], ["c", "a"], ["b", "c"]], { a: "b", b: "c", c: "a" }],
+    ["two groups that change places", ["g.x", "g.y", "h.x"], ["h.x", "h.y", "g.x"], [["g", "h"], ["h", "g"]], { "g.x": "h.x", "g.y": "h.y", "h.x": "g.x" }],
+    ["a group and a field that change places", ["g.x", "f"], ["f.x", "g"], [["g", "f"], ["f", "g"]], { "g.x": "f.x", f: "g" }],
+    ["a renamed group, then a field in it", ["lead.zip", "lead.city"], ["person.code", "person.city"], [["lead", "person"], ["person.zip", "person.code"]], { "lead.zip": "person.code", "lead.city": "person.city" }],
+    ["a field in a group, then the group", ["lead.zip", "lead.city"], ["person.code", "person.city"], [["lead.zip", "lead.code"], ["lead", "person"]], { "lead.zip": "person.code", "lead.city": "person.city" }],
+    ["a name that only begins the same", ["state", "state_code"], ["region", "state_code"], [["state", "region"]], { state: "region", state_code: "state_code" }],
+    ["signs that mean something in a search", ["a_b", "axb", "a%b.c"], ["z", "axb", "y.c"], [["a_b", "z"], ["a%b", "y"]], { a_b: "z", axb: "axb", "a%b.c": "y.c" }],
+  ] as [string, string[], string[], [string, string][], Obj][])("%s: every question fills the field it filled before", async (_name, before, after, pairs, now) => {
+    db.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json = ?").run(JSON.stringify(list(...before)));
+    linkTo(...before);
+    const saved = await post({ schema_json: list(...after), renamed_paths: renames(...pairs) });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    expect([linked(), saved.body.removed_answer_maps ?? []]).toEqual([now, []]);
+  });
+
+  it.each([["a", "z"], ["group", "other"]])("a name over 50 bytes (%s): renamed like any other, and no name is searched for", async (first, last) => {
+    const from = `${first}_${"long_name_".repeat(6)}`, to = `${last}_${"long_name_".repeat(6)}`, more = first === "group" ? ".zip" : "";
+    expect((await post({ schema_json: list(from + more) })).status).toBe(201);
+    linkTo(from + more);
+    const seen: string[] = [], saved = await post({ schema_json: list(to + more), renamed_paths: renames([from, to]) }, undefined, likeD1(env(db), seen));
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    expect(linked()).toEqual({ [from + more]: to + more });
+    expect(seen.filter(sql => /answer_maps/.test(sql) && /\b(LIKE|GLOB)\b/i.test(sql))).toEqual([]);
+  });
+
+  it.each([
+    ["a field", ["a", "b"], ["a"], [["b", "a"]], { b: "a" }, ["a"]],
+    ["a group", ["person.zip", "person.age", "lead.zip"], ["person.zip"], [["lead", "person"]], { "lead.zip": "person.zip", "person.age": "person.age" }, ["person.zip"]],
+    ["a field without a question, onto one with", ["a", "b"], ["a"], [["b", "a"]], {}, ["a"], ["a"]],
+  ] as [string, string[], string[], [string, string][], Obj, string[], string[]?][])(
+    "%s takes the name of a deleted one: the deleted one's question doesn't fill it, and the answer names that question", async (_name, before, after, pairs, now, gone, withQuestion) => {
+      expect((await post({ schema_json: list(...before) })).status).toBe(201);
+      linkTo(...withQuestion ?? before);
+      const kept = all(), body = { schema_json: list(...after), renamed_paths: renames(...pairs) };
+      db.prepare("CREATE TRIGGER cut BEFORE DELETE ON leadgen_section_answer_maps BEGIN SELECT RAISE(ABORT, 'connection lost'); END").run();
+      expect((await post(body)).status).toBeGreaterThanOrEqual(500);
+      expect(all()).toEqual(kept);
+      db.prepare("DROP TRIGGER cut").run();
+      const saved = await post(body);
+      expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+      expect(linked()).toEqual(now);
+      expect(saved.body.removed_answer_maps).toEqual(gone.map(name => ({ section_name: "Entry", question_key: name, internal_field: name, field: name })));
+    });
+
+  it("two saves without a version at the same moment: one is stored whole, the other says it was not, with nothing of it left", async () => {
+    const bindings = env(db), batch = bindings.DB.batch.bind(bindings.DB);
+    let first: Awaited<ReturnType<typeof post>> | undefined;
+    bindings.DB.batch = (async (statements: D1PreparedStatement[]) => {
+      if (!first) first = await post({ schema_json: list("lead.zip", "lead.city", "state", "colleague") });
+      return batch(statements);
+    }) as never;
+    const second = await post({ schema_json: NEW, renamed_paths: RENAMES }, undefined, bindings);
+    expect([first!.status, second.status >= 500]).toEqual([201, true]);
+    expect([used().version, all().versions.length, paths()]).toEqual([2, 2, ["lead.zip", "lead.city", "state"]]);
+  });
+
+  it("a question linked while the save runs is moved too", async () => {
+    const bindings = env(db), batch = bindings.DB.batch.bind(bindings.DB);
+    let once = false;
+    bindings.DB.batch = (async (statements: D1PreparedStatement[]) => {
+      if (!once) {
+        once = true;
+        db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type)
+          SELECT 'lgm_late', section_id, 'late', 'late', 'late', answer_type, offer_id, payload_schema_id, payload_schema_public_id, 'lead.zip', 'string' FROM leadgen_section_answer_maps LIMIT 1`).run();
+      }
+      return batch(statements);
+    }) as never;
+    expect((await post({ schema_json: NEW, renamed_paths: RENAMES }, undefined, bindings)).status).toBe(201);
+    expect([linked().late, used().version, all().versions.length]).toEqual(["person.zip", 2, 2]);
+  });
+
   it("today's page says no version and is answered as before", async () => {
     const first = await post({ schema_json: NEW, renamed_paths: RENAMES });
     expect([first.status, first.body.version, first.body.warnings, first.body.remapped_answer_maps]).toEqual([201, 2, [], 3]);
     const second = await post({ schema_json: NEW, renamed_paths: [] });
     expect([second.status, second.body.version, second.body.remapped_answer_maps]).toEqual([201, 3, 0]);
-    expect(Object.keys(second.body).sort()).toEqual([...Object.keys(rows("SELECT * FROM leadgen_offer_payload_schemas")[0]!), "warnings", "remapped_answer_maps"].sort());
+    expect(Object.keys(second.body).sort()).toEqual([...Object.keys(rows("SELECT * FROM leadgen_offer_payload_schemas")[0]!), "warnings", "remapped_answer_maps", "removed_answer_maps"].sort());
     expect([used().version, paths()]).toEqual([3, ["person.zip", "person.city", "region"]]);
   });
 

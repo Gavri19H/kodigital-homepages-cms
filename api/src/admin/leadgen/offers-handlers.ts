@@ -58,6 +58,7 @@ import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
+import { fieldPaths, linkChanges, readRenames } from "./payload-renames";
 import { staleRecord } from "./record-etag";
 import {
   inferSchemaFromExample,
@@ -709,45 +710,6 @@ export async function readOfferAnswerMappings(
     has_transform: r.transform_json !== null && r.transform_json.trim() !== "",
     mapping_status: r.mapping_status,
   }));
-}
-
-// Follow a payload-field rename with its Section mappings: exact path match +
-// dotted-prefix descendants, per rename. The statements run in the SAME batch
-// as the new version: a version whose links still carry the old name sends that
-// field empty to the partner. They move nothing when that version was not
-// written. A malformed entry is skipped, never a 400.
-function answerMapPathRewrites(
-  db: D1Database,
-  offerId: number,
-  raw: unknown,
-  versionPublicId: string,
-): D1PreparedStatement[] {
-  if (!Array.isArray(raw)) return [];
-  const statements: D1PreparedStatement[] = [];
-  const written = "EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?)";
-  for (const entry of raw) {
-    if (!isRecord(entry)) continue;
-    const from = typeof entry["from"] === "string" ? entry["from"].trim() : "";
-    const to = typeof entry["to"] === "string" ? entry["to"].trim() : "";
-    if (from === "" || to === "" || from === to) continue;
-    statements.push(
-      db
-        .prepare(
-          `UPDATE leadgen_section_answer_maps
-              SET offer_payload_field_path = ?
-            WHERE offer_id = ? AND offer_payload_field_path = ? AND ${written}`,
-        )
-        .bind(to, offerId, from, versionPublicId),
-      db
-        .prepare(
-          `UPDATE leadgen_section_answer_maps
-              SET offer_payload_field_path = ? || substr(offer_payload_field_path, ?)
-            WHERE offer_id = ? AND offer_payload_field_path LIKE ? ESCAPE '\\' AND ${written}`,
-        )
-        .bind(to, from.length + 1, offerId, `${escapeLike(from)}.%`, versionPublicId),
-    );
-  }
-  return statements;
 }
 
 // The ACTIVE schema's parsed node list (defensive: an unreadable stored
@@ -2964,6 +2926,9 @@ export async function listPayloadSchemasHandler(c: AdminContext): Promise<Respon
 // stored once. null = a sender that does not say (a tab opened before this
 // existed): saved as before. The version, the links of renamed fields and the
 // offer's pointer are ONE batch: all of it, or nothing.
+/** A question that was linked to a deleted field whose name another field has now. */
+interface RemovedLink { section_name: string; question_key: string; internal_field: string; field: string }
+
 async function createSchemaVersion(
   db: D1Database,
   offer: LeadgenOfferRow,
@@ -2972,57 +2937,75 @@ async function createSchemaVersion(
   source: LeadgenPayloadSchemaSource,
   expected: number | null,
   renamedPaths?: unknown,
-): Promise<{ created: LeadgenOfferPayloadSchemaRow; moved: number } | "newer" | null> {
-  // FIVE sequential D1 round trips became FOUR (owner incident 2026-08-12: one
-  // save took 30.4s of wall clock on 7ms of CPU — the worker was WAITING on D1,
-  // so every extra round trip is another chance to wait). The carry-forward
-  // parse pair and the next version number now read in ONE statement.
-  let parseJson: string | null = carrierParseJson === undefined ? null : carrierParseJson;
-  let parseVersion = 1;
-  const activeId = offer.active_payload_schema_id;
-  const pre = await db
-    .prepare(
-      `SELECT (SELECT COALESCE(MAX(version), 0) + 1 FROM leadgen_offer_payload_schemas WHERE offer_id = ?) AS v,
-              (SELECT carrier_parse_json FROM leadgen_offer_payload_schemas WHERE id = ?) AS active_parse_json,
-              (SELECT carrier_parse_version FROM leadgen_offer_payload_schemas WHERE id = ?) AS active_parse_version`,
-    )
-    .bind(offer.id, activeId ?? -1, activeId ?? -1)
-    .first<{ v: number | null; active_parse_json: string | null; active_parse_version: number | null }>();
-  if (carrierParseJson === undefined && activeId !== null && activeId !== undefined) {
-    parseJson = pre?.active_parse_json ?? null;
-    parseVersion = Number(pre?.active_parse_version ?? 1);
+): Promise<{ created: LeadgenOfferPayloadSchemaRow; moved: number; removed: RemovedLink[] } | "newer" | null> {
+  const renames = readRenames(renamedPaths);
+  // A question can be linked, or unlinked, between the read and the write. The links are compared inside the INSERT as well, so nothing
+  // is written on old facts; then it is all read again.
+  const LINKS = `(SELECT json_group_array(json_array(id, offer_payload_field_path)) FROM
+    (SELECT id, offer_payload_field_path FROM leadgen_section_answer_maps WHERE offer_id = ?2 ORDER BY id))`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // One statement, not several round trips (owner incident 2026-08-12: one save took 30.4s of wall clock on 7ms of CPU, WAITING on D1).
+    const pre = await db
+      .prepare(
+        `SELECT (SELECT COALESCE(MAX(version), 0) + 1 FROM leadgen_offer_payload_schemas WHERE offer_id = ?2) AS v,
+                COALESCE(s.version, 0) AS used, s.schema_json, s.carrier_parse_json, s.carrier_parse_version,
+                CASE WHEN ?1 THEN ${LINKS} END AS links
+         FROM leadgen_offers o LEFT JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?2`,
+      )
+      .bind(renames.length > 0 ? 1 : 0, offer.id)
+      .first<{ v: number; used: number; schema_json: string | null; carrier_parse_json: string | null; carrier_parse_version: number | null; links: string | null }>();
+    if (!pre) return null;
+    if (expected !== null && pre.used !== expected) return "newer";
+    const carried = carrierParseJson === undefined;
+    const links = (JSON.parse(pre.links ?? "[]") as [number, string][]).map(([id, path]) => ({ id, path }));
+    const { moved, gone } = linkChanges(links, renames, fieldPaths(parseJsonColumn(pre.schema_json)) ?? [], fieldPaths(rawSchema) ?? []);
+    const removed = gone.length === 0 ? [] : (await db
+      .prepare(`SELECT s.section_name, m.question_key, m.internal_field, m.offer_payload_field_path AS field FROM leadgen_section_answer_maps m
+        JOIN leadgen_sections s ON s.id = m.section_id WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.id`)
+      .bind(JSON.stringify(gone.map(link => link.id)))
+      .all<RemovedLink>()).results;
+    const publicId = mintPublicId("payload_schema_version");
+    const written = "EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?1)";
+    const results = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO leadgen_offer_payload_schemas
+             (public_id, offer_id, version, schema_json, carrier_parse_json, carrier_parse_version, source, created_by)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+           WHERE (?9 IS NULL OR ?9 = COALESCE((SELECT s.version FROM leadgen_offers o
+             JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?2), 0))
+             AND (?10 IS NULL OR ?10 = ${LINKS})`,
+        )
+        .bind(publicId, offer.id, pre.v, JSON.stringify({ ...rawSchema, version: pre.v }), carried ? pre.carrier_parse_json : carrierParseJson,
+          carried ? Number(pre.carrier_parse_version ?? 1) : 1, source, null, expected, pre.links),
+      db
+        .prepare(
+          `UPDATE leadgen_offers
+           SET active_payload_schema_id = (SELECT id FROM leadgen_offer_payload_schemas WHERE public_id = ?1),
+               updated_at = unixepoch()
+           WHERE id = ?2 AND ${written}`,
+        )
+        .bind(publicId, offer.id),
+      // By id and all in one statement: names that change places never meet, and no name is searched for (D1 refuses a LIKE pattern over 50 bytes).
+      ...(moved.length === 0 ? [] : [db
+        .prepare(
+          `UPDATE leadgen_section_answer_maps
+           SET offer_payload_field_path = (SELECT j.value ->> 1 FROM json_each(?2) AS j WHERE j.value ->> 0 = leadgen_section_answer_maps.id)
+           WHERE id IN (SELECT value ->> 0 FROM json_each(?2)) AND ${written}`,
+        )
+        .bind(publicId, JSON.stringify(moved))]),
+      ...(gone.length === 0 ? [] : [db
+        .prepare(`DELETE FROM leadgen_section_answer_maps WHERE id IN (SELECT value FROM json_each(?2)) AND ${written}`)
+        .bind(publicId, JSON.stringify(gone.map(link => link.id)))]),
+    ]);
+    if (results[0]?.meta.changes === 0) continue;
+    const created = await db
+      .prepare("SELECT * FROM leadgen_offer_payload_schemas WHERE public_id = ? LIMIT 1")
+      .bind(publicId)
+      .first<LeadgenOfferPayloadSchemaRow>();
+    return created ? { created, moved: moved.length, removed } : null;
   }
-  const version = Number(pre?.v ?? 1);
-  const publicId = mintPublicId("payload_schema_version");
-  const schemaText = JSON.stringify({ ...rawSchema, version });
-  const results = await db.batch([
-    db
-      .prepare(
-        `INSERT INTO leadgen_offer_payload_schemas
-           (public_id, offer_id, version, schema_json, carrier_parse_json, carrier_parse_version, source, created_by)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
-         WHERE ?9 IS NULL OR ?9 = COALESCE((SELECT s.version FROM leadgen_offers o
-           JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?2), 0)`,
-      )
-      .bind(publicId, offer.id, version, schemaText, parseJson, parseVersion, source, null, expected),
-    db
-      .prepare(
-        `UPDATE leadgen_offers
-         SET active_payload_schema_id = (SELECT id FROM leadgen_offer_payload_schemas WHERE public_id = ?1),
-             updated_at = unixepoch()
-         WHERE id = ?2 AND EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?1)`,
-      )
-      .bind(publicId, offer.id),
-    ...answerMapPathRewrites(db, offer.id, renamedPaths, publicId),
-  ]);
-  if (results[0]?.meta.changes === 0) return "newer";
-  let moved = 0;
-  for (const result of results.slice(2)) moved += result.meta.changes ?? 0;
-  const created = await db
-    .prepare("SELECT * FROM leadgen_offer_payload_schemas WHERE public_id = ? LIMIT 1")
-    .bind(publicId)
-    .first<LeadgenOfferPayloadSchemaRow>();
-  return created ? { created, moved } : null;
+  throw new Error("payload version: the offer's version or links kept changing during the save");
 }
 
 /** The version the sender's page was made from; null when it doesn't say, undefined when what it says is no version. */
@@ -3122,7 +3105,7 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
   if (saved === null) return c.json({ error: "Insert failed" }, 500);
   // Additive B7 field: ALWAYS present (empty when clean) so the §6.11 panel
   // footer reads one stable shape.
-  return c.json({ ...schemaRowToApi(saved.created), warnings, remapped_answer_maps: saved.moved }, 201);
+  return c.json({ ...schemaRowToApi(saved.created), warnings, remapped_answer_maps: saved.moved, removed_answer_maps: saved.removed }, 201);
 }
 
 // §11.2 automatic generation: paste an example provider payload → inferred
