@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../../templates/layout";
 import {
-  currencyDecimals, DEFAULT_OFFER_SETTINGS, PURCHASE_FACTS, validateOfferDoc, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings,
+  currencyDecimals, DEFAULT_OFFER_SETTINGS, FUNNEL_SOURCE_LABEL_NOTE, PURCHASE_FACTS, validateOfferDoc, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings,
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers } from "../../../../public/leadgen/dynamic/l8/store";
 import { apiJsonAll, type UiContext } from "../../ui";
@@ -108,6 +108,10 @@ function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][num
   </div>`;
 }
 
+function funnelSourceNote(name?: string): string {
+  return name === "funnel_source" ? `<p class="form-help" data-l8-label-note>${escapeHtml(FUNNEL_SOURCE_LABEL_NOTE)}</p>` : "";
+}
+
 function purchaseLabelRow(ui: OfferControls, label?: OfferLabel): string {
   const source = label?.source ?? { text: "" };
   const selected = "fact" in source ? source.fact : "text";
@@ -116,7 +120,7 @@ function purchaseLabelRow(ui: OfferControls, label?: OfferLabel): string {
   ).join("");
   const targets = label?.on ?? ["subscription"];
   return `<tr data-l8-label>
-    <td><input class="form-input" type="text" name="label_name" aria-label="Label name" value="${escapeHtml(label?.name)}"></td>
+    <td><input class="form-input" type="text" name="label_name" aria-label="Label name" value="${escapeHtml(label?.name)}">${funnelSourceNote(label?.name)}</td>
     <td><select class="form-select" name="value_from" aria-label="Value from">${options}</select></td>
     <td><input class="form-input" type="text" name="label_value" aria-label="Value" ${"text" in source ? `value="${escapeHtml(source.text)}"` : "disabled"}></td>
     <td><div class="l8-choices">
@@ -132,7 +136,7 @@ export function productLabelRow(ui: OfferControls, label?: OfferProduct["labels"
   return `<div class="l8-entry l8-grid" data-l8-product-label>
     ${ui.input("Label name", "label_name", label?.name)}
     ${ui.input("Value", "label_value", label?.text)}
-    ${ui.button("Remove product label", "remove-product-label")}
+    ${ui.button("Remove product label", "remove-product-label")}${funnelSourceNote(label?.name)}
   </div>`;
 }
 

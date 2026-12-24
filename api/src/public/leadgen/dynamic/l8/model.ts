@@ -304,6 +304,8 @@ function httpsAddress(s: string): boolean {
 
 const fact = choice(PURCHASE_FACTS.map(entry => entry.id), "Choose a purchase detail from the list.");
 
+export const FUNNEL_SOURCE_LABEL_NOTE = "Set funnel_source under Static labels. A label with this name here is not used.";
+
 const labelSource: Reader<OfferLabel["source"]> = (value, path, issues) => {
   if (!isRecord(value) || Object.hasOwn(value, "text") === Object.hasOwn(value, "fact")) {
     return issue(issues, path, "Choose either fixed text or a purchase detail for the label.");

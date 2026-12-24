@@ -1,6 +1,6 @@
 import { ulid } from "../../../../leadgen/ids";
 import type { DynIssue } from "../registry";
-import { DEFAULT_OFFER_SETTINGS, keyFromName, productPaymentFields, validateOfferDoc, type OfferDoc } from "./model";
+import { DEFAULT_OFFER_SETTINGS, FUNNEL_SOURCE_LABEL_NOTE, keyFromName, productPaymentFields, validateOfferDoc, type OfferDoc } from "./model";
 
 type OfferSummary = Required<Pick<OfferDoc, "id" | "name" | "provider" | "mode" | "status">> & { products: number };
 
@@ -287,8 +287,28 @@ async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.str
   return offer!.meta.changes > 0;
 }
 
-export async function createProductOffer(db: D1Database, value: unknown): Promise<OfferDoc> {
+// R7-314: checkout takes the funnel source from the offer's static labels and never lets another label replace it.
+// Such a label is refused where it is new. One that is already saved in that place stays and does not hold up a save.
+function refuseNewFunnelSource(doc: OfferDoc, saved?: OfferDoc): void {
+  const issues: DynIssue[] = [];
+  function check(labels: { name: string }[], before: { name: string }[] | undefined, path: string) {
+    let kept = before?.filter(label => label.name === "funnel_source").length ?? 0;
+    for (const [index, label] of labels.entries()) {
+      if (label.name !== "funnel_source" || kept-- > 0) continue;
+      issues.push({ path: `${path}[${index}].name`, code: "invalid_value", message: FUNNEL_SOURCE_LABEL_NOTE });
+    }
+  }
+  check(doc.settings.labels, saved?.settings.labels, "settings.labels");
+  for (const [index, product] of doc.products.entries()) {
+    check(product.labels, saved?.products.find(row => row.id === product.id)?.labels, `products[${index}].labels`);
+  }
+  if (issues.length) throw new InvalidProductOffer(issues);
+}
+
+// `typed`: the document comes from the editor, so its labels are new.
+export async function createProductOffer(db: D1Database, value: unknown, typed = false): Promise<OfferDoc> {
   const doc = identifyOffer(validated(value));
+  if (typed) refuseNewFunnelSource(doc);
   await writeOffer(db, doc);
   return doc;
 }
@@ -324,6 +344,7 @@ export async function saveProductOffer(db: D1Database, publicId: string, value: 
     // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
     if (untouched(value, saved)) return saved.doc;
     const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
+    refuseNewFunnelSource(doc, saved.doc);
     const settings = JSON.stringify(settingsForStorage(doc));
     try {
       return await writeOffer(db, doc, settings, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
