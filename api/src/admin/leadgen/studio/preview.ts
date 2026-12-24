@@ -12,7 +12,9 @@ const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{m
 
 // "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
 // scripts, so the editor runs that very pack on the canvas's parts: one rule, no copy. Empty where a test mocks the packs away.
-const placePack = (LG_DYN_PACKS["l3-place"]?.js ?? "").replace(/<\/script/gi, "<\\/script");
+const packSource = (name: "l3-place" | "l3-stick") => (LG_DYN_PACKS[name]?.js ?? "").replace(/<\/script/gi, "<\\/script");
+// The visitor's screen: a page is never shorter, so a bar stuck to the bottom stands at the end of the screen, not under the last part.
+const screenHeight = "body{min-height:844px}@media(min-width:768px){body{min-height:900px}}";
 
 export function previewThemeChoices(
   quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
@@ -179,7 +181,7 @@ export const module = {
       var hooks;
       var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } },
         getComputedStyle: function (el) { return window.getComputedStyle(el); }, addEventListener: function () {} };
-      (function (window) { ${placePack} })(page);
+      (function (window) { ${packSource("l3-place")} })(page);
       return hooks;
     })();
     function spaceParts(doc) {
@@ -187,6 +189,34 @@ export const module = {
         var section = part.closest('[data-lg-section]') || part.closest('.lg-preview');
         if (section) place.decorateSection(null, section);
       });
+    }
+    // "Stick to the bottom" on a Group, Card, note or timer: the visitor page's own script lays the bar out, once per drawing. It gets
+    // no observers and no events, because the canvas is laid out again after every change anyway. Sliding in and hiding stay the page's.
+    function stickParts(doc) {
+      if (doc.lgLeaveStuck) doc.lgLeaveStuck();
+      doc.lgLeaveStuck = null;
+      var view = doc.defaultView, hooks, none = function () {}, section;
+      if (!view) return;
+      var Watch = function () { this.observe = this.disconnect = none; };
+      var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } }, innerHeight: view.innerHeight, scrollX: 0, scrollY: 0,
+        addEventListener: none, removeEventListener: none };
+      (function walk(nodes) {
+        (nodes || []).forEach(function (node) {
+          var dyn = node.props && node.props.dyn, stick = dyn && dyn.stick;
+          var host = stick && /^bottom/.test(stick.to) && doc.querySelector('[data-question-id="' + node.question_id + '"],[data-lg-dyn-id="' + node.question_id + '"]');
+          if (host && !host.hasAttribute('data-lg-pin')) {
+            if (!hooks) (function (window, document, getComputedStyle, requestAnimationFrame, cancelAnimationFrame, ResizeObserver, MutationObserver) {
+              ${packSource("l3-stick")}
+            })(page, doc, view.getComputedStyle.bind(view), none, none, Watch, Watch);
+            section = host.closest('[data-lg-section]') || host.closest('.lg-preview');
+            if (hooks && section) hooks.decorateComponent({ props: node.props, dyn: { stick: { to: 'bottom', leave_room: stick.leave_room } } }, host);
+          }
+          walk(node.children);
+        });
+      })(studio.state().content.components);
+      if (!hooks || !section) return;
+      hooks.screenEnter(0, { section_public_id: '' }, section);
+      doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
     }
     function editImages(doc) {
       if (editor.hidden) return;
@@ -239,6 +269,7 @@ export const module = {
       }
       layoutPins(doc);
       spaceParts(doc);
+      stickParts(doc);
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
       if (frame !== canvas) closeEditorGap();
@@ -257,12 +288,14 @@ export const module = {
       // The island replaces the render region on edit. Rules in the head
       // survive that repaint and let its own height measurement shrink too.
       style.setAttribute('id', 'studio-canvas-fit');
-      style.textContent = ${JSON.stringify(canvasContentCss)} +
-        '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}';
+      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight)} +
+        '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}' +
+        // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
+        '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}';
       doc.head.appendChild(style);
       if (window.MutationObserver) {
         new window.MutationObserver(function () {
-          if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); }
+          if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
