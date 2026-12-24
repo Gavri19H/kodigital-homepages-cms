@@ -227,14 +227,17 @@ export function mergeThemeDyn(
 // stored ones. A value set to null is removed (an entry set to null — a whole element, or custom_styling — too), an
 // element left with no values is removed, and looks left empty are removed (undefined). What is set is checked by
 // validateLook at its place; nothing else is touched. Also the funnel's own looks (frame-handlers.ts
-// PUT /funnels/:id/theme) — one rule for both places.
+// PUT /funnels/:id/theme) — one rule for both places. `held`: the looks stored today. A value sent back as it is
+// stored is no new choice, so an old one the rules no longer allow never stops the save of another setting.
 export function mergeLooks(
   patch: unknown,
   current: unknown,
   where: "theme" | "funnel",
   errors: FieldErrors,
+  held: unknown = current,
 ): Looks | undefined {
   const stored = isRecord(current) ? (current as Looks) : undefined;
+  const same = (a: unknown, b: unknown) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
   if (patch === undefined) return stored;
   if (!isRecord(patch)) {
     errors.looks = "Looks must be a set of page elements, each with its own look settings.";
@@ -242,8 +245,10 @@ export function mergeLooks(
   }
   const set: Record<string, unknown> = {};
   for (const [role, values] of Object.entries(patch)) {
-    if (values === null) continue;
-    set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
+    const old = isRecord(held) ? held[role] : undefined;
+    if (values === null || same(values, old)) continue;
+    set[role] = isRecord(values)
+      ? Object.fromEntries(Object.entries(values).filter(([key, v]) => v !== null && !(isRecord(old) && same(v, old[key])))) : values;
   }
   for (const issue of validateLook(set, where, true)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
