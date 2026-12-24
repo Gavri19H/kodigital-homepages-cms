@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectedCell, PublicConnectorsPlan } from "../src/public/leadgen/dynamic/l11/shared/project";
 import { miniDocument } from "./helpers/mini-dom";
 
+declare const document: ReturnType<typeof miniDocument>;
 type Fields = Record<string, unknown>;
 type Field = NonNullable<ProjectedCell["f"]>[number];
 type Context = { plan: PublicConnectorsPlan; eventId: string; values(ref: string): unknown; props: Fields; test: boolean };
