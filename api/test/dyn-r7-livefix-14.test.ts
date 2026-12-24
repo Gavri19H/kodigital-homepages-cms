@@ -12,7 +12,7 @@ import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dyna
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { sidePicturePixels, TILE_SIZE_PX } from "../src/public/leadgen/dynamic/l2/shared/media-markup";
 import { PICTURE_LOOKS } from "../src/public/leadgen/dynamic/r6-p01/answer-style-css";
-import { compareDrawerScript, valueCanvasScript } from "../src/public/leadgen/dynamic/r6-p06/preview-values";
+import { valueCanvasScript } from "../src/public/leadgen/dynamic/r6-p06/preview-values";
 import { resolveActivatedFunnelByVariant } from "../src/public/leadgen/resolver";
 import { loadFunnelShellInputs, serveFunnelShell } from "../src/public/leadgen/serve";
 import { sample, type Data } from "./helpers/catalogue-edits";
@@ -160,7 +160,7 @@ async function setupPages() {
       impl.mount(document.querySelector('[data-play]'), {on(){}, state:()=>window.draft, draftSection:()=>window.draft});
     }};
     ${play.script}
-    ${compareDrawerScript} (function(inspector) { ${valueCanvasScript} })({studio:{state:()=>window.draft}});` });
+    (function(inspector) { ${valueCanvasScript} })({studio:{state:()=>window.draft}});` });
 }
 
 async function screens(components: Data[], check: (frame: Frame, width: number, source: string) => Promise<void>, next?: Data) {

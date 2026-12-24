@@ -29,7 +29,7 @@ import { variablesArea } from "../../src/public/leadgen/dynamic/l1/area";
 import { rankBarCss, rankBarWidth } from "../../src/public/leadgen/dynamic/l3/rank-bar";
 import { progressArea } from "../../src/public/leadgen/dynamic/l6/progress-area";
 import { projectCheckout } from "../../src/public/leadgen/dynamic/l9/model";
-import { compareDrawerScript, valueCanvasScript } from "../../src/public/leadgen/dynamic/r6-p06/preview-values";
+import { valueCanvasScript } from "../../src/public/leadgen/dynamic/r6-p06/preview-values";
 import { paintLayoutCanvas } from "../../src/public/leadgen/dynamic/r6-p07/canvas";
 import { bindChartCanvas } from "../../src/public/leadgen/dynamic/r6-p10/canvas";
 import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/actions";
@@ -302,7 +302,6 @@ const ASSEMBLE_STUDIO = `(async ({ html, canvas, state, slides, chart }) => {
     drawLayout(pane.contentDocument, state.content.components, {}, ${embedFn(rankBarWidth)}, ${JSON.stringify(rankBarCss)});
   } else {
     const inspector = { studio: { state: () => state } };
-    ${compareDrawerScript}
     ${valueCanvasScript}
     await Promise.resolve();
   }

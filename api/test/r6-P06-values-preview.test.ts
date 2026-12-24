@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
-import { compareDrawerScript } from "../src/public/leadgen/dynamic/r6-p06/preview-values";
 import { module as funnelPreview } from "../src/admin/leadgen/studio/preview";
 import { flattenComponents } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
@@ -73,7 +72,7 @@ it.each([false, true])("draws sampled comparison chips, levels and cells on firs
   const fetch = vi.fn(async (url: string) => Response.json(url === usageUrl ? { usage: { variants: [{ quote_id: 16 }, { quote_id: 16 }] } } :
     url.includes("/example?quote_id=16") ? { text: "7", value: 7 } : { groups: [] }));
   const search = fromFunnel ? "?quote_id=16" : "";
-  const api = runInNewContext(compareDrawerScript + "\n" + inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
+  const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", {
     document: dom, window: { location: { search, href: "http://127.0.0.1:9106/admin/leadgen/sections/112/edit" + search } }, selectedNode: () => text, URL, URLSearchParams, MutationObserver: Observer, fetch,
   });
   api.studio = { state: () => ({ public_id: sectionId, content: { components: parts } }), selected: () => text, on() {} };
