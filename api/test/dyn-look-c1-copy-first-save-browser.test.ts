@@ -50,6 +50,7 @@ it.each([390, 1280].flatMap(width => ([["its first bar deleted", deleteFirst, ["
     const loaded = page.waitForEvent("load");
     loaded.catch(() => {});
     const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), page.locator("#lg-section-save").first().click()]);
+    const sent = JSON.parse(reply.request().postData()!); console.log("SENT", Object.keys(sent), JSON.stringify(sent.part_copies), qid, copy, reply.request().url(), JSON.stringify(reply.request().headers()["x-lg-look-read-back"]), JSON.stringify(JSON.parse(sent.content_json ?? '{"components":[]}').components.filter((n: Obj) => n.question_id === copy || n.question_id === qid)).slice(0, 1800));
     expect(reply.status(), await reply.text().catch(() => "")).toBe(200);
     await loaded;
     const after = w.read(COLOUR.entry), parts = JSON.parse(String(after.section.content_json)).components as Obj[];
