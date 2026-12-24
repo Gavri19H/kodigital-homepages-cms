@@ -632,6 +632,31 @@ export async function prepareFunnelTheme(c: AdminContext, funnel: LeadgenFunnelR
   return { ...prepared, serialized: next.theme_json };
 }
 
+/** For a preview only: the sentence with which the save would refuse this unsaved theme or layout (409), null for every other answer.
+ *  It asks the save's own steps (prepareFunnelTheme, frameLooksThrough, checkFunnelChange), which write nothing, so there is no second rule.
+ *  A fault in here never stops the drawing: the save still has the last word. */
+export async function saveRefusal(
+  c: AdminContext, funnel: LeadgenFunnelRow, draft: { theme?: unknown; frame?: unknown },
+): Promise<string | null> {
+  try {
+    // Own copies, taken before the first wait: the drawing changes the frame it was sent.
+    const { theme, frame } = structuredClone(draft);
+    let row = funnel;
+    if (isRecord(theme)) {
+      const prepared = await prepareFunnelTheme(c, row, { theme_json: theme });
+      if (prepared instanceof Response) return prepared.status === 409 ? (await prepared.json<{ error: string }>()).error : null;
+      row = { ...row, theme_json: prepared.serialized };
+    }
+    if (!isRecord(frame)) return null;
+    const themeJson = await frameLooksThrough(c, row, frame), serialized = JSON.stringify(frame);
+    if (serialized === row.frame_config_json && themeJson === undefined) return null;
+    return (await checkFunnelChange(c, rowAfterSave(row, { frame_config_json: serialized, theme_json: themeJson })))?.error ?? null;
+  } catch (error) {
+    console.error("leadgen preview: the save's answer could not be read", error);
+    return null;
+  }
+}
+
 async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body: Record<string, unknown>) {
   // C-34: {dyn} alone sets only the funnel's own saved-theme style settings, group by group (null clears a group).
   // Looks (draw-api v1 §2, D9/B3): {looks} (alone or with dyn) merges the funnel's own look values per key.

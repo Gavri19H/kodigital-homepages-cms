@@ -1360,7 +1360,8 @@ const THEMES_TAB_SCRIPT = `
       var p = res.body.preview;
       frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}' + (p.css || '') + '</style></head><body>' + (p.html || '') + '</body></html>');
       watchCanvasLogo(frame);
-      setStatus('');
+      // What the save would refuse comes with the drawing, so it is said before Save is pressed.
+      setStatus(res.body.save_refusal || '');
     }).catch(function () {
       if (seq !== canvasSeq) { return; }
       setStatus('Preview failed: network error.');

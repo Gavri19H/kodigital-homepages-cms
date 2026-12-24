@@ -1843,7 +1843,9 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       if (rdPreview !== '') { rdStartTicker(); } else { rdStopTicker(); }
       // Appendix A-9's no-sections copy, VERBATIM (unchanged from the retired
       // client fixture) + what is new: it renders inside the REAL frame.
-      canvasStatus(res.body.sample_section === true ? 'Sample section (add sections to preview your own). Your frame, theme and every element edit render around it.' : '');
+      // What the save would refuse comes with the drawing, so it is said before Save is pressed.
+      var refusal = res.body.save_refusal || '';
+      canvasStatus(res.body.sample_section === true ? (refusal ? refusal + ' ' : '') + 'Sample section (add sections to preview your own). Your frame, theme and every element edit render around it.' : refusal);
     }).catch(function () {
       if (seq !== previewSeq) { return; }
       canvasStatus('Preview failed: network error.');

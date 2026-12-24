@@ -38,7 +38,7 @@ import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { takeCleared } from "../../public/leadgen/look/write-through";
-import { frameLooksThrough } from "./frame-handlers";
+import { frameLooksThrough, saveRefusal } from "./frame-handlers";
 import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict, versionAsks, withOwnQuestions } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
@@ -6731,6 +6731,11 @@ async function composedVariantPreviewResponse(
     return c.json({ error: "Validation failed", problems }, 400);
   }
 
+  // Beside the drawing: what the save would say to these drafts. Asked while the page is drawn, with the drafts as they were sent.
+  // Not with version overrides: those try another funnel's theme on, which nobody is about to save.
+  const refusal = body["draft_frame_overrides"] === undefined && (body["draft_theme"] || body["draft_frame_config"])
+    ? saveRefusal(c, owner.funnel, { theme: body["draft_theme"], frame: body["draft_frame_config"] }) : null;
+
   // An unsaved frame is drawn as its save would store it: a changed setting replaces its look (frame-handlers.ts PUT), and
   // an unsaved theme keeps the funnel's looks, as the theme save does. Else the older saved look would win on the canvas.
   if (draftFrameConfig || draftTheme !== undefined) {
@@ -6931,6 +6936,8 @@ async function composedVariantPreviewResponse(
   if (usingSample) payload["sample_section"] = true;
   if (preview.playFrame) payload["play_frame"] = true;
   if (problems.length > 0) payload["problems"] = problems; // §3.6 additive warnings
+  const refused = await refusal;
+  if (refused) payload.save_refusal = refused;
   return c.json(payload);
 }
 

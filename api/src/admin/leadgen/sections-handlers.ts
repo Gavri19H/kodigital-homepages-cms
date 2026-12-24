@@ -118,7 +118,8 @@ import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/rend
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
-import { frameChange, frameVersion } from "./frame-handlers";
+import { frameChange, frameVersion, saveRefusal } from "./frame-handlers";
+import { resolveFunnelRow } from "./quotes-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -3053,6 +3054,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // and composes inside renderQuoteFrame. Absent → frame stays null and the
   // unit-only path runs byte-identically (regression-pinned).
   let frame: SectionPreviewFrame | null = null;
+  let refusal: ReturnType<typeof saveRefusal> | null = null;
   let header: ResolvedFunnelSection[] | undefined;
   let editingHeader = false;
   if (body["frame_context"] !== undefined && body["frame_context"] !== null) {
@@ -3067,6 +3069,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // Beside the drawing: what the theme save would say to this unsaved theme (frame-handlers.ts saveRefusal).
+    const draft = isRecord(body["frame_context"]) ? body["frame_context"]["draft_theme"] : null;
+    const row = isRecord(draft) ? await resolveFunnelRow(c.env.DB, frame.funnelPublicId) : null;
+    if (row) refusal = saveRefusal(c, row, { theme: draft });
     // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
     if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
@@ -3437,6 +3443,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     };
     if (viewport !== undefined) preview["html"] = drawn;
     const responseBody: Record<string, unknown> = { preview };
+    const refused = await refusal;
+    if (refused) responseBody["save_refusal"] = refused;
     if (dependencies !== null) {
       responseBody["dependencies"] = {
         components: dependencies.components,
