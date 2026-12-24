@@ -1,0 +1,86 @@
+name: Older files, open-after-save
+
+# Throwaway branch ci/w1-p07-open-after-save-cd15e089 only, never merged: the older test files near this piece, on exactly cd15e0899641e9c09f2dec4c620b4d2643930d62.
+on:
+  push:
+    branches: ['ci/w1-p07-open-after-save-cd15e089']
+
+permissions:
+  contents: read
+
+jobs:
+  files:
+    name: older files ${{ matrix.shard }}/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Tests
+        run: >-
+          npx vitest run --shard=${{ matrix.shard }}/2 --testTimeout=60000 --hookTimeout=200000
+          test/dyn-look-b4-read-back.test.ts
+          test/dyn-look-p05-binds.test.ts
+          test/dyn-look-p05-item-breaks.test.ts
+          test/dyn-look-p05-moved-in.test.ts
+          test/dyn-look-p05-open-after-save.test.ts
+          test/dyn-look-p05-press-readback.test.ts
+          test/dyn-look-p05-theme-first.test.ts
+          test/dyn-look-p05-theme-switch.test.ts
+          test/dyn-look-p07-section-saves.test.ts
+          test/dyn-r1-b2-studio-save-revision.test.ts
+          test/dyn-r7-catalogue-studio.test.ts
+          test/dyn-r7-default.test.ts
+          test/dyn-r7-fb4.test.ts
+          test/dyn-r7-k4-editor.test.ts
+          test/dyn-r7-livefix-14.test.ts
+          test/fb3-inputs-editor.test.ts
+          test/fbc-1-29-save-guard.test.ts
+          test/fbc-1-33-older-parts.test.ts
+          test/fbc-1-exit-offer-addressing.test.ts
+          test/fbc-1-lazy-section-record.test.ts
+          test/fbc-1-w0f-1-flag-wiring.test.ts
+          test/fbc-1-w0f-3c-adapter-lock.test.ts
+          test/fbc-1-w0f-6-live-lock.test.ts
+          test/fbc-2-01-save-issues.test.ts
+          test/fbc-2-12-rename-answers-mode.test.ts
+          test/fbc-2-18-live-save-dialog.test.ts
+          test/fbc-2-20-outline-views.test.ts
+          test/fbc-2-closer-screens.test.ts
+          test/fbc-3-39-offer-map.test.ts
+          test/fbc-3-42-answers-row-lock.test.ts
+          test/fbc-4-19-slides-foldout-sticky-bindings.test.ts
+          test/fbc-9b-39-offers-legacy.test.ts
+          test/full-fc-exit-offer-popup-store.test.ts
+          test/inspector-engine-ext-studio-api.test.ts
+          test/inspector-engine-ext-studio-save.test.ts
+          test/inspector-engine-studio-hook.test.ts
+          test/leadgen-section-studio-ui.test.ts
+          test/leadgen-sections-ui.test.ts
+          test/p07-last-typed-is-stored.test.ts
+          test/p07-unmatched-preset-chip.test.ts
+          test/r1-scr-screen-entries.test.ts
+          test/r6-M02-widget.test.ts
+          test/r6-M05-width.test.ts
+          test/r6-P01-save.test.ts
+          test/r6-P09-editor.test.ts
+          test/r6-m01-saved-looks.test.ts
+          test/wc-4-walk-headline.test.ts
+          test/z4-editor-load-failures.test.ts
