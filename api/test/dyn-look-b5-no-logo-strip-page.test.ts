@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixture } from "./helpers/dyn-look-p05-editor";
 import { FUNNEL } from "./helpers/dyn-look-s6-apply";
 import { next, startBoth, text, WIDTHS, type Both, type Obj } from "./helpers/dyn-look-editor-page";
-import { call } from "./helpers/x06-a2-sqlite";
 
 const read = (_: null) => {
   const w = globalThis as any, d = w.document, header = d.querySelector(".lg-frame-header"), first = [...d.querySelectorAll('[data-question-id="q_words"],[data-lg-dyn-id="q_words"]')].find((el: any) => el.getClientRects().length) as any;
@@ -20,9 +19,8 @@ describe("the header without a logo, beside the visitor's page", () => {
     .run(JSON.stringify({ version: 1, template: "centered", header: { enabled: true, logo_source: "site", background_role: "surface_wash", ...more } }), FUNNEL);
   beforeAll(async () => {
     both = await startBoth();
-    const theme = await call(both.db, "POST", "/api/admin/leadgen/themes", fixture().theme as Obj); // only a funnel with a theme draws nothing there
-    if (theme.status > 299) throw new Error("the theme was refused: " + JSON.stringify(theme.json).slice(0, 400));
-    both.db.prepare("UPDATE leadgen_funnels SET theme_json = json_set(theme_json, '$.theme_id', ?) WHERE public_id = ?").run((theme.json as Obj).item.id, FUNNEL);
+    const theme = await both.theme(fixture().theme as Obj); // only a funnel with a theme draws nothing there
+    both.db.prepare("UPDATE leadgen_funnels SET theme_json = json_set(theme_json, '$.theme_id', ?) WHERE public_id = ?").run(theme, FUNNEL);
     await both.show([text("q_words", "Words on the screen"), next()]);
   }, 120_000);
   afterAll(async () => { await both?.stop(); });

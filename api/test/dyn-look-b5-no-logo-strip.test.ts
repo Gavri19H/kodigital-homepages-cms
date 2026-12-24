@@ -51,7 +51,8 @@ describe("the 'No logo' hint in the section editor", () => {
     expect(seen.shown, "the hint can be seen").toBe(true);
     expect(seen.covers, "what the hint or its link lies on").toEqual([]);
     expect(seen.own, "the link lies on the hint").toBe(false);
-    expect(seen.kinds).toEqual([...(back ? ["back"] : []), ...((header as Obj).brand_name ? ["brand"] : [])]);
+    // Back may stand in its own row too; what this case put into the header has to be there.
+    expect(seen.kinds).toEqual(expect.arrayContaining([...(back ? ["back"] : []), ...((header as Obj).brand_name ? ["brand"] : [])]));
     expect(seen.without.length).toBeGreaterThan(0);
     expect(seen.withHint).toEqual(seen.without);
   }, 180_000);
