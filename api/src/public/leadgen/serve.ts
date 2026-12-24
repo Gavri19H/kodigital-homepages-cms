@@ -127,6 +127,8 @@ import type { LeadgenComponentNode } from "./components/content-schema";
 // F18 Vehicle database: the live vehicle list for "Vehicle database" questions
 // (read on the cold path only; nothing is read for a funnel without one).
 import { hasVehicleQuestions, loadVehicleRenderData, type VehicleRenderData } from "../../leadgen/vehicles/store";
+import { embedFn } from "../../admin/leadgen/embed-fn";
+import { personalAddressCleaner } from "./personal-address";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 import { metaKeyForFieldName } from "../../leadgen/meta-hash";
 import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
@@ -399,7 +401,61 @@ function jsStringLiteral(value: string): string {
 // Both values become JS string literals in the inline script. The shell sets no CSP, so
 // no host allowlist is required; if one is ever added it MUST allow
 // www.googletagmanager.com.
-function ga4HeadSnippet(measurementId: string | null): string {
+//   (e) no personal data in the address Google gets (S0-0189). The shell is shared by all visitors, so the browser cleans its
+//       own address before the first gtag call. An address without personal data changes nothing. Google also reports by itself
+//       after a history change, and its documentation does not say that a configured page_location holds there: while the old
+//       or the new address carries personal data, its documented switch window["ga-disable-<id>"] keeps the tag from sending.
+//       An address that cannot be read sends nothing at all.
+//       https://developers.google.com/analytics/devguides/collection/ga4/views (page_location, history changes)
+//       https://developers.google.com/tag-platform/security/guides/privacy (ga-disable)
+/** Runs in the page's head; true = Google's script may load. `loading`: whether it was asked for already. */
+function ga4WithoutPersonalData(w: any, id: string, clean: (address: string) => string, gtag: (...args: unknown[]) => void, loading: () => boolean): boolean {
+  var off = "ga-disable-" + id, stopped = false, configured = false, personal = false;
+  // Google leaves the # part out of the address by itself.
+  function bare(text: string): string { return text.split("#")[0]!; }
+  function changed(): void {
+    var stop = true;
+    try {
+      var before = personal, address = String(new URL(w.location.href)), cleaned = clean(address);
+      personal = cleaned !== address;
+      // Google listens from the moment its script runs; before that, a change only sets the address it starts with.
+      stop = loading() && (before || personal);
+      if (personal || configured) {
+        configured = true;
+        gtag("config", id, { update: true, page_location: bare(cleaned) });
+      }
+    } catch (error) { personal = true; }
+    // Only what was switched off here is switched on again, never a visitor's own choice.
+    if (stop !== stopped && (stop ? !w[off] : true)) w[off] = stopped = stop;
+  }
+  try {
+    var address = String(new URL(w.location.href)), page = clean(address);
+    var referrer = String(w.document.referrer || ""), from = clean(referrer);
+  } catch (error) {
+    w[off] = true;
+    return false;
+  }
+  personal = configured = page !== address;
+  var settings: { page_location?: string; page_referrer?: string } = {};
+  if (personal) settings.page_location = bare(page);
+  if (from !== referrer) settings.page_referrer = from;
+  gtag("js", new Date());
+  if (personal || from !== referrer) gtag("config", id, settings);
+  else gtag("config", id);
+  ["pushState", "replaceState"].forEach(function (name) {
+    var original = w.history && w.history[name];
+    if (typeof original !== "function") return;
+    w.history[name] = function () {
+      var result = original.apply(this, arguments);
+      changed();
+      return result;
+    };
+  });
+  w.addEventListener("popstate", changed, true);
+  w.addEventListener("hashchange", changed, true);
+  return true;
+}
+export function ga4HeadSnippet(measurementId: string | null, filled: readonly string[] = []): string {
   if (measurementId === null) return "";
   const id = measurementId.trim();
   if (id === "") return "";
@@ -407,9 +463,10 @@ function ga4HeadSnippet(measurementId: string | null): string {
   return (
     "<script>window.dataLayer=window.dataLayer||[];" +
     "function gtag(){dataLayer.push(arguments);}" +
-    "gtag('js',new Date());" +
-    `gtag('config',${jsStringLiteral(id)});` +
-    "(function(w,d){var script;function insert(){if(script)return;" +
+    "(function(w,d){var script;" +
+    `if(!${embedFn(ga4WithoutPersonalData)}(w,${jsStringLiteral(id)},${embedFn(personalAddressCleaner)}(${JSON.stringify(filled)}),` +
+    "gtag,function(){return !!script}))return;" +
+    "function insert(){if(script)return;" +
     "script=d.createElement('script');script.async=true;" +
     `script.src=${jsStringLiteral(src)};d.head.appendChild(script);}` +
     "if(w.requestAnimationFrame)d.addEventListener('DOMContentLoaded',function(){" +
@@ -1557,7 +1614,8 @@ function renderFunnelShell(
     funnelOgLogoTag(siteHostname, resolved.site_branding?.logo_url ?? null) +
     // §28 GA4: the site's measurement id is baked into this per-site-cached shell
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
-    ga4HeadSnippet(resolved.ga4_measurement_id) +
+    ga4HeadSnippet(resolved.ga4_measurement_id,
+      ((config.dyn?.quote?.flow as { prefill?: { param: string }[] } | undefined)?.prefill ?? []).map(row => row.param.toLowerCase())) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
     (botCheck !== null ? botCheckShellScript(botCheck.siteKey) : "") +
     `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
