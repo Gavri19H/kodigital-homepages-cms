@@ -642,6 +642,9 @@ async function bootStudio(env: Env, html: string, opts: { rulesIsland?: boolean 
     toggle.checked = /data-site-enabled checked/.test(m[2]!);
     const address = makeNode("input");
     address.value = /data-site-slug[^>]*value="([^"]*)"/.exec(m[2]!)?.[1] ?? "";
+    // The served attributes too: the page sends what it opened with, so an older window is refused (44b84e626).
+    if (toggle.checked) toggle.attrs["checked"] = "";
+    address.attrs["value"] = address.value;
     const link = makeNode("a");
     link.attrs["href"] = /<a href="([^"]*)"[^>]*data-preview-url/.exec(m[2]!)?.[1] ?? "";
     const save = control("button", "data-save-activation");

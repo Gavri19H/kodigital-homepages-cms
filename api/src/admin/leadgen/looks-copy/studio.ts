@@ -10,7 +10,7 @@ import { hereTabs } from "./here-panel";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
-import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookRefusals } from "../look-panel/panel";
+import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookRefusals, pageSaves } from "../look-panel/panel";
 import type { LookPanelRole } from "../look-panel/model";
 import { LOOK_SHAPE } from "../../../public/leadgen/look/shape";
 import { copyLookPanel } from "./copy-panel";
@@ -319,6 +319,7 @@ export const differentHereModule = {
 [data-studio-module="different-here"] input::placeholder{color:#667085}
 [data-here-dot]{margin-right:4px;color:var(--c-primary)}`,
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
+    ${embedFn(pageSaves)}(window.__LG_INSPECTOR__); // the Section editor's one queue of saves
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
       ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
       ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${kindsSource()});

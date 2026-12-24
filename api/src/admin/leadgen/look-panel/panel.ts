@@ -361,7 +361,7 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing, seen = {};
+    var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing, seen = {}, sent = {};
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
@@ -374,6 +374,7 @@ export function lookPanelScript(): string {
         notes = reply.notes || {};
         var values = reply.values || {};
         seen = Object.assign({}, values);
+        sent = {};
         function overlay(target) {
           Object.keys(pending).forEach(function (key) {
             if (pending[key] === null) delete target[key]; else target[key] = pending[key];
@@ -422,11 +423,14 @@ export function lookPanelScript(): string {
           var now = reply.values || seen; // a refused plan reads nothing
           var clash = Object.keys(changes).some(function (key) {
             var stored = JSON.stringify(now[key]);
-            return stored !== JSON.stringify(seen[key]) && stored !== JSON.stringify(changes[key] === null ? undefined : changes[key]);
+            return stored !== JSON.stringify(seen[key]) && stored !== JSON.stringify(changes[key] === null ? undefined : changes[key])
+              // Stored by this panel's own save whose answer got lost.
+              && !(key in sent && stored === JSON.stringify(sent[key] === null ? undefined : sent[key]));
           });
           seen = Object.assign({}, now);
           if (clash) throw new Error('Someone else changed this setting. Save again to use yours.');
           var refused = refusals(model, reply, changes);
+          Object.assign(sent, changes);
           return sendAll(reply.requests || [], k.role).then(function (confirmed) {
             // Stored by this panel: its next save never takes that for somebody else's change.
             if (confirmed && confirmed.values) seen = Object.assign({}, confirmed.values);
