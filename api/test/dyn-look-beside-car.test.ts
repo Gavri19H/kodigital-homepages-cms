@@ -15,6 +15,14 @@ const TIMEOUT = 120_000;
 let serial = 9400;
 const STEPS = { small: 52, large: 96 } as const;
 const height = (step: keyof typeof STEPS): Obj => ({ answer_card: { "size.min_height": STEPS[step], "size.box_sizing": "border" } });
+const MAKE = { snapshot: "2026-10-05", make_id: 448, models: [{ model_id: "m_0123456789", name: "Corolla" }], years: [{ year: 2020, m: [0] }] };
+/** The Make and the Year question a list of models waits for, on the same screen. */
+const before = (): Obj[] => (["make", "year"] as const).map(asks => {
+  const node = part("part-car", serial++), field = `car_${asks}`;
+  Object.assign(node, { type: "DropdownQuestion", question_id: field, internal_field: field, question_key: field });
+  Object.assign(node.props, { vehicle_asks: asks, ...(asks === "year" && { vehicle_make_field: "car_make" }) });
+  return node;
+});
 const car = (kind: "make" | "model"): Obj => {
   const node = part("part-car", serial++);
   if (kind === "model") {
@@ -38,14 +46,23 @@ describe.each(["make", "model"] as const)("a car question about the %s, drawn as
       nodes.push({ ...structuredClone(plain), question_id: `${plain.question_id}_old_${step}`, internal_field: `${plain.internal_field}_old_${step}`, design_overrides: { size: { height: step } } },
         { ...structuredClone(plain), question_id: `${plain.question_id}_look_${step}`, internal_field: `${plain.internal_field}_look_${step}`, look: height(step) });
     }
-    const heights = await onPage([ROOT(plain.question_id)], lookFixture({ parts: nodes }), width, page => page.evaluate(roots => roots.map(root => {
-      const el = (globalThis as any).document.querySelector(root), list = el?.matches("select") ? el : el?.querySelector("select");
-      return list ? Math.round(list.getBoundingClientRect().height) : "no list on the page";
-    }), nodes.map(n => ROOT(n.question_id))));
+    const heights = await onPage([ROOT(plain.question_id)], lookFixture({ parts: kind === "model" ? [...before(), ...nodes] : nodes }), width, async page => {
+      if (kind === "model") {
+        await page.route("**/makes/448", route => route.fulfill({ contentType: "application/json", body: JSON.stringify(MAKE) }));
+        await page.locator(`${ROOT("car_make")} >> select`).first().selectOption("448");
+        await page.locator(`${ROOT("car_year")} >> select`).first().selectOption("2020");
+        await page.locator(`${ROOT(plain.question_id)} >> select`).first().waitFor({ state: "visible" });
+      }
+      return page.evaluate(roots => roots.map(root => {
+        const el = (globalThis as any).document.querySelector(root), list = el?.matches("select") ? el : el?.querySelector("select");
+        return list?.getClientRects().length ? Math.round(list.getBoundingClientRect().height) : "no list to be seen";
+      }), nodes.map(n => ROOT(n.question_id)));
+    });
+    // An untouched list has the height of the theme, which is Large here.
     const [none, oldSmall, small, oldLarge, large] = heights;
-    expect(heights).not.toContain("no list on the page");
-    expect(new Set([none, oldSmall, oldLarge]).size, String(heights)).toBe(3);
-    expect([small, large]).toEqual([oldSmall, oldLarge]);
+    expect(heights).not.toContain("no list to be seen");
+    expect(oldSmall, String(heights)).toBeLessThan(oldLarge as number);
+    expect([none, small, large]).toEqual([oldLarge, oldSmall, oldLarge]);
   }, TIMEOUT);
 });
 
@@ -55,6 +72,16 @@ describe("which looks reach them", () => {
     const node = car("make"), own = { ...node, look: height("large") };
     expect(drawn(own, own.look as Looks).design_overrides?.size?.height).toBe("large");
     expect(drawn(node, height("large") as Looks)).toBe(node);
+  });
+  it("a list takes the steps of its own look's width as a field's, a dragged one as it is, and none of a theme's", () => {
+    const wide = (width: string): Obj => ({ answer_list: { "size.width": width } });
+    for (const kind of ["make", "model"] as const) {
+      const node = car(kind), width = (value: string) => drawn({ ...node, look: wide(value) }, wide(value) as Looks).design_overrides?.size?.width;
+      expect(["300px", "384px", "480px", "fill", "252px"].map(width)).toEqual(["s", "m", "l", "full", { custom_px: 252 }]);
+      expect(drawn(node, wide("300px") as Looks)).toBe(node);
+    }
+    const cards = { ...car("make"), type: "ButtonAnswerGroup", look: wide("300px") };
+    expect(drawn(cards, cards.look as Looks)).toBe(cards);
   });
   it("answers drawn as cards keep the height of the look", () => {
     const node = { ...car("make"), type: "ButtonAnswerGroup", look: height("large") };
@@ -67,7 +94,7 @@ describe("which looks reach them", () => {
   });
   it("the roles a theme or a funnel draws name none of the new places", () => {
     const named = JSON.stringify(ROLES.map(role => role.elements));
-    for (const place of ["data-lg-other-trigger", "lg-vehicle-dropdown", "lg-searchable-dropdown[data-lg-vehicle]", '[data-lg-choice] > .lg-l2-media']) expect(named).not.toContain(place);
-    expect(ROLES.filter(role => role.partElements).map(role => role.id).sort()).toEqual(["answer_card", "answer_list", "answer_picture", "answer_text"]);
+    for (const place of ["data-lg-other-trigger", '[data-lg-choice] > .lg-l2-media']) expect(named).not.toContain(place);
+    expect(ROLES.filter(role => role.partElements).map(role => role.id).sort()).toEqual(["answer_card", "answer_picture", "answer_text"]);
   });
 });

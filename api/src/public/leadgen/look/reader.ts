@@ -63,9 +63,21 @@ export const MARGIN_SPACING = new Set(["address", "amount", "button", "car", "ca
  *  The steps of an answer's height are the box heights of a card; a car question drawn as a list has a field's.
  *  Plans that come in one after another are played from the part's own setting (l9/client/style.ts installPlanOverrideStyle). */
 function readFromField(row: MapRow, record: Obj): boolean {
-  if (row.control === "part-plan-cards/animation/plans-come-in") return true;
-  if (row.control !== "part-car/style/answer-height" || typeof record.type !== "string") return false;
-  return !VEHICLE_CARD_TYPES.has(record.type) || readVehicleSource(record.type, record.props)?.asks === "model";
+  return row.control === "part-plan-cards/animation/plans-come-in" || (row.control === "part-car/style/answer-height" && isCarList(record));
+}
+
+/** A car question drawn as a list (presets.ts renderVehicleDropdown): every Model, and a Make or Year that is no buttons or cards. */
+const isCarList = ({ type, props }: Obj): boolean =>
+  typeof type === "string" && (!VEHICLE_CARD_TYPES.has(type) || readVehicleSource(type, props)?.asks === "model");
+
+/** The width of a car list from the part's own look. Small, Medium and Large are the widths of a field there, not those of a group
+ *  of answers, and only the older place draws them. A width that is no step is one that was dragged. */
+function carListWidth(row: MapRow, record: Obj): unknown {
+  if (row.control !== "part-car/style/width" || !isCarList(record)) return;
+  const own = isObj(record.look) && record.look[row.role], width = isObj(own) ? own["size.width"] : undefined;
+  if (width == null) return;
+  const px = /^(\d+(?:\.\d+)?)px$/.exec(String(width));
+  return Object.keys(row.options).find(step => same(row.options[step]!["size.width"], width)) ?? (px ? { custom_px: Number(px[1]) } : undefined);
 }
 
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
@@ -87,6 +99,11 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       continue;
     }
     if (!Object.hasOwn(looks, row.role)) continue;
+    const listWidth = carListWidth(row, record);
+    if (listWidth !== undefined) {
+      setField(copy ??= structuredClone(record), "design_overrides.size.width", listWidth);
+      continue;
+    }
     // A whole part spacing preset owns the visible edges, including labels and row
     // neighbours. Only invert an exact pair on this part. Independent edges and
     // responsive overrides keep their ordinary look drawing.
