@@ -187,7 +187,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     var base = end ? key.slice(0, -end.length) : key, given = value !== null && value !== undefined, step = stepOf(base);
     if (step) {
       setDrawn(step, base, end, value, chip);
-      refreshers.forEach(function (fn) { fn(); });
+      redraw();
       return;
     }
     if (given) values[key] = value;
