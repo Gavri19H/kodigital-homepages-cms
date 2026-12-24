@@ -1,6 +1,6 @@
 import { L4_KEYS } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { dedupeSharedFirstPage, deriveQuoteCheckpointPages, loadQuoteRoutingRules, loadSharedPages, loadVariantPages } from "../../../../public/leadgen/resolver";
-import { answerSets, fieldsIn, routeWith, showsWith, valuesOf, type Answers, type Question } from "./answers";
+import { answerSets, fieldsIn, filledBy, movesWith, showsWith, valuesOf, type Answers, type Question } from "./answers";
 import { screenRules } from "./screens";
 import { afterAnswerOf, isRecord, numberedPages, walkNodes, type CheckFinding, type CheckModel, type CheckRule } from "./traps";
 
@@ -29,8 +29,9 @@ function read(model: CheckModel): { jumps: Jump[]; questions: Question[] } {
           }
           const after = afterAnswerOf(node);
           const goTo = after?.then === "go_to" && isRecord(after.go_to) ? after.go_to : null;
+          const auto = screen.continueMode === "auto_advance", whole = node as typeof node & Record<string, unknown>;
           const question = node.internal_field ? { section, part: at.part, field: node.internal_field, goTo,
-            values: valuesOf(node as typeof node & Record<string, unknown>, screen.continueMode === "auto_advance") } : undefined;
+            values: valuesOf(whole, auto), filled: filledBy(whole, auto) } : undefined;
           if (question) questions.push(question);
           for (const [answer, to] of Object.entries(goTo ?? {})) if (typeof to === "string" && to) jumps.push({ ...at, to, question, answer });
         });
@@ -46,9 +47,13 @@ function read(model: CheckModel): { jumps: Jump[]; questions: Question[] } {
 const leadsOn = (question: Question, value: unknown): string | undefined =>
   !question.goTo || !question.values || value === undefined ? undefined : Object.hasOwn(question.goTo, String(value)) ? String(value) : "*";
 
-/** Does a visitor who uses this jump meet the fault? `fault` answers undefined when it can't know. */
+/** What is known about the answers where the jump stands: asked on its page, and decided by an earlier jump or routing rule. */
+type Place = { asked: ReadonlySet<string>; elsewhere: ReadonlySet<string> };
+
+/** Does a visitor who uses this jump meet the fault? `fault` answers undefined when some visitors meet it but it can't know which
+ *  (a typed answer), and null when it can't know at all. A jump that itself waits for an unknown answer stays silent. */
 function meets(jump: Jump, { jumps, questions }: ReturnType<typeof read>, pages: readonly ReadonlySet<string>[],
-  sorted: ReadonlySet<string>, fields: Iterable<string>, fault: (answers: Answers) => boolean | undefined): boolean {
+  sorted: ReadonlySet<string>, fields: Iterable<string>, fault: (answers: Answers, place: Place) => boolean | undefined | null): boolean {
   const near = new Set([jump.section, ...pages.filter(page => page.has(jump.section)).flatMap(page => [...page])]);
   const reads = fieldsIn(jump.shownBy, new Set(fields));
   if (jump.question) reads.add(jump.question.field);
@@ -68,8 +73,15 @@ function meets(jump: Jump, { jumps, questions }: ReturnType<typeof read>, pages:
     fieldsIn(other.shownBy, elsewhere);
   }
   const asked = new Set(questions.filter(question => near.has(question.section)).map(question => question.field));
-  const unsure = !pages.some(page => page.has(jump.section)) || [...reads].some(field => elsewhere.has(field) && !asked.has(field));
-  return unsure ? sets.every(answers => fault(answers) === true) : sets.some(answers => fault(answers) === true);
+  const placed = pages.some(page => page.has(jump.section));
+  const unsure = !placed || [...reads].some(field => elsewhere.has(field) && !asked.has(field));
+  // An unknown answer that makes a jump of its own on this page, or this one, has already sorted the visitors.
+  const tied = questions.some(question => near.has(question.section) && question.goTo && !question.values);
+  const meetsIt = (answers: Answers): boolean => {
+    const found = fault(answers, { asked, elsewhere });
+    return found === true || (found === undefined && placed && !tied);
+  };
+  return unsure ? sets.every(meetsIt) : sets.some(meetsIt);
 }
 
 const jumpsToAScreen: CheckRule = async (model, { db }) => {
@@ -95,6 +107,8 @@ const jumpsToAScreen: CheckRule = async (model, { db }) => {
     }));
   }
   const names = new Map(model.screens.map(screen => [screen.section, screen.sectionName]));
+  const typed = new Set(all.questions.map(question => question.field));
+  const filled = new Set([...typed].filter(field => all.questions.every(question => question.field !== field || question.filled)));
   const findings = new Map<string, CheckFinding>();
   for (const jump of all.jumps) {
     const { section, name, part, qid, to } = jump;
@@ -107,10 +121,8 @@ const jumpsToAScreen: CheckRule = async (model, { db }) => {
 
     // R7-281. A jump leaves the page without asking /lg/ck (runtime/engine.ts handleContinue returns before maybeSwitch
     // when a pack answered beforeNext), so a routing rule decided on that page never moves these visitors.
-    if (routing.some(({ funnel, sections }) => sections.has(section) && meets(jump, all, pages, sorted, rules.flatMap(fieldsOfRule), answers => {
-      const rule = routeWith(rules, answers);
-      return rule === undefined ? undefined : rule !== null && rule.target_funnel_id !== funnel;
-    }))) {
+    if (routing.some(({ funnel, sections }) => sections.has(section) && meets(jump, all, pages, sorted, rules.flatMap(fieldsOfRule),
+      (answers, { asked }) => movesWith(rules, funnel, answers, asked)))) {
       add("jump_past_routing", `jump_past_routing.${section}.${part}`,
         `“${name}”: this part goes straight to a screen, but a routing rule is decided on this page. Visitors who use it ` +
         "are never moved to the other funnel. Use “Continue” here, or put the jump on a later page.");
@@ -119,9 +131,12 @@ const jumpsToAScreen: CheckRule = async (model, { db }) => {
     // R8-057. A jump to a screen its own "Show this screen only when" hides stays put and says "That screen is
     // unavailable." (l4/client/nav.ts beforeNext, l2/client/after-answer.ts).
     const rule = screens.get(to);
-    if (rule && names.has(to) && meets(jump, all, pages, sorted, fieldsIn(rule), answers => {
-      const shown = showsWith(rule, answers);
-      return shown === undefined ? undefined : !shown;
+    if (rule && names.has(to) && meets(jump, all, pages, sorted, fieldsIn(rule), (answers, { asked, elsewhere }) => {
+      const shown = showsWith(rule, answers, filled);
+      if (shown !== undefined) return !shown;
+      // Facts about the visitor stay silent, and so does an answer that an earlier jump or routing rule has already read.
+      return [...fieldsIn(rule)].every(field => Object.hasOwn(answers, field) || (typed.has(field) && (asked.has(field) || !elsewhere.has(field))))
+        ? undefined : null;
     })) {
       add("jump_to_skipped", `jump_to_skipped.${section}.${part}.${to}`,
         `“${name}”: this part goes to “${names.get(to)}”, but that screen's own “Show this screen only when” can skip it. ` +

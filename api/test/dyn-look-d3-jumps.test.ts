@@ -124,11 +124,39 @@ it.each<[string, string[], Parts]>([
   expect((await t.rows("jump_past_routing")).map(row => row.path.split(".").pop())).toEqual(parts);
 });
 
-it("does not guess about a rule on a typed answer", async () => {
+// The rule reads an answer nobody can know beforehand, and nothing about the button does: some visitors use it and are never moved.
+const age = { type: "NumberInputQuestion", question_id: "age", internal_field: "age", answer_type: "number" };
+const old = { conditions_json: { groups: [{ field: "age", op: "gte", value: 30 }] } };
+const dropdown = { ...must, type: "DropdownQuestion" };
+const many = { type: "MultiChoiceCardGroup", question_id: "goal", internal_field: "goal", answer_type: "array", choices: goal.choices };
+const ageIs = (op: string, value: unknown) => ({ conditional: { when: "age", op, value } });
+it.each<[string, string[], Parts, "age" | "goal"]>([
+  ["a number, the button is always there", ["jump"], (_, id) => [age, next, jump(id)], "age"],
+  ["a number, the button waits for another answer that is known", ["jump"], (_, id) => [must, age, next, jump(id, when("lose"))], "age"],
+  ["a number, the button waits for that number", [], (_, id) => [age, next, jump(id, ageIs("lt", 30))], "age"],
+  ["a number, the button's group waits for that number", [], (_, id) => [age, next, { type: "Stack", question_id: "group", ...ageIs("lt", 30), children: [jump(id)] }], "age"],
+  ["a dropdown, the button is always there", ["jump"], (_, id) => [dropdown, next, jump(id)], "goal"],
+  ["a dropdown, the button shows only for Lose", [], (_, id) => [dropdown, next, jump(id, when("lose"))], "goal"],
+  ["a dropdown, the button shows only for Gain", ["jump"], (_, id) => [dropdown, next, jump(id, when("gain"))], "goal"],
+  ["several answers, the button is always there", ["jump"], (_, id) => [many, next, jump(id)], "goal"],
+])("a jump and a rule on %s", async (_, parts, components, field) => {
   const last = await t.section("Last");
-  const age = { type: "NumberInputQuestion", question_id: "age", internal_field: "age", answer_type: "number" };
+  await t.place([await t.section("Ask", components(last.public_id, last)), last]);
+  await route(field, undefined, field === "age" ? old : {});
+  expect((await t.rows("jump_past_routing")).map(row => row.path.split(".").pop())).toEqual(parts);
+});
+
+it("a rule on a number asked later says nothing about this page's button", async () => {
+  const last = await t.section("Last");
+  await t.place([await t.section("Goal", [must, next, jump(last)]), await t.section("Age", [age, next]), last]);
+  await route("age", undefined, old);
+  expect(await t.rows("jump_past_routing")).toEqual([]);
+});
+
+it("a rule on a number that leads to this same funnel moves nobody", async () => {
+  const last = await t.section("Last");
   await t.place([await t.section("Age", [age, next, jump(last)]), last]);
-  await route("age", undefined, { conditions_json: { groups: [{ field: "age", op: "gte", value: 30 }] } });
+  await route("age", t.funnel, old);
   expect(await t.rows("jump_past_routing")).toEqual([]);
 });
 
@@ -172,6 +200,29 @@ it.each([["gain", "lose", 1], ["lose", "lose", 0]])("the button's screen shows o
   await t.place([pick, b]);
   await t.flow({ screens: [shows(b, is(to))] });
   expect(await t.rows("jump_to_skipped")).toHaveLength(count);
+});
+
+it.each<[string, number, unknown[], Record<string, unknown>, unknown]>([
+  ["reads a number", 1, [age, next], {}, { when: "age", op: "gte", value: 30 }],
+  ["reads a number the button waits for", 0, [age, next], ageIs("gte", 30), { when: "age", op: "gte", value: 30 }],
+  ["reads a dropdown", 1, [dropdown, next], {}, { when: "goal", op: "eq", value: "lose" }],
+  ["takes every choice of a dropdown", 0, [dropdown, next], {}, { when: "goal", op: "in", values: ["lose", "gain"] }],
+  ["wants any number, and there always is one", 0, [{ ...age, required: true }, next], {}, { when: "age", op: "neq", value: "" }],
+  ["wants any number, and it can stay empty", 1, [age, next], {}, { when: "age", op: "neq", value: "" }],
+])("a button to a screen whose own rule %s", async (_, count, asks, more, condition) => {
+  const b = await t.section("B");
+  await t.place([await t.section("Ask", [...asks, jump(b, more)]), b]);
+  await t.flow({ screens: [shows(b, { match: "all", conditions: [condition as Record<string, unknown>] })] });
+  expect(await t.rows("jump_to_skipped")).toHaveLength(count);
+});
+
+it("a routing rule that has already read the number leaves nobody to warn about", async () => {
+  const b = await t.section("Only for the young");
+  await t.place([await t.section("Age", [age, next]), await t.section("Pick", [next, jump(b)]), b]);
+  await t.flow({ screens: [shows(b, { match: "all", conditions: [{ when: "age", op: "lt", value: 30 }] })] });
+  expect(await t.rows("jump_to_skipped")).toHaveLength(1);
+  await route("age", undefined, old);
+  expect(await t.rows("jump_to_skipped")).toEqual([]);
 });
 
 it("stays silent when an earlier jump or a routing rule has sorted the visitors", async () => {
