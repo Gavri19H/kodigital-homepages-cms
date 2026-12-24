@@ -177,6 +177,64 @@ async function preview(path: string, body: Part) {
   return json.preview as Page & { events_html: string };
 }
 
+const button = () => ({ ...makePart("part-button", 1), props: { label: "Continue", dyn: {
+  stick: { to: "bottom" }, button_look: { inset_px: 16 },
+} }, look: { button: { "place.left": 0, "place.right": "auto" } } });
+
+for (const canvas of [true, false]) {
+  it((canvas ? "framed canvas" : "visitor") + " puts left alignment after the last Continue pin rule", async () => {
+    const components = [button()];
+    const page = canvas ? await preview("sections", { frame_context: context, viewport: "mobile", studio_canvas: true,
+      match_live: true, section_public_id: SEC.a, content_json: { components } }) : await visitor(components);
+    const tag = parseHtml(page.html).querySelector('.lg-continue[data-lg-pin="bottom"][data-lg-pin-sizing="inset"]')
+      ?.getAttribute("data-lg-look");
+    expect(tag).toBeTruthy();
+    const order: string[] = [];
+    parse(page.css).walkRules(rule => {
+      if (rule.selector.endsWith("[data-lg-pin-sizing]") && rule.toString().includes("margin-inline:auto!important")) order.push("pin");
+      if (rule.selector.includes('.lg-btn.lg-continue[data-lg-look="' + tag + '"]') &&
+        rule.toString().includes("margin-left:0px!important")) order.push("left");
+    });
+    expect(order.filter(value => value === "left")).toHaveLength(1);
+    expect(order.slice(-2)).toEqual(["pin", "left"]);
+  });
+}
+
+it("visitor resets the funnel's exact button height for a part minimum", async () => {
+  db.prepare("UPDATE leadgen_funnels SET theme_json=?").run(JSON.stringify({
+    engine: "dyn", looks: { button: { "size.height": "90px" } },
+  }));
+  const page = await visitor([{ ...makePart("part-button", 1), look: { button: { "size.min_height": 120 } } }]);
+  const tag = parseHtml(page.html).querySelector(".lg-continue")?.getAttribute("data-lg-look");
+  const declarations: string[] = [];
+  parse(page.css).walkRules(rule => {
+    if (rule.selector.includes('[data-lg-look="' + tag + '"]')) declarations.push(...rule.nodes.map(d => d.toString()));
+  });
+  expect(declarations).toContain("min-height:120px!important");
+  expect(declarations).toContain("height:auto!important");
+});
+
+it("framed canvas emits a look shared by header and draft once", async () => {
+  detached("header", [card()]);
+  const page = await preview("sections", { frame_context: context, viewport: "mobile", studio_canvas: true,
+    match_live: true, section_public_id: SEC.a, content_json: { components: [card()] } });
+  check(page, "card", radius(13), 1);
+});
+
+it("framed canvas styles the unsaved header draft", async () => {
+  detached("header", [card(23)]);
+  const page = await preview("sections", { frame_context: context, viewport: "mobile", studio_canvas: true,
+    match_live: true, section_public_id: SEC.b, display_mode: "header", content_json: { components: [card(17)] } });
+  check(page, "card", radius(17));
+});
+
+it("quote preview styles the screen below the header", async () => {
+  detached("header", [card(23)]);
+  screen([card(17)]);
+  const page = await preview("variants/" + variant, { site_id: site, mode: "section" });
+  check(page, "card", radius(17), 1);
+});
+
 for (const copy of [false, true]) {
   const suffix = copy ? " with drawing copy" : " without drawing copy";
   // A header gets an old-field drawing copy when the funnel would otherwise override its width.

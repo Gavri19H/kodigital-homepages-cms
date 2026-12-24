@@ -1045,7 +1045,7 @@ type PageLooks = LookLevels & { parts?: readonly unknown[] };
 
 // partLookSheet walks every child. At the renderer's depth limit only leaves still draw.
 // Trim corrupt trees for CSS alone, keeping the pack and hydration inputs untouched.
-function drawnParts(parts: readonly unknown[], depth = 1): readonly unknown[] {
+export function drawnParts(parts: readonly unknown[], depth = 1): readonly unknown[] {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) {
     const leaves = parts.filter(node => !isChildrenBearingType((node as LeadgenComponentNode | null)?.type));
     return leaves.length === parts.length ? parts : leaves;
