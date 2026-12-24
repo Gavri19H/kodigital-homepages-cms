@@ -15,7 +15,7 @@ async function open(activity: string) {
     body: JSON.stringify({ quote_name: "Car & home", activity, verticals: ["insurance"] }) });
   expect(made.status, await made.clone().text()).toBe(201);
   const { id } = await made.json() as { id: number };
-  const page = await call(`/admin/leadgen/quotes/${id}/edit?inspector=1`);
+  const page = await call(`/admin/leadgen/quotes/${id}/edit`);
   expect(page.status).toBe(200);
   return miniDocument(await page.text());
 }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addSite, call, createDb, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
-let db: SqliteDb, quote: Obj, funnel: Obj, a: Obj, b: Obj, test: Obj, only: Obj, first: Obj;
+let db: SqliteDb, quote: Obj, funnel: Obj, a: Obj, b: Obj, test: Obj, only: Obj, first: Obj, door: Obj;
 
 async function send(method: string, path: string, body?: unknown, status = 200): Promise<Obj> {
   const res = await call(db, method, "/api/admin/leadgen/" + path, body);
@@ -25,6 +25,7 @@ const row = async (s: Obj, variant: Obj) => (await send("GET", `sections/${s.pub
 async function twoVersions(name: string, inA: Obj, inB: Obj) {
   const made = await send("POST", "quotes", { quote_name: name, activity: "quote_funnel", verticals: ["finance"] }, 201);
   const own = made.funnels[0], one = own.variants[0];
+  await send("PUT", `quotes/${made.id}/shared-page`, { sections: [{ section_id: door.id }] });
   await place(one, inA);
   const run = await send("POST", `funnels/${own.id}/experiments`, {}, 201);
   await send("POST", `experiments/${run.id}/start`, {});
@@ -38,6 +39,7 @@ describe.skipIf(!hasSqlite)("a screen only a version without visitors holds", ()
   beforeEach(async () => {
     db = createDb();
     addSite(db, "main", "Main", "finance");
+    door = await section("door");
     first = await section("first");
     only = await section("only");
     ({ made: quote, own: funnel, one: a, two: b, run: test } = await twoVersions("Alpha", first, only));
@@ -68,10 +70,8 @@ describe.skipIf(!hasSqlite)("a screen only a version without visitors holds", ()
     expect(await live(only)).toBe(1);
     await place(a, first);
     expect(await live(only)).toBe(0);
-    await send("PUT", `quotes/${quote.id}/shared-page`, { sections: [{ section_id: only.id }] });
-    expect(await live(only)).toBe(1);
-    await send("PUT", `quotes/${quote.id}/shared-page`, { sections: [{ section_id: first.id }] });
-    expect(await live(only)).toBe(0);
+    // The shared first page can't hold a screen a version holds too, so its own screen stands for it.
+    expect(await live(door)).toBe(1);
     db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'popups', ?)")
       .run(quote.id, JSON.stringify({ rules: [{ popup: only.public_id }] }));
     expect(await live(only)).toBe(1);
