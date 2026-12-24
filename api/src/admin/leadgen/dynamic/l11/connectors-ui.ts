@@ -547,6 +547,20 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   };
   var sendLogView = 0;
 
+  // R4-14: the moments without a cell of this connection in the event plan. Nothing is ever sent for them, so the log says so.
+  function unwiredMoments(parent, connectorId) {
+    var wired = new Set(area.plan.filter(function (row) {
+      return row.cells.some(function (cell) { return cell.connector_id === connectorId; });
+    }).map(function (row) { return row.moment; }));
+    var names = Object.keys(momentLabels).filter(function (moment) { return !wired.has(moment); });
+    if (!names.length) return;
+    var box = element(parent, 'details');
+    box.setAttribute('data-l11-unwired', '');
+    element(box, 'summary', '', names.length + (names.length === 1 ? ' moment is not wired' : ' moments are not wired'));
+    var list = element(box, 'ul');
+    names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment] + ' · not wired'); });
+  }
+
   // F7: the last sends of a saved connection, under its fields; a late answer for another editor is dropped.
   function sendLog(parent, connector) {
     var view = sendLogView;
@@ -570,6 +584,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       });
       var body = element(table, 'tbody');
       var rows = result.rows || [];
+      unwiredMoments(parent, connector.id);
       if (!rows.length) {
         element(element(body, 'tr'), 'td', 'form-help', result.failed ? 'Could not load the sends.' : 'No sends yet.').setAttribute('colspan', '6');
         return;
