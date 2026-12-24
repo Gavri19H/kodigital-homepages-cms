@@ -4003,7 +4003,7 @@ function renderNoOffersConfirmModal(): string {
 // Initial (server-computed) issue count for the top-bar chip: the REAL
 // validator's error count — the island recomputes its structural subset live.
 export function initialIssueCount(content: LeadgenSectionContent): number {
-  return validateSectionContent(content).errors.length;
+  return validateSectionContent(content, undefined, content).errors.length;
 }
 
 // ---------------------------------------------------------------------------

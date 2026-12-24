@@ -300,8 +300,8 @@ function parseContentJson(raw: unknown): { content: unknown } | string {
 // Required: section_name, activity, vertical, headline_text, and a content
 // body that passes the Stage-A validateSectionContent (≥1 component, each
 // question well-formed). PURE — Offer referential checks are
-// validateMappingReferences's job.
-export function validateSection(raw: unknown): LeadgenSectionValidationResult {
+// validateMappingReferences's job. `held`: the content stored today (validateSectionContent).
+export function validateSection(raw: unknown, held?: unknown): LeadgenSectionValidationResult {
   const errors: FieldErrors = {};
   const problems: Problem[] = [];
   if (!isRecord(raw)) {
@@ -421,7 +421,7 @@ export function validateSection(raw: unknown): LeadgenSectionValidationResult {
   } else {
     // P4a (PC-A1): pass the section's continue_mode so the validator can reject
     // an auto_advance composition the engine could never advance (stuck funnel).
-    const verdict = validateSectionContent(parsedContent.content, continueMode);
+    const verdict = validateSectionContent(parsedContent.content, continueMode, held);
     if (!verdict.ok) {
       // Surface each content error under its field path so the editor can pin
       // it to the offending component.

@@ -4219,6 +4219,9 @@ export function validateSectionContent(
   // passes only `content` behaves byte-identically). Supplied "auto_advance"
   // triggers the composition-eligibility gate below.
   continueMode?: LeadgenContinueMode,
+  // The content this Section stores today. A look value it already stores with the same fault is no new choice, so it never
+  // stops the save of another setting (admin/leadgen/themes-handlers.ts mergeLooks does the same for a theme and a funnel).
+  held?: unknown,
 ): SectionContentValidation {
   const errors: SectionContentValidation["errors"] = [];
   const warnings: SectionContentError[] = [];
@@ -4281,6 +4284,20 @@ export function validateSectionContent(
   const seenInternalFields = new Set<string>();
   // §3.4: each bind VALUE may be claimed at most once per Section, whole tree.
   const seenBinds = new Set<string>();
+  const lookFaults = (look: unknown) => validateLook(look, "part").map(issue => {
+    const [role = "", ...key] = issue.path.split(".");
+    const values = isRecord(look) ? look[role] : look;
+    const value = isRecord(values) ? values[key.join(".")] ?? values : values;
+    return { issue, id: JSON.stringify([issue.path, issue.message, value]) };
+  });
+  const heldFaults = new Set<string>();
+  const heldNodes = isRecord(held) && Array.isArray(held["components"]) ? [...held["components"] as unknown[]] : [];
+  for (const node of heldNodes) {
+    if (!isRecord(node)) continue;
+    if (node["look"] !== undefined) for (const { id } of lookFaults(node["look"])) heldFaults.add(id);
+    if (Array.isArray(node["children"])) heldNodes.push(...node["children"] as unknown[]);
+  }
+
   // 11 §11.5: plain ContinueButton nodes counted across the whole tree (warning).
   let continueCount = 0;
 
@@ -4325,7 +4342,9 @@ export function validateSectionContent(
           `The ${leadgenComponentName(String(type))} belongs to the funnel frame, not to this Section, so it can't have its own look here. Remove its look, or set it in the theme.`,
         );
       }
-      if (scope !== undefined) addDynamicIssues(`${base}.look`, validateLook(raw["look"], "part"));
+      if (scope !== undefined) {
+        addDynamicIssues(`${base}.look`, lookFaults(raw["look"]).filter(({ id }) => !heldFaults.has(id)).map(({ issue }) => issue));
+      }
     }
     if (dynamicPart) {
       addDynamicIssues(base, dynamicPart.validate(part));
