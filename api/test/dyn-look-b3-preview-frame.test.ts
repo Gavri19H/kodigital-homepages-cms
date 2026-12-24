@@ -60,6 +60,8 @@ describe("Preview with Page frame ticked, a plain funnel", () => {
     await both.page.locator('[data-question-id="q_next"]:visible').click();
     await both.page.locator('[data-question-id="q_on"]:visible').waitFor();
     await both.page.waitForTimeout(800);
+    // This stand-in has no server for the visit, so the page adds its own "something went wrong" line (engine.ts, no attempt): 36 px no visitor has.
+    await both.page.addStyleTag({ content: ".lg-runtime-notice{display:none!important}" });
     const page = (await both.page.evaluate(read, REGIONS))!, preview = await both.measure("preview", width, read, REGIONS, false, SEC.b);
     console.log("B3 frame, second", width, JSON.stringify({ page, preview }));
     same(page, preview, ["logo", "progress", "back", "footer"]);
