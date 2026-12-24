@@ -6124,18 +6124,24 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
 }
 
 // A scratch card covered by a picture and a group with a picture behind its parts take their FIRST picture (l3/client/scratch.ts, picture.ts).
-// Nobody chose that one (O28): it leaves an unseen mark, else the next picture, the prize itself, would take its place.
-const firstPictureHolders = new WeakMap<SectionRenderState, WeakSet<object>>();
-function holdFirstPicture(node: LeadgenComponentNode, state?: SectionRenderState): void {
+// Where nobody chose that one (O28) nothing of it is drawn, and the container says so: else the next picture, the prize itself, would take its place.
+function sayEmptyFirstPicture(node: DynamicComponentNode, html: string, design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx): string {
   const dyn = node.props?.dyn as { scratch?: { cover?: unknown }; over_picture?: { picture?: unknown } } | undefined;
-  if (!state || (dyn?.scratch?.cover !== "picture" && dyn?.over_picture?.picture !== "first")) return;
-  const first = node.children?.find(child => child.type === "ImageBlock");
-  if (!first) return;
-  if (!firstPictureHolders.has(state)) firstPictureHolders.set(state, new WeakSet());
-  firstPictureHolders.get(state)!.add(first);
+  if (!html || (dyn?.scratch?.cover !== "picture" && dyn?.over_picture?.picture !== "first")) return html;
+  const first = (node as LeadgenComponentNode).children?.find(child => child.type === "ImageBlock" && !isHiddenPart(child));
+  return first && renderPicturePart(first, design, ctx) === "" ? html.replace(/<[a-z]+(?=[^<>]* data-component-type=)/, tag => tag + ' data-lg-first-picture="empty"') : html;
 }
-const emptyFirstPicture = (node: LeadgenComponentNode): string =>
-  `<div class="lg-image-block"${hydration(node)} data-placeholder="true" hidden style="display:none!important"></div>`;
+
+function renderPicturePart(node: LeadgenComponentNode, design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx): string {
+  // The older engine: the site's logo, or nothing. Its name as a picture stays what the newer engine draws.
+  const brand = ctx?.picture_branding === undefined ? ctx?.auto_logo_branding?.logo_url ? ctx.auto_logo_branding : undefined : ctx.picture_branding;
+  const picture = brand && node.props?.source === "auto_logo"
+    ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
+    : node;
+  if (ctx?.picture_branding === undefined) return renderImageBlock(picture, design);
+  const appearance = appearanceStyleEntries(picture, design);
+  return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
+}
 
 function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState): string {
   if (state?.ctx?.studio_hidden_buttons !== true) return "";
@@ -6191,7 +6197,7 @@ export function renderComponent(
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
   const marker = state?.partMarkers?.get(raw);
   const node = raw as LeadgenComponentNode;
-  const markup = renderComponentMarkup(raw, design, depth, state, partId, placement === "row");
+  const markup = sayEmptyFirstPicture(raw, renderComponentMarkup(raw, design, depth, state, partId, placement === "row"), design, state?.ctx);
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
   // cap it again with field sizes or snap a typed pixel value to the drag grid.
   const picture = raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined;
@@ -6259,7 +6265,6 @@ function renderComponentMarkup(
   // level sibling adjacency is restored to EXACTLY the pre-P4b shape (the
   // slot never appears as a NEW top-level child again).
   const slot = autoErrorSlot(node, design, state);
-  holdFirstPicture(node, state);
   switch (node.type) {
     case "ProgressBar":
       return renderProgressBar(node, design);
@@ -6368,18 +6373,8 @@ function renderComponentMarkup(
       return renderLegalNote(node, design, state?.ctx);
     case "TextBlock":
       return renderTextBlock(node, design, state?.ctx);
-    case "ImageBlock": {
-      const ctx = state?.ctx;
-      // The older engine: the site's logo, or nothing. Its name as a picture stays what the newer engine draws.
-      const brand = ctx?.picture_branding === undefined ? ctx?.auto_logo_branding?.logo_url ? ctx.auto_logo_branding : undefined : ctx.picture_branding;
-      const picture = brand && node.props?.source === "auto_logo"
-        ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
-        : node;
-      if (state && firstPictureHolders.get(state)?.has(node) && renderImageBlock(picture, design) === "") return emptyFirstPicture(node);
-      if (ctx?.picture_branding === undefined) return renderImageBlock(picture, design);
-      const appearance = appearanceStyleEntries(picture, design);
-      return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
-    }
+    case "ImageBlock":
+      return renderPicturePart(node, design, state?.ctx);
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.
     case "Stack":
