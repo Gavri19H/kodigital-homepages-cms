@@ -47,6 +47,7 @@ export function renderPlanMount(): string {
     <button type="button" class="lg-filter-pill" data-l11-show="sending" aria-pressed="false">Only moments that send</button>
   </div>
   <p role="status" data-l11-grid-status></p>
+  <p role="status" data-l11-answer-warning></p>
   <div class="table-wrapper">
     <table class="table" data-l11-grid aria-describedby="l11-grid-legend"><caption>Event plan</caption>
       <thead><tr><th scope="col">Moment</th></tr></thead>
