@@ -1,0 +1,137 @@
+// A new version of an offer's request and the links of the fields renamed in it are written together or not at all, and the same
+// save sent twice is stored once. Red on the base: the links move in a second step; when that breaks off, the version in use has the
+// new field names, the links still carry the old ones, and the partner gets those fields empty.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import admin from "../src/admin/router";
+import { buildPayload, type LeadgenPayloadSchema } from "../src/leadgen/payload";
+import { readAnswerBindings } from "../src/leadgen/answer-bindings";
+import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+type Obj = Record<string, any>;
+const API = "/api/admin/leadgen";
+const field = (path: string) => ({ path, name: path.split(".").at(-1)!, type: "string", source: "answer" });
+const list = (...paths: string[]) => ({ version: 1, root: { type: "object", children: paths.map(field) } });
+const OLD = list("lead.zip", "lead.city", "state"), NEW = list("person.zip", "person.city", "region");
+const RENAMES = [{ from: "lead", to: "person" }, { from: "state", to: "region" }];
+
+describe.skipIf(!hasSqlite)("saving an offer's request", () => {
+  let db: SqliteDb, offer: string;
+  const post = async (body: Obj, path = "payload-schemas", bindings = env(db)) => {
+    const res = await admin.request(`${API}/offers/${offer}/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, bindings,
+      { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
+    const text = await res.text();
+    return { status: res.status, body: (text.startsWith("{") ? JSON.parse(text) : { text }) as Obj };
+  };
+  const rows = (sql: string) => db.prepare(sql).all() as Obj[];
+  /** Everything a save here may write. */
+  const all = () => ({ versions: rows("SELECT * FROM leadgen_offer_payload_schemas ORDER BY id"), links: rows("SELECT * FROM leadgen_section_answer_maps ORDER BY id"), offers: rows("SELECT * FROM leadgen_offers ORDER BY id") });
+  const paths = () => all().links.map(link => link.offer_payload_field_path);
+  const used = () => (rows("SELECT s.version, s.schema_json FROM leadgen_offers o JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id")[0] ?? { version: 0 }) as Obj;
+  /** What the partner gets for one visitor, from the version in use and its links. */
+  const sent = async () => {
+    const id = Number(rows("SELECT id FROM leadgen_offers")[0]!.id);
+    return buildPayload(JSON.parse(used().schema_json) as LeadgenPayloadSchema, {
+      answers: { zip: "10001", city: "Saint-Paul", state: "NY" }, answer_bindings: (await readAnswerBindings(env(db).DB, [id], [1])).get(id),
+    } as never);
+  };
+
+  beforeEach(async () => {
+    db = createDb();
+    const made = await admin.request(`${API}/offers`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offer_name: "Made-up offer", activity: "quote_funnel",
+      vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpl", cap_enabled: false, calls_provider_api: true, bid_source: "static", placements: ["main"] }) }, env(db));
+    expect(made.status, await made.clone().text()).toBe(201);
+    offer = (await made.json() as Obj).public_id;
+    expect((await post({ schema_json: OLD })).status).toBe(201);
+    db.prepare("INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json) VALUES (1, ?, 'Entry', 'quote_funnel', 'life', 'Entry', '{}')").run("lgs_" + "1".padStart(26, "0"));
+    const { id, public_id } = rows("SELECT id, public_id FROM leadgen_offer_payload_schemas")[0]!, offerId = rows("SELECT id FROM leadgen_offers")[0]!.id;
+    // Each link with a value list, a change or a default of its own: they go with it.
+    [["zip", "lead.zip"], ["city", "lead.city"], ["state", "state"]].forEach(([name, path], i) => db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, question_id, question_key, internal_field,
+      answer_type, offer_id, payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type, output_value_map_json, transform_json, default_value, mapping_status, validation_status)
+      VALUES (?, 1, ?, ?, ?, 'string', ?, ?, ?, ?, 'string', ?, ?, ?, 'complete', 'ok')`)
+      .run(`lgm_${i}`, name, name, name, offerId, id, public_id, path, name === "state" ? '{"NY":"New York"}' : null, name === "city" ? '[{"kind":"removeSpecial"}]' : null, name === "zip" ? "00000" : null));
+  });
+  afterEach(() => { db.close(); });
+
+  it("a renamed group takes every field in it along, each link with its value list, change and default", async () => {
+    const before = all().links, partner = await sent() as Obj;
+    expect(partner).toEqual({ lead: { zip: "10001", city: "SaintPaul" }, state: "New York" });
+    const saved = await post({ schema_json: NEW, renamed_paths: RENAMES, expected_version: 1 });
+    expect([saved.status, saved.body.version, saved.body.remapped_answer_maps]).toEqual([201, 2, 3]);
+    expect(all().links).toEqual(before.map((link, i) => ({ ...link, offer_payload_field_path: ["person.zip", "person.city", "region"][i] })));
+    expect(await sent()).toEqual({ person: partner.lead, region: partner.state });
+  });
+
+  it.each([
+    ["the links", "BEFORE UPDATE ON leadgen_section_answer_maps"], ["the last link", "BEFORE UPDATE ON leadgen_section_answer_maps WHEN OLD.offer_payload_field_path = 'state'"],
+    ["the offer's version in use", "BEFORE UPDATE OF active_payload_schema_id ON leadgen_offers"], ["the version itself", "BEFORE INSERT ON leadgen_offer_payload_schemas"],
+  ].flatMap(([name, when]) => [[name, "today's page", when, {}], [name, "a page that says its version", when, { expected_version: 1 }]] as const))(
+    "broken off at %s, sent by %s: version and links are both old, the partner still gets every field, the same save works afterwards", async (_name, _page, when, more) => {
+      const before = all(), partner = await sent(), body = { schema_json: NEW, renamed_paths: RENAMES, ...more };
+      db.prepare(`CREATE TRIGGER cut ${when} BEGIN SELECT RAISE(ABORT, 'connection lost'); END`).run();
+      const cut = await post(body);
+      expect(cut.status).toBeGreaterThanOrEqual(500);
+      expect(all()).toEqual(before);
+      expect(await sent()).toEqual(partner);
+      db.prepare("DROP TRIGGER cut").run();
+      expect((await post(body)).status).toBe(201);
+      expect([used().version, paths()]).toEqual([2, ["person.zip", "person.city", "region"]]);
+    });
+
+  it("the same save sent twice is stored once: the second answer is 412 with the version in use and what it holds", async () => {
+    const body = { schema_json: NEW, renamed_paths: RENAMES, expected_version: 1 };
+    expect((await post(body)).status).toBe(201);
+    const before = all(), again = await post(body);
+    expect([again.status, again.body.error, again.body.current.version, again.body.current.schema_json.root]).toEqual([412, "Version 2 is in use now. Nothing was saved.", 2, NEW.root]);
+    expect(all()).toEqual(before);
+  });
+
+  it("two at the same moment: one is stored, the other writes nothing, its renames included", async () => {
+    // Both have read the offer before either writes: the first one's batch is held back until the second has been through.
+    const bindings = env(db), batch = bindings.DB.batch.bind(bindings.DB);
+    let nested: Awaited<ReturnType<typeof post>> | undefined;
+    bindings.DB.batch = (async (statements: D1PreparedStatement[]) => {
+      if (!nested) nested = await post({ schema_json: list("lead.zip", "lead.city", "state", "colleague"), expected_version: 1 });
+      return batch(statements);
+    }) as never;
+    const late = await post({ schema_json: NEW, renamed_paths: RENAMES, expected_version: 1 }, undefined, bindings);
+    expect([nested!.status, used().version, paths()]).toEqual([201, 2, ["lead.zip", "lead.city", "state"]]);
+    expect([late.status, late.body.current?.version]).toEqual([412, 2]);
+    expect(all().versions).toHaveLength(2);
+  });
+
+  it("a colleague's version in between: refused, nothing is written over it", async () => {
+    expect((await post({ schema_json: list("lead.zip"), expected_version: 1 })).status).toBe(201);
+    const before = all(), mine = await post({ schema_json: NEW, renamed_paths: RENAMES, expected_version: 1 });
+    expect([mine.status, mine.body.current.schema_json.root]).toEqual([412, list("lead.zip").root]);
+    expect(all()).toEqual(before);
+  });
+
+  it("today's page says no version and is answered as before", async () => {
+    const first = await post({ schema_json: NEW, renamed_paths: RENAMES });
+    expect([first.status, first.body.version, first.body.warnings, first.body.remapped_answer_maps]).toEqual([201, 2, [], 3]);
+    const second = await post({ schema_json: NEW, renamed_paths: [] });
+    expect([second.status, second.body.version, second.body.remapped_answer_maps]).toEqual([201, 3, 0]);
+    expect(Object.keys(second.body).sort()).toEqual([...Object.keys(rows("SELECT * FROM leadgen_offer_payload_schemas")[0]!), "warnings", "remapped_answer_maps"].sort());
+    expect([used().version, paths()]).toEqual([3, ["person.zip", "person.city", "region"]]);
+  });
+
+  it("the first version of an offer is expected as 0; anything that is no version is refused", async () => {
+    db.prepare("UPDATE leadgen_offers SET active_payload_schema_id = NULL").run();
+    expect((await post({ schema_json: NEW, expected_version: 0 })).status).toBe(201);
+    const before = all();
+    for (const expected_version of [-1, 1.5, "2", null]) {
+      const refused = await post({ schema_json: OLD, expected_version });
+      expect([refused.status, Object.keys(refused.body.fields ?? {})]).toEqual([400, ["expected_version"]]);
+    }
+    expect(all()).toEqual(before);
+  });
+
+  it("building from an example goes the same way", async () => {
+    const example = { zip: "10001" };
+    expect((await post({ example, expected_version: 1 }, "payload-schemas/from-example")).status).toBe(201);
+    const before = all(), again = await post({ example, expected_version: 1 }, "payload-schemas/from-example");
+    expect([again.status, again.body.current.version]).toEqual([412, 2]);
+    expect(all()).toEqual(before);
+    expect((await post({ example }, "payload-schemas/from-example")).status).toBe(201);
+  });
+});

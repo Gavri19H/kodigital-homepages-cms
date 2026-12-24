@@ -712,17 +712,19 @@ export async function readOfferAnswerMappings(
 }
 
 // Follow a payload-field rename with its Section mappings: exact path match +
-// dotted-prefix descendants, per rename, in ONE batch. Returns how many rows
-// moved (0 when the body carries no renames). Deliberately tolerant — a
-// malformed entry is skipped, never a 400: the schema version is already saved
-// and losing the rewrite must not lose the save.
-async function rewriteAnswerMapPaths(
+// dotted-prefix descendants, per rename. The statements run in the SAME batch
+// as the new version: a version whose links still carry the old name sends that
+// field empty to the partner. They move nothing when that version was not
+// written. A malformed entry is skipped, never a 400.
+function answerMapPathRewrites(
   db: D1Database,
   offerId: number,
   raw: unknown,
-): Promise<number> {
-  if (!Array.isArray(raw) || raw.length === 0) return 0;
-  const statements = [];
+  versionPublicId: string,
+): D1PreparedStatement[] {
+  if (!Array.isArray(raw)) return [];
+  const statements: D1PreparedStatement[] = [];
+  const written = "EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?)";
   for (const entry of raw) {
     if (!isRecord(entry)) continue;
     const from = typeof entry["from"] === "string" ? entry["from"].trim() : "";
@@ -733,26 +735,19 @@ async function rewriteAnswerMapPaths(
         .prepare(
           `UPDATE leadgen_section_answer_maps
               SET offer_payload_field_path = ?
-            WHERE offer_id = ? AND offer_payload_field_path = ?`,
+            WHERE offer_id = ? AND offer_payload_field_path = ? AND ${written}`,
         )
-        .bind(to, offerId, from),
+        .bind(to, offerId, from, versionPublicId),
       db
         .prepare(
           `UPDATE leadgen_section_answer_maps
               SET offer_payload_field_path = ? || substr(offer_payload_field_path, ?)
-            WHERE offer_id = ? AND offer_payload_field_path LIKE ? ESCAPE '\\'`,
+            WHERE offer_id = ? AND offer_payload_field_path LIKE ? ESCAPE '\\' AND ${written}`,
         )
-        .bind(to, from.length + 1, offerId, `${escapeLike(from)}.%`),
+        .bind(to, from.length + 1, offerId, `${escapeLike(from)}.%`, versionPublicId),
     );
   }
-  if (statements.length === 0) return 0;
-  const results = await db.batch(statements);
-  let moved = 0;
-  for (const r of results) {
-    const changes = (r.meta as { changes?: number } | undefined)?.changes;
-    if (typeof changes === "number") moved += changes;
-  }
-  return moved;
+  return statements;
 }
 
 // The ACTIVE schema's parsed node list (defensive: an unreadable stored
@@ -2962,13 +2957,22 @@ export async function listPayloadSchemasHandler(c: AdminContext): Promise<Respon
 //               byte-identical to the pre-fix behaviour for this branch.
 // A FIRST-EVER schema (no active predecessor) carries nothing and is allowed
 // with no parse config, exactly as before.
+//
+// `expected` is the version the sender's page was made from (0 = none yet). It
+// is compared inside the INSERT: when another version is in use by then, nothing
+// at all is written and the result says "newer". So the same save sent twice is
+// stored once. null = a sender that does not say (a tab opened before this
+// existed): saved as before. The version, the links of renamed fields and the
+// offer's pointer are ONE batch: all of it, or nothing.
 async function createSchemaVersion(
   db: D1Database,
   offer: LeadgenOfferRow,
   rawSchema: Record<string, unknown>,
   carrierParseJson: string | null | undefined,
   source: LeadgenPayloadSchemaSource,
-): Promise<LeadgenOfferPayloadSchemaRow | null> {
+  expected: number | null,
+  renamedPaths?: unknown,
+): Promise<{ created: LeadgenOfferPayloadSchemaRow; moved: number } | "newer" | null> {
   // FIVE sequential D1 round trips became FOUR (owner incident 2026-08-12: one
   // save took 30.4s of wall clock on 7ms of CPU — the worker was WAITING on D1,
   // so every extra round trip is another chance to wait). The carry-forward
@@ -2991,28 +2995,56 @@ async function createSchemaVersion(
   const version = Number(pre?.v ?? 1);
   const publicId = mintPublicId("payload_schema_version");
   const schemaText = JSON.stringify({ ...rawSchema, version });
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare(
         `INSERT INTO leadgen_offer_payload_schemas
            (public_id, offer_id, version, schema_json, carrier_parse_json, carrier_parse_version, source, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+         WHERE ?9 IS NULL OR ?9 = COALESCE((SELECT s.version FROM leadgen_offers o
+           JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?2), 0)`,
       )
-      .bind(publicId, offer.id, version, schemaText, parseJson, parseVersion, source, null),
+      .bind(publicId, offer.id, version, schemaText, parseJson, parseVersion, source, null, expected),
     db
       .prepare(
         `UPDATE leadgen_offers
-         SET active_payload_schema_id = (SELECT id FROM leadgen_offer_payload_schemas WHERE public_id = ?),
+         SET active_payload_schema_id = (SELECT id FROM leadgen_offer_payload_schemas WHERE public_id = ?1),
              updated_at = unixepoch()
-         WHERE id = ?`,
+         WHERE id = ?2 AND EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?1)`,
       )
       .bind(publicId, offer.id),
+    ...answerMapPathRewrites(db, offer.id, renamedPaths, publicId),
   ]);
+  if (results[0]?.meta.changes === 0) return "newer";
+  let moved = 0;
+  for (const result of results.slice(2)) moved += result.meta.changes ?? 0;
   const created = await db
     .prepare("SELECT * FROM leadgen_offer_payload_schemas WHERE public_id = ? LIMIT 1")
     .bind(publicId)
     .first<LeadgenOfferPayloadSchemaRow>();
-  return created ?? null;
+  return created ? { created, moved } : null;
+}
+
+/** The version the sender's page was made from; null when it doesn't say, undefined when what it says is no version. */
+function expectedVersion(body: Record<string, unknown>): number | null | undefined {
+  const raw = body["expected_version"];
+  if (raw === undefined) return null;
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : undefined;
+}
+
+const badExpectedVersion = (c: AdminContext) =>
+  c.json({ error: "Validation failed", fields: { expected_version: "The version this page was made from must be a whole number, 0 or more." } }, 400);
+
+/** Nothing was written. The answer carries the version in use, so that a page can tell its own earlier save from someone else's. */
+async function newerVersionResponse(c: AdminContext, offerId: number): Promise<Response> {
+  const current = await c.env.DB
+    .prepare(`SELECT s.* FROM leadgen_offers o JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?`)
+    .bind(offerId)
+    .first<LeadgenOfferPayloadSchemaRow>();
+  return c.json({
+    error: current ? `Version ${current.version} is in use now. Nothing was saved.` : "The version this page was made from is no longer in use. Nothing was saved.",
+    current: current ? schemaRowToApi(current) : null,
+  }, 412);
 }
 
 export async function createPayloadSchemaHandler(c: AdminContext): Promise<Response> {
@@ -3021,6 +3053,8 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
+  const expected = expectedVersion(body);
+  if (expected === undefined) return badExpectedVersion(c);
   const rawSchema = body["schema_json"];
   if (rawSchema === undefined) {
     return c.json(
@@ -3070,23 +3104,25 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
     carrierParseJson = JSON.stringify(rawParse);
   }
 
-  const created = await createSchemaVersion(
-    c.env.DB,
-    row,
-    rawSchema as Record<string, unknown>,
-    carrierParseJson,
-    "manual",
-  );
-  if (created === null) return c.json({ error: "Insert failed" }, 500);
   // A Section mapping binds a payload field BY PATH (owner ruling 2026-08-12 —
   // see leadgen/answer-bindings.ts), so renaming a field here would orphan every
   // question that maps it and the field would silently go empty on the money
   // path. The builder sends the session's renames with the save; the rows follow
   // the field. Prefix-aware: renaming a GROUP moves its children's mappings too.
-  const remapped = await rewriteAnswerMapPaths(c.env.DB, row.id, body["renamed_paths"]);
+  const saved = await createSchemaVersion(
+    c.env.DB,
+    row,
+    rawSchema as Record<string, unknown>,
+    carrierParseJson,
+    "manual",
+    expected,
+    body["renamed_paths"],
+  );
+  if (saved === "newer") return newerVersionResponse(c, row.id);
+  if (saved === null) return c.json({ error: "Insert failed" }, 500);
   // Additive B7 field: ALWAYS present (empty when clean) so the §6.11 panel
   // footer reads one stable shape.
-  return c.json({ ...schemaRowToApi(created), warnings, remapped_answer_maps: remapped }, 201);
+  return c.json({ ...schemaRowToApi(saved.created), warnings, remapped_answer_maps: saved.moved }, 201);
 }
 
 // §11.2 automatic generation: paste an example provider payload → inferred
@@ -3098,6 +3134,8 @@ export async function createPayloadSchemaFromExampleHandler(c: AdminContext): Pr
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
+  const expected = expectedVersion(body);
+  if (expected === undefined) return badExpectedVersion(c);
   let example = body["example"];
   if (example === undefined) {
     return c.json({ error: "Validation failed", fields: { example: "example is required" } }, 400);
@@ -3132,15 +3170,17 @@ export async function createPayloadSchemaFromExampleHandler(c: AdminContext): Pr
   // carrier_parse_json key at all, so it is the "key absent ⇒ carry forward"
   // case. Generating a schema from a pasted example must not destroy the
   // offer's response-parsing config any more than the manual save may.
-  const created = await createSchemaVersion(
+  const saved = await createSchemaVersion(
     c.env.DB,
     row,
     schema as unknown as Record<string, unknown>,
     undefined,
     "auto_from_example",
+    expected,
   );
-  if (created === null) return c.json({ error: "Insert failed" }, 500);
-  return c.json(schemaRowToApi(created), 201);
+  if (saved === "newer") return newerVersionResponse(c, row.id);
+  if (saved === null) return c.json({ error: "Insert failed" }, 500);
+  return c.json(schemaRowToApi(saved.created), 201);
 }
 
 // ---------------------------------------------------------------------------
