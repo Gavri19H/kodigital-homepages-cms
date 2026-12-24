@@ -261,11 +261,12 @@ it("lifts only competing keys and leaves the saved phone and desktop choices int
   await f.box("theme", column);
   await f.card("funnel", { radius: "xl", radius_px: 21, shadow: "lg", padding_px: 23 });
   const panel = await f.plan("funnel");
-  expect(panel.values).toEqual({ ...column, "box.corners.all": 21, "box.shadow.blur": 24, "box.pad.top": 23 });
+  expect(panel.values).toEqual({ ...column, "box.corners.all": 21, "box.pad.top": 23,
+    "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" });
   expect(panel.sources["box.corners.all"].control).toBe("part-defaults/cards/exact-sizes/corner-radius");
   for (const [place, css] of Object.entries(await f.draw(frame))) {
     expect(sheet(css, frame.card, place === "play").map(d => d.box)).toEqual([21, 7, 14].map(radius => ({
-      "border-radius": radius + "px", "box-shadow": "0px 0px 24px 0px currentColor", "padding-top": "23px",
+      "border-radius": radius + "px", "box-shadow": "0px 8px 24px 0px #1B3A5C14", "padding-top": "23px",
     })));
   }
   expect((await f.read()).theme?.looks).toEqual({ column });

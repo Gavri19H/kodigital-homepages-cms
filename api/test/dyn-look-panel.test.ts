@@ -831,10 +831,12 @@ chip: (label: string) => chip(card, "part-card/style/shadow", label).fire("click
           expect(message.match(/Shadow blur( on desktop)? must be/g), message).toHaveLength(1);
           expect(message).not.toMatch(/spread/i);
           const spread = edits[0]![0] === edits[1]![0] ? {} : { [`box.shadow.spread${end}`]: 3 };
-          expect(await at.shadow()).toEqual({ ...own, ...spread });
+          // Over the theme's step the funnel's numbers are stored whole or not at all (S0 row 4143).
+          expect(await at.shadow()).toEqual(below ? {} : { ...own, ...spread });
           at.type("blur", "30", desktop);
           expect(await at.save()).toBe("Saved.");
-          expect(await at.shadow()).toEqual({ ...own, ...spread, [`box.shadow.blur${end}`]: 30 });
+          const whole = Object.fromEntries(Object.entries({ x: 0, y: 8, spread: 0, colour: "#1B3A5C14", step: "own" }).map(([name, v]) => [`box.shadow.${name}${end}`, v]));
+          expect(await at.shadow()).toEqual({ ...(below ? whole : own), ...spread, [`box.shadow.blur${end}`]: 30 });
         }
       });
     it("spread 3 and blur 999 on a shadow with its own five numbers: the spread is stored, the blur stays", async () => {

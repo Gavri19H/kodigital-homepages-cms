@@ -45,7 +45,7 @@ const nearer: Record<string, [string, string]> = {
   background: ["background-color:#326478", "background-color:var(--lg-dyn-role-accent)"],
   border: ["border-color:#486273", "border-color:var(--lg-dyn-role-accent)"],
   corners: ["border-radius:11px", "border-radius:var(--lg-radius-xl)"],
-  shadow: ["box-shadow:0px 0px 13px 0px", "box-shadow:0px 0px 0px 0px"],
+  shadow: ["box-shadow:0px 0px 13px 0px currentColor", "box-shadow:0px 0px 0px 0px #00000000"],
   "exact-sizes/padding": ["padding-top:19px", "padding-top:23px"],
   "exact-sizes/margin": ["margin-top:9px", "margin-top:17px"],
   "exact-sizes/border-thickness": ["border-width:3px", "border-width:5px"],
