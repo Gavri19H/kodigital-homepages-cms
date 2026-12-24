@@ -59,6 +59,8 @@ export async function renderConnectorsPanel(
       message: text[0]!.toUpperCase() + text.slice(1) }];
   });
   const tileLabels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
+  // R7-033: the report name, with the name the event carries beside it (client/parts.ts partName).
+  const partNames: Record<string, string> = {};
   const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
     public_id, name,
     ...(display_mode === "popup" && { popup: true }),
@@ -69,7 +71,12 @@ export async function renderConnectorsPanel(
         typeof text === "string" && text.trim().length > 0);
       const typeLabel = tileLabels.get(node.type) ??
         (Object.hasOwn(COMPONENT_CATALOG, node.type) ? leadgenComponentName(node.type) : `Part ${index + 1}`);
-      return [{ id: dynPartId(node, index), label: label ?? typeLabel }];
+      const id = dynPartId(node, index);
+      const report = node.question_key?.trim();
+      const text = label?.trim() ?? (report || id);
+      const sent = text.includes("{{") ? "sent as its text on the page" : `sent as "${text.length > 60 ? text.slice(0, 59).trimEnd() + "…" : text}"`;
+      partNames[id] ??= report === text ? text : `${report || typeLabel} · ${sent}`;
+      return [{ id, label: label ?? typeLabel }];
     }),
   }));
   const popupIds = await popupIdsForSections(db, quoteId, rows);
@@ -106,6 +113,7 @@ export async function renderConnectorsPanel(
   <script type="application/json" data-l11-loops-endings>${jsonForScriptTag([...endingLabels])}</script>
   <script type="application/json" data-l11-loops-unmatched>${jsonForScriptTag([...unmatchedEndings])}</script>
   <script type="application/json" data-l11-sections>${jsonForScriptTag(popups.length ? { sections, popups } : { sections })}</script>
+  <script type="application/json" data-l11-part-names>${jsonForScriptTag(partNames)}</script>
   <script type="application/json" data-l11-answers>${jsonForScriptTag(connectorAnswerNames(answerScreens))}</script>
   <script type="application/json" data-l11-hidden-answers>${jsonForScriptTag(hiddenAnswersForSave(rows))}</script>
   <script type="application/json" data-l11-pixel-problems>${jsonForScriptTag(pixelProblems)}</script>
