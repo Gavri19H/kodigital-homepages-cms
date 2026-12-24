@@ -35,7 +35,7 @@ it("serves l1-maps to a dynamic page with an address or ZIP question only when l
   expect(packsFor(config([[text], [address]]))).toEqual({ first: ["l1-maps"], later: [] });
   expect(packsFor(config([[zip]]))).toEqual({ first: ["l1-maps"], later: [] });
   expect(packsFor(config([[text]]))).toEqual({ first: [], later: [] });
-  // A classic page (no dynamic setting) gets no packs: it runs /lg/runtime/23.js.
+  // A classic page (no dynamic setting) gets no packs: it runs /lg/runtime/24.js.
   expect(packsFor(config([[{ type: "AddressAutocompleteQuestion", question_id: "a" }]]))).toEqual({ first: [], later: [] });
   registerDynamicLanes([l1]);
   const withInputs = packsFor(config([[{ ...zip, dyn: { zip_town: { show_town_under: true } } }], [address]]));

@@ -166,10 +166,43 @@ const press = (word: string): Press => {
   return [(name === "None" ? name : "box.shadow." + name) as PickName, desktop];
 };
 
+// S0 row 4143 (24 Dec, 'MARK') changes what the editor draws over a theme's shadow step, on purpose: a funnel's own numbers count.
+// For those pages only, the pictures are worked out here from that rule; every other one is release 1's as recorded.
+const overStep = (page: string, below: LookValues) => page === "editor" && !!(below[step] ?? below[step + desk]);
+const lineOf = (from: LookValues, end: string) => Object.fromEntries(keys.flatMap(k => from[k + end] === undefined ? [] : [[k, from[k + end]!]])) as LookValues;
+const put = (line: LookValues, end: string) => Object.fromEntries(Object.entries(line).map(([k, v]) => [k + end, v])) as LookValues;
+const without = (from: LookValues, end: string) => Object.fromEntries(Object.entries(from).filter(([k]) => k.includes(desk) !== !!end)) as LookValues;
+const real = (from: LookValues, end: string) => steps[String(from[step + end])];
+/** The shadow at one width when the funnel stores nothing for that width. */
+function lent(below: LookValues, own: LookValues, end: string): LookValues {
+  if (real(below, end) || !end) return real(below, end) ?? {};
+  return { ...(own[step] === "own" ? lineOf(own, "") : real(own, "") ?? lent(below, own, "")), ...lineOf(below, end) };
+}
+function pressed(below: LookValues, own: LookValues, [name, desktop]: Press): LookValues {
+  const end = desktop && name !== "None" ? desk : "", typed = name === "None" ? none : { [name]: picks[name] } as LookValues;
+  const rest = own[step + end] === "own" ? without(own, end) : own;
+  if (name === step) return { ...rest, ...put(typed, end) };
+  // A step below reaches this width: the numbers are stored whole. Else a number is stored as it is typed.
+  if (!real(below, end) && !real(below, "")) return { ...own, ...put(typed, end) };
+  return { ...without(own, end), ...put({ ...(real(own, end) ?? lent(below, own, end)), ...lineOf(own, end), ...typed, [step]: "own" }, end) };
+}
+function takenBack(below: LookValues, own: LookValues, [field, desktop]: Press): LookValues {
+  const end = desktop && field !== "None" ? desk : "", name = field === "None" ? blur : field;
+  const { [name + end]: _gone, ...rest } = own;
+  if (name === step || own[step + end] !== "own") return rest;
+  const from = lent(below, own, end), line = { ...lineOf(own, end), [name]: from[name]! };
+  return keys.every(k => line[k] === from[k]) ? without(own, end) : { ...own, ...put(line, end) };
+}
+const paint = (below: LookValues, own: LookValues) => picture(drawn(below, own));
+
 for (const [page, themes] of Object.entries(recorded)) for (const [label, { start, presses }] of Object.entries(themes)) {
   describe(`${page}, theme with ${label}`, () => {
     it.each(Object.entries(presses).map(([say, [after, back]]) => ({ say, after, back })))("$say", async ({ say, after, back }) => {
       const f = await setup(page as Page, lower[label]!, {}), list = say.split(", ").map(press);
+      if (overStep(page, lower[label]!)) {
+        const held = list.reduce((own, one) => pressed(lower[label]!, own, one), {} as LookValues);
+        [after, back] = [paint(lower[label]!, held), paint(lower[label]!, takenBack(lower[label]!, held, list.at(-1)!))];
+      }
       expect(picture(drawn(f.below, await f.own()))).toBe(start);
       let p = await f.openKind();
       for (const [name, desktop] of list) edit(p.card, name, false, desktop);
@@ -200,6 +233,10 @@ for (const [page, themes] of Object.entries(recordedStored)) for (const [label, 
   describe(`${page}, theme with ${label}, stored: ${stored}`, () => {
     it.each(Object.entries(presses).map(([say, [after, back]]) => ({ say, after, back })))("$say", async ({ say, after, back }) => {
       const f = await setup(page as Page, storedThemes[label]!, storedValues[stored]!), [name, desktop] = press(say);
+      if (overStep(page, storedThemes[label]!)) {
+        const held = pressed(storedThemes[label]!, storedValues[stored]!, press(say));
+        [after, back] = [paint(storedThemes[label]!, held), paint(storedThemes[label]!, takenBack(storedThemes[label]!, held, press(say)))];
+      }
       expect(picture(drawn(f.below, await f.own()))).toBe(start);
       for (const visit of ["the first press", "the same press again"]) {
         const p = await f.openKind();

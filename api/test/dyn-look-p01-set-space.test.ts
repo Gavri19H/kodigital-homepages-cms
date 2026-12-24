@@ -1,3 +1,4 @@
+import { recordedPage } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { parse } from "postcss";
 import { afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
@@ -162,7 +163,8 @@ it("accounts for all controls and preserves the unconfigured visitor document", 
   expect(rows.filter(r => !parts.includes(r)).map(r => [r.entry, r.look]).sort()).toEqual([
     ["part-answer-toast", []], ["part-create-account", []], ["part-exit-offer", []], ["part-popup", []],
   ]);
-  expect(createHash("sha256").update(page([makePart("part-text", 1)])).digest("hex")).toBe("09c65a8dbe689f57f6aaea9e3c08e4fa886bf8495c68903aeea9eb26e93973ce");
+  const html = recordedPage(page([makePart("part-text", 1)]));
+  expect(createHash("sha256").update(html).digest("hex")).toBe("09c65a8dbe689f57f6aaea9e3c08e4fa886bf8495c68903aeea9eb26e93973ce");
 });
 
 function withMotionOff(part: Record<string, unknown>) {

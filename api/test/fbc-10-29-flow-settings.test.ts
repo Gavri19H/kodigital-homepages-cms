@@ -406,6 +406,25 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     expect(stored("flow")).toBe(JSON.stringify(flow));
   });
 
+  it.each([
+    ["gone", "was deleted", "Custom (kept)"], ["later", "is not asked before this screen now", "Summary question"],
+  ])("a stored rule on a question that is %s says so, keeps its row, and goes with one press", async (when, why, name) => {
+    const rule = { match: "all", conditions: [{ when, op: "eq", value: "yes" }] };
+    db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = 1 AND area = 'flow'")
+      .run(JSON.stringify({ ...flow, screens: [{ ...savedScreen, show_when: rule }] }));
+    const ui = await open(), row = () => ui.field("show_when").querySelector("[data-l12-rule]");
+    const note = row()!.querySelector("[data-l12-rule-stale]")!, select = row()!.querySelector('[name="rule_field"]')!;
+    expect(note.textContent).toBe(`This condition can\u2019t be met any more: its question ${why}. Until you choose another field or remove it, this screen can stay hidden from visitors.`);
+    expect(select.querySelectorAll("option").find(option => option.value === when)!.textContent).toBe(name);
+    change(select, "goal");
+    expect(note.hidden).toBe(true);
+    change(select, when);
+    expect(note.hidden).toBe(false);
+    row()!.querySelector("[data-l12-rule-remove]")!.click();
+    await ui.save("flow");
+    expect(stored("flow")).not.toContain("show_when");
+  });
+
   it("uses each progress GET tag and restores a counted screen to its original segment", async () => {
     const ui = await open();
     const before = stored("progress");

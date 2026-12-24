@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
+import { LEADGEN_PREVIOUS_TEMPLATE_VERSION, LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { gatewayFetch } from "../src/edge/gateway";
 import type { PublicPageProps, SiteSnapshot } from "../src/edge/types";
 import { honoFetch } from "../src/index";
@@ -11,7 +11,7 @@ import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 
 const paths = [
   PUBLIC_CSS_PATH, PUBLIC_JS_PATH, ...PUBLIC_FONT_FILES.keys(), ...LEADGEN_FONT_FILES.keys(),
-  `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`,
+  `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`, `/lg/runtime/${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`,
 ];
 
 function installCache() {

@@ -1,3 +1,5 @@
+import { withNumber23 } from "./helpers/recorded-page";
+import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -70,7 +72,7 @@ const liveAssets = {
   "l3-compare.c416f229.js": "l3-compare.f77816ec.js",
   "l3-scratch.b44edb24.js": "l3-scratch.d0b2b14c.js",
   "story.94208c92.js": "story.8935c182.js",
-  "engine.be260538.js": "engine.bbd5ca1c.js",
+  "engine.921ca1d6.js": "engine.bbd5ca1c.js",
   "highlight.9f8691e8.js": "highlight.c2d56779.js",
   "l1.bbd57fa7.js": "l1.6caa1ef8.js",
   "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",
@@ -88,6 +90,7 @@ const liveAssets = {
   "l6-text.e79c99b7.js": "l6-text.92081353.js",
   "l9.f673959a.js": "l9.541baca0.js",
   "r6-p11.4605f354.js": "r6-p11.cdfc46ce.js",
+  "r6-p11.898939ef.js": "r6-p11.cdfc46ce.js",
   "reviews.12732e33.js": "reviews.b2d2d34a.js",
 };
 
@@ -133,14 +136,18 @@ async function renderer(src: string, out: string, fromLive: boolean) {
   };
 }
 
-function draw(render: Awaited<ReturnType<typeof renderer>>, input: Funnel, name: string) {
+function savedTheme(input: Funnel) {
   const id: keyof typeof themes = JSON.parse(input.funnel.theme_json ?? "{}")?.theme_id;
+  return themes[id] ?? null;
+}
+
+function draw(render: Awaited<ReturnType<typeof renderer>>, input: Funnel, name: string) {
   // Contact fields use a fresh UUID for each label/input pair.
   let serial = 0;
   const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() =>
     `00000000-0000-4000-8000-${String(++serial).padStart(12, "0")}`);
   try {
-    const saved = themes[id] ?? null;
+    const saved = savedTheme(input);
     const theme = name.startsWith("saved default ") ? {
       ...saved, button_style: { ...("button_style" in saved && saved.button_style), fill: name.split(" ").at(-1) },
       button_defaults: { background_role: "accent" },
@@ -193,7 +200,7 @@ function cases(bundle: Funnel, sections: Funnel["sections"]) {
   return out;
 }
 
-type Rendered = Map<string, { html: string; ids: number[] }>;
+type Rendered = Map<string, { html: string; ids: number[]; themed: boolean }>;
 
 it("matches live HTML and CSS hashes for every stored section and funnel default", async () => {
   checkHashes(await renderCases(false));
@@ -247,7 +254,7 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
       for (const [name, input] of cases(bundle, sections)) {
         const html = draw(render, input, name);
         pages.set(variant.id + " " + name, {
-          html: fromLive ? expectedMarkup(html, name) : html,
+          html: fromLive ? expectedMarkup(html, name) : html, themed: savedTheme(input) !== null,
           ids: [...input.sections, ...(input.popups ?? [])].map(item => item.section.id),
         });
       }
@@ -263,7 +270,8 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
 function checkHashes(pages: Rendered) {
   const hashes: Record<string, { html: string; css: string }> = {};
   let stored = 0, total = 0;
-  for (const [label, { html, ids }] of pages) {
+  for (const [label, { html: today, ids, themed }] of pages) {
+    const html = withNumber23(themed ? today : withLogoChip(today)); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;

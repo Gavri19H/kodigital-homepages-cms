@@ -9,7 +9,7 @@ import { LEADGEN_FONT_FILES } from "../src/public/leadgen/designs/fonts.generate
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 
 const runtimePath = `/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js`;
-const assetCount = 3 + PUBLIC_FONT_FILES.size + LEADGEN_FONT_FILES.size;
+const assetCount = 4 + PUBLIC_FONT_FILES.size + LEADGEN_FONT_FILES.size;
 const quote: LeadgenSnapshotEntry = {
   quoteId: "lgq_00000000000000000000000001", defaultFunnelId: 1, rules: [], offerLocations: {},
   funnels: [{ id: 1, abTest: null, variants: [

@@ -98,7 +98,9 @@ function offerEditorScript(searchIds: boolean): string {
   function mapped(key, aliases) {
     return aliases && aliases[key] || key;
   }
-  function refreshPicker(select, choices, aliases, ownKey) {
+  // Save accepts 4 weeks alone, or 1 or 12 weeks that renew into a 4-week plan (l8/model.ts unsupportedBillingField).
+  // Another plan stays in the list but can't be picked; one that is already stored stays selected.
+  function refreshPicker(select, choices, aliases, ownKey, refused) {
     var selected = mapped(select.value, aliases);
     var keep = '';
     select.textContent = '';
@@ -106,7 +108,7 @@ function offerEditorScript(searchIds: boolean): string {
     choices.forEach(function (choice) {
       var self = choice.key === ownKey;
       if (self && selected !== ownKey) return;
-      addOption(select, choice.key, self ? 'This product' : choice.name, self);
+      addOption(select, choice.key, self ? 'This product' : choice.name, self || !!(refused && refused(choice)));
       if (choice.key === selected) keep = selected;
     });
     select.value = keep;
@@ -130,10 +132,15 @@ function offerEditorScript(searchIds: boolean): string {
     var cards = all(form, '[data-l8-product]');
     var products = cards.map(function (row) {
       return { key: rowKey(row), name: value(row, 'product_name') || 'Unnamed product',
-        canRenew: value(row, 'kind') === 'subscription' && !field(row, 'addon').checked };
+        canRenew: value(row, 'kind') === 'subscription' && !field(row, 'addon').checked,
+        fourWeeks: value(row, 'unit') === 'week' && value(row, 'count') === '4' };
     });
     var renewals = products.filter(function (product) { return product.canRenew; });
-    cards.forEach(function (row) { refreshPicker(field(row, 'renews_into'), renewals, aliases, rowKey(row)); });
+    cards.forEach(function (row, index) {
+      refreshPicker(field(row, 'renews_into'), renewals, aliases, rowKey(row), function (renewal) {
+        return !field(row, 'addon').checked && (products[index].fourWeeks || !renewal.fourWeeks);
+      });
+    });
     all(form, '.l8-prices').forEach(function (host) { refreshPrices(host, products, aliases); });
     if (offerId) all(form, '[data-l8-product],[data-l8-pricelist]').forEach(function (row) {
       if (row.querySelector(idInputs) && !row.querySelector('[data-l8-id-menu]')) row.appendChild(template('id-lists'));
@@ -381,7 +388,7 @@ function offerEditorScript(searchIds: boolean): string {
     var name = event.target.getAttribute('name');
     invalidateIdEdit(event.target, name);
     edited();
-    if (name === 'product_name') refreshProducts();
+    if (name === 'product_name' || name === 'count') refreshProducts();
     if (name === 'list_name') refreshCodeLists();
   });
   form.addEventListener('change', function (event) {
@@ -397,7 +404,7 @@ function offerEditorScript(searchIds: boolean): string {
     if (name === 'provider') {
       all(form, '[data-l8-stripe-only]').forEach(function (part) { part.hidden = event.target.value === 'paypro'; });
     }
-    if (name === 'kind' || name === 'addon') refreshProducts();
+    if (name === 'addon') refreshProducts();
     if (name === 'value_from') {
       field(event.target.closest('[data-l8-label]'), 'label_value').disabled = event.target.value !== 'text';
     }
@@ -417,13 +424,21 @@ function offerEditorScript(searchIds: boolean): string {
     var product = event.target.closest('[data-l8-product]');
     if (!product) return;
     var unit = field(product, 'unit');
-    if (name === 'kind') {
-      if (event.target.value === 'one_time') unit.value = 'once';
-      else if (unit.value === 'once') unit.value = 'month';
-    }
     var count = field(product, 'count');
+    if (name === 'kind') {
+      if (event.target.value === 'one_time') {
+        if (unit.value !== 'once') product.l8Period = [unit.value, count.value];
+        unit.value = 'once';
+      } else if (unit.value === 'once') {
+        // Back to a subscription: the period it had, else the 4 weeks a new product starts with. Save refuses 1 month.
+        var period = product.l8Period || ['week', '4'];
+        unit.value = period[0];
+        count.value = period[1];
+      }
+    }
     count.disabled = unit.value === 'once';
     if (count.disabled) count.value = '1';
+    refreshProducts();
   });
 
   form.addEventListener('click', function (event) {

@@ -14,7 +14,9 @@ it.each([
   { selected: zip, entry: "part-zip", role: "input" },
 ])("Different here offers the declared $entry roles for a home quote's $selected.type", async ({ selected, entry, role }) => {
   const root = fakeDocument().createElement("div");
-  const studio = { selected: () => selected, state: () => section, on() {} };
+  // As the editor's own (ui-section-studio.ts inspectorApi.studio): a copy of the open section each time, and nothing typed that still waits.
+  const studio = { selected: () => selected, state: () => section, draftSection: () => structuredClone({ content: section.content }),
+    waiting: () => [], nameOf: (part: { type: string }) => part.type, on() {} };
   const fetch = async (_url: string, init: { body: string }) => {
     const model = lookPanelRole(JSON.parse(init.body).role);
     return { ok: true, json: async () => ({ engine: "dyn", model, values: {}, grey: {} }) };

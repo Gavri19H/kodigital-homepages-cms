@@ -351,3 +351,23 @@ it("R7 Z Play warns inline about invalid sample answers and clears the warning o
   await ui.run("   ");
   expect(warning()).toBe("");
 });
+
+// The list hears every letter typed on the page, for a title typed in a panel. A letter in its own name box is no title.
+it("the name box stays while a name is typed, from the first try after opening", { timeout: 60_000 }, async () => {
+  const saved = await saveSection({ components: [{ type: "Stack", question_id: "group", children: questions }] });
+  const ui = await openOutline(saved.public_id);
+  const field = () => ui.document.querySelector("[data-outline-name-editor] input");
+  for (const tried of ["first", "second"]) {
+    ui.row("age").fire("dblclick");
+    let word = "";
+    for (const letter of "Age") {
+      expect(field(), `${tried} try, after "${word}"`).not.toBeNull();
+      word += letter;
+      field()!.value = word;
+      field()!.fire("input");
+      await new Promise(done => setImmediate(done));
+    }
+    expect(field()!.value).toBe("Age");
+    field()!.fire("keydown", { key: "Escape" });
+  }
+});

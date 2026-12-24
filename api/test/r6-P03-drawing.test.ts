@@ -135,3 +135,24 @@ it("decorates only the inspector canvas from the draft, including questions with
   expect(content.querySelectorAll("[data-l1-live-line]")).toHaveLength(1);
   expect(outer.querySelector("[data-l2-units]")).toBeNull();
 });
+
+// Reading the section reports a change, and every change asks for one more frame: without a field to dress the canvas rests.
+it("reads nothing, frame after frame, on a canvas without a field", async () => {
+  const { questionCanvasScript } = await import("../src/public/leadgen/dynamic/r6-p03/canvas");
+  const { miniDocument } = await import("./helpers/mini-dom");
+  const outer = miniDocument('<iframe id="lg-studio-canvas-frame"></iframe>');
+  Object.assign(outer.querySelector("iframe")!, {
+    contentDocument: miniDocument('<div id="lg-studio-canvas-render"><button data-component-type="ContinueButton" data-question-id="next">Next</button></div>') });
+  const listeners: (() => void)[] = [], frames: (() => void)[] = [];
+  let reads = 0;
+  runInNewContext(questionCanvasScript, { document: outer, window: {
+    __LG_INSPECTOR__: { on(name: string, fn: () => void) { if (name === "changes") listeners.push(fn); }, studio: {
+      draftSection: () => { reads++; listeners.forEach(fn => fn()); return { content: { components: [] } }; } } },
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame(callback: () => void) { frames.push(callback); },
+  } });
+  listeners.forEach(fn => fn());
+  let drawn = 0;
+  while (frames.length && drawn < 50) { drawn++; frames.shift()!(); }
+  expect({ reads, drawn }).toEqual({ reads: 0, drawn: 1 });
+});

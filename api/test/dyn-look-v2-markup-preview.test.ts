@@ -20,7 +20,9 @@ const choices = vi.hoisted(() => [
   { key: "state.picked.marker", role: "answer_card", value: "tick", path: "props.selected_marker",
     stored: "mark", html: 'class="lg-check-hollow"' },
 ]);
+// The real card-shadow row stays: the panel reads its steps while it loads. No sample here uses its role or keys.
 vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
+  const real = await original();
   const rows = choices.map(({ key, role, value, path, stored }): MapRow => ({
     control: key, entry: "part-choice", role, kind: "look", look_kind: "preset", look: [key],
     binding: { owner: "part", path, valueMap: [{ option: value, stored }] },
@@ -31,7 +33,8 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
     rows.push({ control: `theme-progress/look/${key}`, entry: "theme-progress", role: "progress_row", kind: "look", look_kind: "value",
       look: [key], binding: { owner: "frame", path, valueMap: [] }, options: {}, desktop: false, why: "", owner: "S2" });
   }
-  return { ...await original(), MAP_ROWS: rows };
+  rows.push(...real.MAP_ROWS.filter(r => r.control === "part-card/style/shadow"));
+  return { ...real, MAP_ROWS: rows };
 });
 
 const db = seed();

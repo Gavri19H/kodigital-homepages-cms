@@ -10,7 +10,7 @@ const missing = [...alone, ...Object.keys(split)].filter(f => !all.includes(f));
 if (missing.length) throw new Error(`alone list or test-pieces.json names files that are gone: ${missing}`);
 const [part, count] = process.argv.slice(2), ALONE = 3;
 /** [what to run, its file, its seconds] for a whole file or for each of its pieces. */
-const entries = f => (split[f]?.shares ?? [1]).map((share, i, { length }) => [length > 1 ? `${f}#${i + 1}/${length}` : f, f, (seconds[f] ?? 0.5) * share + 0.7]);
+const entries = f => (split[f]?.shares ?? [1]).map((share, i, { length }) => [length > 1 ? `${f}#${i + 1}/${length}` : f, f, (seconds[f] ?? 45) * share + 1.1]);
 const bins = (files, n) => {
   const out = Array.from({ length: n }, () => ({ load: 0, longest: 0, names: [], files: new Set() }));
   const rest = files.flatMap(entries).sort((a, b) => b[2] - a[2] || (a[0] < b[0] ? -1 : 1));

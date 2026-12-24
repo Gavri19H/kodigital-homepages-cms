@@ -58,6 +58,7 @@ const WRITERS: Record<string, [Class, string]> = {
   [Q + "insertFixedSlot"]: [G, "POST /funnels/:id/place-section"],
   [Q + "pushLibraryPlacement"]: [G, "POST /funnels/:id/place-section"],
   [Q + "putVariant"]: [G, "PUT /variants/:id"], // its page rename before the guard writes a name only (never read)
+  [Q + "putFunnelTrafficHandler"]: [COL, "traffic_allocation_bp: the share of visitors, not what a page is drawn with"],
   [Q + "forkVariant"]: [G, "POST /variants/:id/fork"],
   [Q + "deleteVariantHandler"]: [G, "DELETE /variants/:id"],
   [Q + "bumpVariantContentVersionStatement"]: [COL, "content_version: a cache counter"],

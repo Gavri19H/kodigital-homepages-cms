@@ -1337,8 +1337,15 @@ const THEMES_TAB_SCRIPT = `
     // ({default:true}) resolves no funnel to brand.
     var pickedSite = currentSiteId();
     if (targetFunnel !== '' && pickedSite !== '') { frameCtx.site_id = pickedSite; }
+    // The whole saved section, as a visitor gets it: its bound title and subtitle and its own look too.
     var body = {
       content_json: chosenSection.content_json,
+      section_public_id: chosenSection.public_id,
+      headline_text: chosenSection.headline_text,
+      subheadline_text: chosenSection.subheadline_text,
+      continue_mode: chosenSection.continue_mode,
+      design_overrides_json: chosenSection.design_overrides_json,
+      dyn: chosenSection.dyn,
       viewport: 'desktop',
       frame_context: frameCtx
     };
@@ -1351,7 +1358,7 @@ const THEMES_TAB_SCRIPT = `
       if (seq !== canvasSeq) { return; }
       if (!res.ok || !res.body || !res.body.preview) { setStatus('Preview unavailable.'); return; }
       var p = res.body.preview;
-      frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><style>' + (p.css || '') + '</style></head><body>' + (p.html || '') + '</body></html>');
+      frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}' + (p.css || '') + '</style></head><body>' + (p.html || '') + '</body></html>');
       watchCanvasLogo(frame);
       setStatus('');
     }).catch(function () {

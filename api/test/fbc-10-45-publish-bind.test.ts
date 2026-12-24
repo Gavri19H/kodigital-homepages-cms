@@ -188,6 +188,24 @@ it("saves only the edited site's Analytics ID through its original button and ro
   expect(writes()).toEqual(count);
 });
 
+// R7-262: "dyn" refused as slug. The person reads why in plain words and keeps what they typed.
+it("says that the address dyn is reserved and keeps the typed address and Analytics ID", async () => {
+  const before = stored();
+  const { west, document } = await openPublish();
+  west.address.value = "dyn";
+  west.address.fire("input");
+  west.analytics.value = "G-TYPED";
+  west.analytics.fire("input");
+  west.save.click();
+  document.querySelector("[data-publish-anyway]")!.click();
+  const error = document.getElementById("lg-quote-error")!;
+  await vi.waitFor(() => expect(error.textContent).toMatch(/\u201cdyn\u201d.*reserved.*another/i));
+  expect(error.hidden).toBe(false);
+  expect(error.textContent).not.toMatch(/[{}\[\]]/);
+  expect([west.address.value, west.analytics.value, west.toggle.checked]).toEqual(["dyn", "G-TYPED", true]);
+  expect(stored()).toEqual(before);
+});
+
 it("keeps a refused address edit for retry and skips the next unchanged Save after success", async () => {
   const before = stored();
   const { east, west, document, requests } = await openPublish();

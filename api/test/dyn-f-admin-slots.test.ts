@@ -100,7 +100,8 @@ describe("empty admin registries", () => {
     // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.
-    ["templates", "0b1a9923e5827739df67ab4be005af80526b95d5f40b3938611e32380c3b54ac"],
+    // Release 2: "A/B templates" says that the test starts at once and does it in one request; nothing else on the page changed.
+    ["templates", "c6b8a4415c7cc051ec9b020c43ffad3744db2dd4b3260f263fe7ac465a690577"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));

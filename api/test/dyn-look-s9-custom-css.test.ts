@@ -380,7 +380,9 @@ describe("S9 §5 custom styling case 6 · theme looks unset → page bytes ident
         for (const place of PLACES) {
           // The editor's own "No logo" hint, in the canvas and the Preview only.
           const today = place === "canvas" || place === "preview" ? drawn[place].replace(logoHintCss, "") : drawn[place];
-          expect(X34(maskCode(today).text), `${engine} ${place} @${width}`).toBe(X34(await drawBase(fixture, place, width)));
+          // Play carries the page's built scripts in the document; their letters change with every build. All other scripts stay compared.
+          const noCode = (html: string) => place === "play" ? html.replace(/(<script[^>]*>)\s*"use strict";\(\(\)=>\{[\s\S]*?<\/script>/g, "$1built</script>") : html;
+          expect(noCode(X34(maskCode(today).text)), `${engine} ${place} @${width}`).toBe(noCode(X34(await drawBase(fixture, place, width))));
         }
       }
     }

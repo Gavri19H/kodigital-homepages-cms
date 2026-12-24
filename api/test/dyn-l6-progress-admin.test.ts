@@ -116,6 +116,20 @@ describe("quote progress settings", () => {
     }
   });
 
+  it.each([
+    ["no JSON", '{"counter":'], ["another shape", '["counter"]'],
+    ["one bad value", JSON.stringify({ counter: { hide_on: [], total: -1 }, sections })],
+  ])("a stored record that can't be read (%s) is named and never replaced", async (_name, json) => {
+    sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (17, 'progress', ?)").run(json);
+    const answers = [await admin.request(url(), {}, bindings)];
+    for (const tag of [undefined, "*"]) answers.push(await put({ counter: { hide_on: [welcome] } }, quoteId, tag));
+    for (const answer of answers) {
+      expect(answer.status).toBe(409);
+      expect(await answer.json()).toEqual({ error: "The stored progress settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." });
+    }
+    expect(sqlite.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 17 AND area = 'progress'").get()).toEqual({ json });
+  });
+
   it("keeps screens from another quote and pop-ups out of both hidden lists and segment assignments", async () => {
     for (const id of [foreign, popup]) {
       for (const body of [

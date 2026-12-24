@@ -187,6 +187,10 @@ describe.skipIf(!present)("Scratch card: Under the cover, Hidden text and Cover"
     expected.children![0]!.props!.text = "75 %";
     expected.props!.dyn.scratch.under_cover = "text";
     expect(edited).toEqual({ changed: true, record: expected });
+    // The pop-up this card opens after the scratch: the snapshot's own row.
+    const reward = rows<Row>("leadgen_sections.json").find(r => r.public_id === card.props!.dyn.scratch.popup)!;
+    db.prepare(`INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json, display_mode)
+      VALUES (?, ?, 'quote_funnel', 'life', 'Reward', ?, 'popup')`).run(reward.public_id, reward.section_name, reward.content_json);
     const saved = await save(row.section_name, replace(content.components, card, edited.record));
     expect(saved.status, JSON.stringify(saved.json)).toBe(201);
     expect(JSON.stringify(saved.json.content_json)).toContain('"under_cover":"text"');
