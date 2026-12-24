@@ -28,7 +28,7 @@
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
-import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/index";
+import { funnelLooksOf, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
@@ -1814,15 +1814,15 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   // One atomic batch: quote → funnel (linked by the just-inserted quote's
   // public_id) → single active variant (linked by the funnel's public_id). This
   // core batch touches ONLY pre-rework columns, so it applies on any leadgen
-  // schema (some money-path harnesses still replay only 0036–0044).
+  // schema (some money-path harnesses still replay only 0036–0044; theme_json is 0041: a new funnel is born on the newer engine).
   const [insertedQuote] = await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json, status)
        VALUES (?, ?, ?, ?, ?)`,
     ).bind(quotePublicId, value.quote_name, value.activity, JSON.stringify(value.verticals), storedQuoteStatus(value.status)),
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status)
-       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active')`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, theme_json)
+       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active', '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quotePublicId, funnelName),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
@@ -2484,11 +2484,11 @@ export async function createQuoteFunnelHandler(c: AdminContext): Promise<Respons
   // funnel's template per M5 effectiveFrame: variant.ftid ?? funnel.ftid).
   const defaultTemplateId = await resolveDefaultFrameTemplateId(c.env.DB, quote.public_id);
   // Rework M4 (§4.3-1): funnels are unlimited; a new funnel appends to the board
-  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A').
+  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A'). Born on the newer engine, as in createQuoteHandler.
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id)
-       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?)`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id, theme_json)
+       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?, '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quote.id, funnelName, quote.id, defaultTemplateId),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
@@ -6259,8 +6259,9 @@ export function renderComposedVariantPreview(
   const framePacks = registeredFrameProgressStyle(plainComposition?.frame.progress?.style)?.packs ?? [];
   const page = { themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!plainComposition?.frame.header.enabled };
   const storedFrame = frameSource.frame_config_json;
-  const looks = { saved: input.themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(frameSource.theme_json),
-    input.themeRecord?.looks, frameSource.theme_json, storedFrame) };
+  const funnelTheme = parseJsonColumn(frameSource.theme_json ?? null);
+  const looks = { saved: input.themeRecord?.looks, theme: input.themeRecord, funnelTheme,
+    funnel: funnelLooksWithOldFields(funnelLooksOf(funnelTheme), input.themeRecord?.looks, funnelTheme, storedFrame) };
   const header = input.header && sectionsWithOldLooks({ sections: input.header }, looks).sections;
   // The visitor projection removes the header setting (including empty dyn parents)
   // and publishes only the detached parts on a page already using the newer engine.
@@ -6305,8 +6306,8 @@ export function renderComposedVariantPreview(
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
     (hasHeaderParts && composition ? dynamicPageCss(liveConfig, input.themeRecord ?? null, composition.effectiveTokens.roles,
-      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
-      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) : "") +
+      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)), funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks)
+      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) : "") +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 

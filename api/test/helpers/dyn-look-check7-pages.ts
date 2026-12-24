@@ -542,14 +542,14 @@ function neighbourContent(ids: readonly string[]): string {
 
 /** Keep the fixture where it draws the role, including both X34 progress drawings. The visitor page
  *  draws the entire selected version, the other places draw one of that version's sections. */
-export async function drawPlace(h: Check7Harness, place: Place, record: Obj, role?: string,
+export async function drawPlace(h: Check7Harness, place: Place, record: Obj | null, role?: string,
   progress: Progress | null = progressOf(role), predecessor?: string): Promise<string> {
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
   // The page takes the saved row directly. Studio and Play read it from the database.
-  if (isObj(record.funnel)) {
+  if (isObj(record?.funnel)) {
     const stage = h.everyPart!;
-    const funnel = { ...stage.input.funnel, ...record.funnel };
+    const funnel = { ...stage.input.funnel, ...record?.funnel };
     if (place === "page") return h.today.page({ ...stage.input, funnel }, h.record);
     const put = h.db.prepare("UPDATE leadgen_funnels SET theme_json=?, frame_config_json=? WHERE id=?");
     put.run(funnel.theme_json, funnel.frame_config_json, funnel.id);
@@ -573,8 +573,8 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
   const chart = role === "chart_drawing" && h.everyPart;
   const inpage = h.trigger === "part-in-page-progress";
   if (inpage) progress = null; // The frame's bar/steps are a different part.
-  const savedPart = (chart || role === "slot" || inpage) && isObj(record.stored) && isObj(record.draft);
-  let replacement = savedPart ? (place === "page" ? record.stored : record.draft) as Row : chart && chartSection(chart);
+  const savedPart = (chart || role === "slot" || inpage) && isObj(record?.stored) && isObj(record?.draft);
+  let replacement = savedPart ? (place === "page" ? record?.stored : record?.draft) as Row : chart && chartSection(chart);
   let prices = "";
   if (role === "chip" && h.everyPart) {
     // Keep the category chip alongside the badge. Only a badge has a pickable plan ancestor.
@@ -625,7 +625,7 @@ export async function drawPlace(h: Check7Harness, place: Place, record: Obj, rol
         input.popups = [{ position: input.sections.length,
           section: { ...section, public_id: EVERY_PART.section(0), display_mode: "popup" } }];
       } else section.content_json = String(replacement.content_json);
-      const html = h.today.page(input, savedPart ? record.theme ?? h.record : record);
+      const html = h.today.page(input, savedPart ? record?.theme ?? h.record : record);
       return prices ? html.replace("</head>", () => prices + "</head>") : html;
     }
     return h.today.page(progress === null ? stage.input : h.progress[progress].input, record);
@@ -798,10 +798,12 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
     const { themeId } = picked;
     // Every frame role needs a role element before it for place.above_after (check 7, no "not applicable"): the fixture
     // funnel hides its header and puts the progress row first. Use the frame default (under the header).
-    // An explicit funnel position would take precedence over the theme's place.region.
+    // An explicit funnel position would take precedence over the theme's place.region, and the funnel's own "Centre" over
+    // the theme's text.align and side margins (S0, 23 Dec: an explicit choice wins; dyn-look-b1-kept-choice).
     const config = parse(picked.funnel.frame_config_json) as Obj;
     db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(JSON.stringify({ ...config,
-      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: undefined } }), picked.funnel.id);
+      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: undefined,
+        align: undefined } }), picked.funnel.id);
     const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(picked.funnel.id) as Row;
     // X34: the roles inside the progress row are drawn on this frame with Back in the header, so their bar opens the
     // row right under the header row (Back beside it is no look role's element, and place.above_after needs one right

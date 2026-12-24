@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { dynFrameCss } from "../src/public/leadgen/designs/dyn-frame";
 import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
@@ -181,7 +182,7 @@ function visitorDocument(nodes: Part[]) {
 }
 
 it.skipIf(!existsSync(chromium.executablePath()))("measures the saved media and row pitch on phone and desktop", async () => {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage();
     await page.route("**/*", route => route.abort());

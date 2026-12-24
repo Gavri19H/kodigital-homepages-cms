@@ -197,13 +197,14 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   return undefined;
 }
 
-/** The editor view distinguishes a custom part value from a missing preset (the default). */
-function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
+/** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
+ *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
+function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {
   const matched = new Set<string>();
   const candidates: MapRow[] = [];
   const shown = controls(rows, record).flatMap(({ row, source }) => {
     const field = shownField(row, record, looks, source);
-    if (row.binding.owner === "part" && row.binding.kind !== "widget" && row.look_kind === "preset") {
+    if (row.binding.owner === owner && row.binding.kind !== "widget" && row.look_kind === "preset") {
       if (field) {
         for (const key of Object.keys(field.look)) matched.add(row.role + ":" + key);
       } else if (!oldFieldOf(row, record)) candidates.push(row);
@@ -211,22 +212,22 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
     return field ?? [];
   });
   // Presets can overlap. A matching border chip alone does not imply a custom background.
-  const unmatched = new Set<string>();
   for (const row of candidates) {
     const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
     if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
     // A partial match cannot select a chip, but one option may still explain every stored key.
     const compatible = Object.values(row.options).some(option => {
       const primary = Object.fromEntries(Object.entries(option).map(([key, value]) => [rowLookKey(row, key), value]));
-      const expected = withCompanions(row, primary, "part");
+      const expected = withCompanions(row, primary, owner === "part" ? "part" : "funnel");
       return stored.every(({ role, key }) => same(expected[role]?.[key], roleLooks(looks, role)?.[key]));
     });
     if (!compatible) unmatched.add(row.control);
   }
-  if (!shown.length && !unmatched.size) return record;
+  const flagged = owner === "part" && unmatched.size > 0;
+  if (!shown.length && !flagged) return record;
   const out = structuredClone(record);
   for (const f of shown) setPath(out, f.path, structuredClone(f.stored));
-  if (unmatched.size) out.unmatched_presets = [...unmatched];
+  if (flagged) out.unmatched_presets = [...unmatched];
   return out;
 }
 
@@ -423,6 +424,51 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
   return out;
 }
 
+/** A choice of `row` that has no look value ("Medium", "Centre"): saved as a look alone it reads as nothing chosen. */
+export function looklessChoice(row: MapRow, value: unknown): boolean {
+  const key = optionKey(value);
+  return value != null && Object.hasOwn(row.options, key) && !Object.keys(row.options[key]!).length;
+}
+
+/** The frame settings with such a choice: a pick there is not the same as no pick, so they also offer "Follow the
+ *  template" (inspector/render.ts). The editor sends null for it. */
+export const followsTemplate = (row: MapRow): boolean => row.kind === "look" && row.binding?.owner === "frame" &&
+  Object.values(row.options).some(look => !Object.keys(look).length);
+
+/** A control's id in the words of its panel, with its group: "theme-progress/look/thickness" is "Progress thickness",
+ *  "theme-header/header/show-the-header" is "Show the header". The label's help text in brackets is left out. */
+export function settingName(control: string): string {
+  const [entry = "", ...path] = control.split("/").map(slug => slug.replace(/-/g, " "));
+  const words = path.at(-1)!.replace(/(?<=.) (e g|from site settings|must contain|icons with) .*$/, "");
+  const area = entry === "theme frame" ? path.at(-2)! : entry.replace("theme ", "");
+  const name = area.split(" ").some(word => word.length > 3 && words.split(" ").includes(word)) ? words
+    : words.startsWith("show the ") ? words.replace("show the ", `show the ${area} `) : `${area} ${words}`;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** The one field of a page-frame setting that is stored as a look. A save that merely lacks it is no reset (the planner
+ *  sends such frames), so the inspector sends null for a setting the person cleared (engine.ts saveOwner). Not the logo
+ *  strip: its layout has a null of its own. */
+export function clearedByNull(row: MapRow): string | undefined {
+  if (row.kind !== "look" || row.binding?.owner !== "frame") return;
+  const homes = bindingHomes(row);
+  return homes.length === 1 && !homes[0]!.includes("$row") && !homes[0]!.startsWith("brand_logos.") ? homes[0] : undefined;
+}
+
+/** Takes those nulls out of the sent frame; each is an edit that also removes the funnel's stored look. */
+export function takeCleared(frame: Obj, rows: readonly MapRow[] = MAP_ROWS): LookEdit[] {
+  return rows.flatMap(row => {
+    const segs = clearedByNull(row)?.split(".");
+    if (!segs || at(frame, segs) !== null) return [];
+    for (let n = segs.length; n > 0; n--) { // the field, then the groups it leaves empty
+      const parent = at(frame, segs.slice(0, n - 1)) as Obj, value = parent[segs[n - 1]!];
+      if (isObj(value) && Object.keys(value).length) break;
+      delete parent[segs[n - 1]!];
+    }
+    return [{ row, value: null }];
+  });
+}
+
 const frameRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && r.role !== "" && r.binding?.owner === "frame");
 
 /** Funnel scope (S2-B3b, the frame save): the frame-owner look controls of `after` (the frame config saved) whose old
@@ -442,8 +488,8 @@ export function frameLookEdits(before: unknown, after: Obj, looks: unknown, rows
 }
 
 /** S2-B4: the stored frame config as the editor is shown it with the funnel's own looks (the same object when none). */
-export function frameReadBack(frame: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj {
-  return readBack(frame, frameRows(rows), looks);
+export function frameReadBack(frame: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS, unmatched?: Set<string>): Obj {
+  return readBack(frame, frameRows(rows), looks, "frame", unmatched);
 }
 
 /** S2-B4: the saved frame config without the shown fields the save sent back unchanged (the same object when none). */
@@ -452,11 +498,13 @@ export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, 
 }
 
 /** The funnel's theme_json and frame config with each frame edit written through its row. A companion may also
- *  clear a field on the funnel's own theme. undefined when no edit could be planned. */
+ *  clear a field on the funnel's own theme. undefined when no edit could be planned. `kept`: the lookless choices that
+ *  something below the funnel contradicts; they stay in their frame field, or the value below would show again. */
 export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits: readonly LookEdit[],
-  rows: readonly MapRow[] = MAP_ROWS): { theme: Obj; frame: Obj } | undefined {
+  rows: readonly MapRow[] = MAP_ROWS, kept: readonly LookEdit[] = []): { theme: Obj; frame: Obj } | undefined {
   let out: { theme: Obj; frame: Obj } | undefined;
-  for (const { row, value, selector, prune } of edits) {
+  for (const edit of edits) {
+    const { row, value, selector, prune } = edit;
     const current = out ?? { theme, frame };
     if (prune) {
       out = { ...current, theme: { ...current.theme, looks: mergedLooks(current.theme.looks, prune) } };
@@ -479,6 +527,7 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       else delete next.looks;
     } else continue;
     out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
+    if (kept.includes(edit)) out.frame = setPath(structuredClone(out.frame), bindingHomes(row)[0]!, value);
   }
   return out;
 }

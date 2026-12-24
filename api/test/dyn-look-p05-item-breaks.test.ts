@@ -27,6 +27,7 @@ import { LOOK_ROLES, LOOK_SHAPE } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { setup, teardown, type Check7Harness } from "./helpers/dyn-look-check7-pages";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./helpers/dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 
@@ -286,10 +287,13 @@ describe.skipIf(HELD)("W06, W07 HELD 1408: a row put back to not mapped → the 
 // cell: check 7. -------------------------------------------------------------------------------------------------------------
 
 /** In the copy, look/css.ts forgets the "<role> <key>" pairs in P05_DROP: nothing else about the drawing changes. */
-const DROP = "function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions,\n  write: typeof roleRules, extras = false): string {\n";
-const forget = (css: string) => css.replace(DROP, `${DROP}  { const gone = ((globalThis as any).process?.env?.P05_DROP ?? "").split(",").filter(Boolean).map((p: string) => p.split(" "));
+const DROP = "function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions,\n  write: typeof roleRules, extras = false, levels?: LookLevels): string {\n";
+const forget = (css: string) => {
+  expect(css.split(DROP).length - 1, "Expected the drawLooks signature exactly once in look/css.ts").toBe(1);
+  return css.replace(DROP, `${DROP}  { const gone = ((globalThis as any).process?.env?.P05_DROP ?? "").split(",").filter(Boolean).map((p: string) => p.split(" "));
     if (gone.length && isObj(looks)) looks = Object.fromEntries(Object.entries(looks as any).map(([role, v]: any) => [role, isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => !gone.some(([r, g]: string[]) => r === role && (k === g || k.startsWith(g + "@") || g!.endsWith("<role>") && k.startsWith(g!.slice(0, -6)))))) : v])) as any; }
 `);
+};
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\<>]/g, "\\$&");
 /** The cells of `role` on the page, at one width: which of `keys` are drawn, with `drop` forgotten. */
 function cells(role: string, width: string, keys: readonly string[], drop: readonly string[]): Map<string, Told> {
@@ -473,7 +477,7 @@ describe("W20: the press saves the open funnel's own look, in no other store", (
       const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
       await settle(promises);
       return { status: res.status, text: await res.text() };
-    }, fixture);
+    }, fixture, id => markOlderEngine(h.db, id));
     sections = ids.sections; funnel = ids.funnel;
     quote = Number((h.db.prepare("SELECT quote_id FROM leadgen_funnels WHERE public_id=?").get(funnel) as Obj).quote_id);
     editor = await adminBrowser({ environment: h.env } as unknown as CatalogueDb);

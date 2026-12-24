@@ -21,6 +21,7 @@ import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { DYN_PATH, runtimeScript } from "./helpers/dyn-look-check7-charts";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { PLACES, drawPlace, setup, teardown, type Check7Harness, type Place } from "./helpers/dyn-look-check7-pages";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./helpers/dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 
@@ -172,7 +173,7 @@ describe("HO-012: an old number with a unit factor (X64)", () => {
         const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
         await settle(promises);
         return { status: res.status, text: await res.text() };
-      }, fixture);
+      }, fixture, id => markOlderEngine(h.db, id));
       desk = ids.sections["part-text"]!;
       quote = (h.db.prepare("SELECT quote_id FROM leadgen_funnels WHERE public_id=?").get(ids.funnel) as Obj).quote_id;
       editor = await adminBrowser({ environment: h.env } as unknown as CatalogueDb);

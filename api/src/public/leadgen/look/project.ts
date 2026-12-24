@@ -26,7 +26,23 @@ import {
   LOOK_SHAPE, parseLookKey, validateLook,
   type LookKey, type LookScope, type LookSpec, type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
+import shape from "./shape.v2.json";
 export { companionTargets, rowLookKey } from "./binding-fields";
+
+// The first key excludes each remaining key, which can coexist with one another.
+const partners = new Map<LookKey, LookKey[]>();
+for (const group of shape.exclusive_pairs) {
+  for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
+    const key = group[0]! + suffix;
+    const others = group.slice(1).map(other => other + suffix);
+    partners.set(key, others);
+    for (const other of others) partners.set(other, [key]);
+  }
+}
+
+export function exclusivePartners(key: LookKey): readonly LookKey[] {
+  return partners.get(key) ?? [];
+}
 
 /** The old-field records of one level, as stored today: the part's component node and section record, the funnel's
  *  (or saved) theme record and the funnel's frame config. */
@@ -269,6 +285,7 @@ export function oldFieldOf(row: MapRow, record: unknown): { stored: unknown; loo
 /** First valid value per key or item. A mixed key reports its highest-precedence contributor. */
 function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; source: LookSource }> {
   const out = new Map<LookKey, { value: LookValue; source: LookSource }>();
+  const excluded = new Map<LookKey, LookScope>();
   const offer = (key: LookKey, value: unknown, level: LookScope, source: LookSource) => {
     const prior = out.get(key);
     const indexed = indexedField(role, key);
@@ -291,6 +308,9 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       value = { items };
     } else if (prior) return;
     if (validateLook({ [role]: { [key]: value } }, level).length) return;
+    // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
+    for (const other of exclusivePartners(key)) if (!excluded.has(other)) excluded.set(other, level);
+    if (excluded.has(key) && excluded.get(key) !== level) return;
     out.set(key, { value: value as LookValue, source: prior?.source ?? source });
   };
   const rows = src.rows.filter(r => r.kind === "look" && rowRoles(r).includes(role));

@@ -17,11 +17,13 @@ export interface LookChange {
   part?: { partType: string; partIndex: number };
   control?: { id: string; value: unknown; path?: string; row?: number };
 }
+type PartLooks = Record<string, Record<string, unknown>>;
 export interface SaveLooksOptions {
   scope: LookScope;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   admin: string;
   dryRun?: boolean;
+  clearOld?: { quoteId: number; before: PartLooks; after: PartLooks };
   versions?: Record<`${RecordKind}:${string}`, string>; // Opened ETag by kind:targetId, separate for funnel and frame.
 }
 export type RecordKind = LookScope | "frame";
