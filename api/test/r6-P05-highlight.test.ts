@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext, Script } from "node:vm";
-import { afterAll, expect, it, vi } from "vitest";
+import { describe, afterAll, expect, it, vi } from "vitest";
+import { generate } from "../scripts/dyn-look/map-gen/generate";
+import { NUMBER_SIZE_PX } from "../src/admin/leadgen/inspector/spec/content/part-highlight";
+import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../src/public/leadgen/look/write-through";
 import { dynInspectorGroups, dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
@@ -337,4 +340,87 @@ it("Gap between tiles shows the drawn 0.15, writes only its own key and validate
   ui.valid();
   node.props.dyn.highlight_style.tile_gap_s = 9;
   expect(validateSectionContent(ui.content).errors).not.toEqual([]);
+});
+
+describe("a named number size and a typed exact one: the last size given wins", () => {
+  const sized = (style: Record<string, unknown>) => open(stat({ dyn: { highlight_style: style } }));
+  const exact = (ui: ReturnType<typeof open>) => ui.control("style/exact-number-size", "input");
+  it.each([["Huge", "huge"], ["Large", "large"]])("pressing %s takes the typed size away", (label, stored) => {
+    const ui = sized({ number_size: "extra_large", number_size_px: 22, number_weight: "black" });
+    expect(exact(ui).value).toBe("22");
+    ui.press("style/number-size", label);
+    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: stored, number_weight: "black" });
+  });
+  it("also the size that is marked already: while a size is typed it is not what the page draws", () => {
+    const ui = sized({ number_size: "large", number_size_px: 22 });
+    ui.press("style/number-size", "Large");
+    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "large" });
+  });
+  it("the box is empty at once", () => {
+    const ui = sized({ number_size: "large", number_size_px: 22 });
+    ui.press("style/number-size", "Huge");
+    expect(exact(ui).value).toBe("");
+  });
+  it("a size typed after the press is kept, and the part is valid", () => {
+    const ui = sized({ number_size: "large", number_size_px: 22 });
+    ui.press("style/number-size", "Huge");
+    ui.enter(exact(ui), "72");
+    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "huge", number_size_px: 72 });
+    ui.valid();
+  });
+  it("typed, pressed, typed again: the last one typed is kept", () => {
+    const ui = sized({ number_size: "large" });
+    ui.enter(exact(ui), "30");
+    ui.press("style/number-size", "Huge");
+    expect(exact(ui).value).toBe("");
+    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "huge" });
+    ui.enter(exact(ui), "72");
+    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "huge", number_size_px: 72 });
+  });
+  it("without a typed size a press writes what it did before", () => {
+    const ui = sized({ number_size: "large" });
+    ui.press("style/number-size", "Huge");
+    expect(ui.saved().dyn.highlight_style).toEqual({ number_size: "huge" });
+  });
+
+  // The part as the read-back shows it once the size is a look: button and box name one value.
+  describe("stored as a look", () => {
+    const { rows } = generate(true);
+    function looked(px: number) {
+      const stored = { components: [{ ...stat(), look: { big_number: { "text.size": px } } }] };
+      const ui = open(structuredClone((partReadBack(stored, rows) as typeof stored).components[0]!));
+      const size = () => {
+        const sent = { components: [ui.client.collect(ui.node).record] };
+        const edits = partLookEdits(stored, sent, rows, true);
+        const after = writePartEdits(partWithoutEchoes(stored, sent, rows), edits, rows) as any;
+        return after.components[0].look?.big_number?.["text.size"];
+      };
+      return { ui, size };
+    }
+    it("the sizes in px are the rule's", () => {
+      const row = rows.find(r => r.control === base + "style/number-size")!;
+      expect(NUMBER_SIZE_PX).toEqual(Object.fromEntries(Object.entries(row.options).map(([name, look]) => [name, look["text.size"]])));
+    });
+    it.each([[48, "Large", 32], [48, "Huge", 48], [32, "Huge", 48], [72, "Large", 32], [72, "Huge", 48]])("%i px, pressed %s: %i px in the box and stored", (px, label, want) => {
+      const { ui, size } = looked(px);
+      ui.press("style/number-size", label);
+      expect(exact(ui).value).toBe(String(want));
+      expect(size()).toBe(want);
+    });
+    it.each([["Large", 32], ["Huge", 48]])("typed 30, then pressed %s, then typed 72", (label, want) => {
+      const { ui, size } = looked(48);
+      ui.enter(exact(ui), "30");
+      expect(size()).toBe(30);
+      ui.press("style/number-size", label);
+      expect(size()).toBe(want);
+      ui.enter(exact(ui), "72");
+      expect(size()).toBe(72);
+    });
+    it("emptying the box takes the size away, opening the part changes nothing", () => {
+      const { ui, size } = looked(48);
+      expect(size()).toBe(48);
+      ui.enter(exact(ui), "");
+      expect(size()).toBeUndefined();
+    });
+  });
 });

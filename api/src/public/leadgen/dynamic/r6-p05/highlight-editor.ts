@@ -118,12 +118,26 @@ export const highlightWidget: InspectorWidgetDef = {
     var enabled = !speed || !!count;
     var current = readPath(view.record, cfg.path);
     var label = Object.keys(cfg.choices).find(function(key) { return cfg.choices[key] === current; }) || cfg.fallback;
+    // Number size: a typed exact size beside the named one, see the binding.
+    var exact = cfg.exact;
+    var looks = exact && view.record.look && view.record.look[exact.look[0]];
+    var looked = !!looks && looks[exact.look[1]] !== undefined;
+    function exactBox() {
+      var field = exact && slot.closest('[data-insp-entry]')
+        .querySelector('[data-insp-control="' + ctx.controlId.split('/')[0] + '/' + exact.control + '"]');
+      return field && field.querySelector('input');
+    }
     var show = chips(slot, Object.keys(cfg.choices), function(pick) {
-      if (!enabled || pick === label) return;
+      var stored = cfg.choices[pick], box = exactBox();
+      var given = looked ? String(exact.px[stored]) : '';
+      if (!enabled || (pick === label && !(box && box.value !== given))) return;
       label = pick;
+      if (box) box.value = given;
       view.change = function(record) {
         if (!speed || readPath(record, 'props.dyn.count_up')) {
-          writePath(record, cfg.path, current === undefined && pick === cfg.fallback ? undefined : cfg.choices[pick]);
+          writePath(record, cfg.path, current === undefined && pick === cfg.fallback && !looked ? undefined : stored);
+          // A size typed after the press stays.
+          if (exact && (!box || box.value === given)) writePath(record, exact.path, looked ? exact.px[stored] : undefined);
         }
       };
       show(label, enabled);

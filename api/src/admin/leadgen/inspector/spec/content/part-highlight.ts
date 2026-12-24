@@ -18,6 +18,10 @@ function appearance(control: string, keyId: string, choices: Record<string, stri
   return widget(control, [path], [], { path, choices, fallback });
 }
 
+/** The named sizes in px: 2, 2.5 and 3 rem (dynamic/r6-p05/highlight.ts). */
+export const NUMBER_SIZE_PX = { large: 32, extra_large: 40, huge: 48 };
+const exactSize = exactTextSize("props.dyn.highlight_style.number_size_px", ["BigNumber"]);
+
 export const bindings: Record<ControlId, Binding> = {
   ...std("part-highlight"),
   "part-highlight/content/number": widget("content/number", ["props.number_mode", "props.number", "props.number_to"],
@@ -25,9 +29,14 @@ export const bindings: Record<ControlId, Binding> = {
   "part-highlight/content/several-stats": widget("content/several-stats", []),
   "part-highlight/content/tiles-under-the-number": widget("content/tiles-under-the-number", ["props.tiles_under_number"],
     ["action/show-a-tile-only-when"]),
-  "part-highlight/style/number-size": appearance("style/number-size", "KR6-P05-01",
-    { Large: "large", "Extra large": "extra_large", Huge: "huge" }, "Huge"),
-  "part-highlight/style/exact-number-size": exactTextSize("props.dyn.highlight_style.number_size_px", ["BigNumber"]),
+  // A typed exact size is drawn before the named one, so a press on a named size takes it away: the last size given wins.
+  // Stored as a look the two are one value, shown by both: the press then gives the box the size in px (an emptied box
+  // would reset the look).
+  "part-highlight/style/number-size": widget("style/number-size", [partKey("KR6-P05-01", "BigNumber").path, exactSize.path], [], {
+    path: partKey("KR6-P05-01", "BigNumber").path, exact: { path: exactSize.path, control: "style/exact-number-size", look: ["big_number", "text.size"], px: NUMBER_SIZE_PX },
+    choices: { Large: "large", "Extra large": "extra_large", Huge: "huge" }, fallback: "Huge",
+  }),
+  "part-highlight/style/exact-number-size": exactSize,
   "part-highlight/style/number-weight": appearance("style/number-weight", "KR6-P05-02", textWeights, "Bold"),
   "part-highlight/style/label-position": appearance("style/label-position", "KR6-P05-03",
     { "Under the number": "under", "Above the number": "above", "Beside it": "beside" }, "Under the number"),
