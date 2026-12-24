@@ -1,0 +1,48 @@
+name: Older files, alignment beside a picture
+# Throwaway, never merged: 58 older test files that load a file changed on looks/b5-align-beside, in two parts.
+on:
+  push:
+    branches: ['ci/align-beside-d65c597a']
+permissions:
+  contents: read
+jobs:
+  older:
+    name: older files ${{ matrix.part }}/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-r7-livefix-14.test.ts test/dyn-look-p01-save-where-edited.test.ts test/r6-P06-parts.test.ts test/dyn-r7-k3-buttons.test.ts test/dyn-g-w1-answers.test.ts test/dyn-look-b11-picked-tick.test.ts test/w3-picture-columns.test.ts test/dyn-r7-k4-editor.test.ts test/fbc-5a-04-looks.test.ts test/dyn-l2-media.test.ts test/fbc-6b-20-picture-fit-answer.test.ts test/dyn-g-t8-label.test.ts test/dyn-look-p05-choice-look.test.ts test/dyn-g-k-media-place.test.ts test/dyn-r5a2-look.test.ts test/dyn-look-p01-nested-layout.test.ts test/dyn-r5a-media-label.test.ts test/fbc-6b-19-picture-crop.test.ts test/dyn-r5a4-circle-side.test.ts test/r6-P01-editor.test.ts test/dyn-look-sc18-shape.test.ts test/fbc-5a-13-a23.test.ts test/leadgen-runtime-version-pin.test.ts test/w3-label-hide.test.ts test/r6-P02-visitor-rows.test.ts test/dyn-look-v2-markup-canvas.test.ts test/fbc-5a-01-keys.test.ts test/fbc-6b-02b-tile-markup.test.ts test/dyn-r7-x1-classic.test.ts 
+          - part: 2
+            files: test/leadgen-x07-choice-text.test.ts test/dyn-look-p01-layout-look.test.ts test/dyn-r7-k4.test.ts test/fb3-inputs.test.ts test/dyn-look-sc13-answer-gaps.test.ts test/fbc-3-22-picture-answers-bindings.test.ts test/dyn-r7-dimensions.test.ts test/fb3-inputs-editor.test.ts test/r6-P01-looks.test.ts test/fbc-5a-12-yesno.test.ts test/fbc-3-19-answer-look.test.ts test/dyn-x5-flag-off-bytes.test.ts test/dyn-look-s4-sc19-variant.test.ts test/dyn-look-b3-answer-words-middle.test.ts test/r5g-answer-cards.test.ts test/dyn-g-t6-choice-units.test.ts test/fbc-5a-02-car-look.test.ts test/dyn-look-sc14-media.test.ts test/fbc-6b-02-photo-tile.test.ts test/dyn-look-engine-marker.test.ts test/dyn-look-goal-r2-f.test.ts test/dyn-look-part-packs.test.ts test/dyn-look-p01-none-gutters.test.ts test/r5c-trust-pills-preview.test.ts test/dyn-r7-answer-gap.test.ts test/dyn-look-w10-part-chips.test.ts test/dyn-l2-scaffold.test.ts test/dyn-g-w3-canvas.test.ts test/dyn-look-q11b-shape.test.ts 
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run and name every red and every skipped case
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --reporter=default --reporter=json --outputFile.json=older.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("older.json"));for(const f of r.testResults)for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName);console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: older-${{ matrix.part }}
+          path: api/older.json
+          retention-days: 3
