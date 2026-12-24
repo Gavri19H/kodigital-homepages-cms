@@ -1395,6 +1395,8 @@ export function studioCanvasDocument(
 // golden :315/:330 canvas selection outline), NOT the pre-fix generic
 // shell blue — the same root cause the chrome scope-override below closes.
 export const SECTION_STUDIO_CANVAS_FRAME_CSS = `
+/* The canvas blocks scripts, so show pending parts without waiting for the entrance fallback. */
+[data-lg-motion="pending"]{opacity:1!important}
 :root{--c-primary:${STUDIO_COLOR.navy};--c-border:#e5e7eb;--c-muted:#6b7280;--c-surface:#fff}
 html,body{margin:0;padding:0;background:#fff}
 .studio-canvas-render [data-question-id]{cursor:pointer}
