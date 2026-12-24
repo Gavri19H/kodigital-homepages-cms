@@ -15,7 +15,7 @@ import { miniDocument, MiniNode } from "./helpers/mini-dom";
 import { addSite, createDb, env as sqliteEnv } from "./helpers/x06-a2-sqlite";
 
 const required = "This field is required.";
-const classicScript = "/lg/runtime/23.js";
+const classicScript = "/lg/runtime/24.js";
 const classicQuestion: LeadgenComponentNode = {
   type: "TwoButtonYesNo", question_id: "q1", question_key: "k", internal_field: "f", answer_type: "boolean",
 };
@@ -164,7 +164,7 @@ it("keeps the bare body for a light inline theme on the classic engine", async (
   expect(document.body!.attrs.size).toBe(0);
 });
 
-it("matches the pinned classic shell and rebuilds the served 23.js byte for byte", async () => {
+it("matches the pinned classic shell and rebuilds the served 24.js byte for byte", async () => {
   const { pristine } = await shell([classicQuestion]);
   const pinned = readFileSync(new URL("./fixtures/dyn-f-shell-golden/legacy.html", import.meta.url));
   expect(Buffer.from(pristine).equals(pinned)).toBe(true);

@@ -218,7 +218,7 @@ describe("guard comparisons", () => {
 
 const tenantHost = "tenant.example";
 const quotePath = "/lg/sample";
-const enginePath = "/lg/runtime/23.js";
+const enginePath = "/lg/runtime/24.js";
 const quoteId = "lgq_fixture";
 const variantIds = ["lgn_default", "lgn_campaign", "lgn_unrouted"];
 
@@ -352,7 +352,7 @@ it("compares imported script chunks and terminates on a cyclic module reference"
   const chunk = "/lg/runtime/chunk.js";
   const result = await checkPage(page, evidence, async (side, host, visitor, post) => {
     if (visitor.path === enginePath || visitor.path === chunk) {
-      const source = visitor.path === enginePath ? 'import "./chunk.js";' : 'export * from "./23.js";\n' + (side === "old" ? "1" : "2");
+      const source = visitor.path === enginePath ? 'import "./chunk.js";' : 'export * from "./24.js";\n' + (side === "old" ? "1" : "2");
       return { type: "text/javascript", bytes: Buffer.from(source), cookie: visitor.cookie ?? "" };
     }
     return read(side, host, visitor, post);

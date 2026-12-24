@@ -259,7 +259,10 @@ export function listicleCandidateKey(
 // would leave no card, nothing is hidden). Shell markup changes, same 304
 // reason as v6; the engine differs only by the version it reports. 22 is
 // skipped: the closed perf/p5-at branch (PR #254) used it on perfstage.
-export const LEADGEN_TEMPLATE_VERSION = 23 as const;
+// v24 (24 Dec 2026, looks release 2): frames, looks and theme sheets draw anew; the engine differs only by the version it
+// reports. Pages of release 1 that are still open or stored keep getting /lg/runtime/23.js (LEADGEN_PREVIOUS_TEMPLATE_VERSION).
+export const LEADGEN_TEMPLATE_VERSION = 24 as const;
+export const LEADGEN_PREVIOUS_TEMPLATE_VERSION = 23 as const;
 
 const NS_LG_SHELL = "lg-shell";
 const NS_LG_CONFIG = "lg-config";

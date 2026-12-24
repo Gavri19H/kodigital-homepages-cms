@@ -2066,15 +2066,17 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function afterTouch(session) {
     publishChanges(true);
-    if (session !== primary || primaryOwner !== 'part' || !primary.draft || !activeRecord.question_id ||
-        typeof historyPush !== 'function' || typeof findRef !== 'function') return;
-    var ref = findRef(activeRecord.question_id);
-    if (!ref || ref.node !== activeRecord) return;
+    if (session === primary && primary.draft && typeof historyPush === 'function') draftInPlace(historyPush);
+  }
+  /** Takes a snapshot of the Studio's tree with the open part as it stands in the panel, also what is not collected yet. */
+  function draftInPlace(snapshot, always) {
+    var ref = primary && primaryOwner === 'part' && activeRecord.question_id && typeof findRef === 'function' ? findRef(activeRecord.question_id) : null;
+    if (!ref || ref.node !== activeRecord) { if (always) snapshot(); return; }
     // Studio snapshots its tree in historyPush (ui-section-studio.ts:4915).
     // Include this draft in that Undo step while retaining the canvas object
     // and its children until the ordinary select/collect commits the edit.
-    ref.list[ref.index] = projectEdits(primary, activeRecord, primary.draft).record;
-    try { historyPush(); } finally { ref.list[ref.index] = activeRecord; }
+    if (primary.state.touched.size) ref.list[ref.index] = projectEdits(primary, activeRecord, primary.draft || edits(primary)).record;
+    try { snapshot(); } finally { ref.list[ref.index] = activeRecord; }
     // Keep attribution alongside the Studio's bounded history. Different
     // controls can write the same stored path in different Undo steps.
     var saved = new Map();
@@ -2152,7 +2154,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // The page has one look-groups block (its own Save, looks-copy/studio.ts). It lives on the picked part's Style tab.
     var style = panel && panel.querySelector('[data-insp-tab="Style"]');
     var looks = document.querySelector('[data-studio-module="different-here"]');
-    if (style && looks) style.appendChild(looks);
+    // Only when it is not there yet: put in again, the field being typed in would lose its place.
+    if (style && looks && looks.parentNode !== style) style.appendChild(looks);
   }
   function seedNewPart(type) {
     var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
@@ -2291,7 +2294,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
-    select: select, populate: populate, openView: openView, back: back, onInput: onInput,
+    draftInPlace: draftInPlace, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,

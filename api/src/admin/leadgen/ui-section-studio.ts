@@ -4873,6 +4873,11 @@ ${ENGINE_WAY_SCRIPT}
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
+  var saveWaits = false;
+  function sayWaiting(message) {
+    var status = document.querySelector('[data-insp-save-status]');
+    if (status) { status.textContent = message; status.hidden = !message; }
+  }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
@@ -4881,6 +4886,16 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
         if (error) { error.textContent = message; error.hidden = false; }
+        sayWaiting('');
+      }, wait: function (work, message) {
+        // Something is still on its way into the section: this Save goes on by itself when it is there.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (saveWaits) { return; }
+        saveWaits = true;
+        sayWaiting(message);
+        function go() { saveWaits = false; sayWaiting(''); studioSaveButton.click(); }
+        work.then(go, go);
       } });
     }, true);
   }
@@ -5052,8 +5067,16 @@ ${ENGINE_WAY_SCRIPT}
       status.textContent = message;
       status.hidden = !message;
     }
+    // The page loads again after a good save: the new page says so, until the next change.
+    var justSaved = '';
+    try {
+      if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) { justSaved = 'Saved.'; }
+      window.sessionStorage.removeItem('lg-section-saved');
+    } catch (storageError) { /* the word is only a courtesy */ }
+    if (justSaved) { feedback(justSaved); }
     function paint(changes) {
-      var off = changes.length === 0;
+      var off = changes.length === 0 && !typingHere;
+      if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
@@ -5065,8 +5088,21 @@ ${ENGINE_WAY_SCRIPT}
         cancel.hidden = picker.hidden;
       }
     }
+    var copyWaits = false;
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
+      // The copy takes the edits along, so it asks what Save asks first.
+      var ready = true;
+      emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message); },
+        wait: function (work, message) {
+          ready = false;
+          if (copyWaits) { return; }
+          copyWaits = true;
+          feedback(message);
+          function go() { copyWaits = false; feedback(''); editCopy(row); }
+          work.then(go, go);
+        } });
+      if (!ready) { return; }
       copying = true;
       picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
       feedback('');
@@ -5166,7 +5202,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          feedback('');
+          feedback(justSaved);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
         });
       }).catch(function (error) {
@@ -5474,12 +5510,13 @@ ${ENGINE_WAY_SCRIPT}
       if (selectedNode()) { inspectorApi.select(selectedNode()); }
     });
   }
-  var saveInFlight = false;
+  var saveInFlight = false, saveEnds;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
-    return submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+    saveEnds = submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
       function (error) { settled(); throw error; });
+    return saveEnds;
   }
   function submitInspectorSectionNow(url, options) {
     var sectionEdit = pendingSectionEdit();
@@ -5561,6 +5598,8 @@ ${ENGINE_WAY_SCRIPT}
     });
     return out;
   }
+  var typingHere = false;
+  var hereWaiting = [];
   inspectorApi.studio = {
     state: function () {
       var open = studioSectionState();
@@ -5594,6 +5633,41 @@ ${ENGINE_WAY_SCRIPT}
     },
     selected: selectedNode,
     select: selectComponent,
+    nameOf: function (node) { return typeof typeLabel === 'function' ? typeLabel(node.type) : node.type; },
+    // A value is being typed that is not in the section yet: Save is offered for it, and leaving asks.
+    typing: function (active) {
+      if (typingHere === active) { return; }
+      typingHere = active;
+      updateHistoryButtons();
+      if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(); }
+      emitStudioEvent('change');
+    },
+    // Values typed in a panel that the server has not worked out yet, or refused. They are part of the page's history: one
+    // step at the moment they are typed ("join": the same step as the one before), and the answer is no step of its own.
+    waiting: function () { return hereWaiting; },
+    // Over when the running Save has its answer and the stored parts are taken over, or when it was refused or lost.
+    saving: function () { return saveInFlight ? saveEnds.catch(function () {}) : undefined; },
+    hold: function (list, join) {
+      hereWaiting = list;
+      if (join) { inspectorApi.draftInPlace(historyAbsorb, true); return; }
+      hideUndoToast(); // its Undo would take this value back, not the deleted part
+      lastPushFocus = null; // a finished value is a step, also in the box used before
+      inspectorApi.draftInPlace(historyPush, true);
+    },
+    // A part as the panel worked it out from draftSection (its pending edits included), and what still waits after it.
+    settle: function (list, qid, part) {
+      hereWaiting = list;
+      var ref = findRef(qid);
+      if (ref) {
+        Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
+        Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
+        if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
+      }
+      inspectorApi.draftInPlace(historyAbsorb, true);
+      markDirty();
+      renderIssues();
+      scheduleCanvasRender();
+    },
     undo: function () { return historyUndo(); },
     redo: function () { return historyRedo(); },
     duplicate: function (qid) {
@@ -5789,7 +5863,7 @@ ${ENGINE_WAY_SCRIPT}
     if (!inspectorApi.saveOwners) { return; }
     ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
-      if (!result.failed.length && !inspectorApi.collectOwners().length && !(savedSectionBody && inspectorApi.canSave())) { return true; }
+      if (!result.failed.length && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
@@ -6063,7 +6137,7 @@ const SECTION_STUDIO_SCRIPT = (
   function updateHistoryButtons() {
     var u = document.querySelector('[data-studio-act="undo"]');
     var r = document.querySelector('[data-studio-act="redo"]');
-    if (u) { u.disabled = undoStack.length === 0; }
+    if (u) { u.disabled = undoStack.length === 0${inspector ? " && !typingHere" : ""}; }
     if (r) { r.disabled = redoStack.length === 0; }
   }
   // Called AFTER every model mutation (afterModelChange): pushes the PREVIOUS
@@ -6080,7 +6154,7 @@ const SECTION_STUDIO_SCRIPT = (
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : []" : ""}
     });
   }
   // the "now uses …" repair notes as they stand (review 4: a Redo of the part
@@ -6166,7 +6240,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;
+    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -22395,6 +22469,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
+        try { window.sessionStorage.setItem('lg-section-saved', String(res.body && res.body.public_id)); } catch (storageError) { /* as above */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question
@@ -22441,7 +22516,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (dirty${inspector ? " || typingHere" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;
@@ -22484,7 +22559,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
-    saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
+    saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');
