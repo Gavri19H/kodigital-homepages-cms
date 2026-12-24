@@ -1,0 +1,68 @@
+name: Own lane ci/p01-relcheck-1224
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/p01-relcheck-1224']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-look-p05-theme-first.test.ts
+          - part: 2
+            files: test/dyn-look-p05-asold-planted.test.ts
+          - part: 3
+            files: test/dyn-look-b5-typed-title.test.ts test/fbc-3-21-choice-bindings.test.ts test/inspector-engine-client.test.ts test/dyn-f-admin-slots.test.ts test/w2b-controls.test.ts test/cls-guards.test.ts test/fbc-4-13-text-highlight-bindings.test.ts test/leadgen-sections-api.test.ts test/fbc-8b-walk-theme-fixes.test.ts test/fbc-4-22-bars-cycle-bindings.test.ts test/leadgen-templates-canvas-r2.test.ts test/r6-P05-picture.test.ts test/dyn-g-g2-headline-save.test.ts test/dyn-g-r6-card-band.test.ts test/r6-P06-storage-roundtrip.test.ts test/dyn-g-g-headline-type.test.ts test/leadgen-frame-serve.test.ts test/fbc-3-26-number-bindings.test.ts test/dyn-look-sc14-forms.test.ts test/fbc-8a-07-fields.test.ts test/dyn-look-sc14-inverse.test.ts test/fbc-5b-17-email-typo.test.ts test/fbc-5b-29-slider-value-track.test.ts test/leadgen-themes-threepane-r2.test.ts
+          - part: 4
+            files: test/dyn-look-i2-engine.test.ts test/dyn-r7-k9-frame.test.ts test/leadgen-p8-b3-funnel-identity.test.ts test/fbc-8b-19-bind-theme-b.test.ts test/fbc-8b-22-templates-preview-live.test.ts test/r6-M05-width.test.ts test/r6-M04-height.test.ts test/fbc-2-12-rename-answers-mode.test.ts test/dyn-r7-live-render.test.ts test/fbc-2-05-preview-live.test.ts test/fb3-content.test.ts test/fbc-8b-01-live-apply.test.ts test/fbc-3-06-car-source.test.ts test/dyn-l5-looks-ui.test.ts test/leadgen-board-defects-r2.test.ts test/leadgen-preview-modes.test.ts test/leadgen-v31-gate2-strings.test.ts test/fbc-8b-07c-active-segment.test.ts test/fbc-8b-10b-links-only.test.ts test/dyn-r7-livefix.test.ts test/dyn-look-n4-roots-edge.test.ts test/dyn-look-v2-placement.test.ts test/leadgen-parity.test.ts test/dyn-f-guard.test.ts test/dyn-g-k-media-place.test.ts test/edge-asset-seed.test.ts test/fbc-5b-24-phone-country.test.ts test/leadgen-p8-m2-accent-role.test.ts test/r6-P10-canvas.test.ts
+          - part: 5
+            files: test/dyn-look-b3-edge-picture-space.test.ts test/dyn-look-b1-kept-choice.test.ts test/conversions-service-proxy.test.ts test/dyn-look-p01-layout-look.test.ts test/dyn-look-p01-save-entry.test.ts test/dyn-look-c-theme-preview-looks.test.ts test/fbc-10-08-harness.test.ts test/dyn-r7-catalogue-studio.test.ts test/r5-rev-d.test.ts test/dyn-look-p01-save-version.test.ts test/fbc-2-04-chips.test.ts test/fbc-8b-14-theme-library.test.ts test/leadgen-sections-ui.test.ts test/dyn-look-sc14-nonlist.test.ts test/fbc-9b-13-copy-plan.test.ts test/dyn-i-f3-hidden-buttons.test.ts test/fbc-3-33-zip-bindings.test.ts test/dyn-look-hydrate-play.test.ts test/fbc-8b-11-size-back.test.ts test/leadgen-theme-manager-ui.test.ts test/leadgen-v31-themes-integration.test.ts test/fbc-5b-16-align-blocked.test.ts test/dyn-look-sc14-dimensions.test.ts test/fbc-3-29-email-bindings.test.ts test/fbc-5b-10-amount.test.ts test/leadgen-endpoint-parity.test.ts test/dyn-look-stored-part-marker.test.ts test/fbc-5b-19-text-box-letters.test.ts test/full-fc-v2-canvas-plans.test.ts test/listicles-builder-page.test.ts
+          - part: 6
+            files: test/dyn-look-p05-press-readback.test.ts test/leadgen-r2-dead-controls-guard.test.ts test/dyn-look-b5-no-logo-strip.test.ts test/dyn-look-b5-no-logo-strip-page.test.ts test/r6-m01-saved-looks.test.ts test/r1-order-section-settings.test.ts test/fbc-8b-09-pick-live-apply.test.ts test/dyn-look-b1-save-theme.test.ts test/fbc-3-25-dropdown-bindings.test.ts test/r5-b3-studio-preview-theme.test.ts test/leadgen-clickout-meta.test.ts test/inspector-engine-core-widgets.test.ts test/fbc-8b-07-part-defaults.test.ts test/dyn-look-b1-preview-keeps-looks.test.ts test/dyn-look-engine-marker.test.ts test/fbc-8b-08-colour-links.test.ts test/r7-k1-box.test.ts test/fbc-4-26-scratch-popup-bindings.test.ts test/dyn-l5-card-look.test.ts test/dyn-look-l1-engine-admin.test.ts test/dyn-l9-theme.test.ts test/dyn-g-r7-card-band-style.test.ts test/leadgen-p8-r5-copy.test.ts test/fbc-3-30-phone-bindings.test.ts test/fbc-5b-14-no-specific-date.test.ts test/leadgen-p8-b5-board.test.ts test/dyn-r5a-media-label.test.ts test/fbc-5b-20-name-boxes.test.ts test/leadgen-attempt-kickoff.test.ts test/listicles-section-save.test.ts
+          - part: 7
+            files: test/dyn-look-library-upload-save.test.ts test/dyn-look-p01-cards-fix.test.ts test/dyn-look-b3-preview-frame.test.ts test/dyn-r7-x1-preview.test.ts test/dyn-look-r6-canvas-frame.test.ts test/dyn-look-b1-header-rows.test.ts test/r6-P02-answers.test.ts test/r6-P15-board.test.ts test/dyn-look-editor-extension-points.test.ts test/fbc-3-22-picture-answers-bindings.test.ts test/dyn-r7-k3-buttons.test.ts test/dyn-r7-dimensions.test.ts test/fbc-8a-14b-preview-counter.test.ts test/fbc-9a-36-bind-plan-cards.test.ts test/r6-FG-finish.test.ts test/dyn-look-p01-save-r4.test.ts test/leadgen-rework-templates-ui.test.ts test/dyn-look-b6-progress-phone.test.ts test/fbc-3-36-car-bindings.test.ts test/dyn-look-sc4-header-places.test.ts test/dyn-look-sc14-strict.test.ts test/dyn-look-p05-look-refused.test.ts test/dyn-look-sc19-frame.test.ts test/r6-P16-screens.test.ts test/fbc-8b-16-used-by.test.ts test/fbc-5b-15-date-order.test.ts test/leadgen-preview-runtime-parity-v25.test.ts test/dyn-r7-k4.test.ts test/fbc-5b-21-live-line-look.test.ts test/leadgen-branding.test.ts test/listicles-version-preview.test.ts
+          - part: 8
+            files: test/dyn-look-b6-ab-tab.test.ts test/dyn-look-p07-topbar-preview.test.ts test/dyn-look-b3-car-width.test.ts test/dyn-look-p01-cards-reset.test.ts test/int-name-embedded-scripts-keep-names.test.ts test/dyn-look-p01-own-theme.test.ts test/r7-k8-editor.test.ts test/dyn-look-panel-hosts.test.ts test/dyn-look-b5-canvas-as-saved.test.ts test/leadgen-quote-builder-seam.test.ts test/dyn-look-p01-small-rows.test.ts test/r1-scr-screen-entries.test.ts test/fbc-9b-26-popup-rows-copy.test.ts test/leadgen-p8-n-theme-ui.test.ts test/dyn-g-t8-label.test.ts test/fbc-9b-14a-popup-moments.test.ts test/dyn-w2i-preview-progress.test.ts test/r6-P06-values-preview.test.ts test/fbc-3-23-multi-select-bindings.test.ts test/fbc-6b-31-crop-library.test.ts test/leadgen-r6-seams.test.ts test/leadgen-section-preview-frame.test.ts test/fbc-3-24-yes-no-bindings.test.ts test/dyn-look-p01-canvas-motion.test.ts test/edge-gateway.test.ts test/dyn-f-theme.test.ts test/fbc-5b-27-rating-tap-slider-drag.test.ts test/dyn-look-c1-height-dragged.test.ts test/fbc-10-38-preview-match-live.test.ts test/fbc-5b-25-picture-tap.test.ts test/leadgen-p8-m2-role-usedby.test.ts test/conversions-admin-functional.test.ts test/dyn-look-n4-elements2-roles.test.ts test/dyn-look-p01-new-theme-payload.test.ts test/dyn-look-s9-picture-slot.test.ts test/fbc-1-w0f-3b-look.test.ts test/inspector-engine-studio-modules.test.ts test/leadgen-components-render.test.ts test/leadgen-p2a-choice-style.test.ts test/leadgen-p3a-backcompat.test.ts test/leadgen-p3a-placement-validation.test.ts test/leadgen-p5-tail-round.test.ts test/leadgen-p8-close-fa.test.ts test/leadgen-p8-f8-frame-overrides.test.ts test/leadgen-p8-m2-error-role.test.ts test/leadgen-question-grid-render.test.ts test/leadgen-r2-canvas.test.ts test/leadgen-r3a-consumption.test.ts test/leadgen-r5-state-safe-border.test.ts test/leadgen-u11-centering.test.ts test/leadgen-u12-rhythm.test.ts test/leadgen-v31-gate4-behavior.test.ts test/leadgen-v31-primitives.test.ts test/leadgen-v31-schema.test.ts test/listicles-default-editor-isolation.test.ts test/preview-ttl.test.ts test/preview.test.ts test/r6-P03-drawing.test.ts test/x6-studio-row-forwarders.test.ts
+          - part: 9
+            files: test/dyn-look-b5-canvas-width.test.ts test/dyn-look-b3-editor-wide-field.test.ts test/dyn-look-b3-field-width.test.ts test/dyn-look-p01-frame-conflict.test.ts test/inspector-engine-binder.test.ts test/leadgen-section-studio-ui.test.ts test/w3-picture-columns.test.ts test/fbc-2-13-play-timing.test.ts test/dyn-look-sc14-evidence.test.ts test/fbc-8b-10-readability.test.ts test/dyn-look-p07-late-read.test.ts test/fbc-2-15-tiles-samples.test.ts test/inspector-engine-studio-hook.test.ts test/p07-developer-page.test.ts test/dyn-look-preview-smoke.test.ts test/fbc-4-18-columns-grid-bindings.test.ts test/fbc-2-14-theme-picker.test.ts test/leadgen-rework-themes-ui.test.ts test/leadgen-v31-themes-size-parity.test.ts test/fbc-4-14-picture-beforeafter-bindings.test.ts test/dyn-look-b5-canvas-refused.test.ts test/dyn-l7-theme.test.ts test/r6-P05-picture-runtime.test.ts test/dyn-look-s6-copy.test.ts test/fb3-inputs.test.ts test/dyn-g-f4-review4.test.ts test/fbc-5b-30-timer-kinds.test.ts test/dyn-look-n4-elements-roles.test.ts test/fbc-5b-12-required-message.test.ts test/fbc-5b-28-slider-format-ruler.test.ts test/leadgen-p8-m6-canvas-parity.test.ts
+          - part: 10
+            files: test/dyn-look-b5-apply-undo.test.ts test/dyn-r7-livefix-14.test.ts test/dyn-look-b11-picked-tick.test.ts test/dyn-r7-k4-editor.test.ts test/dyn-look-b3-country-picker.test.ts test/dyn-look-i4-four-places.test.ts test/r5-rev-b.test.ts test/fbc-1-28-check-panel.test.ts test/dyn-look-p01-save-cleared.test.ts test/dyn-look-l1-extras.test.ts test/dyn-look-font-weights.test.ts test/dyn-f-copy.test.ts test/dyn-r7-x4-play.test.ts test/dyn-l5-theme-tab.test.ts test/dyn-look-sc14-frame.test.ts test/leadgen-rework-handlers.test.ts test/dyn-r7-k5-routes.test.ts test/fbc-4-25-progress-toast-bindings.test.ts test/leadgen-p8-b4-themes-canvas.test.ts test/leadgen-p2-fixfirst-r2.test.ts test/fbc-5b-09-address-layout.test.ts test/fbc-3-20-button-bindings.test.ts test/dyn-look-v2-markup-preview.test.ts test/dyn-f-mount.test.ts test/dyn-look-sc14-save.test.ts test/leadgen-f11-templates.test.ts test/leadgen-v31-gate1-tokens.test.ts test/dyn-r7-x1-classic.test.ts test/fbc-5b-23-number-stepper.test.ts test/leadgen-frame-legacy-pin.test.ts test/r5c-trust-pills-preview.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
