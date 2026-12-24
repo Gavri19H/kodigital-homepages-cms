@@ -80,6 +80,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("[data-funnel-col]").first().waitFor();
     await page.waitForTimeout(1_000); // the board binds its presses
   };
+  /** Opens a tab. Tabs of another area are not shown until that area is pressed (two levels of tabs); without areas it is one press. */
+  const topTab = async (key: string) => {
+    const tab = page.locator(`.lg-qtab[data-tab="${key}"]`);
+    if (!await tab.isVisible()) await page.locator(`.lg-qareas button[data-tabs~="${key}"]`).click();
+    if (await tab.isVisible()) await tab.click(); // an area with one tab opens it at once
+  };
   const tab = () => page.locator('.lg-qpanel.active[data-panel="ab"]');
   const openSplit = async (f: Obj, name: string) => {
     await page.locator(`[data-funnel-col][data-funnel-public-id="${f.public_id}"] [data-ab-badge]`).click();
@@ -130,7 +136,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     page.on("dialog", d => { asked.push(d.type()); void d.dismiss(); });
     if (by === "the list on the tab") await tab().locator("[data-ab-funnel]").selectOption({ label: "Lagoon funnel" });
     else {
-      await page.locator('.lg-qtab[data-tab="builder"]').click();
+      await topTab("builder");
       await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-ab-badge]`).click();
     }
     await expect.poll(() => asked, { message: "the browser asks before the typed shares are lost" }).toEqual(["beforeunload"]);
@@ -138,7 +144,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(page.url(), "the address").not.toContain(second.public_id);
     expect(await page.locator("[data-ab-funnel]").inputValue()).toBe(first.public_id);
     expect(await page.locator("[data-alloc-input]").first().inputValue(), "what was typed").toBe("70");
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await topTab("templates");
     expect(await page.locator("#lg-tpl-target-name").textContent()).toBe("Harbour funnel");
   }, 60_000);
 
@@ -505,7 +511,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 60_000);
 
   const templatesOf = async (name: string) => {
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await topTab("templates");
     await page.locator("#lg-tpl-target-name").getByText(name, { exact: true }).waitFor();
   };
   const tagline = () => page.locator('.lg-qpanel[data-panel="templates"] [data-frame-key="header.tagline"]').first();
@@ -520,7 +526,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => tagline().inputValue()).toBe("Lagoon words");
   };
   const ownBadge = async () => {
-    await page.locator('.lg-qtab[data-tab="builder"]').click();
+    await topTab("builder");
     await page.locator(`[data-funnel-col][data-funnel-public-id="${first.public_id}"] [data-ab-badge]`).click();
   };
 
@@ -633,7 +639,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("A/B templates that fails half way leaves no version and no running test", async () => {
     await calm();
     await board();
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await topTab("templates");
     await page.locator("#lg-tpl-ab-btn").click();
     await page.locator("#lg-tpl-ab-dialog select").selectOption({ label: "Calm frame" });
     db.prepare("CREATE TRIGGER b6_stop BEFORE INSERT ON leadgen_funnel_ab_tests BEGIN SELECT RAISE(ABORT, 'stopped by the test'); END").run();
