@@ -9,7 +9,7 @@ import { fakeDocument, having, one, walk } from "./helpers/dyn-look-s6-dom";
 
 const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 const key = "box.corners.all";
-const part = { partType: "ButtonAnswerGroup", partIndex: 2 };
+const part = { partType: "ButtonAnswerGroup", partIndex: 2, questionId: "chosen" };
 const targetId = "sec-example";
 const plan = "/api/admin/leadgen/looks/plan";
 async function select(mode = "dyn", own = false, partType = part.partType) {
