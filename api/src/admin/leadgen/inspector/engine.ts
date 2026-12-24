@@ -867,7 +867,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // records and toggles with alternate storage paths use the binder's value.
     var mappedDefault = input && input.hasAttribute('data-insp-default-on-path') &&
       binding.valueMap.some(function (item) { return item.path !== undefined; });
-    if (input && (session !== primary || session.owner.name !== 'part' || field.inspectorOwnDisplay || mappedDefault)) {
+    if (input && (session !== primary || session.owner.name !== 'part' || field.inspectorOwnDisplay || mappedDefault || id === LINE_START)) {
       if (input.hasAttribute('data-insp-default-on-path')) {
         field.inspectorDefaultOn = true;
         input.removeAttribute('data-insp-default-on-path');

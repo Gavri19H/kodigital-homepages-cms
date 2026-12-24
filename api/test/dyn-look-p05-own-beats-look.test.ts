@@ -41,7 +41,8 @@ const pool = new Map<string, unknown[]>();
 for (const { found } of ASKED) for (const { look } of found) for (const [key, value] of Object.entries(look)) pool.set(key, [...pool.get(key) ?? [], value]);
 const otherOf = (look: LookValues, found: { look: LookValues }[]) => {
   const others = Object.entries(look).flatMap(([key, value]) => {
-    const other = [...found.map(f => (f.look as Obj)[key]), ...pool.get(key) ?? []].find(v => v !== undefined && json(v) !== json(value));
+    // A key for computers alone may have one value on the whole map: then what the same key says elsewhere.
+    const other = [...found.map(f => (f.look as Obj)[key]), ...pool.get(key) ?? [], ...pool.get(key.replace(/@desktop$/, "")) ?? []].find(v => v !== undefined && json(v) !== json(value));
     return other === undefined ? [] : [[key, other]]; // every setting stores this key with one value: there is nothing to compare
   });
   return Object.fromEntries(others.length ? others : Object.entries(look).filter(([, v]) => typeof v === "number").map(([key, v]) => [key, (v as number) + 8])) as LookValues;

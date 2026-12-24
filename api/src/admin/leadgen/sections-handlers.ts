@@ -121,7 +121,8 @@ import { decideEngine, readEngineMarker, type Engine } from "../../public/leadge
 import { frameChange, frameVersion, saveRefusal } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
-import { markupRecord } from "../../public/leadgen/look/reader";
+import { isPartSpacing } from "../../public/leadgen/look/binding-fields";
+import { MARGIN_SPACING, markupRecord } from "../../public/leadgen/look/reader";
 import { partCountsInField, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits, type PartCopies } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
@@ -1727,9 +1728,11 @@ export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow,
 }
 
 /** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
- *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
+ *  A part without one keeps its old fields: nothing competes with them. But not its space above and below: the old field also closes the gap
+ *  of the part beside it (l3/client/place.ts), the look a save makes of it doesn't. `resets`: as in writeLooksThrough. */
 function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean, copies: PartCopies): Record<string, unknown> {
-  const edits = partLookEdits(stored, draft, undefined, resets, copies).filter(({ nodePath }) => {
+  const edits = partLookEdits(stored, draft, undefined, resets, copies).filter(({ row, nodePath }) => {
+    if (isPartSpacing(row) && MARGIN_SPACING.has(row.entry)) return true;
     let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
     for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }
     return isRecord(node?.["look"]);
@@ -3051,8 +3054,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const inspector = studioRequest || body.picture_editor === true || body.match_live === true || isRecord(body.theme_from);
   // The editor's view holds the old field beside the look it is stored as (partReadBack), so its panel can show it. Drawn like that the
   // two compete: the shown width ran past a phone's edge, and a new pick stayed unseen until it was saved. Draw what a save stores.
-  // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
-  const drawnId = inspector && JSON.stringify(content.components).includes('"look":{') && body["section_public_id"];
+  // ponytail: a text search for a stored look or a space, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
+  const drawnId = inspector && /"look":\{|"space_above_below":/.test(JSON.stringify(content.components)) && body["section_public_id"];
   const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
   if (drawnRow) {
     const draft = content as unknown as Record<string, unknown>;
