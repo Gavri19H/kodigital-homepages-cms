@@ -2461,6 +2461,9 @@ async function resolveSectionPreviewFrame(
   // funnel's stored theme_json for THIS render only (nothing persists) —
   // including for the winning-theme_id resolution, so a draft that is itself
   // a {theme_id} reference still fetches + composes its KV record.
+  // An unsaved theme without looks of its own keeps the funnel's, as the theme save does (the version preview too).
+  const ownLooks = previewObject(funnel.theme_json)?.["looks"];
+  if (draftTheme !== null && draftTheme["looks"] === undefined && ownLooks !== undefined) draftTheme = { ...draftTheme, looks: ownLooks };
   const effectiveThemeJson = draftTheme !== null ? JSON.stringify(draftTheme) : funnel.theme_json;
   const funnelTheme = draftTheme ?? previewObject(funnel.theme_json);
   const naturalThemeId = winningThemeId(funnelTheme, parseJsonColumn(variant?.frame_overrides_json ?? null));
