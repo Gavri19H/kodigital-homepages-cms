@@ -10452,8 +10452,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // though nothing creates it anymore — a page loaded before the fix (or any
     // future re-introduction) must still be swept out of the preview.
     var stale = region.querySelectorAll('.studio-maps-chip, .studio-frame-badge, .studio-add-ghost-row, .studio-choice-ghost, .studio-choice-x, .studio-resize-handle, .studio-mapoverlay-chip, .studio-container-chip');
-    var i;
-    for (i = 0; i < stale.length; i++) {
+    var i;${inspector ? `
+    // A badge that still stands above its part stays: a new one in its place swallowed the press that was on its way.
+    var badges = {};` : ""}
+    for (i = 0; i < stale.length; i++) {${inspector ? `
+      if (stale[i].getAttribute('data-frame-badge')) { badges[stale[i].getAttribute('data-frame-badge')] = stale[i]; continue; }` : ""}
       if (stale[i].parentNode) { stale[i].parentNode.removeChild(stale[i]); }
     }
     clearSelectionChrome(region);
@@ -10482,7 +10485,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       // §5.4: legacy frame-scope node → amber badge (unless Keep-acknowledged
       // this session). Inserted as a SIBLING above the node element.
       if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true${inspector ? " && ref" : ""} && nodes[i].parentNode) {
-        nodes[i].parentNode.insertBefore(buildFrameBadge(qid, nodeType), nodes[i]);
+        ${inspector ? "if (badges[qid] && badges[qid].nextSibling === nodes[i]) { delete badges[qid]; }\n        else { " : ""}nodes[i].parentNode.insertBefore(buildFrameBadge(qid, nodeType), nodes[i]);${inspector ? " }" : ""}
       }
       // R2 P8 M6/R4 — the "fills: city" chip is GONE from the canvas. It was
       // pure editor decoration injected into the surface the owner reads as
@@ -10504,7 +10507,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         selEl = nodes[i]; selKind = chromeKind; selQid = qid; selNode = ref.node;
       }
     }
-    decorateChoiceCards(region);
+${inspector ? "    Object.keys(badges).forEach(function (key) { if (badges[key].parentNode) { badges[key].parentNode.removeChild(badges[key]); } });\n" : ""}    decorateChoiceCards(region);
     decorateMappingOverlay(region);
     // PC-A6: a click-to-select label chip on every container (containers get no
     // field 8-handle chrome — selectionChromeKind returns null for them — and
