@@ -1,16 +1,23 @@
 // An emptied number box of the funnel's settings, on the VISITOR'S page (asked by P01, S0 24 December 07:21Z (3)). The older case,
 // dyn-look-p05-emptied-number, reads what is stored; this one what is drawn: a number a look draws is typed and saved, the page
 // shows it; emptied and saved, every visible element of the page is as before it was typed.
-// The frame has only three number boxes that become a look, all of the sticky progress row, and the page draws none of them (REQUESTS,
-// file line 2230: look/roles/progress_row.ts names no "stuck" selector). That case is an expected failure: once the
-// row is drawn it is reported red, then take ".fails" away. The frame's other numbers and the theme's stand in their old field.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FUNNEL } from "./helpers/dyn-look-s6-apply";
-import { next, startBoth, text, WIDTHS, type Both, type Obj, type Width } from "./helpers/dyn-look-editor-page";
+// The frame has only three number boxes that become a look, all of the sticky progress row; the page drew none of them (REQUESTS,
+// file line 2230: look/roles/progress_row.ts named no "stuck" selector). What they have to draw is not written here: it
+// is what the page draws for the same number in the old field. The frame's other numbers and the theme's stand in their old field.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
+import { next, startBoth, text, WIDTHS, type Both, type Obj, type Where, type Width } from "./helpers/dyn-look-editor-page";
+import { call } from "./helpers/x06-a2-sqlite";
 
 const TIMEOUT = 180_000, QUOTE = "lgq_" + "61".padStart(26, "0");
+const BAR = { style: "bar", position: "under_header", sticky: true };
+/** The box of the sticky row, a number no default has, its name in the look and in the old field. */
+const ROWS = [
+  ["theme-progress/look/sticky-row-minimum-height", 93, "state.stuck.min_height", "row_height_px"],
+  ["theme-progress/look/space-above-sticky-row", 29, "state.stuck.above", "row_margin_top_px"],
+  ["theme-progress/look/sticky-row-vertical-padding", 23, "state.stuck.pad_y", "row_padding_px"],
+] as const;
 /** The box, a number no default has, the element of the page and its style that takes it, and the widths where it does. */
-const ROW = ["theme-progress/look/sticky-row-minimum-height", 93, '[data-frame-region="progress"]', "min-height", [390, 1280]] as const;
 const NUMBERS = [
   ["frame", "theme-frame/background/content-area/width-on-desktop", 611, '[data-frame-region="section_slot"]', "width", [1280]],
   ["frame", "theme-frame/background/content-area/side-margin-on-phones", 37, '[data-frame-region="section_slot"]', "left", [390]],
@@ -31,6 +38,13 @@ const read = ([selector, what]: readonly [string, string]) => {
   const r = e.getBoundingClientRect();
   return what === "width" || what === "left" ? Math.round(r[what]) : Math.round(parseFloat(w.getComputedStyle(e).getPropertyValue(what)) || 0);
 };
+/** The progress row: its class, its sizes and where it stands. */
+const rowOf = () => {
+  const w = globalThis as any, e = w.document.querySelector('[data-frame-region="progress"]');
+  if (!e?.getClientRects().length) return null;
+  const r = e.getBoundingClientRect(), css = w.getComputedStyle(e), px = (name: string) => Math.round(parseFloat(css.getPropertyValue(name)) || 0);
+  return { sticky: e.classList.contains("lg-frame-progress--sticky"), min: px("min-height"), above: px("margin-top"), pad: [px("padding-top"), px("padding-bottom")], height: Math.round(r.height), width: Math.round(r.width) };
+};
 type Drawing = NonNullable<ReturnType<typeof drawing>>;
 /** What differs, short enough to read: the element and the first three of its values. */
 const differs = (a: Drawing, b: Drawing) => a.length !== b.length ? [`${a.length} elements before, ${b.length} after`] : a.flatMap((e, i) => {
@@ -45,9 +59,11 @@ describe("a number of the funnel's settings on the visitor's page", () => {
     both = await startBoth();
     both.editor.on("dialog", d => { d.accept().catch(() => {}); });
     await both.show([text("q_words", "Some words"), next()]);
-    // The row's own height is drawn on a sticky progress row only.
-    both.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?").run(JSON.stringify({ progress: { style: "bar", position: "under_header", sticky: true } }), FUNNEL);
   }, TIMEOUT);
+  const store = (progress: Obj, looks?: Obj, more: Obj = {}) => both.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+    .run(JSON.stringify({ progress: { ...BAR, ...progress }, ...more }), JSON.stringify({ engine: "dyn", ...(looks && { looks }) }), FUNNEL);
+  // The row's own sizes are drawn on a sticky progress row only. A case that stops halfway leaves nothing to the next one.
+  beforeEach(() => { store({}); both.db.prepare("DELETE FROM leadgen_dyn_quote_settings").run(); });
   afterAll(async () => { await both?.stop(); });
 
   /** Types into the box in the real quote editor, presses Save; what the page says. */
@@ -92,24 +108,57 @@ describe("a number of the funnel's settings on the visitor's page", () => {
     expect(typed).toEqual(number(was, px, at));
   }, TIMEOUT);
 
-  it("the sticky row's height is saved as a look, and emptied it is gone from the page and the funnel", async () => {
-    const start = funnel(), { stored } = await typedAndEmptied(...ROW);
-    expect(JSON.parse(stored.theme_json).looks).toEqual({ progress_row: { "state.stuck.min_height": 93 } });
+  const rows = async (where: Where = "page") => { const seen = {} as Record<Width, NonNullable<ReturnType<typeof rowOf>>>; for (const width of WIDTHS) seen[width] = await both.measure(where, width, rowOf, undefined); return seen; };
+  it.each(ROWS)("%s: saved as a look, and emptied it is gone from the page and the funnel", async (id, px, key) => {
+    const start = funnel(), { stored } = await typedAndEmptied(id, px, '[data-frame-region="progress"]', "min-height", []);
+    expect(JSON.parse(stored.theme_json).looks).toEqual({ progress_row: { [key]: px } });
     expect(JSON.parse(funnel().theme_json ?? "{}").looks ?? {}).toEqual({});
     expect(JSON.parse(funnel().frame_config_json)).toEqual(JSON.parse(start.frame_config_json));
   }, TIMEOUT);
-  // Beside it, so the case above stays a real check of the saves while the drawing is missing.
-  it.fails("the sticky row's height is drawn (REQUESTS, file line 2230)", async () => {
-    const [id, px, selector, what, at] = ROW, was = await drawn(selector, what);
+  it.each(ROWS)("%s: typed and saved, the page draws the row as the old field did", async (id, px, _key, old) => {
+    const was = await rows();
+    store({ [old]: px });
+    const wanted = await rows();
+    store({});
     expect(await put(id, String(px))).toBe("Saved.");
-    const typed = await drawn(selector, what);
-    await put(id, "");
-    expect(typed).toEqual(number(was, px, at));
+    const typed = await rows();
+    console.log("B3 row", id, JSON.stringify({ was, wanted, typed }));
+    for (const width of WIDTHS) expect(wanted[width], "the old field draws it").not.toEqual(was[width]);
+    expect(typed).toEqual(wanted);
+  }, TIMEOUT);
+  it.each(["canvas", "preview"] as const)("all three, %s of the section editor: the row as the page draws it for the old fields", async where => {
+    // Preview draws the funnel's frame only for a header with something special in it (quotes-handlers.ts, customHeader); the arrow is such a thing.
+    const arrow = { back: { style: "arrow_only" } };
+    store(Object.fromEntries(ROWS.map(([, px, , old]) => [old, px])), undefined, arrow);
+    const wanted = await rows(), before = await rows(where);
+    store({}, { progress_row: Object.fromEntries(ROWS.map(([, px, key]) => [key, px])) }, arrow);
+    const page = await rows(), editor = await rows(where);
+    console.log("B3 editor", where, JSON.stringify({ wanted, before, page, editor }));
+    expect(before, "the old fields are drawn there").toEqual(wanted);
+    expect(editor).toEqual(wanted);
+  }, TIMEOUT);
+
+  // "Keep on top" None takes the row's class off while that screen is open (dynamic/l3/client/stick.ts, applyScreenFrame).
+  it.each(WIDTHS)("a screen that keeps nothing on top draws none of the three, the next screen draws them again, %s", async width => {
+    const bare = (await rows())[width];
+    store(Object.fromEntries(ROWS.map(([, px, , old]) => [old, px])));
+    const wanted = (await rows())[width];
+    store({}, { progress_row: Object.fromEntries(ROWS.map(([, px, key]) => [key, px])) });
+    expect((await call(both.db, "PUT", "/api/admin/leadgen/dyn/l12/flow?quote_id=61", { v: 1, screens: [{ section: SEC.a, keep_on_top: "none" }] })).status).toBe(200);
+    const first = await both.measure("page", width, rowOf, undefined);
+    await both.page.locator('[data-question-id="q_next"]:visible').click();
+    await both.page.locator(`[data-lg-section-id="${SEC.b}"]`).waitFor();
+    await both.page.waitForTimeout(800);
+    const second = await both.page.evaluate(rowOf);
+    console.log("B3 none", width, JSON.stringify({ bare, wanted, first, second }));
+    expect(bare.sticky && wanted.min === 93, "sticky without the screen's setting, or this case says nothing").toBe(true);
+    expect(first).toEqual({ ...bare, sticky: false });
+    expect(second).toEqual(wanted);
   }, TIMEOUT);
 
   // The save tells the server which boxes a person emptied. Without that list the look stays: so the case above can go red.
   it("without the list of emptied boxes the sticky row's height stays stored", async () => {
-    const [id, px] = ROW;
+    const [[id, px, key]] = ROWS;
     let taken = 0;
     expect(await put(id, String(px))).toBe("Saved.");
     await both.editor.route("**/funnels/*/frame", async route => {
@@ -121,9 +170,45 @@ describe("a number of the funnel's settings on the visitor's page", () => {
     await put(id, "");
     await both.editor.unroute("**/funnels/*/frame");
     const left = JSON.parse(funnel().theme_json ?? "{}").looks;
-    console.log("B2 counter", JSON.stringify({ taken, left, drawn: await drawn(ROW[2], ROW[3]) }));
+    console.log("B2 counter", JSON.stringify({ taken, left, drawn: await rows() }));
     await put(id, "");
     expect(taken, "the save names the emptied box").toBe(1);
-    expect(left).toEqual({ progress_row: { "state.stuck.min_height": px } });
+    expect(left).toEqual({ progress_row: { [key]: px } });
+  }, TIMEOUT);
+
+  // Not a look: the pinned button's three numbers stand in props.dyn.button_look and the older sheet draws them (data-lg-pin-sizing).
+  it("the pinned button's side inset, bottom inset and maximum width: typed, saved, drawn", async () => {
+    const PIN = { "side-inset-when-pinned": 43, "bottom-inset-when-pinned": 31, "maximum-pinned-width": 333 }, page = both.editor;
+    await both.show([text("q_words", "Some words"), next("q_next", { stick: { to: "bottom" } })]);
+    const at = () => {
+      const w = globalThis as any, e = w.document.querySelector('button[data-question-id="q_next"]');
+      if (!e?.getClientRects().length) return null;
+      const r = e.getBoundingClientRect();
+      return { width: Math.round(r.width), left: Math.round(r.left), below: Math.round(w.innerHeight - r.bottom) };
+    };
+    const seen = async (where: Where) => ({ 390: await both.measure(where, 390, at, undefined), 1280: await both.measure(where, 1280, at, undefined) });
+    const was = await seen("page");
+    await page.goto(`https://editor.invalid/admin/leadgen/sections/${SEC.a}/edit?quote_id=61`);
+    const entry = page.locator('[data-insp-entry="part-button"]:visible').first();
+    for (let i = 0; i < 20 && !await entry.count(); i++) {
+      await page.locator('[data-outline-qid="q_next"] [data-outline-row]').first().evaluate((el: any) => el.click());
+      await page.waitForTimeout(150);
+    }
+    await entry.locator('[data-insp-tab-btn="Style"]').first().evaluate((el: any) => el.click());
+    for (const [name, px] of Object.entries(PIN)) {
+      const box = page.locator(`[data-insp-control="part-button/style/${name}"] input[data-insp-input]`).first();
+      await box.evaluate((el: any) => { for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; });
+      await box.fill(String(px));
+      await box.blur();
+    }
+    const sent = page.waitForResponse(res => res.request().method() === "PATCH"), all = page.locator("[data-insp-save-all]");
+    sent.catch(() => {});
+    await page.locator("#lg-section-save").click();
+    if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
+    expect((await sent).status()).toBe(200);
+    const drawnNow = await seen("page");
+    console.log("B3 pinned", JSON.stringify({ was, page: drawnNow, preview: await seen("preview"), canvas: await seen("canvas"),
+      stored: both.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) }));
+    expect(drawnNow).toEqual({ 390: { width: 390 - 2 * 43, left: 43, below: 31 }, 1280: { width: 333, left: Math.round((1280 - 333) / 2), below: 31 } });
   }, TIMEOUT);
 });
