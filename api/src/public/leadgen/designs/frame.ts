@@ -1048,6 +1048,11 @@ function renderSlotSizeStyle(frame: EffectiveFrameConfig, design: DefaultFunnelD
     rules += `@media (min-width: ${design.breakpoints.desktopMin}){` +
       `${slot},${content}{max-width:${width}px}}`;
   }
+  if (isFramePixelCount(frame.progress.width_desktop_px, 1) && frame.progress.style !== "hidden") {
+    // As strong as the same number stored as a look: a page with its content in the middle sets the row to 100%.
+    rules += `@media (min-width: ${design.breakpoints.desktopMin}){` +
+      `#lg-funnel-root [data-frame-region="progress"]{width:${frame.progress.width_desktop_px}px!important}}`;
+  }
   if (isFramePixelCount(margin, 0)) {
     // Inset the centered slot so the gutter survives the card's padding cancellation.
     rules += `@media (max-width: ${design.breakpoints.mobileMax}){` +
