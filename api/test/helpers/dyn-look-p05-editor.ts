@@ -52,10 +52,12 @@ export async function startEditor(): Promise<Editor> {
   };
   const ids = await loadFixture(call, fixture(), id => markOlderEngine(db, id));
   const browser: Browser = await chromium.launch();
-  const page = await browser.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
+  const context = await browser.newContext();
+  const page = await context.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
   page.setDefaultTimeout(10_000);
   page.on("pageerror", e => errors.push(e.message));
-  await page.route("**/*", async route => {
+  // On the context, so a second window (page.context().newPage()) is answered too.
+  await context.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: PICTURE });
     if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();

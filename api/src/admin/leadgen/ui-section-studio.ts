@@ -18090,7 +18090,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
       method: 'PATCH',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json'${inspector ? ", 'If-Match': state.revision || '*'" : ""} },
       // v3.1 R3 MINOR-3 (reland): route through collectSection — the ONE
       // shared save/migration helper, no duplicate logic — so this
       // content-only PATCH runs the SAME §5.3/§8.1/§11.3 migrations as the
@@ -18099,7 +18099,9 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // tree contains a retired LogoStrip anywhere.
       body: JSON.stringify({ content_json: ${inspector ? "JSON.stringify(inspectorApi.studio.draftSection().content)" : "collectSection().content_json"} })
     }).then(function (r) {
-      return r.json().then(function (j) { return { ok: r.ok, body: j }; });
+${inspector ? `      // The next Save starts from the section as it is stored now.
+      if (r.ok && r.headers && r.headers.get('ETag')) { state.revision = r.headers.get('ETag'); }
+` : ""}      return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (!res.ok) {
         showRefusal('The element moved into the funnel layout, but saving its removal failed: ' + ((res.body && res.body.error) || 'error') + ' — Save the Section to persist it.');
@@ -18149,7 +18151,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
         method: 'PUT',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json'${inspector ? `,
+          'X-Look-Version': '1', 'If-Match': (res.body && res.body.frame_version) || '*'` : ""} },
         body: JSON.stringify({ frame_config_json: merged })
       }).then(function (r2) {
         return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; });
