@@ -121,6 +121,18 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     expect(saved).toEqual({ ...quote, [key]: value, updated_at: saved.updated_at });
   });
 
+  it("offers the activities sections and offers use, with the funnel's own first and not what only other funnels carry (R8-179)", async () => {
+    db.prepare("UPDATE leadgen_quotes SET activity = 'Only here' WHERE id = ?").run(quote.id);
+    db.prepare("UPDATE leadgen_quotes SET activity = 'Old slip' WHERE id <> ?").run(quote.id);
+    const used = (db.prepare("SELECT activity FROM leadgen_sections WHERE activity <> '' UNION SELECT activity FROM leadgen_offers WHERE activity <> '' ORDER BY 1").all() as Row[]).map(item => item.activity);
+    const ui = await host("fn-board"), name = "name-and-activity/activity";
+    await ui.wait(name);
+    expect(ui.input(name)!.querySelectorAll("option").map(option => option.textContent)).toEqual(["Only here", ...used, "+ New activity"]);
+    expect(ui.input(name)!.value).toBe("Only here");
+    await ui.save();
+    expect(ui.requests).toEqual([]);
+  });
+
   it("keeps an interleaved activity save when an editor only renames walk", async () => {
     const ui = await host("fn-board"), name = "name-and-activity/name";
     await ui.wait(name);

@@ -690,7 +690,7 @@ const QUOTE_NEW_SCRIPT = `
 
 export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
   const [activitiesRes, verticalsRes] = await Promise.all([
-    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities"),
+    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities" + (useInspectorV2(c) ? "?without=funnels" : "")),
     apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/verticals"),
   ]);
   const activities = activitiesRes.ok ? activitiesRes.body.items : [];
