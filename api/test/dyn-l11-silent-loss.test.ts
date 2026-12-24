@@ -1,0 +1,176 @@
+// Connections and event plan: nothing is lost or sent empty without a word.
+// R6B-28 "A hand-made quote maps its own answers, or the editor warns" · OL-07 "A pixel name that cannot work is refused or warned about"
+// R7-246 "A hidden answer named in a web cell is refused or warned about" · R7-336 "Error goes away once the field is filled"
+import { randomUUID } from "node:crypto";
+import { runInNewContext } from "node:vm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import admin from "../src/admin/router";
+import { CONNECTORS_SCRIPT, L11_AREA_GLOBAL } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
+import { PLAN_SCRIPT } from "../src/admin/leadgen/dynamic/l11/plan-script";
+import { renderPlanMount } from "../src/admin/leadgen/dynamic/l11/plan-ui";
+import { readConnectorsArea, ROUTES } from "../src/admin/leadgen/dynamic/l11/routes";
+import { renderConnectorsPanel } from "../src/admin/leadgen/dynamic/l11/tab";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { PIXEL_PRESET_KEYS, type Cell, type CellField, type Connector, type ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
+import { PIXEL_PRESETS } from "../src/public/leadgen/dynamic/l11/shared/pixel-presets";
+import { validateConnectorsArea, validateConnectorsForSave } from "../src/public/leadgen/dynamic/l11/shared/validate";
+import { __resetDynamicRegistryForTests, dynAdminRoutes, registerDynAdminRoute } from "../src/public/leadgen/dynamic/registry";
+import type { DynMoment } from "../src/public/leadgen/dynamic/shared/moments";
+import { ctxCapture } from "./helpers/leadgen-analytics-harness";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const quote = "lgq_00000000000000000000000009";
+const path = `/api/admin/leadgen/dyn/l11/quotes/${quote}/connectors`;
+let db: SqliteDb;
+let requests: Promise<Response>[];
+
+const question = (key: string, stored: string, dyn?: object) => ({
+  type: "FreeTextQuestion", question_id: "part_" + key, question_key: key, internal_field: stored, answer_type: "string",
+  props: { label: key, ...(dyn && { dyn }) },
+});
+function section(id: number, components: object[], placed = true, mode: string | null = null) {
+  db.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json, display_mode)
+    VALUES (?, ?, ?, 'quote_funnel', 'life', 'Screen', ?, COALESCE(?, 'inline'))`).run(id, "lgs_" + id, "Screen " + id, JSON.stringify({ components }), mode);
+  if (!placed) return;
+  db.prepare("INSERT INTO leadgen_funnel_pages (id, public_id, quote_id, position) VALUES (?, ?, 9, ?)").run(id, "lgpg_" + id, id);
+  db.prepare("INSERT INTO leadgen_funnel_variant_sections (page_id, quote_id, section_id, position) VALUES (?, 9, ?, ?)").run(id, id, id);
+}
+
+beforeEach(async () => {
+  requests = [];
+  __resetDynamicRegistryForTests();
+  ensureDynamicRegistered();
+  for (const route of ROUTES) {
+    if (!dynAdminRoutes().some(r => r.path === route.path && r.method === route.method)) registerDynAdminRoute(route);
+  }
+  db = createDb("0098");
+  db.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json) VALUES (9, ?, 'Hand-built', 'quote_funnel', '[]')").run(quote);
+  db.prepare("INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name) VALUES (51, 'lgf_00000000000000000000000051', 9, 'Funnel')").run();
+  // A hand-built quote: its own report names, not the walk's first_name and primary_goal.
+  section(71, [question("your_name", "stored_name"), question("your_goal", "stored_goal")]);
+  section(72, [question("private_pin", "stored_pin", { hidden_typing: { min_length: 4 } })]);
+  await markNewerEngine(db, 51);
+});
+afterEach(async () => {
+  await Promise.all(requests);
+  db.close();
+  __resetDynamicRegistryForTests();
+});
+
+const hook = (): Connector => ({ id: randomUUID(), name: "Partner", kind: "web", web: { method: "POST", url: "https://partner.example/events", body: "json", headers: [] } });
+const ads = (): Connector => ({ id: randomUUID(), name: "Ads", kind: "google_ads", google_ads: { tag_id: "AW-123" } });
+const answer = (name: string, key: string, extra: Partial<CellField> = {}): CellField =>
+  ({ name, source: { template: "{{v:x}}", spans: { x: { var: `answer:${key}` } } }, ...extra });
+const cell = (connector: Connector, event: string, fields: CellField[], rules: Cell["rules"] = {}): Cell =>
+  ({ key: randomUUID(), connector_id: connector.id, event, fields, rules });
+const save = (body: unknown) => admin.request(path, {
+  method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+}, env(db), ctxCapture().ctx);
+const store = (area: ConnectorsArea) => db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (9, 'connectors', ?)").run(JSON.stringify(area));
+
+function field(root: MiniNode, name: string): MiniNode {
+  const control = root.querySelector(`[name="${name}"]`);
+  if (!control) throw new Error("Missing field " + name);
+  return control;
+}
+function click(root: MiniNode, label: string) {
+  const button = root.querySelectorAll("button").find(node => node.textContent.trim() === label);
+  if (!button) throw new Error("Missing button " + label);
+  button.click();
+}
+function set(root: MiniNode, name: string, value: string) {
+  const input = field(root, name);
+  input.value = value;
+  input.fire("input");
+  input.fire("change");
+}
+function pick(row: MiniNode, ref: string) {
+  const input = field(row, "variable");
+  input.value = "{{v:s1}}";
+  input.setAttribute("data-dyn-spans", JSON.stringify({ s1: { var: ref } }));
+  input.fire("input");
+  input.fire("change");
+}
+async function mount() {
+  const bindings = env(db);
+  const document = miniDocument(await renderConnectorsPanel({ db: bindings.DB, quoteId: 9 }, { planHtml: renderPlanMount() }));
+  const window = {} as Record<typeof L11_AREA_GLOBAL, { get(): ConnectorsArea; set(area: ConnectorsArea): void }>;
+  const fetch = (url: string, init?: RequestInit) => {
+    const response = Promise.resolve(admin.request(url, init, bindings, ctxCapture().ctx));
+    requests.push(response);
+    return response;
+  };
+  runInNewContext(CONNECTORS_SCRIPT + "\n" + PLAN_SCRIPT, { document, window, fetch, crypto });
+  const square = (moment: DynMoment, connector: Connector) => document.querySelector("table[data-l11-grid]")!
+    .querySelector(`[data-l11-moment="${moment}"]`)!.querySelector(`[data-l11-connector="${connector.id}"]`)!;
+  const editor = document.querySelector("dialog[data-l11-cell]")!;
+  return {
+    document, editor, square, access: window[L11_AREA_GLOBAL],
+    status: () => editor.querySelector("[data-l11-cell-status]")!.textContent,
+    summary: () => document.querySelector("[data-l11-answer-warning]")?.textContent ?? "",
+    open(moment: DynMoment, connector: Connector, name = "+") { click(square(moment, connector), name); },
+  };
+}
+
+describe("OL-07 a pixel name or address that can never work is refused", () => {
+  const custom = (change: { global?: string; script_url?: string; name_var?: string; style?: "fn" | "method" | "push"; init?: string }): Connector => {
+    const { script_url = "https://px.example/tag.js?id={id}", ...call } = change;
+    return { id: randomUUID(), name: "My pixel", kind: "pixel", pixel: { script_url, pixel_id: "PX-9", call: { global: "myq", style: "fn", track: "track", ...call } } };
+  };
+  const area = (connector: Connector): ConnectorsArea => ({ v: 1, connectors: [connector], plan: [] });
+
+  // client/pixels.ts customPixel never takes a name the page already has.
+  it.each(["fetch", "name", "event", "status", "history", "crypto", "onload", "JSON", "Image", "Map", "toString", "undefined", "__LG_DYN__"])(
+    "refuses the taken name %s with the connection and the name in the message, and stores nothing", async global => {
+      const response = await save(area(custom({ global })));
+      expect(response.status).toBe(400);
+      const { issues } = await response.json() as { issues: Array<{ path: string; message: string }> };
+      expect(issues).toEqual([{ path: "connectors[0].pixel.call.global", code: "pixel_name_taken",
+        message: `My pixel: the browser or the page already uses the name "${global}", so this pixel would never send. Enter the name from the pixel's own code.` }]);
+      expect(await readConnectorsArea(env(db).DB, 9)).toEqual({ v: 1, connectors: [], plan: [] });
+    });
+
+  it("refuses a taken second name and a queue class the browser already has", () => {
+    expect(validateConnectorsForSave(area(custom({ name_var: "location2" })))).toEqual([]);
+    expect(validateConnectorsForSave(area(custom({ name_var: "screen" }))).map(i => i.code)).toEqual(["pixel_name_taken"]);
+    expect(validateConnectorsForSave(area(custom({ name_var: "myq" }))).map(i => i.code)).toEqual(["pixel_name_taken"]);
+    expect(validateConnectorsForSave(area(custom({ style: "push", init: "Map" }))).map(i => i.code)).toEqual(["pixel_name_taken"]);
+    // A verb of a function pixel is only text for the vendor.
+    expect(validateConnectorsForSave(area(custom({ init: "open" })))).toEqual([]);
+  });
+
+  // A quote mark breaks the runner's own look-up of the script; Chrome loads no script from an address with a sign-in; "https://pixel" is no public host.
+  it.each(['https://px.example/tag.js?a="b"', "https://user:word" + "@px.example/tag.js", "https://pixel"])(
+    "refuses the address %s, which can't load for visitors", async script_url => {
+      const response = await save(area(custom({ script_url })));
+      expect(response.status).toBe(400);
+      const { issues } = await response.json() as { issues: Array<{ path: string; message: string }> };
+      expect(issues.map(i => i.path)).toEqual(["connectors[0].pixel.script_url"]);
+      expect(issues[0]!.message).toContain("My pixel: ");
+    });
+
+  it("keeps every ready-made pixel, own names and a local test address, and still reads a stored one for repair", () => {
+    for (const key of PIXEL_PRESET_KEYS) {
+      expect(validateConnectorsForSave(area({ id: randomUUID(), name: key, kind: "pixel",
+        pixel: { preset: key, script_url: PIXEL_PRESETS[key].script_url, pixel_id: "PX_1", call: PIXEL_PRESETS[key].call } })), key).toEqual([]);
+    }
+    for (const global of ["myq", "_hsq", "Intercom", "$zopim", "onesignal"]) expect(validateConnectorsForSave(area(custom({ global }))), global).toEqual([]);
+    expect(validateConnectorsForSave(area(custom({ script_url: "http://localhost:8787/tag.js" })))).toEqual([]);
+    expect(validateConnectorsArea(area(custom({ global: "fetch" })))).toEqual([]);
+  });
+
+  it("shows the reason in the editor and keeps what was typed", async () => {
+    const ui = await mount();
+    click(ui.document.querySelector("[data-l11-connectors]")!, "+ Connector");
+    click(ui.document.querySelector("dialog[data-l11-picker]")!, "Pixel");
+    const editor = ui.document.querySelector("dialog[data-l11-editor]")!;
+    set(editor, "pixel_preset", "");
+    for (const [name, value] of [["name", "My pixel"], ["script_url", "https://px.example/tag.js"], ["pixel_id", "PX-9"], ["pixel_global", "fetch"]]) set(editor, name!, value!);
+    click(editor, "Done");
+    ui.document.querySelector("[data-l11-save]")!.click();
+    await vi.waitFor(() => expect(ui.document.querySelector("[data-l11-status]")!.textContent).toContain('already uses the name "fetch"'));
+    expect(ui.access.get().connectors[0]!.pixel!.call.global).toBe("fetch");
+  });
+});

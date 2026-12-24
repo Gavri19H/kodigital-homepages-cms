@@ -4,6 +4,7 @@ import { parseVarRef, SPAN_TOKEN_RE } from "../../shared/variables";
 import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, isRegisterMessageText,
   isRegisterWait, PIXEL_PRESET_KEYS, pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Connector,
   type ConnectorKind } from "./model";
+import { isTakenPageName } from "./page-names";
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
@@ -41,6 +42,13 @@ function choice(value: unknown, allowed: readonly string[]): value is string {
 
 function populated(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+// OL-07: a quote mark breaks the runner's look-up of the script, browsers load no script from an address with a
+// sign-in, and a host without a dot is only on somebody's own network.
+function loadsForVisitors(address: string): boolean {
+  const { hostname, username, password } = new URL(address);
+  return !address.includes('"') && !username && !password && (hostname === "localhost" || hostname.includes("."));
 }
 
 function isGa4CollectUrl(value: unknown): boolean {
@@ -157,8 +165,9 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!populated(input.api_version)) issue(path + ".api_version", "invalid_version", "Enter the Facebook API version.");
   }
 
-  function pixel(input: unknown, path: string): void {
+  function pixel(input: unknown, path: string, connection: unknown): void {
     if (!object(input, path, PIXEL_KEYS)) return;
+    const label = populated(connection) ? connection + ": " : "";
     for (const key of PIXEL_KEYS) noVault(input[key], path + "." + key);
     if (input.preset !== undefined && !choice(input.preset, PIXEL_PRESET_KEYS)) issue(path + ".preset", "invalid_preset", "Choose a supported pixel preset.");
     if (typeof input.pixel_id !== "string" || !PIXEL_ID.test(input.pixel_id) || PIXEL_RESERVED.includes(input.pixel_id)) {
@@ -167,6 +176,10 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     const address = typeof input.script_url === "string" && typeof input.pixel_id === "string"
       ? pixelScriptUrl({ script_url: input.script_url, pixel_id: input.pixel_id }) : undefined;
     if (!isConnectorUrl(address)) issue(path + ".script_url", "invalid_url", "Enter an HTTPS script address. HTTP is allowed for localhost or 127.0.0.1.");
+    // Stored settings stay readable for repair, so these two are asked only when saving.
+    else if (forSave && !loadsForVisitors(address!)) {
+      issue(path + ".script_url", "unusable_address", `${label}visitors' browsers can't load a script from this address. Enter the public script address from the pixel's own code.`);
+    }
     const call = input.call;
     if (!object(call, path + ".call", PIXEL_CALL_KEYS)) return;
     for (const key of PIXEL_CALL_KEYS) noVault(call[key], path + ".call." + key);
@@ -177,6 +190,9 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const pattern = key === "track" ? PIXEL_TRACK : PIXEL_NAME;
       if (typeof value !== "string" || !pattern.test(value) || PIXEL_RESERVED.includes(value)) {
         issue(path + ".call." + key, "invalid_pixel_name", "Use 1 to 32 letters, digits, $ or underscores, not starting with a digit and not a reserved browser name.");
+      } else if (forSave && (((key === "global" || key === "name_var") && (isTakenPageName(value) || (key === "name_var" && value === call.global)))
+          || (key === "init" && call.style === "push" && isTakenPageName(value)))) {
+        issue(path + ".call." + key, "pixel_name_taken", `${label}the browser or the page already uses the name "${value}", so this pixel would never send. Enter the name from the pixel's own code.`);
       }
     }
     if (call.version !== undefined && (typeof call.version !== "string" || !/^[0-9.]{1,8}$/.test(call.version))) {
@@ -226,7 +242,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const app = input.app_account;
       if (object(app, path + ".app_account", ["base_url"])) url(app.base_url, path + ".app_account.base_url", true);
     }
-    if (input.kind === "pixel" || input.pixel !== undefined) pixel(input.pixel, path + ".pixel");
+    if (input.kind === "pixel" || input.pixel !== undefined) pixel(input.pixel, path + ".pixel", input.name);
     if (issues.length === issueCount && typeof input.id === "string") {
       connectors.set(input.id, input as Fields & Connector);
     }
