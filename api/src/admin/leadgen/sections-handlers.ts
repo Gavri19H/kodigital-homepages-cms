@@ -998,7 +998,7 @@ function destinationsOf(components: unknown): Destination[] {
           if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
           const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
           found.push({ path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
-            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
+            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up that is archived or no longer exists" : "goes to a screen that no longer exists"}. Choose another one.` });
         }
       };
       settings(dyn, `${at}.props.dyn`, "");
@@ -1021,8 +1021,11 @@ function finishDestination(dyn: unknown, components: unknown): Destination[] {
     }
     return undefined;
   };
-  return [{ path: `${placeOf(components, "components") ?? "components"}.finish_then.${then}`, key: `finish_then.${then}=${id}`, id,
-    says: `When this part finishes, it ${then === "popup" ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` }];
+  // The part itself is gone: nothing finishes any more, so nobody is led anywhere, and there is no part to show it at.
+  const place = placeOf(components, "components");
+  if (!place) return [];
+  return [{ path: `${place}.finish_then.${then}`, key: `finish_then.${then}=${id}`, id,
+    says: `When this part finishes, it ${then === "popup" ? "opens a pop-up that is archived or no longer exists" : "goes to a screen that no longer exists"}. Choose another one.` }];
 }
 
 /** Destinations a visitor can't reach: deleted, or a pop-up that is archived (the page leaves it out, resolver.ts). An
