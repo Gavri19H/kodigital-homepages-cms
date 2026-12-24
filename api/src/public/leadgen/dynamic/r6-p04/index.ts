@@ -1,5 +1,6 @@
 import { LEADGEN_ICON_NAMES, leadgenIconSvg } from "../../components/icons.generated";
 import { funnelColourCss, isFunnelColour } from "../../designs/colour";
+import { partShadowBases } from "../../look/css";
 import { registerDynOptionGroup, type DynIssue, type DynOptionGroupDef } from "../registry";
 import { fieldCss, fieldTypes, type FieldAppearance, type ProjectedAppearance as FieldProjection } from "./appearance";
 import { fieldAppearanceGroup, readNumberStyle, type NumberStyle, type FieldAppearancePart } from "../shared/field-appearance";
@@ -125,7 +126,9 @@ const button: DynOptionGroupDef = {
       declarations.push("display:flex", "justify-content:center", "margin-inline-start:" + (value.align === "left" ? "0" : "auto"),
         "margin-inline-end:" + (value.align === "right" ? "0" : "auto"));
     }
-    if (value.shadow) declarations.push("box-shadow:" + (value.shadow === "soft" ? "0 3px 12px rgb(0 0 0 / 18%)" : "none") + "!important");
+    if (value.shadow && !Object.keys(partShadowBases(node)).length) {
+      declarations.push("box-shadow:" + (value.shadow === "soft" ? "0 3px 12px rgb(0 0 0 / 18%)" : "none") + "!important");
+    }
     return declarations.length ? { style: declarations.join(";") } : {};
   },
 };

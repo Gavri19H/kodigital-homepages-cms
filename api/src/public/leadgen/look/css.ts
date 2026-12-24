@@ -30,7 +30,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
+  readButtonStyle, scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { L3_CONTAINER_TYPES } from "../dynamic/l3/options";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
@@ -126,6 +126,88 @@ const CORNERS = [
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
 ] as const;
 const SHADOW = exclusivePartners("box.shadow.step");
+const SHADOW_KEYS = ["box.shadow.step", ...SHADOW];
+
+/** Only old shadows with a look on the same element need to move into the sheet.
+ *  Include responsive edits: the original shadow still draws outside that width. */
+export function partShadowBases(node: Record<string, unknown>): Looks {
+  const out: Looks = {};
+  if (!isObj(node.look)) return out;
+  for (const [role, values] of Object.entries(node.look)) {
+    if (!isObj(values) || !Object.keys(values).some(k => SHADOW_KEYS.includes(parseLookKey(k)?.base ?? "")
+      && !validateLook({ [role]: { [k]: values[k] } }, "part").length)) continue;
+    const old = effectiveLook(role, { rows: rowsForKey(role, "box.shadow.blur"), old: { part: { node } } });
+    if (old["box.shadow.blur"] !== undefined) out[role] = old;
+  }
+  return out;
+}
+
+// The resolved design's shadow tokens are single CSS shadows, with optional spread.
+function shadowParts(token: string): LookValues {
+  if (token === "none") return { "box.shadow.blur": 0 };
+  const parts = /^(-?\d+)(?:px)? (-?\d+)(?:px)? (\d+)(?:px)?(?: (-?\d+)(?:px)?)? (.+)$/.exec(token);
+  return parts ? { "box.shadow.x": Number(parts[1]), "box.shadow.y": Number(parts[2]),
+    "box.shadow.blur": Number(parts[3]), "box.shadow.spread": Number(parts[4] ?? 0), "box.shadow.colour": parts[5]! } : {};
+}
+
+function oldShadow(role: RoleId, design: EffectiveFunnelDesign, levels?: LookLevels): LookValues {
+  const rows = rowsForKey(role, "box.shadow.blur");
+  // pushButtonStyleRules paints the resolved fill's elevation with the scaled
+  // Large token. Use the mapped fill to tell whether it draws an elevation.
+  const button_style = readButtonStyle(design) ?? levels?.theme?.button_style;
+  const fill = effectiveLook(role, { rows, old: { theme: { theme: { button_style } } } });
+  if (fill["box.shadow.blur"] !== undefined) return fill["box.shadow.blur"] ? shadowParts(design.shadow.lg) : fill;
+  return effectiveLook(role, { rows, old: { theme: { theme: levels?.theme }, funnel: { theme: levels?.funnelTheme } } });
+}
+
+type Pass = Map<string, LookValue>;
+function completeBox(role: RoleId, design: EffectiveFunnelDesign, levels: LookLevels | undefined, part: boolean,
+  local: LookValues | undefined, base: Pass, desktop: Pass, phone: Pass) {
+  // Complete responsive passes first so inferred base values never hide a more
+  // specific inherited value. None of these additions is written back to storage.
+  const passes = [[desktop, LOOK_SHAPE.desktop.suffix], [phone, LOOK_SHAPE.phone.suffix], [base, ""]] as const;
+  const style = "box.border.style", width = "box.border.width", step = "box.shadow.step", ink = "box.shadow.colour";
+  const hasShadow = (pass: Pass) => SHADOW_KEYS.some(k => pass.has(k));
+  if (!passes.some(([p]) => hasShadow(p) || Number(p.get(width)) > 0)) return;
+  const page = part && levels ? effectiveLook(role, { rows: [], savedTheme: levels.saved, funnelTheme: levels.funnel }) : {};
+  for (const [pass, suffix] of passes) {
+    if (pass.has(style) || base.has(style) || page[style] !== undefined) continue;
+    const inherited = page[style + suffix];
+    if (Number(base.get(width)) > 0 && inherited !== undefined) pass.set(style, inherited);
+    else if (Number(pass.get(width)) > 0 && inherited === undefined) pass.set(style, "solid");
+  }
+  if (!passes.some(([p]) => hasShadow(p))) return;
+
+  const old = local ?? oldShadow(role, design, levels);
+  // mergeThemeLooks drops a saved step when the funnel supplies an exact
+  // component. With a resolved theme we can still read what the step painted.
+  const saved = levels?.theme && levels.funnel?.[role] ? effectiveLook(role, { rows: [], savedTheme: levels.saved }) : {};
+  const fromStep = (name: LookValue) => shadowParts(design.shadow[name as keyof typeof design.shadow]);
+  for (const [pass, suffix] of passes) {
+    if (pass.has(step)) continue;
+    const responsive = suffix && SHADOW_KEYS.some(k => page[k + suffix] !== undefined);
+    if (!hasShadow(pass) && !(responsive && hasShadow(base))) continue;
+    // A step is one whole declaration. Exact values overlay its components at
+    // the drawing width, including any base values edited on this same part.
+    let lower = { ...old };
+    for (const end of suffix ? ["", suffix] : [""]) {
+      const token = page[step + end] ?? saved[step + end];
+      if (token && (levels?.theme || levels?.funnelTheme || local)) lower = fromStep(token);
+      if (lower["box.shadow.blur"] === 0 && !end) lower[ink] = shadowParts(getFunnelDesign().shadow.sm)[ink]!;
+      for (const k of SHADOW) {
+        const value = page[k + end];
+        if (value !== undefined) lower[k] = value;
+      }
+    }
+    if (base.has(step)) lower = fromStep(base.get(step)!);
+    for (const k of SHADOW) if (!pass.has(k) && !base.has(k) && lower[k] !== undefined) pass.set(k, lower[k]!);
+  }
+  // A responsive-only edit suppresses the part's old inline shadow at every
+  // width. Restore it outside that pass unless the page already draws a look.
+  if (local && !hasShadow(base) && !SHADOW_KEYS.some(k => page[k] !== undefined)) {
+    for (const k of SHADOW) if (local[k] !== undefined) base.set(k, local[k]!);
+  }
+}
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
@@ -570,7 +652,7 @@ export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakp
 }
 
 // `extras`: the registered role and sheet extras go with lookCss only (lookSideCss draws spacing, never an extra).
-function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean },
+function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean; shadows?: Looks },
   write: typeof roleRules, extras = false, levels?: LookLevels): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
@@ -591,6 +673,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
     if (!base.size && !twins.size && !phones.size) continue;
+    if (opts.design && extras) completeBox(role, opts.design, levels, !!opts.partScope, opts.shadows?.[role], base, twins, phones);
     // Automatic values follow the surface and the column count at the drawing width.
     if (base.get("text.colour") === "auto") {
       for (const pass of [twins, phones]) {
@@ -680,7 +763,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
         };
         write(out, scope, def, registry, opts.partScope, els, c);
-        if (levels && c.has("size.height") !== c.has("size.min_height")) {
+        if (opts.partScope && levels && c.has("size.height") !== c.has("size.min_height")) {
           const suffix = mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "";
           const own = c.has("size.height") ? "size.height" : "size.min_height";
           const [partner] = exclusivePartners(own);
@@ -1166,12 +1249,13 @@ const partScopeOf = (id: string) => `[data-lg-look="${id}"]`;
 const PROBE_BREAKPOINTS: LookBreakpoints = getFunnelDesign().breakpoints;
 
 /** The part-scope tag of a section component node: {} when it has no look or nothing in it is drawable (bytes
- *  unchanged); else { "data-lg-look": <12-hex hash of node.look's canonical JSON> } — the same look gives the same id in
- *  every place, so two parts with the same look share rules safely. */
+ *  unchanged); else hash the look with any old shadow it still draws. Parts with different
+ *  shadow bases must not share the same rule. */
 export function lookAttrs(node: { look?: Looks }, opts: Pick<LookCssOptions, "roles"> = {}): Record<string, string> {
   const look = isObj(node) ? node.look : undefined;
   if (!isObj(look)) return {};
-  const id = lookId(look);
+  const shadows = partShadowBases(node);
+  const id = lookId(Object.keys(shadows).length ? [look, shadows] : look);
   // Probe before choosing a design. A conditional alignment alone can require the part tag.
   const probe = { partScope: partScopeOf(id), roles: opts.roles };
   return drawLooks("", look, PROBE_BREAKPOINTS, probe, roleRules, true) ? { "data-lg-look": id } : {};
@@ -1229,11 +1313,11 @@ function withLocalProperties(css: string): string {
 }
 
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
-export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
+export function themeLookSheet(scope: string, looks: LookLevels | undefined,
   breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
-  const theme = { roles: opts.roles, design: opts.design };
-  return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
+  const theme = { roles: opts.roles, design: opts.design ?? getFunnelDesign() };
+  return withLocalProperties(drawLooks(scope, merged, breakpoints, theme, roleRules, true, looks)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
 export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };
@@ -1271,7 +1355,8 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   }
   let css = "";
   for (const [id, { node, layoutPart }] of parts) {
-    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
+    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart,
+      shadows: partShadowBases(node) };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);

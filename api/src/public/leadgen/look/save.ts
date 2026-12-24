@@ -1,6 +1,6 @@
 // The one save plan (draw-api v1 §2–§4 planLookSave / lookSaveRequests, §6). Owner: "the sections are, in the CMS
 // logic, a designless card, and the theme define the design language" — a look value is stored in exactly one place:
-// a save writes the new key at the scope saved and clears, in the same save, every old field mapped to that key there
+// a save writes the new key at the scope saved and clears the old fields it replaces there
 // (CONTRACT §6 rule 2, rule test dyn-look-i3-one-owner). Used by the panel's Save (exact value, preset chip = its
 // option's keys, reset = null), by an existing control on a newer-engine funnel (it writes THROUGH its mapping row)
 // and by S6's apply-proposal. On older-engine funnels existing controls keep today's write path (no plan).
@@ -279,9 +279,10 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
   return withCompanions(row, Object.fromEntries(primary.map(([k, v]) => [rowLookKey(row, k), v])), scope);
 }
 
-/** A change to any destination clears the source field. All roles it supplied may lose values. */
+/** A single override leaves a multi-key preset drawing its other values. Removing
+ *  that override reveals the preset again. A reset of the preset itself still clears it. */
 function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
-  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source) {
+  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, direct?: LookChanges) {
   const clear: LookClear[] = [];
   const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
@@ -295,6 +296,13 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
       throw new Error("Indexed edits are not supported.");
     }
     if (!destinations.some(touched)) continue;
+    if (direct && !row.binding.fields && row.look.length > 1 && !destinations.every(touched)) {
+      const [key, second] = row.look.map(k => rowLookKey(row, k)).filter(k => Object.hasOwn(direct, k));
+      const saved = storedLooksAt(scope, records)[row.role];
+      // Grouped choices still replace their source. A partner cleared as a
+      // side effect of an exact edit doesn't count as a second choice.
+      if (!second && (!key || direct[key] !== null || (isObj(saved) && Object.hasOwn(saved, key)))) continue;
+    }
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
     let leaves: string[] | undefined;
@@ -470,7 +478,7 @@ export function lookSavePlanner(deps: {
     // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
     let clear: LookClear[];
     for (;;) {
-      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected);
+      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected, "changes" in input ? input.changes : undefined);
       clear = result.clear;
       if (!clear.length) break;
       const cleared = { old: { [scope]: oldSource(withoutCleared(scope, records, clear)) }, rows };
