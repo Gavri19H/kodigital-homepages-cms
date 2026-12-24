@@ -108,9 +108,9 @@ export async function renderConnectorsPanel(
     [data-l11-plan] .table-wrapper { max-height: 65vh; overflow: auto; }
     [data-l11-grid] thead th { position: sticky; top: 0; z-index: 1; background: var(--c-bg-alt); }
     [data-l11-status] { white-space: pre-line; }
-    /* OL-09: where the log is too narrow for its six columns, each send is a block of named lines. */
-    [data-l11-send-log] { container-type: inline-size; }
-    @container (max-width: 620px) {
+    /* OL-09: on a phone each send is a block of named lines. The window decides, not the box: the editor is 34rem wide on
+       every computer, and there the log stays the table it was. */
+    @media (max-width: 640px) {
       [data-l11-send-log] .table, [data-l11-send-log] .table tbody, [data-l11-send-log] .table tr, [data-l11-send-log] .table caption { display: block; }
       [data-l11-send-log] .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
       [data-l11-send-log] .table tr { padding: 8px 0; border-bottom: 1px solid var(--c-border); }
