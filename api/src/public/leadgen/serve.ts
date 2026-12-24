@@ -1041,6 +1041,8 @@ function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): L
 
 type PageMarkup = { nodes: LeadgenComponentNode[]; answers?: ReturnType<typeof projectSectionComponents> };
 type PageLooks = LookLevels & { parts?: readonly unknown[] };
+// Scripts follow the stored looks. looks.funnel also holds lifted old fields, which bring their own packs.
+export const storedThemeLooks = (looks?: LookLevels) => mergeThemeLooks(looks?.saved, funnelLooksOf(looks?.funnelTheme));
 
 // partLookSheet walks every child. At the renderer's depth limit only leaves still draw.
 // Trim corrupt trees for CSS alone, keeping the pack and hydration inputs untouched.
@@ -1245,7 +1247,7 @@ export function dynamicPageCss(
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn);
   const visible = withHeaderParts(config);
-  const packs = packsFor(visible, dyn, markupPackParts(config, markup), marker);
+  const packs = packsFor(visible, dyn, markupPackParts(config, markup), marker, storedThemeLooks(looks));
   const first = [...new Set([...packs.first, ...framePacks])];
   // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
@@ -1289,7 +1291,7 @@ function dynamicRuntimeTags(
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
   const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn),
-    markupPackParts(config, markup), marker);
+    markupPackParts(config, markup), marker, storedThemeLooks(looks));
   const first = [...new Set([...packs.first, ...framePacks])];
   const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names
