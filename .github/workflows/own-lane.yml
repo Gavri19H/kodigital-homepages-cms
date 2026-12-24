@@ -1,0 +1,56 @@
+name: Own lane p01-cut-b08ac82d
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/p01-cut-b08ac82d']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-l6-progress-admin.test.ts test/dyn-look-b3-country-picker.test.ts test/dyn-look-b3-preview-frame.test.ts test/dyn-look-c1-icon-list.test.ts test/dyn-look-l1-map.test.ts test/dyn-look-p01-copy-names.test.ts test/dyn-look-p01-new-theme-payload.test.ts test/dyn-look-p01-save-where-edited.test.ts test/dyn-look-p01-type-over.test.ts test/dyn-look-r7-editor-theme-json.test.ts test/dyn-look-sc13-shape.test.ts test/dyn-look-shadow-step-none.test.ts test/dyn-look-v2-states.test.ts test/fbc-2-14-theme-picker.test.ts test/leadgen-r2-dead-controls-guard.test.ts test/r6-M02-looks.test.ts
+          - part: 2
+            files: test/dyn-look-b1-header-as-live.test.ts test/dyn-look-b3-editor-name-tags.test.ts test/dyn-look-b5-canvas-width.test.ts test/dyn-look-i2-engine.test.ts test/dyn-look-l1-roles.test.ts test/dyn-look-p01-exclusive-levels.test.ts test/dyn-look-p01-none-gutters.test.ts test/dyn-look-p01-set-space.test.ts test/dyn-look-p05-funnel-look-route.test.ts test/dyn-look-s3-map.test.ts test/dyn-look-sc18-shape.test.ts test/dyn-look-v2-check-css.test.ts test/dyn-r7-catalogue.test.ts test/fbc-8b-19-bind-theme-b.test.ts test/p07-look-one-row.test.ts test/r6-P05-highlight.test.ts
+          - part: 3
+            files: test/dyn-look-b1-kept-choice.test.ts test/dyn-look-b3-editor-wide-field.test.ts test/dyn-look-b5-screen-background.test.ts test/dyn-look-i5-parity.test.ts test/dyn-look-p01-border-24.test.ts test/dyn-look-p01-frame-conflict.test.ts test/dyn-look-p01-own-theme.test.ts test/dyn-look-p01-shadow-release1.test.ts test/dyn-look-p05-theme-first.test.ts test/dyn-look-s5-map.test.ts test/dyn-look-sc19-offers.test.ts test/dyn-look-v2-phase-keys.test.ts test/dyn-x5-flag-off-bytes.test.ts test/leadgen-p8-b3-funnel-identity.test.ts test/p07-unmatched-preset-chip.test.ts
+          - part: 4
+            files: test/dyn-look-b1-save-theme.test.ts test/dyn-look-b3-field-width.test.ts test/dyn-look-b5-width-cap.test.ts test/dyn-look-l1-css.test.ts test/dyn-look-p01-compare-picture.test.ts test/dyn-look-p01-nested-layout.test.ts test/dyn-look-p01-save-keep.test.ts test/dyn-look-p01-shadow-reset-clean.test.ts test/dyn-look-panel.test.ts test/dyn-look-s6-here-studio.test.ts test/dyn-look-shadow-one-choice.test.ts test/dyn-look-v2-slider-roles.test.ts test/fbc-2-05-preview-live.test.ts test/leadgen-quotes-ui.test.ts test/r5-rev-d.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
