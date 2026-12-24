@@ -403,3 +403,37 @@ describe("R7-033 the Parts filter names parts", () => {
     expect(ui.access.get().plan[0]!.cells[0]!.rules.parts).toEqual(["part_goal_note"]);
   });
 });
+
+// R6B-30 "Connection messages are true and name the field"
+describe("R6B-30 the save message says where", () => {
+  const saveArea = async (ui: Awaited<ReturnType<typeof mount>>) => {
+    ui.document.querySelector("[data-l11-save]")!.click();
+    await vi.waitFor(() => expect(ui.document.querySelector("[data-l11-save]")!.disabled).toBe(false));
+    return ui.document.querySelector("[data-l11-status]")!.textContent;
+  };
+  it("names moment, connection, event and field of a refused cell, one line for each, and keeps the typed work", async () => {
+    const partner = hook();
+    const ui = await mount();
+    ui.access.set({ v: 1, connectors: [partner], plan: [
+      { moment: "email_given", cells: [cell(partner, "lead", [answer("ok", "your_name"), answer("pin", "private_pin")])] },
+      { moment: "purchase", cells: [cell(partner, "", [answer("goal", "your_goal")])] },
+    ] });
+    expect((await saveArea(ui)).split("\n")).toEqual([
+      'Email given › Partner, event "lead", field "pin": A hidden-typing answer can only be used to set an app account password.',
+      "Purchase › Partner: Enter an event name of 1 to 60 characters.",
+    ]);
+    expect(ui.access.get().plan[0]!.cells[0]!.fields).toHaveLength(2);
+    // Repaired: the same button saves and no message is left.
+    ui.access.set({ v: 1, connectors: [partner], plan: [] });
+    expect(await saveArea(ui)).toBe("Saved");
+  });
+  it("names the connection once, and says how many more there are", async () => {
+    const ui = await mount();
+    const bad = (name: string): Connector => ({ ...hook(), name, web: { method: "POST", url: "http://partner.example/", body: "json", headers: [] } });
+    ui.access.set({ v: 1, connectors: [bad("One"), bad("Two"), bad("Three"), bad("Four"), bad("Five"), bad("Six"), bad("Seven")], plan: [] });
+    const lines = (await saveArea(ui)).split("\n");
+    expect(lines[0]).toMatch(/^One: Enter an HTTPS address\./);
+    expect(lines).toHaveLength(6);
+    expect(lines[5]).toBe("And 2 more.");
+  });
+});

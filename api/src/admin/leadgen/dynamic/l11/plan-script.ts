@@ -1,7 +1,8 @@
 import { embedFn } from "../../embed-fn";
 import { PIXEL_FIELDS, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { UNIT_CHOSEN_PREFIX } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
-import { DYN_MOMENTS, DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
+import { DYN_MOMENTS } from "../../../../public/leadgen/dynamic/shared/moments";
+import { PLAN_MOMENT_LABELS } from "./moment-labels";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "./connectors-ui";
 import { ACCOUNT_ACTIONS, EVENT_DETAILS, GROUP_LABELS, RULE_FLAGS } from "./plan-ui";
@@ -14,11 +15,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var access = window[${JSON.stringify(L11_AREA_GLOBAL)}];
   if (!grid || !access) return;
   var moments = ${jsonForScriptTag(DYN_MOMENTS)};
-  var labels = ${jsonForScriptTag({
-    ...DYN_MOMENT_LABELS,
-    quote_started: "Funnel started",
-    quote_completed: "Funnel completed",
-  })};
+  var labels = ${jsonForScriptTag(PLAN_MOMENT_LABELS)};
   var fieldGroups = ${jsonForScriptTag(fieldGroups)};
   var pixelFields = ${jsonForScriptTag(PIXEL_FIELDS)};
   var pixelFieldIssue = ${embedFn(pixelFieldIssue)};

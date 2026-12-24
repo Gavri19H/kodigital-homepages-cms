@@ -2,6 +2,7 @@ import { PIXEL_PRESET_KEYS, type Connector, type ConnectorKind, type PresetKey }
 import { PIXEL_PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/pixel-presets";
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
+import { PLAN_MOMENT_LABELS } from "./moment-labels";
 import { escapeHtml } from "../../../templates/layout";
 
 export const L11_AREA_GLOBAL = "__L11_AREA__";
@@ -101,6 +102,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   function find(selector) { return panel.querySelector(selector); }
   var choices = ${jsonForScriptTag(choices)};
   var momentLabels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
+  var planMomentLabels = ${jsonForScriptTag(PLAN_MOMENT_LABELS)};
   var pixelKeys = ${jsonForScriptTag(PIXEL_PRESET_KEYS)};
   var pixelPresets = ${jsonForScriptTag(PIXEL_PRESETS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
@@ -832,6 +834,29 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     }
   });
 
+  // R6B-30: says where a refused value is. The path counts in the area that was sent.
+  function issueText(issue, sent) {
+    var at = /^(connectors|plan)\[(\d+)\](?:\.cells\[(\d+)\](?:\.fields\[(\d+)\])?)?/.exec(issue.path || '');
+    var item = at && (sent[at[1]] || [])[at[2]];
+    if (!item) return issue.message;
+    if (at[1] === 'connectors') return !item.name || issue.message.indexOf(item.name + ':') === 0 ? issue.message : item.name + ': ' + issue.message;
+    var place = row(item.moment);
+    var cell = at[3] && item.cells[at[3]];
+    if (cell) {
+      var owner = sent.connectors.find(function (connector) { return connector.id === cell.connector_id; });
+      if (owner) place += ' \u203a ' + owner.name;
+      if (cell.event) place += ', event "' + cell.event + '"';
+      var field = at[4] && cell.fields[at[4]];
+      if (field && field.name) place += ', field "' + field.name + '"';
+    }
+    return place + ': ' + issue.message;
+    function row(moment) { return planMomentLabels[moment] || moment; }
+  }
+  function issuesText(issues, sent) {
+    var lines = issues.map(function (issue) { return issueText(issue, sent); });
+    return lines.slice(0, 5).concat(lines.length > 5 ? 'And ' + (lines.length - 5) + ' more.' : []).join('\n');
+  }
+
   function saveArea() {
     // A removed connector's pending key write must finish before the server
     // checks shared references and deletes the last owner's keys.
@@ -873,7 +898,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       }
       return response.json().then(function (result) {
         showStatus(sentRevision === revision
-          ? (result.issues || []).map(function (issue) { return issue.message; }).join(' ') || result.error || 'Could not save the connectors.'
+          ? issuesText(result.issues || [], submitted) || result.error || 'Could not save the connectors.'
           : 'Unsaved changes');
       });
     });

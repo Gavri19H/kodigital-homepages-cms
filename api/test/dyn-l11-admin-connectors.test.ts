@@ -481,6 +481,10 @@ it("shows Key missing for a required key and replaces it with the masked vault h
   button(ui.editor, "Save key").click();
   await vi.waitFor(() => expect(ui.editor.textContent).toContain("Saved · ends in 1357"));
   expect(ui.editor.textContent).not.toContain("Key missing");
+  // R6B-30: the key is stored by its own button, so Done leaves nothing unsaved.
+  ui.done();
+  expect(ui.root.querySelector("[data-l11-status]")!.textContent).not.toContain("Unsaved");
+  expect(ui.canLeave()).toBe(true);
 });
 
 it("saves a masked preset key immediately and restores only its vault hint when reopened", async () => {
