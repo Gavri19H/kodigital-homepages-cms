@@ -194,6 +194,12 @@ function collectEdits(
       if (kept.some(function (item) { return item !== undefined && item === value; })) return;
       supersedes.forEach(function (clear, index) { if (kept[index] !== undefined) stored.edit(id, clear, undefined); });
     }
+    if (binding.older) binding.older.forEach(function (item) {
+      if (stored.read(working, item.path) !== undefined) stored.edit(id, item.path, undefined);
+    });
+    if (binding.overruledBy) binding.overruledBy.forEach(function (field) {
+      if (stored.read(working, field) !== undefined) stored.edit(id, field, undefined);
+    });
     if (binding.presence) {
       if (value === false) stored.edit(id, path, undefined);
       else if (value === true && stored.read(working, path) === undefined) stored.edit(id, path, binding.presence.on);

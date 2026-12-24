@@ -13,6 +13,7 @@ const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, bindin
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
 const values = entry + "/content/values-from-answers";
 const barsList = entry + "/content/bars-1-to-8";
+const messages = entry + "/content/changing-messages-under-it-up-to-8";
 // l6/visual-model.ts:51,367–369: 1 to 8 bars, each { label, value: ValueRef, icon?, conditional? }. Icon is a Button
 // icon name or one emoji (visual-model.ts:320–332). A number value is typed in the row; a picked variable is kept.
 // Show when: Always deletes the bar's rule; an authored rule is kept (its editor is K7a-76, NEEDS L7a-34).
@@ -112,6 +113,12 @@ export const part: EntrySpecPart = {
       ],
     },
     [entry + "/content/number-in-the-headline-follows-the-bars-shown"]: barKey("K7a-16"),
+    // The fill's own words, seconds and pause draw on every chart kind (l6/client/core.ts visual). The seconds count until
+    // Bars grow, Each bar takes or Gap between bars is stored (r6-p10/client/bars.ts barTiming).
+    [messages]: { kind: "widget", owner: "part", widget: "list", covers: [messages], owns: ["props.fill.messages"],
+      config: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } },
+    [entry + "/animation/all-bars-take"]: { ...existing("props.fill.seconds"), number: { min: 0.2, max: 60, step: 0.1 } },
+    [entry + "/action/pause-while-any-pop-up-is-open"]: existing("props.fill.pause_for_popup"),
     [values]: { kind: "widget", owner: "part", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
     [barsList]: {
       kind: "widget", owner: "part", widget: "list", covers: [barsList], owns: [barsConfig.path, barsConfig.parent.path], config: barsConfig,

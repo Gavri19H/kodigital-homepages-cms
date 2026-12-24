@@ -16,6 +16,7 @@ const readings: Record<string, [LookValue, Css, Css]> = {
     "border-bottom-style": "solid", "border-bottom-color": "rgb(39, 101, 145)",
   }, { "border-left-width": "3px" }],
   "box.visible": [false, { display: "none" }, {}], // plant a layout box despite display:none
+  "text.balance": [true, { "text-wrap-style": "balance" }, { "text-wrap-style": "auto" }],
   "text.scale": [1.25, { "font-size": "23px" }, { "font-size": "20px" }],
   "size.box_sizing": ["content", { "box-sizing": "content-box" }, { "box-sizing": "border-box" }],
   "size.basis": [81, { "flex-basis": "81px" }, { "flex-basis": "auto" }],
@@ -114,7 +115,7 @@ describe("check 7 ordinary and state CSS additions", () => {
       }
     }
     // The step names' own weights are drawn on progress_label only (dyn-look-check7), not on this row.
-    expect(additions).toHaveLength(20);
+    expect(additions).toHaveLength(21);
     expect(additions.sort()).toEqual([...keys, "box.fit", "box.backdrop_blur", "box.shadow.step", "state.picked.text_weight", "state.upcoming.text_weight"].sort());
     for (const key of additions) expect(checkOf(key), `check 7 knows what ${key} draws`).toBeDefined();
     const phase = phaseKeys(role).keys;

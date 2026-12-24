@@ -1,0 +1,75 @@
+// B5-1, P01's and S0's condition (23 Dec, REQUESTS "YOUR THREE LINES IN OUR FILES"): a Text whose kind was changed, with an exact
+// size. The size goes with the text to the new kind, and no step of "Size" shows as picked beside it, for all four kinds of
+// this part. Emptying the field gives the kind its own size back, and a second save changes nothing.
+// WAITS FOR P01-A3E (the exact size follows the drawn kind) and for `draws` on the map row part-text/style/size (REQUESTS line
+// 2730; the rule itself: dyn-look-b5-steps-beside-exact): RED until this branch stands on both. It is not skipped, so it can't be forgotten.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { makePart } from "./helpers/dyn-look-check7-inputs";
+import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
+import { hasSqlite } from "./helpers/x06-a2-sqlite";
+
+const ENTRY = "part-text", KIND = "content/role", SIZE = "style/size", EXACT = "style/exact-size";
+/** Stored kind before → the kind picked in the editor. */
+const KINDS: [from: string, to: string, stored: string][] = [["body", "Heading", "heading"], ["heading", "Body", "body"], ["body", "Kicker", "category_label"], ["heading", "Helper", "helper"]];
+
+describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => {
+  let editor: Editor;
+  beforeAll(async () => { editor = await startEditor(); }, 120_000);
+  afterAll(() => editor?.stop());
+
+  it.each([390, 1280])("at %i: exact size stored, no step marked; field emptied, saved, loaded: the stored step is marked again", async width => {
+    const before = editor.part("part-text"), row = (id: string) => editor.page.locator(`[data-insp-control="${id}"]`).first();
+    const size = async () => {
+      await editor.open("part-text", width);
+      await editor.tab("Style");
+      return row(`${ENTRY}/${SIZE}`).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
+    };
+    const type = async (value: string) => { const field = row(`${ENTRY}/${EXACT}`).locator("input").first(); await field.fill(value); await field.blur(); await editor.save(); };
+    try {
+      const plain = makePart("part-text", 1) as Record<string, any>;
+      editor.setPart("part-text", { ...plain, props: { ...plain.props, role: "body", dyn: { text_look: { size: "large" } } }, question_id: before.question_id } as never);
+      expect(await size(), "as stored").toEqual(["Large"]);
+      await type("17");
+      expect(await size(), "beside 17 px").toEqual([]);
+      await type("");
+      expect(await size(), "after emptying the field").toEqual(["Large"]);
+    } finally { editor.setPart("part-text", before); }
+  }, 120_000);
+
+  describe.each([390, 1280])("at %i", width => {
+    it.each(KINDS)("from %s to %s", async (from, to, stored) => {
+      const before = editor.part(ENTRY);
+      const row = (name: string) => editor.page.locator(`[data-insp-control="${ENTRY}/${name}"]`).first();
+      const show = async (tab: string) => { await editor.open(ENTRY, width); await editor.tab(tab); };
+      const type = async (value: string) => { const field = row(EXACT).locator("input").first(); await field.fill(value); await field.blur(); await editor.save(); };
+      const size = async () => {
+        await show("Style");
+        return { steps: await row(SIZE).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option"))),
+          exact: await row(EXACT).locator("input").first().inputValue() };
+      };
+      try {
+        const plain = makePart(ENTRY, 1) as Record<string, any>;
+        editor.setPart(ENTRY, { ...plain, props: { ...plain.props, role: from }, question_id: before.question_id } as never);
+        const own = (await size()).steps;
+        await type("17");
+        expect(await size(), "17 px on the first kind").toEqual({ steps: [], exact: "17" });
+
+        await show("Content");
+        await row(KIND).locator(`[data-insp-option="${to}"]`).click();
+        await editor.save();
+        expect(await size(), "after the change of kind").toEqual({ steps: [], exact: "17" });
+        expect(editor.part(ENTRY).props.role).toBe(stored);
+
+        await type("");
+        expect(await size(), "after emptying the field").toEqual({ steps: own, exact: "" });
+        expect(JSON.stringify(editor.part(ENTRY)), "no 17 is left anywhere in the part").not.toMatch(/size[^,}]*:\s*"?17\b/);
+
+        // One more save with another change, then the size row must not have moved.
+        await show("Content");
+        await row("content/text").locator("input, textarea").first().fill("Another made-up line");
+        await editor.save();
+        expect(await size(), "after one more save").toEqual({ steps: own, exact: "" });
+      } finally { editor.setPart(ENTRY, before); }
+    }, 180_000);
+  });
+});

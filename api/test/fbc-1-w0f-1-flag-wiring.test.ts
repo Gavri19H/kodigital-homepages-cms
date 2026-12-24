@@ -10,6 +10,9 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
+// Slow on purpose: these cases need more than the 5 s a run without CI gives (S0, REQUESTS line 2602).
+vi.setConfig({ testTimeout: 60_000 });
+
 const sections = "/admin/leadgen/sections";
 const publicId = "lgs_01JF100000000000000000000S";
 const edit = `${sections}/${publicId}/edit`;

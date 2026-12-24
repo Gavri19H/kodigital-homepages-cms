@@ -17,7 +17,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 const rowOf = (control: string) => MAP_ROWS.find(r => r.control === control)!;
 const entryOf = (control: string) => control.split("/")[0]!;
 /** ST-174: the two chips of the night of 2026-12-22 (s0-night-rulings-2026-12-22.md: "round_pop / caps_spaced = chips"). */
-const NIGHT = [["part-picture-answers/style/picture-shape", "Round, rising above"], ["part-button/style/letters", "CAPITALS, spaced"]] as const;
+const NIGHT = [["part-picture-answers/style/picture-shape", "Raised"], ["part-button/style/letters", "CAPITALS, spaced"]] as const;
 const MAPPED = OPTION_CONTROLS.filter(c => rowOf(c).kind === "look" && rowOf(c).look_kind === "preset");
 const TIMEOUT = 900_000;
 /** The old side is drawn by the BASE commit, which GitHub does not have. The gate and the lanes do. */

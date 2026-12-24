@@ -238,6 +238,11 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
   });
   // Presets can overlap. A matching border chip alone does not imply a custom background.
   for (const row of candidates) {
+    // The stored rival wins on the page (an exact text size beside Small, Medium, Large), so no chip is the value, not the default either.
+    if (owner === "part" && rowDestinations(row).some(({ role, key }) => exclusivePartners(key).some(rival => roleLooks(looks, role)?.[rival] != null))) {
+      unmatched.add(row.control);
+      continue;
+    }
     const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
     if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
     // A partial match cannot select a chip, but one option may still explain every stored key.

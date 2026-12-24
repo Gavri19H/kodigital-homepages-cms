@@ -379,6 +379,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   }, ".lg-frame-region.lg-frame-footer > .lg-frame-footer2-list"),
   // R7: Chromium reports the smoothing it draws with ("auto" unless a look says "antialiased"; inherited from page).
   "text.smoothing": one("-webkit-font-smoothing", ["antialiased", "auto"], v => String(v)),
+  "text.balance": one("text-wrap-style", [true, false], v => v === true ? "balance" : "auto"),
   // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
   "size.width": one("width", ["96px", "88px"], v => String(v)),
   "size.height": one("height", ["97px", "83px"], v => String(v)),

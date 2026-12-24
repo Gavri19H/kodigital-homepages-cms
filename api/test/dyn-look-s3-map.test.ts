@@ -107,8 +107,8 @@ describe("dyn-look-s3-map", () => {
       expect(parityProblems([row], ["a"])).toEqual([]);
       for (const bad of [{ why: "" }, { why: undefined }, { why: "Not mapped yet." }, { why: "Not mapped yet. Owner: ." }, { role: "button" }]) expect(parityProblems([{ ...row, ...bad }], ["a"]), JSON.stringify(bad)).toEqual(["row without kind: a"]);
     });
-    it("universe = 414 part controls + 20 theme controls (413 at 8f862743, +1 the Icon list's space between icon and words)", () => {
-      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(414);
+    it("universe = 415 part controls + 20 theme controls (413 at 8f862743, +1 the Icon list's space between icon and words, +1 Bars' All bars take)", () => {
+      expect(PARTS.reduce((n, e) => n + listed(e).length, 0)).toBe(415);
       expect(THEMES.reduce((n, e) => n + listed(e).length, 0)).toBe(20);
       // P01: the other 15 spacing rows join the existing Headline and Text presets.
       const spacing = PARTS.flatMap(rowsOf).filter(r => r.binding?.path === "props.dyn.spacing.space_above_below");

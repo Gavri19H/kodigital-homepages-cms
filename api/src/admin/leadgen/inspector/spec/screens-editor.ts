@@ -330,6 +330,8 @@ const studioPickers = {
   [colours("Gap between answers on this section")]: "lg-section-gap-default",
 };
 
+export const ONLY_WAY_ON = "This is the only Continue button. Add another Continue button or set the screen to move on automatically.";
+
 export const screensEditorFieldsScript = `
   var screenPickers = ${jsonForScriptTag(studioPickers)};
   function prepareScreenField(id, field, record) {
@@ -374,12 +376,8 @@ export const screensEditorFieldsScript = `
       input.addEventListener('focus', choices);
     }
   }
-  function allowScreenHide(id, node) {
-    if (id !== '${hidden}') return true;
-    var field = fields[id], input = field.querySelector('input');
-    if (!input.checked) return true;
-    var note = field.querySelector('[data-screen-hide-note]');
-    if (note) note.hidden = true;
+  // With this part hidden the visitor would have no way on. Asked by the outline's own row and by the part's Show when tab.
+  function onlyWayOn(node) {
     var studio = window.__LG_INSPECTOR__.studio;
     var section = studio && studio.state && studio.state();
     var nodes = section && section.content && section.content.components;
@@ -397,7 +395,7 @@ export const screensEditorFieldsScript = `
       });
     }
     if (!hasVisible([node], false, isContinue) || hasVisible(nodes, true, isContinue) ||
-      (Array.isArray(nodes) && !hasVisible(nodes, false, isContinue))) return true;
+      (Array.isArray(nodes) && !hasVisible(nodes, false, isContinue))) return false;
     var sectionSession = sessions.section;
     var settings = sectionSession ? draftRecord(sectionSession) : section;
     var timing = settings && settings.continue_timing;
@@ -405,18 +403,27 @@ export const screensEditorFieldsScript = `
     var gate = settings && settings.dyn && settings.dyn.continue_timing;
     if (gate && gate.mode === 'valid_answers' && !(timing && timing.mode === 'visual' && (timing.part || timing.until))) timing = gate;
     if (timing) {
-      if (timing.mode === 'timer') return true;
+      if (timing.mode === 'timer') return false;
       if (timing.mode === 'visual' && !timing.after && hasVisible(nodes, true, function (part) {
         return (part.type === 'Visual' || part.type === 'LoadingSteps') && (!timing.part || part.question_id === timing.part);
-      })) return true;
+      })) return false;
       if (timing.mode === 'slides' && !timing.after && hasVisible(nodes, true, function (part) {
         var deck = part.props && part.props.dyn && part.props.dyn.show_as;
         return deck && deck.mode === 'slides' && !deck.scroll_s && part.children && part.children.length;
-      })) return true;
+      })) return false;
     } else if (settings && settings.continue_mode === 'auto_advance' && typeof sectionAutoAdvanceEligibility === 'function') {
       var eligible = sectionAutoAdvanceEligibility();
-      if (eligible.eligible && hasVisible(nodes, true, function (part) { return part.question_id === eligible.producers[0].question_id; })) return true;
+      if (eligible.eligible && hasVisible(nodes, true, function (part) { return part.question_id === eligible.producers[0].question_id; })) return false;
     }
+    return true;
+  }
+  function allowScreenHide(id, node) {
+    if (id !== '${hidden}') return true;
+    var field = fields[id], input = field.querySelector('input');
+    if (!input.checked) return true;
+    var note = field.querySelector('[data-screen-hide-note]');
+    if (note) note.hidden = true;
+    if (!onlyWayOn(node)) return true;
     input.checked = false;
     if (!note) {
       note = document.createElement('p');
@@ -424,7 +431,7 @@ export const screensEditorFieldsScript = `
       note.setAttribute('role', 'alert');
       field.appendChild(note);
     }
-    note.textContent = 'This is the only Continue button. Add another Continue button or set the screen to move on automatically.';
+    note.textContent = '${ONLY_WAY_ON}';
     note.hidden = false;
     return false;
   }

@@ -15,16 +15,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { blankRow, mapUniverse } from "../scripts/dyn-look/map-list";
 import { lookIndexes, MAP_ROWS, rowsFor, rowsForKey, rowsForRole, type MapRow } from "../src/public/leadgen/look/map/index";
 import { companionTargets, rowLookKey } from "../src/public/leadgen/look/project";
-import { G1_ROLES, LOOK_ROLES, parseLookKey, validateLook, type RoleId } from "../src/public/leadgen/look/shape";
+import { G1_ROLES, LOOK_ROLES, lookKeyOffered, parseLookKey, validateLook, type RoleId } from "../src/public/leadgen/look/shape";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
 const MAP_DIR = join(API, "src/public/leadgen/look/map");
 const SHAPE = JSON.parse(readFileSync(join(API, "src/public/leadgen/look/shape.v2.json"), "utf8")) as {
   mapping_row: Record<string, unknown>;
 };
-const UNIVERSE_SIZE = 1716;
+const UNIVERSE_SIZE = 1717;
 const FIELDS = Object.keys(SHAPE.mapping_row).filter(k => !k.endsWith("?") && k !== "binding_paths_v2");
-const OPTIONAL = ["factor", "companions", "role_by_node"].filter(k => Object.hasOwn(SHAPE.mapping_row, `${k}?`));
+const OPTIONAL = ["factor", "companions", "role_by_node", "draws"].filter(k => Object.hasOwn(SHAPE.mapping_row, `${k}?`));
 const TYPES: Record<string, "string" | "object" | "array" | "boolean"> = {
   control: "string", entry: "string", binding: "object", kind: "string", look_kind: "string", role: "string",
   look: "array", options: "object", desktop: "boolean", why: "string", owner: "string",
@@ -65,6 +65,11 @@ function fieldProblems(where: string, r: Row): string[] {
   }
   if (Object.hasOwn(r, "role_by_node") && !(isRecordOf(r.role_by_node, v => LOOK_ROLES.includes(v as RoleId)) && Object.keys(r.role_by_node as Row).length)) {
     problems.push(`role_by_node must name a known role for each kind: ${where} ${idOf(r)}`);
+  }
+  // Only a row without look values says what it draws, in keys its role takes.
+  if (Object.hasOwn(r, "draws") && !(isStrings(r.draws) && (r.draws as string[]).length && r.kind === "" && !(r.look as unknown[])?.length
+    && (r.draws as string[]).every(k => lookKeyOffered(r.role as RoleId, k)))) {
+    problems.push(`draws must name look keys of the row's role, on a row without look values: ${where} ${idOf(r)}`);
   }
   if (typeOf(r.binding) === "object") problems.push(...bindingProblems(where, r));
   if (!problems.length) problems.push(...X64_FORMS(r as unknown as MapRow));
@@ -327,6 +332,11 @@ describe("X64 mapping rows", () => {
     for (const role_by_node of [null, [], {}, { heading: "unknown" }, { heading: 1 }]) {
       expect(check({ ...timed, role_by_node })).toEqual([expect.stringContaining("role_by_node must name a known role")]);
     }
+    const plain = MAP_ROWS.find(r => r.control === "part-text/style/size")!, refused = "draws must name look keys";
+    const said = (row: object) => checkFiles([plain], { [plain.entry]: [row] }).filter(p => p.includes(refused)).length;
+    expect(said(plain)).toBe(0);
+    for (const draws of [null, [], ["text.size", 1], ["no.such_key"], ["size.row_width"]]) expect(said({ ...plain, draws }), String(draws)).toBe(1);
+    expect(check({ ...timed, draws: ["motion.enter.delay"] })).toEqual([expect.stringContaining(refused)]);
     expect(check({ ...timed, kind: "behaviour" })).toEqual([expect.stringContaining("require a look row")]);
     for (const factor of ["1000", null, 0, Infinity, NaN]) {
       expect(check({ ...timed, factor })).toEqual([expect.stringContaining("factor must be finite and nonzero")]);

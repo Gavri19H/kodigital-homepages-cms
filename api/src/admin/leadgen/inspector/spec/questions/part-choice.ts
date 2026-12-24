@@ -78,6 +78,7 @@ const choiceBindings: Record<ControlId, Binding> = {
     absentOption: "Left", valueMap: choices({ Right: "right" }), forTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid"], parent: circleParent,
     showIf: { control: choiceId("style/look"), equals: ["List with circles"] },
   }),
+  [choiceId("question-label")]: choiceField("props.label", "presets.ts labelLine", { absentOption: "" }),
   [choiceId("help-line-under-the-answers")]: choiceField("props.helper", "ui-section-studio.ts:474–476", { absentOption: "" }),
   // An inherited order remains absent; an explicit As listed is valid even on a previously shuffled question.
   [choiceId("answer-order")]: choiceField("props.dyn.answer_order.order", "K5a-01", {

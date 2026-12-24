@@ -51,7 +51,7 @@ export function generate(candidates: boolean) {
     if (was.binding) report.push(`binding ${u.control}: the map file says ${was.binding.kind}, the code says ${codeBinding(u).kind || "none"}`);
     // What the control has until a rule of a sender lands: its carried row, or its row in base-rows.json.
     let today: MapRow = { control: u.control, entry: u.entry, binding: codeBinding(u), kind: was.kind, look_kind: "", role: was.role ?? "",
-      look: [], options: {}, desktop: false, why: was.why ?? "", owner: was.owner };
+      look: [], options: {}, desktop: false, why: was.why ?? "", owner: was.owner, ...(was.draws && { draws: was.draws }) };
     const old = carry.get(u.control);
     if (old && !carried) { faults.push(`${u.control}: the carry spec holds a row that was not mapped`); continue; }
     if (old) today = compile(old, u, was).row;
