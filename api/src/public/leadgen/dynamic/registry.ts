@@ -3,7 +3,7 @@ import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
 import { decideEngine } from "../look/engine";
-import { hasPartMotion } from "../look/motion-played";
+import { elementMoves, hasPartMotion } from "../look/motion-played";
 import type { Looks, RoleId } from "../look/shape";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
@@ -403,7 +403,6 @@ function* sectionPacks(
 // The scripts a stored look needs, by its keys (RQ-P04-33). A name without a client/pack-<name>.ts yet loads nothing.
 const LOOK_PACKS: readonly (readonly [key: RegExp, pack: string])[] = [
   [/^(?:motion\.|state\.\w+\.effect\b)/, "l5-look"],
-  [/^motion\.(?:in|loop)\./, "l5"], // Today's player reads the entrance and the loop.
   [/^motion\.loop\./, "l5-look-loop"],
   [/^motion\.out\./, "l5-look-leave"],
   [/^motion\.count\./, "l5-look-count"],
@@ -414,9 +413,12 @@ function* lookPacks(looks: Looks | undefined): Generator<string> {
   if (!isRecord(looks)) return;
   for (const [role, values] of Object.entries(looks)) {
     if (!isRecord(values)) continue;
-    // null = cleared at this level.
-    const keys = Object.keys(values).filter(key => values[key] !== null);
+    // null = cleared at this level. A movement stored on an element that nothing moves asks for no script.
+    const keys = Object.keys(values).filter(key => values[key] !== null && (elementMoves(role) || !/^motion\.(?:in|out|loop)\./.test(key)));
     for (const [key, pack] of LOOK_PACKS) if (keys.some(name => key.test(name))) yield pack;
+    // Today's player reads the entrance and the loop of the element that is the part. The page's own entrance comes with its
+    // theme group (withPageMotion), the pop-up's with the pop-up: on any other element the player would move the wrong thing.
+    if (hasPartMotion({ [role]: Object.fromEntries(keys.map(key => [key, values[key]])) } as Looks)) yield "l5";
     if (role === "page" && keys.some(key => key.startsWith("motion."))) yield "l5-look-screen";
   }
 }

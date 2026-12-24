@@ -35,6 +35,9 @@ export function motionChoices(role: RoleId, key: string, options: readonly strin
   return options.filter(o => role === "popup" ? ["none", "fade", "slide", "scale"].includes(o) : o !== "words");
 }
 
+/** Does something on the page move this element: the part player, the pop-up, or the page's own entrance? */
+export const elementMoves = (role: string): boolean => PART.has(role) || role === "popup" || role === "page";
+
 /** Does an element's look hold an entrance or a loop? The page needs the player (pack l5) then. The pop-up's movements have their own. */
 export const hasPartMotion = (looks: Looks | undefined): boolean => Object.entries(looks ?? {}).some(([role, values]) =>
   PART.has(role) && Object.keys(values ?? {}).some(key => /^motion\.(in|loop)\./.test(key)));

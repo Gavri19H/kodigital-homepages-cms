@@ -5,6 +5,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { packsFor } from "../src/public/leadgen/dynamic/registry";
 import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/save";
+import { LOOK_ROLES } from "../src/public/leadgen/look/shape";
 import { mergeThemeLooks, type LookValues, type Looks } from "../src/public/leadgen/look/index";
 import { partLookRows } from "../src/public/leadgen/look/write-through";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
@@ -125,6 +126,47 @@ describe("112: the scripts a stored movement needs", () => {
     content(SEC.b, box);
     expect(await visitor()).toContain("l5");
     expect(await play(SEC.b, box)).toContain("l5");
+  });
+
+  // The part player moves the element that IS the part. On ef87bf32 a movement stored on any other element loaded nothing.
+  const parts = ["answer_list", "body_text", "button", "chip", "divider", "group_box", "headline", "info_card", "input", "legal_text",
+    "picture", "pinned_bar", "sub_line"];
+  const others = LOOK_ROLES.filter(role => !parts.includes(role));
+  const moving: [string, string | number][] = [["motion.in.type", "scale"], ["motion.in.delay_ms", 200], ["motion.in.type@desktop", "fade"], ["motion.loop.effect", "pulse"]];
+  const asked = (look: Looks | undefined, level: "part" | "theme") => {
+    ensureDynamicRegistered();
+    const part = { type: "CardPanel", question_id: "t", props: {}, ...(level === "part" && look && { look }) };
+    return packsFor({ sections: [{ components: [part] }] } as never, null, undefined, undefined, level === "theme" ? look : undefined, { first: [part], all: [part] });
+  };
+  it.each(["part", "theme"] as const)("a movement on an element that is no part, stored on the %s, loads no player", level => {
+    expect(parts.filter(role => !LOOK_ROLES.includes(role))).toEqual([]);
+    expect(others.length).toBeGreaterThan(20);
+    for (const [key, value] of moving) {
+      for (const role of others) {
+        const list = asked({ [role]: { [key]: value } } as Looks, level);
+        expect([role, key, [...list.first, ...list.later].includes("l5")]).toEqual([role, key, false]);
+        // The pop-up's and the page's own scripts read the movement by its new name (row 114).
+        if (role !== "popup" && role !== "page") expect([role, key, list]).toEqual([role, key, asked(undefined, level)]);
+      }
+      for (const role of parts) expect([role, key, asked({ [role]: { [key]: value } } as Looks, level).first.includes("l5")]).toEqual([role, key, true]);
+    }
+  });
+  it("a card whose title has a movement asks for the scripts of a card without one", async () => {
+    const card = (look?: Looks) => ({ type: "CardPanel", question_id: "card", props: {}, ...(look && { look }), children: [title("inside")] });
+    content(SEC.a, card({ card_title: plain }));
+    const [before, played] = [await visitor(), await play(SEC.a, card({ card_title: plain }))];
+    const moved = card({ card_title: { ...plain, "motion.in.type": "scale" } });
+    content(SEC.a, moved);
+    expect([await visitor(), await play(SEC.a, moved)]).toEqual([before, played]);
+    theme({ card_title: { "motion.in.type": "scale" } });
+    content(SEC.a, card({ card_title: plain }));
+    expect(await visitor()).toEqual(before);
+  });
+  it.each(["", "@phone", "@desktop"])("the theme moves the button%s: the page loads the player", async width => {
+    theme({ button: { ["motion.in.type" + width]: "fade" } as LookValues });
+    expect(await visitor()).toContain("l5");
+    theme({ page: { ["motion.in.type"]: "fade" } });
+    expect(await visitor()).toContain("l5"); // By the theme's motion group, as on ef87bf32.
   });
 
   // The names of RQ-P04-33, word for word. A name joins the page when its client/pack-<name>.ts exists.
