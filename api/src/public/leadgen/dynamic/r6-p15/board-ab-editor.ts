@@ -259,23 +259,17 @@ function addVersion(slot) {
   var add = button(slot, 'Add a version', function() {
     if (!window.confirm('Start or use this funnel’s A/B test and split traffic equally with a new version B?')) return;
     add.disabled = true;
-    // Lifecycle belongs to the existing experiment routes. Refresh before every attempt so
-    // retrying a partially completed create/start/fork continues with that same test and arm.
-    // ES5 tokens (the inspector's inline script gate): the same steps as a promise chain.
+    // One request makes the version, the shares and the running test, or none of them. Whatever it answers, also nothing, the
+    // funnel is read again: what is there now decides.
     selectedFunnel().then(function(funnel) {
-      var arms = funnel.variants.filter(function(v) { return v.status === 'active'; });
-      var ready = Promise.resolve();
-      if (arms.length === 1) {
-        var tests = funnel.ab_tests, found = tests.find(function(t) { return t.status === 'running'; }) || tests[0];
-        ready = (found ? Promise.resolve(found) : request(api + 'funnels/' + encodeURIComponent(funnelId) + '/experiments', 'POST', {}))
-          .then(function(test) {
-            return test.status !== 'running' ? request(api + 'experiments/' + encodeURIComponent(test.public_id) + '/start', 'POST') : null;
-          })
-          .then(function() { return request(api + 'variants/' + encodeURIComponent(arms[0].public_id) + '/fork', 'POST'); });
-      }
-      return ready.then(function() {
-        if (!arms.length) throw new Error('The funnel has no active version to copy.');
-        return request(abUrl);
+      var arms = funnel.variants.filter(function(v) { return v.status === 'active'; }), problem = null;
+      if (!arms.length) throw new Error('The funnel has no active version to copy.');
+      var made = arms.length > 1 ? Promise.resolve() : request(api + 'variants/' + encodeURIComponent(arms[0].public_id) + '/fork', 'POST',
+        { arm: { share_bp: 5000, start: true } }).catch(function(error) { problem = error; });
+      return made.then(function() { return request(abUrl); }).then(function(ab) {
+        // A broken connection, or a reply that is no reply, has no words for a person.
+        if (!ab.arm && problem) throw problem.name === 'Error' ? problem : new Error('Version B was not added. Try again.');
+        return ab;
       });
     }).then(function(ab) {
       currentAb = ab;
@@ -284,7 +278,9 @@ function addVersion(slot) {
       recordProvider('quote-area:p15-arm', 'Version B', abRead, writeAb);
       recordProvider('quote-area:p15-test-kind', 'A/B test', abRead, writeAb);
       slot.hidden = true;
-    }).catch(function(error) { status.textContent = error.message; add.disabled = false; });
+    }).catch(function(error) {
+      status.textContent = error.name === 'Error' ? error.message : 'The server did not answer. Try again.'; add.disabled = false;
+    });
   });
 }
 inspector.widget('r6-p15-2', {

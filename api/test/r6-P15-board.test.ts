@@ -254,7 +254,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     kind.querySelectorAll("button").find(b => b.textContent === "Add a version")!.click();
     await vi.waitFor(() => expect(ui.input(theme)!.disabled).toBe(false));
     expect(kind.querySelector('[aria-pressed="true"]')?.textContent).toBe("The page frame");
-    expect(ui.requests.map(r => r.path.split("/").at(-1))).toEqual(["experiments", "start", "fork"]);
+    expect(ui.requests.map(r => r.path.split("/").at(-1))).toEqual(["fork"]);
     await ui.save();
     const reloaded = await host("fn-ab"); await reloaded.wait(id);
     expect(reloaded.control(id).querySelector('[aria-pressed="true"]')!.textContent).toBe("The page frame");
