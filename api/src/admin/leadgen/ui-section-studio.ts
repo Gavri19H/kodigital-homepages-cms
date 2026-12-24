@@ -108,6 +108,8 @@ import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
+import { endSlot, placeAtHeight } from "./studio/end-slot";
+import { looseFoldParts } from "./studio/loose-fold-parts";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
 import { module as preview } from "./studio/preview";
@@ -133,6 +135,8 @@ import {
   LEADGEN_GRID_SIZINGS,
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
+  EMPTY_ANSWER,
+  EMPTY_OTHER_VALUE,
   LEADGEN_NODE_CORNERS,
   LEADGEN_PANEL_BACKGROUNDS,
   LEADGEN_PANEL_PADDINGS,
@@ -5798,7 +5802,10 @@ ${ENGINE_WAY_SCRIPT}
         return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
       }
       if (target.where === 'inside' && target.ref) { return addComponentAt(type, target.ref, null, childTypes, defaultProps); }
-      if (target.where === 'end') { return addComponentAt(type, null, null, childTypes, defaultProps); }
+      // "At the end of the section", asked for by name, is the very end. No place named at all: before the last button.
+      if (target.where === 'end') {
+        return addComponentAt(type, null, target.very_end ? state.content.components.length : null, childTypes, defaultProps);
+      }
       return null;
     },
     remove: deleteSelectedWithUndo,
@@ -8097,7 +8104,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
   // (5th param, optional, m2): shallow-merged onto the new node's props
   // BEFORE afterModelChange — the Divider tile's variant:"line" is the first
   // consumer.
-  function addComponentAt(type, parentQid, index, childTypes, defaultProps) {
+  function addComponentAt(type, parentQid, index, childTypes, defaultProps) {${inspector ? `
+    var endSlotOf = ${embedFn(endSlot)};` : ""}
     // §5.2: at most ONE bound node per bind value — a second insert is refused
     // with the exact palette tooltip copy (the palette item is also disabled;
     // this guard covers drag-drop and container drops too).
@@ -8141,8 +8149,16 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
         if (Object.prototype.hasOwnProperty.call(defaultProps, dpKey)) { node.props[dpKey] = defaultProps[dpKey]; }
       }
     }
-    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;
-    target.splice(at, 0, node);
+    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;${inspector ? `
+    if (typeof index !== 'number') {
+      // No exact place was named: before the button that ends the screen (or the group), not behind it.
+      var holds = isContainerType(type) || typeMeta(type).question_group === true;
+      // A new Card is a box beside the one that holds the screen, not inside it.
+      var slot = endSlotOf(target, parentQid ? ref.node : null, parentQid || type === 'CardPanel' ? 0 : holds ? MAX_DEPTH - depth : MAX_DEPTH);
+      target = slot.list; at = slot.index;
+    }` : ""}
+    target.splice(at, 0, node);${inspector ? `
+    if (typeof showAddedQid !== 'undefined') { showAddedQid = node.question_id; }` : ""}
     afterModelChange();
     return node;
   }
@@ -8184,7 +8200,9 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var at = (typeof index === 'number' && index >= 0) ? index : target.length;
     if (target === ref.list && ref.index < at) { at -= 1; }
     ref.list.splice(ref.index, 1);
-    if (at > target.length) { at = target.length; }
+    if (at > target.length) { at = target.length; }${inspector ? `
+    // Moved into a group without an exact place: before the button that ends the group, like a new part.
+    if (pref && typeof index !== 'number') { at = (${embedFn(endSlot)})(target, pref.node, 0).index; }` : ""}
     target.splice(at, 0, ref.node);
     afterModelChange();
     return true;
@@ -8595,7 +8613,15 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (meta.container && depth > MAX_DEPTH) {
         issues.push({ qid: node.question_id, message: label + ' exceeds the max container depth of ' + MAX_DEPTH });
       }
-      if (req.internal_field && trimStr(node.internal_field) === '') {
+${inspector ? `      if (meta.container && node.props && node.props.dyn && node.props.dyn.show_as && node.props.dyn.show_as.mode === 'collapsible') {
+        (${embedFn(looseFoldParts)})(node).forEach(function (loose) {
+          var words = trimStr(String(loose.props && (loose.props.text || loose.props.label) || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' '));
+          if (words.length > 28) { words = words.slice(0, 27) + '\\u2026'; }
+          issues.push({ qid: loose.question_id, open_in_fold: true, message: (words ? '"' + words + '"' : typeLabel(loose.type)) +
+            ' stays open in the Fold-out. To fold it, put a title and this part together in one group inside the Fold-out.' });
+        });
+      }
+` : ""}      if (req.internal_field && trimStr(node.internal_field) === '') {
         issues.push({ qid: node.question_id, message: label + ' needs an internal field' });
       }
       var f = trimStr(node.internal_field);
@@ -8693,7 +8719,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           dupKey = trimStr(choice.label).toLowerCase();
           if (dupKey !== '' && seenChoiceLabel[dupKey] === 1) { issues.push({ qid: node.question_id, message: label + ' has more than one choice labelled "' + trimStr(choice.label) + '"' }); }
           if (dupKey !== '') { seenChoiceLabel[dupKey] = (seenChoiceLabel[dupKey] || 0) + 1; }
-          if (trimStr(choice.label) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its label' }); }
+${inspector ? `          // Only added, nothing typed yet: one sentence, the server's own, so Checks shows it once.
+          if (trimStr(choice.label) === '' && (choice.value === undefined || choice.value === '') && trimStr(choice.analytics_id) === '') {
+            issues.push({ qid: node.question_id, choice: 'Choice ' + (ci + 1), field: '.choices[' + ci + '].label', message: ${JSON.stringify(EMPTY_ANSWER)} });
+            continue;
+          }
+` : ""}          if (trimStr(choice.label) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its label' }); }
           vt = typeof choice.value;
           if (vt !== 'string' && vt !== 'number' && vt !== 'boolean') { issues.push({ qid: node.question_id, message: label + ' has a choice with an invalid value' }); }
           if (trimStr(choice.analytics_id) === '') { issues.push({ qid: node.question_id, message: label + ' has a choice missing its analytics id' }); }
@@ -8731,7 +8762,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
           for (oi = 0; oi < otherChoices.length; oi++) {
             oc = otherChoices[oi];
             if (!oc || typeof oc !== 'object') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value that is not valid' }); continue; }
-            if (trimStr(oc.label) === '') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value missing its label' }); }
+${inspector ? `            if (trimStr(oc.label) === '' && (oc.value === undefined || oc.value === '') && trimStr(oc.analytics_id) === '') {
+              issues.push({ qid: node.question_id, choice: 'Choice ' + (oi + 1), field: '.props.other.choices[' + oi + '].label', message: ${JSON.stringify(EMPTY_OTHER_VALUE)} });
+              continue;
+            }
+` : ""}            if (trimStr(oc.label) === '') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value missing its label' }); }
             ovt = typeof oc.value;
             if (ovt !== 'string' && ovt !== 'number' && ovt !== 'boolean') { issues.push({ qid: node.question_id, message: label + ' has an "Other" value with an invalid value' }); }
             else if (otherBaseValues[String(oc.value)]) { issues.push({ qid: node.question_id, message: label + ' has an "Other" value that duplicates a base choice' }); }
@@ -8794,8 +8829,17 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function issueFocusHandler(qid) {
     return function () { if (qid) { selectComponent(qid); } };
   }
-  function renderIssues() {
-    var issues = computeIssues();
+${inspector ? `  // A part that just came to stand open in a Fold-out is said at once, however it got there; Checks keeps the line.
+  var openInFold = null;
+  function sayOpenInFold(issues) {
+    var open = issues.filter(function (issue) { return issue.open_in_fold; });
+    var fresh = openInFold && open.filter(function (issue) { return openInFold.indexOf(issue.qid) === -1; })[0];
+    openInFold = open.map(function (issue) { return issue.qid; });
+    if (fresh) { showRefusal(fresh.message); }
+  }
+` : ""}  function renderIssues() {
+    var issues = computeIssues();${inspector ? `
+    if (typeof sayOpenInFold !== 'undefined') { sayOpenInFold(issues); }` : ""}
     var chip = document.querySelector('[data-studio-validation-chip]');
     if (chip) {
       chip.setAttribute('data-issue-count', String(issues.length));
@@ -10509,7 +10553,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       reopenAnchorEl = selEl;
       if (typeof keepReopenAnchor !== 'undefined') { keepReopenAnchor(); }
     }
-    if (typeof centerCanvasSelection !== 'undefined') { centerCanvasSelection(selAny, selectedQuestionId); }
+${inspector ? `    if (typeof showAddedQid !== 'undefined' && showAddedQid && selAny && showAddedQid === selectedQuestionId && selAny.scrollIntoView) {
+      showAddedQid = null;
+      selAny.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (typeof reopenAnchorEl !== 'undefined') { reopenAnchorEl = selAny; } // pictures above it may still load
+    }
+` : ""}    if (typeof centerCanvasSelection !== 'undefined') { centerCanvasSelection(selAny, selectedQuestionId); }
     // R2 P8 M6/R4: the canvas now paints the RESTING state, so a question a
     // dependency hides is not on it. Keep it reachable to AUTHOR — outside the
     // previewed surface (see updateCanvasHiddenList). typeof-guarded like
@@ -10999,7 +11048,9 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   }` : ""}
   // Set at boot when the link reopened a question: the first canvas paint
   // that shows it scrolls it into view (review m3).
-  var reopenScrollPending = false;
+  var reopenScrollPending = false;${inspector ? `
+  // A part that was just added is brought into view by the first canvas paint that shows it.
+  var showAddedQid = null;` : ""}
   // review 8 F8-3: that scroll runs on the first paint, but the frame's
   // pictures finish loading after it, and each one above the question pushed
   // the question down (on a phone, off the screen). Until the operator first
@@ -18454,7 +18505,12 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         var sref = findRef(selectedQuestionId);
         if (sref && !sref.parent) { gridAt = sref.index + 1; }
       }
-      list.splice(gridAt, 0, grid);
+${inspector ? `      if (gridAt === list.length) {
+        var endSlotOf = ${embedFn(endSlot)}, slot = endSlotOf(list, null, MAX_DEPTH - 1);
+        list = slot.list; gridAt = slot.index;
+      }
+      if (typeof showAddedQid !== 'undefined') { showAddedQid = focusQid; }
+` : ""}      list.splice(gridAt, 0, grid);
     }
     target.splice(at, 0, q1, q2);
     afterModelChange();
@@ -18830,7 +18886,17 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       ev.preventDefault();
       clearDropClasses();
       var el = ev.target && ev.target.closest ? ev.target.closest('[data-question-id]') : null;
-      if (!el || !canvasOwns(el)) { dropHint = { qid: null, mode: 'append' }; return; }
+      if (!el || !canvasOwns(el)) { dropHint = { qid: null, mode: 'append' }; ${inspector ? `
+        // Beside the parts the height of the mouse says where, below the last one too.
+        var root = ev.target && ev.target.ownerDocument, tops = [];
+        state.content.components.forEach(function (node) {
+          var drawn = root && root.querySelector && root.querySelector('[data-question-id="' + node.question_id + '"]');
+          var at = drawn && canvasOwns(drawn) && drawn.getBoundingClientRect();
+          if (at && at.height) { tops.push({ ref: node.question_id, row: node.layout && node.layout.row, middle: at.top + at.height / 2 }); }
+        });
+        var spot = (${embedFn(placeAtHeight)})(tops, ev.clientY);
+        if (spot) { dropHint = { qid: spot.ref, mode: spot.where }; }
+        ` : ""}return; }
       var qid = el.getAttribute('data-question-id');
       var type = el.getAttribute('data-component-type');
       var rect = el.getBoundingClientRect();
@@ -22157,8 +22223,28 @@ ${inspector ? "" : `
     }
     return node;
   }
-  function saveProblemFocusHandler(path) {
-    return function () {
+${inspector ? `  // Goes to the field a message is about: the part, its Content tab, the answer's row, and the cursor in the box.
+  function leadToField(qid, field) {
+    if (!qid) { return false; }
+    selectComponent(qid);
+    var at = String(field || '').match(/\\.(props\\.other\\.)?choices\\[(\\d+)\\](?:\\.(\\w+))?$/);
+    if (!at) { return false; }
+    inspectorApi.studio.openTab('content');
+    var entry = visibleInspectorEntry(), kind = at[1] ? 'other' : 'choice';
+    var row = entry && entry.querySelectorAll('[data-' + kind + '-row]')[Number(at[2])];
+    var box = row && (row.querySelector('[data-' + kind + '-field="' + (at[3] || 'label') + '"]') || row.querySelector('input'));
+    if (!box) { return false; }
+    for (var up = box; up; up = up.parentElement) { if (up.tagName === 'DETAILS') { up.open = true; } }
+    if (box.scrollIntoView) { box.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+    box.focus({ preventScroll: true });
+    return true;
+  }
+  inspectorApi.studio.leadToField = leadToField;
+` : ""}  function saveProblemFocusHandler(path) {
+    return function () {${inspector ? `
+      // A refused save names the fields as "content.components[…]…".
+      var part = componentByProblemPath(String(path).replace(/^content\\./, ''));
+      if (part && part.question_id && typeof leadToField !== 'undefined') { leadToField(part.question_id, path); return; }` : ""}
       var node = componentByProblemPath(path);
       if (node && node.question_id) { selectComponent(node.question_id); }
     };
@@ -22636,7 +22722,7 @@ ${inspector ? "" : `
   if (reopenScrollPending) {
     try { if (window.history && 'scrollRestoration' in window.history) { window.history.scrollRestoration = 'manual'; } } catch (eScroll) { /* keep the browser's */ }
     releaseReopenAnchorOnTouch(document);
-  }
+  }${inspector ? " else { releaseReopenAnchorOnTouch(document); }" : ""}
   selectComponent(reopenedSelectionId() || findDefaultSelectionId());
   // OWNER 2026-09-28 (open item 1, review F3): on a phone the canvas opens in
   // the Mobile preview; the 1280 desktop frame is mostly off a 375 screen.

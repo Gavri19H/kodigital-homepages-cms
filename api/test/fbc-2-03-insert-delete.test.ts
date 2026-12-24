@@ -137,7 +137,7 @@ describe("contract C11, L2-03 — part placement and selection shortcuts", () =>
     expect(group.children).not.toContain(end);
   });
 
-  it("remembers Inside across mounts, offers After for a leaf, and appends with no selection", () => {
+  it("remembers Inside across mounts, offers After for a leaf, and lands before the last button with no selection", () => {
     const storage = memoryStorage();
     const first = mount(groupSection, storage);
     const group = groupSection.content.components.find(part => part.type === "Stack")!;
@@ -156,7 +156,9 @@ describe("contract C11, L2-03 — part placement and selection shortcuts", () =>
     ui.studio.select(null);
     expect(ui.chip("inside").hidden).toBe(true);
     const end = ui.add("Text");
-    expect(ui.content().components.at(-1)).toBe(end);
+    // The order for R7-286: with nothing picked a part lands before the button that ends the screen, not behind it.
+    expect(ui.content().components.at(-1)!.type).toBe("ContinueButton");
+    expect(ui.content().components.at(-2)).toBe(end);
     ui.row(group).click();
     expect(ui.chip("inside").getAttribute("aria-pressed")).toBe("true");
   });
