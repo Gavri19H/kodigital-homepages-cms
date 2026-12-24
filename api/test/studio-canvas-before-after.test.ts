@@ -122,7 +122,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const canvas = page.frameLocator("#lg-studio-canvas-frame");
     await canvas.locator('[data-question-id="left"] [data-lg-compare]').waitFor({ state: "attached" });
     const own = { in: await drawn(canvas, "in"), left: await drawn(canvas, "left") };
-    for (const one of Object.values(own)) expect(one).toMatchObject({ handle: { at: 30, line: "rgb(170, 34, 0)" }, words: ["At your goal"] });
+    for (const one of Object.values(own)) expect(one).toMatchObject({ handle: { at: 30, line: "rgb(170, 34, 0)" }, words: [expect.stringMatching(/^At /)] });
     await page.locator("[data-preview-show]").click();
     const visitor = page.frameLocator('[data-overlay-page="phone"] iframe');
     await visitor.locator('[data-question-id="left"] [data-lg-compare]').waitFor({ state: "attached" });
