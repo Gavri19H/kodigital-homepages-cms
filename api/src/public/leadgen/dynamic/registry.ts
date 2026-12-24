@@ -131,6 +131,11 @@ export interface DynServerRuleEvaluator {
   value(fieldId: string, ctx: { answers: Record<string, unknown>; facts: Record<string, unknown> }): unknown;
 }
 
+/** Thrown by a copy step before anything is written: the whole copy is refused with this sentence. */
+export class DynCopyRefused extends Error {
+  constructor(message: string, readonly status: 409 | 503) { super(message); }
+}
+
 export interface DynCloneStep {
   lane: DynLane;
   name: string;

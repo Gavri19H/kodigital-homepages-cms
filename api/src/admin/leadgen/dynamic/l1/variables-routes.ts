@@ -1,4 +1,4 @@
-import { l1RuleFields, readL1Settings, variablesArea, type L1Settings } from "../../../../public/leadgen/dynamic/l1/area";
+import { L1ReadFailed, l1RuleFields, readL1Settings, readStoredL1, variablesArea, type L1Settings } from "../../../../public/leadgen/dynamic/l1/area";
 import type { quoteSections } from "../../../../public/leadgen/dynamic/l1/samples";
 import type { Units } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { dynReadyVariables, registerDynAdminRoute, type DynIssue } from "../../../../public/leadgen/dynamic/registry";
@@ -36,29 +36,8 @@ function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) 
   };
 }
 
-async function storedRow(db: D1Database, id: number) {
-  return db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-    .bind(id, variablesArea.area).first<{ json: string }>();
-}
-
-class ReadFailed extends Error {}
-
-/** The stored row for the editor, in ONE read: its bytes, which the revision is made of, and what they hold. Only a missing
- *  row or table means "nothing stored". An empty list in place of a read that failed, or of a record that can't be
- *  understood, would be saved over everything stored. (The visitor's page has its own forgiving reader, l1/area.ts.) */
-async function storedVariables(db: D1Database, id: number): Promise<{ json: string | null; settings: L1Settings | null }> {
-  let row: { json: string } | null;
-  try {
-    row = await storedRow(db, id);
-  } catch (error) {
-    if (!/no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i.test(String(error))) throw new ReadFailed(String(error));
-    row = null; // a database from before this table
-  }
-  if (!row) return { json: null, settings: { v: 1, calcs: [], timers: [], samples: {} } };
-  let settings: unknown = null;
-  try { settings = JSON.parse(row.json); } catch { /* said as unreadable */ }
-  return { json: row.json, settings: variablesArea.validate(settings).length ? null : settings as L1Settings };
-}
+/** Everything the editor reads goes through the strict reader (l1/area.ts), never the visitor page's forgiving one. */
+const storedVariables = readStoredL1;
 
 /** Says a failed read instead of answering with an empty list or a bare error. */
 function readOrSay(handler: (c: AdminContext, id: number) => Promise<Response>) {
@@ -66,7 +45,7 @@ function readOrSay(handler: (c: AdminContext, id: number) => Promise<Response>) 
     try {
       return await handler(c, id);
     } catch (error) {
-      if (!(error instanceof ReadFailed)) throw error;
+      if (!(error instanceof L1ReadFailed)) throw error;
       console.error("variables: the stored settings could not be read", error.message);
       return c.json({ error: "The stored values of this funnel can't be read right now. Nothing was changed. Try again in a moment." }, 503);
     }

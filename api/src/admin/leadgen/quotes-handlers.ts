@@ -27,7 +27,7 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { DynCopyRefused, dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
 import { funnelLooksOf, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -2451,8 +2451,14 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
       FROM leadgen_dyn_quote_settings WHERE quote_id = ?`).bind(newQuotePublicId, src.id));
   }
   if (toQuoteId !== null) {
-    for (const step of dynCloneSteps()) {
-      if (step.onQuoteCopy) statements.push(...await step.onQuoteCopy(c.env.DB, { fromQuoteId: src.id, toQuoteId, sectionIdMap }));
+    try {
+      for (const step of dynCloneSteps()) {
+        if (step.onQuoteCopy) statements.push(...await step.onQuoteCopy(c.env.DB, { fromQuoteId: src.id, toQuoteId, sectionIdMap }));
+      }
+    } catch (error) {
+      // Nothing is written yet: the whole copy is one batch below.
+      if (error instanceof DynCopyRefused) return c.json({ error: error.message }, error.status);
+      throw error;
     }
   }
 
