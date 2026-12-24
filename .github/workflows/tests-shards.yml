@@ -1,131 +1,57 @@
-name: Tests (shards)
-
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+name: Trial of one piece
+# Trial branch looks/ci/c-join5-1 only, never merged.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
-
+    branches: ['looks/ci/c-join5-1']
 permissions:
   contents: read
-
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/36
+  types:
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 20
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+  trial:
+    name: Trial (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { LOOKS_BASE: '904d8b8855d4ed95018aa87c780f62c72e1ac4c3' }
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
-    defaults:
-      run:
-        working-directory: api
+        include:
+          - part: red
+            run: 'test/dyn-look-c1-line-own-values.test.ts test/studio-canvas-before-after.test.ts test/studio-preview-card-picture.test.ts'
+            product: '355fffc05138bddaf22fa78a2ee6b2d3f68e3706'
+          - part: plain1
+            run: 'test/dyn-look-p01-shadow-release1.test.ts test/r6-P05-highlight.test.ts test/dyn-look-p01-frame-conflict.test.ts test/dyn-r7-k9-frame.test.ts test/dyn-look-s4-sc19-variant.test.ts test/leadgen-p8-b3-funnel-identity.test.ts test/r1-order-section-settings.test.ts test/fbc-9b-10-build-checklist.test.ts test/dyn-look-p01-set-space.test.ts test/dyn-look-p01-exclusive-levels.test.ts test/fbc-8b-22-templates-preview-live.test.ts test/dyn-look-publish-paused.test.ts test/fbc-2-13-play-timing.test.ts test/r6-M08-finish-events-routing.test.ts test/r6-P15-values.test.ts test/dyn-look-p01-b2b-r6.test.ts test/dyn-look-l1-extras.test.ts test/r6-M04-height.test.ts test/fbc-1-20-popup-rules.test.ts test/fbc-10-25-bind.test.ts test/fbc-10-popup-receiver.test.ts test/fbc-10-06-shared-overlap.test.ts test/fbc-10-17-publish-routing.test.ts test/fbc-2-17-popup-never-page.test.ts test/dyn-l7-condition.test.ts test/dyn-look-v2-text-scale.test.ts test/fbc-2-03-insert-delete.test.ts test/leadgen-quotes-ui.test.ts test/dyn-f-copy.test.ts test/fbc-9a-offers-closer.test.ts test/fbc-8b-14-theme-library.test.ts test/fbc-9a-36-bind-plan-cards.test.ts test/fbc-2-08-popup-group.test.ts test/dyn-l7-clone.test.ts test/r6-FG-finish.test.ts test/dyn-look-preview-smoke.test.ts test/fbc-10-16-popups-branding.test.ts test/int-f10-noop-area-save.test.ts test/fbc-1-27-preflight-rows.test.ts test/dyn-look-s6-apply.test.ts test/dyn-l12-area.test.ts test/dyn-look-b5-older-funnel-named.test.ts test/dyn-look-s4-sc19-marker.test.ts test/dyn-g-r4-popup-show-when.test.ts test/fbc-1-21-unknown-values.test.ts test/dyn-g-r9-list-formats.test.ts test/dyn-l1-server.test.ts test/dyn-f-detached-lifecycle.test.ts test/fbc-10-42-popup-rule-link.test.ts test/leadgen-rework-themes-ui.test.ts test/admin-domains.test.ts test/admin-provision-status.test.ts test/domains-actions.test.ts test/dyn-g-c-picture.test.ts test/dyn-header-untouched-save.test.ts test/dyn-look-b1-five-groups.test.ts test/dyn-look-b5-undo-section.test.ts test/dyn-look-c-every-part-known.test.ts test/dyn-look-c1-choice-leaves-nothing.test.ts test/dyn-look-c1-copy-route.test.ts test/dyn-look-c1-five-groups-ink.test.ts test/dyn-look-c1-setting-first.test.ts test/dyn-look-goal-r1-x.test.ts test/dyn-look-n4-draw4-visibility.test.ts test/dyn-look-p01-b2b-2xx.test.ts test/dyn-look-p01-readback-unmatched.test.ts test/dyn-look-s9-picture-slot.test.ts test/dyn-look-t3-reader.test.ts test/dyn-look-v2-companion-projection.test.ts test/dyn-look-v2-factor.test.ts test/dyn-popup-name.test.ts test/dyn-section-usage-words.test.ts test/fbc-5a-06b-unit-links.test.ts test/fbc-6a-16-columns-divider.test.ts test/fbc-9a-17a-after-payment.test.ts test/fbc-9a-33-renewal-line.test.ts test/fix-x8-release-blockers.test.ts test/full-fe-play-samples.test.ts test/leadgen-card-image-media-url.test.ts test/leadgen-p3-saved-template-footer.test.ts test/leadgen-preview-modes.test.ts test/leadgen-v31-primitives.test.ts test/public-routes.test.ts test/site-provisioning-dry-run.test.ts test/dyn-f-quote-tabs.test.ts test/fbc-6b-31-crop-library.test.ts test/dyn-g-f2-ab-names.test.ts test/dyn-look-s7-custom-pixel-editor.test.ts test/full-fc-exit-offer-popup-store.test.ts test/r6-P01-picture-set-recipe.test.ts test/dyn-look-sc14-strict.test.ts test/fbc-1-exit-offer-addressing.test.ts test/fbc-5b-07-calc-kinds.test.ts test/dyn-g-f-screens.test.ts test/dyn-l1-calc-editor.test.ts test/fbc-2-02-add-part-search.test.ts test/full-fn-native-hosts.test.ts test/r6-P05-picture-runtime.test.ts test/dyn-l3-compare.test.ts test/dyn-look-sc13-answer-gaps.test.ts test/dyn-look-v2-markup-preview.test.ts test/fbc-5b-16-align-blocked.test.ts test/leadgen-frame-serve.test.ts test/admin-settings.test.ts test/cms14-prior-pack.test.ts test/dyn-g-f1-show-when.test.ts test/dyn-g-t1-checkout.test.ts test/dyn-look-p01-canvas-motion.test.ts test/dyn-look-s5-sc19-progress.test.ts test/dyn-look-sc14-save.test.ts test/dyn-look-v2-placement.test.ts test/leadgen-p8-s42-templates-truth.test.ts test/dyn-g-w2-checkout-preview.test.ts test/dyn-look-part-packs.test.ts test/dyn-look-sc14-media.test.ts test/fbc-5b-14-no-specific-date.test.ts test/fbc-5b-30-timer-kinds.test.ts test/fbc-8a-16-funnel-shape.test.ts test/leadgen-preview-runtime-parity-v25.test.ts test/admin-sites-create.test.ts test/cms14-e2e.test.ts test/dyn-l1-if-editor.test.ts test/dyn-l12-tab.test.ts test/dyn-look-c1-kind-group.test.ts test/dyn-look-hydrate.test.ts test/dyn-look-place-canvas.test.ts test/dyn-look-sc14-inverse.test.ts test/dyn-look-t3-widths.test.ts test/dyn-look-v2-motion-writers.test.ts test/edge-purge-sites.test.ts test/fbc-5a-06a-pick-motion.test.ts test/fbc-5b-02-same-screen.test.ts test/fbc-5b-11b-valid-answers.test.ts test/fbc-5b-17-email-typo.test.ts test/fbc-5b-20-name-boxes.test.ts test/fbc-5b-22-live-line.test.ts test/fbc-6a-06-full-width.test.ts test/fbc-6b-19-picture-crop.test.ts test/fbc-8b-41-copy-ask-all-drops.test.ts test/fbc-9a-18-dark-phone.test.ts test/fbc-9a-21-motion.test.ts test/fbc-9a-23a-wallet-position.test.ts test/full-fc-v2-canvas-plans.test.ts test/leadgen-p8-m6-canvas-parity.test.ts test/leadgen-rework-content-migrations.test.ts test/provisioning-async.test.ts test/provisioning-resume.test.ts test/r6-P10-canvas.test.ts test/site-provisioning-run-to-completion.test.ts test/site-status-semantics.test.ts'
+          - part: plain2
+            run: 'test/dyn-look-i2-engine.test.ts test/dyn-look-p01-shadow-reset-clean.test.ts test/dyn-look-p01-shadow-mark.test.ts test/dyn-r7-x1-preview.test.ts test/r6-P09-editor.test.ts test/dyn-look-i4-four-places.test.ts test/dyn-look-p01-b2b-r7.test.ts test/dyn-look-i2-writers.test.ts test/dyn-look-s9-custom-css.test.ts test/w3-picture-columns.test.ts test/fbc-10-29-flow-settings.test.ts test/p07-deleted-field-check.test.ts test/fbc-1-28-check-panel.test.ts test/fbc-10-08-harness.test.ts test/r6-P14-registration.test.ts test/r6-M05-width.test.ts test/fb3-visuals.test.ts test/fbc-9a-39-checkout-widgets.test.ts test/dyn-look-shadow-old-numbers.test.ts test/p07-draft-block-refused.test.ts test/dyn-g-g3-theme-copy-confirm.test.ts test/dyn-look-p01-small-rows.test.ts test/fbc-10-45-publish-bind.test.ts test/fbc-2-12-rename-answers-mode.test.ts test/fbc-6b-07-set-ui.test.ts test/sites-gaming-activity.test.ts test/fbc-1-13-traps.test.ts test/fbc-1-23-email-before-checkout.test.ts test/fbc-6b-04-ai-first.test.ts test/w2b-controls.test.ts test/fbc-9b-26-popup-rows-copy.test.ts test/dyn-look-b6-destinations.test.ts test/dyn-l12-routes.test.ts test/dyn-look-b4-read-back.test.ts test/dyn-l1-routes.test.ts test/fbc-9b-29-bind-connections.test.ts test/dyn-l9-inspector.test.ts test/dyn-look-sc14-nonlist.test.ts test/fbc-9b-06-google-ids.test.ts test/fbc-1-19-check-rows.test.ts test/leadgen-rules-or-across-questions.test.ts test/r1-tm-timer-scratch-editor.test.ts test/dyn-look-engine-marker.test.ts test/fbc-10-02-funnel-words.test.ts test/dyn-look-p01-step-weight.test.ts test/leadgen-quote-builder-ui.test.ts test/dyn-l1-area.test.ts test/fbc-10-15-library-used.test.ts test/fbc-1-24-timer-readable.test.ts test/fbc-8b-13-header-extras.test.ts test/r6-P06-values-preview.test.ts test/admin-no-store.test.ts test/admin-purge-cache.test.ts test/dyn-copy-read-error.test.ts test/dyn-g-t12-walkfit.test.ts test/dyn-l1-read-errors.test.ts test/dyn-look-b5-styling-box-save.test.ts test/dyn-look-c-empty-pictures-parts.test.ts test/dyn-look-c-play-held-answers.test.ts test/dyn-look-c1-copy-first-save.test.ts test/dyn-look-c1-five-groups-ink-browser.test.ts test/dyn-look-c1-line-start-panel.test.ts test/dyn-look-c1-steps-note.test.ts test/dyn-look-hydrate-play.test.ts test/dyn-look-n4-elements6-roles.test.ts test/dyn-look-p01-readback-partial.test.ts test/dyn-look-s5-frame-elements.test.ts test/dyn-look-sc14-items.test.ts test/dyn-look-v2-binding-paths.test.ts test/dyn-look-v2-companion-save.test.ts test/dyn-look-v2-responsive.test.ts test/dyn-preview-save-sentence.test.ts test/fbc-10-44-untouched-saves.test.ts test/fbc-6a-07-sticky-footer.test.ts test/fbc-6a-22-legal-pin-cover-pattern.test.ts test/fbc-9a-19-legal-messages.test.ts test/fix-x4-reachable.test.ts test/fix-z3-release-blockers.test.ts test/inspector-engine-ext-studio-records.test.ts test/leadgen-element-j-r2.test.ts test/leadgen-p8-b4-themes-canvas.test.ts test/leadgen-theme-px-axes.test.ts test/public-change-cited-lines.test.ts test/r6-P05-picture.test.ts test/studio-end-slot.test.ts test/dyn-l4-button-admin.test.ts test/fbc-1-26-payment-ids.test.ts test/leadgen-p2-fixfirst-r2.test.ts test/dyn-look-b2-precedence.test.ts test/edge-route-sweep.test.ts test/r6-P01-fields.test.ts test/dyn-look-place-page.test.ts test/dyn-look-sc22-yesno-evidence.test.ts test/fbc-4-11-trust-tile.test.ts test/fbc-6b-17-legal-links.test.ts test/dyn-look-b6-one-value-two-rows.test.ts test/fbc-9a-14-timed-list-server.test.ts test/leadgen-section-preview-frame.test.ts test/dyn-g-f-revision.test.ts test/dyn-i-popup-pickers.test.ts test/dyn-look-b5-emptied-group.test.ts test/dyn-look-sc19-frame.test.ts test/dyn-w2h-flow-offboard-rows.test.ts test/fbc-9b-14b-funnel-rules-link.test.ts test/leadgen-p3a-pages.test.ts test/dyn-f-config.test.ts test/dyn-g-r1-calc-cap.test.ts test/dyn-l9-model.test.ts test/dyn-look-p05-oldside.test.ts test/dyn-look-sc14-placement.test.ts test/dyn-look-shadow-step-none.test.ts test/fbc-9a-34-tap-and-timer-end.test.ts test/leadgen-parity.test.ts test/dyn-look-b1-header-off.test.ts test/dyn-look-s5-sc19-row.test.ts test/fbc-5a-10-valid-message.test.ts test/fbc-5b-15-date-order.test.ts test/fbc-5b-31-zip-town.test.ts test/leadgen-p8-b5-board.test.ts test/r6-P01-fields-size.test.ts test/agent-knowledge.test.ts test/dyn-g-r4f-fixes.test.ts test/dyn-l1-tab.test.ts test/dyn-look-c1-height-dragged.test.ts test/dyn-look-empty-option.test.ts test/dyn-look-n4-draw3-css.test.ts test/dyn-look-q11b-proof.test.ts test/dyn-look-stored-part-marker.test.ts test/dyn-look-v2-box-size.test.ts test/dyn-look-v2-states.test.ts test/fbc-10-38-preview-match-live.test.ts test/fbc-5a-11-switch.test.ts test/fbc-5b-04-unknown-codes.test.ts test/fbc-5b-12-required-message.test.ts test/fbc-5b-19-text-box-letters.test.ts test/fbc-5b-21-live-line-look.test.ts test/fbc-5b-25-picture-tap.test.ts test/fbc-6b-16-iconlist-part.test.ts test/fbc-6b-20-picture-fit-answer.test.ts test/fbc-9a-17b-pay-look.test.ts test/fbc-9a-20-messages-pay-button.test.ts test/fbc-9a-22-summary.test.ts test/fbc-9a-27-exit-price-line.test.ts test/leadgen-p8-m2-role-usedby.test.ts test/leadgen-r3b-consumption.test.ts test/leadgen-themes-threepane-r2.test.ts test/provisioning-no-outbound.test.ts test/provisioning-runner.test.ts test/site-delete.test.ts test/site-provisioning-runner.test.ts'
+          - part: screens1
+            run: 'test/dyn-look-b5-typed-title.test.ts test/dyn-look-b5-apply-undo.test.ts test/dyn-look-c-play-sample-kinds.test.ts test/dyn-look-b5-ways-on.test.ts test/studio-canvas-before-after.test.ts test/dyn-look-p05-text-own-values.test.ts test/dyn-look-b1-header-off-page.test.ts test/dyn-look-b5-medium-beside-exact.test.ts test/dyn-look-p01-save-where-edited.test.ts test/dyn-look-b6-destinations-page.test.ts test/dyn-look-b1-card-unset.test.ts test/dyn-look-p01-join-shadow-cursor.test.ts test/leadgen-p8-n-theme-ui.test.ts test/leadgen-r6-seams.test.ts test/dyn-look-n4-roots-edge.test.ts'
+          - part: screens2
+            run: 'test/dyn-look-p05-press-readback.test.ts test/studio-empty-answer-and-fold.test.ts test/p07-last-typed-is-stored.test.ts test/studio-preview-card-picture.test.ts test/dyn-look-c1-line-own-values.test.ts test/dyn-look-c1-copy-first-save-browser.test.ts test/dyn-r7-catalogue-actions.test.ts test/dyn-look-b1-kept-choice.test.ts test/dyn-look-c-empty-pictures.test.ts test/dyn-look-b4-panel-look.test.ts test/dyn-look-c-theme-preview-looks.test.ts test/dyn-look-p01-save-callers.test.ts test/dyn-look-b6-progress-phone.test.ts test/dyn-look-p05-elsewhere.test.ts test/dyn-look-goal-e-empty-title.test.ts'
+          - part: screens3
+            run: 'test/dyn-look-b6-ab-tab.test.ts test/studio-new-part-place.test.ts test/dyn-r7-livefix-14.test.ts test/dyn-look-p05-moved-in.test.ts test/dyn-quote-board-header.test.ts test/dyn-look-p05-generator.test.ts test/dyn-look-c-play-frame-areas.test.ts test/dyn-quote-tab-areas.test.ts test/dyn-look-b1-looks-cursor.test.ts test/dyn-look-p01-b2b-r5.test.ts test/dyn-r7-catalogue-studio.test.ts test/dyn-r7-live-render.test.ts test/dyn-look-l1-css.test.ts'
+          - part: long1
+            run: 'test/dyn-look-p05-own-beats-look.test.ts'
+          - part: long2
+            run: 'test/dyn-look-i5-parity.test.ts test/dyn-look-p05-asold-planted.test.ts'
+
+    defaults: { run: { working-directory: api } }
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: bash scripts/ci/install-browser.sh
-
-      - name: Tests (shard ${{ matrix.shard }}/36)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-36
-          mkdir -p .vitest-reports
-          code=0
-          # Parts 1 to 33: packed by measured seconds, two files at a time (four gave the browser files time-outs and saved 1.6 of 25 minutes, run 51602442746). Parts 34 to 36: files that touch the source folder, one by one.
-          # A long file comes as pieces, "test/x.test.ts#2/3". Vitest gets the file name, piece-runner.mjs the piece (TEST_PIECES).
-          if [ "${{ matrix.shard }}" -gt 33 ]; then part=alone$((${{ matrix.shard }} - 33)); workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
-          node scripts/ci/pack.mjs "$part" 33 > /tmp/files.txt
-          cp /tmp/files.txt "$report.files"
-          mapfile -t files < /tmp/files.txt
-          test "${#files[@]}" -gt 0
-          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]%%#*}" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: |
-          node scripts/ci/pack.mjs check 33
-          node scripts/ci/known-red.mjs
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git cat-file -e "$LOOKS_BASE^{commit}" || git fetch -q origin "$LOOKS_BASE"
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - if: matrix.product
+        run: git checkout -q ${{ matrix.product }} -- src
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run ${{ matrix.run }} --reporter=verbose
