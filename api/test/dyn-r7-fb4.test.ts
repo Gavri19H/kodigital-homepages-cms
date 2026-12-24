@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { chromium, type Browser, type Page } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
@@ -39,7 +40,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       keys: [...store.keys()].filter(name => name.startsWith(prefix ?? "")).map(name => ({ name })),
       list_complete: true, cacheStatus: null,
     });
-    browser = await chromium.launch({ args: ["--single-process"] });
+    browser = await chromium.launch({ args: browserArgs });
     page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));

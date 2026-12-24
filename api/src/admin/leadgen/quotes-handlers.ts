@@ -28,7 +28,7 @@
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
-import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/index";
+import { funnelLooksOf, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
@@ -6261,8 +6261,9 @@ export function renderComposedVariantPreview(
   const framePacks = registeredFrameProgressStyle(plainComposition?.frame.progress?.style)?.packs ?? [];
   const page = { themeDyn: input.themeRecord?.dyn, framePacks: framePacks.length, headerEnabled: !!plainComposition?.frame.header.enabled };
   const storedFrame = frameSource.frame_config_json;
-  const looks = { saved: input.themeRecord?.looks, funnel: funnelLooksWithOldFields(funnelLooksOf(frameSource.theme_json),
-    input.themeRecord?.looks, frameSource.theme_json, storedFrame) };
+  const funnelTheme = parseJsonColumn(frameSource.theme_json ?? null);
+  const looks = { saved: input.themeRecord?.looks, theme: input.themeRecord, funnelTheme,
+    funnel: funnelLooksWithOldFields(funnelLooksOf(funnelTheme), input.themeRecord?.looks, funnelTheme, storedFrame) };
   const header = input.header && sectionsWithOldLooks({ sections: input.header }, looks).sections;
   // The visitor projection removes the header setting (including empty dyn parents)
   // and publishes only the detached parts on a page already using the newer engine.
@@ -6307,7 +6308,7 @@ export function renderComposedVariantPreview(
   // the saved looks, the dimmed Continue, the flat phone background and the sticky-area columns are drawn there.
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) +
     dynamicPageCss(liveConfig, input.themeRecord ?? null, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-      dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, !!(looks.saved || looks.funnel)) + stuckLayoutResetCss(design.breakpoints),
+      dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints),
       funnelOwnDyn(frameSource.theme_json), effectiveDesign, looks, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");

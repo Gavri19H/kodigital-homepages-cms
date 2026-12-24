@@ -1,5 +1,5 @@
 // S2-B2 (spec-fix1 R-a; draw-api §3 "part > funnel's own > saved theme"): an existing control's OLD field still draws
-// through today's code, under the look sheet. Where another level stores a NEW key for the same role and key, that
+// through today's code, under the look sheet. Where another level stores the same key or a partner on that role, that
 // level's sheet would win over the old field. So, in memory only (never stored), the old field's value is read into its
 // own level's look for exactly those keys: a part's old field into node.look, the funnel's (frame config, theme_json
 // dyn) into the funnel's own looks; the look sheet then draws it at its level's precedence. Read through the one walk
@@ -9,7 +9,7 @@ import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
 import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
-import { effectiveLook, lookSources, oldFieldOf, rowRoles, type StoredLooks } from "./project";
+import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, rowRoles, type StoredLooks } from "./project";
 import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
 import { funnelLooksOf, mergeThemeLooks } from "./css";
 import { looklessChoice, partLookRows, shownField } from "./write-through";
@@ -19,10 +19,15 @@ const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !
 const stores = (looks: Looks | undefined, role: string, key: string) => isObj(looks?.[role]) && looks![role]![key] !== undefined;
 
 /** `own` (a level's stored looks) with every key whose effective value comes from an old field at `level` and that one
- *  of `others` stores; the same object when there is none. */
+ *  of `others` stores or excludes; the same object when there is none. */
 function liftOldFields(own: Looks | undefined, level: LookScope, others: readonly (Looks | undefined)[],
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
   let out = own;
+  const competes = (role: string, key: string) => {
+    const keys = [key, ...exclusivePartners(key)];
+    return !keys.some(k => stores(own, role, k) && !validateLook({ [role]: { [k]: own![role]![k] } }, level).length)
+      && others.some(o => keys.some(k => stores(o, role, k)));
+  };
   // Exact size stays in text_look on save. Only lift it for the role renderTextBlock draws
   // when a shared size would override the inline style. Other TextBlock entries have their own bindings.
   const node = src.old?.part?.node;
@@ -31,11 +36,10 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
     const size = isObj(dyn) && isObj(dyn.text_look) ? dyn.text_look.size_px : undefined;
     const role = kind === "body" ? "body_text" : kind === "helper" ? "helper_text"
       : kind === "category_label" ? "chip" : "headline";
-    if (isTextSizePx(size) && others.some(o => stores(o, role, "text.size"))
+    if (isTextSizePx(size) && competes(role, "text.size")
       && lookEntryOf(PART_LOOK_TYPES, node) === "part-text") {
-      const validSize = (v: unknown) => v !== undefined && !validateLook({ [role]: { "text.size": v } }, level).length;
       const current = isObj(own?.[role]) ? own[role] : undefined;
-      if (validSize(size) && !validSize(current?.["text.size"])) {
+      if (!validateLook({ [role]: { "text.size": size } }, level).length) {
         out = { ...own, [role]: { ...current, "text.size": size } };
       }
     }
@@ -45,7 +49,7 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
     const full: StoredLooks = { ...src, rows };
     const sources = lookSources(role, full);
     const lifted = Object.keys(sources).filter(k => sources[k]!.from === "old" && sources[k]!.level === level
-      && others.some(o => stores(o, role, k)));
+      && competes(role, k));
     if (!lifted.length) continue;
     const values = effectiveLook(role, full);
     out = { ...out, [role]: { ...(isObj(out?.[role]) ? out![role] : {}),
