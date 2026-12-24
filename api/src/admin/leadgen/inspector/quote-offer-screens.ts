@@ -510,7 +510,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     popupRules = [];
     var id = editorRoot.getAttribute('data-quote-id');
     fetch('/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (res) {
-      return res.ok ? res.json() : { rules: [] };
+      if (!res.ok) throw new Error();
+      return res.json();
     }).then(function (body) {
       var names = {};
       (body.popups || []).forEach(function (item) { names[item.section_public_id] = item.name; });
@@ -522,7 +523,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       });
       select.disabled = !popupRules.length;
       if (popupRules.length && popupRule === null) { popupRule = 0; select.value = '0'; openPopupRule(); }
-    }, function () { popupRules = null; });
+    }).catch(function () {
+      popupRules = null;
+      select.textContent = '';
+      select.appendChild(make('option', { value: '' }, 'The pop-up rules could not be read'));
+    });
   }
   var popupNav = document.querySelector('[data-insp-screens]');
   if (popupNav) popupNav.addEventListener('click', function (event) {
