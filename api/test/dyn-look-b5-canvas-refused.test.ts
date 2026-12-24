@@ -1,39 +1,95 @@
-// B5, reader's must-fix on ad7bdb66 (24 December): an edit the save would refuse must not take the drawing down. The canvas draws the
-// draft as the editor sent it. By request, no browser.
+// B5, the readers' findings on ad7bdb66 (24 December; S0, REQUESTS 4075), by request, no browser:
+// (a) an edit the look can't hold must take neither the drawing nor the save down;
+// (b) a pick that shuts out another stored setting (Width beside Exact width) is drawn before the save as after it;
+// (c) the chart is redrawn from the same draft as the canvas around it.
 import { afterAll, beforeAll, expect, it } from "vitest";
-import type { SqliteDb } from "./helpers/x06-a2-sqlite";
+import admin from "../src/admin/router";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
-import { call } from "./helpers/x06-a2-sqlite";
+import { call, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
+type Obj = Record<string, any>;
 const URL_A = "/api/admin/leadgen/sections/" + SEC.a;
 let db: SqliteDb;
 beforeAll(async () => { db = seed(); await markNewerEngine(db, FUNNEL); });
 afterAll(() => { db?.close(); });
 
-const chart = (colour: string, name = "First bar") => ({ type: "Visual", question_id: "q_bars", props: { kind: "bars", fill: { mode: "value", seconds: 1, show: "none", curve: "slows_end" },
-  bars: { direction: "up", shares: false, items: [{ label: name, value: { num: 50 }, colour }, { label: "Second bar", value: { num: 30 }, colour: "own_00aa00" }], look: "segments",
+const chart = (qid: string): Obj => ({ type: "Visual", question_id: qid, props: { kind: "bars", fill: { mode: "value", seconds: 1, show: "none", curve: "slows_end" },
+  bars: { direction: "up", shares: false, items: [{ label: "First bar", value: { num: 50 }, colour: "own_cc0000" }, { label: "Second bar", value: { num: 30 }, colour: "own_00aa00" }], look: "segments",
     segments: { count: 9, gap_px: 12, corner_px: 10 }, value_position: "inside_bar", icon: "plain", tick: true },
   dyn: { chart: { bar_colour: "per_bar" } } } });
 const next = { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } };
-const draw = (content: unknown) => call(db, "POST", "/api/admin/leadgen/sections/preview", {
-  content_json: JSON.stringify(content), viewport: "mobile", picture_editor: true, section_public_id: SEC.a, look_read_back: true });
+const save = async (content: Obj) => {
+  const res = await admin.request(URL_A, { method: "PATCH", headers: { "Content-Type": "application/json", "X-Lg-Look-Read-Back": "1" },
+    body: JSON.stringify({ content_json: content }) }, env(db));
+  return { status: res.status, text: await res.text() };
+};
+/** Stores the parts and gives the section back as the editor is given it. */
+const opened = async (parts?: Obj[]): Promise<Obj> => {
+  if (parts) {
+    const saved = await call(db, "PATCH", URL_A, { content_json: { components: [...parts, next] } });
+    expect(saved.status, JSON.stringify(saved.json).slice(0, 600)).toBe(200);
+  }
+  const { content_json: content } = (await call(db, "GET", URL_A + "?look_view=1")).json as Obj;
+  return typeof content === "string" ? JSON.parse(content) : content;
+};
+const draw = async (content: Obj, more: Obj = {}): Promise<Obj> => {
+  const res = await call(db, "POST", "/api/admin/leadgen/sections/preview", {
+    content_json: JSON.stringify(content), viewport: "mobile", picture_editor: true, section_public_id: SEC.a, look_read_back: true, ...more });
+  expect(res.status, JSON.stringify(res.json).slice(0, 400)).toBe(200);
+  return (res.json as Obj).preview;
+};
+/** What the chart's own script is given to draw. */
+const bars = async (content: Obj): Promise<Obj> => {
+  const { events_html } = await draw(content, { runtime: true });
+  const config = JSON.parse(/<script[^>]*id="lg-config"[^>]*>([\s\S]*?)<\/script>/.exec(events_html)![1]!);
+  const part = config.sections[0].components.find((c: Obj) => c.type === "Visual");
+  return { items: part.props.bars.items.map((bar: Obj) => bar.colour), mode: part.props.dyn?.chart?.bar_colour ?? part.dyn?.chart?.bar_colour, look: part.look };
+};
 
-it("a bar's colour typed halfway: the chart is still drawn, with the rest of the draft", async () => {
-  const saved = await call(db, "PATCH", URL_A, { content_json: { components: [chart("own_cc0000"), next] } });
-  expect(saved.status, JSON.stringify(saved.json).slice(0, 600)).toBe(200);
-  const got = (await call(db, "GET", URL_A + "?look_view=1")).json as any;
-  const draft = typeof got.content_json === "string" ? JSON.parse(got.content_json) : got.content_json;
+it("(a) a bar's colour typed halfway: the chart is still drawn, and the save names the field", async () => {
+  const draft = await opened([chart("q_half")]);
   const part = draft.components[0];
   expect(part.look?.chart_drawing, "the colours are stored as a look, or this case says nothing").toBeTruthy();
-  expect(part.props.bars.items[0].colour, "the panel is given the colour").toBe("own_cc0000");
-  expect((await draw(draft)).status).toBe(200);
-
   part.props.bars.items[0].colour = "own_cc";
   draft.components[1].props.label = "New name";
-  const reply = await draw(draft);
-  expect(reply.status, JSON.stringify(reply.json).slice(0, 300)).toBe(200);
-  const { html } = (reply.json as any).preview;
-  expect(html, "the chart's own box; its bars are drawn by the page's script").toContain('data-lg-dyn-id="q_bars"');
+  const { html } = await draw(draft);
+  expect(html, "the chart's own box; its bars are drawn by the page's script").toContain('data-lg-dyn-id="q_half"');
   expect(html).toContain("New name");
+  const refused = await save(draft);
+  expect([refused.status, refused.text]).toEqual([400, expect.stringContaining("content.components[0].props.bars.items[0].colour")]);
 });
+
+it.each([["One colour", "one"], ["By position", "position"], ["the default", undefined]])(
+  "(a) a new colour for bar 1, then %s: saved, and drawn before the save as after it", async (_name, mode) => {
+    const draft = await opened([chart("q_" + mode)]);
+    const { props } = draft.components[0];
+    props.bars.items[0].colour = "own_0000ff";
+    if (mode) props.dyn.chart.bar_colour = mode; else delete props.dyn.chart.bar_colour;
+    const before = await bars(draft), saved = await save(draft);
+    expect(saved.status, saved.text.slice(0, 300)).toBe(200);
+    const after = await opened();
+    expect(before).toEqual(await bars(after));
+    expect(before.mode).toBe(mode);
+    expect(before.items[0], "the new colour").toBe("own_0000ff");
+  });
+
+const card = (qid: string, props: Obj): Obj => ({ type: "CardPanel", question_id: qid, props, children: [{ type: "TextBlock", question_id: qid + "_t", props: { text: "In the card" } }] });
+const pair: [string, Obj, (p: Obj) => void][] = [
+  ["Exact width 300, then Width Small", { dyn: { card_detail: { width_px: 300 } } }, p => { p.width = "s"; }],
+  ["Width Small, then Exact width 300", { width: "s" }, p => { p.dyn = { ...p.dyn, card_detail: { ...p.dyn?.card_detail, width_px: 300 } }; }],
+];
+it.each(pair.flatMap(([name, props, press]) => [false, true].map(inGroup => ({ name, props, press, inGroup }))))(
+  "(b) a card, $name (in a group: $inGroup): drawn before the save as after it", async ({ props, press, inGroup }) => {
+    const one = card("q_card" + (inGroup ? "_in" : "_own"), structuredClone(props));
+    const draft = await opened([inGroup ? { type: "Stack", question_id: "q_group", props: {}, children: [one] } : one]);
+    const part = inGroup ? draft.components[0].children[0] : draft.components[0];
+    expect(part.look, "stored as a look, or this case says nothing").toBeTruthy();
+    const stored = await draw(draft);
+    press(part.props);
+    const before = await draw(draft), saved = await save(draft);
+    expect(saved.status, saved.text.slice(0, 300)).toBe(200);
+    const after = await draw(await opened());
+    expect([before.html, before.css]).toEqual([after.html, after.css]);
+    expect([after.html, after.css], "the change is seen").not.toEqual([stored.html, stored.css]);
+  });

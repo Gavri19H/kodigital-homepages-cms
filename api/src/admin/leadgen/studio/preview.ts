@@ -486,6 +486,7 @@ export const module = {
             viewport: viewport, headline: body.headline, subheadline: body.subheadline,
             studio_canvas: true, studio_funnel: picker.value, studio_variant: variant.value, studio_answers: body.studio_answers };
           // The chart pack reads Visuals from the helper document's :root.
+          if (body.look_read_back) canvas.chartRequest.look_read_back = true;
           if (body.frame_context) canvas.chartRequest.theme_from = body.frame_context;
           return reply;
         });

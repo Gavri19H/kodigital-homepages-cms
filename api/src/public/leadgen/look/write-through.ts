@@ -448,11 +448,12 @@ function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): bo
 }
 
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
- *  them); the same object when no edit could be planned. A refused number stays in its old field, where the save's own
- *  check names it. */
+ *  them); the same object when no edit could be planned. A refused number or bar colour stays in its old field, where
+ *  the save's own check names it. A bar's own colour is only taken while "A colour per bar" is on, so those edits are
+ *  tried before the mode changes too. */
 export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: readonly MapRow[] = MAP_ROWS): Obj {
   let out = content;
-  for (const edit of edits) {
+  for (const edit of [...edits.filter(e => e.selector?.row !== undefined), ...edits]) {
     const { row, value, nodePath, selector, editedRun, prune } = edit;
     if (refusedNumber(out, edit)) continue;
     if (prune && nodePath) {
@@ -466,7 +467,7 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
       { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
-    if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
+    if (!requests && selector?.row !== undefined) continue;
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
     if (body && Object.keys(body).length === 1 && isObj(body.content_json)) out = body.content_json;

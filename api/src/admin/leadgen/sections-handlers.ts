@@ -122,8 +122,6 @@ import { decideEngine, readEngineMarker, type Engine } from "../../public/leadge
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
-import { rowRoles } from "../../public/leadgen/look/project";
-import { rowKeys } from "../../public/leadgen/look/save";
 import { partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
@@ -1629,14 +1627,13 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
 }
 
-/** `draft`, the editor's unsaved view of `stored`, with each setting its part already stores as a look written there, as a save does. A
- *  setting the part has no look for keeps its old field: nothing competes with it. `resets`: as in writeLooksThrough. */
+/** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
+ *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
 function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean): Record<string, unknown> {
-  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ row, nodePath }) => {
+  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath }) => {
     let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
     for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }
-    const look = node?.["look"] as Record<string, Record<string, unknown>> | undefined;
-    return look && rowRoles(row).some(role => rowKeys(row, role).some(key => look[role]?.[key] !== undefined));
+    return isRecord(node?.["look"]);
   });
   return writePartEdits(partWithoutEchoes(stored, draft), edits);
 }
@@ -2949,7 +2946,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const inspector = studioRequest || body.picture_editor === true || body.match_live === true || isRecord(body.theme_from);
   // The editor's view holds the old field beside the look it is stored as (partReadBack), so its panel can show it. Drawn like that the
   // two compete: the shown width ran past a phone's edge, and a new pick stayed unseen until it was saved. Draw what a save stores.
-  const drawnId = inspector && flattenComponents(content.components).some(part => isRecord((part as { look?: unknown }).look)) && body["section_public_id"];
+  // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
+  const drawnId = inspector && JSON.stringify(content.components).includes('"look":{') && body["section_public_id"];
   const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
   if (drawnRow) {
     const draft = content as unknown as Record<string, unknown>;
