@@ -42,6 +42,7 @@ import { layout } from "./p05-own/layout";
 import { animation, recorded, type Play } from "./p05-own/animation";
 import { charts } from "./p05-own/charts";
 import { answers } from "./p05-own/answers";
+import { views } from "./p05-own/views";
 
 export type Obj = Record<string, any>;
 type Row = Record<string, string | number | null>;
@@ -336,7 +337,8 @@ function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
 // ---- the camera --------------------------------------------------------------------------------------------------------------
 
 /** A question carries its id in data-question-id, a part of the dynamic registry (Table, Timer, a chart) in data-lg-dyn-id. */
-export const rootOf = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`;
+// A date typed in boxes keeps its answer in a hidden field: the boxes around it are what a person sees.
+export const rootOf = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"],.lg-field-boxed:has(>.l1-date-box [data-question-id="${id}"])`;
 interface Seen { shown: boolean; rect: number[] | null; css: string[]; around: string[]; motion: string[] }
 /** In the page: per root the strip of the page it stands in, a digest of every computed longhand of each of its elements
  *  and of the boxes around it, and its animations. */
@@ -397,7 +399,7 @@ const WATCH = `{ let n = 1; Math.random = () => (n = n * 16807 % 2147483647) / 2
   // Page time runs faster than frames are drawn: an entrance can begin and end between two of them. The product starts them by many marks, so after every change of the page it is looked at at once.
   new MutationObserver(window.__p05look).observe(document, { subtree: true, childList: true, attributes: true }); }`;
 
-interface Shot { page: Page; seen: Seen[]; png: Buffer }
+export interface Shot { page: Page; seen: Seen[]; png: Buffer }
 /** The browser's own words when it returns no picture at all (GitHub run 51472869433; the cause is not known). */
 const NO_PICTURE = /Unable to capture screenshot/, TRIES = 3;
 class NoPicture extends Error {}
@@ -463,7 +465,7 @@ async function camera() {
       ((__name) => (${readInPage.toString()})(${JSON.stringify({ roots })}))((f) => f)`) as Seen[] });
   const detail = (page: Page, roots: string[], at: [number, number]) =>
     page.evaluate(`((__name) => (${readInPage.toString()})(${JSON.stringify({ roots, detail: at })}))((f) => f)`) as Promise<Record<string, string>>;
-  type Serve = (method: string, path: string, body: string | null, revision?: string) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
+  type Serve = (method: string, path: string, body: string | null, revision?: string, readBack?: string) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
   const editor = async (serve: Serve): Promise<Page> => {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 2000 } })).newPage();
     page.setDefaultTimeout(5_000);
@@ -471,7 +473,7 @@ async function camera() {
     await page.route("**/*", async route => {
       const q = route.request(), url = new URL(q.url());
       if (url.origin !== EDITOR) return route.abort();
-      return route.fulfill(await serve(q.method(), url.pathname + url.search, q.postData(), q.headers()["if-match"]));
+      return route.fulfill(await serve(q.method(), url.pathname + url.search, q.postData(), q.headers()["if-match"], q.headers()["x-lg-look-read-back"]));
     });
     return page;
   };
@@ -479,7 +481,7 @@ async function camera() {
 }
 
 /** Pixels that differ inside each side's own strip. */
-async function pixelsApart(a: Shot, b: Shot, root: number): Promise<number> {
+export async function pixelsApart(a: Shot, b: Shot, root: number): Promise<number> {
   const cut = async (s: Shot) => {
     const img = sharp(s.png), { width = 1, height = 1 } = await img.metadata(), [x, y, w, h] = s.seen[root]!.rect!;
     const left = Math.min(Math.max(0, Math.floor(x!)), width - 1), top = Math.min(Math.max(0, Math.floor(y!)), height - 1);
@@ -552,6 +554,8 @@ export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-
 export interface OwnKit {
   w: Awaited<ReturnType<typeof world>>; cam: Awaited<ReturnType<typeof camera>>;
   openControl(row: MapRow, s: Stored, qid: string | null): Promise<Page>;
+  /** Opens a view that is no part (pop-up, exit offer, answer message, create account) from the outline, at the control's tab. */
+  openView(row: MapRow, s: Stored): Promise<Page>;
   rowOn(page: Page, control: string): ReturnType<Page["locator"]>;
   setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null>;
   drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void>;
@@ -575,7 +579,7 @@ export interface OwnFamily {
   /** Controls that are not pressed the common way. */
   saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
 }
-const OWN_FAMILIES: OwnFamily[] = [layout, animation, charts, answers];
+const OWN_FAMILIES: OwnFamily[] = [views, layout, animation, charts, answers];
 /** "On phones" of the car question holds three settings: the field of each value, and what it holds. */
 const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as above": ["look-phone-cols", ""], "1 per row": ["look-phone-cols", "1"], "2 per row": ["look-phone-cols", "2"],
   "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],
@@ -827,8 +831,8 @@ export async function openAsold() {
   /** The real editor, served by the product's admin router from the same in-test database. */
   async function editor(): Promise<Page> {
     if (studio) return studio;
-    studio = await cam.editor(async (method, path, body, revision) => {
-      const res = await admin.request(path, { method, headers: { "content-type": "application/json", ...(revision && { "if-match": revision }) }, ...(body && { body }) }, w.h.env,
+    studio = await cam.editor(async (method, path, body, revision, readBack) => {
+      const res = await admin.request(path, { method, headers: { "content-type": "application/json", ...(revision && { "if-match": revision }), ...(readBack && { "x-lg-look-read-back": readBack }) }, ...(body && { body }) }, w.h.env,
         { waitUntil() {}, passThroughOnException() {}, exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } } as never);
       return { status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) };
     });
@@ -844,6 +848,16 @@ export async function openAsold() {
     }
     if (qid) await page.locator(`[data-outline-qid="${qid}"]`).first().click();
     else await page.evaluate(`document.querySelector('[data-insp-screen="${row.entry}"]')?.click()`);
+    return shownOn(page, row);
+  }
+  const openView = async (row: MapRow, s: Stored): Promise<Page> => {
+    const page = await editor();
+    await page.goto(`${EDITOR}/admin/leadgen/sections/${s.section.public_id}/edit?quote_id=${w.ids.quote}`);
+    await page.locator(`[data-outline-view="${row.entry}"]`).first().click();
+    return shownOn(page, row);
+  };
+  /** The control on its tab, with every fold open. */
+  async function shownOn(page: Page, row: MapRow): Promise<Page> {
     const control = rowOn(page, row.control), unfold = () => page.evaluate("document.querySelectorAll('[data-insp-root] details, [data-insp-entry] details').forEach(d => d.open = true)");
     await control.waitFor({ state: "attached" });
     await unfold();
@@ -1033,7 +1047,7 @@ export async function openAsold() {
    *  value leaves nothing of the first; and what was saved is drawn on the visitor's page and compared with the other places. */
   async function ownSave(row: MapRow, captures: Captures = readCaptures()): Promise<OwnSaveResult[]> {
     const family = OWN_FAMILIES.find(f => f.controls.test(row.control)), way = family?.saves?.find(([control]) => control.test(row.control))?.[1];
-    if (way) return way({ w, cam, openControl, rowOn, setValue, drawn }, row);
+    if (way) return way({ w, cam, openControl, openView, rowOn, setValue, drawn }, row);
     const full = structuredClone(w.read(row.entry)), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
     // In the sample's narrow column Large and Full are both the whole column.
     if (/\/width-in-its-row$/.test(row.control)) (full.frame as Obj).section_slot = { ...(full.frame as Obj).section_slot, max_width_px: 720 };

@@ -447,6 +447,18 @@ function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): bo
   return !!group?.validate(node.props.dyn[key], node).some(issue => issue.path === field);
 }
 
+/** The keys of the stored `looks` that are the last choice of `row` and nothing else: the key the choices are about (its first one), and
+ *  what that choice brought along. A value set by hand beside it stays (an inner space that is not the choice's own), and so does
+ *  one that says nothing about the choice and belongs to a setting of its own as well (Width writes auto margins, Alignment too). */
+function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]): string[] {
+  const main = row.look[0], options = Object.values(row.options);
+  if (!main || looks?.[main] === undefined) return [];
+  const choice = options.find(option => same(option[main], looks[main])), along = Object.keys(choice ?? {}).filter(key => key !== main);
+  if (!along.every(key => same(choice![key], looks[key]))) return [main];
+  return [main, ...along.filter(key => options.some(option => Object.hasOwn(option, key) && !same(option[key], choice![key]))
+    || !rows.some(other => other.control !== row.control && other.role === row.role && other.look.includes(key as never)))];
+}
+
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
  *  them); the same object when no edit could be planned. A refused number stays in its old field, where the save's own
  *  check names it. */
@@ -466,6 +478,18 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
       { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
+    // A value no look can say (a height dragged to its own pixels, beside Small / Medium / Large) stays in its old field: the look
+    // of the last choice goes then, or that one would be drawn instead.
+    if (!requests && !selector && node && row.look_kind === "preset" && isObj(value)) {
+      const look = mergedLooks(node.look, Object.fromEntries(rowRoles(row).map(role =>
+        [role, Object.fromEntries(stepKeys(row, roleLooks(node.look, role), partLookRows(node, rows)).map(key => [key, null]))])));
+      if (same(look, node.look)) continue;
+      out = structuredClone(out);
+      const own = siblingsAt(out, nodePath!)[nodePath!.at(-1)!]!;
+      if (look) own.look = look;
+      else delete own.look;
+      continue;
+    }
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).

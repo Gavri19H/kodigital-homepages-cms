@@ -294,6 +294,16 @@
   "run": "github-51586039091",
   "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
  },
+ "part-checkout/style/more-placement/height": {
+  "hash": "2d1c4f40185fb7e2c017be3fcd4e36b4dfb43eae1a226e5f33e34847b7cec796",
+  "run": "github-51595036981",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
+ "part-checkout/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "537100f4129a9dc450e1ffe42c12933d006f2c3b75587ed0a00a6643989a01e0",
+  "run": "github-51595036981",
+  "why": "it joins two parts in one row and is stored on both"
+ },
  "part-checkout/style/more-placement/width-in-its-row": {
   "hash": "1c7cbaac90087e34ba9cfa1ef6842b9926c2e08d2bc9a583f480134ca1973b14",
   "run": "github-51586039091",
@@ -504,10 +514,30 @@
   "run": "github-51587088967",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
+ "part-date/style/more-style/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "96afd6264aae310ca0a3d1486e653ec9cef04d55057c01228a7fc784d2505c71",
+  "run": "github-51595036981",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
  "part-date/style/more-style/icon-colour": {
   "hash": "ec9e8f5b47fa27156c283ce660662da3b26f173da83a9ef50089f7ea06331bd8",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-date/style/more-style/side-by-side-with-the-next-part": {
+  "hash": "9ed3fb4c43abe1dc188db404746471fedf2f0a2240195127d93dfe37a2810715",
+  "run": "github-51595036981",
+  "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-date/style/more-style/when-it-sits-in-a-row-with-other-parts": {
+  "hash": "449a0e85a8452c922605f41def1fad7811a97f7c9c8dde329433ed088a32ffe8",
+  "run": "github-51595036981",
+  "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-date/style/more-style/width-in-its-row": {
+  "hash": "8a2e7ee81c31f9a6d494d5e9d37e6f13014fba94829433f72b2b54839b8700c6",
+  "run": "github-51595036981",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-divider/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "d64bd653ac8b9ff219b4ebe13c4b03b08f91fae1da92cc355aba2e39ed062866",
@@ -573,6 +603,11 @@
   "hash": "5b9e874687364a2f0b17b69f4600d8aefdfe8fa18b623e1e815e1052822214ed",
   "run": "github-51572600651",
   "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-email/style/more-style/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "fbd1080d1ef2a529647ca3f532c1d0e93ed6de957bb45b29d69fdf9b225a9499",
+  "run": "github-51595036981",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
  },
  "part-email/style/more-style/icon-colour": {
   "hash": "a4b5ca9e13caea1750a53dc37f831fd277a89aac4d264b6a7b9b7ea99f344634",
@@ -674,10 +709,20 @@
   "run": "github-51586039091",
   "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
  },
+ "part-get-app/style/more-placement/height": {
+  "hash": "1d286439a1749af0478f8b6479ba90cbe5597bb0033c4562cebc5d746f0e0ce8",
+  "run": "github-51595036981",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
  "part-get-app/style/more-placement/pull-up-over-the-part-above": {
   "hash": "22b11e0311957dc7ec80c586c862cdd817a17ef5a7c3e508a6a110a08d4ae9e8",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-get-app/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "2c1c466c6f2ad258e446e5db46219ee5ebd4b09bdcfed9ef650202aee4446a47",
+  "run": "github-51595036981",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-get-app/style/more-placement/width-in-its-row": {
   "hash": "3d9ca93f4bb754b697608cff09d29dc3a225613950912f63918e36030a79403e",
@@ -1368,6 +1413,11 @@
   "hash": "e2fa40c3dd767d012901094378286cbb758932062f2f7f78278e592893c75d8a",
   "run": "github-51586039091",
   "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
+ "part-plan-cards/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "42474fcc922a0d8ea91c4ab6937e495059c1b3286921320b8e6e950a4dd51957",
+  "run": "github-51595036981",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-plan-cards/style/more-placement/space-above-and-below-overrides-the-section-gap": {
   "hash": "f1ae66444de70f29608b7bbb1babaf4ed65075e9cea3b881d6823a522b589520",
