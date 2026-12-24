@@ -106,6 +106,8 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
       expect(made.status, JSON.stringify(made.json)).toBeLessThan(300);
       last = String(made.json.public_id);
       const row = (id: string) => Number((both.db.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id);
+      // The four screens of the kit are stored one by one; as pages they are written anew.
+      both.db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = 61").run();
       const saved = await call(both.db, "PUT", "/api/admin/leadgen/variants/lgn_" + "61".padStart(26, "0"), { pages: [
         { name: "Two", slots: [{ kind: "fixed", section_id: row(SEC.a) }, { kind: "fixed", section_id: row(SEC.b) }] },
         { name: "Test", slots: [{ kind: "ab", allocations: [{ section_id: row(SEC.c), bp: 5000 }, { section_id: row(D), bp: 5000 }] }] },

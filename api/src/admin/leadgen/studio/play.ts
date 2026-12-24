@@ -251,77 +251,105 @@ const sampleTable = `
 // The runtime names an answer ref ("answer:<key>", calculations) only from the played screens' questions
 // (l1/client/resolve.ts indexQuestions), so a question on an unplayed screen of the funnel (`others`, from the
 // funnel preview) is also recorded under each of its ref names (l1/answer-key.ts answerRefNames).
-// `charts` (Play with sample answers, one entry per played screen: the values the editor's canvas draws its charts with): each question on
-// a played screen starts with its sample too, as its default answer in the engine's own copy of the settings. So what reads it on that
-// screen is filled. The engine shows a picked choice itself; a box, a list and a slider are written here, once, when their screen opens.
+// `charts` (Play with sample answers, one entry per played screen: the values the editor's canvas draws its charts with): the questions of a
+// played screen start with their samples too, as if the person had answered them before the screen opened, so what reads them there is
+// filled. The answer is announced to nobody: a pop-up, a message and a move "after an answer" are for a person's own answer.
+// Left empty on purpose: a sample the question would refuse, a name (two boxes), a car, a hidden or secret answer.
 export type PlayRefQuestion = { question_key?: string; question_id?: string; internal_field: string };
 export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRefQuestion[] = [], charts: (Record<string, unknown> | null)[] | null = null): void {
   type Choice = { value: unknown };
-  type Node = { internal_field?: string; question_id?: string; question_key?: string; type?: string; children?: Node[]; choices?: Choice[]; default_answer?: object;
-    props?: { choice_source?: string; other?: { choices?: Choice[] } }; dyn?: { secret?: unknown; hidden_typing?: unknown } };
-  type Box = Element & { value: string; type: string; dispatchEvent(event: Event): boolean };
-  type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>; current?(): number; sectionEl?(index: number): (Element & { hidden: boolean }) | null;
+  type Node = { internal_field?: string; question_id?: string; question_key?: string; type?: string; answer_type?: string; children?: Node[]; choices?: Choice[]; valid_values?: unknown[];
+    client_validation?: Record<string, any>; props?: { choice_source?: string; multiple?: boolean; other?: { choices?: Choice[] } }; dyn?: { secret?: unknown; hidden_typing?: unknown } };
+  type Host = Element & { matches(q: string): boolean; closest(q: string): Host | null; querySelector(q: string): Host | null; querySelectorAll(q: string): ArrayLike<Host>;
+    value: string; type: string; tagName: string; dispatchEvent(event: Event): boolean };
+  type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>;
     recordAnswer?(field: string, value: unknown, questionId: string, host: Element): void };
   // The played document runs this source: its global object is the window.
-  const runtime = (globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void;
-    answerRefNames?(question: PlayRefQuestion): string[] } }).__LG_DYN__;
+  const page = globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void; c?(name: string, ...args: unknown[]): unknown;
+    answerRefNames?(question: PlayRefQuestion): string[] }; dispatchEvent(event: Event): boolean; document?: { querySelectorAll(q: string): ArrayLike<Element> } };
+  const runtime = page.__LG_DYN__;
   if (!runtime) return;
+  let silent = false;
+  const say = runtime.c;
+  if (say) runtime.c = (name, ...args) => silent && name === "answer" ? undefined : say(name, ...args);
+  const quietly = (work: () => void) => { silent = true; try { work(); } finally { silent = false; } };
   let api: Api | undefined;
   let seeded = false;
   let opened: Record<number, true> = {};
-  const fields: Record<string, { name: string; value: unknown }> = Object.create(null); // by question id: the questions that start with a sample
-  const keys: Record<string, true> = Object.create(null); // the names the engine reports those answers under
-  let touched = false, drawing = false;
-  const start = (node: Node, chart: Record<string, unknown> | null | undefined) => {
-    (node.children || []).forEach(child => start(child, chart));
-    const field = node.internal_field, id = node.question_id;
-    if (!field || !id || (node.dyn && (node.dyn.secret || node.dyn.hidden_typing)) || (node.props && node.props.choice_source === "vehicle")) return;
-    const has = (from: object, name: string) => Object.prototype.hasOwnProperty.call(from, name);
-    const name = chart ? [field, node.question_key || "", "q_" + id].find(name => has(chart, name)) : undefined;
-    let value = has(answers, field) ? answers[field] : name && chart![name];
-    if (node.type === "MultiChoiceCardGroup" && value !== undefined && !Array.isArray(value)) value = [value];
-    if (value === undefined || value === null || value === "" || (typeof value === "object" && !Array.isArray(value))) return;
+  const has = (from: object | null | undefined, name: string) => !!from && Object.prototype.hasOwnProperty.call(from, name);
+  /** The sample as the question itself would store it, or undefined when it would refuse it. */
+  const fitting = (node: Node, sample: unknown): unknown => {
+    if (sample === undefined || sample === null || sample === "") return undefined;
+    const type = node.type || "", rule = node.client_validation || {};
+    if (type === "TwoButtonYesNo") return String(sample) === "true" ? true : String(sample) === "false" ? false : undefined;
     const offered = (node.choices || []).concat((node.props && node.props.other && node.props.other.choices) || []);
     if (offered.length) {
-      const picked = ([] as unknown[]).concat(value).map(one => offered.find(choice => String(choice.value) === String(one)));
-      if (picked.some(choice => !choice)) return;
-      value = Array.isArray(value) ? picked.map(choice => choice!.value) : picked[0]!.value;
+      const several = type === "MultiChoiceCardGroup" || node.answer_type === "array" || (node.props && node.props.multiple === true);
+      const list: unknown[] = Array.isArray(sample) ? sample : [sample];
+      if (!list.length || (!several && list.length > 1) || (several && (list.length < (Number(rule.min) || 0) || (rule.max && list.length > Number(rule.max))))) return undefined;
+      const picked = list.map(one => offered.find(choice => String(choice.value) === String(one)));
+      return picked.some(choice => !choice) ? undefined : several ? picked.map(choice => choice!.value) : picked[0]!.value;
     }
-    node.default_answer = { value, answer_source: "default_applied" };
-    fields[id] = { name: field, value };
-    keys[node.question_key || field] = true;
+    if (typeof sample !== "string" && typeof sample !== "number") return undefined;
+    let text = String(sample).trim();
+    if (type === "NumberInputQuestion" || type === "CurrencyInputQuestion" || type === "NumberRangeQuestion") {
+      const number = Number(text), low = rule.min === undefined ? 0 : Number(rule.min), step = Number(rule.step) || 0, steps = step ? (number - low) / step : 0;
+      return text === "" || !isFinite(number) || (rule.min !== undefined && number < low) || (rule.max !== undefined && number > Number(rule.max)) || Math.abs(steps - Math.round(steps)) > 1e-9 ? undefined : text;
+    }
+    if (type === "DateQuestion") return /^\d{4}-\d\d-\d\d$/.test(text) && !(rule.min > text) && !(rule.max < text) ? text : undefined;
+    if (type === "EmailInputQuestion" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return undefined;
+    if (type === "ZIPInputQuestion" && !/^\d{5}$/.test(text)) return undefined;
+    if (type === "PhoneInputQuestion") {
+      // A mask and the plain US check store the digits alone.
+      const digits = text.replace(/\D/g, "");
+      if (!rule.phone || rule.phone.normalize === "digits") text = digits.length === 11 && digits[0] === "1" ? digits.slice(1) : digits;
+      if (rule.phone ? !new RegExp(rule.phone.regex).test(text) : text.length !== 10) return undefined;
+    }
+    if ((rule.minLength && text.length < rule.minLength) || (rule.maxLength && text.length > rule.maxLength)) return undefined;
+    if (typeof rule.pattern === "string") try { if (!new RegExp(rule.pattern).test(text)) return undefined; } catch { /* as the page: a broken pattern checks nothing */ }
+    return text;
   };
-  const page = globalThis as unknown as { addEventListener?(name: string, run: () => void, first: boolean): void };
-  if (charts) ["click", "keydown"].forEach(name => page.addEventListener && page.addEventListener(name, () => { touched = true; }, true));
+  const fill = (node: Node, chart: Record<string, unknown> | null, el: Host, told: string[]) => {
+    (node.children || []).forEach(child => fill(child, chart, el, told));
+    const id = node.question_id || "", own = node.internal_field, dyn = node.dyn || {};
+    if (!id || dyn.secret || dyn.hidden_typing || node.type === "NameFieldsGroup" || (node.props && node.props.choice_source === "vehicle")) return;
+    const host = Array.from(el.querySelectorAll("[data-lg-question]")).find(one => one.getAttribute("data-lg-question") === id);
+    if (!host) return;
+    const have = api!.answers();
+    const store = (field: string, value: unknown) => {
+      if (has(have, field)) return;
+      api!.recordAnswer!(field, value, id, host);
+      told.push("answer:" + field);
+    };
+    // Its own sample, else the example the editor's canvas draws the chart with.
+    const example = [own || "", node.question_key || "", "q_" + id].find(name => name && has(chart, name));
+    const single = own ? has(answers, own) ? answers[own] : example ? chart![example] : undefined : undefined;
+    const boxes = [...(host.matches("[data-lg-input]") ? [host] : []), ...Array.from(host.querySelectorAll("[data-lg-input]"))];
+    if ((node.choices && node.choices.length) || node.type === "TwoButtonYesNo") {
+      const value = fitting(node, single);
+      if (value === undefined || !own) return;
+      store(own, value);
+      boxes.forEach(box => { if (box.tagName === "SELECT") { box.value = String(value); if (box.value !== String(value)) box.value = ""; } });
+    } else boxes.forEach(box => {
+      // An address and a slider with two handles have a box for each of their answers.
+      const part = box.closest("[data-lg-field]"), field = part ? part.getAttribute("data-lg-field") : own;
+      const value = fitting(node, field === own ? single : field ? answers[field] : undefined);
+      if (!field || value === undefined || box.type === "checkbox" || box.type === "radio") return;
+      store(field, value);
+      box.value = String(value);
+      // The engine draws a slider's number and track on its event, once it listens.
+      if (box.type === "range") void Promise.resolve().then(() => quietly(() => { box.dispatchEvent(new Event("input", { bubbles: true })); }));
+    });
+    if (told.length) told.push("answer:q_" + id, ...(node.question_key ? ["answer:" + node.question_key] : []));
+  };
   runtime.register("play-samples", {
-    // A sample is no tap: no message comes up and nothing moves on. Those parts leave a closed screen alone (l2/client/after-answer.ts),
-    // and the engine gives a sample to the open first screen, once more when its session has started.
-    answer(key: string) {
-      const open = (!touched || drawing) && keys[key] && api && api.sectionEl && api.sectionEl(api.current!());
-      if (!open || open.hidden) return;
-      open.hidden = true;
-      void Promise.resolve().then(() => { open.hidden = false; });
-    },
-    boot(engine: Api) {
-      api = engine; seeded = false; opened = {};
-      if (charts) engine.config.sections.forEach((section, at) => section.components.forEach(node => start(node, charts[at])));
-    },
-    screenEnter(index: number, _section: unknown, el: Element) {
-      if (api && charts && !opened[index]) {
+    boot(engine: Api) { api = engine; seeded = false; opened = {}; },
+    screenEnter(index: number, section: { components: Node[] }, el: Element) {
+      if (api && api.recordAnswer && charts && !opened[index]) {
         opened[index] = true;
-        const now = api.answers();
-        const boxes = (el as unknown as { querySelectorAll(q: string): ArrayLike<Box> }).querySelectorAll("[data-lg-input]");
-        Array.from(boxes).forEach(box => {
-          const host = (box as unknown as { closest(q: string): Element | null }).closest("[data-lg-question]");
-          const sample = host && fields[host.getAttribute("data-lg-question") || ""];
-          if (!sample || box.type === "radio" || box.type === "checkbox") return;
-          // The very first screen opens before the engine has given it its answers.
-          const value = Object.prototype.hasOwnProperty.call(now, sample.name) ? now[sample.name] : sample.value;
-          if (value === undefined || value === null || typeof value === "object") return;
-          box.value = String(value);
-          // The engine draws a slider's number and track on its event, once it listens.
-          if (box.type === "range") void Promise.resolve().then(() => { drawing = true; box.dispatchEvent(new Event("input", { bubbles: true })); drawing = false; });
-        });
+        const told: string[] = [];
+        quietly(() => section.components.forEach(node => fill(node, charts[index] || null, el as Host, told)));
+        if (told.length) page.dispatchEvent(new CustomEvent("lg:dyn-vars", { detail: { ids: told } }));
       }
       if (seeded || !api || typeof api.recordAnswer !== "function") return;
       seeded = true;
@@ -332,13 +360,15 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
         walk(node.children);
       });
       api.config.sections.forEach(section => walk(section.components));
+      // The boxes of an address and of a slider with two handles are answers of played screens too.
+      if (page.document) Array.from(page.document.querySelectorAll("[data-lg-field]")).forEach(box => { played[box.getAttribute("data-lg-field") || ""] = true; });
       const have = api.answers();
       const record = (name: string, value: unknown) => {
         if (!name || played[name] || Object.prototype.hasOwnProperty.call(have, name)) return;
         played[name] = true;
         api!.recordAnswer!(name, value, "", el);
       };
-      Object.keys(answers).forEach(field => {
+      quietly(() => Object.keys(answers).forEach(field => {
         if (played[field] || Object.prototype.hasOwnProperty.call(have, field)) return;
         record(field, answers[field]);
         others.forEach(question => {
@@ -349,7 +379,7 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
             : [question.question_key || "", question.question_id && /^[A-Za-z0-9_-]+$/.test(question.question_id) ? "q_" + question.question_id : ""];
           names.forEach(name => record(name, answers[field]));
         });
-      });
+      }));
     },
   });
 }
@@ -973,9 +1003,9 @@ export const module: StudioModule = {
         }
       }
       function placeScreens() {
-        var place = doc.createElement('script');
-        place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + JSON.stringify(place.pages) + ',' + place.total + ',' + !!place.alone + ');';
-        doc.body.appendChild(place);
+        var tag = doc.createElement('script');
+        tag.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + JSON.stringify(place.pages) + ',' + place.total + ',' + !!place.alone + ');';
+        doc.body.appendChild(tag);
       }
       if (dynamicEngine) {
         // One engine and one instance of each visitor pack for the whole run.
@@ -1145,7 +1175,7 @@ export const module: StudioModule = {
             var current = loaded[0], quote = {};
             // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
             if (loaded[1]) quote.popups = { rules: [loaded[1]] };
-            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample', false, { pages: [1], total: 1 });
+            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample' && !options.alone, false, { pages: [1], total: 1 });
           });
       } else {
         result = (options.variant ? Promise.resolve(options.variant) : selectedVariant(funnel, editedId, signal)).then(function (variant) {
@@ -1257,7 +1287,7 @@ export const module: StudioModule = {
                 var stand = function (question, played) {
                   var names = ['answer:' + question.question_key, 'answer:q_' + question.question_id, 'answer:' + question.internal_field];
                   var sample = samples[names[0]] ?? samples[names[1]] ?? samples[names[2]];
-                  if (sample === undefined && !played && names.some(function (name) { return read.indexOf('"' + name + '"') !== -1; })) {
+                  if (sample === undefined && !played && !options.alone && names.some(function (name) { return read.indexOf('"' + name + '"') !== -1; })) {
                     // No sample saved: the example the editor's canvas draws the same text or chart with.
                     var example = examples.find(function (row) { return names.indexOf(row.id) !== -1; });
                     if (example && !example.readOnly) sample = example.defaultSample;
@@ -1267,7 +1297,16 @@ export const module: StudioModule = {
                   if (!Object.prototype.hasOwnProperty.call(answers, question.internal_field)) answers[question.internal_field] = sample;
                 };
                 others.forEach(function (question) { stand(question); });
-                if (!options.alone) asked.forEach(function (question) { stand(question, true); });
+                if (!options.alone) {
+                  asked.forEach(function (question) { stand(question, true); });
+                  // An address and a slider with two handles store each box under a name of its own.
+                  var known = others.concat(asked).reduce(function (all, question) { return all.concat('answer:' + question.question_key, 'answer:q_' + question.question_id, 'answer:' + question.internal_field); }, []);
+                  Object.keys(samples).forEach(function (name) {
+                    if (name.indexOf('answer:') || known.indexOf(name) !== -1) return;
+                    if (!answers) answers = {};
+                    if (!Object.prototype.hasOwnProperty.call(answers, name.slice(7))) answers[name.slice(7)] = samples[name];
+                  });
+                }
               }
               var units = [], cursor = 0;
               var frameToggle = preview && preview.querySelector('[data-preview-frame]');
