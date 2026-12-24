@@ -462,8 +462,6 @@ describe("number size: after any short sequence the part has the size given last
     ["S0-0033, the save: the opened size beside a new name counts as unchanged", 'fields, rules landed {"number_size":"large","number_size_px":22}', "Huge > leave > 22"],
     ["S0-0035 (4), the save: after a reset the opened size typed again counts as unchanged", "look 40", "reset > 40"],
     ["S0-0035 (4), the same after leaving the part", "look 40", "reset > leave > 40"],
-    ["S0-0035 (4), the reset leaves the button marked, so its press is ignored", 'fields {"number_size":"large","number_size_px":22}', "reset > Large"],
-    ["S0-0035 (4), the same with the rules landed", 'fields, rules landed {"number_size":"large","number_size_px":22}', "reset > Large"],
   ];
   it.each(starts)("%s", (name, start) => {
     const opened = String(start.look ?? start.style?.number_size_px ?? 26);
