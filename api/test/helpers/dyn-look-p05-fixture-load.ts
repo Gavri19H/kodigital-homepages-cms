@@ -61,7 +61,9 @@ function looksIn(v: unknown, path = ""): string[] {
     ? [`${path}.${k}`] : looksIn(x, `${path}.${k}`));
 }
 
-export async function loadFixture(call: AdminCall, fixture: Fixture): Promise<FixtureIds> {
+/** `older` puts the new funnel on the older engine first (markOlderEngine), where the old options are saved: a new funnel
+ *  is born on the newer one. Without it (the command, on a copy that makes them so) the check below fails and says why. */
+export async function loadFixture(call: AdminCall, fixture: Fixture, older?: (funnel: string) => Promise<void>): Promise<FixtureIds> {
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
     const res = await call(method, path, body);
     if (res.status < 200 || res.status > 299) throw new Error(`${method} ${path} was refused (${res.status}): ${res.text.slice(0, 600)}`);
@@ -98,6 +100,7 @@ export async function loadFixture(call: AdminCall, fixture: Fixture): Promise<Fi
   const quote = String(created.public_id);
   const [first] = created.funnels as { public_id: string; variants: { public_id: string }[] }[];
   const funnel = keep("@funnel", first?.public_id), variant = String(first!.variants[0]!.public_id);
+  await older?.(funnel);
   await send("PUT", `/funnels/${funnel}/frame`, { frame_config_json: fill(fixture.frame) });
   // "Move to the new engine", the product's one switch (admin/leadgen/looks-move/route.ts).
   const { token } = await send("GET", `/dyn/looks-move/${funnel}/compare`);

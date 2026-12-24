@@ -798,10 +798,14 @@ export function setup(without: readonly string[] = []): Promise<Check7Harness> {
     const { themeId } = picked;
     // Every frame role needs a role element before it for place.above_after (check 7, no "not applicable"): the fixture
     // funnel hides its header and puts the progress row first. Use the frame default (under the header).
-    // An explicit funnel position would take precedence over the theme's place.region.
+    // An explicit funnel position would take precedence over the theme's place.region, and the funnel's own "Centre" over
+    // the theme's text.align and side margins (S0, 23 Dec: an explicit choice wins; dyn-look-b1-kept-choice). The same
+    // for the header's switch, side and height and the row's width, which are looks too: left out, the header is on.
     const config = parse(picked.funnel.frame_config_json) as Obj;
     db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE id=?").run(JSON.stringify({ ...config,
-      header: { ...(config.header as Obj), enabled: true }, progress: { ...(config.progress as Obj), position: undefined } }), picked.funnel.id);
+      header: { ...(config.header as Obj), enabled: undefined, logo_align: undefined, row_height_px: undefined,
+        logo_source: "manual", logo_media_id: "check7/logo.webp" }, // a logo to move from side to side
+      progress: { ...(config.progress as Obj), position: undefined, align: undefined, width: undefined } }), picked.funnel.id);
     const funnel = db.prepare("SELECT * FROM leadgen_funnels WHERE id=?").get(picked.funnel.id) as Row;
     // X34: the roles inside the progress row are drawn on this frame with Back in the header, so their bar opens the
     // row right under the header row (Back beside it is no look role's element, and place.above_after needs one right

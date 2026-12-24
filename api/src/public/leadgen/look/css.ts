@@ -43,7 +43,7 @@ import { rowsForKey } from "./map/index";
 import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
-  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
+  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook,
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
@@ -661,7 +661,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     for (const only of new Set(elements.map(el => el.only))) {
       if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
       const els = elements.filter(el => el.only === only);
-      const allows = (k: string) => only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur";
+      const allows = (k: string) => !frameDrawn(role, k) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
       const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
       // Keep the registered colour-only drawing where it already paints this host. A tint,
       // custom geometry or responsive change needs the whole image composed below instead.
@@ -1195,7 +1195,7 @@ export function hasStoredLooks({ saved, funnel }: { saved?: Looks; funnel?: Look
 }
 
 /** The saved theme's looks overlaid by the funnel's own, per role and key: the funnel's value wins (owner ruling D9),
- *  custom_styling included. Inputs are not changed. */
+ *  custom_styling included; a null takes the value below it away (precedence.ts, never stored). Inputs are not changed. */
 export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
   const out: Record<string, unknown> = {};
   for (const level of [saved, funnel]) {
@@ -1213,7 +1213,7 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
           for (const other of partners) delete inherited[other];
         }
       }
-      out[role] = { ...(isObj(inherited) ? inherited : {}), ...values };
+      out[role] = Object.fromEntries(Object.entries({ ...(isObj(inherited) ? inherited : {}), ...values }).filter(([, v]) => v !== null));
     }
   }
   return out as Looks;

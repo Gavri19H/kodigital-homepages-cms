@@ -9,10 +9,10 @@ import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
 import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
-import { effectiveLook, exclusivePartners, lookSources, rowRoles, type StoredLooks } from "./project";
+import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, replacedBy, rowRoles, type StoredLooks } from "./project";
 import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
 import { funnelLooksOf, mergeThemeLooks } from "./css";
-import { partLookRows, shownField } from "./write-through";
+import { looklessChoice, partLookRows, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -24,7 +24,7 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
   let out = own;
   const competes = (role: string, key: string) => {
-    const keys = [key, ...exclusivePartners(key)];
+    const keys = [key, ...exclusivePartners(key), ...replacedBy(key)];
     return !keys.some(k => stores(own, role, k) && !validateLook({ [role]: { [k]: own![role]![k] } }, level).length)
       && others.some(o => keys.some(k => stores(o, role, k)));
   };
@@ -103,8 +103,15 @@ export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks
   }
   if (!saved) return funnel;
   const funnelRows = rows.filter(r => r.kind === "look" && r.role !== "" && ["frame", "theme", "funnel-theme"].includes(r.binding?.owner));
-  return liftOldFields(funnel, "funnel", [saved], { savedTheme: saved, funnelTheme: funnel,
+  let out = liftOldFields(funnel, "funnel", [saved], { savedTheme: saved, funnelTheme: funnel,
     old: { funnel: { theme: parse(themeJson) ?? undefined, frame: frame ?? undefined } } }, funnelRows);
+  // A choice without a look value ("Medium", "Centre") takes the saved theme's value away: null, see mergeThemeLooks.
+  for (const row of funnelRows) {
+    if (row.binding.owner !== "frame" || !looklessChoice(row, oldFieldOf(row, frame)?.stored)) continue;
+    const under = row.look.filter(key => stores(saved, row.role, key) && !stores(out, row.role, key));
+    if (under.length) out = { ...out, [row.role]: { ...out?.[row.role], ...Object.fromEntries(under.map(key => [key, null])) } } as Looks;
+  }
+  return out;
 }
 
 /** A served bundle's sections and pop-ups (rows with content_json) with nodesWithOldLooks applied, in memory; the same

@@ -1,6 +1,8 @@
 import { inspectorLayoutScript, inspectorLayoutStyles } from "./layout";
 import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
 import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { followsTemplate } from "../../../public/leadgen/look/write-through";
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
 import { SPEC_FILES } from "./spec";
@@ -92,6 +94,11 @@ function orderedChoices(drawn: readonly CatalogueOption[], labels: string[]): Ca
   for (const label of remaining) choices.push({ label, isNew: false });
   return choices;
 }
+
+/** The extra choice of a frame setting whose own choices include one without a look value: takes the pick back. The same
+ *  words are read in binder.ts, engine.ts and screens-theme.ts (test: dyn-look-b1-kept-choice). */
+export const FOLLOW_TEMPLATE = "Follow the template";
+const followRows: ReadonlySet<string> = new Set(MAP_ROWS.filter(followsTemplate).map(row => row.control));
 
 function choiceOptions(control: CatalogueControl, binding: Binding | undefined): readonly CatalogueOption[] {
   const options = control.options ?? [];
@@ -257,7 +264,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
     }
     case "chips":
     case "pics": {
-      const choices = choiceOptions(control, binding);
+      const choices = [...choiceOptions(control, binding),
+        ...(binding?.kind === "scalar" && followRows.has(control.id) ? [{ label: FOLLOW_TEMPLATE, isNew: true }] : [])];
       const absentLabels = binding?.kind === "scalar" && binding.absentOption !== undefined
         ? (binding.multi ? multiChoiceLabels(binding.absentOption, choices.map(option => option.label)) : [binding.absentOption]) : [];
       const buttons = choices.map(option => {

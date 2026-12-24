@@ -7,6 +7,7 @@ import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { renderOverrideSwitch } from "../src/admin/leadgen/quotes-tabs/shared";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
 import { LG_BANNERS_MOUNT_HTML, renderQuoteFrame } from "../src/public/leadgen/designs/frame";
+import { takeCleared } from "../src/public/leadgen/look/write-through";
 import { effectiveFrame, validateFrameConfig, type EffectiveFrameConfig, type StoredFrameConfig } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens } from "../src/public/leadgen/designs/theme";
@@ -105,21 +106,23 @@ function widget(record: StoredFrameConfig, applied?: EffectiveFrameConfig, marku
 
 // The Templates canvas builds a template draft separately from the funnel PUT.
 // Capture the actual requests from both shipped scripts, entirely in memory.
-function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overrides?: StoredFrameConfig) {
+function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overrides?: StoredFrameConfig, unmatched?: string[]) {
   const boot = { funnel_public_id: "f", selected_variant: "v", selected_variant_is_control: !overrides, overrides,
-    frame: { frame_config: record, effective_frame: effectiveFrame(record, null, null, applied).frame } };
+    frame: { frame_config: record, effective_frame: effectiveFrame(record, null, null, applied).frame, ...(unmatched && { unmatched_presets: unmatched }) } };
   const html = '<div id="lg-quote-editor" data-variant-public-id="v"><button class="lg-qtab" data-tab="templates"></button>'
     + tab + (overrides ? renderOverrideSwitch("mobile", false) : "")
     + '<button id="lg-variant-save">Save</button></div><script id="lg-quote-data" type="application/json">'
     + JSON.stringify(boot).replace(/</g, "\\u003c") + "</script>";
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   const { field, edit } = controls(document.root);
-  const frames: StoredFrameConfig[] = [];
+  const frames: StoredFrameConfig[] = [], sent: StoredFrameConfig[] = [];
   const variants: StoredFrameConfig[] = [];
   const drafts: StoredFrameConfig[] = [];
   const fetch = async (url: string, init?: RequestInit) => {
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
     if (init?.method === "PUT" && url.endsWith("/frame")) {
+      sent.push(structuredClone(body.frame_config_json));
+      takeCleared(body.frame_config_json); // as the server does before it checks the frame
       frames.push(body.frame_config_json);
       return Response.json({ frame_config: body.frame_config_json, effective_frame: effectiveFrame(body.frame_config_json, null, null, applied).frame });
     }
@@ -131,7 +134,7 @@ function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overri
   const context = { document, window, fetch, setTimeout: window.setTimeout };
   runInNewContext(QUOTE_EDITOR_SCRIPT, context);
   runInNewContext(field('[data-panel="templates"] script').textContent, context);
-  return { field, edit, variants, async save() {
+  return { field, edit, variants, sent, async save() {
     const count = frames.length;
     field("#lg-variant-save").click();
     await settle();
@@ -303,6 +306,23 @@ describe("header extras in the frame editor", () => {
     expect(editor.field(phone("")).checked).toBe(true);
     expect(visitor(ui.save()).querySelector("#lg-funnel-root")?.className).not.toContain("lg-frame--m-logo-");
     expect(await editor.save()).toBeUndefined();
+  });
+
+  it("says that the phone size was taken back: the size is a look, and a field that is only missing is no reset", async () => {
+    const editor = quote({ mobile: { logo_size: "l", hide_footer: true } });
+    editor.edit(phone(""), true);
+    await editor.save();
+    expect(editor.sent.at(-1)!.mobile).toEqual({ logo_size: null, hide_footer: true });
+  });
+
+  it("presses no width while a fixed one of the funnel's own is in force, so Content can be picked", async () => {
+    const width = (value: string) => `${key("progress.width")}[value="${value}"]`, record = { version: 1, template: "centered", progress: { style: "bar" } } as StoredFrameConfig;
+    const plain = quote(record), fixed = quote(record, undefined, undefined, ["theme-progress/look/width"]);
+    const pressed = (page: ReturnType<typeof quote>) => ["content", "full"].filter(value => page.field(width(value)).checked);
+    expect.soft(pressed(plain)).toHaveLength(1);
+    expect.soft(pressed(fixed)).toEqual([]);
+    fixed.edit(width("content"), true);
+    expect.soft((await fixed.save())!.progress).toEqual({ style: "bar", width: "content" });
   });
 
   it("leaves an unmatched phone size visible and intact until the operator chooses a chip", async () => {

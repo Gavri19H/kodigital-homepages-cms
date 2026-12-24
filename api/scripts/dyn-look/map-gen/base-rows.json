@@ -1587,6 +1587,7 @@
 "theme-progress/look/position-on-phones":{"kind":"look","owner":"S5"},
 "theme-progress/look/thickness":{"kind":"look","owner":"S5"},
 "theme-progress/look/width":{"kind":"","role":"progress_row","owner":"S5","why":"X20: old Full width = max-width 100%; the shape has no percentage cap"},
+"theme-progress/look/width-on-desktop":{"kind":"","role":"progress_row","owner":"S5","why":"a fixed row width for the computer; the walk's own progress row is 430 px wide"},
 "theme-progress/look/stays-on-top-while-scrolling":{"kind":"behaviour","owner":"S2","why":"whether the row stays on top while the page scrolls"},
 "theme-progress/look/sticky-row-minimum-height":{"kind":"look","owner":"S5"},
 "theme-progress/look/space-above-sticky-row":{"kind":"look","owner":"S5"},

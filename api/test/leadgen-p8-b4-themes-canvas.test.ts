@@ -36,6 +36,7 @@ import { renderThemesTabPanel } from "../src/admin/leadgen/quotes-tabs/themes";
 import { renderTemplatesTabPanel, LOGO_UNREACHABLE_CANVAS_TEXT } from "../src/admin/leadgen/quotes-tabs/templates";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { Env } from "../src/env";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // ---------------------------------------------------------------------------
 // node:sqlite harness (repo pattern — test/leadgen-p2-fixfirst-r2.test.ts)
@@ -673,6 +674,7 @@ describeDb("P8-2 B4 — the Themes canvas matches the Templates canvas for the s
     const sdb = createDb(DatabaseSync as DatabaseSyncCtor);
     const env = buildEnv(d1FromSqlite(sdb), makeKvStub());
     const { quote, funnel, variant } = await seedQuote(env);
+    await markOlderEngine(sdb, funnel); // B3-1 F3: on a new funnel the Templates canvas lacks three of the page's rules; its own case comes with that repair
     await admin.request(`${API}/funnels/${funnel}/frame`, jsonInit("PUT", { frame_config_json: { template: "centered", version: 1 } }), env);
     const section = await seedSection(env, "B4 Parity Target");
     await admin.request(`${API}/variants/${variant}`, jsonInit("PUT", { sections: [{ section_id: section.id }] }), env);
