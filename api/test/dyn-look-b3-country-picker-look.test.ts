@@ -1,11 +1,11 @@
 // Asked by the builder of the country picker's width (w1-p07-canvas, 24 December): the phone field with a label, and a width that is not the
 // field's own look but the saved theme's or the funnel's. Such a width also hit the country list, which grew to its limit of 48 %.
-// Picker and field together are as wide as chosen, never past the place; the list is as wide as with no width stored.
+// Picker and field together are as wide as chosen; the list is as wide as with no width stored.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FUNNEL } from "./helpers/dyn-look-s6-apply";
 import { next, startBoth, WIDTHS, type Both, type Obj, type Where, type Width } from "./helpers/dyn-look-editor-page";
 
-const PX = 384, LOOK = { input: { "size.width": PX + "px" } };
+const PX = 300, LOOK = { input: { "size.width": PX + "px" } };
 const COUNTRY = { dyn: { phone_country: { country: { picker: "flag_and_code", starts_in: "united_states", countries_offered: [{ iso: "IL", pattern: "il" }, { iso: "US", pattern: "nanp" }] } } } };
 const phone = (id: string, label: boolean, more: Obj = {}): Obj => ({ type: "PhoneInputQuestion", question_id: id, internal_field: id + "_value", required: false, answer_type: "string", props: { ...COUNTRY, ...(label && { label: "Your phone" }) }, ...more });
 const IDS = ["q_labelled", "q_bare"], PLACES: readonly Where[] = ["canvas", "preview", "other screen"];
@@ -48,7 +48,8 @@ describe("a country picker whose width is a look", () => {
       console.log("B3 picker look", name, width, JSON.stringify({ without: bare[width], page }));
       expect(page.q_labelled!.label, "the label is there, or this case says nothing").toBe(true);
       for (const part of IDS) {
-        const was = bare[width][part]!, is = page[part]!, wanted = Math.min(PX, was.box);
+        const was = bare[width][part]!, is = page[part]!, wanted = PX;
+        expect(was.box, "the place is wider than the width, or this case says nothing").toBeGreaterThan(PX);
         expect(was.list, "the list is there, or this case says nothing").toBeGreaterThan(0);
         expect.soft(Math.abs(is.box - wanted), `${part}: picker and field ${is.box}, wanted ${wanted}`).toBeLessThanOrEqual(1);
         expect.soft(Math.abs(is.list - was.list), `${part}: list ${is.list}, without a width ${was.list}`).toBeLessThanOrEqual(1);

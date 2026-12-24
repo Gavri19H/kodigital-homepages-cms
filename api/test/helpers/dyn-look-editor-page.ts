@@ -28,7 +28,9 @@ export async function startBoth() {
   addSite(db, "visitor", "Example", "finance");
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
-  const bindings = { ...env(db), CACHE: makeKvStub().kv };
+  // Changing a theme deletes the stored pages it finds in the list. The stub's list ignores the asked prefix and would lose the theme too.
+  const saved = Object.assign(makeKvStub().kv, { list: async () => ({ keys: [], list_complete: true, cacheStatus: null }) });
+  const bindings = { ...env(db), CACHE: saved };
   /** The page and the editor read the same saved themes; nothing else is kept from one request to the next. */
   const visits = async () => {
     const { kv } = makeKvStub(), themes = await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY);
