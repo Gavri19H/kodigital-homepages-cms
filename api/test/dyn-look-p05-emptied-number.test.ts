@@ -3,6 +3,7 @@
 // refused with a sentence. EVERY number box of the settings screens is walked, so a new one that forgets this is red.
 // The real quote editor in Chromium, the real routes and database.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { THEME_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/screen-host";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec/index";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -15,7 +16,7 @@ const SAVED_ONLY = "theme-fonts/sizes/body-text-size-exact";
 /** A list to pick from, with "Theme default" as its first line. */
 const LISTS = new Set(["theme-fonts/sizes/heading-size-exact"]);
 const BOXES = SPEC_FILES.flatMap(file => Object.entries(file.bindings)).flatMap(([id, b]) =>
-  /^(theme-|part-defaults\/|fn-)/.test(id) && b.kind === "scalar" && b.number && !b.valueMap && !LISTS.has(id) ? [{ id, path: b.path, number: b.number }] : []);
+  /^(theme-|part-defaults\/|fn-)/.test(id) && b.kind === "scalar" && b.number && !b.valueMap && !LISTS.has(id) ? [{ id, path: b.path, number: b.number, owner: b.owner }] : []);
 
 /** Every stored value by its place: "funnels.0.theme_json.dyn.popups.backdrop". */
 const leaves = (v: unknown, at = ""): [string, unknown][] => v === null || typeof v !== "object" ? [[at, v]] :
@@ -48,20 +49,21 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
   }
   const box = (id: string) => editor.page.locator(`[data-insp-control="${id}"] input[data-insp-input]`);
   /** Opens the settings afresh at the box's screen; what the box holds. */
-  async function shows(id: string): Promise<string> {
+  const quotePage = () => `/quotes/${editor.ids.quote}/edit?funnel=${editor.ids.funnel}`;
+  async function shows(id: string, at = quotePage()): Promise<string> {
     const { page } = editor;
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.goto("about:blank");
-    await page.goto(`https://studio.test/admin/leadgen/quotes/${editor.ids.quote}/edit?funnel=${editor.ids.funnel}`);
+    await page.goto("https://studio.test/admin/leadgen" + at);
     await page.locator(`[data-insp-screen="${id.split("/")[0]}"]`).first().evaluate(el => (el as any).click());
     await box(id).waitFor({ state: "attached" });
     await expect.poll(async () => await box(id).isEnabled() && !/Loading/.test(await page.locator(`[data-insp-control="${id}"]`).innerText()), { timeout: 10_000, message: id + " can be typed into" }).toBe(true);
     return box(id).inputValue();
   }
   /** Types into the box and saves; what the page says. */
-  async function put(id: string, value: string): Promise<string> {
+  async function put(id: string, value: string, at = quotePage()): Promise<string> {
     const { page } = editor, field = page.locator(`[data-insp-control="${id}"]`);
-    await shows(id);
+    await shows(id, at);
     // Its tab and its fold are opened, whichever they are.
     for (const tab of await page.locator(`[data-insp-entry="${id.split("/")[0]}"] [data-insp-tab-btn]`).all()) {
       if (await box(id).isVisible()) break;
@@ -109,6 +111,31 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
       expect([undefined, of(holds[0]!)]).toContain(gone?.[1]);
       expect(Object.entries(rest).filter(([at, [was, is]]) => is !== undefined || was !== of(at)), "nothing else changes").toEqual([]);
       expect(await shows(id), "the box afterwards").not.toBe(String(typed));
+    });
+  });
+
+  // The Themes page saves the same boxes through its own code (screen-host.ts savedThemeProviderScript).
+  describe("on the Themes page, as the only setting of the theme", () => {
+    const screens = new Set<string>(THEME_SCREEN_ENTRIES);
+    it.each(BOXES.filter(b => b.owner === "theme" && screens.has(b.id.split("/")[0]!)).map(box => [box.id, box] as const))("%s", { timeout: TIMEOUT }, async (id, { number }) => {
+      const at = `/themes?theme=${editor.ids.theme}`, was = (await stored()).theme;
+      const bare = { dyn: Object.fromEntries(Object.keys(was.dyn ?? {}).map(group => [group, null])) };
+      expect((await editor.call("PATCH", `/themes/${editor.ids.theme}`, bare)).status).toBe(200);
+      const start = await stored(), typed = Math.min(number.max ?? Infinity, (number.min ?? 0) + 9);
+      expect(start.theme.dyn ?? {}).toEqual({});
+      expect(await put(id, String(typed), at), "typed").toBe("Saved.");
+      const full = await stored();
+      expect(Object.values(changed(start, full)).map(([, v]: any) => v)).toEqual([typed]);
+      const said = await put(id, "", at);
+      if (id === SAVED_ONLY) {
+        // A saved theme always has its body size: the server's own sentence, and the number stays.
+        expect(said).toMatch(/^Could not save: /);
+        expect(said).not.toMatch(/Validation failed|[{}]/);
+        return expect(await stored()).toEqual(full);
+      }
+      expect(said).toBe("Saved.");
+      expect(leaves((await stored()).theme).filter(([, v]) => v === typed), "the number is gone").toEqual([]);
+      expect(await shows(id, at), "the box afterwards").not.toBe(String(typed));
     });
   });
 });
