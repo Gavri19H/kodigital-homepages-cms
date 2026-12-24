@@ -427,6 +427,10 @@ describe("typing while the previous look field is redrawn", () => {
   });
 });
 
+/** Movements offered per element: entrance 6 and loop 3 on every part that is one element of its own; the rest has a drawing part around it. */
+const MOTION_KEYS: Record<string, number> = { page: 2, popup: 10, pinned_bar: 15, headline: 12, answer_list: 10, group_box: 10, info_card: 10,
+  sub_line: 9, body_text: 9, legal_text: 9, chip: 9, button: 9, input: 9, picture: 9, divider: 9 };
+
 describe("look panel model", () => {
   it("lists the roles that have elements, in shape order; reserved roles are not listed", () => {
     expect(lookPanelKinds().map(k => k.role)).toEqual(KINDS);
@@ -457,7 +461,8 @@ describe("look panel model", () => {
       expect(new Set(tab("state").map(k => k.split(".")[1]))).toEqual(new Set(declared));
       expect(tab("state")).toHaveLength(declared.flatMap(n => Object.keys(LOOK_SHAPE.states.values).map(v => `state.${n}.${v}`))
         .filter(k => panelKeyOffered(role, k)).length); // v2: a state value may be offered on some states only (only_on); markup-only keys need a drawing row (W3-M1)
-      expect(tab("motion")).toHaveLength(19); // v2: in 7, out 5, loop 3, count 4 (only_on_phase)
+      // Only what plays there is offered (look/motion-played.ts; every one is played in dyn-look-c1-movement.test.ts).
+      expect(tab("motion"), role).toHaveLength(MOTION_KEYS[role] ?? 0);
     }
     expect(lookPanelRole("slot", undefined, "theme").tabs.flatMap(t => t.keys.map(k => k.key))).not.toContain("place.row");
     // place.above_after is not offered on page (shape not_on): hidden there, shown on answer_card and (CR-S4-8) answer_picture.
@@ -1239,7 +1244,8 @@ describe("panel shell API (CR-S6-1)", () => {
     // Design (plan v2 section 6 F1): a click on any tab shows its controls and no others, and an edit does not change the tab.
     for (const group of Object.keys(GROUPS)) {
       press(host, group);
-      expect(openGroups(host)).toEqual([group]);
+      expect(openGroups(host)).toEqual(group === "motion" ? [] : [group]); // an answer card moves with its list: the tab says so
+      if (group === "motion") expect(walk(host).some(n => n.getAttribute("data-look-empty") !== null)).toBe(true);
     }
     press(host, "box");
     one(one(host, "data-look-key", "box.corners.all"), "data-look-reset").fire("click");
@@ -1285,7 +1291,7 @@ describe("look tabs by keyboard and the control-kind helpers (WI-39)", () => {
       let kept = false;
       tab(from).fire("keydown", { key, preventDefault: () => { kept = true; } });
       expect({ from, key, open: openGroups(host), focus: (doc as { activeElement?: Node }).activeElement?.getAttribute("data-look-tab-toggle"), kept })
-        .toEqual({ from, key, open: [to], focus: to, kept: true });
+        .toEqual({ from, key, open: to === "motion" ? [] : [to], focus: to, kept: true });
       expect(order.filter(g => tab(g).getAttribute("aria-expanded") === "true")).toEqual([to]);
     };
     expect(openGroups(host)).toEqual([order[0]]);

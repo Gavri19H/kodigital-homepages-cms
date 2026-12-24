@@ -24,6 +24,16 @@
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
  },
+ "part-car/style/more-style/answer-text-colour": {
+  "hash": "c3b3ea7da2bb45ca74ddc62f4f0a30011bbd28cb7fb4d80f41c7ea591710d509",
+  "run": "github-51575509479",
+  "why": "the cards and the dropdowns store it in two fields"
+ },
+ "part-car/style/more-style/icon-colour": {
+  "hash": "2e40b79b04c362127942a8a5da481ce1b47a1af8181337afe0695c401995e220",
+  "run": "github-51575509479",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
  "part-contact/style/direction": {
   "hash": "7278844c09eaa7bdef68178ae8c3245a7d4b4599907aae9bea675c09281dbf65",
   "run": "github-51572196208",
@@ -89,6 +99,11 @@
   "run": "github-51572196208",
   "why": "the label, the tiles and the panel of the figure have no element of their own"
  },
+ "part-highlight/style/look": {
+  "hash": "ee9120cfb8e4108f81926b61eae752541f45088e92ab63e95d623c143343b8e8",
+  "run": "github-51575509479",
+  "why": "it decides how the figure is built around its number and tiles"
+ },
  "part-highlight/style/panel-colour": {
   "hash": "19bc2b010221248b930e4e9ec432362e3d8e37d37f6b158398c57e16a8f493e7",
   "run": "github-51572196208",
@@ -103,6 +118,11 @@
   "hash": "b6a8652848af352cb24503a193416f12958437e98cab56a57427d316a3869beb",
   "run": "github-51572196208",
   "why": "the label, the tiles and the panel of the figure have no element of their own"
+ },
+ "part-iconlist/style/columns-on-phones": {
+  "hash": "c1cca7a4ebabcd8fe3becb05a64cc5c527dd72ac8b945ba2d41ef795ee6e9908",
+  "run": "github-51575509479",
+  "why": "the list has no element that holds columns for phones alone"
  },
  "part-iconlist/style/look": {
   "hash": "c416b31bbc66d68a17aff20d6aa459ee10635c852aeb87357383b7ae40881fdf",
@@ -128,6 +148,11 @@
   "hash": "20e3cdd6d5772319dc3558efa4ea0dbfeab09058e75b543f9068dc3ffca8dc32",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-number/style/live-line-look": {
+  "hash": "9d41b095bc39b7fcad5f4d58b297d449373d3fca8f2b438c6a0052d685083ea1",
+  "run": "github-51575509479",
+  "why": "the live value and the live line have no element of their own"
  },
  "part-number/style/live-value-colour": {
   "hash": "4b5acbf7ea76acb7d04ee5b2fb4fe0fbe2062b3b09b186a29cd47851e11f8c01",
@@ -224,6 +249,11 @@
   "run": "github-51572196208",
   "why": "it decides how each row is built and where its label stands"
  },
+ "part-rating/style/alignment": {
+  "hash": "f7ba36ec0a9f60f1b7bd60bff25b5551705afc3d4b19b13fb92bd89190251fc8",
+  "run": "github-51575509479",
+  "why": "it lines up the row, the column and the words by the form of the rating"
+ },
  "part-rating/style/look": {
   "hash": "07d745f025ebaa5de6fb505850a3579561716a2810b4229b99ce759fd8f78621",
   "run": "github-51572196208",
@@ -243,6 +273,11 @@
   "hash": "40a99b024bd94a7952b1f030f2fcc6422b77942483fde7bfdab1e65965cc94f4",
   "run": "github-51572196208",
   "why": "one choice sets colour, letters and weight together from the theme"
+ },
+ "part-tick-box/style/linked-words-colour": {
+  "hash": "49acb04a65dc3ad1f4662f60f255dc96045c815fb22e707266f30cb5d556686d",
+  "run": "github-51575509479",
+  "why": "a funnel or theme look for links must not recolour the linked words of a consent text"
  },
  "part-tick-box/style/text-size": {
   "hash": "75f7279caee6eac03f9ff8a9e5c1310f00e38b30f3205dac115557e9f5aafa7b",

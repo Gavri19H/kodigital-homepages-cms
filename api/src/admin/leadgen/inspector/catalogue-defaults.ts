@@ -40,7 +40,6 @@ export const ABSENT_IS_DEFAULT: ReadonlySet<ControlId> = new Set<ControlId>([
   "part-name/style/more-style/alignment",
   "part-number/animation/when-the-live-line-appears",
   "part-number/style/live-line-look",
-  "part-number/style/look",
   "part-phone/style/more-style/alignment",
   "part-picture-answers/content/answer-order",
   "part-picture-answers/style/answer-text-size",

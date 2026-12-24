@@ -560,13 +560,11 @@ const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as ab
   "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],
   "Show each answer's subtitle under its label: on": ["look-subtitles", true], "Show each answer's subtitle under its label: off": ["look-subtitles", false] };
 const OWN_FORMS: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]> = {
+  "part-car/style/look": [{ type: "ButtonAnswerGroup", props: VEHICLE }],
   "part-car/style/on-phones": [{ type: "ButtonAnswerGroup", props: { ...VEHICLE, label: "Your car" } }],
   "part-car/style/more-style/icon-colour": [{ type: "IconCardAnswerGrid", props: VEHICLE }],
   "part-car/style/more-style/answer-text-colour": [{ type: "ButtonAnswerGroup", props: VEHICLE }, { type: "DropdownQuestion", props: { choice_source: "vehicle", vehicle_asks: "make" } }],
-  "part-car/style/picked-answer-looks": [{ type: "ButtonAnswerGroup", props: VEHICLE },
-    { type: "DropdownQuestion", props: { ...VEHICLE, dyn: { choice_look: { car_look: "buttons" } } }, values: {
-      Filled: [{ path: "props.dyn.field_appearance.marker", value: "filled" }], Outline: [{ path: "props.dyn.field_appearance.marker", value: "outline" }],
-      "Tick mark": [{ path: "props.dyn.field_appearance.marker", value: "tick" }], "Funnel default": [{ path: "props.dyn.field_appearance.marker", value: null }] } }],
+  "part-car/style/picked-answer-looks": [{ type: "ButtonAnswerGroup", props: VEHICLE }], // offered on answer cards only (part-car.ts forTypes)
   "part-rating/style/look": [{ props: { stars: 5, colour: "success", avatar: { letter: "A" }, score: "4.8", store_badges: [{ store: "app_store", score: "4.8" }] } }],
   "part-tick-box/style/linked-words-colour": [{ props: { yesLabel: "I accept the terms", noLabel: "No", dyn: { tick_box: { must_tick: true },
     linked_words: { links: [{ words: "terms", url: "https://example.com/terms" }] } } } }],
