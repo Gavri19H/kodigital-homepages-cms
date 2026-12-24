@@ -1,3 +1,4 @@
+import { readVehicleSource, VEHICLE_CARD_TYPES } from "../../../leadgen/vehicles/props";
 import { isPartSpacing, isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
@@ -58,6 +59,15 @@ export const MARGIN_SPACING = new Set(["address", "amount", "button", "car", "ca
   "free-text", "get-app", "headline", "multi-select", "name", "number", "phone", "picture-answers", "question-group", "slider",
   "text", "yes-no", "zip"].map(part => "part-" + part));
 
+/** A part's own look on a setting that only the older place can draw: the renderer or the page's player reads it there.
+ *  The steps of an answer's height are the box heights of a card; a car question drawn as a list has a field's.
+ *  Plans that come in one after another are played from the part's own setting (l9/client/style.ts installPlanOverrideStyle). */
+function readFromField(row: MapRow, record: Obj): boolean {
+  if (row.control === "part-plan-cards/animation/plans-come-in") return true;
+  if (row.control !== "part-car/style/answer-height" || typeof record.type !== "string") return false;
+  return !VEHICLE_CARD_TYPES.has(record.type) || readVehicleSource(record.type, record.props)?.asks === "model";
+}
+
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
  *  Only the renderer receives the result. Keep the original for decisions and saves. */
 export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
@@ -102,8 +112,9 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     }
     // Editor read-back defers to an existing field. Here the direct look wins, so
     // give the same inverse only the type needed to select the binding's path.
-    const field = shownField(row, { type: record.type }, looks);
-    if (!field || !Object.keys(field.look).some(key => isMarkup(row.role, key, looks[row.role])) || validateLook({ [row.role]: field.look }, "part").length) continue;
+    const own = isObj(record.look) && isObj(record.look[row.role]) && readFromField(row, record) ? record.look as Looks : undefined;
+    const field = shownField(row, { type: record.type }, own ?? looks);
+    if (!field || !own && !Object.keys(field.look).some(key => isMarkup(row.role, key, looks[row.role])) || validateLook({ [row.role]: field.look }, "part").length) continue;
     const { path } = field, kept = counting(record, path, field.stored);
     if (!kept) continue;
     const { stored } = kept;

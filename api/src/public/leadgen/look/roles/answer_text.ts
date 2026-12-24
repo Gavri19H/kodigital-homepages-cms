@@ -26,6 +26,8 @@ export const role: RoleDef = {
     { part: "part-car", selector: BUTTON_TITLE },
     { part: "part-car", selector: PLAIN_BUTTON },
   ],
+  // The words of a plain "Other" button; on a card its title is named above already.
+  partElements: ["part-choice", "part-car"].map(part => ({ part, selector: PLAIN_BUTTON.replace("[data-lg-choice]", "[data-lg-other-trigger]") })),
   states: {
     picked: `.lg-card.lg-selected ${CARD_TITLE}, .lg-card[aria-checked="true"] ${CARD_TITLE}, ` +
       `.lg-btn-answer.lg-selected ${BUTTON_TITLE}, .lg-btn-answer[aria-checked="true"] ${BUTTON_TITLE}, ` +

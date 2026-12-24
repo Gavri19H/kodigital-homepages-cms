@@ -18,4 +18,6 @@ export const role: RoleDef = {
     { part: "part-plan-cards", selector: PLAN_LIST },
     { part: "part-checkout", selector: PLAN_LIST },
   ],
+  // A car question drawn as a dropdown list (presets.ts renderVehicleDropdown): every Model, and a Make or Year asked as a list.
+  partElements: [".lg-vehicle-dropdown", ".lg-searchable-dropdown[data-lg-vehicle]"].map(selector => ({ part: "part-car", selector })),
 };

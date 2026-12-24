@@ -28,7 +28,7 @@ export type {
   RoleId,
   StateName,
 } from "./shape";
-export { ROLES, declareElements, roleById, roleSelectors } from "./roles";
+export { PART_ROLES, ROLES, declareElements, roleById, roleSelectors } from "./roles";
 export type { DeclaredElement, RoleDef, RoleElement, RoleOwner } from "./roles";
 export { decideEngine, readEngineMarker, writeEngineMarker } from "./engine";
 export type { Engine, EngineInput } from "./engine";

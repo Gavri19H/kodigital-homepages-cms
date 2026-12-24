@@ -12,6 +12,8 @@ import type { RoleDef } from "../roles";
 
 const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
 const BUTTON = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
+const OTHER_CARD = ".lg-card-grid > .lg-card[data-lg-other-trigger]";
+const OTHER_BUTTON = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-other-trigger]";
 const PLAN = "[data-l9-plan]";
 // R-k (fix1e): the row-based containers the cards sit in (designs/default-funnel/styles.ts `.lg-card-grid` and
 // `.lg-answer-group`: display grid; r6-p02/multi-css.ts: the stacked flex column; l9/plan-css.ts `.l9-plans`: flex wrap,
@@ -35,6 +37,11 @@ export const role: RoleDef = {
     { part: "part-car", selector: CARD, list: CARD_LIST },
     { part: "part-plan-cards", selector: PLAN, list: PLAN_LIST },
     { part: "part-checkout", selector: PLAN, list: PLAN_LIST },
+  ],
+  // The "Other" answer opens a list and is no [data-lg-choice] itself (presets.ts otherHtml).
+  partElements: [
+    ...["part-choice", "part-car"].map(part => ({ part, selector: OTHER_BUTTON, list: BUTTON_LIST })),
+    ...["part-choice", "part-picture-answers", "part-car"].map(part => ({ part, selector: OTHER_CARD, list: CARD_LIST })),
   ],
   states: {
     picked: '&.lg-selected, &[aria-checked="true"], &[aria-selected="true"]',

@@ -94,7 +94,7 @@ import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
-import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, PART_ROLES, themeLookSheet, type Looks } from "./look/index";
 import { hasStoredLooks, type LookLevels } from "./look/css";
 import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
@@ -1274,7 +1274,7 @@ export function dynamicPageCss(
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
     themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
     partLookSheet(LOOK_SCOPE, looks?.parts ? drawnParts(looks.parts) : visible.sections.flatMap(section => section.components),
-      breakpoints, { design, levels: looks });
+      breakpoints, { design, levels: looks, roles: PART_ROLES });
 }
 
 function dynamicRuntimeTags(

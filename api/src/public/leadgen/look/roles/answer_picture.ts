@@ -13,4 +13,6 @@ export const role: RoleDef = {
     { part: "part-picture-answers", selector: ".lg-card-img-placeholder", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
     { part: "part-picture-answers", selector: ".lg-card-icon", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
   ],
+  // An icon set per answer (dynamic/l2/shared/media-markup.ts) hides the card's own. "Icon colour" is its one setting here.
+  partElements: [{ part: "part-choice", selector: '[data-lg-choice] > .lg-l2-media[data-l2-media="icon"]', only: ["text.colour"] }],
 };

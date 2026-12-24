@@ -35,7 +35,7 @@ import {
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
 import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, resolveFrameComposition } from "../../public/leadgen/serve";
-import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, PART_ROLES, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
@@ -2802,7 +2802,7 @@ function previewDynRoleCss(
   if (!looks) return css;
   const { levels, parts, design } = looks;
   return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design })) +
-    partLookSheet(LOOK_SCOPE, parts, design.breakpoints, { design, levels });
+    partLookSheet(LOOK_SCOPE, parts, design.breakpoints, { design, levels, roles: PART_ROLES });
 }
 
 async function previewRuntimeScripts(
@@ -3357,7 +3357,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           undefined, framePageDyn)) +
         // Write header and draft looks once, together, after the draft pack's pin rules.
         (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
-          renderDesign.breakpoints, { design: renderDesign, levels }) : "") +
+          renderDesign.breakpoints, { design: renderDesign, levels, roles: PART_ROLES }) : "") +
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
