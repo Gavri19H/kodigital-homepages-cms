@@ -93,3 +93,17 @@ it("a refused save keeps everything: the same save, repaired, stores the copy as
   expect(await save([one, back], made(one))).toBe("200");
   expect(colours("q_two")).toEqual([undefined, undefined, GREEN]);
 });
+
+it("On phones, an old field, put back in a copied Choice whose card colour is a look: the save takes it", async () => {
+  const choice = (look: Obj): Obj => ({ type: "ButtonAnswerGroup", question_id: "q_one", internal_field: "field_one", answer_type: "enum",
+    choices: [1, 2].map(n => ({ label: `Option ${n}`, value: `option_${n}`, analytics_id: `option_${n}` })), props: { dyn: { choice_look: look } } });
+  expect(await save([])).toBe("200");
+  expect(await save([choice({ phone_cols: 2 })])).toBe("200");
+  expect(await save([choice({ phone_cols: 2, card_colour: "own_cc0000" })])).toBe("200");
+  const record = partOf(stored(), "q_one"), one = partOf(view(), "q_one"), copy = { ...copyOf(one), internal_field: "field_two" };
+  expect([record.props.dyn.choice_look, !!record.look], "the old field beside the look").toEqual([{ phone_cols: 2 }, true]);
+  delete copy.props.dyn.choice_look.phone_cols;
+  expect(await save([one, copy], made(one))).toBe("200");
+  expect(partOf(stored(), "q_two").props?.dyn?.choice_look).toBeUndefined();
+  expect(partOf(stored(), "q_two").look).toEqual(record.look);
+});

@@ -371,10 +371,11 @@ function copyAsOpened(node: Obj, look: unknown, source: Obj | undefined, rows: r
     for (const path of field ? [field.path.replace("$row", String(field.row))] : [...bindingHomes(row, node), ...row.binding.valueMap.flatMap(e => e.path ?? [])]) {
       const segs = path.split("."), mine = at(node, segs);
       if (mine === undefined || (mine !== null && same(mine, at(source, segs)))) continue;
-      // The leaf, then each group it leaves empty: the panel made those too, unless the source has that group.
+      // The leaf, then each group it leaves empty: the panel made those too. As withoutEchoes does it, a container the
+      // source has stays (props, props.dyn), a setting's own group below props.dyn only when the source holds it empty: the save check refuses one.
       for (let n = segs.length; n > 0; n--) {
-        const home = at(out, segs.slice(0, n - 1)), left = isObj(home) ? home[segs[n - 1]!] : undefined;
-        if (!home || typeof home !== "object" || (n < segs.length && (!isObj(left) || Object.keys(left).length || isObj(at(source, segs.slice(0, n)))))) break;
+        const home = at(out, segs.slice(0, n - 1)), left = isObj(home) ? home[segs[n - 1]!] : undefined, theirs = at(source, segs.slice(0, n));
+        if (!home || typeof home !== "object" || (n < segs.length && (!isObj(left) || Object.keys(left).length || (isObj(theirs) && !(n > 2 && segs[1] === "dyn" && Object.keys(theirs).length))))) break;
         delete (home as Obj)[segs[n - 1]!];
       }
     }

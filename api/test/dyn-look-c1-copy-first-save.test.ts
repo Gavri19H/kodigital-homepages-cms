@@ -25,10 +25,13 @@ const part = (entry: string): Obj => { const node = makePart(entry, 1) as Obj; p
 const copyOf = (node: Obj, id = "q_two"): Obj => ({ ...structuredClone(node), question_id: id });
 /** What the Studio sends with a copy: the part it was made from and the look that had then. */
 const made = (node: Obj, id = "q_two") => ({ [id]: { from: String(node.question_id), look: node.look } });
-/** Without its empty groups: an emptied group stores no choice. Keys in one order. */
-const filled = (v: unknown): any => Array.isArray(v) ? v.map(filled) : v && typeof v === "object"
-  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, filled(x)] as const).filter(([, x]) => !(x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)).sort(([p], [q]) => p < q ? -1 : 1)) : v;
-const only = (content: Obj, id: string): Obj => filled({ ...content.components.find((n: Obj) => n.question_id === id), question_id: "" });
+/** Keys in one order; an empty group stays: the save check refuses some of them. */
+const ordered = (v: unknown): any => Array.isArray(v) ? v.map(ordered) : v && typeof v === "object"
+  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ordered(x)] as const).sort(([p], [q]) => p < q ? -1 : 1)) : v;
+/** Where two records differ, for a red line a person can read. */
+const apart = (a: any, b: any, path = ""): string[] => JSON.stringify(a) === JSON.stringify(b) ? [] : a && b && typeof a === "object" && typeof b === "object"
+  ? [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => apart(a[k], b[k], path ? `${path}.${k}` : k)) : [`${path}: the copy ${JSON.stringify(a)}, the original ${JSON.stringify(b)}`];
+const only = (content: Obj, id: string): Obj => ordered({ ...content.components.find((n: Obj) => n.question_id === id), question_id: "" });
 
 const rows = MAP_ROWS.filter((r): r is MapRow => r.kind === "look" && (r.binding.owner ?? "part") === "part" && !!r.binding.path && !r.binding.path.includes("$row") && !!r.role
   && r.binding.valueMap.length > 0 && Object.hasOwn(ADD_PART_TYPES, r.entry));
@@ -141,10 +144,41 @@ it("neighbours: one setting put back in the copy leaves every other stored setti
       const back = structuredClone(shown);
       clear(back, row.binding.path);
       const original = only(save(content, { components: [back] }), "q_one"), copy = only(save(content, { components: [shown, copyOf(back)] }, made(shown)), "q_two");
-      if (JSON.stringify(copy) !== JSON.stringify(original)) wrong.push(`${row.control}: the copy ${JSON.stringify(copy.look)}, the original ${JSON.stringify(original.look)}`);
+      if (JSON.stringify(copy) !== JSON.stringify(original)) wrong.push(`${row.control}: ${apart(copy, original).join("; ")}`);
     }
   }
   console.log(`settings put back beside their neighbours: ${judged}`);
   expect(judged).toBeGreaterThan(100);
+  expect(wrong).toEqual([]);
+});
+
+it("an old field beside a setting stored as a look, in one group: put back in the copy it ends as in the original, and the save takes it", () => {
+  const wrong: string[] = [], groups = new Set<string>();
+  let judged = 0;
+  const put = (node: Obj, path: string, value: unknown): Obj => { const out = structuredClone(node), keys = path.split("."), leaf = keys.pop()!; keys.reduce<any>((o, k) => o[k] ??= {}, out)[leaf] = value; return out; };
+  const groupOf = (row: MapRow) => /^props\.dyn\.\w+(?=\.)/.exec(row.binding.path)?.[0];
+  const values = (row: MapRow) => row.binding.valueMap.filter(v => v.stored != null && !v.path);
+  // Every setting of the part that has choices, mapped or with a save of its own: the first is stored in its old field, the second as a look.
+  const all = MAP_ROWS.filter(r => (r.binding.owner ?? "part") === "part" && !!r.binding.path && !r.binding.path.includes("$row") && r.binding.valueMap.length > 0 && Object.hasOwn(ADD_PART_TYPES, r.entry));
+  for (const old of all) for (const look of rows.filter(r => r.entry === old.entry && r.control !== old.control && r.binding.path !== old.binding.path && groupOf(r) && groupOf(r) === groupOf(old))) {
+    const a = values(old)[0]?.stored, b = values(look).find(v => Object.keys(look.options[String(v.stored)] ?? {}).length)?.stored;
+    if (a === undefined || b === undefined) continue;
+    const bare = part(old.entry);
+    clear(bare, old.binding.path); clear(bare, look.binding.path);
+    const field = put(bare, old.binding.path, a), stored = { components: [save({ components: [field] }, { components: [put(field, look.binding.path, b)] }).components[0]] };
+    if (at(stored.components[0], old.binding.path) === undefined || !stored.components[0].look) continue; // the two can't stand like that
+    const shown = one(stored);
+    for (const [name, path] of [["the old field", old.binding.path], ["the look", look.binding.path]] as const) {
+      if (at(shown, path) === undefined) continue;
+      judged++; groups.add(groupOf(old)!);
+      const back = structuredClone(shown);
+      clear(back, path);
+      const original = only(save(stored, { components: [back] }), "q_one"), end = save(stored, { components: [shown, copyOf(back)] }, made(shown)), copy = only(end, "q_two");
+      if (JSON.stringify(copy) !== JSON.stringify(original)) wrong.push(`${old.control} beside ${look.control}, ${name} put back: ${apart(copy, original).join("; ")}`);
+    }
+  }
+  console.log(`settings put back in a group of both kinds: ${judged}, in ${[...groups].join(", ")}`);
+  expect(groups).toContain("props.dyn.choice_look");
+  expect(judged).toBeGreaterThan(50);
   expect(wrong).toEqual([]);
 });
