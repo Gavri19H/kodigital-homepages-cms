@@ -54,20 +54,99 @@ it.each([1280, 390])("Templates at %i: the second window is told, keeps its draf
   await b.close();
 }, 90_000);
 
-it("a section part moved to the funnel layout never wipes a layout change saved at the same moment", async () => {
+// The section half of the same move: its version moves on for the content alone, and a refusal undoes the layout.
+async function studio() {
   const { page } = editor;
+  if (!page.listenerCount("dialog")) page.on("dialog", dialog => void dialog.accept());
   const made = await editor.call("POST", "/sections", { activity: fixture().quote.activity, vertical: (fixture().quote.verticals as string[])[0],
     section_name: "Old progress", headline_text: "A headline", content_json: { components: [
       { type: "ProgressBar", question_id: "q_bar", props: { mode: "step" } }, { type: "TextBlock", question_id: "q_text", props: { text: "Stay" } }] } });
   expect(made.status, made.text).toBeLessThan(300);
   const id = JSON.parse(made.text).public_id as string;
-  editor.db.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) SELECT q.id, s.id, 990 FROM leadgen_quotes q, leadgen_sections s WHERE q.public_id = ? AND s.public_id = ?").run(editor.ids.quote, id);
+  editor.db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) SELECT v.id, s.id, (SELECT COALESCE(MAX(position), 0) + 1 FROM leadgen_funnel_variant_sections) FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id, leadgen_sections s WHERE f.public_id = ? AND s.public_id = ? LIMIT 1").run(editor.ids.funnel, id);
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto(`${ORIGIN}/sections/${id}/edit`);
-  page.on("dialog", dialog => void dialog.accept());
+  const find = async () => { for (const f of page.frames()) if (await f.locator("[data-frame-move]").count()) return f.locator("[data-frame-move]").first(); return null; };
+  await expect.poll(async () => !!(await find())).toBe(true);
+  await page.getByText("1 funnel").first().waitFor({ state: "attached" });
+  return { page, id, section: async () => JSON.parse((await editor.call("GET", `/sections/${id}`)).text),
+    patch: async (body: object) => { const res = await editor.call("PATCH", `/sections/${id}`, body); expect(res.status, res.text).toBe(200); },
+    move: async () => (await find())!.evaluate(el => (el as unknown as { click(): void }).click()),
+    note: () => page.locator("[data-studio-drop-refusal]").innerText(),
+    async headline(value: string) {
+      await page.locator("#lg-section-headline").fill(value);
+      const [reply] = await Promise.all([page.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes(id)), page.locator("#lg-section-save").click()]);
+      return reply.status();
+    } };
+}
+const frameRecord = () => editor.db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(editor.ids.funnel);
+const setStyle = async (style: string) => {
+  const now = await stored();
+  const res = await editor.call("PUT", `/funnels/${editor.ids.funnel}/frame`, { frame_config_json: { ...now, progress: { ...now.progress, style } } });
+  expect(res.status, res.text).toBe(200);
+};
+
+it("a headline saved in another window before the move is never replaced without a word", async () => {
+  await setStyle("bar");
+  const w = await studio();
+  await w.patch({ headline_text: "Their headline" });
+  await w.move();
+  await expect.poll(async () => (await w.section()).content_json.components.length).toBe(1);
+  expect(await w.headline("My headline")).toBe(412);
+  expect((await w.section()).headline_text).toBe("Their headline");
+  expect(await w.page.locator("#lg-section-headline").inputValue()).toBe("My headline");
+  if (SHOTS) await w.page.screenshot({ path: `${SHOTS}/t-two-headline.png` });
+}, 90_000);
+
+it("alone: the move and then a headline save both count", async () => {
+  await setStyle("bar");
+  const w = await studio();
+  await w.move();
+  await expect.poll(async () => (await w.section()).content_json.components.length).toBe(1);
+  expect(await w.headline("My headline")).toBe(200);
+  expect(await w.section()).toMatchObject({ headline_text: "My headline" });
+}, 90_000);
+
+it("the section's content changed in another window: nothing is moved and nothing is written", async () => {
+  await setStyle("bar");
+  const w = await studio();
+  const theirs = (await w.section()).content_json;
+  theirs.components[1].props.text = "Theirs";
+  await w.patch({ content_json: theirs });
+  const before = frameRecord();
+  await w.move();
+  await expect.poll(w.note).toContain("Nothing was moved.");
+  if (SHOTS) await w.page.screenshot({ path: `${SHOTS}/t-two-nothing-moved.png` });
+  expect(frameRecord()).toEqual(before);
+  expect((await w.section()).content_json).toEqual(theirs);
+}, 90_000);
+
+it("the section refused after the layout was written: both are as before, and the next Save works", async () => {
+  await setStyle("bar");
+  const w = await studio();
+  const before = frameRecord(), path = `**/sections/${w.id}`;
+  let between: unknown;
+  await w.page.route(path, async route => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    between = frameRecord();
+    await route.fulfill({ status: 422, json: { error: "This section cannot be saved." } });
+  });
+  await w.move();
+  await expect.poll(w.note).toContain("The element stays in this Section.");
+  if (SHOTS) await w.page.screenshot({ path: `${SHOTS}/t-two-put-back.png` });
+  expect(between).not.toEqual(before); // the layout had really been written
+  expect(frameRecord()).toEqual(before);
+  await w.page.unroute(path);
+  expect(await w.headline("After the refusal")).toBe(200);
+  expect((await w.section()).content_json.components.map((c: { type: string }) => c.type)).toEqual(["ProgressBar", "TextBlock"]);
+}, 90_000);
+
+it("a section part moved to the funnel layout never wipes a layout change saved at the same moment", async () => {
+  await setStyle("bar");
+  const w = await studio();
   let race = true;
   const layout = `**/funnels/${editor.ids.funnel}/frame`;
-  await page.route(layout, async route => {
+  await w.page.route(layout, async route => {
     if (race && route.request().method() === "PUT") {
       race = false;
       const now = await stored();
@@ -76,21 +155,15 @@ it("a section part moved to the funnel layout never wipes a layout change saved 
     }
     await route.fallback();
   });
-  await expect.poll(async () => (await Promise.all(page.frames().map(f => f.locator("[data-frame-move]").count()))).some(n => n > 0)).toBe(true);
-  const counts = await Promise.all(page.frames().map(f => f.locator("[data-frame-move]").count()));
-  const move = page.frames()[counts.findIndex(n => n > 0)]!.locator("[data-frame-move]").first();
-  const press = async () => {
-    await move.evaluate(el => (el as unknown as { click(): void }).click());
-  };
-  await page.getByText("1 funnel").first().waitFor({ state: "attached" });
-  await press();
-  await expect.poll(() => page.locator("body").innerText()).toContain(CHANGED);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/t-two-move.png` });
+  await w.move();
+  await expect.poll(w.note).toContain(CHANGED);
+  if (SHOTS) await w.page.screenshot({ path: `${SHOTS}/t-two-move.png` });
   expect((await stored()).mobile.side_margin_px).toBe(23);
+  expect((await w.section()).content_json.components.length).toBe(2);
   // Pressed again, it reads the newer layout and keeps both.
-  await press();
+  await w.move();
   await expect.poll(async () => (await stored()).progress.style).toBe("numbered");
   expect((await stored()).mobile.side_margin_px).toBe(23);
-  await expect.poll(async () => JSON.parse((await editor.call("GET", `/sections/${id}`)).text).content_json.components.length).toBe(1);
-  await page.unroute(layout);
+  await expect.poll(async () => (await w.section()).content_json.components.length).toBe(1);
+  await w.page.unroute(layout);
 }, 90_000);
