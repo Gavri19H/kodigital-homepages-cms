@@ -1,6 +1,7 @@
 // B7-5 · Part defaults / Buttons and Cards / Background. Read the committed
 // funnel after the real PUT, including the interval before a batch rolls back.
 import { describe, expect, it, onTestFinished } from "vitest";
+import { chromium } from "playwright";
 import { parse } from "postcss";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import admin from "../src/admin/router";
@@ -111,9 +112,31 @@ describe.each(["saved", "inline"])("B7-5 · %s theme", kind => {
     const e = editor(saved, button, true);
     e.check(await e.save());
   });
-  it("clears the last card background", async () => {
-    const e = editor(saved, card);
-    e.check(await e.save());
+  // S0, 24 Dec (REQUESTS 3264): the colour of the frame's box (Column) and the background of the question card are two
+  // things. Each has its own save, neither clears the other, and both are drawn, in whichever order they were set.
+  // Frame "Card": on a phone it shows no card at all, with or without a colour on the box, so there only the box is seen.
+  it.each(["card first", "box first"])("keeps the card's background and the box's colour apart, %s", async order => {
+    const unchanged = { ...(saved ? { theme_id: theme.id } : { version: 1 }), ...card.other, engine: "dyn" };
+    const e = visitorFunnel(unchanged);
+    e.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?").run(JSON.stringify({ version: 1, template: "centered", section_slot: { card: "card" } }));
+    const box = { "box.fill.colour": "#123456" }, none = "rgba(0, 0, 0, 0)", accent = saved ? "rgb(85, 102, 136)" : "rgb(232, 93, 38)", blue = "rgb(18, 52, 86)";
+    const drawn = async () => [await drawnColours(await e.page(), 390), await drawnColours(await e.page(), 1280)];
+    const cardBackground = async () => {
+      const stored = JSON.parse(e.read());
+      const response = await admin.request(`/api/admin/leadgen/funnels/${FUNNEL}/theme`, { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme_json: { ...(saved ? { theme_id: theme.id } : { version: 1 }), ...card.other, card_defaults: { background_role: "accent" } } }) }, e.bindings);
+      expect(response.status, await response.text()).toBe(200);
+      expect(JSON.parse(e.read()).looks, "the card's save leaves the box's colour").toEqual(stored.looks);
+    };
+    const steps = [cardBackground, () => e.panel("column", box)];
+    const cardFirst = order === "card first";
+    if (!cardFirst) steps.reverse();
+    await steps[0]!();
+    // Alone, each draws as before: a box with a colour still shows through a card without a background of its own (X41).
+    expect(await drawn(), "after the first").toEqual(cardFirst ? [{ card: none, box: none }, { card: accent, box: none }] : [{ card: none, box: blue }, { card: none, box: blue }]);
+    await steps[1]!();
+    expect(JSON.parse(e.read())).toStrictEqual({ ...unchanged, card_defaults: { background_role: "accent" }, looks: { column: box } });
+    expect(await drawn(), "both").toEqual([{ card: none, box: blue }, { card: accent, box: blue }]);
   });
   it("keeps the same bytes on a second save", async () => {
     const e = editor(saved);
@@ -182,6 +205,18 @@ function buttonStyle(html: string) {
     });
   });
   return style;
+}
+
+/** The colours a visitor sees: the question card, and the frame's box behind it. */
+async function drawnColours(html: string, width: number) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    await page.route("**/*", route => new URL(route.request().url()).pathname === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+    await page.goto("https://sample.invalid/");
+    const colour = (selector: string) => page.locator(selector).first().evaluate(el => (globalThis as any).getComputedStyle(el).backgroundColor as string);
+    return { card: await colour(".lg-question-card"), box: await colour('[data-frame-region="section_slot"]') };
+  } finally { await browser.close(); }
 }
 
 describe.each(["saveLooks", "plan"])("B7 · clear through %s", route => {
