@@ -37,7 +37,7 @@ async function funnelMenu(win: Win, w: World, id: string, action: string) {
 const section = (w: World, entry: string) => w.sql("SELECT * FROM leadgen_sections WHERE public_id = ?", w.ids.sections[entry]!)[0];
 /** The shared first page is filled, so the publish check has no error. */
 async function ready(w: World) {
-  await w.api("PUT", `/quotes/${w.ids.quote}/shared-page`, { slots: [{ kind: "fixed", section_id: w.ids.sections["part-choice"] }] });
+  await w.api("PUT", `/quotes/${w.ids.quote}/shared-page`, { slots: [{ kind: "fixed", section_id: w.ids.sections[SHARED.get(w) ?? "part-choice"] }] });
 }
 const live = async (w: World) => { await ready(w); await w.api("PUT", `/quotes/${w.ids.quote}/activation/${SITE}`, { enabled: true, slug: "one" }); };
 const tests = (w: World) => w.sql("SELECT t.status, f.public_id funnel FROM leadgen_funnel_ab_tests t JOIN leadgen_funnels f ON f.id = t.funnel_id");
@@ -103,6 +103,36 @@ const firstAnswer = (w: World) => json(section(w, "part-choice")?.content_json).
 const rename = async (win: Win) => {
   if (!await win.page.locator(NAME).isVisible()) await win.page.locator('[data-outline-row="section"]').first().click();
   await win.page.locator(NAME).fill("Renamed screen");
+};
+
+const question = (content: Obj): Obj => content.components.find((c: Obj) => c.choices);
+/** The only screen of the funnel is this one, changed as `edit` says. */
+async function own(w: World, entry: string, edit: (content: Obj) => void) {
+  const content = json(section(w, entry)!.content_json);
+  edit(content);
+  w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), w.ids.sections[entry]!);
+  SHARED.set(w, entry);
+}
+const SHARED = new WeakMap<World, string>(), EMPTY_BEFORE = new WeakMap<World, string[]>();
+/** A partner offer with two fields. */
+function partner(w: World) {
+  const schema = JSON.stringify({ version: 1, root: { type: "object", children: ["count", "garage"].map(name => ({ path: name, name, type: "string", required: false, source: "answer" })) } });
+  w.db.prepare(`INSERT INTO leadgen_offers (id, public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type, status) VALUES (1, 'lgo_00000000000000000000000001', 'Partner', 'Sample', 'Sample', 's2s_postback', 'cpl', 'active')`).run();
+  w.db.prepare("INSERT INTO leadgen_offer_payload_schemas (id, public_id, offer_id, version, schema_json) VALUES (1, 's', 1, 1, ?)").run(schema);
+  w.db.prepare("UPDATE leadgen_offers SET active_payload_schema_id = 1").run();
+}
+const ROLES = [["button_defaults.background_role", "accent"], ["button_defaults.text_role", "text_primary"], ["card_defaults.background_role", "surface_wash"], ["card_defaults.border_role", "brand_primary"]] as const;
+/** What a visitor sees on the first screen: every line of text, and every drawn line or shape of a chart by its kind. */
+const seen = (win: Win) => win.page.evaluate(`(() => {
+  const root = document.querySelector('#lg-funnel-root') || document.body, out = root.innerText.split('\\n').map(s => s.trim()).filter(Boolean);
+  for (const e of root.querySelectorAll('svg path, svg polyline, svg circle, svg rect, svg line')) { const b = e.getBoundingClientRect(); if (e.checkVisibility() && b.width + b.height > 8) out.push('a drawn ' + e.tagName + ' in ' + (e.closest('[class*=lg-]')?.getAttribute('class') || 'the page').split(' ')[0]); }
+  return out;
+})()`) as Promise<string[]>;
+/** Parts that show something, with their words in the Add list and the bench lines they answer for. */
+const EMPTY: Record<string, [string, string[]]> = {
+  picture: ["Picture", ["B012"]], iconlist: ["Icon list", ["B033"]], reviews: ["Reviews", ["B032"]], scale: ["Scale", ["B138"]], highlight: ["Highlight", ["B139"]], "line-chart": ["Line chart", ["B140"]],
+  "in-page-progress": ["In-page progress", ["B142"]], "bars-chart": ["Bar chart", []], rating: ["Stars", []], table: ["Table", []], trust: ["Trust badges", []], cycle: ["Cycle diagram", []],
+  "plan-stages": ["Plan stages", []], story: ["Story slides", []], legal: ["Fine print", []], text: ["Text", []], beforeafter: ["Before / after", []], "loading-steps": ["Loading steps", []],
 };
 
 export const TABLE: Line[] = [
@@ -198,4 +228,135 @@ export const TABLE: Line[] = [
   { id: "deactivate-site", words: "Deactivate", promise: "the funnel is off on that site", source: "the words", code: ["quotes-tabs/funnel.ts DELETE /quotes/:/activation/:", "quotes-tabs/activation.ts «Deactivate»"],
     before: live, at: w => quote(w, "activation"), press: async win => { await win.page.locator("[data-deactivate]").click(); }, sends: /^DELETE \/quotes\/[^/]+\/activation\//,
     read: w => w.sql("SELECT enabled FROM leadgen_site_quotes WHERE enabled = 1").length, want: () => 0, may: may(/^leadgen_site_quotes\//, /^leadgen_quotes\//), other: "same" },
+
+  // The screen editor -------------------------------------------------------------------------------------------------------
+  { id: "duplicate-screen", words: "Duplicate", promise: "a copy whose question is its own, with its own save name", source: "B044: its own question with its own save name", bench: ["B044"], code: ["sections-list-shared.ts POST /sections/:/duplicate"],
+    at: () => "/admin/leadgen/sections", press: win => rowMenu(win, "All parts: part-choice", "data-section-duplicate"), sends: /^POST \/sections\/[^/]+\/duplicate$/,
+    read: w => {
+      const own = question(json(section(w, "part-choice")!.content_json));
+      return w.sql("SELECT content_json FROM leadgen_sections WHERE section_name LIKE '%part-choice%' AND public_id <> ?", w.ids.sections["part-choice"]!).map(r => question(json(r.content_json)))
+        .map(q => ({ "own save name": q.internal_field !== own.internal_field, "own question": q.question_id !== own.question_id }));
+    }, want: () => [{ "own save name": true, "own question": true }], may: may(/^leadgen_section/) },
+  { id: "rename-save-name", words: "Save", promise: "the partner fields follow the new save name", source: "B045: the partner field follows the new name", bench: ["B045"], code: ["ui-section-studio.ts PATCH :"], only: ["done"],
+    before: async w => {
+      partner(w);
+      const q = question(json(section(w, "part-choice")!.content_json)), id = section(w, "part-choice")!.id;
+      const map = w.db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id,
+        offer_payload_field_path, provider_expected_type, output_value_map_json, mapping_status, validation_status) VALUES (?, ?, ?, ?, ?, 'enum', 1, 1, 's', ?, 'string', NULL, 'complete', 'ok')`);
+      map.run("m1", id, q.question_id, q.question_id, q.internal_field, "count");
+      map.run("m2", id, q.question_id, q.question_id, q.internal_field, "garage");
+    }, at: screen("part-choice"), type: async win => { const field = win.page.locator('[data-insp-entry]:visible [aria-label="Saves to"]').first(); await field.fill("flow_field"); await field.blur(); },
+    press: saveScreen, sends: /^PATCH \/sections\/[^/]+$/, read: w => w.sql("SELECT internal_field f FROM leadgen_section_answer_maps ORDER BY public_id").map(r => r.f), want: () => ["flow_field", "flow_field"], may: may(/^leadgen_section/) },
+  { id: "delete-answer", words: "Delete choice, then Save", promise: "the answer goes with all its settings", source: "B046: the emoji setting goes with the answer", bench: ["B046"], code: ["ui-section-studio.ts «Delete choice»", "studio/workspace.ts «Delete»"], only: ["done"],
+    before: async w => {
+      const content = json(section(w, "part-choice")!.content_json), q = question(content), emoji = (glyph: string) => ({ kind: "emoji", emoji: glyph });
+      q.choices = ["calm", "moody", "tired"].map(value => ({ label: value, value, analytics_id: value }));
+      q.props = { ...q.props, dyn: { answer_media: { place: "left", size: "s", items: { calm: emoji("\u{1F34E}"), moody: emoji("\u{1F621}"), tired: emoji("\u{1F350}") } } } };
+      delete q.look;
+      w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), w.ids.sections["part-choice"]!);
+    }, at: screen("part-choice"), type: async win => {
+      await win.page.frameLocator("#lg-studio-canvas-frame").locator('[data-lg-choice="moody"]').first().click();
+      await win.page.locator('[data-choice-act="delete"]').first().evaluate(el => (el as unknown as { click(): void }).click());
+    }, press: saveScreen, sends: /^PATCH \/sections\/[^/]+$/, read: w => { const q = question(json(section(w, "part-choice")!.content_json)); return { answers: q.choices.map((c: Obj) => c.value), pictures: Object.keys(q.props?.dyn?.answer_media?.items ?? {}) }; },
+    want: () => ({ answers: ["calm", "tired"], pictures: ["calm", "tired"] }), may: may(/^leadgen_section/) },
+  { id: "answer-leads-nowhere", words: "Save", promise: "an answer that leads to a deleted screen is refused, with the reason", source: "B017: refused with a reason, Checks names it", bench: ["B017"], code: ["ui-section-studio.ts PATCH :"], only: ["done"],
+    before: async w => {
+      const made = await w.api("POST", "/sections", { section_name: "Gone screen", activity: "Sample", vertical: "Sample", headline_text: "Gone", status: "active", content_json: { components: [{ type: "ContinueButton", question_id: "q_gone_next", props: { label: "Next" } }] } });
+      const content = json(section(w, "part-choice")!.content_json), q = question(content);
+      q.props = { ...q.props, dyn: { after_answer: { then: "go_to", go_to: { option_1: made.public_id } } } };
+      w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), w.ids.sections["part-choice"]!);
+      w.db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(made.public_id);
+    }, at: screen("part-choice"), type: async win => { await label(win).fill("Flow answer"); await label(win).blur(); }, press: saveScreen, sends: /^PATCH \/sections\/[^/]+$/,
+    read: firstAnswer, want: () => "1 m", says: /screen|section|leads|next/i, may: may() },
+  { id: "look-typed-then-save", words: "Save (look panel)", promise: "the number typed a moment before is stored at the first press", source: "B041: saved at the first press", bench: ["B041"], code: [], only: ["done"],
+    at: screen("part-button"), type: async win => {
+      await win.page.locator('[data-outline-row="part"]').nth(1).click();
+      await win.page.locator('[data-insp-tab-btn="Style"]:visible').first().click();
+      await win.page.locator('[data-look-tab-toggle="box"]:visible').first().waitFor();
+    }, press: async win => {
+      // The number stands in its field, not left yet; Save is where the person sees it before the press.
+      const save = win.page.locator("[data-look-save]:visible").first(), number = win.page.locator('[data-look-tab-toggle="box"]:visible').first().locator('xpath=ancestor::*[.//*[@data-look-save]][1]').locator('input[type="number"]:visible').first();
+      await number.scrollIntoViewIfNeeded();
+      await number.click();
+      await win.page.keyboard.press("ControlOrMeta+a");
+      await win.page.keyboard.type("21");
+      await save.scrollIntoViewIfNeeded();
+      const box = (await save.boundingBox())!;
+      await win.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    }, sends: /^PATCH \/sections\/[^/]+$/, read: w => /:21\b/.test(JSON.stringify(json(section(w, "part-button")!.content_json).components[1].look ?? {})), want: () => true, may: may(/^leadgen_section/) },
+  { id: "whole-funnel-look", words: "Use for whole funnel", promise: "the funnel holds this look, after a question; the other funnel stays", source: "the words; contract section 6 rule 2: each value is stored once", code: ["inspector/studio-records.ts «Use for whole funnel»", "inspector/studio-records.ts POST /dyn/r6-m02/funnel-look"],
+    at: w => `${screen("part-button")(w)}&funnel=${w.ids.funnel}`, type: async win => { await win.page.locator('[data-outline-row="part"]').nth(1).click(); await win.page.locator('[data-insp-tab-btn="Style"]:visible').first().click(); },
+    press: async win => { await win.page.locator('[data-insp-action="look-funnel-default"]:visible').first().click(); }, sends: /^POST \/dyn\/r6-m02\/funnel-look|^PUT \/dyn\/r6-m02\/part-looks/, asks: /button in/i,
+    read: w => ({ "the funnel has a button look": Object.keys(json(funnel(w, w.ids.funnel)?.theme_json).looks?.button ?? {}).length > 0, "the other funnel": Object.keys(json(funnel(w, w.ids.second)?.theme_json).looks?.button ?? {}).length }),
+    want: () => ({ "the funnel has a button look": true, "the other funnel": 0 }), may: may(/^leadgen_section/, /^leadgen_funnels\/1\//, AREA) },
+  { id: "move-into-foldout", words: "Move into a group, then Save", promise: "the text folds with the fold-out", source: "B016, B174: it folds, or a word says why not", bench: ["B016", "B174"], code: [], only: ["done"],
+    before: async w => {
+      await own(w, "part-foldout", content => { content.components.splice(1, 0, { type: "TextBlock", question_id: "q_flow_text", props: { role: "body", text: "Flow words" } }); });
+      await live(w);
+    }, at: screen("part-foldout"), type: async win => {
+      const row = win.page.locator('[data-outline-qid="q_flow_text"]').first();
+      await row.locator("summary").first().click();
+      const pick = row.locator("[data-outline-move-into]").first(), options = await pick.locator("option").evaluateAll(all => all.map(o => (o as unknown as { value: string }).value));
+      await pick.selectOption(options.filter(Boolean)[0]!);
+    }, press: saveScreen, sends: /^PATCH \/sections\/[^/]+$/,
+    read: w => JSON.stringify(json(section(w, "part-foldout")!.content_json).components.filter((c: Obj) => c.children)).includes("q_flow_text"), want: () => true, may: may(/^leadgen_section/),
+    visits: true, shows: async win => ({ "Flow words are on the page": await win.page.getByText("Flow words").count() > 0, "open before a tap": await win.page.getByText("Flow words").first().isVisible() }), shown: () => ({ "Flow words are on the page": true, "open before a tap": false }) },
+  { id: "undo-typed", words: "Undo", promise: "the last change is gone and nothing is sent", source: "the words", code: ["studio/workspace.ts «Undo»"], only: ["done"],
+    at: screen("part-choice"), type: async win => { await label(win).fill("Flow answer"); await label(win).blur(); }, press: async win => {
+      await win.page.locator('summary:has-text("⋯"):visible').first().click();
+      await win.page.locator('[data-studio-act="undo"]:visible').click();
+    }, sends: null, read: firstAnswer, want: () => "1 m", may: may(), shows: win => label(win).inputValue(), shown: () => "1 m" },
+  { id: "delete-asked-field", words: "Delete, then Save", promise: "the check before publishing names the rule that asks the deleted question", source: "B133: the check names the rule", bench: ["B133"], code: ["studio/outline.ts «Delete»"], only: ["done"],
+    before: async w => {
+      await ready(w);
+      await w.api("POST", `/quotes/${w.ids.quote}/routing-rules`, { rule_name: "Flow rule", conditions: { groups: [{ field: question(json(section(w, "part-choice")!.content_json)).internal_field, op: "eq", value: "option_1" }] }, target_funnel_id: funnel(w, w.ids.second)!.id });
+    }, at: screen("part-choice"), type: async win => {
+      const row = win.page.locator('[data-outline-qid="q_allparts_3"]').first();
+      await row.locator("summary").first().click();
+      await row.locator('[data-outline-act="delete"]').first().click();
+    }, press: saveScreen, sends: /^PATCH \/sections\/[^/]+$/, read: w => question(json(section(w, "part-choice")!.content_json)) === undefined, want: () => true, may: may(/^leadgen_section/),
+    shows: async (_, w) => JSON.stringify((await w.api("GET", `/quotes/${w.ids.quote}/activation`)).activation_preflight).includes("Flow rule"), shown: () => true },
+
+  // The themes and the funnel's own settings --------------------------------------------------------------------------------
+  { id: "theme-values", words: "Save", promise: "every changed theme value is stored at the first press", source: "B053: all stored, or the true reason", bench: ["B053"], code: ["quotes-tabs/themes.ts PUT :"], only: ["done"],
+    before: async w => { await w.api("PUT", `/funnels/${w.ids.funnel}/theme`, { theme_json: { palette: { accent: "#c2571a" } } }); },
+    at: w => quote(w, "themes"), type: async (win, w) => {
+      for (const [path, role] of ROLES) await win.page.locator(`[data-role-pick-for="theme:${path}"][data-role-pick="${role}"]:visible`).first().click();
+      const height = win.page.locator('[data-theme-key="button_defaults.min_height_px"]:visible').first();
+      await height.fill("57");
+      await height.blur();
+      await quiet(win, w);
+    }, press: topSave, sends: /^PUT \/funnels\/[^/]+\/theme|^PUT \/variants/,
+    read: w => { const t = json(funnel(w, w.ids.funnel)!.theme_json); return Object.fromEntries([...ROLES, ["button_defaults.min_height_px", 57] as const].map(([path]) => [path, path.split(".").reduce((o: any, k) => o?.[k], t) ?? null])); },
+    want: () => Object.fromEntries([...ROLES, ["button_defaults.min_height_px", 57]]), may: may(/^leadgen_funnel(s|_variants)\//) },
+  { id: "switch-on-page-logo", words: "Publish anyway", promise: "the visitor page is live and shows no note meant for the editor", source: "B171: nothing where the logo would be", bench: ["B171"], code: ["quotes-tabs/funnel.ts PUT /quotes/:/activation/:", "quotes-tabs/activation.ts «Save»"],
+    before: async w => {
+      await ready(w);
+      await w.api("PUT", `/funnels/${w.ids.funnel}/theme`, { theme_json: null });
+      await w.api("PUT", `/funnels/${w.ids.funnel}/frame`, { frame_config_json: { version: 1, template: "centered", header: { enabled: true, logo_source: "site" } } });
+    }, at: w => quote(w, "activation"),
+    press: async win => {
+      await win.page.locator("[data-site-slug]").fill("one");
+      await win.page.locator("[data-site-enabled]").check();
+      await win.page.locator("[data-save-activation]").click();
+      await win.page.locator("[data-publish-anyway]").click({ timeout: 3_000 });
+    }, sends: /^PUT \/quotes\/[^/]+\/activation\//, read: w => w.sql("SELECT enabled FROM leadgen_site_quotes WHERE enabled = 1").length, want: () => 1, may: may(/^leadgen_site_quotes\//, /^leadgen_quotes\//),
+    visits: true, shows: async win => (await win.page.evaluate("document.body.innerText") as string).match(/[^\n]*(No logo|Site settings|set it in)[^\n]*/gi) ?? [], shown: () => [] },
+  { id: "open-quote", words: "Edit", promise: "opens the editor of the approved picture: its five tabs and the way back", source: "design/prototype/proto-1280-quote.png; B020", bench: ["B020"], code: [],
+    at: () => "/admin/leadgen/quotes", press: async win => { await win.page.locator('tr:has-text("All parts") >> text=/^Edit$/').first().click(); await win.page.waitForLoadState(); }, sends: null, read: () => null, want: () => null, may: may(),
+    shows: async win => ({ tabs: await win.page.locator(".lg-qtab:visible").allInnerTexts(), "way back": await win.page.getByRole("link", { name: /Quotes/ }).filter({ visible: true }).count() > 0 }), shown: () => ({ tabs: ["Screens", "Look", "Logic", "Data", "Launch"], "way back": true }) },
+
+  // Parts added and left as they are: nothing the person did not type may stand on the visitor page ---------------------------
+  ...Object.entries(EMPTY).map(([part, [words, bench]]): Line => ({ id: `add-${part}`, words: `Add › ${words}, then Save`, promise: "the part stands before the button, and the page shows nothing the person did not type",
+    source: "contract 27.7 item 23: no sample words, no stray editor marker; B012: lands before Continue", bench, code: [], only: ["done"],
+    before: async w => { await own(w, "part-text", () => {}); await live(w); EMPTY_BEFORE.set(w, await seen(await w.visit())); },
+    at: screen("part-text"), type: async win => {
+      await win.page.locator('[data-rail-tab="add"]').click();
+      const tile = win.page.locator(`[data-part-id="part-${part}"]`).first();
+      await tile.evaluate(el => { for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; });
+      await tile.click();
+    }, press: saveScreen, sends: /^PATCH \/sections\/[^/]+$/,
+    read: w => { const types = json(section(w, "part-text")!.content_json).components as Obj[], button = types.findIndex(c => c.type === "ContinueButton"); return { parts: types.length, "before the button": button === types.length - 1 }; },
+    want: () => ({ parts: 4, "before the button": true }), may: may(/^leadgen_section/),
+    visits: true, shows: async (win, w) => { const had = EMPTY_BEFORE.get(w)!; return (await seen(win)).filter(t => !had.includes(t)); }, shown: () => [] })),
 ];

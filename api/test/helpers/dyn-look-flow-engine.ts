@@ -3,7 +3,7 @@
 // answer, a "no" to the question, and a second window that saved in between. A fault is five lines: action, state, promised,
 // stored, shown.
 import { isDeepStrictEqual } from "node:util";
-import { changed, MACHINE, ORIGIN, REASON, startWorld, type Fault, type Obj, type Router, type Win, type World } from "./dyn-look-flow-world";
+import { changed, MACHINE, ORIGIN, REASON, startWorld, type Fault, type Obj, type Product, type Win, type World } from "./dyn-look-flow-world";
 
 export type State = "done" | "no" | "refused" | "crashed" | "silent" | "second window" | "during";
 export interface Line {
@@ -29,12 +29,16 @@ export interface Line {
   want(w: World): unknown;
   /** Nothing is stored because the words say it can't be done: `read` stays, and the screen says this. */
   says?: RegExp;
+  /** Only these states (a line that shares its request with another line that has them all). */
+  only?: State[];
   /** The page itself says so and sends nothing. */
   blocked?: true;
   /** Stored fields that may change with it (table/row/field). */
   may: RegExp;
   /** What the page shows of it after it is opened again. */
   shows?(win: Win, w: World): Promise<unknown>;
+  /** `shows` looks at the visitor page. */
+  visits?: true;
   shown?(w: World): unknown;
   /** What was typed and must still stand on the page after a failure. */
   typed?(win: Win, w: World): Promise<unknown>;
@@ -46,6 +50,7 @@ export interface Line {
 export interface Fault5 { action: string; state: string; promised: string; stored: string; shown: string }
 
 export function statesOf(line: Line): State[] {
+  if (line.only) return line.only;
   if (!line.sends || line.blocked) return ["done"];
   return ["done", ...line.asks ? ["no" as const] : [], "refused", "crashed", "silent", ...line.other ? ["second window" as const] : [], ...line.during ? ["during" as const] : []];
 }
@@ -71,8 +76,8 @@ export async function quiet(win: Win, w: World, limit = 15_000): Promise<void> {
 const SUCCESS = /\b(saved|applied|created|started|stopped|deleted|done)\b/i;
 const FAILURE = /could ?n[o']t|couldn’t|can ?n[o']t|can’t|cannot|failed|fail|not (saved|stored|applied|deleted|allowed|changed)|nothing was|wasn[’']t|was not|try again|went wrong|error|someone else|changed (since|elsewhere)|reload/i;
 
-export async function run(line: Line, state: State, router?: Router): Promise<Fault5[]> {
-  const w = await startWorld(router), faults: Fault5[] = [];
+export async function run(line: Line, state: State, product?: Product): Promise<Fault5[]> {
+  const w = await startWorld(product), faults: Fault5[] = [];
   const say = (promised: unknown, stored: unknown, shown: unknown) => { faults.push({ action: `${line.id} «${line.words}»`, state, promised: short(promised), stored: short(stored), shown: short(shown) }); };
   try {
     await line.before?.(w);
@@ -179,7 +184,7 @@ export async function run(line: Line, state: State, router?: Router): Promise<Fa
     const beside = changed(before, after).filter(c => !line.may.test(c));
     if (beside.length) say("nothing else changes", beside.slice(0, 5).join("; "), shown);
     if (line.shows && !missed) {
-      const again = line.sends ? await w.open(line.at(w)) : win;
+      const again = line.visits ? await w.visit() : line.sends ? await w.open(line.at(w)) : win;
       await quiet(again, w);
       const drawn = await line.shows(again, w), hope = line.shown ? line.shown(w) : want;
       if (!same(drawn, hope)) say(`opened again, the page shows ${short(hope)}`, got, drawn);

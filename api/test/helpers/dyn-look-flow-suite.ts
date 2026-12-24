@@ -5,7 +5,7 @@ import { report, run, statesOf } from "./dyn-look-flow-engine";
 import { TABLE } from "./dyn-look-flow-table";
 import { hasSqlite } from "./x06-a2-sqlite";
 
-export const PARTS = 4;
+export const PARTS = 8;
 export function suite(part: number): void {
   it("a database is there", () => { expect(hasSqlite).toBe(true); });
   describe.each(TABLE.filter((_, i) => i % PARTS === part - 1))("$id", line => {
