@@ -308,3 +308,7 @@ lines, all in QUOTE_RULES_SCRIPT; id-only churn restored.
 
 2026-09-27 re-capture #4: `editor-full.html` only — 4 normalized lines in
 QUOTE_RULES_SCRIPT (RULE_GONE_TEXT shared by the rail and the modal save).
+
+2026-12-24 (one cursor rule for every editor window): the page shell carries one
+more script, before the clip reveal. Inserted as text, the same 92 lines in each of
+the five full pages here; no other line changed.

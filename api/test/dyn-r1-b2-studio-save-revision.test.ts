@@ -365,4 +365,4 @@ it("drives the saved offer set and payload preview from the Activity and Vertica
   preview.click();
   expect(document.querySelector("[data-studio-payload-preview-wrap]")?.hidden).toBe(true);
   expect(fetch.mock.calls.filter(([url]) => url.endsWith("/validate-payload"))).toHaveLength(1);
-}, 30_000);
+}, 60_000); // measured: 8 to 11 s on a Mac, 23 s alone on GitHub, over 30 s there once in the full run
