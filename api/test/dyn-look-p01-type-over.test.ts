@@ -92,7 +92,7 @@ describe.each([390, 1280])("typing in neighbouring look fields at %i", width => 
       await released();
     } else await tabTo(next, how);
     if (how !== "fast") {
-      expect(await box(next).inputValue()).toBe(how === "without a step" ? "" : next === y ? "8" : "0");
+      expect(await box(next).inputValue()).toBe("");
       await type(next, "6");
     }
     await save({ [first]: 5, [next]: 6 });
@@ -122,9 +122,11 @@ describe.each([390, 1280])("typing in neighbouring look fields at %i", width => 
 
   it("keeps a click's caret for a one-digit correction when no redraw is due", async () => {
     await openPanel(width);
-    await box(x).click();
-    await type(x, "5");
-    await box(x).blur();
+    for (const [key, value] of [[blur, "24"], [x, "5"]] as const) {
+      await box(key).click();
+      await type(key, value);
+      await box(key).blur();
+    }
     expect(await box(blur).inputValue()).toBe("24");
     await box(blur).click();
     await released();
@@ -138,9 +140,11 @@ describe.each([390, 1280])("typing in neighbouring look fields at %i", width => 
 
   it("replaces 24 with 7 on the first click when no redraw is due", async () => {
     await openPanel(width);
-    await box(x).click();
-    await type(x, "5");
-    await box(x).blur();
+    for (const [key, value] of [[blur, "24"], [x, "5"]] as const) {
+      await box(key).click();
+      await type(key, value);
+      await box(key).blur();
+    }
     expect(await box(blur).inputValue()).toBe("24");
     await box(blur).click();
     await released();

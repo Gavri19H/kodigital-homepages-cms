@@ -9,6 +9,7 @@ import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funne
 import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { lookCss, mergeThemeLooks } from "../src/public/leadgen/look/css";
 import recorded from "./fixtures/dyn-look/shadow-release1.json";
+import recordedStored from "./fixtures/dyn-look/shadow-release1-stored.json";
 import type { LookValues } from "../src/public/leadgen/look/shape";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
@@ -182,6 +183,35 @@ for (const [page, themes] of Object.entries(recorded)) for (const [label, { star
       const left = await p.save();
       expect.soft(picture(drawn(f.below, left)), "every field Reset").toBe(start);
       expect(left).toEqual({});
+    });
+  });
+}
+
+// The same clicks over values the edited level already holds (recorded 24 Dec, 11:37Z): one press, the same press again in a
+// new visit, Reset of that field, every Reset. This replaces dyn-look-p01-shadow-lean, whose starting states these are.
+const storedValues: Record<string, LookValues> = {
+  "one computer number": { [blur + desk]: 35 }, "four computer numbers": four, "five computer numbers": full, "step Small": { [step]: "sm" },
+};
+const storedThemes: Record<string, LookValues> = {
+  "nothing": {}, "step Small": { [step]: "sm" }, "step Large": { [step]: "lg" }, "five numbers": lower["five numbers"]!, "five computer numbers": full,
+  "computer step Small": { [step + desk]: "sm" },
+};
+for (const [page, themes] of Object.entries(recordedStored)) for (const [label, levels] of Object.entries(themes)) for (const [stored, { start, presses }] of Object.entries(levels)) {
+  describe(`${page}, theme with ${label}, stored: ${stored}`, () => {
+    it.each(Object.entries(presses).map(([say, [after, back]]) => ({ say, after, back })))("$say", async ({ say, after, back }) => {
+      const f = await setup(page as Page, storedThemes[label]!, storedValues[stored]!), [name, desktop] = press(say);
+      expect(picture(drawn(f.below, await f.own()))).toBe(start);
+      for (const visit of ["the first press", "the same press again"]) {
+        const p = await f.openKind();
+        edit(p.card, name, false, desktop);
+        expect.soft(picture(drawn(f.below, await p.save())), visit).toBe(after);
+      }
+      let p = await f.openKind();
+      edit(p.card, name, true, desktop);
+      expect.soft(picture(drawn(f.below, await p.save())), "that field Reset").toBe(back);
+      p = await f.openKind();
+      resetEverything(p.card, true);
+      expect(await p.save(), "every field Reset").toEqual({});
     });
   });
 }
