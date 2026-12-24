@@ -89,6 +89,25 @@ describe("a Text part's own simple values", () => {
     expect(read).toEqual(everywhere(OWN, read));
   }, 300_000);
 
+  // A coloured Heading inside a Group turned to the headline colour of the funnel's own look (seen on a page on 24 December).
+  it.each(["heading", undefined])("a Heading in a Group (kind %s) keeps its own colour when the funnel's own look has one for headlines", async kind => {
+    const group = (own: boolean): Obj => {
+      const words = text(1, kind, false);
+      if (own) words.design_overrides = { featureColor: "accent" };
+      return { type: "Stack", question_id: "q_group", children: [words, text(2, "body", false)] };
+    };
+    const colours = async (own: boolean, funnelLooks?: Looks) => {
+      const read = await measure([ROOT(text(1, kind, false).question_id)], lookFixture({ parts: [group(own)], funnelLooks }));
+      expect(Object.keys(read)).toHaveLength(8);
+      return Object.fromEntries(Object.entries(read).map(([where, [words]]) => [where, (shown(words!, /^H2 (.*\.)?lg-text-heading/) as Obj).color]));
+    };
+    const DARK: Looks = { headline: { "text.colour": "#1A237E" } }, dark = "rgb(26, 35, 126)";
+    const accent = await colours(true);
+    expect(Object.values(accent)).not.toContain(dark);
+    expect(Object.values(await colours(false, DARK))).toEqual(Array(8).fill(dark));
+    expect(await colours(true, DARK)).toEqual(accent);
+  }, 300_000);
+
   it("a part without own values follows the theme", async () => {
     const read = await drawn(KINDS.map((k, i) => text(i + 1, k.kind, false)));
     expect(read).toEqual(everywhere(THEIRS, read));
