@@ -174,3 +174,50 @@ describe("OL-07 a pixel name or address that can never work is refused", () => {
     expect(ui.access.get().connectors[0]!.pixel!.call.global).toBe("fetch");
   });
 });
+
+describe("R7-336 the cell error goes away once the field is filled", () => {
+  const message = "For Google Ads, choose a transaction ID.";
+  it("clears without a second Save cell, and stays while the field is still missing", async () => {
+    const target = ads();
+    store({ v: 1, connectors: [target], plan: [] });
+    const ui = await mount();
+    ui.open("purchase", target);
+    set(ui.editor, "event", "label");
+    click(ui.editor, "Save cell");
+    expect(ui.status()).toBe(message);
+    set(ui.editor, "how_often", "page");
+    expect(ui.status()).toBe(message);
+    click(ui.editor, "Add field");
+    const row = ui.editor.querySelector("[data-l11-cell-field]")!;
+    expect(ui.status()).toBe(message);
+    set(row, "field_name", "transaction_id");
+    pick(row, "ready:m_transaction_id");
+    expect(ui.status()).toBe("");
+    expect(ui.editor.hasAttribute("open")).toBe(true);
+    click(ui.editor, "Save cell");
+    expect(ui.editor.hasAttribute("open")).toBe(false);
+    expect(ui.access.get().plan[0]!.cells[0]!.fields.map(f => f.name)).toEqual(["transaction_id"]);
+  });
+
+  it("clears an event name error, names only what is still missing, and never shows an error before Save cell", async () => {
+    const target: Connector = { id: randomUUID(), name: "AppLovin", kind: "applovin", applovin: { event_key: "key" } };
+    store({ v: 1, connectors: [target], plan: [] });
+    const ui = await mount();
+    ui.open("screen_seen", target);
+    click(ui.editor, "Add field");
+    set(ui.editor, "how_often", "page");
+    expect(ui.status()).toBe("");
+    click(ui.editor, "Remove field");
+    click(ui.editor, "Save cell");
+    expect(ui.status()).toBe("Enter an event name of 1 to 60 characters.");
+    set(ui.editor, "event", "page_view");
+    expect(ui.status()).toBe("");
+    click(ui.editor, "Save cell");
+    expect(ui.status()).toBe("For AppLovin, choose a value, a currency.");
+    click(ui.editor, "Add field");
+    const row = ui.editor.querySelector("[data-l11-cell-field]")!;
+    set(row, "field_name", "value");
+    pick(row, "ready:m_amount");
+    expect(ui.status()).toBe("For AppLovin, choose a currency.");
+  });
+});
