@@ -3,11 +3,12 @@ import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registr
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { unmatchedLoopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/test-endings";
+import { validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
 import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
 import { dynLibraryTiles } from "../slots";
 import { jsonForScriptTag, renderConnectorControls } from "./connectors-ui";
-import { connectorAnswerNames, popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
+import { connectorAnswerNames, hiddenAnswersForSave, popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
 
 export async function renderConnectorsPanel(
   { db, quoteId }: { db: D1Database; quoteId: number },
@@ -47,6 +48,16 @@ export async function renderConnectorsPanel(
     const unmatched = unmatchedLoopsTestEndings(pattern).join(", ");
     if (unmatched) unmatchedEndings.set(pattern, unmatched);
   }
+  // OL-07: a stored pixel that never sends says so at its field. The values are compared again in the open form.
+  const pixelProblems = validateConnectorsForSave(area).flatMap(({ path, code, message }) => {
+    const at = /^connectors\[(\d+)\]\.pixel\.(?:call\.)?(\w+)$/.exec(path);
+    const connector = at && area.connectors[Number(at[1])];
+    if (!connector?.pixel || (code !== "pixel_name_taken" && code !== "unusable_address")) return [];
+    const key = at[2]!;
+    const text = message.slice(connector.name.length + 2);
+    return [{ id: connector.id, key, value: key === "script_url" ? connector.pixel.script_url : connector.pixel.call[key as "global"],
+      message: text[0]!.toUpperCase() + text.slice(1) }];
+  });
   const tileLabels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
   const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
     public_id, name,
@@ -96,6 +107,8 @@ export async function renderConnectorsPanel(
   <script type="application/json" data-l11-loops-unmatched>${jsonForScriptTag([...unmatchedEndings])}</script>
   <script type="application/json" data-l11-sections>${jsonForScriptTag(popups.length ? { sections, popups } : { sections })}</script>
   <script type="application/json" data-l11-answers>${jsonForScriptTag(connectorAnswerNames(answerScreens))}</script>
+  <script type="application/json" data-l11-hidden-answers>${jsonForScriptTag(hiddenAnswersForSave(rows))}</script>
+  <script type="application/json" data-l11-pixel-problems>${jsonForScriptTag(pixelProblems)}</script>
   <script type="application/json" data-l11-pixel-ids>${jsonForScriptTag(pixels.results.map(row => row.meta_pixel_id))}</script>
 </section>`;
 }

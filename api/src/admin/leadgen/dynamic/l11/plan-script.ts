@@ -39,6 +39,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   });
   var popups = new Map((sectionData.popups || []).map(function (popup) { return [popup.id, popup.name]; }));
   var answerNames = new Set(JSON.parse(panel.querySelector('script[data-l11-answers]').textContent));
+  var hiddenAnswers = new Set(JSON.parse(panel.querySelector('script[data-l11-hidden-answers]').textContent));
   var quote = panel.getAttribute('data-quote-public-id');
   var dialog = panel.querySelector('dialog[data-l11-cell]');
   var bodyTemplate = dialog.querySelector('[data-l11-cell-body]').cloneNode(true);
@@ -96,21 +97,35 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return badges;
   }
 
-  // R6B-28: a field that reads an answer this funnel does not have goes out without it. A default text replaces it.
+  // The answers a field reads, by the names in its variables.
+  function answersRead(template, spans) {
+    var names = [];
+    template.replace(slotToken, function (token, key) {
+      var span = Object.prototype.hasOwnProperty.call(spans, key) && spans[key];
+      if (span && typeof span['var'] === 'string' && span['var'].indexOf('answer:') === 0) names.push(span['var'].slice(7));
+      return token;
+    });
+    return names;
+  }
+
+  // A field that reads a hidden answer (R7-246), or one this funnel does not have (R6B-28), goes out without it.
+  // A default text replaces it.
   function answerProblem(cell) {
-    var missing = cell.fields.filter(function (field) {
-      if (!('template' in field.source) || (field.transforms || []).some(function (t) { return t && typeof t['default'] === 'string' && t['default'].trim(); })) return false;
-      var found = false;
-      field.source.template.replace(slotToken, function (token, key) {
-        var span = Object.prototype.hasOwnProperty.call(field.source.spans, key) && field.source.spans[key];
-        if (span && span['var'].indexOf('answer:') === 0 && !answerNames.has(span['var'].slice(7))) found = true;
-        return token;
-      });
-      return found;
-    }).map(function (field) { return field.name; });
-    var needed = missing.filter(function (name) { return (cell.rules.require || []).includes(name); });
-    if (needed.length) return 'Never sent: ' + needed.join(', ') + ' must be filled, and this funnel has no such question.';
-    return missing.length ? 'Sends no value for ' + missing.join(', ') + ': this funnel has no such question.' : '';
+    function fieldsReading(test) {
+      return cell.fields.filter(function (field) {
+        return 'template' in field.source && !(field.transforms || []).some(function (t) { return t && typeof t['default'] === 'string' && t['default'].trim(); }) &&
+          answersRead(field.source.template, field.source.spans).some(test);
+      }).map(function (field) { return field.name; });
+    }
+    function sentence(names, why) {
+      var needed = names.filter(function (name) { return (cell.rules.require || []).includes(name); });
+      if (needed.length) return 'Never sent: ' + needed.join(', ') + ' must be filled, and ' + why + '.';
+      return names.length ? 'Sends no value for ' + names.join(', ') + ': ' + why + '.' : '';
+    }
+    var missing = sentence(fieldsReading(function (name) { return !answerNames.has(name); }), 'this funnel has no such question');
+    var hidden = cell.op === 'set_password' ? '' :
+      sentence(fieldsReading(function (name) { return hiddenAnswers.has(name); }), 'a hidden-typing answer never leaves the funnel');
+    return { missing: !!missing, text: [missing, hidden].filter(Boolean).join(' ') };
   }
 
   function cellCount(count) { return count + (count === 1 ? ' cell' : ' cells'); }
@@ -218,10 +233,8 @@ export const PLAN_SCRIPT = String.raw`(function () {
           button.setAttribute('data-l11-cell-key', cell.key);
           badgeLabels(cell.rules, moment).forEach(function (text) { append(line, 'span', text).className = 'badge'; });
           var problem = answerProblem(cell);
-          if (problem) {
-            unanswered++;
-            append(line, 'p', problem).className = 'form-help';
-          }
+          if (problem.missing) unanswered++;
+          if (problem.text) append(line, 'p', problem.text).className = 'form-help';
         });
         if (!td.firstChild) gridMark(td, '\u2013', 'Not used by this connection');
         var add = append(td, 'button', '+');
@@ -369,7 +382,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return { template: input.value, spans: spans };
   }
 
-  function fieldEditor(parent, field, groupKeys, fieldChoices, details, rules) {
+  function fieldEditor(parent, field, groupKeys, fieldChoices, details, rules, mayReadHidden) {
     var row = document.importNode(fieldTemplate.content, true).querySelector('[data-l11-cell-field]');
     parent.appendChild(row);
     function find(selector) { return row.querySelector(selector); }
@@ -540,7 +553,16 @@ export const PLAN_SCRIPT = String.raw`(function () {
       });
       return pairs.length ? 'unit_label:' + pairs.join('/') : 'unit_label';
     }
+    var hiddenNote = append(find('[data-l11-variable]'), 'p', 'Always empty: a hidden-typing answer can only be used to set an app account password. Choose another answer.');
+    hiddenNote.className = 'form-help';
+    hiddenNote.setAttribute('data-l11-hidden-answer', '');
+    function readsHidden() {
+      var spans;
+      try { spans = JSON.parse(variable.getAttribute('data-dyn-spans')) || {}; } catch (error) { spans = {}; }
+      return answersRead(variable.value, spans).some(function (name) { return hiddenAnswers.has(name); });
+    }
     function showSource() {
+      hiddenNote.hidden = mayReadHidden() || !readsHidden();
       find('[data-l11-variable]').hidden = mode.value !== 'variable';
       find('[data-l11-fixed]').hidden = mode.value !== 'fixed';
       find('[data-l11-event-detail]').hidden = mode.value !== 'event';
@@ -599,7 +621,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       return result;
     }
     function flags() { return { skip: skip.checked, existing: keep.checked }; }
-    return { row: row, read: read, flags: flags, keepLabel: find('[data-l11-existing-field]') };
+    return { row: row, read: read, flags: flags, refresh: showSource, keepLabel: find('[data-l11-existing-field]') };
   }
 
   function selected(select) {
@@ -757,8 +779,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var addButton = find('[data-l11-add-field]');
     var syncExisting = function () {};
     function addField(field) {
-      var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices, details, base.rules);
-      readers.set(editor.row, { read: editor.read, flags: editor.flags, keepLabel: editor.keepLabel, originalName: field && field.name });
+      var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices, details, base.rules,
+        function () { return account && action.value === 'set_password'; });
+      readers.set(editor.row, { read: editor.read, flags: editor.flags, refresh: editor.refresh, keepLabel: editor.keepLabel, originalName: field && field.name });
       syncExisting();
       addButton.disabled = readers.size >= 40;
       editor.row.querySelector('[data-l11-remove-field]').addEventListener('click', function () {
@@ -785,6 +808,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
         readers.forEach(function (reader) { reader.keepLabel.hidden = !(profile && existing.value === 'only'); });
       };
       action.addEventListener('change', syncExisting);
+      action.addEventListener('change', function () { readers.forEach(function (reader) { reader.refresh(); }); });
       existing.addEventListener('change', syncExisting);
       syncExisting();
     } else remove(existingBox);
