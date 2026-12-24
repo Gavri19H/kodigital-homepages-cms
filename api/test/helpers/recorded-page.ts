@@ -1,0 +1,22 @@
+import { withLogoChip } from "./no-logo-chip";
+
+// A recorded fingerprint is of a whole page. Two things moved in the page and say nothing about it: the editor's hint in an empty header
+// (no-logo-chip.ts) and the file names of the page scripts, which carry the scripts' content. recordedPage gives the page of then.
+const NAMES = new Map(`
+engine.fd5d3bb2 f-history.8c8ad29d get-app.e6b2891a highlight.5b7a116d iconlist.00c78c7f inpage-progress.46b4a809 l1-calc.26157d97 l1-inputs.1136e84f
+l1-maps.8f44f7eb l1-phone.d5812590 l1-prior.8f48bae6 l1-slider.bfb6f9fb l1-stepper.e520a419 l1-text.6264e851 l1.b1592b52 l10-addons.b042b6cd
+l10-checkout.929736d6 l10-form.6bbc4825 l10-paypro-addons.00ef608b l10-paypro.058b39ff l10-stripe.2fb68a21 l10.9e27b8c8 l11-account.69215867
+l11-pixels.285069c6 l11.ba3beb0e l12-nav.a94caddd l12.4c617857 l2-choice.0a4a2ded l2-media.29419b19 l2-secret-guard.9ca2fc71 l2-secret.254969a3
+l2-units.61ee7d80 l2.97cab499 l3-compare.c416f229 l3-containers.afabc8dd l3-fold.5df7b469 l3-layout.76b0b917 l3-picture.6b51d095 l3-place.eb666516
+l3-prefetch.f5e6508b l3-scratch.b44edb24 l3-stick.afd79e49 l3.0a81cf2a l4-secret.6193fb85 l4-timing.fa030e0d l4.ac8e0270 l5.d0ad4e5e l6-bars.59f391c5
+l6-charts.a4a88512 l6-cycle.8b5fa737 l6-progress.2559b91a l6-rating.fb43c225 l6-text.50d6625f l6.9defb8af l7-triggers.c61e478d l7.e1442eab
+l9-guards.38ce3464 l9-layout.44da06f4 l9-memory.857d4f5c l9-onetap.4728aacf l9-payment.b1946cb7 l9.bb5bc3a9 legal.ad779fd2 loading-steps.8b573329
+plan-stages.c88a5dac r6-m08.3789095d r6-p01.e7a61d4c r6-p02-answers.149a75c1 r6-p02-binary.ba07b7b5 r6-p02-multi.b085995a r6-p03.0ff6140b
+r6-p04.0970b0a3 r6-p05-highlight.a346f129 r6-p05-iconlist.58613264 r6-p05-picture.a86fb86f r6-p06-trust.35f6a274 r6-p06.64dd3613 r6-p07.fb925783
+r6-p08-stages.9eebca6a r6-p08-story.8734ff48 r6-p08.193d2497 r6-p09.cac582a3 r6-p10.11584b32 r6-p11.cdfc46ce r6-p12.7ffbb6ac r6-p13.923c4776
+r6-p14.5e128f50 reviews.5b0519ce story.94208c92 table.c44fa73a timer.41c23ad7 trust.6679db4f
+`.trim().split(/\s+/).map(name => [name.slice(0, name.lastIndexOf(".")), name + ".js"]));
+/** The page with the script names of 3d404339, by the script's own name. */
+export const withRecordedNames = (html: string): string =>
+  html.replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
+export const recordedPage = (html: string): string => withLogoChip(withRecordedNames(html));

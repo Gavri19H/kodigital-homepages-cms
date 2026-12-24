@@ -1,3 +1,4 @@
+import { recordedPage } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -263,7 +264,8 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
 function checkHashes(pages: Rendered) {
   const hashes: Record<string, { html: string; css: string }> = {};
   let stored = 0, total = 0;
-  for (const [label, { html, ids }] of pages) {
+  for (const [label, { html: today, ids }] of pages) {
+    const html = recordedPage(today);
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;
