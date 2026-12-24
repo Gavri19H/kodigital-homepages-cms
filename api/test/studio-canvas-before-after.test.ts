@@ -95,6 +95,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const canvas = page.frameLocator("#lg-studio-canvas-frame");
     await canvas.locator('[data-question-id="square"] [data-lg-compare]').waitFor({ state: "attached" });
     if (width === 1280) await page.locator('[data-canvas-switch="mobile"]').click();
+    // The pictures have come: before that they have no size.
+    await expect.poll(async () => { for (const id of Object.keys(cases)) if (!(await drawn(canvas, id)).size[1]) return id; return ""; }, { timeout: 15_000 }).toBe("");
     const own: Record<string, unknown> = {};
     for (const id of Object.keys(cases)) own[id] = await drawn(canvas, id);
     await page.locator("[data-preview-show]").click();
@@ -141,8 +143,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await field.evaluate((el: any) => { for (let up = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; });
     await field.fill("30");
     await field.blur();
-    // What the editor holds first, then what the canvas shows: the redraw waits 300 ms and asks the server.
-    await expect.poll(() => page.evaluate(() => (globalThis as any).window.__LG_INSPECTOR__.studio.state().content.components[0].props.dyn.compare.start as number)).toBe(30);
+    // The value still waits in the panel (nothing is saved). The redraw waits 300 ms and asks the server.
     await expect.poll(async () => (await drawn(canvas, "one")).handle?.at, { timeout: 10_000 }).toBe(30);
   }, 120_000);
 });

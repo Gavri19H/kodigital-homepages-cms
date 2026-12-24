@@ -78,6 +78,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
       await page.setContent(html);
       const at = async (selector: string) => { if (!await page.locator(selector).count()) return null; const b = await page.locator(selector).first().boundingBox(); return b && [b.x, b.y, b.width, b.height].map(Math.round); };
       return { places: { slot: await at('[data-frame-region="section_slot"]'), card: await at(`[data-lg-section-id="${SEC.a}"] .lg-question-card`), headline: await at(headline) },
+        // For the message only: every box, so a difference has a name.
+        boxes: await page.evaluate(() => [...(globalThis as any).document.querySelectorAll("html, body, body *")].filter((el: any) => el.getClientRects().length).map((el: any) => {
+          const r = el.getBoundingClientRect(), s = (globalThis as any).getComputedStyle(el);
+          return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${String(el.getAttribute("class")).slice(0, 50)} top ${Math.round(r.top)} height ${Math.round(r.height)} ${s.backgroundColor}`;
+        })).catch(error => [String(error)]),
         png: (await page.screenshot({ animations: "disabled" })).toString("base64") };
     } finally { await context.close(); }
   }
@@ -121,7 +126,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
       const preview = await picture(await shown.locator("html").evaluate(drawnHtml), size);
       expect(page.places.card, label + ": the question is drawn").toBeTruthy();
       expect.soft(preview.places, label + ": the same places").toEqual(page.places);
-      expect.soft(await different(blank, page.png, preview.png), label + ": points that differ").toBe("the same");
+      expect.soft(await different(blank, page.png, preview.png), `${label}: points that differ. Only on the page: ${page.boxes.filter(b => !preview.boxes.includes(b)).slice(0, 12).join(" | ")}. Only in the Preview: ${preview.boxes.filter(b => !page.boxes.includes(b)).slice(0, 12).join(" | ")}`).toBe("the same");
       if (key === "phone" && kind === "own frame, Card") {
         // Planted: a card a person would see on one side only is found.
         const html = (await visitor.locator("html").evaluate(drawnHtml)).replace("</body>", "<style>.lg-question-card{border:2px solid #c00!important}</style></body>");
