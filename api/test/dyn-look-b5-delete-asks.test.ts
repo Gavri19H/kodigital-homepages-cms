@@ -119,12 +119,64 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(left).toBe(0);
   });
 
+  it("the template a quote uses as its default stays, with the reason (R8-026)", async () => {
+    await ok("POST", "/frame-template-records", { name: "Thin bar", frame_json: { version: 1, template: "centered" } });
+    const { id } = db.prepare("SELECT id FROM leadgen_frame_templates WHERE name = 'Thin bar'").get() as { id: number };
+    await ok("PATCH", `/quotes/${quote.id}`, { default_template_id: id });
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=templates`);
+    const more = page.locator('[data-tpl-more][aria-label="Template actions for Thin bar"]');
+    await more.waitFor({ state: "attached" });
+    yes = true;
+    await more.evaluate((el: any) => el.click());
+    await page.locator(".lg-tpl2-tpl-menu").getByText("Delete", { exact: true }).evaluate((el: any) => el.click());
+    await expect.poll(() => page.locator("#lg-tpl-delete-guard").textContent()).toContain("Choose another default template first in these quotes: Harbour quote.");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM leadgen_frame_templates WHERE name = 'Thin bar'").get()).toEqual({ n: 1 });
+  });
+
+  it("a switched-off rule that sends visitors to the funnel is named; a silent server is said", async () => {
+    const id = (db.prepare("SELECT id FROM leadgen_funnels WHERE funnel_name = 'Second way'").get() as { id: number }).id;
+    await ok("POST", `/quotes/${quote.id}/routing-rules`, { rule_name: "Evening visitors", target_funnel_id: id, status: "disabled",
+      conditions_json: { groups: [{ field: "utm_source", op: "eq", value: "mail" }] } });
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
+    await press("Second way");
+    await guard().waitFor();
+    expect(await guard().innerText()).toContain("Switched-off rules that send visitors here stay, but then lead to no funnel: “Evening visitors”.");
+    await context.route("**/api/admin/leadgen/funnels/*", route => route.request().method() === "DELETE" ? route.abort() : route.fallback());
+    await guard().getByRole("button", { name: "Delete for good" }).click();
+    await page.getByText("No answer from the server. Reload the page to see whether “Second way” is still there.").waitFor();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/silent-${width}.png` });
+    await context.route("**/api/admin/leadgen/quotes/*/routing-rules", route => route.abort());
+    await press("Second way");
+    await page.getByText("No answer from the server. Nothing was deleted. Try again.").waitFor();
+    expect(funnels()).toEqual(["Harbour funnel", "Second way"]);
+  });
+
+  it("the Sections list: Delete names the section, says it is for good, and says when nobody answers", async () => {
+    await ok("POST", "/sections", { section_name: "Spare screen", activity: "quote_funnel", vertical: "finance", headline_text: "Spare", status: "active",
+      continue_mode: "button", content_json: { components: [{ type: "ContinueButton", question_id: "q_spare", props: { label: "Next" } }] } });
+    const spare = () => (db.prepare("SELECT COUNT(*) AS n FROM leadgen_sections WHERE section_name = 'Spare screen'").get() as { n: number }).n;
+    await open("/admin/leadgen/sections");
+    const drop = () => page.locator('[data-section-delete][data-entity-name="Spare screen"]').evaluate((el: any) => el.click());
+    const question = "Delete “Spare screen” for good? Its answers and its look are gone and nobody can bring them back. A section that a funnel uses is not deleted.";
+    await drop();
+    expect([asked, deletes(), spare()]).toEqual([[question], [], 1]);
+    yes = true;
+    const silent = (route: any) => route.request().method() === "DELETE" ? route.abort() : route.fallback();
+    await context.route("**/api/admin/leadgen/sections/*", silent);
+    await drop();
+    await expect.poll(() => asked.at(-1)).toBe("No answer from the server. Reload the list to see whether “Spare screen” is still there.");
+    await context.unroute("**/api/admin/leadgen/sections/*", silent);
+    await drop();
+    await expect.poll(spare).toBe(0);
+  });
+
   it("a rule of an offer split, and an offer's key", async () => {
     db.prepare("INSERT INTO leadgen_auctions (public_id, auction_name, auction_type) VALUES ('lga_x', 'Walk checkout', 'static')").run();
     db.prepare("INSERT INTO leadgen_dyn_product_offers (public_id, name, provider, mode, status) VALUES ('lgpo_x', 'Plan one', 'stripe', 'test', 'active')").run();
     await ok("PUT", "/dyn/l8/auctions/lga_x/members", { members: [{ offer: "lgpo_x", share: 100 }] });
     await ok("POST", "/dyn/l8/auctions/lga_x/rules", { offer: "lgpo_x", action: "exclude", conditions: { groups: [{ field: "country", op: "eq", value: "US" }] } });
     await open("/admin/leadgen/dyn/l8/auctions/lga_x");
+    await page.locator('[data-insp-tab-btn="Rules"]').click(); // the rules stand behind their own tab
     const rule = page.locator("[data-l8-rule]").first(), remove = rule.locator("[data-l8-remove-rule]");
     const text = (await rule.locator("span").first().textContent())!;
     await remove.click();
@@ -142,6 +194,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
     await page.waitForTimeout(300);
     expect([asked, deletes()]).toEqual([[`Remove the key “${name}” for good? What uses it stops working until you enter it again.`], []]);
+    yes = true;
+    await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
+    await expect.poll(deletes).toHaveLength(1);
+    expect(await key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
   });
 
   it("the Funnels list has one way to put a funnel away: Archive, with its name", async () => {
@@ -154,5 +210,28 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     yes = true;
     await page.locator(`[data-quote-archive="${quote.public_id}"]`).evaluate((el: any) => el.click());
     await expect.poll(() => (db.prepare("SELECT status FROM leadgen_quotes").get() as { status: string }).status).toBe("archived");
+  });
+});
+
+// Without a browser: what the server itself refuses.
+describe.skipIf(!hasSqlite)("the server keeps a funnel that visitors get", () => {
+  it("without a default funnel the first one is what they get, as long as the page is switched on", async () => {
+    const db = createDb(), { kv } = makeKvStub();
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await admin.request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) },
+        { ...env(db), CACHE: kv }, { waitUntil() {}, passThroughOnException() {}, props: {}, exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
+      return { status: res.status, body: await res.json() as Obj };
+    };
+    const quote = (await call("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "First", activity: "quote_funnel", verticals: ["finance"], status: "active" })).body;
+    for (const funnel_name of ["Second", "Third"]) await call("POST", `/quotes/${quote.id}/funnels`, { funnel_name });
+    const id = (name: string) => (db.prepare("SELECT id FROM leadgen_funnels WHERE funnel_name = ?").get(name) as { id: number }).id;
+    db.prepare("UPDATE leadgen_quotes SET default_funnel_id = NULL").run();
+    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES ('site_x', ?, 'harbour', 1)").run(quote.id);
+    const refused = await call("DELETE", `/funnels/${id("First")}`);
+    expect([refused.status, refused.body.blockers]).toEqual([409, ["Can't delete 'First': visitors get it now, because no default funnel is set. Set another funnel as default first."]]);
+    expect((await call("DELETE", `/funnels/${id("Second")}`)).status).toBe(200);
+    db.prepare("UPDATE leadgen_site_quotes SET enabled = 0").run();
+    expect((await call("DELETE", `/funnels/${id("First")}`)).status).toBe(200);
+    db.close();
   });
 });

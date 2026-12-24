@@ -173,7 +173,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
     result.textContent = '';
     fetch(root.getAttribute('data-api') + path, {
       method: method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body), signal: method === 'DELETE' && window.AbortSignal ? AbortSignal.timeout(15000) : undefined
     }).then(function (res) {
       if (res.status === 204) { return null; }
       return res.json().then(function (data) {
@@ -181,7 +181,9 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
         return data;
       });
     }).then(done).catch(function (error) {
-      message.textContent = error.message || 'The request could not be completed.';
+      // The browser's own words for a silent server ("Failed to fetch") say nothing to a person.
+      message.textContent = error.name === 'TypeError' || error.name === 'TimeoutError' ? 'No answer from the server. Reload the page to see what is stored.'
+        : error.message || 'The request could not be completed.';
     }).then(function () { busy(false); });
   }
 

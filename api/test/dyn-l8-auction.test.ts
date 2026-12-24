@@ -80,7 +80,7 @@ async function mountedEditor() {
   const doc = miniDocument(await html());
   const script = doc.querySelectorAll("script").find(el => el.textContent.includes("window.lgRulesBuilder = api;"))!.textContent;
   const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, bindings));
-  runInNewContext(script.split(LG_CLIP_REVEAL_SCRIPT)[1]!, { document: doc, window: {}, fetch });
+  runInNewContext(script.split(LG_CLIP_REVEAL_SCRIPT)[1]!, { document: doc, window: { confirm: () => true }, fetch });
   const el = (id: string) => doc.getElementById(id)!;
   // The small DOM omits these native select APIs.
   const ruleOffer = el("l8-rule-offer");

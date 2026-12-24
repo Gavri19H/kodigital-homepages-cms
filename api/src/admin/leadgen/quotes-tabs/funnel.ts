@@ -5693,12 +5693,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body, ifMatch) {
+  function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: headers,
+      headers: headers, signal: signal,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -6238,18 +6238,25 @@ ${ENGINE_WAY_SCRIPT}
     if (!f) { return; }
     function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
     pages.forEach(function (page) { (page.slots || []).forEach(function (slot) { screens += (slot.section_ids || []).length; }); });
-    renderGuard([
+    // Read now, not from the page: the rules beside the board may have changed since it was drawn.
+    req('GET', API + '/quotes/' + encodeURIComponent(quoteId) + '/routing-rules', undefined, null, AbortSignal.timeout(15000)).then(function (res) {
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      var left = (res.body.items || []).filter(function (rule) { return rule.target_funnel_id === f.id && rule.status !== 'active'; })
+        .map(function (rule) { return '\\u201c' + rule.rule_name + '\\u201d'; });
+      ask(left.length ? ['Switched-off rules that send visitors here stay, but then lead to no funnel: ' + left.join(', ') + '.'] : []);
+    }, function () { showInlineErr(null, 'No answer from the server. Nothing was deleted. Try again.'); });
+    function ask(more) { renderGuard([
       'It has ' + count(f.arms || 1, 'version') + '. The version on the board has ' + count(pages.length, 'page') + ' with ' + count(screens, 'screen') + '.',
       'All versions, their pages, their rules and their A/B tests are gone for good. Nobody can bring them back.',
       'The screens themselves stay in Sections.'
-    ], 'Delete \u201c' + f.name + '\u201d for good?', function () { removeFunnel(pub); });
+    ].concat(more), 'Delete \u201c' + f.name + '\u201d for good?', function () { removeFunnel(pub, f.name); }); }
   }
-  function removeFunnel(pub) {
-    req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
+  function removeFunnel(pub, name) {
+    req('DELETE', API + '/funnels/' + encodeURIComponent(pub), undefined, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
-    });
+    }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether \\u201c' + name + '\\u201d is still there.'); });
   }
 
   /* ===== FUNNEL SETTINGS DIALOG (relocated §8.2) ===== */

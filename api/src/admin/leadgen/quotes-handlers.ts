@@ -194,7 +194,7 @@ import type {
   ResolvedActivatedFunnel,
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
-import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { getActiveFunnelsForQuote, getBundleQuote, resolveQuoteDyn, selectQuoteEntryFunnel, singleControlAssignmentDims } from "../../public/leadgen/resolver";
 import { funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
@@ -2664,6 +2664,14 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
     .bind(funnel.id)
     .first<{ name: string }>();
   if (test) blockers.push(DELETE_RUNNING_TEST(funnel.funnel_name, test.name));
+  // Without a working default the visitor page serves the first active funnel, so that one is switched on too.
+  if (quote && blockers.length === 0) {
+    const live = await c.env.DB.prepare("SELECT 1 FROM leadgen_site_quotes WHERE quote_id = ? AND enabled = 1 LIMIT 1").bind(quote.id).first();
+    const served = live && selectQuoteEntryFunnel(await getActiveFunnelsForQuote(c.env.DB, quote.id), quote.default_funnel_id, null);
+    if (served && served.funnel.id === funnel.id) {
+      blockers.push(`Can't delete '${funnel.funnel_name}': visitors get it now, because no default funnel is set. Set another funnel as default first.`);
+    }
+  }
   if (blockers.length > 0) {
     return c.json({ error: "funnel_delete_blocked", funnel: funnel.public_id, blockers }, 409);
   }

@@ -696,7 +696,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-board-guard-title">Can't delete this funnel</h3></div>
       <div class="lg-board-guard-body" data-board-guard-body></div>
-      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button></div>
+      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button><button type="button" class="btn btn-danger" data-board-guard-delete hidden>Delete for good</button></div>
     </div>
   </div>
   <div class="lg-template-menu lg-hidden" data-template-menu role="menu"></div>
@@ -3122,9 +3122,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       });
     });
     addItem('Delete', function () {
+      if (!window.confirm('Delete the template “' + (tpl ? tpl.name : '') + '” for good? Its settings are gone and nobody can bring them back.')) { return; }
       hideError('lg-tpl-delete-guard');
       fetchJson(LG_API + '/frame-template-records/' + encodeURIComponent(publicId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }
+        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000)
       }).then(function (res) {
         if (res.status === 409) {
           var body = res.body || {};
@@ -3142,7 +3143,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         if (!res.ok) { showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Delete failed.'); return; }
         hideError('lg-tpl-bar-error');
         loadTemplates();
-      });
+      }, function () { showError('lg-tpl-bar-error', 'No answer from the server. Reload the page to see whether the template is still there.'); });
     });
     document.body.appendChild(menu);
     var rect = anchor.getBoundingClientRect();
@@ -5849,7 +5850,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     <div class="lg-media-grid" id="lg-media-picker-grid"></div>
   </div>
 </div>
-  <script type="application/json" id="lg-quote-data">{"quote_public_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","quote_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","activity":"quote_funnel","selected_variant":"lgn_01M7T3480NXYVSYAP84VRG386H","selected_variant_is_control":true,"funnel_public_id":"lgf_01M7T3480NSS7PCJ78GTXS473V","sections":[{"public_id":"lgs_01M7T3480NCM9A5P1PFA87TTM4","name":"\u003ci>First\u003c/i>"},{"public_id":"lgs_01M7T3480NWB7ZEE7RYGB83EB2","name":"Second"}],"frame":{"frame_config":null,"effective_frame":{"version":1,"template":"centered","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}},"template_defaults":{"version":1,"template":"centered","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}},"problems":[]},"theme":{"theme":null,"effective_tokens":{"brand_primary":"#1B3A5C","brand_secondary":"#2A5080","accent":"#E85D26","success":"#0E7C3A","error":"#D32F2F","page_background":"#F5F7FA","card_background":"#FFFFFF","surface_wash":"#E8EEF4","border":"#D2D9E5","text_primary":"#1A1F36","text_muted":"#4A5568","button_primary_bg":"#1B3A5C","button_primary_text":"#FFFFFF","button_secondary_bg":"#F2F6FA"},"problems":[]},"base_tokens":{"brand_primary":"#1B3A5C","brand_secondary":"#2A5080","accent":"#E85D26","success":"#0E7C3A","error":"#D32F2F","page_background":"#F5F7FA","card_background":"#FFFFFF","surface_wash":"#E8EEF4","border":"#D2D9E5","text_primary":"#1A1F36","text_muted":"#4A5568","button_primary_bg":"#1B3A5C","button_primary_text":"#FFFFFF","button_secondary_bg":"#F2F6FA"},"templates":[{"id":"centered","label":"Centered card","defaults":{"version":1,"template":"centered","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"header-footer","label":"Site header + footer","defaults":{"version":1,"template":"header-footer","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"left","tagline":null,"secure_badge":{"enabled":true,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":true,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"bare","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"header-cta","label":"Header + call CTA","defaults":{"version":1,"template":"header-cta","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"below_card","label":"Back","history_fallback":true},"disclosure":{"enabled":true,"location":"top_bar","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"full-background","label":"Full background","defaults":{"version":1,"template":"full-background","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":false},"progress":{"style":"dots","position":"above_unit","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"brand_primary","image_media_id":null,"style":"brand"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"white-trust","label":"White + trust bar","defaults":{"version":1,"template":"white-trust","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"s","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":false},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"footer","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"card_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"bare","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"minimal","label":"Minimal","defaults":{"version":1,"template":"minimal","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"under_header_left","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":false,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"bare","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}}],"sites":[{"site_id":"site-1","site_name":"Site One","badge":"Not activated yet"}],"site_overrides":{"site-1":null},"overrides":null,"preflight":{"ok":true,"quote_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","funnel_id":"lgf_01M7T3480NSS7PCJ78GTXS473V","funnel_variant_id":"lgn_01M7T3480NXYVSYAP84VRG386H","blocks":[],"computed_at":1795098288157,"problems":[{"path":"activation.shared_page","scope":"section","severity":"error","message":"The shared first page needs at least one section.","fix_url":"/admin/leadgen/quotes/lgq_01M7T3480NZG9W567FHFPS7SYF/edit"}]}}</script>
+  <script type="application/json" id="lg-quote-data">{"quote_public_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","quote_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","activity":"quote_funnel","selected_variant":"lgn_01M7T3480NXYVSYAP84VRG386H","selected_variant_is_control":true,"funnel_public_id":"lgf_01M7T3480NSS7PCJ78GTXS473V","sections":[{"public_id":"lgs_01M7T3480NCM9A5P1PFA87TTM4","name":"\u003ci>First\u003c/i>"},{"public_id":"lgs_01M7T3480NWB7ZEE7RYGB83EB2","name":"Second"}],"frame":{"frame_config":null,"effective_frame":{"version":1,"template":"centered","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}},"template_defaults":{"version":1,"template":"centered","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}},"problems":[],"frame_version":"\"f-74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b.96293645effd03fcf40ee6534434024290f03b9acff127543e7851a699f675e0\""},"theme":{"theme":null,"effective_tokens":{"brand_primary":"#1B3A5C","brand_secondary":"#2A5080","accent":"#E85D26","success":"#0E7C3A","error":"#D32F2F","page_background":"#F5F7FA","card_background":"#FFFFFF","surface_wash":"#E8EEF4","border":"#D2D9E5","text_primary":"#1A1F36","text_muted":"#4A5568","button_primary_bg":"#1B3A5C","button_primary_text":"#FFFFFF","button_secondary_bg":"#F2F6FA"},"problems":[]},"base_tokens":{"brand_primary":"#1B3A5C","brand_secondary":"#2A5080","accent":"#E85D26","success":"#0E7C3A","error":"#D32F2F","page_background":"#F5F7FA","card_background":"#FFFFFF","surface_wash":"#E8EEF4","border":"#D2D9E5","text_primary":"#1A1F36","text_muted":"#4A5568","button_primary_bg":"#1B3A5C","button_primary_text":"#FFFFFF","button_secondary_bg":"#F2F6FA"},"templates":[{"id":"centered","label":"Centered card","defaults":{"version":1,"template":"centered","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"header-footer","label":"Site header + footer","defaults":{"version":1,"template":"header-footer","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"left","tagline":null,"secure_badge":{"enabled":true,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":true,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"bare","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"header-cta","label":"Header + call CTA","defaults":{"version":1,"template":"header-cta","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"below_card","label":"Back","history_fallback":true},"disclosure":{"enabled":true,"location":"top_bar","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"full-background","label":"Full background","defaults":{"version":1,"template":"full-background","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":false},"progress":{"style":"dots","position":"above_unit","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"brand_primary","image_media_id":null,"style":"brand"},"section_slot":{"max_width":"m","align":"center","card":"card","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"white-trust","label":"White + trust bar","defaults":{"version":1,"template":"white-trust","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"s","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":false},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"in_card","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":true,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"footer","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"card_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"bare","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}},{"id":"minimal","label":"Minimal","defaults":{"version":1,"template":"minimal","compat":{"allow_section_chrome":false},"header":{"enabled":true,"logo_source":"site","logo_media_id":null,"logo_size":"m","logo_align":"center","tagline":null,"secure_badge":{"enabled":false,"text":null},"cta":{"enabled":false,"label":"","href":null,"tel":null},"disclosure_link":false,"sticky":true},"progress":{"style":"bar","position":"under_header","thickness":"m","width":"content","color_role":"brand_primary","show_label":false},"back":{"style":"text","position":"under_header_left","label":"Back","history_fallback":true},"disclosure":{"enabled":false,"location":"footer","link_label":"Advertising Disclosure","text":""},"footer":{"enabled":false,"show_on":"all","links_source":"site","links":[],"trust_text":null,"description":null,"show_logo":false,"hide_on_mobile":false},"trust_strip":{"enabled":false,"source":"manual","logos":[],"placement":"below_unit","mobile":"wrap"},"benefit_bar":{"enabled":false,"items":[],"placement":"below_unit"},"background":{"role":"page_background","image_media_id":null,"style":"flat"},"section_slot":{"max_width":"m","align":"center","card":"bare","padding":"m","offset_y":"none","allow_section_card":true,"transition":"fade","continue_placement":"inside_unit","continue_style_role":"button_primary"},"mobile":{}}}],"sites":[{"site_id":"site-1","site_name":"Site One","badge":"Not activated yet"}],"site_overrides":{"site-1":null},"overrides":null,"preflight":{"ok":true,"quote_id":"lgq_01M7T3480NZG9W567FHFPS7SYF","funnel_id":"lgf_01M7T3480NSS7PCJ78GTXS473V","funnel_variant_id":"lgn_01M7T3480NXYVSYAP84VRG386H","blocks":[],"computed_at":1795098288157,"problems":[{"path":"activation.shared_page","scope":"section","severity":"error","message":"The shared first page needs at least one section.","fix_url":"/admin/leadgen/quotes/lgq_01M7T3480NZG9W567FHFPS7SYF/edit"}]}}</script>
 </div></div>
     </main>
   </div>
@@ -6174,7 +6175,32 @@ if (!document.getElementById('toast-animations')) {
   var variantPublicId = root.getAttribute('data-variant-public-id') || '';
 
   function byId(id) { return document.getElementById(id); }
-  function showMsg(id, text) { var el = byId(id); if (el) { el.textContent = text; el.hidden = false; } }
+  function showMsg(id, text) {
+    var el = byId(id);
+    if (!el) return;
+    el.textContent = text;
+    if (id === 'lg-quote-error' && text.indexOf('in another tab or by someone else') !== -1) {
+      el.textContent = '';
+      el.appendChild(((function(){var __name=typeof __name==="function"?__name:function(f){return f};return (function reasonLine(message) {
+	var line = document.createElement("div");
+	line.className = "studio-reason";
+	line.setAttribute("role", "status");
+	var text = document.createElement("span");
+	text.textContent = message.text;
+	line.appendChild(text);
+	if (message.action) {
+		var button = document.createElement("button");
+		button.type = "button";
+		button.className = "studio-message-button";
+		button.textContent = message.action.label;
+		button.addEventListener("click", message.action.run);
+		line.appendChild(button);
+	};
+	return line;
+});})())({ text: text }));
+    }
+    el.hidden = false;
+  }
   function hideMsg(id) { var el = byId(id); if (el) { el.hidden = true; } }
 
   /* --- P8-6 N8: a confirmation that SURVIVES window.location.reload() -------
@@ -6913,12 +6939,12 @@ if (!document.getElementById('toast-animations')) {
     return payload;
   }
 
-  function putJson(url, body) {
+  function putJson(url, body, headers) {
     return fetch(url, {
       method: 'PUT', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: headers || { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(body)
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); });
   }
 
   function saveFailureText(res, what) {
@@ -7379,7 +7405,7 @@ if (!document.getElementById('toast-animations')) {
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       var step1 = frameDirty
-        ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
+        ? putFrame(funnelBase, putJson)
         : Promise.resolve({ ok: true, body: null });
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
@@ -7391,14 +7417,19 @@ if (!document.getElementById('toast-animations')) {
           clearPath(workingFrame, 'mobile.logo_size');
           if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
-        if (res1.body !== null) { frameDirty = false; }
+        if (res1.body !== null) { frameDirty = false; frameDirtyPaths.clear(); }
+        if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
+          var target = saveTargetFunnelPublicId();
+          acceptPageFrame(target, res1.body);
+          if (root.refreshPageFrame) root.refreshPageFrame(target, res1.body.frame_config);
+        }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
         return themeDirty
           ? normalizedThemePut(funnelBase)
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; }
+        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
         return (variantDirty || overridesDirty)
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), collectPayload())
@@ -7512,6 +7543,79 @@ if (!document.getElementById('toast-animations')) {
   var workingTheme = deepClone(themeState.theme || {});
   var workingOverrides = deepClone(lgData.overrides || {});
   var frameDirty = false;
+  // Both panels PUT the entire frame. Replay only unsaved Templates edits
+  // over the Page frame response so a later Save keeps its width and margins.
+  var frameDirtyPaths = new Set();
+  function acceptPageFrame(id, saved) {
+    if (id !== saveTargetFunnelPublicId() || !saved.effective_frame) return;
+    var pending = frameDirtyPaths.has('section_slot.card');
+    var card = root.querySelector('[data-panel="templates"] [data-frame-key="section_slot.card"]');
+    var next = deepClone(saved.frame_config);
+    frameDirtyPaths.forEach(function (path) {
+      var value = getPath(workingFrame, path);
+      if (value === undefined) clearPath(next, path);
+      else setPath(next, path, value);
+    });
+    workingFrame = next;
+    frameState = saved;
+    unansweredFrame = null;
+    if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
+  }
+  var renewFrame = false, unansweredFrame;
+  function putFrame(funnelBase, put) {
+    var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
+    var waiting = root.pendingTheme && root.pendingTheme(target);
+    if (waiting) return waiting.then(function () {
+      if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
+      return putFrame(funnelBase, put);
+    });
+    // A theme write advances the pair tag. Never adopt a different frame.
+    if (renewFrame) return fetch(url, { credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) throw new Error('Could not confirm the latest settings. Try again.');
+      return reply.json();
+    }).then(function (fresh) {
+      if (target !== saveTargetFunnelPublicId() || opened !== frameState) throw new Error('Review your changes and save again.');
+      if (JSON.stringify(fresh.frame_config) === JSON.stringify(opened.frame_config)) opened.frame_version = fresh.frame_version;
+      renewFrame = false;
+      return putFrame(funnelBase, put);
+    });
+    var sent = deepClone(workingFrame);
+    return put(url, { frame_config_json: sent }, {
+      'Content-Type': 'application/json', Accept: 'application/json',
+      'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
+    }).then(function (res) {
+      if (res.status !== 412) return res;
+      // A rejected PUT is never evidence of our own edit. Only a previous
+      // unanswered request can explain a saved value different from our draft.
+      return fetch(url, { credentials: 'same-origin' }).then(function (reply) {
+        return reply.ok ? reply.json() : null;
+      }).then(function (fresh) {
+        if (!fresh || opened !== frameState) return res;
+        var overlap = false, recovered = false, reverted = [];
+        frameDirtyPaths.forEach(function (path) {
+          var current = JSON.stringify(getPath(fresh.frame_config, path));
+          var before = JSON.stringify(getPath(opened.frame_config, path));
+          var draft = JSON.stringify(getPath(workingFrame, path));
+          if (current === before || current === draft) return;
+          if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
+          else if (draft === before) reverted.push(path);
+          else overlap = true;
+        });
+        if (overlap) {
+          throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+        }
+        reverted.forEach(function (path) { frameDirtyPaths.delete(path); });
+        acceptPageFrame(target, fresh);
+        if (reverted.length) populateAllControls();
+        if (JSON.stringify(workingFrame) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
+        if (recovered) return putFrame(funnelBase, put);
+        return res;
+      }, function () { return res; });
+    }, function (error) {
+      if (opened === frameState && !error.status) unansweredFrame = sent;
+      throw error;
+    });
+  }
   var themeDirty = false;
   // P8-1 F6 (F5's defect-D neighbour): WHICH theme paths this session still
   // owes a write for. quotes-tabs/themes.ts's rail autosaves the very controls
@@ -7641,7 +7745,7 @@ if (!document.getElementById('toast-animations')) {
     } else {
       if (workingFrame.template === undefined) { workingFrame.template = currentTemplateId(); }
       workingFrame.version = 1;
-      frameDirty = true;
+      frameDirty = true; frameDirtyPaths.add(path);
     }
     markDirty();
   }
@@ -8435,10 +8539,11 @@ if (!document.getElementById('toast-animations')) {
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
+    unansweredFrame = null;
     workingFrame = deepClone(frameState.frame_config || {});
     footerBlocksTouched = false;
     workingTheme = {};
-    frameDirty = false;
+    frameDirty = false; frameDirtyPaths.clear();
     themeDirty = false;
     themeDirtyPaths = {};
     dirty = variantDirty || allocDirty || overridesDirty;
@@ -8502,6 +8607,7 @@ if (!document.getElementById('toast-animations')) {
   document.addEventListener('lg:theme-autosaved', function (ev) {
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || detail.funnel_public_id !== saveTargetFunnelPublicId()) { return; }
+    renewFrame = true;
     var paths = detail.paths || [];
     var pi;
     for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
@@ -11281,12 +11387,12 @@ if (!document.getElementById('toast-animations')) {
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body, ifMatch) {
+  function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: headers,
+      headers: headers, signal: signal,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -11820,7 +11926,8 @@ if (!document.getElementById('toast-animations')) {
       reloadPage();
     });
   }
-  function renderGuard(blockers) {
+  // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
+  function renderGuard(blockers, title, remove) {
     var guard = document.querySelector('[data-board-guard]');
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
@@ -11833,15 +11940,39 @@ if (!document.getElementById('toast-animations')) {
       row.appendChild(document.createTextNode(list[i]));
       bodyEl.appendChild(row);
     }
+    document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";
+    var closeBtn = guard.querySelector('[data-board-guard-close]'), deleteBtn = guard.querySelector('[data-board-guard-delete]');
+    closeBtn.textContent = remove ? 'Cancel' : 'Close';
+    deleteBtn.hidden = !remove;
+    deleteBtn.onclick = remove ? function () { closeGuard(); remove(); } : null;
     show(guard);
+    closeBtn.focus();
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
   function deleteFunnel(pub) {
-    req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
+    var f = funnelByPublic(pub), pages = (f && f.pages) || [], screens = 0;
+    if (!f) { return; }
+    function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+    pages.forEach(function (page) { (page.slots || []).forEach(function (slot) { screens += (slot.section_ids || []).length; }); });
+    // Read now, not from the page: the rules beside the board may have changed since it was drawn.
+    req('GET', API + '/quotes/' + encodeURIComponent(quoteId) + '/routing-rules', undefined, null, AbortSignal.timeout(15000)).then(function (res) {
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      var left = (res.body.items || []).filter(function (rule) { return rule.target_funnel_id === f.id && rule.status !== 'active'; })
+        .map(function (rule) { return '\u201c' + rule.rule_name + '\u201d'; });
+      ask(left.length ? ['Switched-off rules that send visitors here stay, but then lead to no funnel: ' + left.join(', ') + '.'] : []);
+    }, function () { showInlineErr(null, 'No answer from the server. Nothing was deleted. Try again.'); });
+    function ask(more) { renderGuard([
+      'It has ' + count(f.arms || 1, 'version') + '. The version on the board has ' + count(pages.length, 'page') + ' with ' + count(screens, 'screen') + '.',
+      'All versions, their pages, their rules and their A/B tests are gone for good. Nobody can bring them back.',
+      'The screens themselves stay in Sections.'
+    ].concat(more), 'Delete “' + f.name + '” for good?', function () { removeFunnel(pub, f.name); }); }
+  }
+  function removeFunnel(pub, name) {
+    req('DELETE', API + '/funnels/' + encodeURIComponent(pub), undefined, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
-    });
+    }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether \u201c' + name + '\u201d is still there.'); });
   }
 
   /* ===== FUNNEL SETTINGS DIALOG (relocated §8.2) ===== */

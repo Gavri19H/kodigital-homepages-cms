@@ -73,7 +73,7 @@ async function openEditor(id: string) {
     });
     return el;
   };
-  runInNewContext(OFFER_EDITOR_SCRIPT, { document, fetch, Event, window: { location: { assign }, addEventListener: vi.fn() } });
+  runInNewContext(OFFER_EDITOR_SCRIPT, { document, fetch, Event, window: { confirm: () => true, location: { assign }, addEventListener: vi.fn() } });
   return { document, form, keys: form.querySelector("[data-l8-keys]")!, fetch, assign };
 }
 
