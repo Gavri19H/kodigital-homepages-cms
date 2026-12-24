@@ -975,31 +975,57 @@ function pausedOfferWarning(path: string): Problem {
   };
 }
 
-// Both create and PATCH validate the whole submitted graph before any writes.
-/** Answers and buttons that lead to a screen or pop-up that was deleted: a visitor would get stuck there, so Save says it. */
-async function missingDestinations(db: D1Database, content: LeadgenSectionContent): Promise<FieldErrors> {
-  const uses: { path: string; id: string; what: string }[] = [];
-  const add = (path: string, id: unknown, what: string) => { if (typeof id === "string" && id.startsWith("lgs_")) uses.push({ path, id, what }); };
-  (function walk(nodes: readonly LeadgenComponentNode[], base: string) {
+interface Destination { path: string; key: string; id: string; says: string }
+
+/** Every place in a part that leads to a screen or pop-up. The settings keep it in the same few names, at any depth
+ *  (dynamic/check/popups.ts reads the pop-ups the same way): answers, buttons, scratch cards, linked words. */
+function destinationsOf(components: unknown): Destination[] {
+  const found: Destination[] = [];
+  const parts = (nodes: unknown, base: string) => {
+    if (!Array.isArray(nodes)) return;
     nodes.forEach((node, i) => {
-      const at = `${base}[${i}]`, dyn = (node.props as { dyn?: Record<string, any> } | undefined)?.dyn;
-      const after = dyn?.after_answer, button = dyn?.button_action;
-      if (after?.then === "go_to") for (const [answer, id] of Object.entries(after.go_to ?? {})) add(`${at}.props.dyn.after_answer.go_to.${answer}`, id, "An answer goes to a screen");
-      if (after?.then === "popup") add(`${at}.props.dyn.after_answer.popup`, after.popup, "An answer opens a pop-up");
-      if (button?.do === "go_to") add(`${at}.props.dyn.button_action.screen`, button.screen, "A button goes to a screen");
-      if (button?.do === "popup_open") add(`${at}.props.dyn.button_action.popup`, button.popup, "A button opens a pop-up");
-      add(`${at}.props.dyn.button_action.then_screen`, button?.then_screen, "A button then goes to a screen");
-      add(`${at}.props.dyn.button_action.then_popup`, button?.then_popup, "A button then opens a pop-up");
-      if (node.children) walk(node.children, `${at}.children`);
+      if (!isRecord(node)) return;
+      const at = `${base}[${i}]`, dyn = isRecord(node.props) ? node.props.dyn : undefined;
+      const settings = (value: unknown, path: string, key: string) => {
+        if (typeof value !== "object" || value === null) return;
+        const list = Array.isArray(value), answers = key.endsWith(".go_to");
+        for (const [name, entry] of Object.entries(value)) {
+          const here = list ? `${path}[${name}]` : `${path}.${name}`;
+          // The answers of a question and the entries of a list share a key: a renamed or moved one is still the stored one.
+          const same = list || answers ? key : `${key}.${name}`;
+          if (typeof entry !== "string") { settings(entry, here, same); continue; }
+          const popup = name === "popup" || name === "then_popup";
+          if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
+          const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
+          found.push({ path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
+            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
+        }
+      };
+      settings(dyn, `${at}.props.dyn`, "");
+      parts(node.children, `${at}.children`);
     });
-  }(content.components, "components"));
-  if (!uses.length) return {};
+  };
+  parts(components, "components");
+  return found;
+}
+
+/** Destinations that were deleted: a visitor would get stuck there. A new one is refused. One the part already had is
+ *  only named after the save, so that it doesn't stop every other edit of the section. */
+async function missingDestinations(db: D1Database, content: LeadgenSectionContent, before?: unknown): Promise<{ refused: FieldErrors; kept: Problem[] }> {
+  const uses = destinationsOf(content.components);
+  if (!uses.length) return { refused: {}, kept: [] };
   const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
   const there = new Set(found.results.map(row => row.public_id));
-  return Object.fromEntries(uses.filter(use => !there.has(use.id)).map(use => [use.path, use.what + " that no longer exists. Choose another one."]));
+  const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
+  const missing = uses.filter(use => !there.has(use.id));
+  return {
+    refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
+    kept: missing.filter(use => stored.has(use.key)).map(use => ({ path: use.path, scope: "component", severity: "warning", message: use.says })),
+  };
 }
 
+// Both create and PATCH validate the whole submitted graph before any writes.
 async function prepareSave(
   c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
 ): Promise<SaveOutcome> {
@@ -1090,8 +1116,8 @@ async function prepareSectionCreate(c: AdminContext) {
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
-  const missing = await missingDestinations(c.env.DB, prepared.value.content);
-  if (Object.keys(missing).length) return c.json({ error: "Validation failed", fields: missing }, 400);
+  const { refused } = await missingDestinations(c.env.DB, prepared.value.content);
+  if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
   return prepared;
 }
 
@@ -1629,8 +1655,9 @@ async function prepareSectionPatch(c: AdminContext) {
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
   // A save that leaves the content alone (a new name, the status) isn't stopped by a destination deleted since.
   if (provided.some(field => field === "content" || field === "content_json")) {
-    const missing = await missingDestinations(c.env.DB, prepared.value.content);
-    if (Object.keys(missing).length) return c.json({ error: "Validation failed", fields: missing }, 400);
+    const { refused, kept } = await missingDestinations(c.env.DB, prepared.value.content, parseJsonColumn(existing.content_json));
+    if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
+    prepared.problems.push(...kept);
   }
   return { existing, body, stored, merged, prepared, guardParts };
 }
