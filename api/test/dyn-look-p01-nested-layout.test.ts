@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { parse } from "postcss";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { LeadgenComponentNode as Part } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
+import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { PART_LOOK_TYPES } from "../src/public/leadgen/dynamic/r6-m02/looks";
@@ -11,7 +12,7 @@ import { ROLES } from "../src/public/leadgen/look/roles";
 import type { Looks } from "../src/public/leadgen/look/shape";
 import { drawnParts } from "../src/public/leadgen/serve";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
-import { parseHtml, type MiniNode } from "./helpers/mini-dom";
+import { miniDocument, parseHtml, type MiniNode } from "./helpers/mini-dom";
 
 ensureDynamicRegistered();
 const design = getFunnelDesign();
@@ -78,6 +79,36 @@ for (const [outer, inner, role, selector] of [
     expect(css.includes(tag + " " + selector)).toBe(false);
   });
 }
+
+it("a pinned layout paints its own bar alone", async () => {
+  const { stickHooks } = await vi.importActual<{
+    stickHooks: { decorateComponent(part: object, element: MiniNode): void };
+  }>("../src/public/leadgen/dynamic/l3/client/stick");
+  const inner = part("sticky", 2, undefined, [part("text", 3)]);
+  const outer = part("sticky", 1, { pinned_bar: box }, [inner]);
+  const { root, targets } = draw([outer]);
+  vi.stubGlobal("document", miniDocument("<head></head>"));
+  try {
+    for (const node of [outer, inner]) {
+      const bar = root.querySelector('[data-question-id="' + node.question_id + '"]')!;
+      Object.assign(bar, { dataset: { set lgStick(edge: string) { bar.setAttribute("data-lg-stick", edge); } } });
+      stickHooks.decorateComponent(toPublicComponent(node), bar);
+    }
+  } finally { vi.unstubAllGlobals(); }
+  const bars = root.querySelectorAll("[data-lg-stick]");
+  expect(bars).toHaveLength(2);
+  expect(targets("background-color:#125689").map(n => bars.indexOf(n))).toEqual([0]);
+});
+
+it("a layout slot height still reaches a wrapped Slider", () => {
+  const slider = part("slider", 2);
+  slider.layout = { width: "m" };
+  const { root, targets } = draw([part("group", 1, { slot: { "size.height": "90px" } }, [slider])]);
+  const boxes = root.querySelectorAll(".lg-el,.lg-range");
+  expect(root.querySelector(".lg-el .lg-el .lg-range")).toBeTruthy();
+  expect(boxes).toHaveLength(3);
+  expect(targets("height:90px").map(n => boxes.indexOf(n))).toEqual([0, 2]);
+});
 
 it("does not send a Card's group box values to the Group immediately inside it", () => {
   const look = { info_card: box, group_box: box };

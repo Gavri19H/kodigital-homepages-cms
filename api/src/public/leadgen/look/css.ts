@@ -434,8 +434,10 @@ function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, par
       let layoutBox: El["layoutBox"];
       if (layoutPart) {
         if (def.id === "slot" && !flags.only) layoutBox = "slot";
-        if (def.id === "info_card" || (def.id === "group_box" && (part === "part-group" || part === "part-contact")) ||
+        if (def.id === "info_card" || def.id === "group_box" ||
             (def.id === "pinned_bar" && part === "part-sticky")) layoutBox = "root";
+        // collapsible.ts appends each body to a direct item. Tag the Foldout root without adding specificity.
+        if (def.id === "group_box" && part === "part-foldout") sel = `:where([data-lg-show-as="collapsible"]) > * > ${sel}`;
       }
       return [{ sel, pseudo, ...flags, tick, list: pseudo ? undefined : list, layoutBox }];
     }
