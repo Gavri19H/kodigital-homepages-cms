@@ -4796,7 +4796,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       return false;
     });
   }
-  if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { saveAllocations(); }); }
+  ${inspectorHost ? `// The tab's Save and the top Save: one write at a time. A second press gets the answer of the one under way.
+  var sharesRunning = null;
+  function saveSharesOnce() {
+    if (!sharesRunning) { sharesRunning = saveAllocations().then(function (stored) { sharesRunning = null; return stored; }); }
+    return sharesRunning;
+  }
+  ` : ""}if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { ${inspectorHost ? "saveSharesOnce" : "saveAllocations"}(); }); }
 
   var createExpBtn = byId('lg-create-experiment');
   if (createExpBtn) {
@@ -5457,7 +5463,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   topSave.tabs.templates = { label: 'Templates layout', dirty: function () { return frameDirty; } };
   topSave.tabs.themes = { label: 'Templates theme', dirty: function () { return themeDirty; } };
   topSave.tabs.ab = { label: 'A/B', dirty: function () { return allocDirty; }, save: function () {
-    return saveAllocations().then(function (stored) { return stored ? '' : byId('lg-quote-error').textContent; });
+    return saveSharesOnce().then(function (stored) { return stored ? '' : byId('lg-quote-error').textContent; });
   } };
   // Going live is asked about beside the site, so the top Save names it and leaves the press to that Save.
   topSave.tabs.activation = { label: 'Activation', dirty: function () {

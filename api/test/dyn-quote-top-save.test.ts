@@ -304,6 +304,25 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(await asksToStay()).toBe(false);
     }, 120_000);
 
+    it("A/B: the tab's Save and the top Save pressed together send the shares once, and shares typed meanwhile stay unsaved", async () => {
+      await open("ab");
+      const share = page.locator("[data-alloc-input]").first();
+      const bp = () => (db.prepare("SELECT traffic_allocation_bp AS bp FROM leadgen_funnel_variants").get() as { bp: number }).bp;
+      await share.fill("90");
+      let go = () => {};
+      const waiting = new Promise<void>(resolve => { hold = (_, answer) => { resolve(); return new Promise<void>(done => { go = () => { void answer().then(done); }; }); }; });
+      writes = [];
+      await page.evaluate(() => { const d = (globalThis as any).document; d.getElementById("lg-save-allocations").click(); d.getElementById("lg-variant-save").click(); });
+      await waiting;
+      await share.fill("80");
+      hold = null;
+      go();
+      await expect.poll(async () => (await said()).ok.join()).toBe("Saved, except what you changed after pressing Save: A/B. Press Save again.");
+      expect([writes.length, bp(), await asksToStay()]).toEqual([1, 9000, true]);
+      await pressAndWait();
+      expect([await said(), bp(), await asksToStay()]).toEqual([{ ok: ["Saved."], error: "" }, 8000, false]);
+    }, 120_000);
+
     it("the step names and another setting of the steps in the settings panel: one press, or one after the other", async () => {
       await open("templates");
       await namedSteps("About you");
