@@ -223,8 +223,8 @@ it("a second pick asks the server: a pop-up archived in another window is made a
   db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
   expect((await s.pick("scratch"))!.id).toBe(popup.id);
   expect(rules()).toMatchObject([{ popup: popup.id, trigger: { kind: "manual" } }]);
-  db.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
-  db.prepare("UPDATE leadgen_sections SET status = 'archived' WHERE public_id = ?").run(popup.id);
+  // Archived on the Sections page: its rule stays in the list.
+  db.prepare("UPDATE leadgen_sections SET status = 'archived', updated_at = created_at + 5 WHERE public_id = ?").run(popup.id);
   const next = (await s.pick("scratch"))!;
   expect(next.id).not.toBe(popup.id);
   expect(rules()).toMatchObject([{ popup: next.id }]);
@@ -233,6 +233,16 @@ it("a second pick asks the server: a pop-up archived in another window is made a
   expect(s.save()[0]).toContain("which was removed");
   s.link(next);
   expect(s.save()).toEqual([]);
+});
+
+it("a second pick of a pop-up archived elsewhere that this section still opens in its stored form: says what to do, makes no second one", async () => {
+  const s = studio(), popup = await made(s);
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(s.state.content), screen);
+  db.prepare("UPDATE leadgen_sections SET status = 'archived' WHERE public_id = ?").run(popup.id);
+  expect(await s.pick("scratch")).toBeNull();
+  expect([s.host.textContent, popups()]).toEqual(["Scratch card was archived. Activate it in Sections, then pick this again.", ["Scratch card archived"]]);
+  db.prepare("UPDATE leadgen_sections SET status = 'active' WHERE public_id = ?").run(popup.id);
+  expect((await s.pick("scratch"))!.id).toBe(popup.id);
 });
 
 it("a second pick without an answer links nothing and takes nothing away", async () => {

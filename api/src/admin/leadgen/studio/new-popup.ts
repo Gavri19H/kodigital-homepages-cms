@@ -158,7 +158,9 @@ export const newPopupScript = String.raw`
   }
   function hasRule(popup) {
     return request(settings(popup.quote)).then(function (now) {
-      return { rules: now.rules, tag: now.tag, active: now.popups.some(function (row) { return row.section_public_id === popup.id; }), stored: now.rules.some(function (rule) { return rule.popup === popup.id; }) };
+      return { rules: now.rules, tag: now.tag,
+        stored: now.rules.some(function (rule) { return rule.popup === popup.id; }),
+        active: now.popups.some(function (row) { return row.section_public_id === popup.id; }) };
     });
   }
   // Read again: the rules are saved as one list, and a colleague may have changed it meanwhile. When that happens
@@ -244,10 +246,12 @@ export const newPopupScript = String.raw`
   function again(kind, popup) {
     return hasRule(popup).then(function (now) {
       if (now.active) return now.stored ? popup : storeRule(kind, popup, 3).then(function () { return popup; });
-      delete made[popup.key];
-      delete byId[popup.id];
-      gone[popup.id] = popup;
-      return null;
+      // Its rule can still stand in the list, and the server takes no list that names an archived pop-up.
+      return takeBack(popup, true).then(function (away) {
+        if (!away) throw new Error(popup.name + ' was archived. Activate it in Sections, then pick this again.');
+        delete made[popup.key];
+        return null;
+      });
     });
   }
   // Asks once more to take it back. Gives null when it is gone, the pop-up when the server keeps it.
