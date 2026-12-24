@@ -13,7 +13,7 @@
 // The tabs are one row (plan v2 §6 F1) and one is always open; the tooltip of a closed tab lists
 // its set values in plain words. A preset chip writes its option's keys and stands in one row with the exact
 // field of the same value (model.ts); the monitor button on a value edits its "@desktop" twin. The shell stores nothing: the caller saves.
-import type { LookPanelRole } from "./model";
+import type { LookPanelRole, shadowEdit } from "./model";
 
 export interface LookTabsOptions {
   role: string;
@@ -27,6 +27,8 @@ export interface LookTabsOptions {
   onTyping?(active: boolean): void;
   /** Decorations which can move the next control must wait for the rows. */
   onRedraw?(): void;
+  /** model.ts shadowEdit: what an edit of one shadow value changes beside it. Without it each value is stored alone. */
+  shadowEdit?: typeof shadowEdit;
   /** The object kindsSource() writes into the page script. */
   kinds?: any;
   /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
@@ -36,9 +38,14 @@ export interface LookTabsOptions {
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
 export function lookTabs(host: any, o: LookTabsOptions) {
   var doc = host.ownerDocument;
-  var values: Record<string, unknown> = {};
-  Object.keys(o.values || {}).forEach(function (k) { values[k] = o.values[k]; });
-  var grey: Record<string, unknown> = o.grey || {};
+  // The mark "own" says that a level draws its shadow numbers: the list of the step has no such choice.
+  function shown(from: any): Record<string, unknown> {
+    var out: Record<string, unknown> = {};
+    Object.keys(from || {}).forEach(function (k) { if (from[k] !== "own" || k.indexOf("box.shadow.step") !== 0) out[k] = from[k]; });
+    return out;
+  }
+  var values = shown(o.values), grey = shown(o.grey);
+  var levels: any = o.model.levels || { own: Object.assign({}, o.values), below: {}, steps: {} };
   var DESKTOP = "@desktop";
   var HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
   var refreshers: Array<() => void> = [];
@@ -76,6 +83,18 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   function set(key: string, value: unknown): void {
     var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
     var base = end ? key.slice(0, -end.length) : key, given = value !== null && value !== undefined;
+    var edit = o.shadowEdit && o.shadowEdit(key, given ? value : null, levels);
+    if (edit) {
+      Object.keys(edit).forEach(function (name) {
+        var now = edit![name], marked = levels.own[name] === "own";
+        if (now === null) delete levels.own[name]; else levels.own[name] = now;
+        if (now === null && marked) now = shown(levels.below)[name]; // the step below is drawn again
+        if (now === null || now === undefined || now === "own") delete values[name]; else values[name] = now;
+        o.onChange(name, edit![name]);
+      });
+      redraw();
+      return;
+    }
     if (given) values[key] = value;
     else delete values[key];
     var others = (rivals[base] || []).slice();
@@ -522,7 +541,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   // A readback during typing must keep the native input (even "-" has a caret but no value yet).
   return function keepEditing(next: Record<string, unknown>, pending: boolean): boolean {
     if (!editing && !(pending && down && waiting)) return false;
-    values = next;
+    values = shown(next);
+    if (!o.model.levels) levels.own = Object.assign({}, next);
     waiting = true;
     return true;
   };

@@ -33,7 +33,7 @@ import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-hand
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
 import { funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
-import { lookPanelRole } from "./model";
+import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from "./model";
 
 type Obj = Record<string, unknown>;
 type Engine = "dyn" | "classic";
@@ -197,9 +197,16 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   }
 
   Object.assign(reply, { scope, targetId: id, engine });
+  let shadow: ShadowLevels | undefined;
   if (typeof role === "string") {
+    if (levels) {
+      const below = effectiveLook(role, levels.below), values = effectiveLook(role, src);
+      const cards = Object.keys(behind).filter(key => key.startsWith("box.shadow.")).map(key => [key, values[key]!] as const);
+      shadow = { own: effectiveLook(role, levels.own), below, steps: SHADOW_STEPS,
+        ...(cards.length && { cards: { ...SHADOW_STEPS[String(below["box.shadow.step"])], ...Object.fromEntries(cards) } }) };
+    }
     Object.assign(reply, {
-      role, model: { ...lookPanelRole(role, partRows, scope), ...(levels && { levels: { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below) } }) }, values: effectiveLook(role, own ?? src),
+      role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
       ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
     });
@@ -208,7 +215,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
     try {
       const { requests, refused } = saveLooks([{
-        scope, targetId: id, role: role as string, changes: changes as LookChanges,
+        scope, targetId: id, role: role as string, changes: shadow ? shadowChanges(changes as LookChanges, shadow) : changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
       }], { scope, current, rows, behind, dryRun: true });
       if (!requests.length && refused.length) {

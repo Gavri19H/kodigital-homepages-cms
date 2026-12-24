@@ -191,7 +191,7 @@ export const LOOK_CSS_TABLE: {
     {
       // One box-shadow; a missing part is 0 (offsets, blur, spread) or currentColor (colour).
       keys: SHADOW,
-      write: c => c.has("box.shadow.step") ? [] :
+      write: c => c.has("box.shadow.step") && c.get("box.shadow.step") !== "own" ? [] :
         [["box-shadow", `${SHADOW.slice(0, 4).map(k => px(c.get(k))).join(" ")} ${colour(c.get("box.shadow.colour"))}`]],
     },
     one("box.pad.top", "padding-top", px),

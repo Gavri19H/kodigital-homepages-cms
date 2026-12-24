@@ -340,7 +340,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       }
       value = { items };
     } else if (prior) return;
-    if (validateLook({ [role]: { [key]: value } }, level).length) return;
+    if (validateLook({ [role]: { [key]: value } }, level, true).length) return;
     // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
     for (const other of exclusivePartners(key)) if (!excluded.has(other)) excluded.set(other, level);
     if (excluded.has(key) && excluded.get(key) !== level) return;

@@ -12,7 +12,7 @@
 // panel. registerLookPanelMount adds a script that runs once per page with (box, { scope, targetId, engine }).
 import { embedFn } from "../embed-fn";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { lookPanelKinds, type LookPanelRole } from "./model";
+import { lookPanelKinds, shadowEdit, type LookPanelRole } from "./model";
 import { kindsSource } from "./kinds/index";
 import { lookTabs } from "./shell";
 
@@ -72,6 +72,7 @@ export function lookPanelScript(): string {
   if (!inspector || !section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
   var lookTabs = ${embedFn(lookTabs)};
   var refusals = ${embedFn(lookRefusals)};
+  var shadowEdit = ${embedFn(shadowEdit)};
   var lookKinds = ${kindsSource().replace(/<\/script/gi, "<\\/script")};
   var kinds = ${jsonForScriptTag(lookPanelKinds())};
   var mounts = [${mountCode.join(", ")}];
@@ -165,7 +166,7 @@ export function lookPanelScript(): string {
         Object.keys(pending).forEach(function (key) { delete said[key]; });
         if (model.levels) overlay(model.levels.own);
         if (keepEditing && keepEditing(values, !!Object.keys(pending).length)) return true;
-        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, scope: 'theme',
+        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
           onTyping: function (active) { typing = active; ready(); },
           onChange: function (key, value) {
             pending[key] = value;

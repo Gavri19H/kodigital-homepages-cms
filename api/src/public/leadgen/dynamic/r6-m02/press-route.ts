@@ -11,6 +11,7 @@ import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
 import { parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
 import FUNNEL_LOOK_ROLES from "../../look/funnel-look-roles.json";
 import { MAP_ROWS } from "../../look/map/index";
+import { effectiveLook } from "../../look/project";
 import { saveLooks } from "../../look/save";
 import type { Looks, RoleId } from "../../look/shape";
 import type { PartLooks } from "./funnel-look";
@@ -83,6 +84,15 @@ export const funnelLookRoute: DynAdminRoute = {
     });
     if (!save) return c.json({ today: true });
     if (save === "lost") return c.json({ error: "This look can't be used for the whole funnel yet." }, 409);
+    // Over a shadow step of the saved theme the funnel's numbers count with their mark only (model.ts shadowEdit).
+    const { getThemeRecord } = await import("../../designs/theme-store");
+    const { SHADOW_STEPS, shadowChanges } = await import("../../../../admin/leadgen/look-panel/model");
+    const themeId = (parseJsonColumn(funnel.theme_json) as PressObject | null)?.["theme_id"];
+    const savedTheme = typeof themeId === "string" ? (await getThemeRecord(c.env.CACHE, themeId))?.looks : undefined;
+    for (const change of save.changes) if (change.scope === "funnel") {
+      change.changes = shadowChanges(change.changes, { steps: SHADOW_STEPS, below: effectiveLook(change.role, { savedTheme, rows: [] }),
+        own: effectiveLook(change.role, { funnelTheme: ownFunnelLooks(funnel.theme_json), rows: [] }) });
+    }
     // A pop-up rule or screen already puts the page on the newer engine (engine-guard.ts affectedFunnels).
     if (placed.length && !(await sectionOnNewerEngine(c, section))) return c.json({ error: "This funnel runs on the older page engine, so its looks can't be changed here." }, 409);
     // The old store is the last write of the press: what it would refuse is refused here, before the first one.

@@ -8,9 +8,10 @@ import { indexedField, isRowMembership } from "../../../public/leadgen/look/bind
 import { MAP_ROWS, columnReadRow, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
 import { exclusivePartners, lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
+import type { LookChanges } from "../../../public/leadgen/look/save";
 import {
   LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
-  type LookGroup, type LookScope, type LookSpec, type LookValues, type RoleId, type StateName,
+  type LookGroup, type LookScope, type LookSpec, type LookValue, type LookValues, type RoleId, type StateName,
 } from "../../../public/leadgen/look/shape";
 
 /** How one look value is edited. `number.text`: stored as "<n><unit>" text ("24px", "50%", "1.3x"), else a number. */
@@ -39,7 +40,76 @@ export interface LookPanelRole {
   /** @deprecated Older callers may still supply step values. The panel ignores them. */
   drawn?: Record<string, Record<string, LookValues>>;
   /** Funnel scope, whose values hold every level: what the funnel itself stores, and what the levels below draw. */
-  levels?: { own: LookValues; below: LookValues };
+  levels?: ShadowLevels;
+}
+
+/** A level's stored look and the look below it. `steps`: the numbers of each shadow step. `cards`: the numbers the funnel's own
+ *  Cards shadow draws in the place of the step below. `was`: the level's own step a number took the place of in this visit. */
+export interface ShadowLevels {
+  own: LookValues; below: LookValues; steps: Record<string, LookValues>; cards?: LookValues; was?: Record<string, LookValue>;
+}
+
+/** The numbers of the design's shadow steps: a card's own chips. */
+export const SHADOW_STEPS = MAP_ROWS.find(row => row.control === "part-card/style/shadow")!.options as Record<string, LookValues>;
+
+/** Everything one edit of a shadow value changes (null = taken away); undefined for another key. Over a step of a level below, a
+ *  number is stored whole: the others from the shadow drawn now, and "own" in the step's place, so that the page draws the numbers.
+ *  Reset gives a number the value before it back; when none differs any more, the numbers and the mark go. A step replaces both.
+ *  Runs in the browser too (embedFn): ES5, nothing from outside. */
+export function shadowEdit(key: string, value: any, levels: ShadowLevels): Record<string, any> | undefined {
+  var at = /^box\.shadow\.(step|x|y|blur|spread|colour)(@\w+)?$/.exec(key);
+  if (!at) return undefined;
+  var STEP = "box.shadow.step", size = at[2] || "", mark = STEP + size, out: Record<string, any> = {};
+  var own: Record<string, any> = levels.own, below: Record<string, any> = levels.below, steps = levels.steps;
+  var names = ["x", "y", "blur", "spread", "colour"].map(function (name) { return "box.shadow." + name; });
+  var was: Record<string, any> = levels.was = levels.was || {}, marked = own[mark] === "own", over = steps[below[mark]] || steps[below[STEP]];
+  /** What this size draws without its own number. */
+  function under(name: string, end: string): any {
+    var line = steps[own[STEP + end]] || (own[STEP + end] === "own" && steps[was[STEP + end]]) || (!end && levels.cards) || steps[below[STEP + end]];
+    if (line || !end) return line && line[name];
+    if (below[name + end] !== undefined) return below[name + end];
+    return own[STEP] === "own" ? own[name] : under(name, "");
+  }
+  out[key] = value;
+  if (key === mark) {
+    if (marked) names.forEach(function (name) { if (own[name + size] !== undefined) out[name + size] = null; });
+    delete was[mark];
+  } else if (value !== null) {
+    if (!over || marked) return out;
+    names.forEach(function (name) {
+      var full = name + size, rest = under(name, size);
+      if (full !== key && own[full] === undefined && rest !== undefined) out[full] = rest;
+    });
+    if (own[mark] !== undefined) was[mark] = own[mark];
+    out[mark] = "own";
+  } else if (marked) {
+    if (over) out[key] = under(key.slice(0, key.length - size.length), size);
+    if (out[key] === undefined) out[key] = null;
+    if (names.every(function (name) {
+      var full = name + size, now = full === key ? out[key] : own[full];
+      return over ? now === under(name, size) : now === undefined || now === null;
+    })) {
+      names.forEach(function (name) { out[name + size] = null; });
+      out[mark] = was[mark] || null;
+      delete was[mark];
+    }
+  }
+  return out;
+}
+
+/** The same for a save that does not come from the panel (a copied look, "Use for whole funnel"): its numbers get what their
+ *  size needs. A save that names the step itself stays as it is. */
+export function shadowChanges(changes: LookChanges, levels: ShadowLevels): LookChanges {
+  const out: LookChanges = {}, own = { ...levels.own };
+  for (const [key, value] of Object.entries(changes)) {
+    const size = key.slice(key.split("@")[0]!.length);
+    const edit = !Object.hasOwn(changes, "box.shadow.step" + size) && shadowEdit(key, value, { ...levels, own });
+    for (const [k, v] of Object.entries(edit || { [key]: value })) {
+      out[k] = v;
+      if (v === null) delete own[k]; else own[k] = v;
+    }
+  }
+  return out;
 }
 
 export const LOOK_TABS: readonly { group: LookGroup; label: string }[] = [
