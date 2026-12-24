@@ -568,6 +568,8 @@ export interface OwnFamily {
   content?: [RegExp, Obj][];
   /** Forms of the part without which the setting is not offered or draws nothing. `values`: what this form stores, where it differs from the captured save. */
   forms?: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]>;
+  /** What must stand around the part for the setting to show (a neighbour in its row). Changes the screen and says what the part itself gets. */
+  stage?: [RegExp, (screen: Stored, list: Obj[], index: number) => (part: Obj) => Obj][];
   /** Controls that are not pressed the common way. */
   saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
 }
@@ -1031,16 +1033,16 @@ export async function openAsold() {
     const family = OWN_FAMILIES.find(f => f.controls.test(row.control)), way = family?.saves?.find(([control]) => control.test(row.control))?.[1];
     if (way) return way({ w, cam, openControl, openView, rowOn, setValue, drawn }, row);
     const full = structuredClone(w.read(row.entry)), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
-    // In the sample's narrow column Large and Full are both the whole column.
-    if (/\/width-in-its-row$/.test(row.control)) (full.frame as Obj).section_slot = { ...(full.frame as Obj).section_slot, max_width_px: 720 };
     if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
     const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
+    const stage = family?.stage?.find(([control]) => control.test(row.control))?.[1](full, at.list, at.index);
     const forms = family?.forms?.[row.control], parts = forms ? forms.map(f => ({ ...plainPart(row.entry, node), ...f.type && { type: f.type }, props: structuredClone(f.props), question_id: qid }) as Obj)
       : [plainPart(row.entry, node), node].map((n, i) => {
         const part = structuredClone({ ...formFor(row, n, i > 0), question_id: qid }) as Obj;
         for (const [control, add] of family?.content ?? []) if (control.test(row.control)) part.props = { ...part.props, ...structuredClone(add), ...add.dyn && { dyn: { ...part.props?.dyn, ...structuredClone(add.dyn) } } };
         return part;
       });
+    if (stage) for (const part of parts) Object.assign(part, stage(part));
     /** The value as this form of the part stores it. */
     const on = (v: Value, i: number): Value => { const w = forms?.[i]?.values?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
     const withNode = (n: Obj): Stored => { at.list[at.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };

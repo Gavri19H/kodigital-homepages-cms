@@ -129,7 +129,17 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
   return out;
 }
 
+/** Width in its row, seen where it counts: beside another part, on a phone too, in a column wide enough to tell Large from Full. */
+function besideAnother(screen: Stored, list: Obj[], index: number) {
+  (screen.frame as Obj).section_slot = { ...(screen.frame as Obj).section_slot, max_width_px: 720 };
+  if (!list[index + 1] || list[index + 1]!.type === "ContinueButton") list.splice(index + 1, 0, { type: "TextBlock", question_id: "q_proof_next", props: { text: "The part beside it" } });
+  const layout = { row: "row_proof", mobile: "keep" }, next = list[index + 1]!;
+  next.layout = layout;
+  return (part: Obj): Obj => ({ layout: { ...part.layout, ...layout } });
+}
+
 export const layout: OwnFamily = {
+  stage: [[/\/width-in-its-row$/, besideAnother]],
   controls: /\/more-(style|placement)\/(width-in-its-row|height|pull-up-over-the-part-above|side-by-side-with-the-next-part|when-it-sits-in-a-row-with-other-parts|fine-tune-position-up-to-48-px-each-way|space-above-and-below-overrides-the-section-gap)$/,
   saves: [[SHARED, sharedHeight], [/\/(side-by-side-with-the-next-part|when-it-sits-in-a-row-with-other-parts|fine-tune-position-up-to-48-px-each-way)$/, placementSave]],
 };
