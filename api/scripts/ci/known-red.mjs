@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import vitest from "vitest/package.json" with { type: "json" };
 
-const shardCount = 16;
+const shardCount = 17;
 function fail(message) {
   console.error(message);
   process.exitCode = 1;

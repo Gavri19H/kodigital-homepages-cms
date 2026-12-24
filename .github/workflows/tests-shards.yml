@@ -23,14 +23,14 @@ concurrency:
 
 jobs:
   shard:
-    name: tests ${{ matrix.shard }}/16
+    name: tests ${{ matrix.shard }}/17
     runs-on: ubuntu-24.04
     env:
       LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     defaults:
       run:
         working-directory: api
@@ -59,15 +59,15 @@ jobs:
         run: npm ci
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-browser.sh
 
-      - name: Tests (shard ${{ matrix.shard }}/16)
+      - name: Tests (shard ${{ matrix.shard }}/17)
         run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-16
+          report=.vitest-reports/blob-${{ matrix.shard }}-17
           mkdir -p .vitest-reports
           code=0
-          # Parts 1 to 15: packed by measured seconds, two files at a time. Part 16: files that touch the source folder, one by one.
-          if [ "${{ matrix.shard }}" = 16 ]; then part=alone; workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
+          # Parts 1 to 15: packed by measured seconds, two files at a time. Parts 16 and 17: files that touch the source folder, one by one.
+          if [ "${{ matrix.shard }}" -gt 15 ]; then part=alone$((${{ matrix.shard }} - 15)); workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
           node scripts/ci/pack.mjs "$part" 15 > /tmp/files.txt
           mapfile -t files < /tmp/files.txt
           test "${#files[@]}" -gt 0
