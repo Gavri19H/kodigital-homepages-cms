@@ -170,11 +170,23 @@ function completeBox(role: RoleId, design: EffectiveFunnelDesign, levels: LookLe
   const hasShadow = (pass: Pass) => SHADOW_KEYS.some(k => pass.has(k));
   if (!passes.some(([p]) => hasShadow(p) || Number(p.get(width)) > 0)) return;
   const page = part && levels ? effectiveLook(role, { rows: [], savedTheme: levels.saved, funnelTheme: levels.funnel }) : {};
+  // A theme width leaves the design's existing stroke alone. A part can
+  // still need a style over an old preset that turned its own border off.
+  const stroke = role === "input" ? design.input.border : role === "answer_card" ? design.iconCard.border
+    : role === "info_card" ? design.cardPanel.border : undefined;
+  const sides = "box.border.sides";
   for (const [pass, suffix] of passes) {
+    if (!part && stroke && /\bsolid\b/.test(stroke)) continue;
     if (pass.has(style) || base.has(style) || page[style] !== undefined) continue;
     const inherited = page[style + suffix];
     if (Number(base.get(width)) > 0 && inherited !== undefined) pass.set(style, inherited);
     else if (Number(pass.get(width)) > 0 && inherited === undefined) pass.set(style, "solid");
+    // A part's inferred shorthand outranks the theme's suppressed edges.
+    // Repeat the matching restriction, including responsive changes of side.
+    if (!base.has(sides) && !pass.has(sides) && (pass.has(style) || Number(base.get(width)) > 0)) {
+      const edges = page[sides + suffix] ?? (pass.has(style) ? page[sides] : undefined);
+      if (edges !== undefined) pass.set(sides, edges);
+    }
   }
   if (!passes.some(([p]) => hasShadow(p))) return;
 

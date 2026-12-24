@@ -30,7 +30,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -295,16 +295,29 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     if (row.binding.fields?.some(f => indexed(f.path) && !itemPaths.has(f.path) && touched({ role: f.role, key: rowLookKey(row, f.key) }))) {
       throw new Error("Indexed edits are not supported.");
     }
-    if (!destinations.some(touched)) continue;
-    if (direct && !row.binding.fields && row.look.length > 1 && !destinations.every(touched)) {
-      const [key, second] = row.look.map(k => rowLookKey(row, k)).filter(k => Object.hasOwn(direct, k));
-      const saved = storedLooksAt(scope, records)[row.role];
-      // Grouped choices still replace their source. A partner cleared as a
-      // side effect of an exact edit doesn't count as a second choice.
-      if (!second && (!key || direct[key] !== null || (isObj(saved) && Object.hasOwn(saved, key)))) continue;
-    }
+    // Spacing sets both edges inline !important, including after hydration.
+    // Move it through the ordinary carry path so even a phone edit can win.
+    const spacing = row.binding.path === "props.dyn.spacing.space_above_below";
+    const edits = changed[row.role];
+    if (!destinations.some(touched) && !(spacing && edits && Object.keys(edits).some(k =>
+      edits[k] != null && row.look.includes(parseLookKey(k)?.base ?? "")))) continue;
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
+    if (direct && edits && !spacing && !row.binding.fields && !row.companions && row.look.length > 1) {
+      const [key, second] = row.look.map(k => rowLookKey(row, k)).filter(k => Object.hasOwn(direct, k));
+      const saved = storedLooksAt(scope, records)[row.role];
+      // Grouped choices and a reset of the preset itself still replace the source.
+      const reset = key && direct[key] === null && !(isObj(saved) && Object.hasOwn(saved, key));
+      if (!second && !reset) {
+        const old = oldFieldOf(row, record);
+        const supplied = Object.keys(old?.look ?? {});
+        // A transparent background also suppresses the design's outline (theme-dyn cardNoneCss).
+        if (old?.stored === "transparent" && row.look.includes("box.border.style")) supplied.push("box.border.style");
+        // Only the active option matters. Earlier saves and this one can cover it together.
+        const set = (k: string) => (Object.hasOwn(edits, k) ? edits[k] : isObj(saved) ? saved[k] : undefined) != null;
+        if (supplied.some(k => !set(k) && !exclusivePartners(k).some(set))) continue;
+      }
+    }
     let leaves: string[] | undefined;
     if (row.binding.fields && !isRowMembership(row.binding)) {
       const constant = fieldConstants(row, scope).some(touched);
