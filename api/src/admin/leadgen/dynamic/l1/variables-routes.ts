@@ -1,7 +1,7 @@
 import { l1RuleFields, readL1Settings, variablesArea, type L1Settings } from "../../../../public/leadgen/dynamic/l1/area";
 import type { quoteSections } from "../../../../public/leadgen/dynamic/l1/samples";
 import type { Units } from "../../../../public/leadgen/dynamic/l2/shared/types";
-import { dynReadyVariables, registerDynAdminRoute, type DynIssue } from "../../../../public/leadgen/dynamic/registry";
+import { registerDynAdminRoute, type DynIssue } from "../../../../public/leadgen/dynamic/registry";
 import { SPAN_TOKEN_RE, validateCalc, type CalcNode } from "../../../../public/leadgen/dynamic/shared/variables";
 import type { AdminContext } from "../../offers-handlers";
 
@@ -179,36 +179,19 @@ async function checkRemovals(
   for (const ref of remaining.keys()) {
     if (!removedInTab.has(ref)) removed.delete(ref);
   }
-  for (const ref of Object.keys(previous.samples)) {
-    if (!Object.hasOwn(next.samples, ref) && !removed.has(ref)) removed.set(ref, remaining.get(ref) ?? ref);
-  }
   const uses = new Map<string, Set<string>>();
-  const aliases = new Map<string, Set<string>>();
-  function linkNames(a: string, b: string) {
-    for (const [from, to] of [[a, b], [b, a]] as const) {
-      const refs = aliases.get(from) ?? new Set<string>();
-      refs.add(to);
-      aliases.set(from, refs);
-    }
-  }
   function note(ref: string, place: string) {
-    for (const candidate of [ref, ...(aliases.get(ref) ?? [])]) {
-      if (!removed.has(candidate)) continue;
-      const places = uses.get(candidate) ?? new Set<string>();
-      places.add(place);
-      uses.set(candidate, places);
-    }
+    if (!removed.has(ref)) return;
+    const places = uses.get(ref) ?? new Set<string>();
+    places.add(place);
+    uses.set(ref, places);
   }
-  let ruleAnswers = new Map<string, Set<string>>();
   function ruleUse(field: string, place: string) {
     const ref = dynRuleVariable(field);
     if (ref) note(ref, place);
-    else {
-      note(`answer:${field}`, place);
-      for (const answer of ruleAnswers.get(field) ?? []) note(answer, place);
-    }
   }
-  if (removed.size || Object.keys(next.samples).some(ref => ref.startsWith("answer:"))) {
+  // R7-269: a cleared sample removes no variable, it only goes back to its default.
+  if (removed.size || [next, previous].some(({ samples }) => Object.keys(samples).some(ref => ref.startsWith("answer:")))) {
     const { quoteSections, questionSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
     const sections = await quoteSections(db, id, removed.size > 0);
     const questions = questionSamples(sections, previous.samples, new Date().toISOString().slice(0, 10));
@@ -217,28 +200,9 @@ async function checkRemovals(
         return { issues: [{ path: "samples", code: "hidden_answer", message: "Hidden answers cannot have saved samples." }], withheldSamples };
       }
       // GET omitted this stored sample. Its absence from the draft isn't a removal.
-      if (removed.delete(ref)) withheldSamples.add(ref);
+      if (Object.hasOwn(previous.samples, ref)) withheldSamples.add(ref);
     }
-    if (removed.size) {
-      ruleAnswers = questions.answerRefsByField;
-      for (const [field, refs] of ruleAnswers) {
-        const alias = `answer:${field}`;
-        if (questions.answersByRef.has(alias)) continue; // A picked name takes precedence over a storage field.
-        for (const ref of refs) linkNames(alias, ref);
-      }
-      for (const { internal_field, label } of questions.fields) {
-        const alias = `answer:${internal_field}`;
-        if (removed.has(alias)) removed.set(alias, label);
-      }
-      for (const { id: ref, label } of dynReadyVariables()) {
-        if (removed.has(ref)) removed.set(ref, label);
-      }
-      for (const [ref, { variable }] of questions.answersByRef) {
-        if (ref !== variable.id) linkNames(ref, variable.id);
-        if (removed.has(ref)) removed.set(ref, variable.label);
-      }
-      await scanStoredUses(db, id, sections, note, ruleUse);
-    }
+    if (removed.size) await scanStoredUses(db, id, sections, note, ruleUse);
   }
 
   // Check the proposed trees. Deleting a dependent at the same time is valid.
@@ -257,7 +221,6 @@ async function checkRemovals(
       if (tree.op === "if") ruleRefs(tree.cond, field => {
         const ref = dynRuleVariable(field);
         if (ref) variable(ref);
-        else ruleUse(field, place);
       });
       tree.args.forEach(visit);
     }

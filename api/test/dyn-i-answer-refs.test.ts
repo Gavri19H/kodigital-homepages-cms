@@ -157,7 +157,8 @@ it("resolves both names to the same saved sample, keeping one answer in the pick
   }
 });
 
-it("protects a labelled sample still used by the original id in saved text", async () => {
+// R7-269: clearing a sample goes back to the default and saves.
+it("clears a labelled sample still used by the original id in saved text", async () => {
   ensureDynamicRegistered();
   const bindings = placedQuestions([{ ...weight, question_key: "current_weight" }, {
     type: "TextBlock", question_id: "summary", props: { text: "Weight {{v:p}}", dyn: { vars: { spans: pick(weightRef).spans } } },
@@ -166,9 +167,7 @@ it("protects a labelled sample still used by the original id in saved text", asy
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ v: 1, calcs: [], timers: [], samples }),
   }, bindings, ctxCapture().ctx);
   expect((await put({ "answer:current_weight": 92 })).status).toBe(200);
-  const response = await put({});
-  expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ issues: [{ code: "variable_in_use", path: "answer:current_weight" }] });
+  expect((await put({})).status).toBe(200);
 });
 
 const publicPin = { type: "FreeTextQuestion", question_id: "public", question_key: "q_pin", internal_field: "public_field",
