@@ -1139,7 +1139,10 @@ export function findSelectedVariant(structure: StructureBody, wanted: string): V
   }
   const firstFunnel = structure.funnels[0] ?? null;
   const primary = firstFunnel ? primaryVariantOf(firstFunnel.variants) : null;
-  return primary ?? firstAny;
+  // With several versions the editor opens on the one visitors get.
+  const active = firstFunnel?.variants.filter((v) => (v.status ?? "active") === "active") ?? [];
+  const served = active.length > 1 ? active.find((v) => v.public_id === firstFunnel?.active_variant_public_id) : undefined;
+  return served ?? primary ?? firstAny;
 }
 
 

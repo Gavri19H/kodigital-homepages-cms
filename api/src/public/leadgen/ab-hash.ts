@@ -132,6 +132,23 @@ export function singleControlAssignment<V extends AbVariantLike>(
 }
 
 // ---------------------------------------------------------------------------
+// Without a running test one version serves everybody (S0-0287)
+// ---------------------------------------------------------------------------
+
+/** The version every visitor gets while no test runs: the largest share, with equal shares the first by name. `active` are the
+ *  funnel's active versions by name, then id. While a test runs the first by name leads, as its arms are ordered. */
+export function servedVersion<V extends Pick<AbVariantLike, "traffic_allocation_bp">>(active: readonly V[], running = false): V | null {
+  let best: V | null = active[0] ?? null;
+  if (!running) for (const version of active) if (version.traffic_allocation_bp > best!.traffic_allocation_bp) best = version;
+  return best;
+}
+
+/** The same rule as an ORDER BY over a funnel's active versions; `v` is the versions table or its alias. */
+export const servedFirstSql = (v: string): string => `CASE WHEN EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests running_test
+  WHERE running_test.funnel_id = ${v}.funnel_id AND running_test.status = 'running') THEN 0 ELSE ${v}.traffic_allocation_bp END DESC,
+  ${v}.variant_label ASC, ${v}.id ASC`;
+
+// ---------------------------------------------------------------------------
 // §16.2 allocation validation — the Σ==10000 gate
 // ---------------------------------------------------------------------------
 

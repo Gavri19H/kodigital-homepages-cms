@@ -58,6 +58,7 @@ import {
   FONT_NOT_SERVED_NOTE, THEME_FONT_PREVIEW_CSS, THEME_HEADING_FONT_PICTURES, THEME_RECORD_FONT_LEGACY_NAMES,
 } from "./inspector/widgets/font";
 export { FONT_NOT_SERVED_NOTE, THEME_RECORD_FONT_LEGACY_NAMES };
+import { servedFirstSql } from "../../public/leadgen/ab-hash";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynThemeGroups } from "../../public/leadgen/dynamic/registry";
@@ -304,10 +305,10 @@ export async function scanVariantThemeUsage(db: D1Database): Promise<VariantThem
          FROM leadgen_funnel_variants v
          JOIN leadgen_funnels f ON f.id = v.funnel_id
         WHERE f.status = 'active' AND v.status = 'active'
-        ORDER BY f.id ASC, v.variant_label ASC, v.id ASC`,
+        ORDER BY f.id ASC, ${servedFirstSql("v")}`,
     )
     .all<UsageScanRow>();
-  // Rows arrive pre-ordered (variant_label ASC, id ASC WITHIN each funnel) —
+  // Rows arrive pre-ordered (the version visitors get first WITHIN each funnel) —
   // the first row seen for a given funnel_id is that funnel's primary/
   // "isControl" variant (§5-M1 replacement semantics); every later row for
   // the same funnel_id is a non-primary A/B arm.
@@ -512,7 +513,7 @@ async function pickCanvasSeed(db: D1Database, primaryFunnelId: number | null): P
            FROM leadgen_funnels f
            LEFT JOIN leadgen_funnel_variants v ON f.id = v.funnel_id
           WHERE f.id = ?
-          ORDER BY (v.status = 'active') DESC, v.variant_label ASC, v.id ASC
+          ORDER BY (v.status = 'active') DESC, ${servedFirstSql("v")}
           LIMIT 1`,
       )
       .bind(primaryFunnelId)

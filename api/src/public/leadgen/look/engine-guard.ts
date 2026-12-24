@@ -14,6 +14,7 @@ import type {
   LeadgenQuoteRow,
   LeadgenSectionRow,
 } from "../../../admin/leadgen/db-types";
+import { servedFirstSql } from "../ab-hash";
 import { buildPublicConfig, type LeadgenPublicConfig } from "../config-dto";
 import { parseSavedFrameTemplateDefaults, registeredFrameProgressStyle, type EffectiveFrameConfig } from "../designs/frames";
 import { getFunnelDesign, type FunnelDesign } from "../designs/registry";
@@ -294,7 +295,7 @@ async function loadFunnel(db: D1Database, funnelId: number, baseline = true): Pr
     // every active version is served.
     const [bundle, variants] = await Promise.all([
       getBundleQuote(db, funnel.quote_id),
-      db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label ASC, id ASC")
+      db.prepare(`SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY ${servedFirstSql("leadgen_funnel_variants")}`)
         .bind(funnel.id).all<LeadgenFunnelVariantRow>(),
     ]);
     if (bundle === null) return null;
@@ -320,7 +321,7 @@ async function loadFunnel(db: D1Database, funnelId: number, baseline = true): Pr
   }, null);
 }
 
-// Slice 3.1e: a version added (fork) or deleted. The page serves the first active version, or each active version
+// Slice 3.1e: a version added (fork) or deleted. The page serves one active version, or each active version
 // during an A/B test (resolver.ts loadFunnelEntryVariants), so the funnel keeps its engine when the engines of its
 // active versions, in order and each once, stay the same: a new arm draws as the funnel does, and a deleted first
 // version's successor draws as it did. G2 (S2-T3w): a funnel with no active version has no page (404); its next version

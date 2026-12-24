@@ -1,4 +1,5 @@
 import type { LeadgenComponentNode } from "../../../public/leadgen/components/content-schema";
+import { servedFirstSql } from "../../../public/leadgen/ab-hash";
 import { projectSectionComponents } from "../../../public/leadgen/config-dto";
 import { evaluateComponents } from "../../../public/leadgen/runtime/dependencies";
 import { flattenGridChildren } from "../../../public/leadgen/runtime/state";
@@ -90,7 +91,7 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
   const context = typeof funnel === "string" && funnel && (filter || charts.length || checkouts.length)
     ? await db.prepare(`SELECT f.quote_id, v.id AS variant_id, v.variant_label
       FROM leadgen_funnels f LEFT JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
-      WHERE f.public_id = ? AND (? IS NULL OR v.public_id = ?) ORDER BY v.id LIMIT 1`)
+      WHERE f.public_id = ? AND (? IS NULL OR v.public_id = ?) ORDER BY (v.status = 'active') DESC, ${servedFirstSql("v")} LIMIT 1`)
       .bind(funnel, variant || null, variant || null).first<{ quote_id: number; variant_id: number | null; variant_label: string }>() : null;
   const version = context?.variant_label ?? "A";
   const now = Date.now();

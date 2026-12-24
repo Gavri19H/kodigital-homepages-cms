@@ -55,6 +55,7 @@ import { listFunnelDesignOptions } from "./quotes-handlers";
 import { dynQuoteTabs } from "./dynamic/slots";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { type Paging } from "./router";
+import { servedFirstSql } from "../../public/leadgen/ab-hash";
 import { loadVariantPages, type ResolvedFunnelPage } from "../../public/leadgen/resolver";
 // R2 P8-6 FIX-FIRST S1 — the rules rail's answer-field universe is derived, not
 // re-implemented (see sectionAnswerFieldEntries). `fieldsOf` is THE canonical
@@ -1388,7 +1389,7 @@ async function readLiveOffersByFunnel(db: D1Database, quoteId: number): Promise<
            FROM leadgen_funnels f
            JOIN leadgen_funnel_variants v ON v.funnel_id = f.id AND v.status = 'active'
           WHERE f.quote_id = ?
-          ORDER BY f.id, v.variant_label ASC, v.id ASC`,
+          ORDER BY f.id, ${servedFirstSql("v")}`,
       )
       .bind(quoteId)
       .all<{ funnel_id: number; variant_id: number; variant_label: string; traffic_allocation_bp: number | null; ab_running: number }>();
@@ -1418,7 +1419,7 @@ async function readLiveOffersByFunnel(db: D1Database, quoteId: number): Promise<
         if ((v.traffic_allocation_bp ?? 0) > 0) servedByFunnel.set(v.funnel_id, [...(served ?? []), v.variant_id]);
         else if (served === undefined) servedByFunnel.set(v.funnel_id, []);
       } else if (served === undefined) {
-        // no running test: the control only (rows arrive label ASC, id ASC)
+        // no running test: the version visitors get only (it arrives first)
         servedByFunnel.set(v.funnel_id, [v.variant_id]);
       }
     }

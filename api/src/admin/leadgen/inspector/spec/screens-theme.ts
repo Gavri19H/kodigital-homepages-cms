@@ -1437,7 +1437,8 @@ function themeLibraryClientScript(): string {
     }
     function themeName(id) { var theme = byId(themes, id); return theme ? theme.name : id ? 'Custom (kept)' : ''; }
     function sourceTheme(f) {
-      var first = f.variants.find(function (v) { return v.status === 'active'; }) || f.variants[0];
+      var first = f.variants.find(function (v) { return v.public_id === f.active_variant_public_id; })
+        || f.variants.find(function (v) { return v.status === 'active'; }) || f.variants[0];
       var overrides = first && first.frame_overrides_json || {};
       return overrides.theme_id ? { theme_id: overrides.theme_id } : f.theme_json;
     }
@@ -1458,7 +1459,8 @@ function themeLibraryClientScript(): string {
         var f = item.funnel;
         if (f.status !== 'active') return;
         f.variants.filter(function (v) { return v.status === 'active'; }).sort(function (a, b) {
-          return a.variant_label.localeCompare(b.variant_label) || a.id - b.id;
+          return (b.public_id === f.active_variant_public_id) - (a.public_id === f.active_variant_public_id)
+            || a.variant_label.localeCompare(b.variant_label) || a.id - b.id;
         }).forEach(function (v, i) {
           var id = v.frame_overrides_json && v.frame_overrides_json.theme_id || (f.theme_json && f.theme_json.theme_id);
           if (!id) return;

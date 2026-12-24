@@ -5,6 +5,7 @@
 import type { Context } from "hono";
 import type { Env } from "../../../env";
 import type { DynAdminRoute } from "../../../public/leadgen/dynamic/registry";
+import { servedFirstSql } from "../../../public/leadgen/ab-hash";
 import { writeEngineMarker } from "../../../public/leadgen/look/engine";
 import { dedupeSharedFirstPage, loadSharedPages, loadVariantPages, sectionsFromPages } from "../../../public/leadgen/resolver";
 import type { LeadgenSectionRow } from "../db-types";
@@ -35,7 +36,7 @@ function findFunnel(db: D1Database, publicId: string): Promise<FunnelRef | null>
 async function servedState(db: D1Database, funnel: FunnelRef): Promise<{ token: string; sections: LeadgenSectionRow[]; versions: number }> {
   const [variants, shared] = await Promise.all([
     db.prepare(`SELECT id, public_id, content_version FROM leadgen_funnel_variants
-                WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label ASC, id ASC`)
+                WHERE funnel_id = ? AND status = 'active' ORDER BY ${servedFirstSql("leadgen_funnel_variants")}`)
       .bind(funnel.id).all<{ id: number; public_id: string; content_version: number }>(),
     loadSharedPages(db, funnel.quote_id).catch(() => []),
   ]);

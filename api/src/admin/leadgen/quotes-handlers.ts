@@ -197,12 +197,12 @@ import type {
   ResolvedActivatedFunnel,
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
-import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { getBundleQuote, getControlVariantForFunnel, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
 import { funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
-import { validateAbAllocations, assignVariant } from "../../public/leadgen/ab-hash";
+import { validateAbAllocations, assignVariant, servedFirstSql, servedVersion } from "../../public/leadgen/ab-hash";
 import { escapeHtml } from "../templates/layout";
 import { buildWhereClause, type FilterCondition } from "../query-filters";
 import {
@@ -900,8 +900,8 @@ async function deriveRoutingRuleCheckpointPage(
       .sort((a, b) => (a.display_order ?? a.id) - (b.display_order ?? b.id));
     const cpFunnels: RuleCheckpointFunnel[] = [];
     for (const f of funnels) {
-      const variant = (await readActiveFunnelVariants(db, f.id))[0];
-      if (variant === undefined) continue;
+      const variant = await getControlVariantForFunnel(db, f.id);
+      if (variant === null) continue;
       const pages = await loadVariantPages(db, variant.id);
       cpFunnels.push({
         id: f.id,
@@ -2530,11 +2530,12 @@ export async function createQuoteFunnelHandler(c: AdminContext): Promise<Respons
 export async function getFunnelHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
-  const [variants, liveSites] = await Promise.all([
+  const [variants, served, liveSites] = await Promise.all([
     readFunnelVariants(c.env.DB, funnel.id),
+    getControlVariantForFunnel(c.env.DB, funnel.id),
     c.req.query("live_sites") === "1" ? liveSiteLabels(c.env.DB, funnel.quote_id, funnel.id) : undefined,
   ]);
-  return c.json({ ...funnelRowToApi(funnel), variants: variants.map(variantRowToApi),
+  return c.json({ ...funnelRowToApi(funnel), variants: variants.map(variantRowToApi), active_variant_public_id: served?.public_id ?? null,
     ...(liveSites !== undefined && { live_sites: liveSites }) });
 }
 
@@ -3487,6 +3488,15 @@ async function pickFunnelForNewVariant(
   return funnels[0] ?? null;
 }
 
+/** A, B, C… by the number of versions, and on from there while a version of this funnel has the letter (one was deleted). */
+function freeVersionLabel(existing: readonly LeadgenFunnelVariantRow[]): string {
+  const taken = new Set(existing.map((v) => v.variant_label));
+  for (let i = existing.length; ; i++) {
+    const label = i < 26 ? String.fromCharCode(65 + i) : `Z${i - 25}`;
+    if (!taken.has(label)) return label;
+  }
+}
+
 async function createVariantUnderFunnel(
   c: AdminContext,
   funnel: LeadgenFunnelRow,
@@ -3505,7 +3515,7 @@ async function createVariantUnderFunnel(
   if (existing.some((v) => v.status === "active")) {
     return c.json({ error: SINGLE_ACTIVE_VARIANT_MESSAGE }, 409);
   }
-  const label = trimmedString(body["variant_label"]) ?? String.fromCharCode(65 + existing.length); // A, B, C…
+  const label = trimmedString(body["variant_label"]) ?? freeVersionLabel(existing);
   const designId = trimmedString(body["funnel_design_id"]) ?? "default";
   const variantPublicId = mintPublicId("funnel_variant");
   // G2 (S2-T3w, R-h): the new blank version must draw with the engine of the funnel's last archived version.
@@ -4633,7 +4643,7 @@ export async function placeFunnelSectionHandler(c: AdminContext): Promise<Respon
   const db = c.env.DB;
   const funnel = await resolveFunnelRow(db, c.req.param("id") ?? "");
   if (!funnel) return invalid({ funnel: "Funnel not found." });
-  const variant = (await readActiveFunnelVariants(db, funnel.id))[0];
+  const variant = await getControlVariantForFunnel(db, funnel.id);
   if (!variant) return invalid({ funnel: "This funnel has no active variant to save into." });
   const [oldPages, source] = await Promise.all([loadVariantPages(db, variant.id), resolveRowSection(db, sectionId)]);
   const stalePage = "The pages changed. Reload the board and try again.";
@@ -5095,7 +5105,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     // Another arm may become primary without changing the old arm's pages.
     // Recheck source eligibility and quote membership alongside the page guard.
     versionGuard += ` AND id = (SELECT v.id FROM leadgen_funnel_variants v WHERE v.funnel_id = ?
-      AND v.status = 'active' ORDER BY v.variant_label, v.id LIMIT 1)
+      AND v.status = 'active' ORDER BY ${servedFirstSql("v")} LIMIT 1)
       AND EXISTS (SELECT 1 FROM leadgen_sections WHERE id = ? AND status = 'active' AND activity = ? AND vertical = ?
         AND content_version = ? AND section_mapping_version = ? AND section_name = ?)
       AND EXISTS (SELECT 1 FROM leadgen_quotes WHERE id = ? AND activity = ? AND verticals_json IS ?)`;
@@ -5380,7 +5390,7 @@ async function forkVariant(c: AdminContext, arm: Record<string, unknown> | null)
   // Rework M1 ("Labels A/B/C"): the SAME deterministic-letter scheme
   // createVariantUnderFunnel uses (was the pre-rework "-fork-N" suffix; no test
   // asserts that string — verified — so the naming can align with M1 cleanly).
-  const newLabel = String.fromCharCode(65 + existing.length);
+  const newLabel = freeVersionLabel(existing);
   const variantPublicId = mintPublicId("funnel_variant");
 
   // Read the source's ordered pages (loadVariantPages -- the SAME loader the
@@ -5514,10 +5524,10 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
     if (activeSiblings.length <= 1) {
       return c.json({ error: LAST_ACTIVE_VARIANT_MESSAGE }, 409);
     }
-    // Slice 3.1e: with no running test the page serves the first active version (resolver.ts
-    // getControlVariantForFunnel); deleting it serves the next one, refused when that one draws with another engine. A
-    // later active version is not served (a running test refuses above), and an archived one never is.
-    if (activeSiblings[0]?.id === variant.id) {
+    // Slice 3.1e: with no running test the page serves one active version (resolver.ts
+    // getControlVariantForFunnel); deleting it serves the next one, refused when that one draws with another engine.
+    // Another active version is not served (a running test refuses above), and an archived one never is.
+    if (servedVersion(activeSiblings)?.id === variant.id) {
       const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: variant.funnel_id, drop: variant.id }] });
       if (refused) return c.json(refused, 409);
     }
@@ -7035,14 +7045,14 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
     abTestsByFunnel.set(ab.funnel_id, list);
   }
   // P3b (§8.2 board): the funnel column renders the ACTIVE variant's PAGES as
-  // section-chip cards. With no running test a funnel has exactly one active
-  // variant (M1 replacement semantics); the deterministic primary is the
-  // variant_label-ASC head of the active set — the SAME pick
-  // readActiveFunnelVariants made, now taken from the rows already in hand.
+  // section-chip cards. With no running test that is the version visitors get
+  // (ab-hash.ts servedVersion), while one runs the first arm by label, taken
+  // from the rows already in hand.
   const primaryActiveByFunnel = new Map<number, LeadgenFunnelVariantRow | null>();
   for (const funnel of funnels) {
     const variants = variantsByFunnel.get(funnel.id) ?? [];
-    primaryActiveByFunnel.set(funnel.id, variants.filter((v) => v.status === "active")[0] ?? variants[0] ?? null);
+    const running = (abTestsByFunnel.get(funnel.id) ?? []).some((test) => test.status === "running");
+    primaryActiveByFunnel.set(funnel.id, servedVersion(variants.filter((v) => v.status === "active"), running) ?? variants[0] ?? null);
   }
   const boardVariantIds = funnels
     .map((f) => primaryActiveByFunnel.get(f.id)?.id)

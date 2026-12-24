@@ -15,6 +15,7 @@ import {
   type FunnelEntryVariants,
   type ParsedQuoteRule,
 } from "../public/leadgen/resolver";
+import { servedVersion } from "../public/leadgen/ab-hash";
 import type { GatewayRequestInput } from "./types";
 
 interface EntryVariant {
@@ -118,10 +119,11 @@ export function assembleLeadgenSnapshot(
   }
   for (const { funnel_id, public_id, variant_label, traffic_allocation_bp } of variants.results) {
     const funnel = funnels.get(funnel_id);
-    // Without a running test the resolver serves only the first active variant in label/id order.
-    if (funnel && (funnel.abTest !== null || funnel.variants.length === 0)) {
-      funnel.variants.push({ public_id, variant_label, traffic_allocation_bp });
-    }
+    if (funnel) funnel.variants.push({ public_id, variant_label, traffic_allocation_bp });
+  }
+  // Without a running test the resolver serves one version only.
+  for (const funnel of funnels.values()) {
+    if (funnel.abTest === null && funnel.variants.length > 1) funnel.variants = [servedVersion(funnel.variants)!];
   }
   for (const row of ruleOffers.results) {
     const quote = quotes.get(row.quote_id);

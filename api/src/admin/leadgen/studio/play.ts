@@ -678,7 +678,7 @@ export const module: StudioModule = {
         var row = reply && reply.usage.variants.find(function (item) { return item.funnel_public_id === funnel; });
         if (row && row.variant_public_id) return row.variant_public_id;
         return read('/funnels/' + encodeURIComponent(funnel), signal).then(function (owner) {
-          var variant = owner.variants.find(function (v) { return v.status === 'active'; }) || owner.variants[0];
+          var variant = owner.variants.find(function (v) { return v.public_id === owner.active_variant_public_id; }) || owner.variants[0];
           if (!variant) throw new Error('This funnel has no version to play.');
           return variant.public_id;
         });

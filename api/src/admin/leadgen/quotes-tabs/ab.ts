@@ -9,6 +9,7 @@
 // renders the server's 409 message); this closes the known gap.
 
 import { escapeHtml } from "../../templates/layout";
+import { servedVersion } from "../../../public/leadgen/ab-hash";
 import {
   type VariantNode,
   type StructureBody,
@@ -152,6 +153,16 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     lifecycle = `<button type="button" id="lg-create-experiment" class="btn btn-secondary" data-quote-public-id="${escapeHtml(structure.quote.public_id)}">Create A/B test</button>`;
   }
 
+  // Without a running test one version serves everybody. The shares it is chosen by are the saved ones, so the tab names it.
+  const byName = [...activeVariants].sort((a, b) => (a.variant_label < b.variant_label ? -1 : a.variant_label > b.variant_label ? 1 : a.id - b.id));
+  const everybody = byName.length > 1 ? servedVersion(byName) : null;
+  const why = everybody === null ? "" : byName.filter((v) => v.traffic_allocation_bp === everybody.traffic_allocation_bp).length > 1
+    ? "the shares are equal, so the first by name counts" : `the largest share, ${everybody.traffic_allocation_bp / 100} %`;
+  const servedLine = everybody === null ? "" : `
+    <p class="form-help" data-ab-served="${escapeHtml(everybody.public_id)}" role="status">${running !== null
+      ? `When you stop the test, every visitor gets version <strong>${escapeHtml(everybody.variant_label)}</strong> (${why}).`
+      : `No test is running: every visitor gets version <strong>${escapeHtml(everybody.variant_label)}</strong> (${why}). Saving other shares changes this at once.`}</p>`;
+
   const preview =
     activeTest !== null
       ? `<div class="card lg-ab-preview">
@@ -185,7 +196,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
       <button type="button" id="lg-save-allocations" class="btn btn-primary">Save allocations</button>
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>
       ${lifecycle}
-    </div>
+    </div>${servedLine}
     ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). Until a test is running the funnel keeps exactly one variant.</p>`}${addVariantWhy}
   </div>
   ${preview}
