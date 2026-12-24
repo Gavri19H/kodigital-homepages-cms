@@ -398,6 +398,30 @@ describe("R7-302 decimals of a rate row", () => {
   });
 });
 
+describe("R7-302 a rate row in the currency that is charged", () => {
+  it("greys the decimals out, says why, and keeps a number stored before", async () => {
+    const plain = await seed();
+    const rates = [{ country: "DE", currency: "EUR", rate: 1, decimals: 0 }, { country: "JP", currency: "JPY", rate: 154.75, decimals: 0 }];
+    await saveProductOffer(bindings.DB, plain.id, { ...plain, settings: { ...plain.settings, currency: { ...plain.settings.currency, rates } } });
+    const { form } = await openEditor(plain.id);
+    const seen = () => form.querySelectorAll("#l8-rates [data-l8-rate]").map(row => {
+      const why = row.querySelector("[data-l8-own-currency]")!;
+      return [control(row, "Decimals").disabled, why.hidden ? "" : why.textContent];
+    });
+    const own = [true, "This is the currency you charge in, so the price always shows its real cents."], free = [false, ""];
+    expect(seen()).toEqual([own, free]);
+    fill(form, "Offer currency", "JPY");
+    expect(seen()).toEqual([free, own]);
+    fill(form, "Offer currency", "EUR");
+    expect(seen()).toEqual([own, free]);
+    fill(form, "Offer name", "Renamed club");
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    const saved = (await loadProductOffer(bindings.DB, plain.id))!;
+    expect([saved.name, saved.settings.currency.rates]).toEqual(["Renamed club", rates]);
+  });
+});
+
 describe("R7-314 funnel_source in purchase and product labels", () => {
   const note = "Set funnel_source under Static labels. A label with this name here is not used.";
   const send = (method: string, path: string, doc: unknown) => admin.request("/api/admin/leadgen/dyn/l8/offers" + path, {

@@ -98,13 +98,16 @@ function ownDecimals(code = ""): string {
   return /^[A-Z]{3}$/.test(code) ? String(currencyDecimals(code)) : "";
 }
 
-function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][number]): string {
+function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][number], charged?: string): string {
+  // The price shown in the offer's own currency is the amount charged, so its decimals are not a choice.
+  const own = row !== undefined && row.currency === charged;
   return `<div class="l8-entry l8-grid" data-l8-rate>
     ${ui.input("Country", "country", row?.country, 'type="text" maxlength="2"')}
     ${ui.input("Currency", "currency", row?.currency, 'type="text" maxlength="3"')}
     ${ui.input("Rate", "rate", row?.rate, 'type="number" step="any" min="0"')}
-    ${ui.input("Decimals", "decimals", row?.decimals, `type="number" step="1" min="0" max="4" placeholder="${ownDecimals(row?.currency)}"`)}
+    ${ui.input("Decimals", "decimals", row?.decimals, `type="number" step="1" min="0" max="4" placeholder="${ownDecimals(row?.currency)}"${own ? " disabled" : ""}`)}
     ${ui.button("Remove rate", "remove-rate")}
+    <p class="form-help" style="grid-column:1/-1" data-l8-own-currency${own ? "" : " hidden"}>This is the currency you charge in, so the price always shows its real cents.</p>
   </div>`;
 }
 
@@ -226,7 +229,7 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
         ${ui.input("Offer currency", "offer_currency", currency.code, 'type="text" maxlength="3"')}
         ${ui.radios("Show prices in", "show_prices", { offer: "Offer currency only", visitor: "Visitor's currency" }, currency.show)}
       </div>
-      <div id="l8-rates">${currency.rates.map(row => rateRow(ui, row)).join("")}</div>
+      <div id="l8-rates">${currency.rates.map(row => rateRow(ui, row, currency.code)).join("")}</div>
     </section>
     <section class="card">
       <div class="l8-header"><h2 class="card-title" id="l8-labels-title">Purchase labels</h2>${ui.button("Add label", "add-label")}</div>
