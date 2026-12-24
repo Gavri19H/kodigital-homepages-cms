@@ -19,9 +19,11 @@ const READ = `(() => { const cards = [...document.querySelectorAll(".lg-question
   if (!card) return null;
   const id = e => { const x = e.matches("[data-question-id],[data-lg-dyn-id]") ? e : e.querySelector("[data-question-id],[data-lg-dyn-id]"); return x ? x.getAttribute("data-question-id") || x.getAttribute("data-lg-dyn-id") : ""; };
   const css = getComputedStyle(card);
-  return { card: css.display + " gap " + css.rowGap, parts: [...card.children].filter(e => e.getClientRects().length && !/^(STYLE|SCRIPT)$/.test(e.tagName)).map(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+  // What the funnel's own button settings give (its Button and its answers), to see whether the canvas knows them.
+  const look = sel => { const e = card.querySelector(sel); if (!e) return "none"; const s = getComputedStyle(e); return ["min-height", "padding-top", "border-top-width", "border-top-left-radius", "text-transform", "background-color", "color"].map(p => p + " " + s.getPropertyValue(p)).join(", "); };
+  return { button: look(".lg-continue") + " | answer: " + look(".lg-btn-answer,[data-lg-choice]"), card: css.display + " gap " + css.rowGap, parts: [...card.children].filter(e => e.getClientRects().length && !/^(STYLE|SCRIPT)$/.test(e.tagName)).map(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
     return { id: id(e), what: e.tagName.toLowerCase() + "." + [...e.classList].join("."), top: r.top, bottom: r.bottom, css: s.display + " " + s.position + " m " + s.marginTop + "/" + s.marginBottom + " p " + s.paddingTop + "/" + s.paddingBottom + " h " + Math.round(r.height) }; }) }; })()`;
-type Seen = { card: string; parts: Part[] };
+type Seen = { button: string; card: string; parts: Part[] };
 async function atRest(read: () => Promise<Seen | null>): Promise<Seen> {
   let last = "", same = 0, now: Seen | null = null;
   for (let i = 0; i < 60; i++) {
@@ -52,6 +54,8 @@ it.each([["a space of its own between parts, 12 px", true], ["no space of its ow
       const canvas = await atRest(() => frame.evaluate(READ) as Promise<Seen | null>);
       const there = new Map(gaps(canvas).map(g => [g.between, g]));
       console.log(`gaps ${name} | ${width} | card: page ${seen.card}, canvas ${canvas.card} | order in the canvas: ${canvas.parts.map(p => p.id || p.what).join(" ")}`);
+      console.log(`settings ${name} | ${width} | page: ${seen.button}`);
+      console.log(`settings ${name} | ${width} | canvas: ${canvas.button}`);
       for (const g of gaps(seen)) {
         const c = there.get(g.between);
         console.log(`gap ${name} | ${width} | ${g.between} | page ${g.px} | canvas ${c?.px ?? "not side by side"}${c?.px === g.px ? "" : ` | page: ${g.what} | canvas: ${c?.what}`}`);
