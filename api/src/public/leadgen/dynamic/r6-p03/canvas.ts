@@ -34,6 +34,12 @@ export const questionCanvasScript = `
       box.parentNode.insertBefore(node, after ? box.nextSibling : box);
       extras.push(node);
     }
+    // The page's scripts give these the part's look mark too (dynamic/shared/look-mark.ts).
+    function marked(node) {
+      var id = input.getAttribute('data-lg-look');
+      if (id) node.setAttribute('data-lg-look',id);
+      beside(node,false);
+    }
     painted.set(input, {signature:signature,clear:function () {
       extras.forEach(function (node) { node.remove(); });
       original.forEach(function (value,name) { if (value === null) input.removeAttribute(name); else input.setAttribute(name,value); });
@@ -76,7 +82,7 @@ export const questionCanvasScript = `
         select.appendChild(option);
       });
       if (country.starts_in === 'united_states' && list.some(function (offer) { return offer.iso === 'US'; })) select.value='US';
-      beside(select,false);
+      marked(select);
     }
     var units = dyn.units;
     if (part.type === 'NumberInputQuestion' && units && units.pair && units.switch_look !== 'hidden' && !region.querySelector('[aria-label="Unit"],[data-l2-units]')) {
@@ -88,7 +94,7 @@ export const questionCanvasScript = `
         if (units.switch_look === 'text_links') { button.style.cssText='border:0;background:none;text-decoration:underline'; }
         buttons.appendChild(button);
       });
-      if (names.length) beside(buttons,false);
+      if (names.length) marked(buttons);
     }
     var line = dyn.live_line && dyn.live_line.live_line_under;
     if (line && (line.title || line.line) && !region.querySelector('[data-l1-live-line]')) {
