@@ -168,6 +168,16 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
             } finally { await view.context().close(); }
           }
         }
+        // Opened again: the settings stand there beside the stored look, the pressed colour is shown, and it can be taken back.
+        const again = await openView({ ...row, control: `${row.entry}/style/more-placement/height` }, after);
+        for (const name of toast ? ["bar-colour", "corners", "look-for-the-whole-funnel"] : ["panel-colour", "shape", "look-for-the-whole-funnel"]) {
+          if (!await rowOn(again, `${row.entry}/style/${name}`).isVisible()) r.faults.push(`after a reload ${name} is not on the panel`);
+        }
+        again.on("dialog", d => { asked.push(d.message()); d.accept().catch(() => {}); });
+        await rowOn(again, row.control).getByRole("button", { name: "Take the colour back", exact: true }).click();
+        await again.getByText(/^Taken back (for|in)/).first().waitFor({ timeout: 15_000 });
+        const left = Object.keys(w.read(row.entry).funnelTheme.looks?.popup ?? {});
+        if (left.length) r.faults.push(`taken back, the funnel still holds ${left}`);
         // The same funnel's other views without a colour of their own take it too: that is what the question before saving says.
         for (const entry of ["part-popup", "part-exit-offer", "part-answer-toast"].filter(e => e !== row.entry)) {
           const other = structuredClone(w.read(entry)), message = entry === "part-answer-toast", its = String(other.section.public_id);
