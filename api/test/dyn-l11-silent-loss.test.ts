@@ -175,6 +175,25 @@ describe("OL-07 a pixel name or address that can never work is refused", () => {
   });
 });
 
+describe("R7-246 a hidden answer under its stored field name", () => {
+  it.each(["private_pin", "q_part_private_pin", "stored_pin"])("is refused in a web cell as answer:%s", async key => {
+    const partner = hook();
+    const response = await save({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [cell(partner, "lead", [answer("pin", key)])] }] });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ issues: [{ code: "secret_answer", path: "plan[0].cells[0].fields[0].source.spans.x.var" }] });
+    expect((await readConnectorsArea(env(db).DB, 9))!.plan).toEqual([]);
+  });
+
+  it("does not take the name from a visible question, and stores the same list of hidden answers as before", async () => {
+    section(73, [question("stored_pin", "shown_code")]);
+    const partner = hook();
+    const area = { v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [cell(partner, "lead", [answer("code", "stored_pin")])] }] };
+    expect((await save(area)).status).toBe(200);
+    const row = db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 9 AND area = 'connectors'").get() as { json: string };
+    expect(JSON.parse(row.json).secret_answers).toEqual(["private_pin", "q_part_private_pin"]);
+  });
+});
+
 describe("R7-336 the cell error goes away once the field is filled", () => {
   const message = "For Google Ads, choose a transaction ID.";
   it("clears without a second Save cell, and stays while the field is still missing", async () => {
