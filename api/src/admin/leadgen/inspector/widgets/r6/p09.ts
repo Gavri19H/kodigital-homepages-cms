@@ -887,7 +887,7 @@ const script = String.raw`
           }
           var label = target.name || ('Funnel ' + target.quote_id);
           if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.'
-            + (colour ? ' The panel colour also colours exit offers and messages after an answer that have no colour of their own.' : ''))) return;
+            + (colour ? ' This also colours messages after an answer and exit offers that have no colour of their own.' : ''))) return;
           note.textContent = 'Saving…';
           // The panel colour stands in the pop-up's rule: it is stored as the funnel's own look, in one save with the rest.
           p09Request('/dyn/r6-m02/' + (colour ? 'popup-press' : 'part-looks') + '?quote=' + encodeURIComponent(target.quote_id), {

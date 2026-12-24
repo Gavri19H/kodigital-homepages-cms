@@ -107,4 +107,56 @@ async function viewSave({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Promi
   return out;
 }
 
-export const views: OwnFamily = { controls: /^part-(popup|exit-offer|answer-toast|create-account)\/style\/more-placement\//, saves: [[/./, viewSave]] };
+/** "Use for whole funnel" with nothing but a colour (U015, U346): pressed in the editor, then the visitor's page with the same view without a
+ *  colour of its own (it takes the funnel's), with the pressed one, and with another own colour (that one counts). */
+async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Promise<OwnSaveResult[]> {
+  const full = structuredClone(w.read(row.entry)), id = String(full.section.public_id), toast = row.entry === "part-answer-toast", out: OwnSaveResult[] = [];
+  const GREEN = "rgb(10, 123, 85)", PURPLE = "rgb(122, 31, 162)", WHITE = "rgb(255, 255, 255)";
+  const colour = (s: Stored, to: string | undefined, position?: string): Stored => {
+    const next = structuredClone(s);
+    if (toast) {
+      const content = parse(next.section.content_json), node = nodes(content.components).find(n => n.props?.dyn?.after_answer)!;
+      node.props.dyn.answer_toast = { position, ...(to && { bar_colour: to }) };
+      next.section.content_json = JSON.stringify(content);
+    } else {
+      const rule = (next.areas.popups?.rules as Obj[] | undefined)?.find(r => r.popup === id);
+      if (!rule) throw new Error("no rule opens this pop-up");
+      if (to) rule.panel = to; else delete rule.panel;
+    }
+    return next;
+  };
+  for (const position of toast ? ["inline", "top", "bottom"] : [""]) {
+    const r: OwnSaveResult = { control: row.control, option: position || "Panel colour", faults: [], effect: [], apart: [] };
+    out.push(r);
+    try {
+      const start = colour(full, "own_0A7B55", position);
+      delete start.funnelTheme.looks;
+      await w.stored(row.entry, start, async () => {
+        const page = await openView(row, w.read(row.entry)), asked: string[] = [];
+        page.on("dialog", d => { asked.push(d.message()); d.accept().catch(() => {}); });
+        await rowOn(page, row.control).getByRole("button", { name: "Use for whole funnel", exact: true }).click();
+        await page.getByText(/Saved (for the whole funnel|as the funnel default)/).first().waitFor({ timeout: 15_000 });
+        if (!asked[0]?.includes("have no colour of their own")) r.faults.push(`it asked ${JSON.stringify(asked)}`);
+        const after = structuredClone(w.read(row.entry)), look = JSON.stringify(after.funnelTheme.looks);
+        if (look !== JSON.stringify({ popup: { "box.fill.colour": "#0A7B55", "text.colour": "auto" } })) r.faults.push(`the funnel holds ${look}`);
+        for (const [name, own, fill] of [["none of its own", undefined, GREEN], ["the pressed one", "own_0A7B55", GREEN], ["another of its own", "own_7A1FA2", PURPLE]] as const) {
+          const docs = await w.draw(row.entry, colour(after, own, position));
+          for (const width of WIDTHS) {
+            const view = await cam.open(docs.page, width, !toast);
+            try {
+              if (toast) { await view.locator("button[data-lg-choice]").filter({ visible: true }).first().click({ timeout: 5_000 }); await cam.run(view, 1000); }
+              const el = view.locator(toast ? "[data-l2-toast]" : `[data-lg-section-id="${id}"]`).filter({ visible: true }).first();
+              const [seen, ink] = await el.evaluate(e => { const c = getComputedStyle(e); return [c.backgroundImage === "none" ? c.backgroundColor : /rgba?\([^)]*\)/.exec(c.backgroundImage)?.[0] ?? c.backgroundImage, c.color]; });
+              if (seen !== fill || ink !== WHITE) r.faults.push(`${name}, ${width}: ${seen} with ${ink}, not ${fill} with ${WHITE}`);
+              else r.effect.push(`${name} ${width}`);
+            } finally { await view.context().close(); }
+          }
+        }
+      });
+    } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }
+  }
+  return out;
+}
+
+export const views: OwnFamily = { controls: /^part-(popup|exit-offer|answer-toast|create-account)\/style\/more-placement\/|^part-(popup|answer-toast)\/style\/look-for-the-whole-funnel$/,
+  saves: [[/look-for-the-whole-funnel$/, wholeFunnel], [/./, viewSave]] };

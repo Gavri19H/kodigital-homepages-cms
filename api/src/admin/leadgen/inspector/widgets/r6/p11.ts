@@ -667,7 +667,7 @@ registerInspectorWidget({
       if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
       var name = funnel.funnel_name || funnel.public_id;
       if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.'
-        + (colour ? ' The bar colour also colours pop-ups and exit offers that have no colour of their own.' : ''))) { tSay(view, ''); return null; }
+        + (colour ? ' This also colours pop-ups and exit offers that have no colour of their own.' : ''))) { tSay(view, ''); return null; }
       tSay(view, 'Saving…');
       var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
       // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
