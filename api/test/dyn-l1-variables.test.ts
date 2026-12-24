@@ -288,8 +288,8 @@ it("an emptied sample is saved too where text and a calculation use the question
 });
 
 it("a ready-made variable's sample can be emptied while a text uses it", async () => {
-  await section("Results", { components: [part("Pay {{v:s1}}", "ready:price")] });
-  expect((await request("PUT", { ...empty, samples: { "ready:price": 5 } })).status).toBe(200);
+  await section("Results", { components: [part("Hello {{v:s1}}", "ready:visitor_city")] });
+  expect((await request("PUT", { ...empty, samples: { "ready:visitor_city": "Lyon" } })).status).toBe(200);
   expect((await request("PUT", empty)).status).toBe(200);
 });
 
