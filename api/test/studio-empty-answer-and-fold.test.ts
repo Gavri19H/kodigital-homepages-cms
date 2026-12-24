@@ -120,6 +120,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => problems(page).allInnerTexts()).toEqual([expect.stringContaining("'Label' is required")]);
   }, 120_000);
 
+  it("two empty answers are two lines in Checks, and each leads to its own row", async () => {
+    await make([answers("q", "ButtonAnswerGroup"), next()]);
+    await open();
+    await row("q").click();
+    await page.locator("#lg-choice-add:visible").click();
+    await page.locator("#lg-choice-add:visible").click();
+    const lines = await checks(), empty = lines.filter({ hasText: NO_NAME });
+    await expect.poll(() => empty.allInnerTexts().then(all => all.map(t => /Choice \d/.exec(t)?.[0]))).toEqual(["Choice 3", "Choice 4"]);
+    await page.waitForResponse(r => r.url().endsWith("/check-save"), { timeout: 5_000 }).catch(() => {});
+    await expect.poll(() => empty.allInnerTexts().then(all => all.map(t => /Choice \d/.exec(t)?.[0]))).toEqual(["Choice 3", "Choice 4"]);
+    await empty.nth(1).locator("[data-check-fix]").click();
+    expect(await cursor()).toEqual({ field: "label", row: 3, free: true });
+  }, 120_000);
+
   it("an Other value without a name", async () => {
     await make([answers("q", "ButtonAnswerGroup", { other: { enabled: true, label: "Other", choices: [{ label: "More", value: "more", analytics_id: "more" }] } }), next()]);
     await open();
@@ -152,6 +166,17 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(await note().count(), "a stored state is not said again by itself").toBe(0);
     const lines = await checks();
     await expect.poll(async () => (await lines.allInnerTexts()).filter(t => t.includes(said)).length).toBe(1);
+  }, 120_000);
+
+  it("building a Fold-out: nothing is said about its title alone, nor when the text follows", async () => {
+    await make([text("t", "heading"), text("b"), box("fold", [], FOLD), next()]);
+    await open();
+    for (const [part, inside] of [["t", 1], ["b", 2]] as const) {
+      await row(part).click();
+      await page.locator("[data-outline-move-into]").first().selectOption("fold", { force: true });
+      await expect.poll(() => page.locator('[data-outline-qid="fold"] [data-outline-qid]').count()).toBe(inside);
+      expect(await note().count(), part).toBe(0);
+    }
   }, 120_000);
 
   it("a title and its text straight in a Fold-out fold together: nothing is said; a lone picture is named by its kind", async () => {

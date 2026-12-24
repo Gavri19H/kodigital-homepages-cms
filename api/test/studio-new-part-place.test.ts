@@ -250,6 +250,35 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(added().map(n => n.type)).toEqual(["TextBlock"]);
   }, 120_000);
 
+  it.runIf(width === 1280)("the real mouse: a drop between two parts, and one in a canvas that is scrolled", async () => {
+    // On a phone the tiles and the canvas do not stand on the screen together, so there is no drag there.
+    await make([...long, next()]);
+    await open();
+    const drag = async (above: string, below: string) => {
+      await page.locator('[data-rail-tab="add"]').click();
+      const tile = page.locator('[data-part-group] [data-part-id="part-text"]').first();
+      await tile.evaluate(el => { (el as any).scrollIntoView({ block: "nearest" }); });
+      await page.evaluate(id => { (globalThis as any).document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector(`[data-question-id="${id}"]`).scrollIntoView({ block: "center" }); }, below);
+      const from = (await tile.boundingBox())!, frame = (await page.locator("#lg-studio-canvas-frame").boundingBox())!;
+      expect(from.y > 0 && from.y < 880, "the tile is on the screen too").toBe(true);
+      const y = ((await drawn(above))!.bottom + (await drawn(below))!.top) / 2;
+      await page.mouse.move(from.x + 10, from.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y + 20, { steps: 4 });
+      await page.mouse.move(frame.x + frame.width / 2, y, { steps: 8 });
+      await page.mouse.move(frame.x + frame.width / 2, y, { steps: 2 });
+      await page.mouse.up();
+    };
+    const order = () => page.locator("[data-outline-qid]").evaluateAll(all => all.map(li => (li as any).getAttribute("data-outline-qid") as string));
+    await drag("q_text0", "q_text1");
+    await expect.poll(async () => (await order()).length).toBe(long.length + 2);
+    expect(known().has((await order())[1]!), "between the first two").toBe(false);
+    await drag("q_text11", "q_text12");
+    await expect.poll(async () => (await order()).length).toBe(long.length + 3);
+    await save();
+    expect(shape(stored(), known())).toBe(["q_text0 NEW", ...long.slice(1, 12).map(n => n.question_id), "NEW q_text12 q_text13 q_next"].join(" "));
+  }, 120_000);
+
   it("two parts in a row with nothing picked; a Card beside the one card of the screen; the end of the section by name", async () => {
     await make([text("a"), next()]);
     await open();

@@ -10,6 +10,8 @@ export function looseFoldParts(fold: any): any[] {
     while (parts.length === 1) parts = parts[0].children || [];
     return parts.some(holdsTitle);
   }
+  // The first thing put into an empty Fold-out is its title: the text comes next.
+  if (children.length === 1 && isTitle(children[0])) return [];
   // A title and its text straight in the Fold-out fold as one item.
   if (children.length > 1 && children.some(isTitle) && !children.some(function (child) { return (child.children || []).some(holdsTitle); })) return [];
   return children.filter(function (child) {

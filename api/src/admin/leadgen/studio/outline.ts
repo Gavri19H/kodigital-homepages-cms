@@ -1879,7 +1879,11 @@ export const module: StudioModule = {
         return !saveOnly.some(function (saved) { return saved.field === issue.field; });
       }));
       studio.issues().forEach(function (local) {
-        if (!issues.some(function (issue) { return issue.qid === local.qid && issue.message === local.message; })) issues.push(local);
+        // Two empty answers of one question are two lines: a line that names its field is the same only for the same field.
+        if (!issues.some(function (issue) {
+          return issue.qid === local.qid && issue.message === local.message &&
+            (!local.field || !issue.field || issue.field.slice(-local.field.length) === local.field);
+        })) issues.push(local);
       });
       Array.prototype.forEach.call(parts.querySelectorAll('[data-outline-issue]'), function (mark) {
         mark.parentNode.removeChild(mark);
