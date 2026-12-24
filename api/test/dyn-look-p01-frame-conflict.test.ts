@@ -537,6 +537,13 @@ it("theme look: the second window is told, keeps its draft, and its next Save is
   expect(await radius()).toBe(9);
   await b.look(12);
   expect(await radius()).toBe(12);
+  // The other way round, and a warning already answered is given again when the same value comes back.
+  await a.look(5, CLASH);
+  expect(await radius()).toBe(12);
+  await a.look(5);
+  await a.look(4);
+  await b.look(13, CLASH);
+  expect(await radius()).toBe(4);
 });
 
 it("theme colour: the second window is told, and its next Save is a decision", async () => {
@@ -551,6 +558,12 @@ it("theme colour: the second window is told, and its next Save is a decision", a
   expect(await colour()).toBe("#333333");
   await b.colour("#444444");
   expect(await colour()).toBe("#444444");
+  // The other way round.
+  a.type("#555555");
+  expect(await a.press()).toContain(CLASH);
+  expect(await colour()).toBe("#444444");
+  await a.saved();
+  expect(await colour()).toBe("#555555");
 });
 
 it("another tab saves a frame between our theme write and its re-read", async () => {
