@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { dynamicPartCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { register } from "../src/public/leadgen/dynamic/looks-css";
 import { pinFadeExtra } from "../src/public/leadgen/dynamic/looks-css/pin-fade";
+import { stuckNowExtras } from "../src/public/leadgen/dynamic/looks-css/stuck-now";
 import { LOOK_SCOPE, lookCss, themeLookSheet } from "../src/public/leadgen/look/css";
 import { __parkLookExtrasForTests, lookRoleExtras, type LookRoleExtra } from "../src/public/leadgen/look/extras";
 import type { LookValues } from "../src/public/leadgen/look/shape";
@@ -62,7 +63,7 @@ describe("S9 B2 pinned-button fade", () => {
     register();
     vi.resetModules();
     (await import("../src/public/leadgen/dynamic/looks-css")).register();
-    expect(lookRoleExtras("pinned_bar")).toEqual([pinFadeExtra]);
+    expect(lookRoleExtras("pinned_bar")).toEqual([pinFadeExtra, stuckNowExtras[0]]);
     expect(lookCss(LOOK_SCOPE, { pinned_bar: overlay }, bp).match(/data-lg-pin-fade/g)).toHaveLength(1);
   });
 });
