@@ -220,6 +220,48 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
     expect(stored()).toEqual(settings);
   });
 
+  // R7-341: a failed read answered with empty settings, and the next save wrote those over the real ones.
+  describe("a stored record that can't be read is never shown as empty and never saved over", () => {
+    const full: L12Settings = { v: 1, codes: true, remember: { days: 5 } };
+    const text = () => (sqlite.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'flow'").get(quoteId) as { json: string } | undefined)?.json;
+    const store = (json: string) => sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'flow', ?)").run(quoteId, json);
+    /** The next `times` reads of the settings row fail. */
+    const failing = (times: number, message = "D1_ERROR: Network connection lost.") => ({ ...bindings, DB: { ...bindings.DB, prepare(sql: string) {
+      if (/^\s*SELECT json FROM leadgen_dyn_quote_settings/.test(sql) && times-- > 0) throw new Error(message);
+      return bindings.DB.prepare(sql);
+    } } as D1Database });
+
+    it.each(["D1_ERROR: Network connection lost.", "D1_ERROR: no such column: json", "D1_ERROR: no such table: leadgen_quotes: SQLITE_ERROR"])("the read fails (%s): 503 with a sentence, no settings", async message => {
+      store(JSON.stringify(full));
+      const res = await request("GET", "flow", publicId, undefined, failing(1, message));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "The Flow settings of this funnel could not be read just now. Nothing was changed. Try again." });
+      expect(await (await request("GET", "flow", publicId)).json()).toMatchObject({ settings: full });
+    });
+    it("the read fails during a save: 503, and the stored row is as before, byte for byte", async () => {
+      store(JSON.stringify(full));
+      for (const times of [1, 9]) {
+        const res = await request("PUT", "flow", publicId, { v: 1 }, failing(times));
+        expect(res.status).toBe(503);
+        expect(text()).toBe(JSON.stringify(full));
+      }
+    });
+    it.each([["cut off", '{"v":1,"links":[{"id"'], ["of a later version", '{"v":2,"screens":[]}'], ["with a value that is no setting", '{"v":1,"remember":{"days":"many"}}'], ["empty", ""]])("a row that is %s: said on opening and refused on saving", async (_, json) => {
+      store(json);
+      const words = { error: "The stored Flow settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." };
+      for (const res of [await request("GET", "flow", publicId), await request("PUT", "flow", publicId, { v: 1 }), await request("PUT", "flow", publicId, full)]) {
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual(words);
+      }
+      expect(text()).toBe(json);
+    });
+    it("no row at all is no error: the defaults, and a first save works", async () => {
+      expect(await (await request("GET", "flow", publicId)).json()).toMatchObject({ settings: { v: 1 } });
+      expect((await request("PUT", "flow", publicId, full)).status).toBe(200);
+      expect(text()).toBe(JSON.stringify(full));
+    });
+  });
+
   it("reads the disabled defaults on a database from before the settings migration", async () => {
     const older = createDb("0083");
     try {

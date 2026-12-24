@@ -660,7 +660,7 @@ export const module: StudioModule = {
         init.body = JSON.stringify(body);
       }
       return window.fetch('/api/admin/leadgen' + path, init).then(function (response) {
-        if (!response.ok) throw new Error('Could not load the screen for Play.');
+        if (!response.ok) throw Object.assign(new Error('Could not load the screen for Play.'), { status: response.status });
         return response.json();
       });
     }
@@ -1165,7 +1165,10 @@ export const module: StudioModule = {
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
-          return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
+          return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal).catch(function (error) {
+              if (error.status === 409) return { rules: [] }; // rules nobody can read: a visitor gets no pop-up either
+              throw error;
+            }),
             read('/dyn/l1/variables?quote_id=' + quoteId, signal),
             funnelPopupLook(reply.config.quote_id, editedId, signal)]).then(function (settings) {
             popupLook = settings[2];
