@@ -4774,9 +4774,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     return shares;
   }
   var saveAllocBtn = byId('lg-save-allocations');
-  // Saves the shares on the A/B tab. Always a promise: true when what was typed at the press is stored.
-  function saveAllocations() {
-    var shares = typedShares();
+  // Saves the shares on the A/B tab (asked = as they stood at an earlier press). Always a promise: true when what was typed at the press is stored.
+  function saveAllocations(asked) {
+    var shares = asked || typedShares();
     if (!shares) { showMsg('lg-quote-error', 'Enter a number between 0 and 100.'); return Promise.resolve(false); }
     hideMsg('lg-quote-error');
     if (saveAllocBtn) { saveAllocBtn.disabled = true; }
@@ -4799,11 +4799,16 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       return false;
     });
   }
-  ${inspectorHost ? `// The tab's Save and the top Save: one write at a time. A second press gets the answer of the one under way.
-  var sharesRunning = null;
+  ${inspectorHost ? `// The tab's Save and the top Save: one write at a time. A press during a write waits for it, then sends the shares as
+  // they stood at that press; the same shares are not sent twice.
+  var sharesRunning = null, sharesSent = '';
   function saveSharesOnce() {
-    if (!sharesRunning) { sharesRunning = saveAllocations().then(function (stored) { sharesRunning = null; return stored; }); }
-    return sharesRunning;
+    var asked = typedShares(), key = JSON.stringify(asked);
+    if (sharesRunning && sharesSent === key) { return sharesRunning; }
+    var run = sharesRunning ? sharesRunning.then(function () { return saveAllocations(asked); }) : saveAllocations(asked);
+    sharesRunning = run;
+    sharesSent = key;
+    return run.then(function (stored) { if (sharesRunning === run) { sharesRunning = null; } return stored; });
   }
   ` : ""}if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { ${inspectorHost ? "saveSharesOnce" : "saveAllocations"}(); }); }
 

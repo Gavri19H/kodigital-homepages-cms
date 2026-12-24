@@ -323,6 +323,72 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect([await said(), bp(), await asksToStay()]).toEqual([{ ok: ["Saved."], error: "" }, 8000, false]);
     }, 120_000);
 
+    it("A/B: shares changed between the tab's Save and the top Save: the second press waits and stores the newer ones", async () => {
+      await open("ab");
+      const share = page.locator("[data-alloc-input]").first();
+      const sentShares: string[] = [];
+      const held: (() => void)[] = [];
+      hold = (route, answer) => { sentShares.push(route.request().postData()!); return new Promise<void>(done => { held.push(() => { void answer().then(done); }); }); };
+      await share.fill("90");
+      await page.evaluate(() => (globalThis as any).document.getElementById("lg-save-allocations").click());
+      await expect.poll(() => held.length).toBe(1);
+      await share.fill("80");
+      await top().click();
+      expect(sentShares.length, "it waits").toBe(1);
+      held[0]!();
+      await expect.poll(() => held.length).toBe(2);
+      held[1]!();
+      await expect.poll(async () => (await said()).ok.join()).toBe("Saved.");
+      expect(sentShares.map(body => Object.values(JSON.parse(body).shares))).toEqual([[9000], [8000]]);
+      expect((db.prepare("SELECT traffic_allocation_bp AS bp FROM leadgen_funnel_variants").get() as Obj).bp).toBe(8000);
+      expect(await asksToStay()).toBe(false);
+    }, 120_000);
+
+    it("the step list changed on Templates and in the settings panel: both changes are stored; the same step twice is said and both stay on the screen", async () => {
+      const screen = dayScreen();
+      await send("PUT", `/dyn/l6/progress?quote=${quote.public_id}`, { sections: { segments: [{ label: "One", screens: [screen] }, { label: "Two", screens: [] }], hide_on: [], hide_unmapped: false } });
+      const names = () => stored("progress")!.sections.segments.map((step: Obj) => step.label);
+      await open("templates");
+      await namedSteps("Two on Templates", 1);
+      await panelStep("One in the panel", 0);
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect(names()).toEqual(["One in the panel", "Two on Templates"]);
+      expect(stored("progress")!.sections.segments[0].screens, "its screens stand").toEqual([screen]);
+      // The panel shows the joined list, so its next change keeps the other step.
+      await panelStep("One again", 0);
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect(names()).toEqual(["One again", "Two on Templates"]);
+
+      await namedSteps("Mine on Templates", 0);
+      await panelStep("Mine in the panel", 0);
+      await pressAndWait();
+      expect.soft((await said()).ok).toEqual([]);
+      expect.soft((await said()).error).toContain("The same steps were changed on Templates, and those are saved. Reload the page to see them, then make this change again.");
+      expect(names()).toEqual(["Mine on Templates", "Two on Templates"]);
+      expect(await page.locator("[data-l6-label]").first().inputValue()).toBe("Mine on Templates");
+      expect(await panelSteps().first().inputValue()).toBe("Mine in the panel");
+      expect(await asksToStay()).toBe(true);
+    }, 120_000);
+
+    it("a refused rule list gives the settings panel its choice back: taken back there, it is not stored later", async () => {
+      const id = "fn-popups/where-and-how-often/if-another-pop-up-is-open";
+      await send("PUT", `/dyn/l7/settings?quote=${quote.public_id}`, { rules: [{ ...stored("popups")!.rules[0], if_another_open: "skip_time" }] });
+      await open();
+      await show("dyn-popups");
+      await page.locator('[data-l7-rule] [name="kind"]').selectOption("time_on_screen"); // no seconds yet: refused
+      await setting(id, "Wait, then open", "fn-popups");
+      await pressAndWait();
+      expect((await said()).ok).toEqual([]);
+      expect(stored("popups")!.rules[0].if_another_open).toBe("skip_time");
+      await setting(id, "Skip this time", "fn-popups");
+      await page.locator('[data-l7-rule] [name="seconds"]').fill("5");
+      await pressAndWait();
+      expect(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect(stored("popups")!.rules[0]).toMatchObject({ trigger: { kind: "time_on_screen", seconds: 5 }, if_another_open: "skip_time" });
+    }, 120_000);
+
     it("the step names and another setting of the steps in the settings panel: one press, or one after the other", async () => {
       await open("templates");
       await namedSteps("About you");
@@ -406,8 +472,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       await type("Open all day");
       await pressAndWait();
       expect([await said(), tagline(), state(), revision()]).toEqual([{ ok: ["Saved."], error: "" }, "Open all day", ...before]);
-      await share(0).fill("70");
-      await share(1).fill("30");
+      await share(0).fill("70.0"); // the same number in other words is no change that waits
+      await share(1).fill("30.00");
       await pressAndWait();
       expect(await said()).toEqual({ ok: ["Saved."], error: "" });
       expect(state()).toEqual([["running"], [7000, 3000]]);
@@ -489,11 +555,22 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
 });
 
 /** Names the first step of "Named steps" on Templates. */
-async function namedSteps(name: string) {
+async function namedSteps(name: string, step = 0) {
   await page.locator('#lg-tpl-progress-types input[value="dyn_sections"]').evaluate((radio: any) => { if (!radio.checked) radio.click(); });
   await page.locator('[data-dyn-progress-controls="dyn_sections"] [data-l6-fields]:not([disabled])').waitFor({ state: "attached" });
-  await page.locator("[data-l6-label]").first().evaluate((field: any, value) => { field.value = value; field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true })); }, name);
+  await page.locator("[data-l6-label]").nth(step).evaluate((field: any, value) => { field.value = value; field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true })); }, name);
 }
+/** The step names as the settings panel lists them. */
+const panelSteps = () => page.locator('[data-insp-control="theme-progress/style/step-names-named-steps"] input[type="text"], [data-insp-control="theme-progress/style/step-names-named-steps"] input:not([type])');
+async function panelStep(name: string, step: number) {
+  await page.locator('[data-insp-screens] [data-insp-screen="theme-progress"]').evaluate((button: any) => button.click());
+  await panelSteps().nth(step).evaluate((field: any, value) => {
+    field.value = value;
+    for (const kind of ["input", "change"]) field.dispatchEvent(new field.ownerDocument.defaultView.Event(kind, { bubbles: true }));
+  }, name);
+}
+/** The public id of the funnel's one screen. */
+const dayScreen = () => (db.prepare("SELECT public_id FROM leadgen_sections WHERE section_name = 'Your day'").get() as Obj).public_id as string;
 /** Space between the steps, in the settings panel beside them. */
 const gap = async (px: string) => {
   const input = page.locator('[data-insp-control="theme-progress/style/segment-gap"] input').first();

@@ -559,14 +559,16 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   // with it (inspector/studio-records.ts), or the later of two Saves would take the other one's change back.
   function setOverlaps(list) {
     if (!data) return 'The pop-up rules are still loading. Try again.';
-    for (var i = 0; i < list.length; i++) {
-      var rule = data.rules.filter(function (item) { return item.id === list[i].id; })[0];
-      if (!rule) return 'This pop-up rule was removed. Reload the page.';
-      if (list[i].value === undefined) delete rule.if_another_open;
-      else rule.if_another_open = list[i].value;
+    var found = list.map(function (item) { return data.rules.filter(function (rule) { return rule.id === item.id; })[0]; });
+    if (found.indexOf(undefined) >= 0) return 'This pop-up rule was removed. Reload the page.';
+    function put(rule, value) {
+      if (value === undefined) delete rule.if_another_open;
+      else rule.if_another_open = value;
     }
+    var before = found.map(function (rule) { return rule.if_another_open; });
+    found.forEach(function (rule, i) { put(rule, list[i].value); });
     syncSave();
-    return '';
+    return { back: function () { found.forEach(function (rule, i) { put(rule, before[i]); }); syncSave(); } };
   }
   ${joinTopSave("dyn-popups", "Pop-ups")} { dirty: unsaved, save: saveRules, setOverlaps: setOverlaps });
 
