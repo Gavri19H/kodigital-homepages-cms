@@ -9,6 +9,7 @@ import type { ButtonAction } from "../../../../public/leadgen/dynamic/l4/shared/
 import { projectPopups, validatePopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
+import { popupNames } from "../../popup-name";
 import type { RuleBuilderField } from "../../rule-fields";
 
 declare module "hono" {
@@ -205,13 +206,8 @@ async function partPopupRows(db: D1Database, id: number, placements: PartScreen[
   const refs = [...sources.values()].flatMap(screenPartPopups);
   if (!refs.length) return [];
   // The rule picker is limited to 200 active sections. Resolve every authored target independently.
-  const targets = [...new Set(refs.map(ref => ref.popup))];
-  const { results } = await db.prepare(`
-    SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
-    WHERE public_id IN (SELECT value FROM json_each(?))
-  `).bind(JSON.stringify(targets)).all<PopupItem>();
-  const names = new Map(results.map(item => [item.section_public_id, item.name]));
-  return refs.map(ref => ({ ...ref, name: names.get(ref.popup) ?? "Pop-up no longer available" }));
+  const names = await popupNames(db, [...new Set(refs.map(ref => ref.popup))]);
+  return refs.map(ref => ({ ...ref, name: names.get(ref.popup)!.label }));
 }
 
 export async function popupConditionFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
@@ -267,8 +263,12 @@ export const getPopupSettingsRoute: DynAdminRoute = {
     ]);
     // Placements outside the picker limit still need removal warnings.
     const popups = library.map(item => ({ ...item, placed: unlistedPlacements.delete(item.section_public_id) }));
+    // A rule keeps a pop-up that the list doesn't offer: archived, deleted, or a screen by now. Its name, for the option that shows it.
+    const listed = new Set(popups.map(item => item.section_public_id));
+    const kept = await popupNames(db, [...new Set(ruleTargets)].filter(popup => !listed.has(popup)));
     return c.json({
       rules, popups,
+      ...(kept.size && { kept_popup_names: Object.fromEntries([...kept].map(([popup, { label }]) => [popup, label])) }),
       part_popups: partPopups,
       ...(unlistedPlacements.size ? { otherPlacedPopupNames: [...unlistedPlacements.values()] } : {}),
       screens: screens.map(row => ({ section_public_id: row.section_public_id, name: row.section_name })),
