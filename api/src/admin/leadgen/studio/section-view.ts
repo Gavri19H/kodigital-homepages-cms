@@ -23,7 +23,7 @@ function sectionTitleField(id: "headline" | "subheadline", label: string, value:
   return `<div class="form-group">
       <div class="studio-title-row"><label for="lg-section-${id}">${label}</label>
         <label>Show <input type="checkbox" role="switch" data-bound-toggle="section_${id}" aria-label="Show ${label}" checked></label></div>
-      <input id="lg-section-${id}" name="${id}_text" value="${escapeHtml(value)}"${required}>
+      <textarea id="lg-section-${id}" name="${id}_text" rows="1"${required}>${escapeHtml(value)}</textarea>
     </div>`;
 }
 
@@ -81,7 +81,7 @@ ${studioShowWhenTab} :is([data-insp-rule-summary],[data-reqcond-sentence])::afte
 ${studioShowWhenTab} [data-rules-always-row]{display:flex;gap:8px;margin:0;padding:0;border:0;background:none}
 ${studioShowWhenTab} :is(.studio-add-condition-btn,[data-rules-remove-condition]){margin:4px 0 0;padding:0;flex:none;justify-self:start;width:auto;text-align:left;min-height:0;border:0;background:none;color:var(--a-navy);font:600 11px/1.45 var(--a-font)}
 ${sectionPanel} #lg-section-form>.form-group,${sectionPanel} [data-insp-tab=Content]>:is(.builder-pair,[data-answer-status]){margin:0 0 8px}
-${sectionPanel} #lg-section-form>.form-group>input{width:100%}
+${sectionPanel} #lg-section-form>.form-group>textarea{width:100%;min-height:0;resize:none;field-sizing:content}
 ${sectionPanel} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 ${sectionPanel} .studio-title-row label:last-child{display:flex;align-items:center;gap:6px}
 ${sectionPanel} [data-timing-inside]:not([aria-current]),

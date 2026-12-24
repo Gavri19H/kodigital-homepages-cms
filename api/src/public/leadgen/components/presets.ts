@@ -1301,6 +1301,9 @@ function textAlignCss(node: LeadgenComponentNode, design: DefaultFunnelDesign): 
   return followTheme(design) && isPlacementAlign(align) ? TEXT_ALIGN_CSS[align] : undefined;
 }
 
+/** A line break typed into a title is a new line on the page. A text without one draws as before. */
+const typedLines = (text: string | undefined | null) => text?.includes("\n") ? "pre-line" : undefined;
+
 export function renderQuestionHeadline(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -1321,7 +1324,7 @@ export function renderQuestionHeadline(
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) }) +
     `>${content}</h1>`
   );
 }
@@ -1342,7 +1345,7 @@ export function renderSubheadline(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
-    `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design) })}>` +
+    `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) })}>` +
     `${content}</p>`
   );
 }
@@ -5226,7 +5229,7 @@ function renderTextBlockHeading(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
   return (
     `<h2 class="lg-text-heading"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design), "white-space": typedLines(propStr(node, "text")) }) +
     `>${highlightedText(node, design, { "font-weight": "inherit" }, undefined, ctx)}</h2>`
   );
 }
