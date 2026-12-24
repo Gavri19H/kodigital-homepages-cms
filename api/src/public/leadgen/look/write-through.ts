@@ -230,9 +230,22 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   return undefined;
 }
 
+/** Where the header is shown, when the funnel's looks have it otherwise on computers or phones than its switch says. The switch then shows
+ *  "on" where it is shown anywhere. undefined: the switch tells all (a header switched off in the frame itself is not drawn at all). */
+export function shownAt(row: MapRow, frame: unknown, looks: unknown): { computers: boolean; phones: boolean } | undefined {
+  const held = row.binding?.owner === "frame" && row.role === "header_row" ? roleLooks(looks, row.role) : undefined, key = "box.visible";
+  if (!held || !row.look.includes(key)) return;
+  const all = held[key] ?? oldFieldOf(row, frame)?.look[key] ?? true;
+  if (typeof all !== "boolean" || (!all && held[key] == null)) return;
+  const [computers, phones] = ["@desktop", "@phone"].map(width => typeof held[key + width] === "boolean" ? held[key + width] as boolean : all) as [boolean, boolean];
+  return computers === all && phones === all ? undefined : { computers, phones };
+}
+
 /** A setting the page draws in its own markup (Content / Full) is out of force while the scope's looks hold a value that
- *  excludes it (a fixed width): the editor then marks no option, and pressing one, also the stored one, is an edit. */
-function outOfForce(row: MapRow, looks: unknown): boolean {
+ *  excludes it (a fixed width): the editor then marks no option, and pressing one, also the stored one, is an edit.
+ *  The same for the header's switch beside a value for computers or phones (shownAt). */
+function outOfForce(row: MapRow, looks: unknown, frame: unknown): boolean {
+  if (shownAt(row, frame, looks)) return true;
   const held = row.binding?.owner === "frame" && row.look_kind === "value" ? roleLooks(looks, row.role) : undefined;
   return !!held && row.look.some(key => drawnInMarkup(key) && exclusivePartners(key).some(other => held[other] != null));
 }
@@ -240,7 +253,9 @@ function outOfForce(row: MapRow, looks: unknown): boolean {
 /** What the page draws in place of a setting that is out of force, in words: every width that is set, then what the
  *  other screens follow. Shown under the setting, since a value for another screen size has no field of its own. */
 export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undefined {
-  if (!outOfForce(row, looks)) return;
+  const at = shownAt(row, frame, looks);
+  if (at) return at.computers === at.phones ? undefined : at.computers ? "Shown on computers, hidden on phones." : "Shown on phones, hidden on computers.";
+  if (!outOfForce(row, looks, frame)) return;
   const held = roleLooks(looks, row.role)!, key = row.look.find(drawnInMarkup)!;
   const set = exclusivePartners(key).filter(other => held[other] != null);
   const words = set.map(other => {
@@ -256,7 +271,7 @@ export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undef
  *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
 function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {
   const matched = new Set<string>();
-  const candidates: MapRow[] = [], hidden = owner === "frame" ? rows.filter(row => outOfForce(row, looks)) : [];
+  const candidates: MapRow[] = [], hidden = owner === "frame" ? rows.filter(row => outOfForce(row, looks, record)) : [];
   const shown = controls(rows, record).flatMap(({ row, source }) => {
     if (hidden.includes(row)) return [];
     const field = shownField(row, record, looks, source);
@@ -346,7 +361,7 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
       same(roleLooks(looks, role)?.[key], roleLooks(nowLooks, role)?.[key]));
     return kept ? { value: null, selector } : null;
   }
-  const off = outOfForce(row, looks);
+  const off = outOfForce(row, looks, stored);
   const own = stored && !off && oldFieldOf(row, stored);
   const was = own || (stored && !off && shownField(row, stored, looks)) || undefined;
   const next = oldFieldOf(row, now);
@@ -659,9 +674,9 @@ export function frameReadBack(frame: Obj, looks: unknown, rows: readonly MapRow[
 /** S2-B4: the saved frame config without the shown fields the save sent back unchanged (the same object when none). */
 export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj {
   const stored = isObj(before) ? before : {};
-  let out = withoutEchoes(stored, after, frameRows(rows).filter(row => !outOfForce(row, looks)), looks);
+  let out = withoutEchoes(stored, after, frameRows(rows).filter(row => !outOfForce(row, looks, stored)), looks);
   // The view leaves out a field that is out of force: a save that does not set it keeps what is stored.
-  for (const row of frameRows(rows)) if (outOfForce(row, looks) && !oldFieldOf(row, after)) {
+  for (const row of frameRows(rows)) if (outOfForce(row, looks, stored) && !oldFieldOf(row, after)) {
     const kept = oldFieldOf(row, stored);
     if (kept) out = setPath(structuredClone(out), bindingHomes(row)[0]!, kept.stored);
   }

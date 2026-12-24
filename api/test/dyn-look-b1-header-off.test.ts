@@ -97,3 +97,46 @@ it("a setting without this rule keeps its two widths, on the page and in the pan
   const theme = { "size.row_height@desktop": 90 }, own = { "size.row_height": 70 }, all = { ...theme, ...own };
   expect(both("header_row", theme, own)).toEqual({ page: all, panel: all });
 });
+
+// S0, 24 December: nobody reads "Off" while the page shows the header on computers.
+describe("the switch beside a value the funnel itself has for computers or phones", () => {
+  const D = V + "@desktop", P = V + "@phone", SWITCH = "theme-header/header/show-the-header";
+  const put = (look: Obj, header: Obj = {}) => db.prepare("UPDATE leadgen_funnels SET frame_config_json=?, theme_json=? WHERE public_id=?").run(
+    JSON.stringify({ version: 1, template: "header-footer", header, progress: { style: "bar" } }), JSON.stringify({ engine: "dyn", looks: { headline: { "text.size": 27 }, header_row: look } }), FUNNEL);
+  const read = async () => await (await routerFetch(db)(URL, {})).json() as Obj;
+  const send = async (frame: Obj) => { const res = await routerFetch(db)(URL, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ frame_config_json: frame }) }); expect(res.status, await res.clone().text()).toBe(200); };
+  const record = () => { const row = db.prepare("SELECT theme_json t, frame_config_json f FROM leadgen_funnels WHERE public_id=?").get(FUNNEL) as Obj; return { looks: JSON.parse(row.t).looks, header: JSON.parse(row.f).header }; };
+  /** As the editor does: the funnel's own word, else what is in force. */
+  const stands = (shown: Obj) => shown.frame_config.header?.enabled ?? shown.effective_frame.header.enabled;
+  const COMPUTERS = "Shown on computers, hidden on phones.", PHONES = "Shown on phones, hidden on computers.";
+  const MIXED: [string, Obj, string][] = [["off, on for computers", { [V]: false, [D]: true }, COMPUTERS], ["off, on for phones", { [V]: false, [P]: true }, PHONES],
+    ["on, off for phones", { [V]: true, [P]: false }, COMPUTERS], ["on, off for computers", { [V]: true, [D]: false }, PHONES], ["only off for phones", { [P]: false }, COMPUTERS], ["only off for computers", { [D]: false }, PHONES]];
+  it.each(MIXED)("%s: the switch is on with a line that says where; Off stores Off and nothing else", async (_name, look, line) => {
+    put(look, { row_height_px: 60 });
+    const shown = await read(), before = record();
+    expect([stands(shown), shown.unmatched_notes?.[SWITCH]]).toEqual([true, line]);
+    expect(shown.frame_config.header).not.toHaveProperty("enabled");
+    await send(shown.frame_config);
+    expect(record(), "a save that changes nothing").toEqual(before);
+    await send({ ...shown.frame_config, header: { ...shown.frame_config.header, logo_align: "right" } });
+    expect(record().looks.header_row, "another setting saved").toEqual({ ...look, "size.row_height": record().looks.header_row["size.row_height"], [A]: "right" });
+    const again = await read();
+    expect(again.unmatched_notes?.[SWITCH]).toBe(line);
+    await send({ ...again.frame_config, header: { ...again.frame_config.header, enabled: false } });
+    const { [V]: all, [D]: computers, [P]: phones } = record().looks.header_row;
+    expect([all, computers, phones]).toEqual([false, undefined, undefined]);
+    const off = await read();
+    expect([stands(off), off.unmatched_notes?.[SWITCH]]).toEqual([false, undefined]);
+  });
+  it.each([["shown at both after all", { [V]: false, [D]: true, [P]: true }, {}, true], ["hidden at both after all", { [V]: true, [D]: false, [P]: false }, {}, false],
+    ["the same word three times", { [V]: false, [D]: false, [P]: false }, {}, false], ["on alone", { [V]: true }, {}, true], ["off alone", { [V]: false }, {}, false],
+    ["off in the page frame itself, which draws no header at all", { [D]: true }, { enabled: false }, false]] as [string, Obj, Obj, boolean][])(
+    "%s: the switch says it, without a line", async (_name, look, header, on) => {
+      put(look, header);
+      const shown = await read();
+      expect([stands(shown), shown.unmatched_notes?.[SWITCH]]).toEqual([on, undefined]);
+      const before = record();
+      await send(shown.frame_config);
+      expect(record()).toEqual(before);
+    });
+});
