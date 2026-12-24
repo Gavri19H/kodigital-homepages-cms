@@ -6042,7 +6042,8 @@ const SECTION_STUDIO_SCRIPT = (
     updateHistoryButtons();
   }
   function historyPush() {
-    var now = historyState();
+${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
+` : ""}    var now = historyState();
     if (now === lastSnapshot) { return false; }
     var typing = typingFocus();
     if (typing !== null && typing === lastPushFocus && undoStack.length > 0 && redoStack.length === 0) {
@@ -20877,10 +20878,32 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     for (k = 0; k < keys.length; k++) { if (keys[k].key === e.internal_field) { return true; } }
     return false;
   }
-  function repairStaleAnswerKeys() {
+${inspector ? `  // A question under a new save name takes its Offer mappings along at the edit itself, value lists included. The names seen
+  // are kept per question: a setting being typed is in the content only for its Undo step, and Undo brings the old name back.
+  function carryRenamedKeys() {
+    var seen = carryRenamedKeys.seen || (carryRenamedKeys.seen = {});
+    walkTree(state.content.components, 1, function (n) {
+      if (!n || !n.question_id || trimStr(n.internal_field) === '') { return; }
+      var name = trimStr(n.internal_field), was = seen[n.question_id] || (seen[n.question_id] = []), keys = null;
+      if (was.indexOf(name) === -1) { was.push(name); }
+      if (was.length === 1) { return; }
+      state.answer_maps.forEach(function (e) {
+        if (!e || e.question_id !== n.question_id) { return; }
+        keys = keys || answerKeysOf(n).map(function (k) { return k.key; });
+        if (keys.indexOf(e.internal_field) !== -1) { return; }
+        was.some(function (old) {
+          var to = name + e.internal_field.slice(old.length);
+          if (e.internal_field.indexOf(old) !== 0 || keys.indexOf(to) === -1) { return false; }
+          e.internal_field = to;
+          return true;
+        });
+      });
+    });
+  }
+  carryRenamedKeys();
+` : ""}  function repairStaleAnswerKeys() {
     var i, e, node, keys, k, known, rep, movedAny = false, rq, list, still, at;
-${inspector ? `    // each question's save name at the last look: a renamed question that saves several answers takes its mappings along
-    var names = repairStaleAnswerKeys.names || (repairStaleAnswerKeys.names = {}), to;
+${inspector ? `    carryRenamedKeys();
 ` : ""}    // a listed "not sent" mapping that is gone, or whose key the question
     // records again, is no longer stale: its Remove would delete a WORKING
     // mapping (review 3: an Address back to one part left the note, and
@@ -20912,11 +20935,7 @@ ${inspector ? `    // each question's save name at the last look: a renamed ques
       known = false;
       for (k = 0; k < keys.length; k++) { if (keys[k].key === e.internal_field) { known = true; } }
       if (known) { continue; }
-${inspector ? `      to = keys.length > 1 && names[e.question_id] && e.internal_field.indexOf(names[e.question_id]) === 0
-        ? trimStr(node.internal_field) + e.internal_field.slice(names[e.question_id].length) : '';
-      for (k = 0; k < keys.length && to; k++) { if (keys[k].key === to) { e.internal_field = to; known = movedAny = true; } }
-      if (known) { continue; }
-` : ""}      rep = answerKeyRepairs[e.question_id] || (answerKeyRepairs[e.question_id] = { moved: 0, from: e.internal_field, to: '', stale: [] });
+      rep = answerKeyRepairs[e.question_id] || (answerKeyRepairs[e.question_id] = { moved: 0, from: e.internal_field, to: '', stale: [] });
       if (keys.length === 1) {
         rep.moved += 1;
         rep.from = e.internal_field;
@@ -20931,11 +20950,7 @@ ${inspector ? `      to = keys.length > 1 && names[e.question_id] && e.internal_
         rep.stale.push(e);
       }
     }
-${inspector ? `    for (i = 0; i < state.answer_maps.length; i++) {
-      node = state.answer_maps[i] ? findQuestionByQid(state.answer_maps[i].question_id) : null;
-      if (node && trimStr(node.internal_field) !== '') { names[node.question_id] = trimStr(node.internal_field); }
-    }
-` : ""}    // an automatic repair is part of the page as it stands, never a step an
+    // an automatic repair is part of the page as it stands, never a step an
     // Undo could take back (that would bring the dead key back)
     if (movedAny && typeof historyAbsorb !== 'undefined') { historyAbsorb(); }
   }
@@ -21047,7 +21062,8 @@ ${inspector ? `    for (i = 0; i < state.answer_maps.length; i++) {
       ' to \\u201cfilled from an answer\\u201d in that Offer\\u2019s Payload tab to map this answer there.';
   }
   function renderInspectorMapping() {
-    var wrap = document.querySelector('[data-studio-inspector-mapping]');
+${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
+` : ""}    var wrap = document.querySelector('[data-studio-inspector-mapping]');
     if (!wrap) { return; }
     clearChildren(wrap);
     var node = selectedNode();

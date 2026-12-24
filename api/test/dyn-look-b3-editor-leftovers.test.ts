@@ -116,9 +116,18 @@ describe.skipIf(!hasSqlite)("what a deleted answer or a refused option leaves be
     await setting.getByText("Unlock").first().click();
     await editor.page.locator("[data-insp-lock-confirm]").click();
     const box = setting.locator("input:visible").first();
-    await box.fill("home_size");
-    await box.press("Tab");
+    // emptied first, then letter by letter: the names in between are taken along too
+    await box.fill("");
+    await box.pressSequentially("home_size");
     await expect.poll(rows).toEqual(["home_size_min", "home_size_max"]);
+    await box.press("Tab");
+    // picked again, the part's own partner fields still show their fields, not "not mapped"
+    await editor.page.evaluate("window.__LG_INSPECTOR__.studio.select(null)");
+    await editor.page.evaluate(`window.__LG_INSPECTOR__.studio.select(${JSON.stringify(part.question_id)})`);
+    const shown = await editor.page.evaluate("document.querySelector('[data-studio-inspector-mapping]').textContent + ' | ' + Array.from(document.querySelectorAll('[data-studio-inspector-mapping] select')).map(s => s.options[s.selectedIndex].textContent).join(' | ')") as string;
+    expect(shown).toContain("low");
+    expect(shown.split(" | ").slice(1), "the fields of size_min and size_max").toEqual(expect.not.arrayContaining([expect.stringMatching(/not mapped/)]));
+    expect(await rows()).toEqual(["home_size_min", "home_size_max"]);
     await press('[data-studio-act="undo"]');
     await expect.poll(rows).toEqual(["size_min", "size_max"]);
     await press('[data-studio-act="redo"]');
