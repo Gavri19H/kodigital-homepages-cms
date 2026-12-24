@@ -1550,7 +1550,8 @@ function compare(role: string, key: string, check: Check, v: LookValue, els: rea
   if (inner.length) {
     const alone = inner.filter(el => !el.inside).length;
     if (alone) return { ok: false, message: `saved ${saved}, but ${alone} of ${inner.length} inner ${role} element(s) have no ${role} element around them, so the value is lost there` };
-    if (!els.some(el => !inner.includes(el) && el.visible)) return { ok: false, message: `saved ${saved}, but no ${role} element around the inner ones is visible` };
+    // The visitor page holds pictures of later screens only: there none is visible without the look either.
+    if (before.some(el => el.visible) && !els.some(el => !inner.includes(el) && el.visible)) return { ok: false, message: `saved ${saved}, but no ${role} element around the inner ones is visible` };
   }
   const rows = els.flatMap(el => {
     if (inner.includes(el)) return [{ el, want: prop === "translate" ? "none" : "0px", drawn: drawnOf(check, el, v) }];
