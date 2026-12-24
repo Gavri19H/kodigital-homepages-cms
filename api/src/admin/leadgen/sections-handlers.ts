@@ -62,7 +62,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import { followTheme, resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
+import { resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
 import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
 import { readThemeForDisplay } from "../../public/leadgen/designs/theme-display";
 import {
@@ -2839,7 +2839,7 @@ async function previewRuntimeScripts(
   return scripts;
 }
 
-// The page of a funnel with a theme draws nothing where the logo is missing. The editor's hint and its link lie over the picture
+// The visitor page draws nothing where the logo is missing. The editor's hint and its link lie over the picture
 // there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
 const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
 export const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
@@ -3359,7 +3359,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (inspector && frame.composition !== null && followTheme(themeTokens ?? frame.composition.effectiveTokens) ? logoHintCss : ""),
+        (inspector && frame.composition !== null ? logoHintCss : ""),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,

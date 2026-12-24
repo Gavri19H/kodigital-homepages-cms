@@ -47,7 +47,8 @@ function visit(rows: L12Screen[], options: {
     effectiveTokens: resolveTokens(getFunnelDesign()), sectionCount: sections.length,
     siteBranding: { site_name: "Walk", logo_url: options.fallbackLogo ? null : "/media/walk.png", tagline: null,
       legal_links: [], trust_logos: null },
-    sectionsHtml: "", bannersMountHtml: "", root: { funnelId: "f", funnelVariantId: "v", quoteId: "q", contentVersion: 1 },
+    sectionsHtml: "", bannersMountHtml: "", adminPreview: options.fallbackLogo === true, // the chip is drawn for the editor only
+    root: { funnelId: "f", funnelVariantId: "v", quoteId: "q", contentVersion: 1 },
   });
   const { first, later } = packsFor(config);
   const packs = [...first, ...later];
