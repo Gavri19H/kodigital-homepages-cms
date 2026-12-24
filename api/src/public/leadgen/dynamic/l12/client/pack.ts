@@ -62,9 +62,11 @@ function clearSavedVisit(config: ProgressConfig, quoteNumber: number, local?: St
   const remembered = readJson<{ v?: { tuple?: { funnel_variant_id?: string } } }>(local, progressKey);
   const variants = new Set([config.funnel_variant_id, remembered?.v?.tuple?.funnel_variant_id]);
   const timerPrefix = "lgd:t:" + quote + ":";
-  removeMatching(local, key => key === progressKey || key === progressKey + ":purchase" ||
+  const noDateKey = "lgd:nd:" + quote;
+  removeMatching(local, key => key === progressKey || key === noDateKey || key === progressKey + ":purchase" ||
     key === "lg-dyn-l7:" + quote || key === "lg_dyn_l9_paid:" + quote || key.startsWith(timerPrefix));
   removeMatching(session, (key, store) => {
+    if (key === noDateKey) return true;
     if (key.startsWith("lg:")) {
       const snapshot = parseSnapshot(store.getItem(key));
       return snapshot !== null && variants.has(snapshot.tuple.funnel_variant_id);

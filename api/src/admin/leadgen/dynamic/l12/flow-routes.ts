@@ -1,4 +1,5 @@
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
+import { NO_DATE_PREFIX } from "../../../../public/leadgen/dynamic/l1/no-date";
 import { projectPopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
@@ -125,9 +126,11 @@ async function screenRuleFields(db: D1Database, quoteId: number): Promise<Screen
   }
   const fields: ScreenRuleField[] = (await questionRuleFields(rows, { db, quoteId }))
     .filter(field => appAccount || field.internal_field !== ALREADY_CUSTOMER_FIELD)
-    .map(field => askedOn.has(field.internal_field)
-      ? { ...field, screens: askedOn.get(field.internal_field), known_on: [...knownOn.get(field.internal_field) ?? []] }
-      : field);
+    .map(field => {
+      // "No specific date" is known where the answer of its date question is.
+      const asked = field.internal_field.startsWith(NO_DATE_PREFIX) ? field.internal_field.slice(NO_DATE_PREFIX.length) : field.internal_field;
+      return askedOn.has(asked) ? { ...field, screens: askedOn.get(asked), known_on: [...knownOn.get(asked) ?? []] } : field;
+    });
   if (!fields.some(field => field.internal_field === OPENED_WITH_BACK_FIELD.internal_field)) fields.push(OPENED_WITH_BACK_FIELD);
   return fields;
 }
