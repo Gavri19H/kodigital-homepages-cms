@@ -128,7 +128,8 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
     const saved = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/payload-schemas"));
     await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
     expect((await saved).status()).toBe(201);
-    expect(stored()).toBe(before);
+    // Byte for byte the same list; only the number of the version counts on with each save (offers-handlers.ts, createSchemaVersion).
+    expect(stored()).toBe(before.replace(/^\{"version":(\d+)/, (_all, n) => `{"version":${Number(n) + 1}`));
     expect(send(JSON.parse(stored()))).toBe(SENT);
   }, WIDE);
 
