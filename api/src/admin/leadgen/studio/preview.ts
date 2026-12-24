@@ -98,7 +98,9 @@ export const module = {
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
     .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
-    .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%)}
+    .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
+    .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%);transform-origin:top center}
+    .studio-root #lg-studio-canvas-frame[data-canvas-frame-viewport="mobile"]{width:390px!important}
     .studio-root .studio-canvas-empty{position:static;text-align:center}
     .studio-preview-surface{position:relative;height:320px;overflow:clip}
     .studio-root .studio-preview-surface[data-off]{position:absolute;inset:0 0 auto;height:0!important;visibility:hidden}
@@ -206,6 +208,9 @@ export const module = {
       });
     });
     setDevice();
+    var editorScale = 1;
+    // A scaled frame still takes its full height in the pane. The island sets that height after every redraw.
+    function closeEditorGap() { editorFrame.style.marginBottom = editorFrame.offsetHeight * (editorScale - 1) + 'px'; }
     function fitCanvas() {
       if (editor && !editor.hidden) fitFrame(editorFrame);
       fitFrame(canvas);
@@ -221,22 +226,23 @@ export const module = {
         frame.style.height = '';
         minimum = frame.offsetHeight;
       } else {
-        // Keep the edit iframe's 1280/375 viewport and native drag coordinates.
-        // Center its content in the visible pane, excluding the dot-grid padding.
-        var region = doc.getElementById('lg-studio-canvas-render');
-        if (!region) return;
+        // The page is laid out at its real 390 or 1280 and scaled into the pane, so words wrap where a visitor's do.
+        // Inside the frame a pointer keeps the page's own pixels; only what is measured from outside needs the scale.
+        if (!doc.getElementById('lg-studio-canvas-render')) return;
         var pane = frame.parentNode;
         var padding = window.getComputedStyle(pane);
         var available = pane.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
-        region.style.maxWidth = Math.max(0, available) + 'px';
+        editorScale = available > 0 ? Math.min(1, available / frame.offsetWidth) : 1;
+        frame.style.transform = 'translateX(-50%) scale(' + editorScale + ')';
       }
       layoutPins(doc);
       spaceParts(doc);
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
-      if (frame === canvas) {
+      if (frame !== canvas) closeEditorGap();
+      else {
         // Keep Phone/Desktop media queries at their real device width. Only
-        // scale the read-only presentation; edit coordinates stay one-to-one.
+        // scale the presentation.
         var scale = Math.min(1, surface.clientWidth / frame.offsetWidth);
         frame.style.transform = 'translateX(-50%) scale(' + scale + ')';
         surface.style.height = Math.ceil(height * scale) + 'px';
@@ -273,6 +279,7 @@ export const module = {
           window.requestAnimationFrame(fitCanvas);
         }
       }).observe(surface.parentNode);
+      if (editorFrame) new window.ResizeObserver(closeEditorGap).observe(editorFrame);
     }
     function showScreen() {
       var on = visiting();
