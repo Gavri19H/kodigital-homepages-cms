@@ -122,6 +122,188 @@
      "props.dyn.highlight_style.tile_labels": "caps_spaced"
     }
    }
+  },
+  {
+   "items": [
+    "B236"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/look$"
+   },
+   "role": "highlight",
+   "look_kind": "preset",
+   "look": [
+    "place.variant"
+   ],
+   "options": {
+    "plain": {
+     "place.variant": "plain"
+    },
+    "card": {
+     "place.variant": "card"
+    },
+    "soft_tint": {
+     "place.variant": "soft_tint"
+    },
+    "circle": {
+     "place.variant": "circle"
+    },
+    "solid_panel": {
+     "place.variant": "solid_panel"
+    },
+    "tiles_row": {
+     "place.variant": "tiles_row"
+    },
+    "number_and_tiles": {
+     "place.variant": "number_and_tiles"
+    }
+   }
+  },
+  {
+   "items": [
+    "B239"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/label-position$"
+   },
+   "role": "big_number",
+   "look_kind": "preset",
+   "look": [
+    "place.variant"
+   ],
+   "options": {
+    "under": {
+     "place.variant": "label_under"
+    },
+    "above": {
+     "place.variant": "label_above"
+    },
+    "beside": {
+     "place.variant": "label_beside"
+    }
+   },
+   "old_writes": {
+    "under": {
+     "props.dyn.highlight_style.label_position": "under"
+    },
+    "above": {
+     "props.dyn.highlight_style.label_position": "above"
+    },
+    "beside": {
+     "props.dyn.highlight_style.label_position": "beside"
+    }
+   }
+  },
+  {
+   "items": [
+    "B242"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/tiles-per-row$"
+   },
+   "role": "highlight",
+   "look_kind": "value",
+   "look": [
+    "place.columns"
+   ]
+  },
+  {
+   "items": [
+    "B243"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/inside-a-tile$"
+   },
+   "role": "helper_text",
+   "look_kind": "preset",
+   "look": [
+    "place.variant"
+   ],
+   "options": {
+    "value_over_label": {
+     "place.variant": "value_over_label"
+    },
+    "label_above_value_icon": {
+     "place.variant": "label_above_value_icon"
+    }
+   }
+  },
+  {
+   "items": [
+    "B282"
+   ],
+   "match": {
+    "control": "^part-legal\\/style\\/links$"
+   },
+   "role": "link",
+   "look_kind": "preset",
+   "look": [
+    "text.colour"
+   ],
+   "options": {
+    "brand_primary": {
+     "text.colour": "brand_primary"
+    }
+   }
+  },
+  {
+   "items": [
+    "B283"
+   ],
+   "match": {
+    "control": "^part-legal\\/style\\/link-colour$"
+   },
+   "role": "link",
+   "look_kind": "value",
+   "look": [
+    "text.colour"
+   ]
+  },
+  {
+   "items": [
+    "B284"
+   ],
+   "match": {
+    "control": "^part-legal\\/style\\/link-decoration$"
+   },
+   "role": "link",
+   "look_kind": "preset",
+   "look": [
+    "text.decoration"
+   ],
+   "options": {
+    "none": {
+     "text.decoration": "none"
+    }
+   }
+  },
+  {
+   "items": [
+    "B533"
+   ],
+   "match": {
+    "control": "^part-subheadline\\/style\\/look$"
+   },
+   "role": "sub_line",
+   "look_kind": "preset",
+   "look": [
+    "text.case",
+    "text.weight",
+    "text.letter_spacing",
+    "text.colour"
+   ],
+   "options": {
+    "plain": {},
+    "small_caps": {
+     "text.case": "small_caps",
+     "text.weight": 600,
+     "text.letter_spacing": "0.1em"
+    },
+    "strong": {
+     "text.colour": "text_primary",
+     "text.weight": 600
+    }
+   }
   }
  ]
 }

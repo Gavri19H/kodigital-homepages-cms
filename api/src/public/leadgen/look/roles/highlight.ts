@@ -37,5 +37,8 @@ export const role: RoleDef = {
     { part: "part-iconlist", selector: `${LIST_LINE} ${STRUCK}` },
     { part: "part-iconlist", selector: `${LIST_LINE} ${PLAIN_BOLD}` },
     { part: "part-iconlist", selector: `${LIST_LINE} ${UNDERLINED}` },
+    // The Highlight part's own box (dynamic/highlight/render.ts:73): its look and, on its tile row, the tiles per row.
+    { part: "part-highlight", selector: "figure.lg-dyn-highlight", only: ["place.variant"] },
+    { part: "part-highlight", selector: "figure.lg-dyn-highlight [data-hl-tile-row]", only: ["place.columns"] },
   ],
 };
