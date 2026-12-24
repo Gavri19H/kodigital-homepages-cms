@@ -926,6 +926,9 @@ const BOX_ROLES: readonly RoleId[] = [
   "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "input", "unit_switch",
   "info_card", "info_card_text", "group_box", "review_card",
 ];
+// X32: protect all of these as descendants, but a transparent row, column or label
+// contributes its own padding to a gap it sets unless the look paints a box.
+const DRAWN_BOX_ROLES = BOX_ROLES.filter(id => !["column", "progress_row", "footer_row", "field_label"].includes(id));
 /** X32 stops at an answer card's own compound. For padding resets inside a wrapper keep the full selectors:
  *  a bare last compound could be any button or span, and these selectors can themselves contain :has(). */
 function boxesOf(registry: ReadonlyMap<string, RoleDef>, padding = false): { box: string; open: string } {
@@ -1027,7 +1030,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   };
   // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
   // sets is part of the gap too, unless stored (its look rule wins).
-  const draws = BOX_ROLES.includes(def.id) || DRAW_KEYS.some(k => c.get(k) !== undefined);
+  const draws = DRAWN_BOX_ROLES.includes(def.id) || DRAW_KEYS.some(k => c.get(k) !== undefined);
   if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
   if (above) {
     if (firstInFlow) zero([`*:has(> ${firstInFlow})${visible}`], ["padding-top"]);
