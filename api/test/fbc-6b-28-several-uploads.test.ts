@@ -203,7 +203,7 @@ describe.skipIf(!hasSqlite)("C25 from the file dialog through the media library"
     expect(ui.onpick).toHaveBeenCalledOnce();
   });
 
-  it("accepts a drop on an ordinary picture box and keeps a single uploaded file unpicked", async () => {
+  it("accepts a drop on an ordinary picture box and takes a single uploaded file into it", async () => {
     const part = picture();
     Reflect.deleteProperty(part.props, "dyn");
     const ui = editor(part);
@@ -219,8 +219,9 @@ describe.skipIf(!hasSqlite)("C25 from the file dialog through the media library"
     expect(ui.replies[0]!.body).toMatchObject({ item: stored, url: "/media/" + stored!.storage_key });
     expect(ui.requests.filter(url => url === "/api/admin/media")).toHaveLength(1);
     ui.picker.querySelector("#lg-media-picker-close")!.click();
-    expect(ui.onpick).not.toHaveBeenCalled();
-    expect(ui.input.value).toBe("old/portrait");
+    // R7-194, S0-0076: one picture is taken into the setting the window was opened from; left unpicked, Save stored nothing.
+    expect(ui.onpick).toHaveBeenCalledTimes(1);
+    expect(ui.input.value).toBe(stored!.storage_key);
   });
 
   it.each(["Choose pictures…", "Upload"])("matches the four catalogue filenames on Picture answers from %s", async trigger => {
