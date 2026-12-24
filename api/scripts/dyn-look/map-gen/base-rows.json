@@ -1068,7 +1068,7 @@
 "part-line-chart/style/fill-start-colour":{"kind":"","owner":"S3","why":"Area gradient start colour: fill of a data mark with no role. Not mapped yet. Owner: P02."},
 "part-line-chart/style/fill-end-colour":{"kind":"","owner":"S3","why":"Area gradient end colour: fill of a data mark with no role. Not mapped yet. Owner: P02."},
 "part-line-chart/style/colour-changes-from-start-to-end":{"kind":"","owner":"S3","why":"Line gradient start→end colour: stroke of a data mark with no role. Not mapped yet. Owner: P02."},
-"part-line-chart/style/start-colour":{"kind":"look","owner":"S3"},
+"part-line-chart/style/start-colour":{"kind":"","owner":"S3","why":"Colour of the line at its start: data-mark colour with no role. Was mapped to the whole drawing's line colour, which a line that changes colour does not read. Owner: S0 (order 20)."},
 "part-line-chart/style/end-colour":{"kind":"","owner":"S3","why":"Colour of the last point/goal line: data-mark colour with no role. Not mapped yet. Owner: P02."},
 "part-line-chart/style/middle-colour":{"kind":"","owner":"S3","why":"Middle stop of the line gradient: data-mark colour with no role. Not mapped yet. Owner: P02."},
 "part-line-chart/style/end-marker-colour":{"kind":"","owner":"S3","why":"Colour of the last point marker: data-mark colour with no role. Not mapped yet. Owner: P02."},

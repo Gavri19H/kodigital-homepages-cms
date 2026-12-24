@@ -769,6 +769,16 @@
   "run": "github-51587088967",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
+ "part-line-chart/style/running-value-size": {
+  "hash": "f0a56e5b056105c313a07eaed40cd2ebd8a5e070f2897baacb2ae3b0f5d8cec6",
+  "run": "github-0",
+  "why": "it is the size of the running value alone, and a look would size every word of the chart"
+ },
+ "part-line-chart/style/start-colour": {
+  "hash": "306395155f521cf8912d4179a4299dfb3591c9b6ad235667a7df767d2c66d456",
+  "run": "github-0",
+  "why": "it is the colour of the line at its start, and a look can only name the colour of the whole drawing"
+ },
  "part-loading-steps/animation/bars-fill": {
   "hash": "5febd88eb05bbfefc6b69bb509a1600911ae9a949b0508580a01ee35f91f2530",
   "run": "github-51587088967",
