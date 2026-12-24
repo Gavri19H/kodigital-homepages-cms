@@ -175,7 +175,46 @@ registerInspectorWidget({
         });
       });
     }
+    // Which steps the page draws (inpage-progress/client/pack.ts renderPart): the part's own names, else the funnel's progress sections, else
+    // the funnel's screens, but those only when the part has one of these settings. With none of them the steps are not drawn at all.
+    function drawsScreens(record) {
+      return readPath(record, 'props.look') === 'filled_circles' || ['props.current_step_from', 'props.current', 'props.labels', 'props.size',
+        'design_overrides.featureColor', 'props.dyn.steps', 'props.dyn.limit'].some(function (path) { return readPath(record, path) != null; });
+    }
+    function stepsNote(slot, ctx) {
+      var panel = slot.closest('[data-insp-entry]'), rows = null, asked = panel.p12Steps = {};
+      function paint() {
+        if (panel.p12Steps !== asked) return;
+        var part = typeof selectedNode === 'function' && selectedNode(), draft = part && api.collect(part).record, without = [];
+        if (draft && draft.type === 'InPageProgress' && !(readPath(draft, 'props.step_names') || []).length) without = (rows || []).filter(function (row) {
+          var map = row.data.settings && row.data.settings.sections && row.data.settings.sections.segments;
+          return !(map && map.length);
+        });
+        var where = rows && rows.length > 1 ? without.map(function (row) { return row.q.name; }).join(', ') + ' has' : 'this funnel has';
+        var text = !without.length ? '' : drawsScreens(draft) ? 'Its steps are the screens: ' + where + ' no progress sections.' : 'Not shown: ' + where + ' no progress sections.';
+        ['content/current-step', 'animation/steps-down-the-page-appear'].forEach(function (name) {
+          var field = panel.querySelector('[data-insp-control="part-in-page-progress/' + name + '"]'), note = field && field.querySelector('[data-p12-steps-note]');
+          if (!field) return;
+          if (!text) { if (note) note.parentNode.removeChild(note); return; }
+          if (!note) { note = element('p', field); note.className = 'form-help'; note.setAttribute('data-p12-steps-note', ''); note.setAttribute('role', 'status'); }
+          if (note.textContent !== text) note.textContent = text;
+        });
+      }
+      function later() { Promise.resolve().then(paint); }
+      if (!panel.p12StepsBound) {
+        panel.p12StepsBound = true;
+        ['click', 'input', 'change'].forEach(function (type) { panel.addEventListener(type, function () { if (panel.p12StepsPaint) panel.p12StepsPaint(); }); });
+      }
+      panel.p12StepsPaint = later;
+      later(); // another part was picked: what stood here goes at once
+      if (typeof fetch !== 'function') return;
+      // A funnel that could not be read says nothing here; the lists beside it say so.
+      owners(slot, ctx).then(function (quotes) {
+        return Promise.all(quotes.map(function (q) { return progress(q).then(function (data) { return { q: q, data: data }; }); }));
+      }).then(function (all) { if (panel.p12Steps === asked) { rows = all; paint(); } }).catch(function () {});
+    }
     function source(record, slot, ctx) {
+      stepsNote(slot, ctx);
       var names = ['A fixed step', 'From where the visitor is', 'From a value'];
       var ids = ['fixed', 'screens', 'value'];
       var stored = readPath(record, 'props.current_step_from') || 'screens';
