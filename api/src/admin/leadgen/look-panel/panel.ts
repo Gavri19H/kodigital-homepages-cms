@@ -39,6 +39,34 @@ export function registerLookPanelMount(mount: LookPanelMount): void {
 export const LOOK_PANEL_OLDER_ENGINE_TEXT =
   "Looks are drawn only by the newer page engine. This funnel still runs on the older engine, so there is nothing to change here.";
 
+// Embedded on both hosts. The inspector's private saveOwners chain cannot take a look plan.
+// Start an idle page immediately and let the next Save plan even if its predecessor failed.
+export function pageSaves(inspector: any) {
+  let tail: Promise<unknown> | undefined;
+  async function enqueue<T>(save: () => Promise<T>) {
+    const result = tail ? tail.then(save, save) : save();
+    tail = result;
+    try { return await result; }
+    finally { if (tail === result) tail = undefined; }
+  }
+  // Bound each fetch including its response body. A late plan must never start a write.
+  async function request<T>(send: (signal?: AbortSignal) => Promise<T>) {
+    if (typeof setTimeout !== "function") return send();
+    const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("The request timed out. Try again."));
+        controller?.abort();
+      }, 20_000);
+    });
+    try { return await Promise.race([send(controller?.signal), timeout]); }
+    finally { if (typeof clearTimeout === "function") clearTimeout(timer!); }
+  }
+  const saves = { enqueue, request };
+  return (inspector.lookSaves ??= saves) as typeof saves;
+}
+
 /** Both panels use the labels from the model the person edited, even on a 400 without a model. */
 export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: string; reason: string; held?: boolean }[]; requests?: unknown[] },
   changes: Record<string, unknown>) {
@@ -70,6 +98,19 @@ export function lookPanelScript(): string {
   var section = document.querySelector('[data-insp-entry="part-defaults"] [data-insp-tab="Answers"]');
   // Feature check: a page (or a test's small DOM) without these draws no panel and is left exactly as it was.
   if (!inspector || !section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
+  var saves = ${embedFn(pageSaves)}(inspector);
+  // Let saveOwners snapshot the header fields on press. The provider then reads, plans and writes
+  // from inside the same queue as the elements, keeping later edits in the inspector's draft.
+  var records = inspector.records;
+  if (records) inspector.records = function (name, provider, saved) {
+    if (name !== 'theme' && name !== 'funnel-theme') return records.apply(inspector, arguments);
+    var queued = Object.assign({}, provider, { write: function (record, paths) {
+      return saves.enqueue(function () {
+        return saves.request(function (signal) { return provider.write(record, paths, signal); });
+      });
+    } });
+    return records.call(inspector, name, queued, saved);
+  };
   var lookTabs = ${embedFn(lookTabs)};
   var refusals = ${embedFn(lookRefusals)};
   var lookKinds = ${kindsSource().replace(/<\/script/gi, "<\\/script")};
@@ -119,20 +160,18 @@ export function lookPanelScript(): string {
       return !name || reason.toLowerCase().indexOf(name.toLowerCase()) >= 0 ? reason : name + ': ' + reason;
     }).join(' ') || error.message;
   }
-  function call(method, url, body) {
-    return fetch(url, { method: method, credentials: 'same-origin',
-      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (reply) { return read(reply, body.changes); });
+  function call(method, url, body, headers) {
+    return saves.request(function (signal) {
+      return fetch(url, { method: method, credentials: 'same-origin', signal: signal,
+        headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json' }, headers || {}),
+        body: JSON.stringify(body) }).then(function (reply) { return read(reply, body.changes); });
+    });
   }
   var ctx = null;
   function plan(body) { return call('POST', api + '/looks/plan', Object.assign({ scope: ctx.scope, targetId: ctx.targetId }, body)); }
   function sendAll(requests) {
     return requests.reduce(function (chain, r) {
-      return chain.then(function () {
-        return fetch(r.url, { method: r.method, credentials: 'same-origin',
-          headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json' }, r.headers || {}),
-          body: JSON.stringify(r.body) }).then(read);
-      });
+      return chain.then(function () { return call(r.method, r.url, r.body, r.headers); });
     }, Promise.resolve());
   }
   function kind(k) {
@@ -183,12 +222,14 @@ export function lookPanelScript(): string {
       pending = {};
       saving = save.disabled = true;
       status.textContent = 'Saving…';
-      plan({ role: k.role, changes: changes }).then(function (reply) {
-        var refused = refusals(model, reply, changes);
-        return sendAll(reply.requests || []).then(function () {
-          if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
-          pending = Object.assign(refused.pending, pending);
-          status.textContent = refused.message;
+      saves.enqueue(function () {
+        return plan({ role: k.role, changes: changes }).then(function (reply) {
+          var refused = refusals(model, reply, changes);
+          return sendAll(reply.requests || []).then(function () {
+            if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
+            pending = Object.assign(refused.pending, pending);
+            status.textContent = refused.message;
+          });
         });
       }).catch(function (error) {
         pending = Object.assign(changes, pending);

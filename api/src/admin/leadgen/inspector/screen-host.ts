@@ -167,20 +167,31 @@ export function screenHostScript(inStudio: boolean): string {
   });
   var save = document.querySelector('[data-insp-host-save]');
   var status = document.querySelector('[data-insp-host-status]');
-  function paintSave() { if (save) save.disabled = !(inspector.canSave && inspector.canSave()); }
+  var saving = null;
+  function paintSave() { if (save) save.disabled = !!saving || !(inspector.canSave && inspector.canSave()); }
   if (inspector.on) inspector.on('changes', paintSave);
   inspector.hostSave = function () {
-    if (status) status.hidden = true;
-    return inspector.saveOwners().then(function (report) {
+    if (saving) return saving;
+    var saves = inspector.lookSaves;
+    if (status) {
+      status.hidden = !saves;
+      if (saves) status.textContent = 'Saving…';
+    }
+    var result = inspector.saveOwners().then(function (report) {
       if (status) {
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
-        status.hidden = false;
+        status.hidden = !!(saves && !report.failed.length && inspector.canSave());
+        if (status.hidden) status.textContent = '';
       }
-      paintSave();
       return report;
+    }).finally(function () {
+      saving = null;
+      paintSave();
     });
+    if (saves) { saving = result; paintSave(); }
+    return result;
   };
   if (save) save.addEventListener('click', function () { inspector.hostSave(); });
   var requested = window.location && window.location.search && typeof URLSearchParams !== 'undefined'
@@ -232,10 +243,10 @@ export function savedThemeProviderScript(themeId: string): string {
   }
   inspector.records('theme', {
     label: 'Theme', why: 'Loading the theme…', read: read,
-    write: function (record, paths) {
+    write: function (record, paths, signal) {
       if (!paths.length) return;
       return Promise.resolve(read()).then(function (before) {
-        return request({ method: 'PATCH', body: JSON.stringify(patchBody(record, before, paths)) });
+        return request({ method: 'PATCH', signal: signal, body: JSON.stringify(patchBody(record, before, paths)) });
       }).then(function (body) { loaded = body && body.item ? body.item : loaded; });
     }
   });

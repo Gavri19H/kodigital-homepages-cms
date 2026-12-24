@@ -10,7 +10,7 @@ import { hereTabs } from "./here-panel";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
-import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookRefusals } from "../look-panel/panel";
+import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookRefusals, pageSaves } from "../look-panel/panel";
 import type { LookPanelRole } from "../look-panel/model";
 import { LOOK_SHAPE } from "../../../public/leadgen/look/shape";
 import { copyLookPanel } from "./copy-panel";
@@ -63,9 +63,11 @@ const drawnByKind = Object.fromEntries(MAP_ROWS.filter(r => r.role_by_node).map(
 
 function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
   roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
-  older: string, noFunnel: string, drawn: typeof drawnByKind, kinds?: unknown) {
+  saves: ReturnType<typeof pageSaves>, older: string, noFunnel: string, drawn: typeof drawnByKind, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
+  // Selection replaces the panel. Keep only submitted edits until acknowledged, including any refused keys.
+  const pending = new Map<string, { changes: Record<string, unknown>; message: string; saving?: Promise<void> }>();
   let generation = 0;
   function add(parent: any, tag: string, text = "") {
     const node = root.ownerDocument.createElement(tag);
@@ -73,13 +75,15 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     return parent.appendChild(node);
   }
   async function call(url: string, method: string, body: unknown, headers?: Record<string, string>) {
-    const res = await win.fetch(url, { method, credentials: "same-origin", body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json", ...headers } });
-    if (res.ok && method === "PATCH") return;
-    const data = await res.json().catch(() => null);
-    if (method === "POST" && res.status === 400 && data?.refused?.length) return { refused: data.refused };
-    if (!res.ok) throw new Error(data?.error || "Request failed (HTTP " + res.status + ").");
-    return data;
+    return saves.request(async signal => {
+      const res = await win.fetch(url, { method, signal, credentials: "same-origin", body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json", ...headers } });
+      if (res.ok && method === "PATCH") return;
+      const data = await res.json().catch(() => null);
+      if (method === "POST" && res.status === 400 && data?.refused?.length) return { refused: data.refused };
+      if (!res.ok) throw new Error(data?.error || "Request failed (HTTP " + res.status + ").");
+      return data;
+    });
   }
   function select() {
     const turn = ++generation;
@@ -125,6 +129,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const text = drawn[entry];
     picker.value = text ? text.kinds[props.role || "heading"] || text.role
       : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
+    const keyFor = (role: string) => JSON.stringify([targetId, partType, selected.question_id || selected.id || partIndex, role]);
+    const unfinished = choices.find(choice => pending.has(keyFor(choice.role)));
+    if (unfinished) picker.value = unfinished.role;
     const tabs = add(root, "fieldset");
     const save = add(root, "button", "Save");
     save.setAttribute("type", "button");
@@ -145,10 +152,21 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     }
     async function load() {
       save.disabled = picker.disabled = tabs.hidden = true;
+      const key = keyFor(picker.value);
+      const running = pending.get(key)?.saving;
+      if (running) {
+        status.textContent = "Saving…";
+        await running;
+        if (turn !== generation) return;
+      }
       status.textContent = "Loading…";
       const data = await plan();
       if (turn !== generation) return;
-      changes = {};
+      const retry = pending.get(key);
+      changes = retry?.changes || {};
+      for (const [name, value] of Object.entries(changes)) {
+        if (value === null) delete data.values[name]; else data.values[name] = value;
+      }
       model = data.model;
       draw(tabs, {
         role: picker.value, model, kinds,
@@ -165,15 +183,20 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         },
       }, shell);
       picker.disabled = tabs.hidden = false;
-      status.textContent = "";
+      save.disabled = !retry;
+      status.textContent = retry?.message || "";
     }
     function fail(error: Error) { status.textContent = error.message; }
     picker.addEventListener("change", () => load().catch(fail));
-    save.addEventListener("click", async () => {
+    save.addEventListener("click", () => {
       if (turn !== generation || save.disabled || !Object.keys(changes).length) return;
       showReminder = false;
       save.disabled = picker.disabled = tabs.disabled = true;
       status.textContent = "Saving…";
+      const key = keyFor(picker.value);
+      pending.set(key, { changes, message: "", saving: saves.enqueue(() => submit(key)) });
+    });
+    async function submit(key: string) {
       try {
         const reply = await plan(changes);
         const refused = refusals(model, reply, changes);
@@ -186,17 +209,21 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             throw new Error("The part order has changed. Reload the section before editing its look.");
           await call(req.url, req.method, req.body, req.headers);
         }
-        if (turn !== generation) return;
         if (refused) {
           changes = refused.pending;
+          pending.set(key, { changes, message: refused.message });
           save.disabled = picker.disabled = false;
-        } else await load();
+        } else {
+          pending.delete(key);
+          if (turn === generation) await load();
+        }
         status.textContent = (refused ? refused.message : "Saved.") + " Reload the section to refresh the canvas.";
       } catch (error) {
         fail(error as Error);
-        if (!tabs.hidden) save.disabled = picker.disabled = false;
+        pending.set(key, { changes, message: status.textContent });
+        save.disabled = picker.disabled = tabs.hidden = false;
       } finally { tabs.disabled = false; }
-    });
+    }
     save.disabled = picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
       if (turn !== generation) return;
@@ -221,6 +248,6 @@ export const differentHereModule = {
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
       ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
-      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${kindsSource()});
+      ${embedFn(pageSaves)}(window.__LG_INSPECTOR__), ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${kindsSource()});
   } });`,
 } as const;

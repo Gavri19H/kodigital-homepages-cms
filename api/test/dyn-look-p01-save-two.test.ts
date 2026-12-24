@@ -1,6 +1,7 @@
 // P01-SAVE-TWO. A second Save must keep the first one's accepted changes.
 // Run the served scripts over mini-dom and let the admin routes do every read, merge and write.
 import { runInNewContext } from "node:vm";
+import { vi } from "vitest";
 import { describe, expect, it, onTestFinished } from "vitest";
 import admin from "../src/admin/router";
 import { screenHostScript } from "../src/admin/leadgen/inspector/screen-host";
@@ -344,5 +345,183 @@ it.each(cases)("Different here: %s", async scenario => {
       again.verify(refused || partial ? border : corners, refused || partial ? 99 : 8, false);
     }
   }
+  p.check(kept, {}, expected);
+});
+
+describe.each(["theme", "funnel"] as const)("%s Save order", scope => {
+  it("one press starts the plan immediately, writes once and reads back once", async () => {
+    const p = await fixture(scope, "two");
+    const send = p.fetch, calls: string[] = [];
+    p.fetch = (url, init = {}) => {
+      const body = JSON.parse(String(init.body));
+      calls.push(url.endsWith("/looks/plan") ? body.changes ? "plan" : "read" : init.method + " " + url);
+      return send(url, init);
+    };
+    const card = await (await panel(p, scope)).open("answer_card");
+    calls.length = 0;
+    card.edit(corners, 8);
+    card.press();
+    expect(calls).toEqual(["plan"]);
+    await p.finish();
+    const write = scope === "theme" ? "PATCH /api/admin/leadgen/themes/sample" : "PUT /api/admin/leadgen/funnels/" + FUNNEL + "/theme";
+    expect(calls).toEqual(["plan", write, "read"]);
+    card.verify(corners, 8);
+    p.check({ ...kept, answer_card: { ...kept.answer_card, [corners]: 8 } });
+  });
+
+  it("a fresh edit of the same element after Save submits only the second change", async () => {
+    const p = await fixture(scope, "two");
+    const card = await (await panel(p, scope)).open("answer_card");
+    card.edit(corners, 8);
+    card.press();
+    await p.finish();
+    card.verify(corners, 8);
+    card.edit(border, 3);
+    card.press();
+    await p.settle();
+    expect(p.plans).toEqual([{ [corners]: 8 }, { [border]: 3 }]);
+    card.verify(corners, 8);
+    card.verify(border, 3);
+    p.check({ ...kept, answer_card: { ...kept.answer_card, [corners]: 8, [border]: 3 } });
+  });
+
+  it("typing while the second Save waits leaves the later number ready for another Save", async () => {
+    const p = await fixture(scope, "two");
+    const { open } = await panel(p, scope);
+    const card = await open("answer_card"), button = await open("button");
+    card.edit(corners, 8);
+    card.press();
+    await p.settle();
+    button.edit(corners, 12);
+    button.press();
+    button.edit(corners, 16);
+    await p.settle();
+    expect.soft(p.plans).toEqual([{ [corners]: 8 }]);
+    await p.finish();
+    const both = { ...kept, answer_card: { ...kept.answer_card, [corners]: 8 }, button: { [corners]: 12 } };
+    p.check(both);
+    button.verify(corners, 16, false);
+    button.press();
+    await p.settle();
+    button.verify(corners, 16);
+    p.check({ ...both, button: { [corners]: 16 } });
+  });
+});
+
+it.each(["plan", "write", "read"] as const)("a missing %s reply releases the next Save at the request deadline", async stage => {
+  const p = await fixture("theme", "two");
+  await p.finish();
+  const send = p.fetch;
+  let saving = false, stalled = false;
+  p.fetch = (url, init = {}) => {
+    const step = init.method === "PATCH" ? "write" : JSON.parse(String(init.body)).changes ? "plan" : "read";
+    if (saving && !stalled && step === stage) {
+      stalled = true;
+      return new Promise<Response>(() => {});
+    }
+    return send(url, init);
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  async function settle<T>(work: Promise<T>) {
+    await vi.advanceTimersByTimeAsync(50);
+    return work;
+  }
+  const { open } = await settle(panel(p, "theme"));
+  const card = await settle(open("answer_card")), button = await settle(open("button"));
+  saving = true;
+  card.edit(corners, 8);
+  card.press();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(stalled).toBe(true);
+  button.edit(corners, 12);
+  button.press();
+  await vi.advanceTimersByTimeAsync(19_899);
+  expect(card.status()).toBe("Saving…");
+  expect(button.status()).toBe("Saving…");
+  expect(p.plans).not.toContainEqual({ [corners]: 12 });
+  await vi.advanceTimersByTimeAsync(101);
+  card.verify(corners, 8, false);
+  expect(card.status()).toMatch(/time/i);
+  button.verify(corners, 12);
+  const expected: Looks = { ...kept, button: { [corners]: 12 } };
+  if (stage === "read") expected.answer_card = { ...kept.answer_card, [corners]: 8 };
+  p.check(expected);
+});
+
+it("the waiting header saves the pressed value and keeps a later edit for the next press", async () => {
+  const p = await fixture("theme", "two");
+  const { open, document } = await panel(p, "theme", true);
+  const card = await open("answer_card");
+  const padding = document.querySelector('[data-insp-control="part-defaults/buttons/exact-sizes/padding"] input')!;
+  const save = document.querySelector("[data-insp-host-save]")!;
+  const status = document.querySelector("[data-insp-host-status]")!;
+  card.edit(corners, 8);
+  card.press();
+  await p.settle();
+  change(padding, 19);
+  save.click();
+  expect(save.disabled).toBe(true);
+  expect(status.textContent).toBe("Saving…");
+  await p.settle();
+  expect(p.writes).toHaveLength(1);
+  change(padding, 21);
+  await p.finish();
+  const both = { ...kept, answer_card: { ...kept.answer_card, [corners]: 8 } };
+  p.check(both, { button_defaults: { padding_px: 19 } });
+  expect(padding.value).toBe("21");
+  expect(save.disabled).toBe(false);
+  expect(status.textContent).not.toBe("Saved.");
+  save.click();
+  await p.settle();
+  p.check(both, { button_defaults: { padding_px: 21 } });
+  expect(save.disabled).toBe(true);
+  expect(status.textContent).toBe("Saved.");
+});
+
+it("Different here: return during Save, correct only the refused value and keep both parts", async () => {
+  const p = await fixture("part", "partly refused");
+  const document = miniDocument("<div></div>");
+  useDocument(document);
+  const root = document.querySelector("div")!;
+  let index = 0;
+  let select!: () => void;
+  const studio = {
+    selected: () => p.original.components[index],
+    state: () => ({ public_id: SEC.a, content: p.original }),
+    on(event: string, fn: () => void) { if (event === "select") select = fn; },
+  };
+  const host = { funnelContext: async () => ({ public_id: FUNNEL }),
+    module(_key: string, impl: { mount(root: MiniNode, studio: unknown): void }) { impl.mount(root, studio); } };
+  runInNewContext(differentHereModule.script, { window: { fetch: p.fetch, __LG_INSPECTOR__: host }, console, setTimeout, clearTimeout });
+  await p.settle();
+  const first = controls(root);
+  first.edit(corners, 8);
+  first.edit(border, 99);
+  first.press();
+  await p.settle();
+  index = 1;
+  select();
+  await p.settle();
+  const second = controls(root);
+  second.edit(corners, 12);
+  second.press();
+  index = 0;
+  select();
+  await p.settle();
+  const again = controls(root);
+  expect(again.status()).toBe("Saving…");
+  expect(again.save.disabled).toBe(true);
+  await p.finish();
+  again.verify(corners, 8, false);
+  again.verify(border, 99, false);
+  again.edit(border, 3);
+  again.press();
+  await p.settle();
+  again.verify(border, 3);
+  expect(p.plans).toEqual([{ [corners]: 8, [border]: 99 }, { [corners]: 12 }, { [border]: 3 }]);
+  const expected = structuredClone(p.original);
+  expected.components[0].look = { headline: { [corners]: 8, [border]: 3 } };
+  expected.components[1].look = { headline: { [corners]: 12 } };
   p.check(kept, {}, expected);
 });
