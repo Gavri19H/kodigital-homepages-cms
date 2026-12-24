@@ -1591,8 +1591,6 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       });
       twins.forEach(function (other) {
         session.state.touched.delete(other);
-        delete session.bindings[other];
-        delete inputSessions[other];
         if (session === primary && lastCollected) lastCollected.touched.delete(other);
       });
       if (twins.length) {
@@ -1602,7 +1600,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           if (error && error.name === 'InspectorSaveError') return;
           throw error;
         }
-        twins.forEach(function (other) { showField(other, session, edited); });
+        // Only now: without its binding a row takes no pick until it is shown again.
+        twins.forEach(function (other) {
+          delete session.bindings[other];
+          delete inputSessions[other];
+          showField(other, session, edited);
+        });
       }
       return;
     }

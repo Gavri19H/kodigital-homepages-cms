@@ -35,3 +35,47 @@ it("Highlight: Width and Width in its row are one value", () => {
   expect(ui.pressed(inRow)).toEqual(["Large"]);
   expect(ui.collect().record.layout).toEqual({ width: "l" });
 });
+
+/** Another setting of the part that is still being filled in: reading it fails until `done`. */
+function halfFilled(ui: ReturnType<typeof open>, control: string) {
+  ui.pick(control, "Small");
+  const slot = ui.field(control).querySelector("[data-insp-widget-slot]")! as unknown as { m04Value: unknown }, value = slot.m04Value;
+  Object.defineProperty(slot, "m04Value", { configurable: true, get() { throw new Error("Finish this setting first."); }, set() {} });
+  return () => { Object.defineProperty(slot, "m04Value", { configurable: true, writable: true, value }); };
+}
+
+it("Highlight: both rows still take a pick while a neighbour is half filled in, and Save writes the last one", () => {
+  const ui = open("part-highlight", { type: "BigNumber", question_id: "q_number", props: { value: "12" }, layout: { width: "m" } });
+  const done = halfFilled(ui, "style/more-placement/height");
+  ui.pick(width, "Small");
+  ui.pick(inRow, "Full");
+  ui.pick(width, "Large");
+  ui.pick(inRow, "Small");
+  expect(ui.pressed(inRow)).toEqual(["Small"]);
+  done();
+  expect(ui.collect().record.layout).toEqual({ width: "s" });
+  ui.pick(width, "Large");
+  expect(ui.pressed(inRow)).toEqual(["Large"]);
+  expect(ui.collect().record.layout).toEqual({ width: "l" });
+});
+
+it("Legal text: Links and Link colour are one value, also beside a half-filled setting", () => {
+  const links = "style/links", colour = "style/link-colour";
+  const ui = open("part-legal", { type: "LegalNote", question_id: "q_legal", props: { text: "Terms apply" } });
+  const own = () => (ui.collect().record.props.dyn as { legal?: { link_colour?: string } } | undefined)?.legal?.link_colour;
+  const choose = (value: string) => { const input = ui.field(colour).querySelector("select,[data-insp-input]")!; input.value = value; input.fire("change"); };
+  ui.pick(links, "Underlined, in brand colour");
+  expect(own()).toBe("brand_primary");
+  choose("accent");
+  expect(own()).toBe("accent");
+  expect(ui.pressed(links)).toEqual([]);
+  const done = halfFilled(ui, "style/more-placement/height");
+  ui.pick(links, "Underlined, in brand colour");
+  choose("error");
+  ui.pick(links, "Underlined");
+  done();
+  expect(own(), "back to the default in one row clears the one value").toBeUndefined();
+  choose("error");
+  expect(own()).toBe("error");
+  expect(ui.pressed(links)).toEqual([]);
+});
