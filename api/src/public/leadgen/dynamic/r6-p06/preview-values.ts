@@ -1,4 +1,7 @@
-import { overlayCss } from "../l3/compare-overlay";
+import { LG_DYN_PACKS } from "../packs.generated";
+
+// Empty where a test mocks the packs away.
+const compareSource = (LG_DYN_PACKS["l3-compare"]?.js ?? "").replace(/<\/script/gi, "<\\/script");
 
 // Both Studio canvases render static HTML. Play runs the normal comparison and table packs.
 export const valueCanvasScript = String.raw`
@@ -97,84 +100,52 @@ export const valueCanvasScript = String.raw`
         parent.appendChild(el);
         return el;
       }
-      function css() {
-        if (doc.getElementById('lg-p06-compare-preview-css')) return;
-        var style = add(doc.head, 'style', 'id', 'lg-p06-compare-preview-css');
-        style.textContent = '[data-p06-compare-preview]{position:relative;display:grid;max-width:100%;overflow:hidden;border-radius:inherit}' +
-          '[data-p06-compare-preview]>img{width:100%;height:100%;object-fit:cover;min-width:0}' +
-          '[data-p06-compare-preview=slider]>img{grid-area:1/1}' +
-          '[data-p06-compare-preview=side_by_side]{grid-template-columns:repeat(2,minmax(0,1fr))}' +
-          '[data-p06-compare-preview] [data-lg-compare-label]{position:absolute;top:.5em;max-width:45%;display:grid;padding:.2em .35em;color:white;background:rgba(0,0,0,.55);overflow-wrap:anywhere}' +
-          '[data-lg-compare-label=left]{left:.4em}[data-lg-compare-label=right]{right:.4em;text-align:end}' +
-          '[data-p06-compare-preview] [data-lg-compare-chips]{position:absolute;bottom:.5em;max-width:45%;display:flex;flex-wrap:wrap;gap:.2em}' +
-          '[data-lg-compare-chips=left]{left:.4em}[data-lg-compare-chips=right]{right:.4em;justify-content:flex-end}' +
-          '[data-lg-compare-chips]>span{background:var(--lg-dyn-role-card_background,#fff);border-radius:1em;padding:.15em .45em;overflow-wrap:anywhere}' +
-          '[data-lg-compare-rows]{display:grid;gap:.5em;padding:0;list-style:none}' +
-          '[data-lg-compare-rows]>li{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25em .75em;text-align:start;overflow-wrap:anywhere}' +
-          '[data-lg-compare-rows]>li>strong{grid-column:1/-1}[data-lg-compare-value=right]{justify-self:end;text-align:end}' +
-          '[data-lg-compare-value][role=img]:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.15em;width:min(100%,5em)}' +
-          '[data-lg-compare-value]>i{height:.4em;border-radius:1em;background:var(--lg-dyn-role-border,#bbb)}' +
-          '[data-lg-compare-value]>[data-filled=true]{background:var(--lg-dyn-role-brand_primary,currentColor)}' + ${JSON.stringify(overlayCss)};
+      // The canvas draws the comparison with the visitor page's own script (one rule, no copy): both pictures, the handle with its
+      // colour and start, labels, chips and rows. Nothing moves or takes a press here: a press picks the part. The hint is for the page.
+      function compareHooks() {
+        if (doc.lgCompareHooks) return doc.lgCompareHooks;
+        var view = doc.defaultView, hooks = null;
+        var page = { __LG_DYN__: { vars: function () {}, register: function (lane, own) { hooks = own; } }, matchMedia: function () { return { matches: true }; } };
+        (function (window, document, getComputedStyle) {
+          ${compareSource}
+        })(page, doc, view && view.getComputedStyle ? view.getComputedStyle.bind(view) : function () { return { getPropertyValue: function () { return ''; } }; });
+        doc.lgCompareHooks = hooks;
+        return hooks;
       }
       function paintComparison(host, comparison) {
-        var custom = host.hasAttribute('data-lg-compare-custom');
-        if (!comparison || !comparison.right || !custom && !comparison.spans && !comparison.rows_under_pictures) return;
-        var left = host.querySelector('img.lg-image-block-img');
-        if (!left) return;
-        css();
-        var box = host.querySelector('[data-p06-compare-preview]');
+        if (!comparison || !comparison.right) return;
+        var box = host.querySelector('[data-lg-compare]');
         if (!box) {
-          box = add(host, 'div', 'data-p06-compare-preview', comparison.look || 'slider');
-          box.appendChild(left);
-          var right = add(box, 'img', 'alt', '');
-          right.setAttribute('src', '/media/' + comparison.right);
-          right.setAttribute('loading', 'lazy');
-          if (comparison.look !== 'side_by_side') {
-            right.style.clipPath = 'inset(0 0 0 ' + (comparison.start === undefined ? 50 : comparison.start) + '%)';
-          }
-          if (custom && comparison.gradient) add(box, 'div', 'data-p06-compare-shade');
-          if (custom && comparison.look !== 'side_by_side') {
-            var handle = add(box, 'div', 'data-p06-compare-handle');
-            handle.style.left = (comparison.start === undefined ? 50 : comparison.start) + '%';
-          }
-          if (comparison.shape && !comparison.height_px) box.style.aspectRatio = { square: '1 / 1', '4_3': '4 / 3', tall_3_4: '3 / 4' }[comparison.shape];
+          var hooks = compareHooks();
+          if (hooks) hooks.decorateComponent({ dyn: { compare: comparison } }, host);
+          box = host.querySelector('[data-lg-compare]');
+          if (!box) return;
+          box.setAttribute('data-p06-compare-preview', comparison.look || 'slider');
+          box.style.pointerEvents = 'none';
+          var handle = box.querySelector('[data-lg-compare-handle]');
+          if (handle) handle.removeAttribute('tabindex');
         }
+        // Then the values of a sample visitor go into the same lines.
         var spans = comparison.spans || {};
-        Array.from(box.querySelectorAll('[data-lg-compare-label], [data-lg-compare-chips]')).forEach(function (label) { label.parentNode.removeChild(label); });
+        function line(el, raw) {
+          if (el) sampleText(raw, spans, function (text) { el.textContent = text; el.hidden = !text; });
+        }
+        function lines(el, texts) {
+          texts.forEach(function (raw, i) { line(el && el.children[i], raw); });
+        }
+        var typed = comparison.label_size_px || comparison.caption_size_px || comparison.label_weight || comparison.caption_weight;
         ['left', 'right'].forEach(function (side) {
-          var bottom = comparison.chip_position === 'bottom' && comparison.look !== 'side_by_side';
-          var values = bottom ? (side === 'left' ? (comparison.left_chips || []).concat(comparison.right_chips || []) : []) : comparison[side + '_chips'];
-          if (values && values.length) {
-            var chips = add(box, 'div', 'data-lg-compare-chips', bottom ? 'bottom' : side);
-            values.forEach(function (raw) {
-              var chip = add(chips, 'span');
-              sampleText(raw, spans, function (value) { chip.textContent = value; });
-            });
-          }
-          if (!comparison[side + '_label'] && !comparison[side + '_caption']) return;
-          var label = add(box, 'div', 'data-lg-compare-label', side);
-          var typed = comparison.label_size_px || comparison.caption_size_px || comparison.label_weight || comparison.caption_weight;
-          (typed ? ['label', 'caption'] : ['caption', 'label']).forEach(function (key, i) {
-            if (custom && !comparison[side + '_' + key]) return;
-            var line = add(label, i === 0 ? 'small' : 'strong');
-            sampleText(comparison[side + '_' + key], spans, function (text) { line.textContent = text; });
-          });
+          lines(box.querySelector('[data-lg-compare-label=' + side + ']'), (typed ? ['label', 'caption'] : ['caption', 'label'])
+            .map(function (key) { return comparison[side + '_' + key]; }).filter(Boolean));
+          lines(box.querySelector('[data-lg-compare-chips=' + side + ']'), comparison[side + '_chips'] || []);
         });
-        var old = host.querySelector('[data-lg-compare-rows]');
-        if (old) old.parentNode.removeChild(old);
-        if (!comparison.rows_under_pictures || !comparison.rows_under_pictures.length) return;
-        var list = add(host, 'ul', 'data-lg-compare-rows');
-        comparison.rows_under_pictures.forEach(function (row) {
-          var li = add(list, 'li');
-          add(li, 'strong').textContent = row.label;
+        lines(box.querySelector('[data-lg-compare-chips=bottom]'), (comparison.left_chips || []).concat(comparison.right_chips || []));
+        var rows = host.querySelector('[data-lg-compare-rows]');
+        (rows && comparison.rows_under_pictures || []).forEach(function (row, r) {
           ['left', 'right'].forEach(function (side) {
-            var cell = add(li, 'span', 'data-lg-compare-value', side);
-            if (row.shown_as !== 'level_bars') {
-              sampleText(row[side], spans, function (text) { cell.textContent = text; });
-              return;
-            }
-            cell.setAttribute('role', 'img');
-            for (var i = 0; i < 5; i++) add(cell, 'i');
+            var cell = rows.children[r] && rows.children[r].querySelector('[data-lg-compare-value=' + side + ']');
+            if (!cell) return;
+            if (row.shown_as !== 'level_bars') { line(cell, row[side]); return; }
             sampleText(row[side], spans, function (text) {
               cell.hidden = !/^[0-5]$/.test(text.trim());
               cell.setAttribute('aria-label', text + ' out of 5');
