@@ -4611,5 +4611,5 @@ async function preparePatch(c: AdminContext, existing: LeadgenSectionRow, body: 
   const prepared = await prepareSave(c, merged, stored);
   if (!isRecord(read) || "errors" in prepared) return prepared;
   merged["content_json"] = read;
-  return { ...prepared, value: { ...prepared.value, content: read as typeof prepared.value.content, content_json: JSON.stringify(read) } };
+  return { ...prepared, value: { ...prepared.value, content: read as unknown as typeof prepared.value.content, content_json: JSON.stringify(read) } };
 }
