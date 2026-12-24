@@ -308,9 +308,33 @@ ${ENGINE_WAY_SCRIPT}
       if (editingCalc === variable) closeCalc();
       if (editingTimer === variable) timerEditor.hidden = true;
       vars.markDirty();
-      removedRows.set(item.getAttribute('data-l1-row'), revision);
+      removedRows.set(item.getAttribute('data-l1-row'), { at: revision, variable: variable });
       vars.refresh();
     });
+  }
+
+  // A removal the server refuses because the variable is in use: the row comes back where it stood, as it was when it was
+  // removed. Everything else that was changed stays. A new row that took its id in the meantime stays too.
+  function putBack(issues) {
+    var back = false;
+    issues.forEach(function (issue) {
+      var removed = issue.code === 'variable_in_use' && removedRows.get(issue.path);
+      if (!removed) return;
+      var kind = issue.path.indexOf('calc:') === 0 ? 'calcs' : 'timers';
+      var list = vars.settings[kind], saved = vars.data.settings[kind].map(function (row) { return row.id; });
+      function at(id) { return list.findIndex(function (row) { return row.id === id; }); }
+      if (at(removed.variable.id) !== -1) return;
+      // Behind the nearest row that stood before it and is still there.
+      var place = -1;
+      for (var i = saved.indexOf(removed.variable.id) - 1; i >= 0 && place === -1; i--) place = at(saved[i]);
+      list.splice(place + 1, 0, removed.variable);
+      removedRows.delete(issue.path);
+      back = true;
+    });
+    if (!back) return;
+    vars.refresh();
+    // Nothing else was changed: there is nothing left to save.
+    if (JSON.stringify(vars.settings) === JSON.stringify(vars.data.settings)) cleanRevision = revision;
   }
 
   function refresh(initial) {
@@ -610,8 +634,8 @@ ${ENGINE_WAY_SCRIPT}
     request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
-        removedRows.forEach(function (removedAt, ref) {
-          if (removedAt <= savingRevision) removedRows.delete(ref);
+        removedRows.forEach(function (removed, ref) {
+          if (removed.at <= savingRevision) removedRows.delete(ref);
         });
         vars.data.settings = submitted;
         cleanRevision = savingRevision;
@@ -619,7 +643,10 @@ ${ENGINE_WAY_SCRIPT}
         return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
-        if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
+        if (result.issues && result.issues.length) {
+          putBack(result.issues);
+          return result.issues.map(function (issue) { return issue.message; });
+        }
         // The server says why: a newer save, an older funnel in the way, or something else.
         way = engineWay(result);
         return [result.error || 'Could not save variables.'];

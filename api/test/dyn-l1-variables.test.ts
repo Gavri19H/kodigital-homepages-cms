@@ -204,17 +204,17 @@ it("refuses a removal in component text, the section headline, compound rules an
   expect(await (await request("GET")).json()).toMatchObject({ settings: saved });
 });
 
-it("reports an in-use sample by its question label for a text span and a rule using its storage field", async () => {
+// Ordered 24 December (R7-269): an emptied sample goes back to its default; the question that fills the text and the rule is still there.
+it("an emptied sample of an answer in use is saved and goes back to its default", async () => {
   await section("Schedule", { components: [dateQuestion()] });
   await section("Results", { components: [part("Start {{v:s1}}", "answer:start")],
     continue_visible_when: { when: "start_date", op: "eq", value: "2027-03-01" } });
   const saved = { ...empty, samples: { "answer:start": "2027-03-01" } };
   expect((await request("PUT", saved)).status).toBe(200);
-  const [message] = await rejection(empty);
-  expect(message).toContain("Start date is used in:");
-  expect(message).toContain("Results screen text");
-  expect(message).toContain("Results screen rule");
-  expect(await (await request("GET")).json()).toMatchObject({ settings: saved });
+  const cleared = await request("PUT", empty);
+  expect(cleared.status, await cleared.clone().text()).toBe(200);
+  const opened = await (await request("GET")).json() as { settings: { samples: object } };
+  expect(opened.settings.samples).not.toHaveProperty("answer:start");
 });
 
 it("finds the quote's saved routing, eligibility, page-slot and auction rules", async () => {
@@ -278,12 +278,26 @@ it("preserves the multi-choice sample type and uses its stored choice label", as
   expect(await (await request("GET")).json()).toMatchObject({ answers: [{ id: "answer:goals", multiChoice: true, example: "Run faster" }] });
 });
 
-it("protects a saved sample referenced by the question's storage-field alias in text and calculations", async () => {
+it("an emptied sample is saved too where text and a calculation use the question's storage field", async () => {
   await section("Schedule", { components: [dateQuestion(), part("Starts {{v:s1}}", "answer:start_date")] });
   const calc = { id: "c1", label: "Start reminder", tree: { var: "answer:start_date" } };
   const saved = { ...empty, samples: { "answer:start": "2027-03-01" }, calcs: [calc] };
   expect((await request("PUT", saved)).status).toBe(200);
-  expect(await rejection({ ...saved, samples: {} })).toEqual(["Start date is used in: Schedule screen text, Start reminder calculation"]);
+  expect((await request("PUT", { ...saved, samples: {} })).status).toBe(200);
+  expect(await (await request("GET")).json()).toMatchObject({ settings: { calcs: [calc], samples: {} } });
+});
+
+it("a ready-made variable's sample can be emptied while a text uses it", async () => {
+  await section("Results", { components: [part("Pay {{v:s1}}", "ready:price")] });
+  expect((await request("PUT", { ...empty, samples: { "ready:price": 5 } })).status).toBe(200);
+  expect((await request("PUT", empty)).status).toBe(200);
+});
+
+it("the sample of a question that is gone stays refused while a text still uses it", async () => {
+  await section("Results", { components: [part("Start {{v:s1}}", "answer:gone")] });
+  await db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+    .bind(quoteId, "variables", JSON.stringify({ ...empty, samples: { "answer:gone": "x" } })).run();
+  expect(await rejection(empty)).toEqual(["answer:gone is used in: Results screen text"]);
 });
 
 it("keeps hidden-typing sample values out of the picker, tab and calculation previews", async () => {

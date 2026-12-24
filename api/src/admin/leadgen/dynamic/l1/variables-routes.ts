@@ -193,33 +193,17 @@ async function checkRemovals(
     if (!removedInTab.has(ref)) removed.delete(ref);
   }
   for (const ref of Object.keys(previous.samples)) {
-    if (!Object.hasOwn(next.samples, ref) && !removed.has(ref)) removed.set(ref, remaining.get(ref) ?? ref);
+    if (!Object.hasOwn(next.samples, ref) && !remaining.has(ref) && !removed.has(ref)) removed.set(ref, ref);
   }
   const uses = new Map<string, Set<string>>();
-  const aliases = new Map<string, Set<string>>();
-  function linkNames(a: string, b: string) {
-    for (const [from, to] of [[a, b], [b, a]] as const) {
-      const refs = aliases.get(from) ?? new Set<string>();
-      refs.add(to);
-      aliases.set(from, refs);
-    }
-  }
   function note(ref: string, place: string) {
-    for (const candidate of [ref, ...(aliases.get(ref) ?? [])]) {
-      if (!removed.has(candidate)) continue;
-      const places = uses.get(candidate) ?? new Set<string>();
-      places.add(place);
-      uses.set(candidate, places);
-    }
+    if (!removed.has(ref)) return;
+    const places = uses.get(ref) ?? new Set<string>();
+    places.add(place);
+    uses.set(ref, places);
   }
-  let ruleAnswers = new Map<string, Set<string>>();
   function ruleUse(field: string, place: string) {
-    const ref = dynRuleVariable(field);
-    if (ref) note(ref, place);
-    else {
-      note(`answer:${field}`, place);
-      for (const answer of ruleAnswers.get(field) ?? []) note(answer, place);
-    }
+    note(dynRuleVariable(field) ?? `answer:${field}`, place);
   }
   if (removed.size || Object.keys(next.samples).some(ref => ref.startsWith("answer:"))) {
     const { quoteSections, questionSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
@@ -232,24 +216,13 @@ async function checkRemovals(
       // GET omitted this stored sample. Its absence from the draft isn't a removal.
       if (removed.delete(ref)) withheldSamples.add(ref);
     }
+    // An emptied sample goes back to its default. The answer or ready-made variable itself is still there for every text and rule
+    // that uses it; only the sample of a question that is gone leaves something behind that nothing fills any more.
+    const fields = new Set(questions.fields.map(({ internal_field }) => `answer:${internal_field}`)), readyMade = new Set(dynReadyVariables().map(variable => variable.id));
+    for (const ref of [...removed.keys()]) {
+      if (questions.answersByRef.has(ref) || fields.has(ref) || readyMade.has(ref)) removed.delete(ref);
+    }
     if (removed.size) {
-      ruleAnswers = questions.answerRefsByField;
-      for (const [field, refs] of ruleAnswers) {
-        const alias = `answer:${field}`;
-        if (questions.answersByRef.has(alias)) continue; // A picked name takes precedence over a storage field.
-        for (const ref of refs) linkNames(alias, ref);
-      }
-      for (const { internal_field, label } of questions.fields) {
-        const alias = `answer:${internal_field}`;
-        if (removed.has(alias)) removed.set(alias, label);
-      }
-      for (const { id: ref, label } of dynReadyVariables()) {
-        if (removed.has(ref)) removed.set(ref, label);
-      }
-      for (const [ref, { variable }] of questions.answersByRef) {
-        if (ref !== variable.id) linkNames(ref, variable.id);
-        if (removed.has(ref)) removed.set(ref, variable.label);
-      }
       await scanStoredUses(db, id, sections, note, ruleUse);
     }
   }
