@@ -162,7 +162,8 @@ describe.skipIf(!hasSqlite)("what is set under Different here is drawn in the ed
       expect(boxes).toHaveLength(2);
       expect(boxes[0]!.x).toBeGreaterThanOrEqual(0); expect(boxes[1]!.right).toBeLessThanOrEqual(width); expect(boxes[0]!.right).toBeLessThanOrEqual(boxes[1]!.x);
     }, TIMEOUT);
-    it.each([["nothing set", undefined], ["a border colour set", { input: { "box.border.colour": "#123456" } }]])("a value out of range marks the field the visitor sees, as on a Number without a switch, %s", async (_name, look) => {
+    it.each([["nothing set", undefined], ["a border colour set", { input: { "box.border.colour": "#123456" } }],
+      ["a border colour and its own for a wrong answer set", { input: { "box.border.colour": "#123456", "state.wrong.border_colour": "#ff0000" } }]])("a value out of range marks the field the visitor sees, as on a Number without a switch, %s", async (_name, look) => {
       const read = (node: Obj, field: string) => visit(node, width, async page => {
         await page.locator(`${field}:visible`).first().fill("7");
         await page.evaluate(() => (globalThis as any).p05Engine.next?.());
@@ -176,6 +177,7 @@ describe.skipIf(!hasSqlite)("what is set under Different here is drawn in the ed
       console.log("ERROR", width, _name, JSON.stringify({ want, got }));
       expect(want.invalid).toBe("true");
       expect(got).toEqual(want);
+      if (_name.includes("wrong")) expect(got.border).toBe("rgb(255, 0, 0)");
     }, TIMEOUT);
   });
 });
