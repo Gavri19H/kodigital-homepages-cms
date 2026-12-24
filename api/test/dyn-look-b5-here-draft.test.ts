@@ -126,6 +126,39 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     expect([stored(), headline()]).toEqual([31, "Kept words"]);
   }, 90_000);
 
+  // S0 4137: beside values already stored, twice and back, back to the theme, and a request that breaks.
+  it("beside stored values: twice, Undo, reload, Reset, a broken request; the neighbours stay", async () => {
+    await open();
+    const whole = editor.part(PART), others = { "text.weight": 700, "text.italic": true };
+    editor.setPart(PART, { ...whole, look: { [ROLE]: { ...others, [KEY]: 20 } } });
+    const look = () => editor.part(PART).look?.[ROLE], again = async () => { await editor.open(PART, width); await editor.tab("Style"); await ready(); };
+    await again();
+    expect(await box().inputValue()).toBe("20");
+    await type("25"); await expect.poll(saveOn).toBe(true);
+    await type("26"); await editor.page.waitForTimeout(500);
+    await editor.page.locator('[data-studio-act="undo"]').first().evaluate((el: any) => el.click());
+    await expect.poll(() => box().inputValue()).toBe("25");
+    await editor.save();
+    expect(look()).toEqual({ ...others, [KEY]: 25 });
+    await again();
+    expect(await box().inputValue()).toBe("25");
+    // A request that breaks: said, the value stays, Save is not locked, and the next Save takes it along.
+    await editor.page.route("**/looks/plan", route => route.abort());
+    await type("28");
+    await panel().locator("[data-look-status]").filter({ hasText: /\S/ }).waitFor();
+    await editor.page.locator("#lg-section-save").click();
+    await editor.page.locator("#lg-section-error").filter({ hasText: /^Different here: / }).waitFor();
+    expect([await box().inputValue(), await saveOn(), look()]).toEqual(["28", true, { ...others, [KEY]: 25 }]);
+    await editor.page.unroute("**/looks/plan");
+    await editor.save();
+    expect(look()).toEqual({ ...others, [KEY]: 28 });
+    await again();
+    await panel().locator(`[data-look-key="${KEY}"] [data-look-reset]`).first().evaluate((el: any) => el.click());
+    await expect.poll(saveOn).toBe(true);
+    await editor.save();
+    expect(look()).toEqual(others);
+  }, 120_000);
+
   it("Edit a copy asks the same: a refused value stops it, and no copy is made", async () => {
     // Only a section of a live funnel has the button.
     if (!editor.db.prepare("SELECT 1 FROM sites WHERE id = 'here-live'").get()) {
