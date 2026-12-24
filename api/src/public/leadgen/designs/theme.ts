@@ -783,10 +783,6 @@ interface InlinePicks {
   typography?: Partial<Pick<ThemeRecordTypography, "base_px" | "headline_px" | "headline_weight" | "line_height" | "small_labels">>;
 }
 
-export function hasInlinePicks(theme: ThemeJson): boolean {
-  return theme[INLINE_PICKS] !== undefined;
-}
-
 export interface ThemeJson {
   readonly [INLINE_PICKS]?: InlinePicks;
   version?: 1;
@@ -3315,24 +3311,6 @@ function recordBasePx(value: unknown): number {
     : THEME_RECORD_BASE_PX_DEFAULT;
 }
 
-// These paths are readable on an inline theme before they are writable. The inspector
-// and the storage routes use the same labels and refusal.
-export const INLINE_THEME_LABELS: Readonly<Record<string, string>> = {
-  "controls.button_size": "Size",
-  "controls.field_height": "Field height",
-  "controls.field_look": "Field look",
-  "controls.field_label": "Label",
-  "typography.headline_weight": "Heading weight",
-  "typography.base_px": "Body text size, exact",
-  "typography.headline_px": "Heading size, exact",
-  "typography.line_height": "Line height",
-  "typography.small_labels": "Small labels",
-};
-
-export function inlineThemeRefusal(path: string): string {
-  return `To set ${INLINE_THEME_LABELS[path]}, give this funnel a saved theme first (Themes tab).`;
-}
-
 const THEME_FIELD_DEFAULT_FIELDS = {
   min_height: "field_min_height", focus_role: "role", look: "field_look", label: "field_label",
 } satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>;
@@ -3343,69 +3321,12 @@ const SCALE_SPECS: Array<[key: string, values: readonly string[], label: string]
   ["radius", THEME_RADIUS_SCALES, "corner radius scale"],
   ["shadow", THEME_SHADOW_SCALES, "shadow level"],
 ];
-const SCALE_KEYS = new Set(SCALE_SPECS.map(([key]) => key));
-
-// Keep the strict validator as the only gate for the original vocabulary. Unknown
-// fields are discarded only for display. Invalid known values reach the strict
-// gate, including invalid new picks (which it already refuses by name).
-function inlineTheme(raw: unknown, draw: boolean): ThemeValidation {
-  if (!isRecord(raw) || "theme_id" in raw) return validateTheme(raw);
-  const base = { ...raw };
-  const picks: Record<string, Record<string, unknown>> = {};
-  const refused: Problem[] = [];
-  if (draw) {
-    for (const key of Object.keys(base)) if (!THEME_TOP_KEYS.has(key) && key !== "controls") delete base[key];
-  }
-  function group(name: string, known: (key: string) => boolean, checked?: Record<string, unknown>) {
-    const fields = base[name];
-    if (!isRecord(fields)) return;
-    const kept = { ...fields };
-    for (const [key, value] of Object.entries(fields)) {
-      const path = name + "." + key;
-      if (checked && Object.hasOwn(INLINE_THEME_LABELS, path)) {
-        if (checked[key] === undefined || checked[key] !== value) continue;
-        delete kept[key];
-        if (draw) (picks[name] ??= {})[key] = value;
-        else refused.push({ path: "theme." + path, scope: "theme", severity: "error", message: inlineThemeRefusal(path) });
-      } else if (draw && !known(key)) delete kept[key];
-    }
-    if (Object.keys(kept).length === 0 && (Object.keys(fields).length || (draw && name === "controls"))) delete base[name];
-    else base[name] = kept;
-  }
-  if (isRecord(base.controls)) {
-    const controls = base.controls;
-    group("controls", () => false, {
-      ...validateThemeControlsExtras(controls).value,
-      button_size: safeRecordButtonSize(controls.button_size) && controls.button_size,
-      field_height: safeRecordFieldHeight(controls.field_height) && controls.field_height,
-    });
-  }
-  if (isRecord(base.typography)) {
-    const type = base.typography;
-    group("typography", key => TYPOGRAPHY_KEYS.has(key), {
-      ...validateThemeTypographyExtras(type).value, ...readRecordHeadlineType(type).value, base_px: recordBasePx(type.base_px),
-    });
-  }
-  if (draw) {
-    group("palette", isFunnelTokenRole);
-    group("scales", key => SCALE_KEYS.has(key));
-    group("button_defaults", key => Object.hasOwn(THEME_BUTTON_DEFAULT_FIELDS, key));
-    group("card_defaults", key => Object.hasOwn(THEME_CARD_DEFAULT_FIELDS, key));
-    group("field_defaults", key => Object.hasOwn(THEME_FIELD_DEFAULT_FIELDS, key));
-  }
-  const result = validateTheme(base);
-  if (refused.length) return { theme: null, problems: [...result.problems, ...refused] };
-  if (result.theme && Object.keys(picks).length) Object.defineProperty(result.theme, INLINE_PICKS, { value: picks });
-  return result;
-}
-
-export function readThemeForDisplay(raw: unknown): ThemeValidation {
-  return inlineTheme(raw, true);
-}
-
-export function validateThemeForSave(raw: unknown): ThemeValidation {
-  return inlineTheme(withoutFunnelOwnValues(raw), false);
-}
+// Shared with the server-side reader. Derive the scale keys only during validation:
+// work at module load would pull the scale tables into visitor scripts.
+export {
+  INLINE_PICKS, isRecord, recordBasePx, safeRecordButtonSize, safeRecordFieldHeight,
+  SCALE_SPECS, THEME_FIELD_DEFAULT_FIELDS, THEME_TOP_KEYS, TYPOGRAPHY_KEYS,
+};
 
 export function validateTheme(raw: unknown): ThemeValidation {
   const problems: Problem[] = [];
@@ -3542,8 +3463,9 @@ export function validateTheme(raw: unknown): ThemeValidation {
     if (!isRecord(scales)) {
       push("error", "theme.scales", "Scale settings must be a group of settings.");
     } else {
+      const known = new Set(SCALE_SPECS.map(([k]) => k));
       for (const key of Object.keys(scales)) {
-        if (!SCALE_KEYS.has(key)) {
+        if (!known.has(key)) {
           push("error", `theme.scales.${key}`, `'${key}' isn't a recognised scale setting.`);
         }
       }

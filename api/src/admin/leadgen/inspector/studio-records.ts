@@ -1,5 +1,6 @@
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
-import { FUNNEL_TOKEN_ROLE_LABELS, INLINE_THEME_LABELS, inlineThemeRefusal, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
+import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
+import { INLINE_THEME_LABELS, inlineThemeRefusal } from "../../../public/leadgen/designs/theme-display";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
@@ -794,13 +795,51 @@ export function studioRecordsScript(): string {
   var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
   var inlineSettings = ${jsonForScriptTag(Object.fromEntries(Object.keys(INLINE_THEME_LABELS).map(path => [path, inlineThemeRefusal(path)])))};
   var editingInline = false;
+  function setsInlineValue(record, path) {
+    return own(inlineSettings, path) && pathValue(record, path.split('.')) != null;
+  }
+  // Several chip rows have no empty choice. The strict PUT needs every remaining
+  // setting cleared together, so offer one removal on the affected theme panels.
+  function showInlineRemoval(record) {
+    if (!quoteEditor) return;
+    var paths = editingInline && record ? Object.keys(inlineSettings).filter(function (path) {
+      return setsInlineValue(record, path);
+    }) : [];
+    ['theme-fonts', 'part-defaults'].forEach(function (entry) {
+      var panel = root.querySelector('[data-insp-entry="' + entry + '"]');
+      if (!panel) return;
+      var previous = panel.querySelector('[data-insp-inline-remove]');
+      if (previous) previous.parentNode.removeChild(previous);
+      if (!paths.length) return;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-outline';
+      button.setAttribute('data-insp-inline-remove', '');
+      button.textContent = 'Remove settings that need a saved theme';
+      button.addEventListener('click', function () {
+        var labels = ${jsonForScriptTag(INLINE_THEME_LABELS)};
+        if (!window.confirm('Remove these settings from this funnel now?\n' + paths.map(function (path) { return labels[path]; }).join('\n'))) return;
+        button.disabled = true;
+        savedThemeRecord.write({}, paths).then(function () {
+          paths.forEach(function (path) { inspector.overtake('theme', path, undefined); });
+          inspector.refreshChanges(true);
+        }, function (error) {
+          button.disabled = false;
+          window.alert(error.message);
+        });
+      });
+      panel.appendChild(button);
+    });
+  }
   // Save normally rebases each owner before sending its changes. Refuse these edits
   // before that happens so every other pending field stays in the same draft.
   function showInlineRefusals(changes) {
     var messages = [];
     var previous = root.querySelectorAll('[data-insp-inline-refusal]');
-    if (editingInline) changes.forEach(function (change) {
-      if (!own(inlineSettings, change.path)) return;
+    var theme = editingInline && changes.some(function (change) { return own(inlineSettings, change.path); }) &&
+      inspector.collectOwners().find(function (item) { return item.owner === 'theme'; });
+    if (theme) changes.forEach(function (change) {
+      if (!setsInlineValue(theme.record, change.path)) return;
       var message = inlineSettings[change.path];
       if (messages.indexOf(message) !== -1) return;
       messages.push(message);
@@ -852,7 +891,17 @@ export function studioRecordsScript(): string {
     return keys.reduce(function (node, key) { return isObject(node) && own(node, key) ? node[key] : undefined; }, object);
   }
   function inlineThemeBody(theme, record, paths) {
-    paths.forEach(function (path) { copyPath(theme, record, path.split('.'), 0); });
+    paths.forEach(function (path) {
+      var keys = path.split('.');
+      if (own(inlineSettings, path) && pathValue(record, keys) == null) {
+        // An empty controls group is itself unknown to the strict theme save.
+        var group = theme[keys[0]];
+        if (isObject(group)) {
+          delete group[keys[1]];
+          if (!Object.keys(group).length) delete theme[keys[0]];
+        }
+      } else copyPath(theme, record, keys, 0);
+    });
     return { theme_json: theme };
   }
   // The saved theme with the funnel's own values on top, merged as a PATCH of the saved theme merges them (each group
@@ -869,6 +918,7 @@ export function studioRecordsScript(): string {
   }
   function registerSavedTheme() {
     var savedItem = null;
+    showInlineRemoval(null);
     ownValues = {};
     // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing,
     // so the funnel keeps it as its value, as the quote editor's rows do. null: the row can't show a stored value for it,
@@ -986,7 +1036,11 @@ export function studioRecordsScript(): string {
       // D9/B3: a funnel-editor save changes nothing shared, so nothing is asked.
       shared: function (row, paths) { return funnelValues(row, paths) ? Promise.resolve() : askSharedTheme(row); },
       // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
-      assigned: function (row) { editingInline = funnelOwnTheme(row); checkEngine(row); }
+      assigned: function (row, record) {
+        editingInline = funnelOwnTheme(row);
+        showInlineRemoval(record);
+        checkEngine(row);
+      }
     });
     // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme. The
     // shared half goes first, with its question: a No then saves nothing. A later failure says which half is saved.
@@ -996,7 +1050,7 @@ export function studioRecordsScript(): string {
       // Read first: which half a setting belongs to depends on the funnel's own values.
       return Promise.resolve(savedThemeRecord.read()).then(function () {
         if (editingInline) {
-          var blocked = paths.filter(function (path) { return own(inlineSettings, path); });
+          var blocked = paths.filter(function (path) { return setsInlineValue(record, path); });
           if (blocked.length) return Promise.reject(new Error(blocked.map(function (path) { return inlineSettings[path]; }).join(' ')));
         }
         var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
