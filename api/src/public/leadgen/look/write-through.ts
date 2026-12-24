@@ -19,7 +19,9 @@
 // control. Pure: no I/O.
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { dynOptionGroups } from "../dynamic/registry";
+import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { isFunnelColour } from "../designs/colour";
+import { fieldPaddingBlockForPx } from "../designs/theme";
 import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
@@ -129,11 +131,30 @@ function countsInField(node: Obj, rows: readonly MapRow[], was?: Obj): Obj {
 
 const componentsOf = (content: unknown) => isObj(content) ? content.components : undefined;
 
+/** The rows of "Height" beside Small / Medium / Large where a drag sizes the very box the look sizes. The name, the address and the amount
+ *  stretch as a whole when their edge is dragged, and a car question drawn as a dropdown has no answer card: a drag stays in the old field there. */
+const dragged = (row: MapRow, node: unknown) => row.kind === "look" && row.binding.path === "design_overrides.size.height" && row.look[0] === "size.min_height"
+  && !["part-address", "part-amount", "part-name"].includes(row.entry)
+  && !(row.role === "answer_card" && isObj(node) && ["DropdownQuestion", "SearchableDropdownQuestion"].includes(String(node.type)));
+/** A height dragged to its own pixels is one more choice of such a row, for the pixels `node` holds: what a step of that height would
+ *  store, the text's own space above and below included (designs/theme.ts fieldPaddingBlockForPx). */
+function withDragged(row: MapRow, node: unknown): MapRow {
+  if (!isObj(node) || !dragged(row, node)) return row;
+  const own = at(node, ["design_overrides", "size", "height"]), step = Object.values(row.options)[0]!, options = { ...row.options }, valueMap = [...row.binding.valueMap];
+  for (const px of new Set([isObj(own) ? own.custom_px : undefined, roleLooks(node.look, row.role)?.["size.min_height"]])) {
+    if (typeof px !== "number" || snapHeightPx(px) !== px) continue;
+    const stored = { custom_px: px }, pad = parseFloat(fieldPaddingBlockForPx(px));
+    options[optionKey(stored)] = { ...step, "size.min_height": px, ...(step["box.pad.top"] !== undefined && { "box.pad.top": pad, "box.pad.bottom": pad }) };
+    valueMap.push({ option: "Custom (drag the edge)", stored } as never);
+  }
+  return { ...row, options, binding: { ...row.binding, valueMap } };
+}
+
 /** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf), each on the element
  *  this node draws. */
-export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
+export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS, drag = true): MapRow[] {
   const entry = lookEntryOf(PART_ENTRIES, node);
-  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => rowFor(r, node)) : [];
+  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => drag ? withDragged(rowFor(r, node), node) : rowFor(r, node)) : [];
 }
 
 /** S2-B4: what a missing source of `row` shows in `record` for all that source's destinations at the
@@ -557,16 +578,22 @@ function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): bo
   return !!group?.validate(node.props.dyn[key], node).some(issue => issue.path === field);
 }
 
-/** The keys of the stored `looks` that are the last choice of `row` and nothing else: the key the choices are about (its first one), and
- *  what that choice brought along. A value set by hand beside it stays (an inner space that is not the choice's own), and so does
- *  one that says nothing about the choice and belongs to a setting of its own as well (Width writes auto margins, Alignment too). */
+/** The keys of the stored `looks` that go when a value of `row` takes over that no look can say: the key its choices are about (its first
+ *  one), each value the last choice brought along that is still the choice's own, and a setting that excludes this one (an exact height
+ *  beside a dragged one: the last hand counts), with what it brought along. A value set by hand stays, and so does one that another
+ *  setting in use stands on (Alignment's margins, the box an exact width is measured on). */
 function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]): string[] {
   const main = row.look[0], options = Object.values(row.options);
-  if (!main || looks?.[main] === undefined) return [];
-  const choice = options.find(option => same(option[main], looks[main])), along = Object.keys(choice ?? {}).filter(key => key !== main);
-  if (!along.every(key => same(choice![key], looks[key]))) return [main];
-  return [main, ...along.filter(key => options.some(option => Object.hasOwn(option, key) && !same(option[key], choice![key]))
-    || !rows.some(other => other.control !== row.control && other.role === row.role && other.look.includes(key as never)))];
+  if (!main || !looks) return [];
+  const others = rows.filter(other => other.control !== row.control && other.role === row.role);
+  const partners = exclusivePartners(main).filter(key => looks[key] !== undefined), rivals = others.filter(other => other.look.some(key => partners.includes(key)));
+  const stoodOn = (key: string) => others.some(other => !rivals.includes(other) && ((other.look as readonly string[]).includes(key)
+    || (rowKeys(other).includes(key) && looks[other.look[0]!] !== undefined)));
+  const choice = options.find(option => same(option[main], looks[main])) ?? {};
+  const brought = Object.entries(choice).filter(([key, value]) => key !== main && same(value, looks[key])
+    && (options.some(option => Object.hasOwn(option, key) && !same(option[key], value)) || !stoodOn(key))).map(([key]) => key);
+  const theirs = rivals.flatMap(rival => Object.entries(rival.companions ?? {}).filter(([key, value]) => same(value, looks[key]) && !stoodOn(key)).map(([key]) => key));
+  return [...new Set([...looks[main] === undefined ? [] : [main], ...brought, ...partners, ...theirs])];
 }
 
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
@@ -587,9 +614,18 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       continue;
     }
     const control = { id: row.control, value, ...selector };
+    let hand: Obj = {};
+    if (nodePath && isObj(value) && dragged(row, siblingsAt(out, nodePath)[nodePath.at(-1)!])) {
+      const was = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, gone = stepKeys(row, roleLooks(was.look, row.role), partLookRows(was, rows));
+      out = structuredClone(out);
+      const own = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, look = mergedLooks(own.look, { [row.role]: Object.fromEntries(gone.map(key => [key, null])) } as never);
+      if (look) own.look = look;
+      else delete own.look;
+      hand = Object.fromEntries(["box.pad.top", "box.pad.bottom"].flatMap(key => { const pad = roleLooks(look, row.role)?.[key]; return pad === undefined ? [] : [[key, pad]]; }));
+    }
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const plan = (content_json: Obj) => planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
-      { section: { content_json }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
+      { section: { content_json }, nodePath, editedRun }, rows.map(r => withDragged(rowFor(r, node), node)));
     const bar = selector?.row !== undefined && row.binding.fields?.find(f => f.key === "box.bar_colour" && f.path === selector.path);
     if (bar) {
       out = barColour(out, nodePath!, bar.role, plan);
@@ -611,6 +647,12 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
     if (body && Object.keys(body).length === 1 && isObj(body.content_json)) out = body.content_json;
+    // A space above or below that was set by hand is no part of what the drag takes over: it stays.
+    if (Object.keys(hand).length) {
+      out = structuredClone(out);
+      const own = siblingsAt(out, nodePath!)[nodePath!.at(-1)!]!;
+      own.look = mergedLooks(own.look, { [row.role]: hand } as never);
+    }
   }
   return out;
 }
