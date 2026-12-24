@@ -233,6 +233,43 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
       await poll(() => section()[0]!.props.dyn?.media).toMatchObject({ kind: "video", video: media.rows(name)[0]!.storage_key });
     }, WIDE);
 
+    // R7-276 "Choose video shows videos that play": the window listed the pictures there and never a video.
+    it("lists videos only for the video field, as video tiles, and pictures only for a picture", async () => {
+      await reset();
+      const page = media.page, name = `listed-${width}.mp4`, field = page.locator('[data-insp-entry="part-picture"]');
+      const videoField = async () => {
+        await studio(width);
+        await pick("q_pic", "part-picture");
+        await press(field.locator('[data-insp-control="part-picture/content/show"]').getByRole("button", { name: "Video", exact: true, includeHidden: true }));
+        await press(field.getByRole("button", { name: "Choose video", exact: true, includeHidden: true }));
+        await picker().waitFor();
+        await press(picker().getByRole("tab", { name: "Upload and library" }));
+      };
+      await videoField();
+      const asked = page.waitForEvent("filechooser");
+      await picker().locator("[data-ai-upload]:visible").first().click();
+      await (await asked).setFiles({ name, mimeType: "video/mp4", buffer: Buffer.from("made-up film") });
+      await picker().waitFor({ state: "hidden" });
+      const key = media.rows(name)[0]!.storage_key;
+      await videoField();
+      const tile = picker().locator(`[data-media-pick="${key}"]`);
+      await tile.waitFor();
+      expect(await tile.locator("video").evaluate((el: any) => [new URL(el.src).pathname, el.muted])).toEqual(["/media/" + key, true]);
+      expect(await picker().locator("[data-media-pick] img").count()).toBe(0);
+      await picker().locator("#lg-picture-search").fill("no such film");
+      await poll(() => picker().locator("#lg-media-picker-status").innerText()).toBe("No matching videos.");
+      await picker().locator("#lg-picture-search").fill("");
+      await tile.click();
+      await save();
+      await poll(() => section()[0]!.props.dyn?.media).toMatchObject({ kind: "video", video: key });
+      await reset();
+      await SETTINGS[0]!.open(width);
+      await SETTINGS[0]!.library();
+      await picker().locator("[data-media-pick] img").first().waitFor();
+      expect(await tile.count()).toBe(0);
+      await close();
+    }, WIDE);
+
     it("a refused file says why, and the setting and the record keep the picture", async () => {
       await reset();
       const setting = SETTINGS[0]!, name = `heavy-${width}.png`;
