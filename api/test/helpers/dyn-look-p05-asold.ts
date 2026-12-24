@@ -22,6 +22,7 @@ import { studioOffersScript } from "../../src/admin/leadgen/studio/play";
 import { studioCanvasFrameSrcdoc } from "../../src/admin/leadgen/ui-section-studio";
 import { ACTION_OPEN_POPUP } from "../../src/public/leadgen/dynamic/shared/actions";
 import { VEHICLE_LIVE_KEY, vehicleMakesKey } from "../../src/leadgen/vehicles/format";
+import { loadVehicleRenderData } from "../../src/leadgen/vehicles/store";
 import { validateSectionContent } from "../../src/public/leadgen/components/content-schema";
 import { effectiveLook, rowRoles } from "../../src/public/leadgen/look/project";
 import { roleById } from "../../src/public/leadgen/look/index";
@@ -240,9 +241,12 @@ async function world() {
     const plain = ["part-text", "part-divider"].filter(e => e !== entry).map(e => input.sections.find(x => x.section.public_id === ids.sections[e])!);
     const page = { ...input, sections: [input.sections[at]!, ...plain].map((x, position) => ({ ...x, position })), popups: popup ? [{ ...popup, position: 3 }] : [] } as unknown as Stage["input"];
     const out = {} as Record<Place, string>;
+    // The served page loads the makes itself (serve.ts loadVehicleRenderData); without them a car question is a text box.
+    const vehicle = await loadVehicleRenderData(h.env as never, parse(own.content_json).components ?? []);
+    const today = vehicle ? { ...h.today, page: ((i, t, d) => h.today.page(i, t, d, vehicle)) as typeof h.today.page } : h.today;
     for (const place of PLACES) {
       const section = place === "canvas" || place === "preview" ? forStudio(own) : own;
-      const stage: Check7Harness = { ...h, funnel, variant, sections: [section], section, input: page, themesJson: h.store.get(THEMES_KEY)!, themeId: ids.theme, record: s.theme,
+      const stage: Check7Harness = { ...h, today, funnel, variant, sections: [section], section, input: page, themesJson: h.store.get(THEMES_KEY)!, themeId: ids.theme, record: s.theme,
         canvasShell: studioCanvasFrameSrcdoc(JSON.parse(String(section.content_json)), h.today.design(variant.funnel_design_id as string | null),
           { headline_text: section.headline_text as string, subheadline_text: section.subheadline_text as string }) };
       stage.everyPart = stage;
@@ -551,8 +555,13 @@ export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-
 /** Content or a form of the part without which a setting that keeps its own save is not offered or draws nothing. The settings themselves never
  *  stand here. `values`: what this form stores, where it differs from the captured save. */
 const VEHICLE = { choice_source: "vehicle", vehicle_asks: "make", vehicle_featured_makes: [1, 2] };
+/** "On phones" of the car question holds three settings: the field of each value, and what it holds. */
+const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as above": ["look-phone-cols", ""], "1 per row": ["look-phone-cols", "1"], "2 per row": ["look-phone-cols", "2"],
+  "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],
+  "Show each answer's subtitle under its label: on": ["look-subtitles", true], "Show each answer's subtitle under its label: off": ["look-subtitles", false] };
 const OWN_FORMS: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]> = {
-  "part-car/style/on-phones": [{ type: "ButtonAnswerGroup", props: VEHICLE }],
+  "part-car/style/on-phones": [{ type: "ButtonAnswerGroup", props: { ...VEHICLE, label: "Your car" } }],
+  "part-car/style/more-style/icon-colour": [{ type: "IconCardAnswerGrid", props: VEHICLE }],
   "part-car/style/more-style/answer-text-colour": [{ type: "ButtonAnswerGroup", props: VEHICLE }, { type: "DropdownQuestion", props: { choice_source: "vehicle", vehicle_asks: "make" } }],
   "part-car/style/picked-answer-looks": [{ type: "ButtonAnswerGroup", props: VEHICLE },
     { type: "DropdownQuestion", props: { ...VEHICLE, dyn: { choice_look: { car_look: "buttons" } } }, values: {
@@ -560,7 +569,7 @@ const OWN_FORMS: Record<string, { type?: string; props: Obj; values?: Record<str
       "Tick mark": [{ path: "props.dyn.field_appearance.marker", value: "tick" }], "Funnel default": [{ path: "props.dyn.field_appearance.marker", value: null }] } }],
   "part-rating/style/look": [{ props: { stars: 5, colour: "success", avatar: { letter: "A" }, score: "4.8", store_badges: [{ store: "app_store", score: "4.8" }] } }],
   "part-tick-box/style/linked-words-colour": [{ props: { yesLabel: "I accept the terms", noLabel: "No", dyn: { tick_box: { must_tick: true },
-    linked_words: { links: [{ phrase: "terms", action: { kind: "link", url: "https://example.com/terms" } }] } } } }],
+    linked_words: { links: [{ words: "terms", url: "https://example.com/terms" }] } } } }],
 };
 const nodes = (list: Obj[]): Obj[] => list.flatMap(n => [n, ...nodes(Array.isArray(n.children) ? n.children : [])]);
 /** A record without its empty groups, keys in one order: an emptied group stores no choice. */
@@ -841,6 +850,14 @@ export async function openAsold() {
       await option.first().click();
       return async () => await option.first().getAttribute("aria-pressed") === "true" ? null : `${v.option} is not the picked option`;
     }
+    const inner = PHONE_SETTINGS[v.option];
+    if (row.control === "part-car/style/on-phones" && inner) {
+      const part = at.locator(`[data-l2="${inner[0]}"]`).first(), now = async () => typeof inner[1] === "boolean" ? await part.isChecked() : await part.inputValue();
+      if (!await part.isVisible()) throw new Error("this form of the part does not offer it");
+      if (await now() === inner[1]) return null;
+      if (typeof inner[1] === "boolean") await part.setChecked(inner[1], { force: true }); else await part.selectOption(inner[1]);
+      return async () => await now() === inner[1] ? null : `${v.option} is not what the control shows`;
+    }
     const box = at.locator("input[type=checkbox]").first();
     if (typeof v.value === "boolean" && await box.count()) {
       if (await box.isChecked() === v.value) return null;
@@ -960,7 +977,7 @@ export async function openAsold() {
       const loaded = page.waitForEvent("load");
       loaded.catch(() => {});
       const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), button.click()]);
-      if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}`); return null; }
+      if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return null; }
       await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
       const after = w.read(row.entry);
       await openControl(row, after, qid);
@@ -979,12 +996,16 @@ export async function openAsold() {
       return after;
     });
     // An option without a write opens a list (a theme colour): it is no value.
-    const pressed = values.filter(v => v.writes.length);
+    // What an option writes and what it clears are two entries of the map; a press does both.
+    const pressed = [...new Set(values.map(v => v.option))].map(option => { const all = values.filter(v => v.option === option);
+      return { ...all.find(v => "value" in v) ?? all[0]!, writes: all.flatMap(v => v.writes) }; }).filter(v => v.writes.length);
+    const paths = (v: Value) => v.writes.map(w => w.path).sort().join();
     for (const value of pressed) for (const [form, base0] of (forms ? parts : [parts[0]!]).entries()) {
       const v = on(value, form), name = (forms?.length ?? 0) > 1 ? `${v.option} (${base0.type})` : v.option;
       const r: OwnSaveResult = { control: row.control, option: name, faults: [], effect: [], apart: [] };
       out.push(r);
-      const differs = pressed.filter(x => !isDeepStrictEqual(on(x, form).writes, v.writes)), last = differs.filter(x => on(x, form).writes.some(w => w.value !== null)).at(-1) ?? differs.at(-1);
+      const unlike = pressed.filter(x => !isDeepStrictEqual(on(x, form).writes, v.writes)), alike = unlike.filter(x => paths(on(x, form)) === paths(v)),
+        differs = alike.length ? alike : unlike, last = differs.filter(x => on(x, form).writes.some(w => w.value !== null)).at(-1) ?? differs.at(-1);
       const other = last ? on(last, form) : v;
       try {
         for (const base of forms ? [base0] : parts) {
@@ -999,15 +1020,19 @@ export async function openAsold() {
             const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page);
               // The page puts the cursor in its first field, and some settings are for a field at rest.
               await page.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
+              if (/\/picked-answer-looks$/.test(row.control)) await page.locator(`:is(${rootOf(qid)}) [data-lg-choice]`).first().click({ timeout: 2_000 }).catch(() => {}); // seen on a picked answer alone
               await page.waitForTimeout(400);
               return cam.read(page, roots); };
             try {
               const page = await shoot(docs.page, leave), without = await shoot(bare.page, leave), seen = page.seen[0]!;
-              if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}`); continue; }
+              if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}: ${await page.page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(rootOf(qid))});
+                if (!e) return "it is not in the page"; const up = []; for (let x = e; x && up.length < 6; x = x.parentElement) { const c = getComputedStyle(x); up.push(x.tagName + "." + x.className + " " + c.display + " " + c.visibility + " " + c.opacity + " " + x.offsetWidth + "x" + x.offsetHeight); }
+                return up.join(" < ") + " :: " + e.outerHTML.slice(0, 300); })()`)}`); continue; }
               const same = JSON.stringify([seen.css, seen.motion]) === JSON.stringify([without.seen[0]!.css, without.seen[0]!.motion]) && !await pixelsApart(page, without, 0);
               if (said) {
                 const as = await shoot(said.page, leave);
-                if (JSON.stringify([seen.css, seen.motion]) !== JSON.stringify([as.seen[0]!.css, as.seen[0]!.motion]) || await pixelsApart(page, as, 0))
+                // By what is drawn: "left" and the start of the line are two words for one place.
+                if (JSON.stringify(seen.motion) !== JSON.stringify(as.seen[0]!.motion) || JSON.stringify(seen.rect) !== JSON.stringify(as.seen[0]!.rect) || await pixelsApart(page, as, 0))
                   r.faults.push(`the editor stores nothing for it, but the page draws the stored value differently at ${width}`);
               }
               if (!same) r.effect.push(`${forms ? base.type : base === parts[0] ? "added part" : "sample part"} ${width}`);
