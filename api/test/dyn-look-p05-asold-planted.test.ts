@@ -416,7 +416,9 @@ describe("W01c: the editor leg", () => {
     expect(old.look).toEqual([]);
     expect(verdicts(await editorLeg([row]))).toEqual([[CORNERS, "proven"]]);
     const claimed = { ...old, kind: "look", look_kind: "value", role: "answer_picture", look: ["size.width"] } as unknown as MapRow;
-    expectFlagged(await editorLeg([claimed]), old);
+    const flagged = await editorLeg([claimed]);
+    expectFlagged(flagged, old);
+    expect(flagged.red[0], "flagged for what it stores, not because the editor did not run").not.toContain("not driven");
   }, TIMEOUT);
 });
 

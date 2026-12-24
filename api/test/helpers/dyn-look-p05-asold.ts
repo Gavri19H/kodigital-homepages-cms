@@ -833,11 +833,15 @@ export async function openAsold() {
       try {
         const page = await openControl(row, start, qid), shows = await setValue(page, row, v);
         if (!shows) return null;
-        const save = page.locator(qid || row.entry === "screen-settings" ? "#lg-section-save" : "[data-insp-host-save]").first();
+        const inStudio = !!qid || row.entry === "screen-settings", save = page.locator(inStudio ? "#lg-section-save" : "[data-insp-host-save]").first();
         if (await save.isDisabled()) return { ...r, faults: ["the editor sees nothing to save"] };
+        // The Studio loads its page again after a Save, unless it has remarks to show. That load must have ended before the next goto.
+        const loaded = page.waitForEvent("load");
+        loaded.catch(() => {});
         const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
         if (reply.status() !== 200) return { ...r, faults: [`Save answered ${reply.status()}`] };
-        await page.waitForTimeout(300);
+        if (inStudio) await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
+        else await page.waitForTimeout(300);
         const after = w.read(row.entry), saved = onPart ? find(parse(after.section.content_json).components, row.entry)!.list : null;
         const now = saved ? saved.find(n => n.question_id === qid)! : null;
         // With a saved theme chosen, the Themes page stores the funnel's part defaults in that theme.
