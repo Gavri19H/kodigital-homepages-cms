@@ -57,9 +57,10 @@ export async function renderConnectorsPanel(
   // Loaded here: the inspector itself imports this lane's scripts.
   const { entryForNode } = await import("../../inspector/engine");
   // A part is called what the editor's panel calls it (inspector/engine.ts partName); an older type has only its own name.
-  const editorName = (type: string) => {
-    const entry = entryForNode({ type });
-    return entry === "part-older" ? leadgenComponentName(type) : CATALOGUE.find(item => item.id === entry)?.name;
+  // The whole part decides: a Tick box and a Yes / No have one type and other settings.
+  const editorName = (node: Parameters<typeof entryForNode>[0]) => {
+    const entry = entryForNode(node);
+    return entry === "part-older" ? leadgenComponentName(node.type) : CATALOGUE.find(item => item.id === entry)?.name;
   };
   // R7-033: the report name, with the name the event carries beside it (client/parts.ts partName).
   // By screen, then part: two screens can use the same part id.
@@ -72,7 +73,7 @@ export async function renderConnectorsPanel(
       const props = node.props ?? {};
       const label = [props.label, props.name, props.title, props.text].find((text): text is string =>
         typeof text === "string" && text.trim().length > 0);
-      const typeLabel = editorName(node.type) ??
+      const typeLabel = editorName(node) ??
         (Object.hasOwn(COMPONENT_CATALOG, node.type) ? leadgenComponentName(node.type) : `Part ${index + 1}`);
       const id = dynPartId(node, index);
       const report = node.question_key?.trim();
