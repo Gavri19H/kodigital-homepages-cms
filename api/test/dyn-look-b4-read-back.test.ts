@@ -26,6 +26,7 @@ const setPath = (o: Obj, path: string, v: unknown) => {
   const segs = path.split(".");
   let at = o;
   for (const [i, k] of segs.slice(0, -1).entries()) {
+    if (at[k] === true) at[k] = {}; // nodeOf marks a group as present with true
     at = (at[k] ??= /^\d+$/.test(segs[i + 1]!) ? [] : {}) as Obj;
   }
   at[segs.at(-1)!] = v;

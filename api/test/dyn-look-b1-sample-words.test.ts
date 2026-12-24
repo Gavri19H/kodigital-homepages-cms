@@ -1,6 +1,6 @@
 // S0, 24 Dec (REQUESTS 3096): words nobody wrote never go out to a visitor. A new part's starter words stand in the
 // field the person edits and nowhere else: change one, and it is gone from the markup and from the page's config.
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
@@ -9,6 +9,7 @@ import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funne
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 
 type Obj = Record<string, any>;
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 ensureDynamicRegistered();
 const served = (type: string, props: Obj) => {
   const node = { type, question_id: "part", props } as unknown as LeadgenComponentNode;

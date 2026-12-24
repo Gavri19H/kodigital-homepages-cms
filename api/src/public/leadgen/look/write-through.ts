@@ -18,6 +18,7 @@
 // key comes through here too). A planner refusal (e.g. the part does not draw the role) keeps today's path for that
 // control. Pure: no I/O.
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
+import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
@@ -430,11 +431,24 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
   return out ?? after;
 }
 
+/** True for a number the part's own setting refuses, such as 61 where the box ends at 60. */
+function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): boolean {
+  const [, key, field] = /^props\.dyn\.(\w+)\.(\w+)$/.exec(typeof value === "number" ? row.binding?.path ?? "" : "") ?? [];
+  const stored = key && nodePath && siblingsAt(content, nodePath)[nodePath.at(-1)!];
+  if (!stored) return false;
+  const node = setPath(structuredClone(stored), row.binding.path!, value) as Obj & { props: { dyn: Obj } };
+  const group = dynOptionGroups().find(def => def.key === key && (def.forTypes === "*" || def.forTypes.includes(String(node.type))));
+  return !!group?.validate(node.props.dyn[key], node).some(issue => issue.path === field);
+}
+
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
- *  them); the same object when no edit could be planned. */
+ *  them); the same object when no edit could be planned. A refused number stays in its old field, where the save's own
+ *  check names it. */
 export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: readonly MapRow[] = MAP_ROWS): Obj {
   let out = content;
-  for (const { row, value, nodePath, selector, editedRun, prune } of edits) {
+  for (const edit of edits) {
+    const { row, value, nodePath, selector, editedRun, prune } = edit;
+    if (refusedNumber(out, edit)) continue;
     if (prune && nodePath) {
       out = structuredClone(out);
       const node = siblingsAt(out, nodePath)[nodePath.at(-1)!]!, look = mergedLooks(node.look, prune);

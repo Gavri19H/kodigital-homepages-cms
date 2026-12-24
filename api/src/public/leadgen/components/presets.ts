@@ -39,7 +39,7 @@ import { ensureDynamicRegistered } from "../dynamic";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type PublicMediaItem, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
 import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
-import { iconListOption, isPictureRadius, stickOption, type IconListOptions } from "../dynamic/l3/options";
+import { iconListOption, iconListTextUnused, isPictureRadius, stickOption, type IconListOptions } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { lookAttrs } from "../look/css";
@@ -5215,6 +5215,7 @@ function iconListText(
     return items.map(({ icon, title, line }) => row((icon && mediaHtml(icon, "s")) || tick,
       `<span style="overflow-wrap:anywhere"><strong>${esc(title)}</strong>${line ? `<br><span>${esc(line)}</span>` : ""}</span>`)).join("");
   }
+  if (iconListTextUnused(node)) return "";
   return (propStr(node, "text") ?? "").split("\n").map(line =>
     row(tick, `<span>${highlightedText(node, design, {}, line, ctx)}</span>`)).join("");
 }

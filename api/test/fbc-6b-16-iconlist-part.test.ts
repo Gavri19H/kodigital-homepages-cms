@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ICON_LIST_SAMPLE_TEXT } from "../src/public/leadgen/dynamic/l3/options";
 import { studioDynLibraryGroups } from "../src/admin/leadgen/dynamic/studio-slots";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
@@ -112,6 +113,26 @@ it("a list without items draws its text as before, byte for byte", () => {
   }
 });
 
+// Review by w1-tests-3 (S0 row 3274): whatever a request stored in `items`, the sample text beside them never goes out.
+const SAMPLE = ICON_LIST_SAMPLE_TEXT.split("\n"), own = { title: "Own title", line: "Own line" };
+const sent = (settings: Record<string, unknown>, text = ICON_LIST_SAMPLE_TEXT) => {
+  const node = part(settings, text);
+  return renderSectionComponents([node], defaultFunnelDesign) + JSON.stringify(toPublicComponent(node));
+};
+it.each<[string, Record<string, unknown>, boolean]>([
+  ["missing", { columns_phones: 2 }, false], ["an empty list", { items: [] }, false], ["not a list", { items: "x" }, false],
+  ["all titles empty", { items: [{ title: "" }, { title: " " }] }, false],
+  ["one of two titles empty", { items: [own, { title: "", line: "x" }] }, true], ["one row not an item", { items: [own, null] }, true],
+])("items %s: no sample word goes out, a good row does", (_name, settings, drawn) => {
+  for (const word of SAMPLE) expect.soft(sent(settings), word).not.toContain(word);
+  expect(sent(settings).includes("Own title")).toBe(drawn);
+});
+it("typed lines without items stay, also with one of our words among them", () => {
+  const html = sent({ columns_phones: 2 }, "Rewards\nMy own line");
+  expect(html).toContain("Rewards");
+  expect(html).toContain("My own line");
+});
+
 // S0, 24 Dec (REQUESTS 3147, card 025): one number; without it the row is as before.
 it("the space between icon and words is the number set, on a list with items and on one of plain lines", () => {
   const gaps = (settings: Record<string, unknown>, text?: string) =>
@@ -130,6 +151,8 @@ it("the space saved in the full editor is stored as the row's look, drawn over t
   const saved = writePartEdits({ components: [part({ items })] }, [{ row, value: 14, nodePath: [0] }]) as { components: LeadgenComponentNode[] };
   const node = saved.components[0] as LeadgenComponentNode & { look?: object };
   expect(node.look).toEqual({ body_text: { "place.gap": 14 } });
+  const refused = { components: [part({ items, icon_gap_px: 61 })] };
+  expect(writePartEdits(refused, [{ row, value: 61, nodePath: [0] }]), "the box ends at 60: left for the save's own check").toBe(refused);
   expect(partLookSheet(LOOK_SCOPE, [node], defaultFunnelDesign.breakpoints)).toMatch(/span\.lg-text-li[^{]*\{[^}]*gap:14px!important/);
   expect(shownField(row, node as never, node.look)).toMatchObject({ path: "props.dyn.icon_list.icon_gap_px", stored: 14 });
 });

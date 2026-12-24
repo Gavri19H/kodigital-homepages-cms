@@ -1107,12 +1107,10 @@ function iconListMedia(value: unknown, path: string, report: Report): PublicMedi
 
 function iconListItems(value: unknown, report: Report): IconListOptions<PublicMediaItem>["items"] {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length < 1 || value.length > 50) {
-    report("items", "Add between 1 and 50 items to the icon list.");
-    return undefined;
-  }
+  if (!Array.isArray(value) || value.length < 1 || value.length > 50) report("items", "Add between 1 and 50 items to the icon list.");
+  // A bad row is left out, the good ones are drawn: never the text stored beside them.
   const items: NonNullable<IconListOptions<PublicMediaItem>["items"]> = [];
-  for (const [index, row] of value.entries()) {
+  for (const [index, row] of (Array.isArray(value) ? value.slice(0, 50) : []).entries()) {
     const path = `items[${index}]`;
     if (!isRecord(row)) {
       report(path, "Enter an item with a title.");
@@ -1128,8 +1126,16 @@ function iconListItems(value: unknown, report: Report): IconListOptions<PublicMe
     }
     items.push({ title, ...(typeof line === "string" && { line }), ...(icon && { icon }) });
   }
-  // Rows correspond to text lines by position. Dropping a row would move the following icons.
-  return items.length === value.length ? items : undefined;
+  return items;
+}
+
+/** The text a new Icon list stores beside its items (iconlist/index.ts). */
+export const ICON_LIST_SAMPLE_TEXT = "Zone 2 walking plans\nPrivate community\nSleep tips\nRewards";
+
+/** True when an Icon list's stored text is not its words: it has an items field, or the text is our own sample. */
+export function iconListTextUnused(node: { props?: unknown }): boolean {
+  const props = isRecord(node.props) ? node.props : {}, list = isRecord(props.dyn) ? props.dyn.icon_list : undefined;
+  return props.role === "body" && isRecord(list) && (Object.hasOwn(list, "items") || props.text === ICON_LIST_SAMPLE_TEXT);
 }
 
 const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
