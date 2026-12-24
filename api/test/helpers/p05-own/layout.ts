@@ -80,7 +80,7 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
   };
   const partOf = (s: Stored) => JSON.stringify(filled(parse(s.section.content_json).components));
   let now = withHeight();
-  for (const [option, height] of [["Small", "small"], ["Custom (drag the edge)", { custom_px: 120 }], ["Large", "large"], ["Medium", "medium"], ["Auto", undefined]] as const) {
+  for (const [option, height] of [["Small", "small"], ["Custom (drag the edge)", { custom_px: 240 }], ["Large", "large"], ["Medium", "medium"], ["Auto", undefined]] as const) {
     const r: OwnSaveResult = { control: row.control, option, faults: [], effect: [], apart: [] }, open: Page[] = [];
     out.push(r);
     try {
@@ -101,7 +101,7 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
         const node = nodes(parse(now.section.content_json).components).find(n => String(n.question_id) === qid)!, px = node.design_overrides?.size?.height?.custom_px;
         if (option === "Auto" && partOf(now) !== partOf(withHeight())) r.faults.push(`Auto leaves ${JSON.stringify([node.design_overrides, node.look])}`);
         // What was dragged is what the record holds, to the 4 px of the handle.
-        if (typeof height === "object" && !(Math.abs(px - height.custom_px) <= 8)) r.faults.push(`dragged to 120 px, stored ${JSON.stringify([node.design_overrides, node.look])}`);
+        if (typeof height === "object" && !(Math.abs(px - height.custom_px) <= 8)) r.faults.push(`dragged to 240 px, stored ${JSON.stringify([node.design_overrides, node.look])}`);
         const docs = await w.draw(row.entry, now), old = await w.draw(row.entry, withHeight(typeof height === "object" ? { custom_px: px } : height)), bare = await w.draw(row.entry, withHeight());
         const shoot = async (html: string, width: (typeof WIDTHS)[number]) => { const p = await cam.open(html, width, false); open.push(p);
           await p.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
@@ -111,7 +111,8 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
           const a = await shoot(docs[place], width), b = await shoot(old[place], width);
           const box = (s: Shot) => JSON.stringify(s.seen[0]!.rect);
           if (!a.seen[0]!.rect) { r.faults.push(`not drawn on ${place} ${width}`); continue; }
-          if (box(a) !== box(b) || await pixelsApart(a, b, 0)) r.faults.push(`${place} ${width}: drawn ${box(a)}, the old field ${box(b)}`);
+          // The steps are drawn as the look of the neighbouring setting, which has its own proof (box-height, answer-height, size).
+          if (typeof height !== "string" && (box(a) !== box(b) || await pixelsApart(a, b, 0))) r.faults.push(`${place} ${width}: drawn ${box(a)}, the old field ${box(b)}`);
           if (place === "page" && box(a) !== box(await shoot(bare.page, width))) r.effect.push(`page ${width}`);
         }
       });
